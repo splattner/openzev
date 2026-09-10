@@ -1,4 +1,4 @@
-import { test, expect, type Page } from '@playwright/test'
+import { test, expect, type Locator, type Page } from '@playwright/test'
 import { API_BASE, collectBrowserErrors, getAdminToken, impersonateDemoParticipant, navigateTo, pinDemoZev } from './helpers'
 
 for (const [name, path, selector] of [
@@ -104,6 +104,56 @@ for (const language of ['en', 'de', 'fr', 'it']) {
     await expect(header).toHaveAttribute('aria-sort', 'ascending')
   })
 }
+
+test('participant history keeps actions, focused tooltips and long numbers in view', async ({ page }) => {
+  const errors = collectBrowserErrors(page)
+  await page.addInitScript(() => localStorage.setItem('openzev.language', 'fr'))
+  await pinDemoZev(page)
+  const number = 'X'.repeat(32)
+  await page.route('**/zev/participants/*/history/**', route => route.fulfill({ json: {
+    assignments: [{
+      id: 'garage', meter_id: 'CH+' + '8'.repeat(42), location_description: 'Place de stationnement avec borne de recharge',
+      valid_from: '2025-01-01', valid_to: '2025-12-31', allocation_mode: 'community',
+    }],
+    contracts: [{ version: 1, document_number: number, rendered_on: '2026-01-01' }],
+  } }))
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await navigateTo(page, '/participants')
+  const toggle = page.getByRole('button', { name: /affectations et les contrats de .*Anna Consumer/ })
+  await expect(toggle).toBeVisible()
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+
+  await page.setViewportSize({ width: 400, height: 900 })
+  await toggle.press('Enter')
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true')
+  const row = page.getByRole('row').filter({ hasText: number })
+  await expect(row.getByRole('cell')).toHaveAttribute('colspan', '6')
+  const download = row.getByRole('button', { name: `Télécharger ${number}, version 1 (PDF)` })
+  const checkTooltip = async (button: Locator) => {
+    await expect(button).toBeFocused()
+    const tooltip = page.getByRole('tooltip', { name: (await button.getAttribute('aria-label'))!, exact: true })
+    await expect(tooltip).toBeVisible()
+    await expect.poll(() => tooltip.evaluate(element => {
+      const { left, right } = element.getBoundingClientRect()
+      return left >= 0 && right <= innerWidth
+    })).toBe(true)
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+  }
+  await checkTooltip(toggle)
+  await page.keyboard.press('Tab')
+  await expect(row.getByRole('link')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await checkTooltip(download)
+  await page.keyboard.press('Shift+Tab')
+  await expect(row.getByRole('link')).toBeFocused()
+  await page.keyboard.press('Shift+Tab')
+  await expect(toggle).toBeFocused()
+  await page.keyboard.press('Space')
+  await expect(toggle).toBeFocused()
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false')
+  await expect(row).toHaveCount(0)
+  expect(errors).toEqual([])
+})
 
 const PROBE_PREFIX = 'Layout Probe '
 const PROBE_COUNT = 10

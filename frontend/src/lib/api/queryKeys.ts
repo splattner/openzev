@@ -30,6 +30,7 @@ export const queryKeys = {
   zev: {
     list: () => ['zev', 'list'] as const,
     participants: (zevId?: string) => ['zev', 'participants', zevId ?? 'all'] as const,
+    participantHistory: (zevId: string, id: string) => [...queryKeys.zev.participants(zevId), 'history', id] as const,
     participantExport: (accountId: number, zevId: string, participantId: string) =>
       ['zev', 'participantExport', accountId, zevId, participantId] as const,
     transferSections: () => ['zev', 'transfer-sections'] as const,

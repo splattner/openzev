@@ -3,7 +3,6 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { InvoicePeriodRowsTable } from '../features/invoices/InvoicePeriodRowsTable'
-import { repeatedParties } from '../features/invoices/invoiceRowState'
 import { InvoiceBatchActions } from '../features/invoices/InvoiceBatchActions'
 import { InvoiceRowToolbar } from '../features/invoices/InvoiceRowToolbar'
 import { InvoiceDeleteModal } from '../features/invoices/InvoiceDeleteModal'
@@ -33,6 +32,7 @@ import { fetchInvoicePeriodOverview } from '../lib/api/invoices'
 import { queryKeys } from '../lib/api/queryKeys'
 import { useAuth } from '../lib/auth'
 import { useManagedZev } from '../lib/managedZev'
+import { repeatedParties } from '../lib/participantFormat'
 import { useCommunityAccess, useScopeNote } from '../lib/communityAccess'
 import { PageHeader } from '../components/PageHeader'
 import { Notice } from '../components/Notice'
@@ -203,7 +203,7 @@ export function InvoicesContent() {
     const showBatchActions = isManagedScope && rows.length > 0 && Boolean(batchAction || batchItems.length || rowCounts.pdfs)
 
     // Search and status affect visible rows only. Batch actions use the full period.
-    const repeatedPartyIds = repeatedParties(rows)
+    const repeatedPartyIds = repeatedParties(rows.map(row => row.party_id))
     const search = createSearch(searchTerm)
     const filtered = rowFilter !== null || !!search.text
     const matchingRows = searchInvoiceRows(rows, search, repeatedPartyIds)

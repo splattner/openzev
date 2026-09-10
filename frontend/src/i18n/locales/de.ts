@@ -2249,6 +2249,18 @@ export const de = {
             downloadContract: 'Vertrag PDF',
             moreActions: 'Mehr',
             contractDownloadError: 'Vertrag konnte nicht heruntergeladen werden.',
+            history: {
+                show: '{{name}} – Zuweisungen und Verträge anzeigen',
+                hide: '{{name}} – Zuweisungen und Verträge ausblenden',
+                assignments: 'Messpunktzuweisungen',
+                noAssignments: 'Keine Zuweisungen erfasst.',
+                currentDetails: 'Messpunkt-IDs und Standorte entsprechen dem aktuellen Stand.',
+                contracts: 'Ausgestellte Verträge',
+                noContracts: 'Noch kein Vertrag ausgestellt.',
+                version: 'Version {{version}}',
+                download: '{{number}}, Version {{version}} herunterladen (PDF)',
+                loadFailed: 'Verlauf konnte nicht geladen werden.',
+            },
             openEnded: 'Offen',
             summaryLabel: 'Zusammenfassung Teilnehmende',
             summary: {

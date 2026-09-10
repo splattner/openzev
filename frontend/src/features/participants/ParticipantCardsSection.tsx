@@ -20,7 +20,7 @@ import {
     faUserSlash,
 } from '@fortawesome/free-solid-svg-icons'
 import type { TFunction } from 'i18next'
-import type { ReactNode } from 'react'
+import { Fragment, useState, type ReactNode } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '../../components/Badge'
@@ -29,11 +29,13 @@ import { NoMatches } from '../../components/ListFilterFeedback'
 import { ActionMenu, type ActionMenuItem } from '../../components/ActionMenu'
 import { PlugIcon } from '../../components/IconSvg'
 import { ProgressIcon, ProgressLegend, type ProgressState } from '../../components/ProgressIcon'
+import { RowExpansionButton, toggleOnRowClick } from '../../components/RowExpansionButton'
 import { formatShortDate } from '../../lib/appSettings'
 import { formatNumber } from '../../lib/numbers'
 import type { AppSettings, Participant, PartyRoleName } from '../../types/api'
 import type { ParticipantValidityState } from './types'
 import type { ParticipantIssue } from './participantIssues'
+import { ParticipantHistory } from './ParticipantHistory'
 
 type ParticipantCardEntry = {
     participant: Participant
@@ -43,6 +45,7 @@ type ParticipantCardEntry = {
     roles: PartyRoleName[]
     validityState: ParticipantValidityState
     displayName: string
+    meterLabel?: string
     address: string
 }
 
@@ -168,6 +171,15 @@ export function ParticipantCardsSection({
     readOnly = false,
 }: ParticipantCardsSectionProps) {
     const { t } = useTranslation()
+    const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set())
+
+    function toggleHistory(id: string) {
+        setExpandedIds((current) => {
+            const next = new Set(current)
+            if (!next.delete(id)) next.add(id)
+            return next
+        })
+    }
 
     const sorting = useTableSorting(filteredParticipants, {
         participant: row => row.displayName,
@@ -245,7 +257,7 @@ export function ParticipantCardsSection({
                         </tr>
                     </ResponsiveTableHead>
                     <tbody role="rowgroup">
-                        {sorting.rows.map(({ participant, issues, roles, validityState, displayName, address }) => {
+                        {sorting.rows.map(({ participant, issues, roles, validityState, displayName, meterLabel, address }) => {
                             const isCurrent = validityState === 'current'
                             const weight = Number(participant.allocation_weight || '1')
                             const formattedWeight = formatNumber(weight, { maxDecimals: 4 })
@@ -357,12 +369,19 @@ export function ParticipantCardsSection({
                                 })
                             }
 
-                            return (
+                            const expanded = expandedIds.has(participant.id)
+                            const historyId = `participant-history-${participant.id}`
+                            const onToggle = () => toggleHistory(participant.id)
+                            // A flat and a parking space can have the same name and address.
+                            const historyName = participant.metering_points?.length === 1
+                                ? `${displayName} (${participant.metering_points[0].meter_id})`
+                                : displayName
+                            return <Fragment key={participant.id}>
                                 <tr
-                                    key={participant.id}
                                     id={`participant-row-${participant.id}`}
                                     role="row"
-                                    className={focusParticipantId === participant.id ? 'participant-row-focus' : undefined}
+                                    className={focusParticipantId === participant.id ? 'participant-row participant-row-focus' : 'participant-row'}
+                                    onClick={toggleOnRowClick(onToggle)}
                                 >
                                     <td role="cell" className="invoice-row-who">
                                         <span className="invoice-row-name">
@@ -374,6 +393,7 @@ export function ParticipantCardsSection({
                                             )}
                                             {participant.name_addition && <span className="muted">{participant.name_addition}</span>}
                                         </span>
+                                        {meterLabel && <span className="invoice-row-meta">{meterLabel}</span>}
                                         <span className="invoice-row-meta">
                                             {(roles.length > 0 || !isCurrent) && (
                                                 <span className="participant-row-badges">
@@ -460,10 +480,23 @@ export function ParticipantCardsSection({
                                                     items={menuItems}
                                                 />
                                             )}
+                                            <RowExpansionButton
+                                                expanded={expanded}
+                                                detailId={historyId}
+                                                label={t(expanded ? 'pages.participants.history.hide' : 'pages.participants.history.show', { name: historyName })}
+                                                onToggle={onToggle}
+                                            />
                                         </div>
                                     </td>
                                 </tr>
-                            )
+                                {expanded && (
+                                    <tr role="row" className="participant-history-row">
+                                        <td role="cell" colSpan={6} id={historyId}>
+                                            <ParticipantHistory participant={participant} settings={settings} />
+                                        </td>
+                                    </tr>
+                                )}
+                            </Fragment>
                         })}
                     </tbody>
                 </table>

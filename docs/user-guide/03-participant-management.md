@@ -14,7 +14,7 @@ A **participant** is a member of a ZEV community:
 - Receives invoices based on their energy allocation
 - Can view their own data and invoices in the portal
 
-![Participants page](screenshots/03-participants.png)
+![Participants with meter assignments and issued contracts expanded](screenshots/03-participants.png)
 
 ## Adding a Participant
 
@@ -77,7 +77,11 @@ upcoming** (the default), **Needs attention**, **No metering point** and
 **Ended**. Select the active tab again or choose **Current & upcoming** to return
 to the default list.
 
-Search by name, email or postal address within the selected tab.
+When someone has several entries, a row with a single meter shows its
+location or meter ID below the name. This helps tell a flat and a parking
+space apart.
+
+Search by name, email, postal address or the meter label shown in the row.
 You can combine a town and surname in either order and omit accents.
 If another tab has a match and this one has none,
 choose **Show ended** or **Show current and upcoming** to switch tabs and
@@ -105,6 +109,16 @@ Account and login data are excluded. Check separately whether the request
 covers those records. Readings cover personal assignment periods only.
 See the [archive contents](https://github.com/splattner/openzev/blob/main/docs/specs/2026-12-participant-data-export.md)
 for details.
+
+### Check assignments and issued contracts
+
+Select the arrow or click the address in a participant's row. **Meter assignments**
+shows each assignment's dates alongside the meter's current ID and location.
+Select the ID to search for it in **Metering Points**.
+
+Under **Issued contracts**, find the document number, version and date.
+Anyone with access to the page can download the exact PDF without issuing
+a new version or sending anything to the participant.
 
 ## Participant Account Access
 
@@ -194,14 +208,15 @@ for the required steps and upgrade effects.
 
 ## Participation Contract
 
-**Contract PDF** on a participant's row downloads their participation
-contract, filled from the ZEV settings (including the contract notes on the
-**Documents & emails** tab), the participant's details and the tariffs.
+With write access, **Contract PDF** issues and downloads a participation
+contract using the participant's details, tariffs and ZEV settings, including
+the contract notes on the **Documents & emails** tab. If the content has
+changed, the next download issues a new numbered version. Otherwise it
+returns the existing PDF.
 
-Every contract is kept exactly as issued, with a document number. Downloading
-again returns the same version while nothing has changed; once the
-participant's details, the tariffs or the settings change, the next download
-issues a new numbered version, and the earlier ones stay on record.
+For viewers and archived memberships, **Contract PDF** downloads the latest
+issued version. To retrieve a particular version, expand the row and look under
+[Issued contracts](#check-assignments-and-issued-contracts).
 
 ## Editing Participant Details
 

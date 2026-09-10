@@ -2,7 +2,7 @@ import { act, createElement, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MemoryRouter } from 'react-router-dom'
 import { MantineProvider } from '@mantine/core'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, QueryObserver } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { waitForCondition } from './helpers/waitForCondition'
 import type { Participant, ParticipantInput } from '../src/types/api'
@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
     zevId: 'A', userId: 1, session: 0, relation: 'manager', write: vi.fn(), remove: vi.fn(), anonymize: vi.fn(), onboardingWrite: vi.fn(), toast: vi.fn(),
     mapTiles: vi.fn().mockResolvedValue(null),
     fetchExport: vi.fn(), download: vi.fn(), saveBlob: vi.fn(),
+    issueContract: vi.fn(),
     form: null as ComponentProps<typeof ParticipantFormModal> | null,
     cards: null as ComponentProps<typeof ParticipantCardsSection> | null,
     toolbar: null as ComponentProps<typeof ParticipantToolbar> | null,
@@ -36,6 +37,7 @@ vi.mock('../src/lib/api/exports', () => ({ fetchParticipantDataExport: state.fet
 vi.mock('../src/lib/downloadBlob', () => ({ downloadBlob: state.saveBlob }))
 vi.mock('../src/lib/api/zev', async importOriginal => ({
     ...await importOriginal(), createParticipant: state.write, updateParticipant: state.write, deleteParticipant: state.remove, anonymizeParticipant: state.anonymize,
+    downloadParticipantContractPdf: state.issueContract,
     sendOnboardingLink: state.onboardingWrite, getOnboardingLink: state.onboardingWrite, revokeOnboardingLink: state.onboardingWrite,
     fetchParticipants: async () => participants, fetchBuildingMapTiles: state.mapTiles, fetchBuildings: async () => [],
 }))
@@ -132,6 +134,26 @@ it('suspends a mounted map during refresh and respects a new provider or disable
     await act(async () => { await client.invalidateQueries({ queryKey: key }) })
     await waitForCondition(() => !host(), 'disabled map')
     expect(client.getQueryData(key)).toBeNull()
+})
+
+it('refreshes only the issued contract’s participation when its first history read is still pending', async () => {
+    const queryKey = queryKeys.zev.participantHistory('A', 'pA')
+    const other = queryKeys.zev.participantHistory('A', 'other')
+    client.setQueryData(other, [])
+    const pending = Promise.withResolvers<number[]>()
+    const read = vi.fn().mockReturnValueOnce(pending.promise).mockResolvedValue([2, 1])
+    const observer = new QueryObserver(client, { queryKey, queryFn: read })
+    const unsubscribe = observer.subscribe(() => undefined)
+    try {
+        state.issueContract.mockResolvedValueOnce(undefined)
+        await act(async () => state.cards!.onDownloadContract(participants[0]))
+        pending.resolve([1])
+        await vi.waitFor(() => expect(observer.getCurrentResult().data).toEqual([2, 1]))
+        expect(read).toHaveBeenCalledTimes(2)
+        expect(client.getQueryState(other)?.isInvalidated).toBe(false)
+    } finally {
+        unsubscribe()
+    }
 })
 
 it.each([
@@ -286,6 +308,26 @@ it('hides ended participants until the Ended tab is chosen', async () => {
     expect(state.cards!.filteredParticipants.map(({ participant }) => participant.id)).toEqual(['ended'])
 })
 
+it('shows and searches a single meter label only for repeated parties in this community', async () => {
+    const shared = { ...participants[0], party: 'shared' }
+    const garage = { meter_id: 'CH-1', location_description: 'Garage 4' }
+    const flat = { meter_id: 'CH-2', location_description: ' ' }
+    client.setQueryData(queryKeys.zev.participants('A'), [
+        { ...shared, id: 'garage', metering_points: [garage] },
+        { ...shared, id: 'flat', metering_points: [flat] },
+        { ...shared, id: 'several', metering_points: [garage, flat] },
+        { ...participants[0], id: 'other', party: 'unique', metering_points: [garage] },
+        { ...participants[1], party: 'unique', metering_points: [garage] },
+    ])
+    await render()
+    expect(Object.fromEntries(state.cards!.participantCards.map(row => [row.participant.id, row.meterLabel])))
+        .toStrictEqual({ garage: 'Garage 4', flat: 'CH-2', several: undefined, other: undefined })
+    act(() => state.toolbar!.onSearchTermChange('garage name'))
+    expect(state.cards!.filteredParticipants.map(row => row.participant.id)).toEqual(['garage'])
+    act(() => state.toolbar!.onSearchTermChange('CH-2'))
+    expect(state.cards!.filteredParticipants.map(row => row.participant.id)).toEqual(['flat'])
+})
+
 it('keeps the query when revealing a matching participant in another view', async () => {
     client.setQueryData(queryKeys.zev.participants('A'), [
         { ...participants[0], id: 'current', first_name: 'Mélanie' },
@@ -404,8 +446,8 @@ for (const change of ['community', 'permission', 'account'] as const) {
             await waitForCondition(() => client.getMutationCache().getAll()[0].state.status === outcome, 'onboarding request completion')
             expect(container.textContent).not.toContain(link.onboarding_url)
             expect(state.toast).not.toHaveBeenCalled()
-            if (outcome === 'success') expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.zev.participants('A') })
-            expect(invalidate).not.toHaveBeenCalledWith({ queryKey: queryKeys.zev.participants('B') })
+            if (outcome === 'success') expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.zev.participants('A'), exact: true })
+            expect(invalidate).not.toHaveBeenCalledWith(expect.objectContaining({ queryKey: queryKeys.zev.participants('B') }))
         })
     }
     it(`drops an open revoke confirmation after changing ${change}`, async () => {
@@ -442,11 +484,14 @@ for (const change of ['community', 'permission', 'account'] as const) {
     })
 }
 
-it('shows an onboarding result in its submitting scope', async () => {
+it('shows an onboarding result without refetching open history', async () => {
+    const key = queryKeys.zev.participantHistory('A', 'pA')
+    client.setQueryData(key, { assignments: [], contracts: [] })
     state.onboardingWrite.mockResolvedValue(link)
     act(() => state.cards!.onSendOnboardingLink('pA'))
     await waitForCondition(() => !!container.textContent?.includes(link.onboarding_url), 'onboarding notice visible')
     expect(state.toast).toHaveBeenCalledWith('pages.participants.messages.onboardingLinkSent', 'success')
+    expect(client.getQueryState(key)?.isInvalidated).toBe(false)
 })
 
 it('rejects a participant write queued before its scope changes', async () => {
