@@ -1,0 +1,19 @@
+.metering-assignment-main {
+  display: grid;
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  gap: 0.15rem;
+  font-size: var(--font-size-14);
+}
+
+.metering-assignment-main > .muted {
+  font-size: var(--font-size-13);
+}
+
+.metering-assignment-line {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  flex-wrap: wrap;
+}

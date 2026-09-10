@@ -275,7 +275,6 @@
 }
 
 .metering-point-actions,
-.metering-assignment-line,
 .metering-assignment-actions {
   display: flex;
   align-items: center;
@@ -382,19 +381,6 @@
 
 .metering-assignment-row.is-ended {
   color: var(--text-muted);
-}
-
-.metering-assignment-main {
-  display: grid;
-  min-width: 0;
-  max-width: 100%;
-  overflow-wrap: anywhere;
-  gap: 0.15rem;
-  font-size: var(--font-size-14);
-}
-
-.metering-assignment-main > .muted {
-  font-size: var(--font-size-13);
 }
 
 .metering-no-assignments {

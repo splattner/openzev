@@ -2,7 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { Invoice, InvoicePeriodParticipantRow } from '../src/types/api'
 import { createSearch } from '../src/lib/search'
 import { filterInvoiceRows, invoiceRowCounts, searchInvoiceRows } from '../src/features/invoices/invoiceRowFilters'
-import { invoiceRowIssues, invoiceRowProgress, repeatedParties } from '../src/features/invoices/invoiceRowState'
+import { invoiceRowIssues, invoiceRowProgress } from '../src/features/invoices/invoiceRowState'
+import { repeatedParties } from '../src/lib/participantFormat'
 
 const invoice: Invoice = {
     id: 'i1', invoice_number: 'INV-1', zev: 'z1', zev_name: 'Community A', participant: 'p1', participant_name: 'Anna',
@@ -34,7 +35,7 @@ const states = (row: InvoicePeriodParticipantRow) =>
     Object.fromEntries((invoiceRowProgress(row) ?? []).map(({ step, state }) => [step, state]))
 
 const search = (period: InvoicePeriodParticipantRow[], term: string) =>
-    searchInvoiceRows(period, createSearch(term), repeatedParties(period))
+    searchInvoiceRows(period, createSearch(term), repeatedParties(period.map(row => row.party_id)))
 
 describe('invoice row filters', () => {
     it('matches visible names and invoice references in any order, ignoring case and accents', () => {
@@ -224,7 +225,6 @@ describe('invoice step reasons', () => {
 
 describe('repeated parties', () => {
     it('finds the parties holding more than one row', () => {
-        const party = (id: string, partyId: string) => ({ ...base, participant_id: id, party_id: partyId })
-        expect([...repeatedParties([party('a', 'x'), party('b', 'y'), party('c', 'x'), party('d', 'z'), party('e', 'w')])]).toEqual(['x'])
+        expect([...repeatedParties(['x', 'y', 'x', 'z', undefined, undefined])]).toEqual(['x'])
     })
 })

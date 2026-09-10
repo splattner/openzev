@@ -1210,8 +1210,9 @@ the account's role everywhere.
   Selecting one
   calls `setSelectedZevId(zev)` (as the scope-line community switch does — which also
   saves the admin's `preferred_zev`, as any switch does) and opens
-  `/participants?focus=<participant>` (`/participants` when the account is an
-  owner with no participant record). Memberships are edited there, not here.
+  `/participants?focus=<participant>` for the first live participation,
+  falling back to the first listed participation. A grant without a participant
+  record opens `/participants`.
 - **Stats:** accounts, accounts with two-factor, accounts without a community
   (non-admin accounts with no membership: the ones waiting for access or a
   participant link), accounts the MFA policy names that have not enrolled
@@ -1595,8 +1596,10 @@ Viewers retain annual statement exports only among these two job types.
 | Send onboarding link | `/{id}/send-onboarding-link/` | POST | admin or `can_manage` | Email an eligible participant's sign-in link |
 | Copy onboarding link | `/{id}/onboarding-link/` | POST | admin or `can_manage` | Return an eligible participant's link without emailing |
 | Revoke onboarding link | `/{id}/revoke-onboarding-link/` | POST | admin or `can_manage` | Revoke the link without changing the account |
-| Contract PDF (read) | `/{id}/contract-pdf/` | GET | authenticated (self or admin/owner) | Stream the latest issued contract snapshot; 404 before the first issuance. Never mints a version. |
-| Contract PDF (issue) | `/{id}/contract-pdf/` | POST | authenticated (self or admin/owner) | Issue or reuse the persisted versioned contract snapshot and stream it as PDF (see SPEC-2026-08-contract-pdf-redesign) |
+| Participant history | `/{id}/history/` | GET | admin or `can_view` | Dated assignments and issued contract metadata for this participation |
+| Contract version | `/{id}/contract-versions/{version}/` | GET | admin or `can_view` | Download the selected frozen PDF and audit the download. Missing versions return 404. |
+| Contract PDF (read) | `/{id}/contract-pdf/` | GET | `can_view` or the linked participant within read scope | Stream the latest issued contract snapshot. Returns 404 before the first issuance. |
+| Contract PDF (issue) | `/{id}/contract-pdf/` | POST | admin (any ZEV) or manager (active ZEV) | Issue or reuse the persisted versioned contract snapshot and stream it as PDF (see SPEC-2026-08-contract-pdf-redesign) |
 | Link account | `/{id}/link-account/` | POST | admin only | Link an existing non-admin account; it may already hold participant rows here or elsewhere (#761). An admin account → 400 |
 | Unlink account | `/{id}/unlink-account/` | POST | admin only | Detach the account and revoke its onboarding link in one transaction; refused if it would remove the last manager |
 | Anonymise | `/{id}/anonymize/` | POST | admin or `can_manage` | Confirm the full name, remove this ended membership's contact and revoke its access. Keep shared parties, independent accounts, dated roles and accounting history. |
@@ -1607,6 +1610,22 @@ invoices. The [retention spec](2026-12-participant-retention.md) defines
 blockers, the audit payload and restrictions on archived participants.
 These rows remain readable by authorised staff. Issued contracts can be read,
 while editing, linking accounts, onboarding and issuing contracts are refused.
+
+Managers and viewers retain history and version access in a disabled ZEV.
+A participant link alone grants neither, even with access to another ZEV.
+Both reads accept the `zev_id` filter and restrict results to the participant
+and its community. Downloading a positive version records `contract.download`
+without issuing or delivering a contract.
+
+`GET /{id}/history/` returns two unpaginated arrays.
+
+- `assignments` keeps each window distinct, ordered by `-valid_from`,
+  `-created_at`, then `id`. Each has an assignment `id` (UUID), ISO dates
+  `valid_from` and nullable `valid_to`, and `allocation_mode` (`personal` or
+  `community`). The strings `meter_id` and `location_description` come from
+  the current meter record, including for ended windows.
+- `contracts` lists `version` (integer, descending), `document_number` (string)
+  and `rendered_on` (ISO date). Only a version download reads the PDF.
 
 ### 8.4 Participant onboarding links
 
@@ -2024,6 +2043,8 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 | POST | `/participants/{id}/send-onboarding-link/` | admin or `can_manage` | Email onboarding link |
 | POST | `/participants/{id}/onboarding-link/` | admin or `can_manage` | Copy onboarding link |
 | POST | `/participants/{id}/revoke-onboarding-link/` | admin or `can_manage` | Revoke onboarding link |
+| GET | `/participants/{id}/history/` | IsAuthenticated, BaseZevScopedPermission | Assignment windows and contract versions (§8.3) |
+| GET | `/participants/{id}/contract-versions/{version}/` | IsAuthenticated, BaseZevScopedPermission | Stored PDF for one issued version (§8.3) |
 | GET | `/participants/{id}/contract-pdf/` | IsAuthenticated | Read the issued participation contract (404 before the first issuance; never mints) |
 | POST | `/participants/{id}/contract-pdf/` | IsAuthenticated | Issue the participation contract (issues or reuses the persisted versioned snapshot) |
 | POST | `/participants/{id}/link-account/` | admin only | Link user account to participant |
@@ -2413,6 +2434,7 @@ prior readings for that community, including rows outside the new seed window.
 | `test_disabled_zev_scoping.py` | 5 | 28 | Creation, existing-row writes, participant visibility and reactivation (§7.1a) |
 | `test_purge.py` | 2 | 10 | Purge eligibility, name confirmation, audit, protected rows, retained history and shared document files (§7.1b) |
 | `test_zev_id_filter.py` | 5 | 19 | ZEV narrowing and metering UUID filters on lists and detail routes |
+| `test_participant_history.py` | 1 | 6 | Assignment windows and ordering, exact PDF and audit event, empty history, missing versions, community permissions and disabled ZEV reads |
 | `test_transfer.py` | 15 | 131 | Whole-ZEV archive shape, round-trip, rejected archives, schema parity, transfer endpoints, percentage-band/dynamic-source/party/building sections |
 | `test_geocoding.py` | 5 | 30 | Building footprint cache, warm tasks for buildings, dispatch after commit, feature flag, address-free lookup and cache failure logs including Celery |
 | `test_geocode_participants_command.py` | 2 | 6 | Building cache backfill, sanitized command errors, geocoding flag endpoint |

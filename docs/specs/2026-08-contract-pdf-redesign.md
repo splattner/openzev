@@ -76,14 +76,12 @@ FADP) before release.
 
 ## 3. Actors, permissions, and ZEV scope
 
-Unchanged from the invoice lifecycle spec (§5.7 of
-`2026-03-invoice-lifecycle-and-communication.md`). Restated for completeness:
-
 | Actor | Capability |
 |---|---|
-| `admin` | Download any contract PDF; read/update/reset the contract template via the admin template editor |
-| `zev_owner` | Download any contract PDF of their own ZEV |
-| `participant` | Download only their own contract PDF |
+| Admin | Issue and read versions for any participant, including disabled ZEVs. Manage the contract template. |
+| Manager | Read versions for participants in the managed ZEV. Issue while the ZEV is active. |
+| Viewer | Read issued versions in the ZEV. |
+| Participant only | Read the latest issued PDF of their own participation within read scope. Delivered copies follow the inbox rules. |
 | `guest` | None |
 
 Endpoint: `/api/v1/zev/participants/{pk}/contract-pdf/` — DRF action
@@ -774,10 +772,13 @@ The contract is no longer a throwaway render of mutable state:
 - **Retention.** Both foreign keys are `SET_NULL`: deleting a participant or
   ZEV retains the issued snapshots as an immutable archive
   (`document_number` + the audit log keep the traceability; the retained
-  `zev` column survives participant deletion). There is deliberately **no
-  historical-download endpoint yet** — the API streams the latest issue only;
-  earlier versions exist in the archive for future retrieval (known
-  limitation).
+  `zev` column survives participant deletion). The history endpoints require
+  a participant that still exists, so detached snapshots remain inaccessible
+  through them.
+- **Issued contracts.** [Participant history](2026-03-community-and-access.md#83-participant-actions)
+  retrieves the selected snapshot. The API keeps the latest download's
+  participant-based naming convention. The history panel saves
+  `{document_number}_v{version}.pdf` to match the entry the user selected.
 - **`issue_contract_pdf(participant)`** renders, hashes, and either reuses
   the latest stored snapshot (unchanged content — same bytes, no new
   version) or mints a new version. `generate_contract_pdf` stays as the pure

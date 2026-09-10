@@ -25,6 +25,7 @@ import { queryKeys } from '../../lib/api/queryKeys'
 import { invalidateReadingQueries } from '../../lib/api/invalidateReadingQueries'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { todayBusinessIso } from '../../lib/dates'
+import { isAssignmentCurrent, METERING_POINT_FILTER_KEYS } from '../../lib/meteringPoints'
 import { formatParticipantName } from '../../lib/participantFormat'
 import { createSearch } from '../../lib/search'
 import { useToast } from '../../lib/toast'
@@ -40,9 +41,7 @@ import {
     getMeteringPointHealthWindow,
     getNextAssignmentGuidance,
     groupMeteringPointsByBuilding,
-    isAssignmentCurrent,
     isMeteringPointHolderLess,
-    METERING_POINT_FILTER_KEYS,
     meteringPointFieldErrors,
     meteringPointNeedsAttention,
     METERING_POINT_SORT_KEY,

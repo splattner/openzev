@@ -96,14 +96,3 @@ export function invoiceRowProgress(row: InvoicePeriodParticipantRow, work: Invoi
     }
     return INVOICE_PROGRESS_STEPS.map((step) => ({ step, ...steps[step] }))
 }
-
-/** Parties that hold more than one of these rows (a flat and a parking space). */
-export function repeatedParties(rows: InvoicePeriodParticipantRow[]): ReadonlySet<string> {
-    const seen = new Set<string>()
-    const repeated = new Set<string>()
-    for (const { party_id: party } of rows) {
-        if (seen.has(party)) repeated.add(party)
-        seen.add(party)
-    }
-    return repeated
-}

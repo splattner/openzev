@@ -246,6 +246,27 @@ class MeteringPointAssignmentSerializer(serializers.ModelSerializer):
 
         return attrs
 
+
+class ParticipantAssignmentSerializer(serializers.ModelSerializer):
+    meter_id = serializers.CharField(source="metering_point.meter_id")
+    location_description = serializers.CharField(source="metering_point.location_description")
+
+    class Meta:
+        model = MeteringPointAssignment
+        fields = ["id", "meter_id", "location_description", "valid_from", "valid_to", "allocation_mode"]
+
+
+class IssuedContractSerializer(serializers.Serializer):
+    version = serializers.IntegerField()
+    document_number = serializers.CharField()
+    rendered_on = serializers.DateField()
+
+
+class ParticipantHistorySerializer(serializers.Serializer):
+    assignments = ParticipantAssignmentSerializer(many=True)
+    contracts = IssuedContractSerializer(many=True)
+
+
 def current_roles(party) -> list[dict]:
     """``party``'s roles active today or later (#761); reads ``party.roles``
     from a prefetch when there is one."""
