@@ -209,16 +209,9 @@ Many meters show "Missing". Diagnose the gaps with
 
 ### "Cannot send invoice" / Email failed
 
-**Problem:** Invoice marked **Sent** but email delivery failed.
-
-**Fix:**
-1. Check participant email in **Participants** — is it correct?
-2. Open **Billing → Emails** → **View history** — see the error message
-3. Correct email address if wrong
-4. Click **Retry** there to try the same address again; after correcting the
-   address, use **Send Email** (approved) or **More → Resend Email** (sent) on
-   the invoice instead. A paid invoice can't be sent again: download the PDF and
-   send it yourself
+Check the recipient and error in [email history](09-invoice-management.md#email-history).
+Follow the [recovery steps](10-email-configuration.md#email-failed-or-not-received)
+to retry, send to a corrected address or deliver the PDF manually.
 
 ### Invoice appears but participant hasn't received email
 

@@ -32,9 +32,7 @@ def compute_period_overview(*, zev, period_start: date_type, period_end: date_ty
     Include every member of the generation batch. An exact-period invoice
     keeps its row even if participation dates have since changed.
     """
-    # Newest invoice wins per participant (deterministic across readiness and
-    # overview), and the queryset carries the prefetch + annotation the list
-    # view uses so full serialization of every row stays at one query each.
+    # Match readiness by taking the newest invoice for each participant.
     invoice_rows = Invoice.objects.filter(
         zev=zev,
         period_start=period_start,
@@ -54,9 +52,7 @@ def compute_period_overview(*, zev, period_start: date_type, period_end: date_ty
             InvoiceReadingImpact.objects.filter(invoice=OuterRef("pk"), resolved_at__isnull=True)
             .order_by().values("invoice").annotate(total=Count("id")).values("total")
         ),
-        last_email_status=Subquery(
-            EmailLog.objects.filter(invoice=OuterRef("pk")).order_by("-created_at", "-id").values("status")[:1]
-        )
+        **EmailLog.latest_invoice_annotations(),
     )
     invoice_map: dict[UUID, Invoice] = {}
     for invoice in invoice_rows:

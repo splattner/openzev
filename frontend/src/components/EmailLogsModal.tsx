@@ -1,5 +1,6 @@
-import { type EmailLog } from '../types/api'
-import type { RefObject } from 'react'
+import type { ReactNode, RefObject } from 'react'
+import type { EmailLog } from '../types/api'
+import { paymentErrorText } from '../features/invoices/paymentReference'
 import { formatDateTime, useAppSettings } from '../lib/appSettings'
 import { useTranslation } from 'react-i18next'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -9,21 +10,21 @@ import { FormModal } from './FormModal'
 
 interface EmailLogsModalProps {
     invoiceNumber: string
-    emailLogs: EmailLog[]
-    isOpen: boolean
+    emailLogs?: EmailLog[]
+    feedback?: ReactNode
+    deliveryLink?: ReactNode
     onClose: () => void
-    onRetry?: (emailLogId: string) => void
-    isRetrying?: boolean
+    retry?: { logId: string; submit: () => void; pending: boolean }
     returnFocusRef?: RefObject<HTMLElement | null>
 }
 
 export function EmailLogsModal({
     invoiceNumber,
     emailLogs,
-    isOpen,
+    feedback,
+    deliveryLink,
     onClose,
-    onRetry,
-    isRetrying = false,
+    retry,
     returnFocusRef,
 }: EmailLogsModalProps) {
     const { t } = useTranslation()
@@ -36,18 +37,19 @@ export function EmailLogsModal({
         unknown: t('pages.invoices.emailLogs.status.unknown'),
     }
 
-    if (!isOpen) return null
-
     return (
         <FormModal
-            isOpen={isOpen}
+            isOpen
+            dirty={false}
             title={t('pages.invoices.emailLogs.title', { number: invoiceNumber })}
             onClose={onClose}
             returnFocusRef={returnFocusRef}
         >
-            {emailLogs.length === 0 ? (
+            {feedback}
+            {emailLogs?.length === 0 && (
                 <p className="email-logs-empty">{t('pages.invoices.emailLogs.empty')}</p>
-            ) : (
+            )}
+            {!!emailLogs?.length && (
                 <div className="email-logs-list">
                     {emailLogs.map((log) => (
                         <div key={log.id} className="email-log">
@@ -68,21 +70,21 @@ export function EmailLogsModal({
                                 {log.sent_at && <div>{t('pages.invoices.emailLogs.sent')} {formatDateTime(log.sent_at, settings)}</div>}
                             </div>
 
-                            {log.error_message && (
+                            {(log.payment_error || log.error_message) && (
                                 <div className="email-log-error">
-                                    {log.error_message}
+                                    {paymentErrorText(t, log.payment_error) ?? log.error_message}
                                 </div>
                             )}
 
-                            {log.status === 'failed' && onRetry && (
+                            {retry && retry.logId === log.id && (
                                 <button
                                     className="button button-primary button-compact"
-                                    onClick={() => onRetry(log.id)}
-                                    disabled={isRetrying}
+                                    onClick={retry.submit}
+                                    disabled={retry.pending}
                                     type="button"
                                 >
                                     <FontAwesomeIcon icon={faRotate} fixedWidth />
-                                    {isRetrying ? t('pages.invoices.emailLogs.retrying') : t('pages.invoices.emailLogs.retry')}
+                                    {retry.pending ? t('pages.invoices.emailLogs.retrying') : t('pages.billingEmails.retry')}
                                 </button>
                             )}
                         </div>
@@ -90,7 +92,8 @@ export function EmailLogsModal({
                 </div>
             )}
 
-            <div className="actions-row actions-row-end email-logs-footer">
+            <div className="actions-row actions-row-end actions-row-wrap email-logs-footer">
+                {deliveryLink}
                 <button className="button button-secondary" onClick={onClose} type="button">
                     <FontAwesomeIcon icon={faXmark} fixedWidth />
                     {t('common.close')}

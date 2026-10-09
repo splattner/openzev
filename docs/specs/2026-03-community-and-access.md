@@ -1721,6 +1721,7 @@ reaches every ZEV-scope route and sees its pages read-only
 | `/documents` | ZEV scope | `ParticipantDocumentsPage` (what was delivered to the community's participants, and where to issue or upload: the participant inbox's outbox, [participant document inbox §7.2](2026-11-participant-document-inbox.md)); `/billing/documents`, the old billing tab, redirects here |
 | `/billing/statements` | any authenticated | alias → `/reports` (the annual-statement ZIP moved there with the other yearly documents) |
 | `/billing/periods` | ZEV scope | compatibility alias → `/`, where period work lives on manager Overview |
+| `/billing/emails?invoice_id` | ZEV scope | **Go to Emails** from invoice history selects one invoice. Switching tabs clears `invoice_id`. |
 | `/billing/invoices?period_start&period_end` | ZEV scope | deep link from the Overview period table preselects that period |
 | `/billing` | ZEV scope | alias → `/billing/invoices` |
 | `/invoices` | ZEV scope | alias → `/billing/invoices` (query preserved) |

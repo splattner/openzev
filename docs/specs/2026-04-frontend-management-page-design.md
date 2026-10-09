@@ -101,7 +101,7 @@ defined by shared frontend primitives and CSS contracts.
 | `frontend/src/components/FormModalFooter.tsx` | `FormModalFooter`, `FormModalCancelButton` | Cancel (`button-secondary`, `type="button"`) then the primary submit (`formId` when the footer sits outside its form); `compact`, icons and labels optional. Cancel goes through the surrounding `FormModal`'s dirty guard; in the tariff pane the page's own guard wraps `onCancel`. |
 | `frontend/src/components/Disclosure.tsx` | `Disclosure` | Native `details/summary` with `.disclosure` styling (+/− marker, muted summary, focus ring): props `summary`, `children`, `defaultOpen`, controlled `open`/`onOpenChange` (fired only on a real change), `lazy` (body mounted only while open) and a host `className` modifier (`overview-period-details`, `tariff-overview-history`, `disclosure-sm`). Used by the billing period cards and history, the tariff list history and pane sections, and the import protocol's technical details. |
 | `.disclosure-toggle` (+ `.disclosure-toggle-icon`) | show-more and row-expansion buttons | The chevron turns over when `aria-expanded` is true. Participants and Metering Points share `RowExpansionButton` and `toggleOnRowClick`. Other uses include `HeldReadingsPanel`, `ZevEmailTemplateFields` and the tariff pane's folded versions. |
-| `frontend/src/components/EmailLogsModal.tsx` | `EmailLogsModal` | Uses `FormModal` for delivery history with retry actions and semantic status badges. |
+| `frontend/src/components/EmailLogsModal.tsx` | `EmailLogsModal` | Uses `FormModal` for read-only invoice history or delivery history with permitted retries on Emails. |
 | `frontend/src/components/PeriodSelector.tsx` | `PeriodSelector` | Billing-interval navigation and optional custom ranges. Callers own period URL state and the aligned navigation floor. `compact` (whole periods) renders labelled chevron buttons around a one-line trigger naming the period via `billingPeriodName` (`lib/billingPeriod.ts`), with the exact dates in its tooltip and menu; the year's other names sit invisibly in the same cell so the trigger keeps a stable width. A whole-period selector (`allowCustomRange={false}`) steps from any range to the nearest whole periods (`adjacentBillingPeriod`); in `compact` mode a range that is not a whole period keeps its dates under a warning badge (`common.periodSelector.notBillingPeriod`), elsewhere under the **Custom** info badge. A calendar can take `shortcuts` (show the matching shortcut label) and `stepRange` for stepping unaligned dates. |
 | `frontend/src/components/YearPicker.tsx` | `YearPicker` | Native year control with `years`, `value`, `onChange`, optional `disabled`, required translated `label`, optional `id`, `visibleLabel` (default true), and `className`. It generates an associated id when omitted; hidden labels use `aria-label`. Range/default/rollover policy stays with the caller. |
 | `frontend/src/components/tableSorting.tsx` | `SortableHeader`, `ResponsiveTableHead`, `useTableSorting` | Shared accessible headings and raw-value TanStack sorting for record tables with custom row/card markup; contract and coverage in §7.2. |
@@ -703,11 +703,13 @@ These pages define the current management-page reference set.
 
 - File: `frontend/src/pages/BillingEmailsPage.tsx`
 - Route: `/billing/emails`
-- Query key: selected-ZEV invoice list filtered to `approved,sent,paid`
-- Pattern: one labelled delivery-status select, latest-state badges, secondary **View
-  history** buttons, primary failed-delivery retry, and on-demand
-  `EmailLogsModal` history. Empty states are `EmptyState`: none emailed yet
-  (filter hidden), or none matching the filter (with **Show all**).
+- Query key: `queryKeys.invoices.list(selectedZevId, filters)` with
+  `{ status: 'approved,sent,paid' }` or `{ invoice_id }` for one invoice.
+- **View history** opens delivery attempts and offers **Retry** under the
+  [invoice retry rules](2026-03-invoice-lifecycle-and-communication.md#73-email-retry).
+  Hide the status select on an empty list and offer **Show all** for no
+  matches. For a single invoice show **Clear invoice filter** instead of
+  the select, even if the invoice is unavailable.
 
 #### `ImportsPage`
 
@@ -785,7 +787,7 @@ These pages define the current management-page reference set.
 - Browser behavior: `frontend/screenshots/page-anatomy.spec.ts`, via `npm run test:browser`, covers page states, scope transitions, retained drafts, keyboard filtering and narrow layouts. Fixtures validate scoped requests; removal scenarios explicitly allow old-scope requests during reconciliation, then require the remaining scope. Captured images are manual-review artifacts, not baseline comparisons.
 - Shared pieces (UI patterns phase 2): `frontend/tests/form-modal.test.ts` (size classes, the dirty guard on X, Escape, scrim and footer Cancel, keep/discard, undone change, explicit `dirty`, `beforeunload`, router blocker), `tariff-draft-guard.test.ts` (the router-free and router halves of `useDraftGuard`), `disclosure.test.ts` and `app-tabs.test.ts` (class mapping, keyboard, refs, scrolling and observer cleanup); browser: `screenshots/app-shell.spec.ts` covers tab scrolling, template rows, bell placement and backdrop gutters. `screenshots/dialog-modality.spec.ts` asserts the guard over Mantine select and calendar controls.
 - Meter drafts: `frontend/tests/metering-draft-scope.test.ts` — dialog retention/reset, original-community cache invalidation after remount or navigation, and suppression after account/session cache resets.
-- Email history/retry: `frontend/tests/billing-email-history.test.ts` — request ordering, close/reopen, obsolete read/write completions across account/community changes, and the two empty states (nothing emailed yet, no match with **Show all**).
+- `frontend/tests/billing-email-history.test.ts` covers scope changes, stale responses, invoice filters, empty states and delayed retries.
 - Dialogs and paired charts: unit tests cover ownership and focus; browser tests cover inertness, popups, operation feedback, and chart sizing (`confirm-dialog`, `modal-stack`, `form-modal`, `typed-confirmation`, `dialog-behavior`, `dialog-modality`, `confirmation-operations`, `balance-chart-layout`).
 - Write lifetime: `frontend/tests/write-scope.test.ts` covers stable identity, StrictMode replay, account/community/capability changes and return transitions, unmount and explicit all-community writes. Consumer tests retain coverage for dialog resets and delayed completions; `imports-wizard.test.ts` also rejects queued upload/single-delete/bulk-delete dispatch after scope replacement.
 - Shared behavior: `billing-period-params.test.ts` covers calendar validation, canonical/legacy precedence, page defaults/minima, readiness, scope/interval reconciliation (including `align`: a carried-over range becomes the new community's whole period, a deep link within one community stays, a rejected link is replaced by the period shown), reload/back navigation, query/hash preservation and history policy. `invoice-presentation.test.ts` covers PDF states, missing-invoice rows, delivery annotation precedence, read-only rows, return context, cached failures and admin sorting/filtering/pagination. `screenshots/shared-page-behavior.spec.ts` checks period deep links, reload/back navigation, delayed interval data, routed tabs, Participants/Tariffs scope loading/failure/empty and cached-refresh states, console errors and desktop/400px layouts through the real app.
@@ -800,6 +802,7 @@ These pages define the current management-page reference set.
   | `invoice-email-lock.test.ts` | Real mutations with held-open requests: row and batch sends lock each other; a row send is followed through the overview, announced once, and dropped on a period change |
   | `billing-period-params.test.ts`, `billing-period-alignment.test.ts` | URL rejection, historical ranges and interval reconciliation |
   | `period-selector-compact.test.ts` | Named periods, accessible chevrons and exact dates |
+  | `screenshots/billing-email-history.spec.ts` | Focus, navigation, retry completion and read-only access with a mocked API in CI |
   | `screenshots/billing-presentation.spec.ts` | Four-language desktop/400px geometry, permissions, batch approval during search, Issues filtering during a PDF retry, long identities with every issue, queued lifetimes, polling and the unfinished-work deadline notice (test-driven fake timers); run locally via `test:browser` |
 
 - Route accessibility: `npx vitest run tests/route-accessibility.test.ts` — skip link first and focusing `main` without a location change, one `main` without the top bar, no focus move on first render, query edits or a loading redirect, focus to the new `h1` after sidebar/in-page navigation, a first navigation that replaces history, Back and alias redirects, and retained focus on routed hub tabs, page-placed focus and open dialogs.

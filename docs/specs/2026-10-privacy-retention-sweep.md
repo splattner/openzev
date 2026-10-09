@@ -76,10 +76,10 @@ No model or migration change. A new app `privacy` (in `INSTALLED_APPS`) holds co
 
 ## 5. API contracts
 
-One behaviour change: `POST /invoices/invoices/{id}/retry-email/{email_log_id}/` returns `400`
+If the [latest failed attempt](2026-03-invoice-lifecycle-and-communication.md#73-email-retry)
+has an empty `recipient`, `POST /invoices/invoices/{id}/retry-email/{email_log_id}/` returns `400`
 with `{"error": "The recipient of this attempt was removed by the privacy retention sweep. Send the invoice again."}`
-when the log's `recipient` is `""`, before anything is queued. The order of checks is: log exists
-(`404`), already sent (`400`), recipient blank (`400`), queue.
+without queueing a delivery.
 
 ## 6. Async and integration behavior
 

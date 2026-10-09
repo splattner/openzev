@@ -16,7 +16,7 @@ const cleanups: Array<() => void> = []
 afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
 
 describe('invoice list email summary', () => {
-    it('shows only the latest delivery state and leaves delivery history to the Emails tab', () => {
+    it('shows only the latest delivery state in the progress cell', () => {
         const container = document.createElement('div')
         document.body.appendChild(container)
         const root = createRoot(container)
@@ -63,6 +63,5 @@ describe('invoice list email summary', () => {
         expect(progress?.querySelector<HTMLElement>('[data-step="sent"]')?.dataset.state).toBe('done')
         expect(progress?.querySelector('button, a')).toBeNull()
         expect(container.querySelector('.invoice-row-issues')).toBeNull()
-        expect(container.textContent).not.toContain('pages.invoices.viewLogs')
     })
 })

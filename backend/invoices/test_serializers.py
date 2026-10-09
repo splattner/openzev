@@ -1,4 +1,5 @@
 from decimal import Decimal
+from uuid import UUID
 
 from django.db import connection
 from django.test import TestCase
@@ -6,11 +7,10 @@ from django.test.utils import CaptureQueriesContext
 from rest_framework.test import APIClient
 
 from accounts.models import UserRole
-from invoices.models import EmailLog, InvoiceItem, InvoiceStatus
+from invoices.models import EmailLog, Invoice, InvoiceItem, InvoiceStatus
 from invoices.serializers import InvoiceSerializer
 from invoices.test_helpers import make_invoice, make_participant, make_user, make_zev
 from tariffs.models import TariffCategory
-from testing.factories import assignment_for
 
 
 class InvoiceDescriptionSerializationTests(TestCase):
@@ -37,13 +37,7 @@ class InvoiceDescriptionSerializationTests(TestCase):
 
 
 class InvoiceListPayloadTests(TestCase):
-    """The list endpoint drops the nested ``items``/``email_logs``; detail
-    reads and the period overview keep them (#488).
-
-    The admin invoice view walks every invoice in the instance, so a nested
-    array on the list serializer is paid for once per invoice across the whole
-    dataset. No list consumer reads them.
-    """
+    """Only detail and period responses include items and email logs."""
 
     def setUp(self):
         self.owner = make_user("list_payload_owner", UserRole.USER)
@@ -61,33 +55,36 @@ class InvoiceListPayloadTests(TestCase):
             total_chf=Decimal("0.20"),
         )
         self.log = EmailLog.objects.create(
+            id=UUID(int=1),
             invoice=self.invoice,
             recipient="list@example.com",
             subject="Invoice",
             status=EmailLog.Status.SENT,
         )
-        # A second invoice with **no** email logs: an annotated null must not
-        # be mistaken for a missing annotation (that would send each such
-        # invoice back to the database — the per-row N+1 this shape exists to
-        # avoid).
-        self.no_log_participant = make_participant(self.zev, first="No", last="Logs")
-        self.no_log_invoice = make_invoice(
-            self.zev, self.no_log_participant, InvoiceStatus.SENT
+        unlogged = make_participant(self.zev, first="No", last="Logs")
+        self.no_log_invoice = make_invoice(self.zev, unlogged, InvoiceStatus.SENT)
+
+    def _add_tied_retry(self):
+        retry = EmailLog.objects.create(
+            id=UUID(int=2), invoice=self.invoice, recipient=self.log.recipient,
+            subject="Retry", status=EmailLog.Status.FAILED,
         )
+        EmailLog.objects.filter(pk=retry.pk).update(created_at=self.log.created_at)
+        return retry
 
     def _client(self):
         client = APIClient()
         client.force_authenticate(self.owner)
         return client
 
+    def _assert_latest_email_annotations(self, queries):
+        # Prefetched logs can mask missing annotations in the serialized response.
+        self.assertTrue(any(
+            'AS "last_email_status"' in q["sql"] and 'AS "last_email_log_id"' in q["sql"] for q in queries
+        ), "Expected both latest email annotations in the same invoice query")
+
     @staticmethod
     def _standalone_email_log_queries(captured) -> list[str]:
-        """Queries reading ``invoices_emaillog`` outside the list annotation.
-
-        The annotation is part of the invoice SELECT (… AS
-        "last_email_status"); any other query touching the email-log table is
-        the per-row fallback firing. Matching is case- and quote-insensitive
-        so a renamed/uppercased SQL dialect cannot silently pass."""
         return [
             q["sql"]
             for q in captured
@@ -131,83 +128,40 @@ class InvoiceListPayloadTests(TestCase):
         self.assertEqual(len(body["items"]), 1)
         self.assertEqual(len(body["email_logs"]), 1)
 
-    def test_period_overview_still_returns_email_logs(self):
-        """InvoicePeriodRowsTable renders the email-log count and failure
-        badge off this payload, which builds InvoiceSerializer directly."""
-        # The overview only lists participants with an assignment active in
-        # the period, so give this one a metering point.
-        assignment_for(self.participant)
+    def test_period_overview_returns_logs_and_annotates_the_latest_attempt(self):
+        latest = self._add_tied_retry()
+        with CaptureQueriesContext(connection) as queries:
+            response = self._client().get(
+                "/api/v1/invoices/invoices/period-overview/",
+                {"zev_id": str(self.zev.id), "period_start": "2026-01-01", "period_end": "2026-01-31"},
+            )
 
-        resp = self._client().get(
-            "/api/v1/invoices/invoices/period-overview/",
-            {
-                "zev_id": str(self.zev.id),
-                "period_start": "2026-01-01",
-                "period_end": "2026-01-31",
-            },
-        )
+        self.assertEqual(response.status_code, 200)
+        self._assert_latest_email_annotations(queries)
+        invoices = {row["invoice"]["id"]: row["invoice"] for row in response.json()["rows"]}
+        logged = invoices[str(self.invoice.pk)]
+        self.assertEqual(len(logged["items"]), 1)
+        self.assertCountEqual([log["status"] for log in logged["email_logs"]], ["sent", "failed"])
+        self.assertEqual(logged["last_email_status"], latest.status)
+        self.assertEqual(logged["last_email_log_id"], str(latest.pk))
+        unlogged = invoices[str(self.no_log_invoice.pk)]
+        self.assertIsNone(unlogged["last_email_status"])
+        self.assertIsNone(unlogged["last_email_log_id"])
 
-        self.assertEqual(resp.status_code, 200)
-        rows = [r for r in resp.json()["rows"] if r["invoice"]]
-        by_participant = {r["participant_name"]: r["invoice"] for r in rows}
-        # The no-log invoice row exists too: an invoice stays reachable even
-        # without its own assignment (attention links land on a non-empty
-        # table), so the row with the log is found by participant, not order.
-        self.assertEqual(by_participant[self.participant.full_name]["email_logs"][0]["status"], "sent")
-        self.assertEqual(len(by_participant[self.participant.full_name]["items"]), 1)
-        self.assertIsNone(by_participant[self.no_log_participant.full_name]["last_email_status"])
+    def test_list_annotates_latest_email_without_prefetching_items_or_logs(self):
+        with CaptureQueriesContext(connection) as queries:
+            response = self._client().get("/api/v1/invoices/invoices/")
 
-    def test_list_does_not_query_the_tables_it_no_longer_serializes(self):
-        """The prefetch is dropped along with the fields it fed. Asserting on
-        the tables touched rather than a query count: the count alone would
-        also pass with the prefetch in place, since prefetching is a fixed two
-        extra queries regardless of how many invoices come back.
-
-        Since the nav-regroup readiness work the list does carry
-        ``last_email_status``, but via a subquery annotation inside the one
-        SELECT — never a separate per-row query. The captured SQL must not
-        contain a standalone FROM invoices_emaillog outside the subselect,
-        and the page must stay at a constant query count when rows grow."""
-        with CaptureQueriesContext(connection) as ctx:
-            resp = self._client().get("/api/v1/invoices/invoices/")
-
-        self.assertEqual(resp.status_code, 200)
-        touched = " ".join(q["sql"] for q in ctx.captured_queries)
-        self.assertNotIn("invoices_invoiceitem", touched)
-        # The annotation rides inside the invoice SELECT (… AS "last_email_status");
-        # a prefetch would instead show as its own query with FROM invoices_emaillog.
-        subquery = "LAST_EMAIL_STATUS" in touched.upper()
-        standalone = self._standalone_email_log_queries(ctx.captured_queries)
-        self.assertTrue(
-            subquery,
-            "list must annotate last_email_status instead of reading email logs separately",
-        )
-        self.assertEqual(
-            standalone,
-            [],
-            "list must not query invoices_emaillog outside the annotation subquery",
-        )
-        # The list must fetch last_email_log_id in the same SELECT.
-        self.assertIn(
-            'AS "last_email_log_id"',
-            touched,
-            "list must annotate last_email_log_id in the same invoice SELECT",
-        )
-        # Rows are ordered by (-period_end, participant), so the logged and
-        # the no-log invoice can land in either order — find them by id, not
-        # by position (the period-overview test above pins the same rule).
-        by_id = {r["id"]: r for r in resp.data["results"]}
-        self.assertEqual(
-            by_id[str(self.invoice.id)]["last_email_log_id"], str(self.log.pk)
-        )
+        self.assertEqual(response.status_code, 200)
+        self._assert_latest_email_annotations(queries)
+        self.assertNotIn("invoices_invoiceitem", " ".join(q["sql"] for q in queries))
+        self.assertEqual(self._standalone_email_log_queries(queries), [])
+        by_id = {row["id"]: row for row in response.data["results"]}
+        self.assertEqual(by_id[str(self.invoice.id)]["last_email_log_id"], str(self.log.pk))
         self.assertIsNone(by_id[str(self.no_log_invoice.id)]["last_email_log_id"])
 
     def test_annotated_null_row_stays_constant_query_count(self):
-        """Invoices without email logs must not trigger a per-row fallback
-        query: the annotated null is a value, not a missing annotation. The
-        page costs the same number of queries whether it carries one invoice
-        without logs or many (regression: the fallback fired per no-log
-        invoice, an N+1 that only shows on mixed lists)."""
+        """An annotated null must never trigger a per-invoice fallback."""
         def capture():
             with CaptureQueriesContext(connection) as ctx:
                 resp = self._client().get("/api/v1/invoices/invoices/")
@@ -248,13 +202,7 @@ class InvoiceListPayloadTests(TestCase):
         self.assertEqual(resp.data["last_email_log_id"], str(self.log.pk))
 
     def test_prefetched_latest_email_fields_do_not_query_and_agree_on_ties(self):
-        from invoices.models import Invoice
-
-        newer = EmailLog.objects.create(
-            invoice=self.invoice, recipient="new@example.com", subject="Retry", status="failed",
-        )
-        EmailLog.objects.filter(pk=newer.pk).update(created_at=self.log.created_at)
-        latest = max((self.log, newer), key=lambda log: log.id)
+        latest = self._add_tied_retry()
         for invoice_id, expected in ((self.invoice.pk, latest), (self.no_log_invoice.pk, None)):
             invoice = Invoice.objects.prefetch_related("email_logs").get(pk=invoice_id)
             serializer = InvoiceSerializer()

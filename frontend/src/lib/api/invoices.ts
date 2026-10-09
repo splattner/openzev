@@ -1,3 +1,4 @@
+import { isAxiosError } from 'axios'
 import type {
   AnnualReport,
   BatchApprovalResult,
@@ -6,12 +7,13 @@ import type {
   CreditKind,
   CreditStatus,
   DashboardStats,
-  EmailLog,
   EmailTemplateResponse,
   EmailTemplateMutationResponse,
   Invoice,
   InvoiceCalculation,
+  InvoiceListFilters,
   InvoicePeriodOverview,
+  PaginatedResponse,
   PdfTemplateResponse,
   PdfTemplateMutationResponse,
 } from '../../types/api'
@@ -20,13 +22,20 @@ import { fetchAllPages } from './pagination'
 
 export async function fetchInvoices(
   zevId?: string,
-  options?: { status?: string },
+  options?: InvoiceListFilters,
 ): Promise<Invoice[]> {
   // Without zev_id the API returns invoices across all visible communities (#411).
-  return fetchAllPages<Invoice>('/invoices/invoices/', {
-    ...(zevId ? { zev_id: zevId } : {}),
-    ...(options?.status ? { status: options.status } : {}),
-  })
+  const path = '/invoices/invoices/'
+  const params = { ...options, ...(zevId ? { zev_id: zevId } : {}) }
+  if (params.invoice_id === undefined) return fetchAllPages<Invoice>(path, params)
+  if (!params.invoice_id) return []
+  try {
+    const { data } = await api.get<PaginatedResponse<Invoice>>(path, { params })
+    return data.results.filter(row => row.id === params.invoice_id)
+  } catch (error) {
+    if (isAxiosError(error) && error.response?.status === 400 && error.response.data?.invoice_id) return []
+    throw error
+  }
 }
 
 export async function fetchInvoice(invoiceId: string): Promise<Invoice> {
@@ -268,11 +277,6 @@ export async function openCreditPdf(creditId: string): Promise<void> {
 
 export async function deleteInvoice(invoiceId: string): Promise<void> {
   await api.delete(`/invoices/invoices/${invoiceId}/`)
-}
-
-export async function fetchEmailLogs(invoiceId: string): Promise<EmailLog[]> {
-  const { data } = await api.get<{ email_logs: EmailLog[] }>(`/invoices/invoices/${invoiceId}/`)
-  return data.email_logs || []
 }
 
 export async function retryFailedEmail(invoiceId: string, emailLogId: string): Promise<{ detail: string }> {

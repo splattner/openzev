@@ -21,7 +21,7 @@ it('invalidates participant-dependent views for the submitting community and sha
         invoices.periodOverview('A', ...january), invoices.periodOverview('A', ...february),
         invoices.readiness('A'), invoices.readinessList('A'), invoices.attention('A'),
         invoices.annualReport('A', 2026),
-        invoices.list('A', 'sent'), invoices.list('A', 'paid'), invoices.list(undefined, 'sent'),
+        invoices.list('A', { status: 'sent' }), invoices.list('A', { invoice_id: 'invoice-a' }), invoices.list(undefined, { status: 'sent' }),
         invoices.dashboard(), invoices.detail('invoice-a'), invoices.calculationPreview('invoice-a'),
         invoices.calculationPreview('invoice-without-detail'),
         metering.qualityStatus(...january, 'A'), metering.qualityStatus(...february, 'A', 'meter-a'),
@@ -33,7 +33,8 @@ it('invalidates participant-dependent views for the submitting community and sha
     const unaffected = [
         zev.participants('B'), zev.parties('B'), zev.buildings('B'), zev.partyRoles('B', true), zev.access('B'),
         invoices.periodOverview('B', ...january), invoices.readiness('B'), invoices.readinessList('B'),
-        invoices.attention('B'), invoices.annualReport('B', 2026), invoices.list('B', 'sent'),
+        invoices.attention('B'), invoices.annualReport('B', 2026), invoices.list('B', { status: 'sent' }),
+        invoices.list('B', { invoice_id: 'invoice-b' }),
         invoices.detail('invoice-b'), invoices.calculationPreview('invoice-b'), invoices.mine(), invoices.credits(),
         metering.qualityStatus(...january, 'B'), metering.dashboardSummary({ zevId: 'B', participantId: 'pB' }),
         metering.hourlyProfile(...january, 'B', 'pB'), live.ownSeries('B', 'pB', ...january, 'day'),
@@ -67,7 +68,7 @@ it('also invalidates meter and assignment queries after deleting a participant',
 
 it('preserves the shared invoice refresh across communities without invalidating cached detail', () => {
     const affected = [invoices.mine(), invoices.credits(), ...['A', 'B'].flatMap(zevId => [
-        invoices.list(zevId, 'paid'), invoices.periodOverview(zevId, ...january), invoices.readiness(zevId),
+        invoices.list(zevId, { status: 'paid' }), invoices.periodOverview(zevId, ...january), invoices.readiness(zevId),
         invoices.readinessList(zevId), invoices.attention(zevId),
     ])]
     const detail = invoices.detail('invoice')

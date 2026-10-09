@@ -1468,6 +1468,8 @@ export interface BatchApprovalResult {
     blocked?: ({ invoice_number: string; reason: string } & Partial<InvoicePaymentError>)[]
 }
 
+export type InvoiceListFilters = { status?: string; invoice_id?: string }
+
 export interface Invoice {
     id: string
     participant_anonymized_at?: string | null
@@ -1536,9 +1538,7 @@ export interface Invoice {
     email_logs?: EmailLog[]
     /** Detail reads only; never carries the secret (see InvoiceAccessLink). */
     access_link?: InvoiceAccessLink | null
-    /** Id of the newest email attempt (list serializer annotation).
-     * The retry endpoint is log-scoped, so the email-delivery tab needs the
-     * log id to offer an inline retry off the list payload. */
+    /** ID of the same attempt as last_email_status, used for retries. */
     last_email_log_id?: string | null
     /** True while an open reading correction taints this invoice (list and detail). */
     needs_data_review?: boolean

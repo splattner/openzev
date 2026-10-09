@@ -151,26 +151,22 @@ OpenZEV queues the recipient and invoice for a Celery worker.
 
 ## Email Delivery Status
 
-Each invoice tracks email delivery via `EmailLog` entries:
-
 | Status | Meaning | Action |
 | --- | --- | --- |
-| **pending** | The worker has started a delivery attempt | Wait a few seconds, refresh page |
+| **pending** | A retry is queued or delivery is in progress | Wait for the status to update |
 | **sent** | The SMTP server accepted the message | Check spam filters if it did not arrive |
-| **failed** | Delivery error occurred | Check error, retry or fix recipient email |
+| **failed** | The attempt failed | Check the error and recipient |
 
 ### Email History
 
-The invoice list shows only the latest delivery status. Open **Billing →
-Emails** (`/billing/emails`) for every invoice's delivery state, and
-**View history** on a row for all attempts:
+Choose **View history** in **Billing → Emails** or **View email history** on
+the [invoice row](09-invoice-management.md#email-history). Each attempt shows
+the recipient, subject, time, status and any error.
 
-- **Recipient** email address
-- **Subject** line
-- **Status** with color indicator (amber/green/red)
-- **Timestamp** of each attempt
-- **Error message** (for failed attempts)
-- **Retry** — shown when the latest attempt failed; queues a new delivery attempt
+In **Billing → Emails → View history**, managers and admins with write
+access can retry the latest attempt if it failed on an approved, sent or
+paid invoice. **Retry** uses the original address. It is unavailable if
+that address was removed or the participant was anonymised.
 
 ## Handling Email Failures
 
@@ -179,13 +175,14 @@ Emails** (`/billing/emails`) for every invoice's delivery state, and
 Open **Billing → Emails → View history** and check the latest attempt.
 Compare its recipient with the address in [Participants](03-participant-management.md).
 
-- **Failed, correct address.** After automatic retries finish, choose **Retry**
-  to send to the same address. This also works on a paid invoice if the failed
-  attempt still has a recipient.
-- **Wrong address.** Correct the participant’s email. Already queued sends,
-  automatic retries and **Retry** still use the original address. Choose
-  **Send Email** on an approved invoice or **More → Resend Email** on a sent
-  invoice to use the corrected address. For a paid invoice, send the PDF manually.
+- **Failed, correct address.** Wait for [automatic retries](#retry-behavior)
+  to finish, then choose **Retry** to send to the same address. This also
+  works on a paid invoice if the failed attempt still has a recipient.
+- **Wrong or missing address.** Check the participant’s email and correct it
+  if needed. Already queued sends, automatic retries and **Retry** still use
+  the original address. To use the current address, choose **Send Email** on
+  an approved invoice or **More → Resend Email** on a sent invoice. For a
+  paid invoice, send the PDF manually.
 - **Sent, no message received.** Ask the participant to check their junk folder.
   SMTP acceptance does not confirm arrival in the inbox.
 - **Manual delivery.** Download the PDF and deliver it to the participant.
@@ -195,7 +192,7 @@ Compare its recipient with the address in [Participants](03-participant-manageme
 
 | Problem | Likely Cause | Fix |
 | --- | --- | --- |
-| Delivery stays `pending` | A worker started the attempt but has not recorded an outcome | Check worker and SMTP logs before resending to avoid duplicates |
+| Delivery stays `pending` | A retry is queued or the worker has not recorded an outcome | Check worker and SMTP logs before resending to avoid duplicates |
 | All emails failing | SMTP misconfigured or credentials wrong | Check `.env` and recreate the application and worker containers |
 | Emails failing for specific participant | Invalid email address | Update email in [Participants](03-participant-management.md) |
 | Emails failing for a whole domain | Provider blocking/rate-limiting | Contact provider, check SPF/DKIM/DMARC records |
@@ -205,6 +202,10 @@ Compare its recipient with the address in [Participants](03-participant-manageme
 Celery retries a failed send up to three times, about 60 seconds apart.
 Each attempt has its own log entry. If the last attempt fails, check the
 address before retrying manually.
+
+After a manual retry, the status updates automatically.
+If it has not changed after 90 seconds, choose **Check status** to refresh
+without sending again. A delay alone does not mean delivery failed.
 
 ## Archiving and Compliance
 

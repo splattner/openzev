@@ -1,4 +1,4 @@
-import type { SavingsParams, SavingsRange } from '../../types/api'
+import type { InvoiceListFilters, SavingsParams, SavingsRange } from '../../types/api'
 
 export const queryKeys = {
   notifications: {
@@ -82,12 +82,14 @@ export const queryKeys = {
     lists: () => ['invoices', 'list'] as const,
     listsForZev: (zevId: string) => [...queryKeys.invoices.lists(), zevId] as const,
     platformLists: () => queryKeys.invoices.listsForZev('all'),
-    list: (zevId?: string, status?: string) =>
-      [...(zevId === undefined ? queryKeys.invoices.platformLists() : queryKeys.invoices.listsForZev(zevId)), status ?? 'all'] as const,
+    list: (zevId?: string, filters?: InvoiceListFilters) =>
+      [...(zevId === undefined ? queryKeys.invoices.platformLists() : queryKeys.invoices.listsForZev(zevId)), filters ?? 'all'] as const,
     mine: () => ['invoices', 'mine'] as const,
     credits: () => ['invoices', 'credits'] as const,
     detailRoot: ['invoices', 'detail'] as const,
     detail: (invoiceId: string) => [...queryKeys.invoices.detailRoot, invoiceId] as const,
+    emailHistory: (invoiceId?: string, logId?: string | null, status?: string | null) =>
+      [...queryKeys.invoices.detail(invoiceId ?? ''), 'email-history', logId, status] as const,
     calculationPreview: (invoiceId: string) => [...queryKeys.invoices.detail(invoiceId), 'calculation-preview'] as const,
     dashboard: () => ['invoices', 'dashboard'] as const,
     periodOverviewRoot: ['invoices', 'period-overview'] as const,

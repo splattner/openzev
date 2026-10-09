@@ -1033,6 +1033,18 @@ class EmailLog(models.Model):
     class Meta:
         ordering = ["-created_at", "id"]
 
+    @classmethod
+    def newest_first(cls, invoice_id):
+        return cls.objects.filter(invoice_id=invoice_id).order_by("-created_at", "-id")
+
+    @classmethod
+    def latest_invoice_annotations(cls):
+        latest = cls.newest_first(OuterRef("pk"))
+        return {
+            "last_email_status": Subquery(latest.values("status")[:1]),
+            "last_email_log_id": Subquery(latest.values("id")[:1]),
+        }
+
 
 class InvoiceAccessToken(models.Model):
     """A printed link grants read access to one invoice without signing in.

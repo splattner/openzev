@@ -27,6 +27,14 @@ export function formatUtcIsoDate(date: Date): string {
     return `${year}-${month}-${day}`
 }
 
+/** Date.parse handles offsets but drops the server's sub-millisecond digits. */
+export function compareTimestamps(a: string, b: string) {
+    const milliseconds = Date.parse(a) - Date.parse(b)
+    if (milliseconds !== 0) return milliseconds
+    const micros = (value: string) => Number((value.match(/\.(\d+)/)?.[1] ?? '').padEnd(6, '0'))
+    return micros(a) - micros(b)
+}
+
 /**
  * The timezone every civil date and wall-clock time is shown in (ADR 0026).
  *

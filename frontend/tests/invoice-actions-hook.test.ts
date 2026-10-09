@@ -2,6 +2,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement, useEffect } from 'react'
 import { useInvoiceActions } from '../src/features/invoices/useInvoiceActions'
+import type { InvoicePeriodParticipantRow } from '../src/types/api'
 import { approveAllInvoices, recordPayment } from '../src/lib/api/invoices'
 
 const pushToast = vi.fn()
@@ -150,6 +151,7 @@ function createHarness(
         },
       ] as any,
       onDeleteClick: vi.fn(),
+      onEmailHistory: vi.fn(),
       onRecordPaymentClick: vi.fn(),
       onPdfQueued,
       ...extra,
@@ -625,6 +627,20 @@ describe('recommendedBatchAction ordering', () => {
     ['sendAllMutation', { queued: 1, skipped: 0 }, undefined],
     ['emailMutation', {}, 'invoice-p3'],
   ]
+
+  it('offers read-only history for a row with delivery attempts', () => {
+    const onEmailHistory = vi.fn()
+    const row = {
+      participant_id: 'p1',
+      invoice: { id: 'i1', status: 'sent', email_logs: [{ id: 'log' }] },
+    } as InvoicePeriodParticipantRow
+    const hook = mountInstance([row])
+    hook.update({ onEmailHistory, canWrite: false })
+    const items = hook.getResult()!.getRowMenuItems
+    items(row).find(item => item.key === 'email-history')!.onClick()
+    expect(onEmailHistory).toHaveBeenCalledWith('i1')
+    expect(items({ ...row, invoice: { ...row.invoice!, email_logs: [] } }).map(item => item.key)).not.toContain('email-history')
+  })
 
   describe.each(transitions)('after %s in the same hook instance', (_name, steps) => {
     beforeEach(() => vi.useFakeTimers())

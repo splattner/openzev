@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Link } from 'react-router-dom'
+import { Link, useLocation } from 'react-router-dom'
 import { InvoicePeriodRowsTable } from '../features/invoices/InvoicePeriodRowsTable'
 import { InvoiceBatchActions } from '../features/invoices/InvoiceBatchActions'
 import { InvoiceRowToolbar } from '../features/invoices/InvoiceRowToolbar'
@@ -18,6 +18,7 @@ import {
 } from '../features/invoices/pdfWatch'
 import { PeriodCharges } from '../features/charges/PeriodCharges'
 import { PeriodSelector } from '../components/PeriodSelector'
+import { EmailLogsModal } from '../components/EmailLogsModal'
 import {
     billingPeriodName,
     alignedPeriodEndingWith,
@@ -39,7 +40,7 @@ import { Notice } from '../components/Notice'
 import { PageSkeleton } from '../components/PageSkeleton'
 import { ScopeGuard } from '../components/ScopeGuard'
 
-const READ_ONLY_ROW_ITEMS = new Set(['review-conflict', 'review-corrections', 'review-draft', 'open-pdf'])
+const READ_ONLY_ROW_ITEMS = new Set(['review-conflict', 'review-corrections', 'review-draft', 'open-pdf', 'email-history'])
 /** Actions that create invoices: offered for whole billing periods only. */
 const GENERATING_ITEMS = new Set(['generate', 'generate-again', 'generate-all'])
 
@@ -96,6 +97,7 @@ export function InvoicesContent() {
 
     const [deleteModalInvoiceId, setDeleteModalInvoiceId] = useState<string | null>(null)
     const [recordPaymentInvoiceId, setRecordPaymentInvoiceId] = useState<string | null>(null)
+    const [historyId, setHistoryId] = useState<string | null>(null)
     const [rowFilter, setRowFilter] = useState<InvoiceRowFilter>(null)
     const [searchTerm, setSearchTerm] = useState('')
 
@@ -104,6 +106,7 @@ export function InvoicesContent() {
     useEffect(() => {
         setDeleteModalInvoiceId(null)
         setRecordPaymentInvoiceId(null)
+        setHistoryId(null)
     }, [user?.id, selectedZevId, canWriteSelectedCommunity, period.period_start, period.period_end])
 
     useEffect(() => {
@@ -174,6 +177,7 @@ export function InvoicesContent() {
         canWrite: canWriteSelectedCommunity,
         canGenerate: wholePeriod,
         pendingGeneration,
+        onEmailHistory: setHistoryId,
         onDeleteClick: (invoiceId) => setDeleteModalInvoiceId(invoiceId),
         onRecordPaymentClick: setRecordPaymentInvoiceId,
         onPdfQueued: startPdfWatch,
@@ -190,7 +194,6 @@ export function InvoicesContent() {
         return () => cancelAnimationFrame(frame)
     }, [tariffProblemMessage])
 
-    // Read-only accounts can review invoices and open PDFs.
     const offered = (item: { key: string }) =>
         (canWriteSelectedCommunity || READ_ONLY_ROW_ITEMS.has(item.key)) && (wholePeriod || !GENERATING_ITEMS.has(item.key))
     const primaryRowAction = (row: typeof rows[number]) => {
@@ -208,6 +211,11 @@ export function InvoicesContent() {
     const filtered = rowFilter !== null || !!search.text
     const matchingRows = searchInvoiceRows(rows, search, repeatedPartyIds)
     const visibleRows = filterInvoiceRows(matchingRows, rowFilter, getRowWork)
+    const historyInvoice = historyId && rows.find(row => row.invoice?.id === historyId)?.invoice
+    useEffect(() => {
+        if (historyId && !historyInvoice) setHistoryId(null)
+    }, [historyId, historyInvoice])
+
     const recordPaymentInvoice = recordPaymentInvoiceId
         ? rows.find((row) => row.invoice?.id === recordPaymentInvoiceId)?.invoice ?? null
         : null
@@ -344,6 +352,15 @@ export function InvoicesContent() {
                 />
             ) : null}
 
+            {historyInvoice && (
+                <EmailLogsModal
+                    invoiceNumber={historyInvoice.invoice_number}
+                    emailLogs={historyInvoice.email_logs ?? []}
+                    deliveryLink={<EmailDeliveryLink invoiceId={historyInvoice.id} period={period} />}
+                    onClose={() => setHistoryId(null)}
+                />
+            )}
+
             <InvoiceDeleteModal
                 isOpen={deleteModalInvoiceId !== null}
                 isPending={deleteMutation.isPending}
@@ -368,4 +385,26 @@ export function InvoicesContent() {
     )
 
     return <ScopeGuard skeleton="tableRows">{content}</ScopeGuard>
+}
+
+function EmailDeliveryLink({ invoiceId, period }: {
+    invoiceId: string
+    period: { period_start: string; period_end: string }
+}) {
+    const { t } = useTranslation()
+    const { search, hash, state } = useLocation()
+    const params = new URLSearchParams(search)
+    params.set('invoice_id', invoiceId)
+    params.set('period_start', period.period_start)
+    params.set('period_end', period.period_end)
+    return (
+        <Link
+            className="button button-secondary"
+            to={{ pathname: '/billing/emails', search: params.toString(), hash }}
+            replace
+            state={state}
+        >
+            {t('pages.invoices.emailLogs.openDelivery')}
+        </Link>
+    )
 }

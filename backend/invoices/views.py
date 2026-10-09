@@ -210,14 +210,6 @@ class InvoiceViewSet(
                 ),
             )
         else:
-            # last_email_status/log_id ride a subquery annotation inside the
-            # invoice SELECT, no per-row N+1. Both use the same deterministic
-            # ordering, including the id tie-break for simultaneous attempts.
-            latest_log = (
-                EmailLog.objects.filter(invoice=OuterRef("pk"))
-                .order_by("-created_at", "-id")
-                .values("status", "id")[:1]
-            )
             paid = (
                 Payment.objects.filter(invoice=OuterRef("pk"))
                 .order_by()
@@ -242,8 +234,7 @@ class InvoiceViewSet(
                 .values("total")
             )
             queryset = queryset.annotate(
-                last_email_status=Subquery(latest_log.values("status")[:1]),
-                last_email_log_id=Subquery(latest_log.values("id")[:1]),
+                **EmailLog.latest_invoice_annotations(),
                 paid_sum=Subquery(paid[:1]),
                 open_data_impact_count=Subquery(open_impacts),
                 credited_sum=Subquery(credited[:1]),
@@ -254,9 +245,7 @@ class InvoiceViewSet(
         return self.scope_queryset(queryset)
 
     def filter_queryset(self, queryset):
-        # ?status= is a list-view filter, not scoping: it only narrows this
-        # queryset, never widens it, and must not 404 detail routes like
-        # retrieve/pdf/approve that reuse get_queryset via get_object().
+        # List filters narrow the scoped queryset and must not affect detail actions.
         queryset = super().filter_queryset(queryset)
         if self.action != "list":
             return queryset
@@ -281,30 +270,16 @@ class InvoiceViewSet(
                         }
                     )
                 queryset = queryset.filter(status__in=statuses)
-        queryset = self._filter_by_participant_id(queryset)
-        queryset = self._filter_by_period_overlap(queryset)
-        return queryset
-
-    def _filter_by_participant_id(self, queryset):
-        """``?participant_id=`` — narrow-only, added for the MCP ``find_invoices``
-        and ``explain_invoice`` tools (SPEC-2026-mcp-server §6.3/§6.4), which need
-        to locate a participant's invoices without walking every invoice of a
-        ZEV. Like ``?status=``, this only narrows what the caller could already
-        see — it never widens the role/ZEV scoping ``get_queryset`` applies.
-        """
+        invoice_id = parse_optional_uuid(self.request.query_params.get("invoice_id"), "invoice_id")
+        if invoice_id is not None:
+            queryset = queryset.filter(pk=invoice_id)
         participant_id = parse_optional_uuid(self.request.query_params.get("participant_id"), "participant_id")
-        if participant_id is None:
-            return queryset
-        return queryset.filter(participant_id=participant_id)
+        if participant_id is not None:
+            queryset = queryset.filter(participant_id=participant_id)
+        return self._filter_by_period_overlap(queryset)
 
     def _filter_by_period_overlap(self, queryset):
-        """``?period_from=``/``?period_to=`` — narrow-only, added for the same
-        MCP tools as ``_filter_by_participant_id``. Selects invoices whose
-        billing period overlaps the given range; either bound may be given
-        alone. Both must be ``YYYY-MM-DD`` or a 400 is raised, matching the
-        strict date parsing used elsewhere in this app
-        (``invoices/views_readiness.py::_parse_period``).
-        """
+        """Include invoices overlapping the requested range, allowing either bound alone."""
         raw_from = self.request.query_params.get("period_from")
         raw_to = self.request.query_params.get("period_to")
         if not raw_from and not raw_to:
@@ -958,7 +933,7 @@ class InvoiceViewSet(
     @action(detail=True, methods=["post"], url_path=r"retry-email/(?P<email_log_id>[^/.]+)",
             permission_classes=[IsAuthenticated, HasZevAccess])
     def retry_email(self, request, pk=None, email_log_id=None):
-        """Retry sending a failed invoice email."""
+        """Retry the latest failed attempt at its original address."""
         invoice = self.get_object()
         denial = _deny_email(
             request, invoice, EMAIL_RETRY_STATUSES, "Draft and cancelled invoices cannot be emailed.",
@@ -967,7 +942,10 @@ class InvoiceViewSet(
         if denial is not None:
             return denial
         try:
-            email_log = EmailLog.objects.get(pk=email_log_id, invoice=invoice)
+            latest = EmailLog.newest_first(invoice.pk).values("id")[:1]
+            email_log = EmailLog.objects.annotate(latest_id=Subquery(latest)).get(
+                pk=parse_optional_uuid(email_log_id, "email_log_id"), invoice=invoice,
+            )
         except EmailLog.DoesNotExist:
             _record_invoice_event(
                 request=request,
@@ -979,16 +957,20 @@ class InvoiceViewSet(
             )
             return Response({"error": "Email log not found."}, status=status.HTTP_404_NOT_FOUND)
 
-        if email_log.status == "sent":
+        if email_log.status != EmailLog.Status.FAILED or email_log.pk != email_log.latest_id:
+            reason = (
+                "Email already sent." if email_log.status == EmailLog.Status.SENT
+                else "Only the latest failed attempt can be retried."
+            )
             _record_invoice_event(
                 request=request,
                 action_type="invoice.retry_email",
-                summary=f"Denied email retry for {_invoice_target_display(invoice)}: email already sent.",
+                summary=f"Denied email retry for {_invoice_target_display(invoice)}: {reason}",
                 status=AuditEventStatus.DENIED,
                 invoice=invoice,
                 metadata={"email_log_id": str(email_log.id), "recipient": email_log.recipient},
             )
-            return Response({"error": "Email already sent."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response({"error": reason}, status=status.HTTP_400_BAD_REQUEST)
 
         # The privacy sweep blanks the recipient of old logs; there is nobody to retry to.
         if not email_log.recipient:
@@ -997,7 +979,6 @@ class InvoiceViewSet(
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        # Queue retry
         send_invoice_email_task.delay(str(invoice.pk), email_log.recipient)
         _record_invoice_event(
             request=request,
