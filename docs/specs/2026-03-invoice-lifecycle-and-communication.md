@@ -621,8 +621,8 @@ coverage runs against PostgreSQL only (§13, `test_workflow.py`).
 | Method | URL | Permission | Description |
 |---|---|---|---|
 | `POST` | `/invoices/{id}/generate-pdf/` | `HasZevAccess` | Generate/regenerate PDF; returns `{pdf_url}`; `409` if both attempts are superseded, `404` if deleted mid-render, `500` on rendering/storage failure (§8.1) |
-| `POST` | `/invoices/{id}/send-email/` | `HasZevAccess` | Queue email to participant (optional `email` override); returns `{detail}` |
-| `POST` | `/invoices/{id}/retry-email/{email_log_id}/` | `HasZevAccess` | Re-queue a failed email; `400` if already sent or its recipient was swept |
+| `POST` | `/invoices/{id}/send-email/` | `HasZevAccess` | Queue email to participant (optional `email` override); returns `{detail}`; `400` (audited `DENIED` `invoice.send_email`) unless the invoice is `approved` or `sent` |
+| `POST` | `/invoices/{id}/retry-email/{email_log_id}/` | `HasZevAccess` | Re-queue a failed email; `400` if already sent or its recipient was swept, or (audited `DENIED` `invoice.retry_email`) for a `draft` or `cancelled` invoice |
 | `POST` | `/invoices/approve-all/` | `HasZevAccess` | Approve all draft invoices for a ZEV period (`zev_id`, `period_start`, `period_end`); returns `{approved}`; audit-logged (`invoice.approve_all`) |
 | `POST` | `/invoices/send-all/` | `HasZevAccess` | Queue emails for all approved invoices in a ZEV period; returns `{queued, skipped}`; audit-logged (`invoice.send_all`, status `queued`) |
 | `POST` | `/invoices/download-pdfs/` | `HasZevAccess` | Download all period invoice PDFs as a single ZIP (`{invoice_number}.pdf` entries); `404` when the period has no PDFs |
@@ -964,7 +964,7 @@ keep the actions the invoice's state allows. Otherwise:
 |---|---|
 | `approve` | `draft` |
 | `mark_sent` | `approved` |
-| `send_email` | `approved` or `sent` (send, resend); narrower than the endpoint, which checks no status |
+| `send_email` | `approved` or `sent` (send, resend) |
 | `mark_paid` | `sent` |
 | `record_payment` | `sent`, `amount_due_chf > 0` and `amount_due_chf − paid > 0` |
 | `correct` | `paid`, or `sent` with money received; `total_chf > 0`; and something creditable (received − `credited_chf`) or an unreleased credit application |
@@ -1037,6 +1037,9 @@ Total rendered output is not capped; repeated fields can amplify it.
 
 **Execution flow:**
 
+The task does not check the invoice status; `send-email`, `retry-email` and
+`send-all` check it when they queue (§5.4).
+
 1. Load invoice + participant + ZEV from database.
 2. If invoice has no `pdf_file` → generate and save PDF first. A publication conflict retries the task after 60s before any email is sent. Once all three retries are exhausted, record a `FAILED` `invoice.email_task` audit event (source `celery`) before re-raising the conflict; no `EmailLog` is created. Deletion skips delivery.
 3. Resolve recipient: explicit `recipient_email` parameter, or `participant.email`. Skip if empty.
@@ -1074,7 +1077,8 @@ Total rendered output is not capped; repeated fields can amplify it.
 ### 7.3 Email retry
 
 The `retry-email` endpoint re-queues a Celery task for a specific failed
-`EmailLog` entry. If the log's status is already `"sent"`, the retry is
+`EmailLog` entry, to that log's recipient. Unlike `send-email` it also accepts a
+`paid` invoice, whose failed attempts Billing → Emails still lists. If the log's status is already `"sent"`, the retry is
 rejected (HTTP `400`), and so is a log whose `recipient` the privacy sweep has blanked. The
 retried send creates a **new** `EmailLog` entry.
 

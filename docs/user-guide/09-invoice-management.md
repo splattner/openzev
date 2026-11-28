@@ -834,7 +834,11 @@ appears above the page title.
 
 1. Check the participant's email address in [Participants](03-participant-management.md).
 2. Open **Billing → Emails** and **View history** to check delivery status and error messages.
-3. Click **Retry** on a failed latest attempt.
+3. Click **Retry** on a failed latest attempt; it uses the same address. After
+   correcting the address, send the invoice again instead (**Send Email**, or
+   **More → Resend Email** once it is sent). A paid invoice can't be sent
+   again: download the PDF and send it yourself (see
+   [manual delivery](10-email-configuration.md#email-failed-or-not-received)).
 4. Review [Email Configuration](10-email-configuration.md) for SMTP environment variable issues.
 
 ## Best Practices

@@ -202,9 +202,13 @@ Emails** (`/billing/emails`) for every invoice's delivery state, and
 
 **Step 3: Retry delivery**
 1. In **Billing → Emails**, find the invoice
-2. Click **Retry**
+2. Click **Retry** — it sends to the same address again
 3. A new delivery attempt is queued
 4. Check status after a few seconds
+
+If you corrected the address, send the invoice again instead: **Send Email**
+while it is approved, **More → Resend Email** once it is sent. A paid invoice
+can't be sent again; use Step 4.
 
 **Step 4: Manual delivery (if retries fail)**
 1. Download the invoice PDF from OpenZEV

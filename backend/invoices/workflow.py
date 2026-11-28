@@ -673,12 +673,15 @@ def delete_refusal(invoice: Invoice, user) -> str | None:
     )
 
 
+EMAILABLE_STATUSES = frozenset({InvoiceStatus.APPROVED, InvoiceStatus.SENT})
+# Billing → Emails lists paid invoices too and offers Retry on their failed attempts.
+EMAIL_RETRY_STATUSES = EMAILABLE_STATUSES | {InvoiceStatus.PAID}
+
+
 def allowed_actions(invoice: Invoice, user) -> list[str]:
     """Return the invoice actions offered to this user.
 
-    An offer, not the authorization: every write endpoint rechecks. ``send_email``
-    is offered only for an approved or sent invoice, though the endpoint checks
-    no status.
+    An offer, not the authorization: every write endpoint rechecks.
     """
     if not _may_write(user, invoice.zev):
         return []
@@ -690,9 +693,11 @@ def allowed_actions(invoice: Invoice, user) -> list[str]:
     if status == InvoiceStatus.DRAFT:
         actions.append("approve")
     if status == InvoiceStatus.APPROVED:
-        actions += ["mark_sent", "send_email"]
+        actions.append("mark_sent")
+    if status in EMAILABLE_STATUSES:
+        actions.append("send_email")
     if status == InvoiceStatus.SENT:
-        actions += ["send_email", "mark_paid"]
+        actions.append("mark_paid")
         if due > 0 and due - received > 0:
             actions.append("record_payment")
     # correct_invoice: paid, or sent with money received; never a payout.

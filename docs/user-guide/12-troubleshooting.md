@@ -169,7 +169,10 @@ Many meters show "Missing". Diagnose the gaps with
 1. Check participant email in **Participants** — is it correct?
 2. Open **Billing → Emails** → **View history** — see the error message
 3. Correct email address if wrong
-4. Click **Retry** there, or **More → Resend Email** on the invoice
+4. Click **Retry** there to try the same address again; after correcting the
+   address, use **Send Email** (approved) or **More → Resend Email** (sent) on
+   the invoice instead. A paid invoice can't be sent again: download the PDF and
+   send it yourself
 
 ### Invoice appears but participant hasn't received email
 
