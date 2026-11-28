@@ -3569,6 +3569,7 @@ export const de = {
             rawTable: {
                 title: 'Rohdaten nach Tag',
                 description: 'Eine Zeile pro Tag im gewählten Zeitraum. Öffnen Sie einen Tag, um seine einzelnen Messwerte zu sehen.',
+                downloadCsv: 'Tageswerte als CSV herunterladen',
                 day: 'Tag',
                 inTotal: 'Bezug gesamt (kWh)',
                 outTotal: 'Einspeisung gesamt (kWh)',

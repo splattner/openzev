@@ -92,6 +92,14 @@ for that direction in the selected period, so an outlier stands out without
 reading every value. Long periods are paginated a month
 (31 days) at a time.
 
+**Download daily totals (CSV)** saves one row per day with readings for the
+whole selected period, not just the page you are on: date, consumption,
+feed-in/production and number of readings. Individual readings are not
+included; for 15-minute values, use the
+[analytics data](21-analytics-and-grafana.md) CSV.
+In Excel, open the file with **Data → From Text/CSV**: a double-click may put
+every value in one column.
+
 Two flags can appear next to a day's date:
 
 - **Zero consumption** — the day has an assignment holder but recorded no

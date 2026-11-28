@@ -6,7 +6,7 @@ import { CHART_AXIS_TICK } from '../lib/chartTheme'
 import { formatNumber } from '../lib/numbers'
 import { Fragment, useId, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faChevronDown } from '@fortawesome/free-solid-svg-icons'
+import { faChevronDown, faDownload } from '@fortawesome/free-solid-svg-icons'
 import { useTranslation } from 'react-i18next'
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
 import { fetchRawMeteringData, fetchRawMeteringDay } from '../lib/api/metering'
@@ -14,6 +14,7 @@ import { fetchMeteringPointAssignments } from '../lib/api/zev'
 import { queryKeys } from '../lib/api/queryKeys'
 import { formatShortDate, useAppSettings } from '../lib/appSettings'
 import { zonedParts } from '../lib/dates'
+import { downloadBlob } from '../lib/downloadBlob'
 import { conditionLabel, formatMeteringTimestamp, outReadingLabelKey } from '../lib/meteringLabels'
 import { HeldReadingsPanel } from './HeldReadingsPanel'
 import { PageSkeleton } from './PageSkeleton'
@@ -125,6 +126,12 @@ export function dataBarPercent(value: number, maxAbs: number): number {
  * (365) otherwise renders every row at once and dwarfs the chart above it
  * (#641). A month-ish chunk keeps each page a natural, readable unit. */
 const DAYS_PER_PAGE = 31
+
+// Cells are fixed headers, ISO dates or numbers: no CSV quoting needed.
+export function rawDailySummaryCsv(days: RawMeteringDailyRow[]): string {
+    const rows = days.map((d) => [d.date, d.in_kwh, d.out_kwh, d.readings_count].join(','))
+    return ['date,in_kwh,out_kwh,readings_count', ...rows].join('\n') + '\n'
+}
 
 // ── Hour × quarter-hour table ───────────────────────────────────────────────────
 
@@ -538,6 +545,7 @@ export function RawMeteringTable({
     dateTo,
     hasOut,
     meterType,
+    meterId,
     canReadAssignments,
     canReadHeld,
 }: {
@@ -546,6 +554,8 @@ export function RawMeteringTable({
     dateTo: string
     hasOut: boolean
     meterType?: MeteringPoint['meter_type']
+    /** Meter identifier for the CSV file name; falls back to the metering point id. */
+    meterId?: string
     /** Assignments are management data; participants cannot read them. */
     canReadAssignments: boolean
     /** Held observations require management access. */
@@ -609,9 +619,26 @@ export function RawMeteringTable({
     return (
         <div className="table-card raw-metering">
             <h3>{t('pages.meteringData.rawTable.title')}</h3>
-            <p className="muted mt-0">
-                {t('pages.meteringData.rawTable.description')}
-            </p>
+            <div className="actions-row actions-row-wrap actions-row-between mb-1">
+                <p className="muted m-0">
+                    {t('pages.meteringData.rawTable.description')}
+                </p>
+                {!summaryQuery.isError && days.length > 0 && (
+                    <button
+                        type="button"
+                        className="button button-secondary button-compact"
+                        onClick={() =>
+                            downloadBlob(
+                                new Blob([rawDailySummaryCsv(days)], { type: 'text/csv;charset=utf-8' }),
+                                `${meterId ?? meteringPointId}_${dateFrom}_${dateTo}_daily-totals.csv`,
+                            )
+                        }
+                    >
+                        <FontAwesomeIcon icon={faDownload} fixedWidth />
+                        {t('pages.meteringData.rawTable.downloadCsv')}
+                    </button>
+                )}
+            </div>
 
             {summaryQuery.isLoading ? (
                 <PageSkeleton variant="tableRows" />

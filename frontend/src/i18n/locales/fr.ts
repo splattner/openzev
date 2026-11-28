@@ -3569,6 +3569,7 @@ export const fr = {
             rawTable: {
                 title: 'Données brutes par jour',
                 description: 'Une ligne par jour de la période sélectionnée. Ouvrez un jour pour voir ses relevés individuels.',
+                downloadCsv: 'Télécharger les totaux journaliers (CSV)',
                 day: 'Jour',
                 inTotal: 'Soutirage total (kWh)',
                 outTotal: 'Injection totale (kWh)',
