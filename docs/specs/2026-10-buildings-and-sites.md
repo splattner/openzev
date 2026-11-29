@@ -6,7 +6,7 @@
 - Type: Feature
 - Owners: Sebastian Plattner
 - Created: 2026-10-04
-- Target Release: next minor
+- Target Release: 1.21.0
 - Related Issues: [#890](https://github.com/splattner/openzev/issues/890), [#761](https://github.com/splattner/openzev/issues/761) (phase 3), #515 (LEG, not ruled out)
 - Related ADRs: [ADR 0029](../adr/0029-buildings-between-zev-and-metering-points.md), [ADR 0028](../adr/0028-zev-parties-and-dated-roles.md) (`landowner` role)
 - Impacted Areas: backend | frontend | docs

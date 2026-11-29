@@ -1,12 +1,12 @@
 # Feature Spec: Production hardening
 
 - Spec ID: SPEC-2026-09-production-hardening
-- Status: In Progress
+- Status: Completed
 - Scope: Minor
 - Type: Change
 - Owners: contributors
 - Created: 2026-09-22
-- Target Release: unreleased
+- Target Release: 1.25.0
 - Related Issues: Helm chart maturity row in `docs/ROADMAP.md`
 - Impacted Areas: backend | docs | infra
 

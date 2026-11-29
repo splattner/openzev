@@ -65,11 +65,12 @@ Baseline specs describe the current implementation. They must be kept in sync:
 | AppSettings, VatRate, admin dashboard, PDF template, ZEV config | `2026-03-admin-governance-and-settings.md` |
 | Audit events, scoped visibility, redaction | `2026-05-audit-log-and-operational-traceability.md` |
 | Whole-ZEV export/import archive | `2026-08-zev-transfer-archive.md` |
-| Backups: archive format, encryption, destinations, restore | `2026-09-backup-and-restore.md` |
 | Contract PDF design, shared PDF design base | `2026-08-contract-pdf-redesign.md` |
 | UI design system, shared tokens, print parity, PDF previews | `2026-08-ui-redesign-pdf-style.md` |
 | Navigation regroup, canonical routes, scope-aware shell, workflow hubs | `2026-03-community-and-access.md` |
 | Readiness/attention cockpit, period overview, generation eligibility | `2026-03-invoice-lifecycle-and-communication.md` |
+
+Statuses below mirror each spec's `- Status:` header; when a spec ships, update both.
 
 ## Reference specs
 
@@ -80,7 +81,8 @@ work.
 | Change area | Reference spec |
 |---|---|
 | Frontend CRUD / management-page cleanup, action hierarchy, section-vs-tab decisions, icon usage, responsive CRUD layouts | `2026-04-frontend-management-page-design.md` |
-| Which container a task opens in, the detail pane, component reuse, forms, labels, counts and the twelve usability rules (§10.3) | `2026-10-ui-patterns-and-component-catalog.md` (Accepted; implementation and existing-screen audit roll out in phases under ADR 0040; pilot in `2026-10-tariff-split-view.md`) |
+| Which container a task opens in, the detail pane, component reuse, forms, labels, counts and the twelve usability rules (§10.3) | `2026-10-ui-patterns-and-component-catalog.md` (Accepted; implementation and existing-screen audit roll out in phases under ADR 0040; pilot: the tariff split view spec) |
+| How accounts are created and how people sign in (invitation, OAuth/OIDC, first credentials) | `2026-10-account-creation-and-sign-in.md` |
 
 ## Conventions
 
@@ -107,36 +109,46 @@ These specs describe the current major product capabilities and should be update
 ## Completed feature specs
 
 Shipped capabilities with their own implementation spec. Update the linked spec
-when the capability changes; do not treat them as baselines:
+when the capability changes; do not treat them as baselines.
 
-- `2026-08-shared-metering-points.md`
-- `2026-09-vse-tariff-import.md`
-- `2026-09-tariff-overview-pdf.md`
-- `2026-09-participant-invoice-access.md`
-- `2026-10-live-energy-data.md`
-
-| Change area | Completed spec to update |
+| Capability | Spec |
 |---|---|
-| Community-allocated metering points, allocation weights, and weighted shared fees | `2026-08-shared-metering-points.md` |
+| Shared metering points with allocation weights | `2026-08-shared-metering-points.md` |
 | Grid-operator tariff import (VSE/AES) | `2026-09-vse-tariff-import.md` |
 | Tariff overview PDF | `2026-09-tariff-overview-pdf.md` |
 | Passwordless participant invoice access (QR + magic link) | `2026-09-participant-invoice-access.md` |
-| Live energy data and production forecast (live power, ZEV snapshot, forecast, automation API, MCP `live_energy`) | `2026-10-live-energy-data.md` |
-| Feasibility prefill history and physical local-pool aggregation | [2026-10-feasibility-prefill-aggregation.md](2026-10-feasibility-prefill-aggregation.md) |
+| Participant onboarding link | `2026-09-participant-onboarding-link.md` |
+| Dynamic tariffs (price series, remote import) | `2026-09-dynamic-tariffs.md` |
+| BFE reference market price and minimum feed-in price | `2026-09-bfe-reference-market-price.md` |
+| Time-of-use bands for percentage-of-energy tariffs | `2026-09-percentage-tariff-bands.md` |
+| MCP server for AI assistants | `2026-09-mcp-server.md` |
+| Annual ZEV report | `2026-09-annual-zev-report.md` |
+| Two-factor authentication (TOTP + passkeys) | `2026-09-two-factor-authentication.md` |
+| Backup and restore | `2026-09-backup-and-restore.md` |
+| Production hardening (HTTPS, proxy trust, non-root images, Helm guards) | `2026-09-production-hardening.md` |
+| Swiss civil time for billing, analytics and import | `2026-09-swiss-civil-time.md` |
+| Metering points with generation behind the meter | `2026-09-behind-the-meter-generation.md` |
+| Per-ZEV access grants | `2026-10-zev-access-grants.md` |
+| ZEV parties and dated roles | `2026-10-zev-parties.md` |
+| Buildings and sites | `2026-10-buildings-and-sites.md` |
+| Supplementary energy data | `2026-10-supplementary-energy-data.md` |
+| Privacy retention sweep | `2026-10-privacy-retention-sweep.md` |
+| Variable charges | `2026-10-variable-charges.md` |
+| Audience-specific invoice labels | `2026-10-audience-specific-invoice-labels.md` |
+| Payments, credit notes and corrections | `2026-10-payments-and-credits.md` |
+| Feasibility prefill aggregation | `2026-10-feasibility-prefill-aggregation.md` |
+| Live energy data and production forecast | `2026-10-live-energy-data.md` |
+| Analytics dataset API and analytics tokens | `2026-10-analytics-dataset-api.md` |
+| Tokens and keys | `2026-10-tokens-and-keys.md` |
+| Tariff split view (detail-pane pilot) | `2026-10-tariff-split-view.md` |
+| Combined tariff progression | `2026-11-tariff-progression.md` |
+| Notification center | `2026-11-notification-center.md` |
+| Participant document inbox | `2026-11-participant-document-inbox.md` |
 
 ## Drafts
 
-- `2026-06-leg-billing-model.md` (Draft)
-- `2026-10-payments-and-credits.md` (Draft) — payments, credit notes, correcting paid invoices and
-  carrying credit forward; `approved_at` as the retention marker. See [#388](https://github.com/splattner/openzev/issues/388). ADR 0037.
-- `2026-09-backup-and-restore.md` (Implemented — backups, restore of an instance and of one community, schedule, retention, verification)
-- `2026-09-two-factor-authentication.md` (Draft) — TOTP and passkeys; extends the `auth.*` audit
-  namespace shipped in 1.15.0. See [#740](https://github.com/splattner/openzev/issues/740).
-- `2026-10-zev-access-grants.md` (Approved, in progress) — per-ZEV manager/viewer grants replace the
-  platform role; phase 1 of [#761](https://github.com/splattner/openzev/issues/761). ADR 0027.
-- `2026-10-supplementary-energy-data.md` (Implemented) — gross production/consumption from a participant's own
-  system (Solar Manager pull, push/CSV) for metering points with generation behind the meter, statistics
-  only. See [#925](https://github.com/splattner/openzev/issues/925). ADRs 0030, 0031.
+- `2026-06-leg-billing-model.md` (Draft) — LEG billing model; design review pending (see the spec for
+  the open gates).
 
 ## Archived
 

@@ -1,12 +1,12 @@
 # Feature Spec: Swiss civil time for billing, analytics and import
 
 - Spec ID: SPEC-2026-swiss-civil-time
-- Status: In Progress
+- Status: Completed
 - Scope: Major
 - Type: Change
 - Owners: Sebastian Plattner
 - Created: 2026-09-29
-- Target Release: next minor
+- Target Release: 1.21.0
 - Related Issues: —
 - Related ADRs: [0026](../adr/0026-swiss-civil-time-for-billing.md) (supersedes [0007](../adr/0007-timezone-policy.md)), 0002, 0013, 0018, 0019
 - Impacted Areas: backend | frontend | docs

@@ -6,7 +6,7 @@
 - Type: Change
 - Owners: Sebastian Plattner
 - Created: 2026-10-01
-- Target Release: next minor
+- Target Release: 1.21.0
 - Related Issues: [#761](https://github.com/splattner/openzev/issues/761) (phase 1), prerequisite [#861](https://github.com/splattner/openzev/issues/861) / PR #863, related [#862](https://github.com/splattner/openzev/issues/862)
 - Related ADRs: [ADR 0027](../adr/0027-per-zev-access-grants.md) (supersedes [ADR 0003](../adr/0003-role-and-zev-scope-enforcement.md)), [ADR 0001](../adr/0001-assignment-only-validity.md) (dated windows), [ADR 0026](../adr/0026-swiss-civil-time-for-billing.md) (civil dates)
 - Impacted Areas: backend | frontend | docs

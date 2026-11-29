@@ -6,7 +6,7 @@
 - Type: Change
 - Owners: Sebastian Plattner
 - Created: 2026-10-02
-- Target Release: next minor
+- Target Release: 1.21.0
 - Related Issues: [#761](https://github.com/splattner/openzev/issues/761) (phase 2)
 - Related ADRs: [ADR 0028](../adr/0028-zev-parties-and-dated-roles.md), [ADR 0027](../adr/0027-per-zev-access-grants.md) (accounts layer), [ADR 0001](../adr/0001-assignment-only-validity.md) (dated windows)
 - Impacted Areas: backend | frontend | docs

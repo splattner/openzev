@@ -1,6 +1,6 @@
 # ADR 0044: Live energy data is ephemeral, measured only, and shows a split only when it is exact
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-10-30
 
 ## Context
