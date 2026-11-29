@@ -2,7 +2,7 @@
 
 No database and no network here: the parser takes a decoded payload and the
 adapters build a URL string, which is the whole point of keeping them pure.
-The fixtures under ``tariffs/dynamic/testdata/`` include two real captures, so
+The fixtures under ``tariffs/dynamic/testdata/`` include real captures, so
 these assert against what the operators actually served rather than against a
 guess about what they might serve.
 """
@@ -104,7 +104,7 @@ def kwh(value) -> list[dict]:
 
 
 class RealCaptureTests(SimpleTestCase):
-    """Against what the two live endpoints actually returned on 2026-09-11.
+    """Against what the two live endpoints actually returned.
 
     Every operator's endpoint is its own dialect until proven otherwise, so the
     thing worth testing is not that the parser handles a document we wrote — it
@@ -137,6 +137,31 @@ class RealCaptureTests(SimpleTestCase):
 
         self.assertEqual(len(series.points), 96)
         self.assertEqual(series.points[0].valid_from.utcoffset(), timedelta(0))
+
+    def test_bkw_feed_in_keeps_its_quarter_hour_prices(self):
+        # The September capture repeats each hourly value four times; the
+        # November capture exposes prices assigned to the wrong quarter-hour.
+        payload = fixture("bkw_energyreturn_quarter_hourly_day")
+        series = parse_tariff_response(payload, tariff_type="feed_in")
+        expected = [
+            (
+                datetime.fromisoformat(interval["start_timestamp"]),
+                datetime.fromisoformat(interval["end_timestamp"]),
+                Decimal(str(interval["feed_in"][0]["value"])),
+            )
+            for interval in payload["prices"]
+        ]
+
+        self.assertEqual(len(series.points), 96)
+        self.assertEqual(
+            [(point.valid_from, point.valid_to, point.price_chf_per_kwh) for point in series.points],
+            expected,
+        )
+        # This capture starts on a UTC hour boundary and has four entries per hour.
+        prices = [point.price_chf_per_kwh for point in series.points]
+        for start in range(0, len(prices), 4):
+            with self.subTest(hour=series.points[start].valid_from):
+                self.assertGreater(len(set(prices[start:start + 4])), 1)
 
     def test_a_component_the_response_does_not_carry_yields_nothing(self):
         # BKW's energy-return endpoint serves feed_in only. Asking it for grid
