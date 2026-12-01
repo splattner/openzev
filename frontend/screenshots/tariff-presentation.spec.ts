@@ -27,6 +27,48 @@ async function tariffs(page: Page, series: TariffSeries[], language = 'en') {
   await page.route('**/api/v1/tariffs/tariffs/series/**', route => route.fulfill({ json: series }))
 }
 
+test('the scheduled-price preview formats stored and edited band prices', async ({ page }) => {
+  const periods = [
+    band('high', '0.29500', { period_type: 'high', time_from: '07:00', time_to: '21:00' }),
+    band('low', '0.29455', { period_type: 'low' }),
+  ]
+  await tariffs(page, [{ ...grid, versions: [{ ...current, periods }], version_count: 1 }])
+  await page.goto('/tariffs?tariff=42%3AGrid&version=current')
+  const pane = page.locator('.detail-pane')
+  await expect(pane.locator('.tariff-period-line strong')).toHaveText(['CHF 0.295/kWh', 'CHF 0.29455/kWh'])
+  await pane.getByRole('button', { name: 'Schedule price change' }).click()
+  const high = pane.getByRole('spinbutton').first()
+  const preview = pane.getByText(/^From .*: CHF /)
+  await expect(high).toHaveValue('0.29500')
+  await expect(preview).toContainText('CHF 0.295 / 0.29455/kWh')
+  await high.fill('0')
+  await expect(preview).toContainText('CHF 0.000 / 0.29455/kWh')
+  await high.fill('')
+  await expect(preview).toContainText('CHF — / 0.29455/kWh')
+})
+
+for (const [stored, displayed] of [['0.08000', '0.080'], ['0.08455', '0.08455']]) {
+  test(`the feed-in summary and history show the same minimum for ${stored}`, async ({ page }) => {
+    const feed: TariffVersion = { ...current, name: 'Feed-in', energy_type: 'feed_in', periods: [],
+      dynamic_source: 's1', minimum_price_chf_per_kwh: stored, dynamic_price_summary: {
+        status: 'complete', average_chf_per_kwh: '0.12345', reference_from: '2026-09-01', reference_to: '2026-09-30',
+      } }
+    await tariffs(page, [{ ...grid, name: feed.name, energy_type: 'feed_in', version_count: 1, versions: [feed] }])
+    await page.route('**/api/v1/tariffs/dynamic-sources/', route => route.fulfill({ json: [{
+      id: 's1', label: 'Feed-in prices', api_version: 'v2_0_0', tariff_type: 'feed_in', enabled: true,
+      last_fetch_status: 'pending', point_count: 0, linked_tariff_count: 1, linked_zev_count: 1,
+    }] }))
+    await page.route('**/api/v1/tariffs/dynamic-sources/s1/prices/**', route => route.fulfill({ json: {
+      points: [], gaps: [], stats: { point_count: 0, negative_count: 0, gap_count: 0,
+        average_chf_per_kwh: null, minimum_chf_per_kwh: null, maximum_chf_per_kwh: null },
+    } }))
+    await page.goto('/tariffs?tariff=42%3AFeed-in&version=current')
+    const pane = page.locator('.detail-pane')
+    await expect(pane).toContainText(`Avg CHF 0.123/kWh · min. CHF ${displayed}/kWh`)
+    await expect(pane).toContainText(`Prices below the minimum of CHF ${displayed}/kWh are shown at the minimum.`)
+  })
+}
+
 test('band and version Delete buttons use the same danger color before hover', async ({ page }) => {
   await tariffs(page, [{ ...grid, versions: [current], version_count: 1 }])
   await page.goto('/tariffs?tariff=42%3AGrid&version=current')

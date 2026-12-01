@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { buildRateLines, formatBandSchedule, lowestTariffRate, tariffRateUnit, type RateLineTranslate } from '../src/features/tariffs/rateLines'
+import { buildRateLines, formatBandPrices, formatBandSchedule, kwhPriceLabel, lowestTariffRate, tariffRateUnit, type RateLineTranslate } from '../src/features/tariffs/rateLines'
 import type { TariffSeries, TariffVersion } from '../src/types/api'
 
 vi.mock('react-i18next', () => ({
@@ -31,6 +31,7 @@ function mockT(key: string, opts?: Record<string, unknown>): string {
     if (key === 'pages.tariffs.dynamicAveragePartialTooltip') return 'The average uses only the intervals available in the reference period.'
     if (key === 'pages.tariffs.dynamicPriced') return 'Dynamic price'
     if (key === 'pages.tariffs.noPeriods') return 'No price bands yet.'
+    if (key === 'pages.tariffs.pricePerKwh') return `CHF ${String(opts?.price)}/kWh`
     if (key === 'pages.tariffs.rateCard.percentOf') return `${String(opts?.percentage)}% of the grid tariff`
     if (key === 'pages.tariffs.rateCard.percentOfBase') return `${String(opts?.percentage)}% of the grid tariff (${String(opts?.base)})`
     if (key.startsWith('pages.tariffs.periodTypes.')) {
@@ -386,5 +387,17 @@ describe('tariff list narrow markup', () => {
             },
         }, { billing_mode: 'percentage_of_energy' })
         expect(container.querySelector('.tariff-table-band')!.textContent).not.toContain('incomplete base average')
+    })
+})
+
+describe('stored per-kWh price labels', () => {
+    it('shows three to five decimals, a zero as a price and a missing price as a dash', () => {
+        expect(['0.29500', '0.29455', '0', null].map(price => kwhPriceLabel(price, t)))
+            .toEqual(['CHF 0.295/kWh', 'CHF 0.29455/kWh', 'CHF 0.000/kWh', '—'])
+    })
+    it('joins band prices under one unit and names a version without bands', () => {
+        const bands = ['0.08000', '', '0.08455'].map(price_chf_per_kwh => ({ price_chf_per_kwh }))
+        expect(formatBandPrices(bands, t)).toBe('CHF 0.080 / — / 0.08455/kWh')
+        expect(formatBandPrices([], t)).toBe('No price bands yet.')
     })
 })

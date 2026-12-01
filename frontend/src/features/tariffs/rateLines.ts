@@ -1,4 +1,4 @@
-import type { TariffSeries, TariffVersion } from '../../types/api'
+import type { TariffPeriod, TariffSeries, TariffVersion } from '../../types/api'
 import { bandName, bandWindow } from './bands'
 import { formatSeason, formatWeekdays } from './recurrence'
 import type { Translate } from '../../lib/translate'
@@ -24,6 +24,12 @@ export const kwhPrice = new Intl.NumberFormat('en-US', { minimumFractionDigits: 
 /** A stored price as `CHF 0.295/kWh`, or a dash when the band has none. */
 export function kwhPriceLabel(price: string | null | undefined, t: RateLineTranslate): string {
     return price ? t('pages.tariffs.pricePerKwh', { price: kwhPrice.format(Number(price)) }) : '—'
+}
+
+export function formatBandPrices(periods: readonly Pick<TariffPeriod, 'price_chf_per_kwh'>[], t: RateLineTranslate): string {
+    if (!periods.length) return t('pages.tariffs.noPeriods')
+    const prices = periods.map(({ price_chf_per_kwh: price }) => price ? kwhPrice.format(Number(price)) : '—')
+    return t('pages.tariffs.pricePerKwh', { price: prices.join(' / ') })
 }
 
 /** When a band applies, as the tariff overview PDF names it:

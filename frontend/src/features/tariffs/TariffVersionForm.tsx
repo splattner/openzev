@@ -9,6 +9,7 @@ import { useFocusFirstField } from './useFocusFirstField'
 import { CivilDateInput } from '../../components/CivilDateInput'
 import { formatShortDate } from '../../lib/appSettings'
 import type { AppSettings, TariffPeriodType, TariffVersion, TariffVersionInput } from '../../types/api'
+import { formatBandPrices } from './rateLines'
 import type { VersionDialog } from './useTariffVersions'
 
 type PeriodDraft = {
@@ -148,10 +149,9 @@ export function TariffVersionForm({
   }
 
   // What will apply from the chosen date, said before it is saved.
-  const resultingPrices = usesPeriods
-    ? `${periods.map((period) => (isPercentage ? period.percentage : period.price_chf_per_kwh) || '—').join(' / ')} ${
-      isPercentage ? '%' : t('pages.tariffs.chfPerKwh')}`
-    : `CHF ${fixedPrice || '—'}`
+  const resultingPrices = isPercentage
+    ? `${periods.map(period => period.percentage || '—').join(' / ')} %`
+    : usesPeriods ? formatBandPrices(periods, t) : `CHF ${fixedPrice || '—'}`
   const closingDate = kind === 'new-version' ? closesPreviousOn(source, validFrom) : null
   const submitDisabled = isPending
     || (kind === 'rename' && (!name.trim() || name.trim() === series.name))
