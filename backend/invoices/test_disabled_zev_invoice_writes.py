@@ -92,6 +92,12 @@ class GeneratePdfTests(_DisabledZevWithInvoice):
 
 
 class SendEmailTests(_DisabledZevWithInvoice):
+    def setUp(self):
+        super().setUp()
+        # Emailable, so the admin case gets past the status guard.
+        self.invoice.status = InvoiceStatus.APPROVED
+        self.invoice.save(update_fields=["status"])
+
     def test_owner_cannot_send_email(self):
         with mock.patch("invoices.views.send_invoice_email_task") as task:
             response = self._action(self.owner_client, self.invoice, "send-email")
@@ -108,6 +114,9 @@ class SendEmailTests(_DisabledZevWithInvoice):
 class RetryEmailTests(_DisabledZevWithInvoice):
     def setUp(self):
         super().setUp()
+        # Emailable, so the admin case gets past the status guard.
+        self.invoice.status = InvoiceStatus.APPROVED
+        self.invoice.save(update_fields=["status"])
         self.email_log = EmailLog.objects.create(
             invoice=self.invoice, recipient="paula@example.com",
             subject="Invoice", status=EmailLog.Status.FAILED,

@@ -39,6 +39,8 @@ from .tasks import (
 )
 from .period_overview import compute_period_overview
 from .workflow import (
+    EMAIL_RETRY_STATUSES,
+    EMAILABLE_STATUSES,
     InvoiceWorkflowError,
     approve_invoice,
     cancel_invoice,
@@ -124,6 +126,20 @@ def _deny_if_zev_disabled(request, invoice: Invoice, *, action_type: str, denied
         {"error": "This ZEV is disabled. Ask an admin to re-enable it first."},
         status=status.HTTP_400_BAD_REQUEST,
     )
+
+
+def _deny_unless_status(request, invoice: Invoice, allowed, message: str, *, action_type: str, denied_verb: str):
+    """Return an audited 400 unless the invoice's status is in ``allowed``."""
+    if invoice.status in allowed:
+        return None
+    _record_invoice_event(
+        request=request,
+        action_type=action_type,
+        summary=f"Denied {denied_verb} for {_invoice_target_display(invoice)}: {message}",
+        status=AuditEventStatus.DENIED,
+        invoice=invoice,
+    )
+    return Response({"error": message}, status=status.HTTP_400_BAD_REQUEST)
 
 
 def _queue_generated_invoice_pdf(request, invoice):
@@ -643,6 +659,12 @@ class InvoiceViewSet(
         denial = _deny_if_zev_disabled(request, invoice, action_type="invoice.send_email", denied_verb="email send")
         if denial is not None:
             return denial
+        denial = _deny_unless_status(
+            request, invoice, EMAILABLE_STATUSES, "Only approved or sent invoices can be emailed.",
+            action_type="invoice.send_email", denied_verb="email send",
+        )
+        if denial is not None:
+            return denial
         recipient = request.data.get("email") or invoice.participant.email
         if not recipient:
             _record_invoice_event(
@@ -959,6 +981,12 @@ class InvoiceViewSet(
         """Retry sending a failed invoice email."""
         invoice = self.get_object()
         denial = _deny_if_zev_disabled(request, invoice, action_type="invoice.retry_email", denied_verb="email retry")
+        if denial is not None:
+            return denial
+        denial = _deny_unless_status(
+            request, invoice, EMAIL_RETRY_STATUSES, "Draft and cancelled invoices cannot be emailed.",
+            action_type="invoice.retry_email", denied_verb="email retry",
+        )
         if denial is not None:
             return denial
         try:

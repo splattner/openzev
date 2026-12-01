@@ -12,8 +12,9 @@ import pytest
 from django.core.files.base import ContentFile
 from rest_framework.test import APIClient
 
+from audit.models import AuditEvent, AuditEventStatus
 from invoices.models import EmailLog, InvoiceStatus
-from testing.factories import InvoiceFactory, OwnerFactory, ParticipantFactory, ZevFactory
+from testing.factories import AdminFactory, InvoiceFactory, OwnerFactory, ParticipantFactory, ZevFactory
 from testing.helpers import authenticate
 
 pytestmark = pytest.mark.django_db
@@ -78,9 +79,11 @@ class TestInvoiceBatchActions:
         with_email = ParticipantFactory(zev=zev, email="with-email@example.com")
         without_email = ParticipantFactory(zev=zev, email="")
         draft_participant = ParticipantFactory(zev=zev, email="draft@example.com")
+        sent_participant = ParticipantFactory(zev=zev, email="sent@example.com")
         approved_with_email = _invoice(with_email, status=InvoiceStatus.APPROVED)
         _invoice(without_email, status=InvoiceStatus.APPROVED)
         _invoice(draft_participant, status=InvoiceStatus.DRAFT)
+        _invoice(sent_participant, status=InvoiceStatus.SENT)
         client = _owner_client(owner)
 
         with mock.patch("invoices.views.send_invoice_email_task.delay") as delay:
@@ -726,7 +729,75 @@ class TestBulkGenerationIsolatesPerParticipantFailures:
         assert "simulated constraint violation" in result.failures[0]["error"]
 
 
+NOT_EMAILABLE = "Only approved or sent invoices can be emailed."
+
+
+def _assert_denied(invoice, action_type):
+    event = AuditEvent.objects.get(action_type=action_type)
+    assert event.status == AuditEventStatus.DENIED
+    assert event.target_id == str(invoice.pk)
+
+
+class TestInvoiceSendEmailAction:
+    @pytest.mark.parametrize("invoice_status", [InvoiceStatus.DRAFT, InvoiceStatus.PAID, InvoiceStatus.CANCELLED])
+    def test_send_email_refuses_other_statuses(self, invoice_status):
+        owner = OwnerFactory()
+        participant = ParticipantFactory(zev=ZevFactory(owner=owner))
+        invoice = _invoice(participant, status=invoice_status)
+
+        with mock.patch("invoices.views.send_invoice_email_task.delay") as delay:
+            response = _owner_client(owner).post(f"/api/v1/invoices/invoices/{invoice.pk}/send-email/")
+
+        assert response.status_code == 400
+        assert response.data["error"] == NOT_EMAILABLE
+        delay.assert_not_called()
+        _assert_denied(invoice, "invoice.send_email")
+
+    def test_send_email_refuses_a_draft_for_an_admin_too(self):
+        participant = ParticipantFactory(zev=ZevFactory(owner=OwnerFactory()))
+        invoice = _invoice(participant, status=InvoiceStatus.DRAFT)
+
+        with mock.patch("invoices.views.send_invoice_email_task.delay") as delay:
+            response = _owner_client(AdminFactory()).post(f"/api/v1/invoices/invoices/{invoice.pk}/send-email/")
+
+        assert response.status_code == 400
+        assert response.data["error"] == NOT_EMAILABLE
+        delay.assert_not_called()
+        _assert_denied(invoice, "invoice.send_email")
+
+    @pytest.mark.parametrize("invoice_status", [InvoiceStatus.APPROVED, InvoiceStatus.SENT])
+    def test_send_email_queues_approved_and_sent(self, invoice_status):
+        owner = OwnerFactory()
+        participant = ParticipantFactory(zev=ZevFactory(owner=owner))
+        invoice = _invoice(participant, status=invoice_status)
+
+        with mock.patch("invoices.views.send_invoice_email_task.delay") as delay:
+            response = _owner_client(owner).post(f"/api/v1/invoices/invoices/{invoice.pk}/send-email/")
+
+        assert response.status_code == 200
+        delay.assert_called_once_with(str(invoice.pk), participant.email)
+
+
 class TestInvoiceRetryEmailAction:
+    @pytest.mark.parametrize("invoice_status", [InvoiceStatus.DRAFT, InvoiceStatus.CANCELLED])
+    def test_retry_email_refuses_draft_and_cancelled(self, invoice_status):
+        owner = OwnerFactory()
+        participant = ParticipantFactory(zev=ZevFactory(owner=owner))
+        invoice = _invoice(participant, status=invoice_status)
+        email_log = EmailLog.objects.create(
+            invoice=invoice, recipient="failed@example.com", subject="Invoice", status=EmailLog.Status.FAILED,
+        )
+
+        with mock.patch("invoices.views.send_invoice_email_task.delay") as delay:
+            response = _owner_client(owner).post(
+                f"/api/v1/invoices/invoices/{invoice.pk}/retry-email/{email_log.pk}/"
+            )
+
+        assert response.status_code == 400
+        assert response.data["error"] == "Draft and cancelled invoices cannot be emailed."
+        delay.assert_not_called()
+        _assert_denied(invoice, "invoice.retry_email")
+
     def test_retry_email_rejects_already_sent_log(self):
         owner = OwnerFactory()
         zev = ZevFactory(owner=owner)
@@ -745,11 +816,12 @@ class TestInvoiceRetryEmailAction:
         assert response.status_code == 400
         assert response.data["error"] == "Email already sent."
 
-    def test_retry_email_queues_failed_log_recipient(self):
+    @pytest.mark.parametrize("invoice_status", [InvoiceStatus.APPROVED, InvoiceStatus.SENT, InvoiceStatus.PAID])
+    def test_retry_email_queues_failed_log_recipient(self, invoice_status):
         owner = OwnerFactory()
         zev = ZevFactory(owner=owner)
         participant = ParticipantFactory(zev=zev)
-        invoice = _invoice(participant, status=InvoiceStatus.APPROVED)
+        invoice = _invoice(participant, status=invoice_status)
         email_log = EmailLog.objects.create(
             invoice=invoice,
             recipient="failed@example.com",
