@@ -24,10 +24,3 @@
   display: grid;
   gap: 0.25rem;
 }
-
-.outbox-filters {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: end;
-  gap: 0.75rem;
-}

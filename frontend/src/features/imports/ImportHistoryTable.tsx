@@ -38,7 +38,7 @@ export function ImportHistoryTable<T extends Record<string, any>>({ rows, column
 
     return (
         <div className="table-card" style={{ width: '100%' }}>
-            <div className="imports-history-filters">
+            <div className="list-filters mb-1">
                 <input
                     type="search"
                     value={filenameFilter}

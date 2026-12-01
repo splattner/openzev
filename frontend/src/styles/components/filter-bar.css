@@ -40,6 +40,12 @@
   max-width: 75rem;
 }
 
+/* Without a period the fields start the line, like a list's filters. */
+
+.filter-bar-fields:only-child {
+  margin-left: 0;
+}
+
 .filter-bar-fields > label {
   flex: 1 1 13rem;
   min-width: 0;

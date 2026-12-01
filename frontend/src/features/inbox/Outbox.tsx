@@ -194,29 +194,27 @@ export function Outbox() {
           </>
         ) : undefined}
       >
-        <div className="outbox-filters">
-          <label>
-            <span>{t('inbox.outbox.participant')}</span>
-            <select value={participantId} onChange={(event) => setParticipantId(event.target.value)}>
-              <option value="">{t('inbox.outbox.allParticipants')}</option>
-              {participants.map((participant) => <option key={participant.id} value={participant.id}>{participantLabel(participant)}</option>)}
-            </select>
-          </label>
-          <label>
-            <span>{t('inbox.filter.kind')}</span>
-            <select value={kind} onChange={(event) => setKind(event.target.value as '' | DocumentKind)}>
-              <option value="">{t('inbox.filter.all')}</option>
-              {DOCUMENT_KINDS.map((value) => <option key={value} value={value}>{t(`inbox.kind.${value}`)}</option>)}
-            </select>
-          </label>
-          <label>
-            <span>{t('inbox.outbox.year')}</span>
-            <select value={year} onChange={(event) => setYear(event.target.value)}>
-              <option value="">{t('inbox.outbox.allYears')}</option>
-              {years.map((value) => <option key={value} value={value}>{value}</option>)}
-            </select>
-          </label>
-        </div>
+        <label>
+          <span>{t('inbox.outbox.participant')}</span>
+          <select value={participantId} onChange={(event) => setParticipantId(event.target.value)}>
+            <option value="">{t('inbox.outbox.allParticipants')}</option>
+            {participants.map((participant) => <option key={participant.id} value={participant.id}>{participantLabel(participant)}</option>)}
+          </select>
+        </label>
+        <label>
+          <span>{t('inbox.filter.kind')}</span>
+          <select value={kind} onChange={(event) => setKind(event.target.value as '' | DocumentKind)}>
+            <option value="">{t('inbox.filter.all')}</option>
+            {DOCUMENT_KINDS.map((value) => <option key={value} value={value}>{t(`inbox.kind.${value}`)}</option>)}
+          </select>
+        </label>
+        <label>
+          <span>{t('inbox.outbox.year')}</span>
+          <select value={year} onChange={(event) => setYear(event.target.value)}>
+            <option value="">{t('inbox.outbox.allYears')}</option>
+            {years.map((value) => <option key={value} value={value}>{value}</option>)}
+          </select>
+        </label>
       </Toolbar>
 
       {documentsQuery.isLoading ? (

@@ -1064,8 +1064,9 @@ contracts are unchanged.
   period selector and the view's filters on one line, set on the page (no
   sheet). The fields wrap as one group: it either shares the period's line
   whole or moves below it whole, its fields sharing the width equally — never
-  split around the period. Used by `ManagementDashboardBody`,
-  `ParticipantDashboardBody` and `MeteringChartPage` (whose hourly-resolution
+  split around the period. Without a period the fields start the line. Used
+  by `ManagementDashboardBody`, `ParticipantDashboardBody`, `MyEnergyView`,
+  `AdminAccountsPage` (no period) and `MeteringChartPage` (whose hourly-resolution
   hint moved below the row as `.filter-bar-note`, linked with
   `aria-describedby`). `PeriodSelector` step buttons show only their arrow in
   both variants; the label is a visually-hidden span (non-compact) or
