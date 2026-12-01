@@ -3580,6 +3580,7 @@ export const en = {
             rawTable: {
                 title: 'Raw Data by Day',
                 description: 'One row per day in the selected period. Open a day to see its individual readings.',
+                downloadCsv: 'Download daily totals (CSV)',
                 day: 'Day',
                 inTotal: 'Consumption total (kWh)',
                 outTotal: 'Feed-in total (kWh)',

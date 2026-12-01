@@ -3569,6 +3569,7 @@ export const it = {
             rawTable: {
                 title: 'Dati grezzi per giorno',
                 description: 'Una riga per ogni giorno del periodo selezionato. Apri un giorno per vedere le sue singole letture.',
+                downloadCsv: 'Scarica i totali giornalieri (CSV)',
                 day: 'Giorno',
                 inTotal: 'Prelievo totale (kWh)',
                 outTotal: 'Immissione totale (kWh)',

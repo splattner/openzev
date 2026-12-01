@@ -919,6 +919,16 @@ total pairs a slim bar, scaled per direction to the period's largest magnitude
 (`dataBarPercent`), with the right-aligned value; bars are hidden on phones.
 The zero-consumption day flag is not shown for `meter_type === 'production'`.
 
+A **Download daily totals (CSV)** button (`pages.meteringData.rawTable.downloadCsv`)
+sits beside the table description (below it when the row is too narrow) whenever
+rows are shown. `rawDailySummaryCsv(days)` writes
+every row the summary response returned, across all pages, in date order. It makes
+no extra request, so access scoping is the table's (§6.1); a day without visible
+readings has no row. Columns are always `date,in_kwh,out_kwh,readings_count`,
+values as returned (dot decimal), comma-separated, `\n` line endings, unquoted.
+The file is `{meter_id}_{from}_{to}_daily-totals.csv`. Individual readings are
+not exported.
+
 An open day shows the anomaly banners, an intraday sparkline labelled at
 00:00/06:00/12:00/18:00 where those intervals exist, and, for a day with both
 directions, each direction's day total and a `role="group"` of `aria-pressed`
@@ -1978,6 +1988,9 @@ both streams stay locked until the transaction commits.
   day one column; 15-minute day four, with a quarter missing all day; off-hour
   readings; direction filter; spring's missing and autumn's repeated
   quarter-hours).
+  `raw-metering-csv.test.ts` covers the exact CSV output and the download: all
+  40 days of a period exported while 31 show, the file name, no button for an
+  empty period.
   `metering-labels.test.ts` checks actual
   translated quality codes; `import-protocol-sdat.test.ts` checks batch scoping,
   meter identity and delivery/document provenance.
