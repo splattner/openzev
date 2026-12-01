@@ -82,14 +82,14 @@ export function useTariffDisplay(settings: AppSettings, today: string) {
                 ? t('pages.tariffs.dynamicPricedFrom', { label: source.label })
                 : t('pages.tariffs.dynamicPriced')
             const minimumSuffix = version.minimum_price_chf_per_kwh
-                ? ` · ${t('pages.tariffs.dynamicMinimum', { price: Number(version.minimum_price_chf_per_kwh).toFixed(3) })}`
+                ? ` · ${t('pages.tariffs.dynamicMinimum', { price: kwhPrice.format(Number(version.minimum_price_chf_per_kwh)) })}`
                 : ''
             return `${sourceLabel} · ${dynamicAverageLabel(version)}${minimumSuffix}`
         }
         if (series.billing_mode === 'energy') {
             const prices = version.periods.map((period) => (period.price_chf_per_kwh ? kwhPrice.format(Number(period.price_chf_per_kwh)) : '—'))
             return prices.length
-                ? `CHF ${prices.join(' / ')}/kWh`
+                ? t('pages.tariffs.pricePerKwh', { price: prices.join(' / ') })
                 : t('pages.tariffs.noPeriods')
         }
         if (series.billing_mode === 'percentage_of_energy') {

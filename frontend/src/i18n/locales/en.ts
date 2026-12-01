@@ -2632,6 +2632,7 @@ export const en = {
                 incompleteBaseAverage: 'incomplete base average',
             },
             approxPrice: '≈ CHF {{price}}/kWh',
+            pricePerKwh: 'CHF {{price}}/kWh',
             approxPriceTooltip: '{{percentage}}% of the active grid tariff (CHF {{basePrice}}/kWh) = CHF {{effectivePrice}}/kWh',
             approxPriceTooltipRange: '{{min}}–{{max}}% of the active grid tariff (CHF {{basePrice}}/kWh) = CHF {{effectiveMin}}–{{effectiveMax}}/kWh',
             dynamicBadge: 'Dynamic',

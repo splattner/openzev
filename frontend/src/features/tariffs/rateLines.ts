@@ -21,6 +21,11 @@ export function tariffRateUnit(series: Pick<TariffSeries, 'billing_mode'>, versi
 // read 0.29500.
 export const kwhPrice = new Intl.NumberFormat('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 5, useGrouping: false })
 
+/** A stored price as `CHF 0.295/kWh`, or a dash when the band has none. */
+export function kwhPriceLabel(price: string | null | undefined, t: RateLineTranslate): string {
+    return price ? t('pages.tariffs.pricePerKwh', { price: kwhPrice.format(Number(price)) }) : '—'
+}
+
 /** When a band applies, as the tariff overview PDF names it:
  * `High (HT) Mon–Fri, 07:00–21:00`. A non-flat band without a window prices
  * every hour the others leave open, so it reads `Low (NT) all other hours`;

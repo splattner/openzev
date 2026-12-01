@@ -18,7 +18,7 @@ import { todayBusinessIso } from '../../lib/dates'
 import type { AppSettings, TariffPeriod, TariffSeries, TariffVersion } from '../../types/api'
 import { bandName } from './bands'
 import { MONTH_KEYS, WEEKDAY_KEYS } from './recurrence'
-import { formatBandSchedule } from './rateLines'
+import { formatBandSchedule, kwhPriceLabel } from './rateLines'
 import { useTariffDisplay } from './useTariffDisplay'
 import { listedVersion, validityState } from './validity'
 import { deltaSummary, formatDelta, versionDeltas, type PriceDelta } from './priceDelta'
@@ -307,7 +307,7 @@ export function TariffDetailPane({
                                                             )}
                                                         </span>
                                                     ) : (
-                                                        <strong>CHF {period.price_chf_per_kwh}/kWh</strong>
+                                                        <strong>{kwhPriceLabel(period.price_chf_per_kwh, t)}</strong>
                                                     )}
                                                     {periodChange && change(periodChange)}
                                                 </div>

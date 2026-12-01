@@ -3,7 +3,7 @@ import { faCircleCheck, faPlus, faTriangleExclamation } from '@fortawesome/free-
 import { useTranslation } from 'react-i18next'
 import { bandCoverage, bandForGaps, type BandSeed, type CoverageBand, type CoverageGap } from './bandCoverage'
 import { bandName, bandWindow } from './bands'
-import { kwhPrice } from './rateLines'
+import { kwhPriceLabel } from './rateLines'
 import { MONTH_KEYS, WEEKDAY_KEYS, formatSeason, formatWeekdays } from './recurrence'
 
 type TariffBandCoverageProps = {
@@ -58,7 +58,7 @@ export function TariffBandCoverage({ bands, validity, showCovered = false, onAdd
 
     function priceOf(band: CoverageBand) {
         if (band.percentage != null && band.percentage !== '') return t('pages.tariffs.rateCard.percentOf', { percentage: Number(band.percentage) })
-        return band.price_chf_per_kwh ? `${kwhPrice.format(Number(band.price_chf_per_kwh))} ${t('pages.tariffs.chfPerKwh')}` : '—'
+        return kwhPriceLabel(band.price_chf_per_kwh, t)
     }
 
     return (
