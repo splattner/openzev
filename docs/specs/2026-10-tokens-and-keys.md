@@ -1,12 +1,12 @@
 # Feature Spec: Tokens & keys — one place to see and manage credentials
 
 - Spec ID: SPEC-2026-tokens-and-keys
-- Status: In Progress
+- Status: Completed
 - Scope: Major
 - Type: Feature
 - Owners: Sebastian Plattner
 - Created: 2026-10-17
-- Target Release: 1.27
+- Target Release: 1.26.0
 - Related Issues: follow-up to [#1058](https://github.com/splattner/openzev/issues/1058) (analytics tokens had no UI)
 - Related specs: [analytics dataset API](2026-10-analytics-dataset-api.md), [supplementary energy data](2026-10-supplementary-energy-data.md), [admin governance](2026-03-admin-governance-and-settings.md), [community and access](2026-03-community-and-access.md)
 - Related ADRs: [ADR 0039](../adr/0039-analytics-through-a-scoped-dataset-api.md), [ADR 0031](../adr/0031-integration-credentials-encrypted-under-a-dedicated-key.md)
@@ -298,7 +298,7 @@ Validation: backend `ruff check .`, `manage.py check`, `makemigrations --check`,
 - `2026-10-supplementary-energy-data.md`: new fields, action `revoke-push-token`, `last used`.
 - `2026-03-community-and-access.md`: the credentials endpoints; `2026-03-admin-governance-and-settings.md`: the admin tab.
 - `2026-05-audit-log-and-operational-traceability.md`: `supplementary_source.revoke_push_token`.
-- `AGENTS.md`: list this spec under completed feature specs.
+- `docs/specs/README.md`: this spec listed under completed feature specs.
 - Screenshots: `16c-account-api-keys.png` shows the old tab; regenerate the user-guide set with `npm run screenshots`
   when a dev stack is available, otherwise flag it in the PR.
 

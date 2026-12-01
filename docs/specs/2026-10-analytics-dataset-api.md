@@ -1,12 +1,12 @@
 # Feature Spec: Analytics dataset API and analytics tokens (foundation)
 
 - Spec ID: SPEC-2026-analytics-dataset-api
-- Status: In Progress
+- Status: Completed
 - Scope: Major
 - Type: Feature
 - Owners: Sebastian Plattner
 - Created: 2026-10-17
-- Target Release: 1.27
+- Target Release: 1.26.0
 - Related Issues: [#1058](https://github.com/splattner/openzev/issues/1058) (parts 1 and 3 of the proposal; the Analysis page and in-browser exploration, parts 2, are follow-ups)
 - Related ADRs: [ADR 0039](../adr/0039-analytics-through-a-scoped-dataset-api.md), ADR 0013 (shared allocation), ADR 0026 (Swiss civil time), ADR 0027 (per-ZEV access grants), ADR 0030 (supplementary data is not billing input)
 - Impacted Areas: backend | docs | infra
@@ -333,7 +333,7 @@ Validation: `ruff check .`, `manage.py check`, `makemigrations --check`, full `p
 - `2026-03-community-and-access.md`: analytics token authentication on the series endpoint.
 - `2026-03-admin-governance-and-settings.md`: the `analytics_tokens_enabled` flag.
 - `2026-05-audit-log-and-operational-traceability.md`: `analytics_token.create` / `.revoke`.
-- `AGENTS.md`: this spec listed under completed feature specs.
+- `docs/specs/README.md`: this spec listed under completed feature specs.
 
 ## 13. Follow-ups
 

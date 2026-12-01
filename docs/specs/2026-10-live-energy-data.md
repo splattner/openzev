@@ -1487,8 +1487,7 @@ pure tier rule), `SnapshotTierTests`, `SnapshotSplitTests`, `ManagerPointsTests`
 - `docs/specs/2026-10-supplementary-energy-data.md`: §2 out-of-scope pointer, §3 (ZEV-held sources),
   §4.1 (generalised fields), §12.1 and §12.6 (answered here).
 - `docs/specs/2026-10-buildings-and-sites.md`: building coordinates.
-- `docs/specs/README.md`: list this spec under Drafts, later under completed feature specs; `AGENTS.md`
-  once implemented.
+- `docs/specs/README.md`: this spec listed under completed feature specs.
 - Settings of §4.5: all have working defaults; like the other feature settings they are documented in §4.5 and not listed in `.env.example` or the Helm values.
 
 ## 12. Decisions and future ideas

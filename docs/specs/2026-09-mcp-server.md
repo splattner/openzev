@@ -646,7 +646,7 @@ tests) for the `participant_id`/`period_from`/`period_to` narrow-only filters ad
 - `2026-03-admin-governance-and-settings.md`: new feature flag.
 - `2026-03-community-and-access.md`: MCP authentication path (API key as bearer on `/api/v1/mcp/` only).
 - `2026-03-invoice-lifecycle-and-communication.md`: only if new invoice-list filters are added.
-- `AGENTS.md`: list this spec under completed feature specs once shipped.
+- `docs/specs/README.md`: this spec listed under completed feature specs.
 
 ## 12. Follow-ups (not in this iteration)
 

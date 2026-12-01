@@ -26,7 +26,7 @@ spec defect or a code defect.
 | Spec kind | How to tell | Authority | A mismatch means |
 |---|---|---|---|
 | **Baseline** | Listed as a baseline in `AGENTS.md`; describes what exists today | **The code** | The spec is wrong — fix the spec |
-| **Completed feature** | Listed under completed feature specs in `AGENTS.md` (shipped) | **The code** | The spec is wrong — fix the spec |
+| **Completed feature** | Listed under completed feature specs in `docs/specs/README.md` (shipped) | **The code** | The spec is wrong — fix the spec |
 | **Reference** | `2026-04-frontend-management-page-design.md` and kin; prescribes a pattern | **The spec** | The code diverges from the agreed pattern — report against the code |
 | **Forward / unimplemented** | Describes work not yet built; no matching code, or an implementation tracker alongside | **The spec** | Either not built yet, or built differently — never "fix" the spec to match |
 

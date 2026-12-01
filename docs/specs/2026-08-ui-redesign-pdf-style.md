@@ -212,7 +212,7 @@ The existing management-page contracts from `2026-04-frontend-management-page-de
 
 ### 4.5 Deleted
 
-- `frontend/src/App.css` — unreferenced Vite scaffolding (git-tracked but imported nowhere in the bundle); delete in Phase 2.
+- `frontend/src/App.css` — unreferenced Vite scaffolding (git-tracked but imported nowhere in the bundle); deleted.
 
 ---
 
@@ -340,7 +340,7 @@ Re-skin in place; no new UI library; one token sweep. Existing contracts from `2
 **Files first touched (Phase 1):**
 
 - `frontend/src/main.tsx:24-43` — replace sky ramp (`#f0f9ff`→`#0c4a6e`, `primaryShade:6`, `primaryColor:"brand"` sky) with brand ramp derived from tokens (`--brand-deep` base, `--brand-mid` interactive, `--brand-pale` hover). Update sync comment re `fontFamily` (superseded: ADR 0032 sets Inter on screen and in the PDFs, §5).
-- `frontend/src/index.css` — full tokenisation:
+- `frontend/src/index.css` — full tokenisation (the rules were later split into topic stylesheets under `frontend/src/styles/`, imported in cascade order from `frontend/src/styles/index.css`, #1016):
   - `:root` `background: #f8fafc` (`index.css:4`) + `body` radials (`index.css:25-28` sky+green) → `background: var(--app-bg)` (`--surface #f8faf7`).
   - `.sidebar` `background #0f172a` (`index.css:92`) → `var(--sidebar-bg)` (`--brand-deep #0d2b1d`).
   - `.eyebrow #38bdf8` (`index.css:186`) → `var(--text-muted)` (`--muted #64748b`) or brand-mid where on-dark needs it; uppercase + `0.08em` only on true section kickers, not every form label.
@@ -648,7 +648,7 @@ Order: Dashboard → invoices list → participants → metering/imports → tar
 **Frontend changed:**
 
 - `frontend/src/main.tsx` — imports generated `styles/tokens.css` + `styles/generatedTheme.ts` (forest ramp replaces sky `#f0f9ff … #0c4a6e`; the entrypoint itself stays hand-written).
-- `frontend/src/index.css` — full token sweep (§7.2): shell/sidebar/buttons/stat-card/page-stack/badge-*/inputs/modals/toasts/mobile-menu/impersonation-banner/login.
+- `frontend/src/index.css` (since split into topic stylesheets under `frontend/src/styles/`, #1016) — full token sweep (§7.2): shell/sidebar/buttons/stat-card/page-stack/badge-*/inputs/modals/toasts/mobile-menu/impersonation-banner/login.
 - `ReportsPage.tsx` and `ParticipantYearDocuments.tsx` — participants see annual document tabs at `/me/statement` and `/reports`; managers get the annual report, the tax overview card, and the annual-statement ZIP card at `/reports`. `AppRoutes.tsx` guards both routes. Report labels live in all four locale files.
 - `AnnualStatementsExportCard.tsx` — admin/owner ZIP preparation, polling, download, and recovery after reload or selection changes, on `/reports` (formerly the `/billing/statements` tab, now a redirect).
 - `frontend/src/components/DateLocaleProvider.tsx` — drop the MUI `LocalizationProvider`/`AdapterDayjs` half; Mantine `DatesProvider` only (Phase 2).

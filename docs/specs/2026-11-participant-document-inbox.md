@@ -1,12 +1,12 @@
 # Feature Spec: Participant document inbox
 
 - Spec ID: SPEC-2026-11-participant-document-inbox
-- Status: Implemented (phases 1–6b; 6b ships a release after the rest)
+- Status: Implemented (phases 1–6b)
 - Scope: Major
 - Type: Feature
 - Owners: Sebastian Plattner
 - Created: 2026-11-05
-- Target Release: next minor (phases 1–6a), the release after (phase 6b)
+- Target Release: 1.31.0 (all phases)
 - Related Issues: [#862](https://github.com/splattner/openzev/issues/862); see also #761 (parties vs. accounts, shipped), #861 (draft invoices, shipped), #793 (anonymisation, open), #989 (notification center, shipped)
 - Related ADRs: [ADR 0045](../adr/0045-delivered-documents-are-immutable-and-addressed-to-the-participant.md), [ADR 0037](../adr/0037-issued-invoices-are-corrected-not-deleted.md), [ADR 0027](../adr/0027-per-zev-access-grants.md)
 - Impacted Areas: backend | frontend | async jobs | docs
@@ -24,7 +24,7 @@
 | 5 | Links and the bell: the public invoice PDF serves the delivered snapshot, `{inbox_url}` in the invoice email, `invoice.sent` carries `document_id`, new `document.delivered` notification | stacked on #1210 |
 | 5b | Email for documents: opt-in `notify` on upload, issue and deliver-contract (checkbox on upload and issue), `document_delivered` template | stacked on #1213 |
 | 6a | Credit notes: kind `credit_note`, delivered when the credit note's PDF first exists, backfill, bell | stacked on #1214 |
-| 6b | Cut-over (follow-up release): participants lose the live invoice, credit note and report endpoints; *Annual statement* reads the inbox, there is no *My invoices* page or dashboard invoice list any more (*My documents* shows invoices and credit notes), and their rows carry live figures | stacked on #1215 |
+| 6b | Cut-over: participants lose the live invoice, credit note and report endpoints; *Annual statement* reads the inbox, there is no *My invoices* page or dashboard invoice list any more (*My documents* shows invoices and credit notes), and their rows carry live figures | stacked on #1215 |
 
 Each increment is its own PR and can ship alone. Phases 1–6a add; only phase 6b removes anything.
 

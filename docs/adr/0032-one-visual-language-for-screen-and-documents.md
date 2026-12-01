@@ -1,6 +1,6 @@
 # ADR 0032: One visual language for screen and documents
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-10-08
 - Amends: ADR 0014 (decision 1: separate screen and print typefaces; the "PDF-only" document anatomy)
 - Related specs: `2026-08-ui-redesign-pdf-style` (baseline), `2026-04-frontend-management-page-design` (reference)

@@ -1,6 +1,6 @@
 # ADR 0037: Issued invoices are corrected by credit note, never deleted
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-10-15
 - Amends: ADR 0006
 

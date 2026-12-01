@@ -6,7 +6,7 @@
 - Type: Feature
 - Owners: Sebastian Plattner
 - Created: 2026-10-08
-- Target Release: TBD
+- Target Release: 1.22.0 (PRs 1–6, §13); 1.23.0 (§14)
 - Related Issues: [#925](https://github.com/splattner/openzev/issues/925), [#944](https://github.com/splattner/openzev/issues/944) (discoverability, §14)
 - Related ADRs: [0030](../adr/0030-supplementary-energy-data-is-not-billing-input.md) (never billing input), [0031](../adr/0031-integration-credentials-encrypted-under-a-dedicated-key.md) (connector credentials), [0033](../adr/0033-energy-data-flag-follows-the-integration-key.md) (the flag follows the key); builds on [0013](../adr/0013-shared-allocation-service.md), [0021](../adr/0021-mfa-secret-encryption-key.md), [0024](../adr/0024-backup-encryption-key.md), [0026](../adr/0026-swiss-civil-time-for-billing.md), [0027](../adr/0027-per-zev-access-grants.md)
 - Related specs: [behind-the-meter generation](2026-09-behind-the-meter-generation.md) (the flag this feature hangs off)
@@ -1151,7 +1151,7 @@ and to be observed during PR 3: rate limits and the maximum `from`/`to` range pe
   that managers otherwise see only as statistics.
 - Hardening found while doing it: a source in a **disabled ZEV** no longer accepts pushes (`403 "This
   ZEV is disabled."`), is skipped by the sync (`zev_disabled`) and is not queued by the fan-out.
-- ADRs 0030 and 0031 accepted, the spec marked implemented, `AGENTS.md` lists it.
+- ADRs 0030 and 0031 accepted, the spec marked implemented, `docs/specs/README.md` lists it.
 - **Not done, on purpose:** (the flag shipped off; since §14 it follows the integration key); the demo seed has no net-metered
   participant (so the guide screenshots are not part of `npm run screenshots`); the reconciliation
   day-by-day view has an API client function but no screen; there is no automatic retention (§12);
@@ -1160,8 +1160,7 @@ and to be observed during PR 3: rate limits and the maximum `from`/`to` range pe
 
 ## 11. Documentation to update
 
-Done in PR 5, except the transfer archive (PR 6) and the `AGENTS.md` entry, which waits until the
-feature has shipped.
+Done in PR 5 and PR 6; `docs/specs/README.md` lists this spec under completed feature specs.
 
 - Baseline `2026-03-metering-point-management.md`: the `has_behind_meter_generation` guard and
   `supplementary_source_status`.
@@ -1174,7 +1173,7 @@ feature has shipped.
 - `2026-08-zev-transfer-archive.md`: the new sections and exclusions (PR 6).
 - `2026-09-behind-the-meter-generation.md`: replace the "possible follow-up" line with a link
   to this spec.
-- `AGENTS.md`: add this spec to the completed-feature-spec list once shipped.
+- `docs/specs/README.md`: this spec listed under completed feature specs.
 - User guide: the metering-point, account, energy-balance and reports chapters; a new "Connect
   your own energy data" page.
 

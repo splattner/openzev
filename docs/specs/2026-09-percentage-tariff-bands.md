@@ -6,7 +6,7 @@
 - Type: Feature
 - Owners: Sebastian Plattner
 - Created: 2026-09-25
-- Target Release: next minor
+- Target Release: 1.19.0
 - Related Issues: #834 (this feature), #690 (Art. 16 EnV ceiling, out of scope here)
 - Related ADRs: none
 - Impacted Areas: backend | frontend | docs

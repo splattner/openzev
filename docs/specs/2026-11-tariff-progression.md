@@ -1,12 +1,12 @@
 # Feature Spec: Combined tariff progression (Preisverlauf)
 
 - Spec ID: SPEC-2026-tariff-progression
-- Status: In Progress
+- Status: Completed
 - Scope: Minor
 - Type: Feature
 - Owners: Sebastian Plattner
 - Created: 2026-11-03
-- Target Release: next minor
+- Target Release: 1.30.0
 - Related Issues: #1117 (this feature), #1081 (suggested there by @spalinger), #1070 (UI patterns rollout)
 - Related ADRs: none
 - Impacted Areas: backend | frontend | docs
@@ -612,7 +612,7 @@ hard-coded text.
   components list and pane independently of the progression view.
 - `docs/specs/2026-09-percentage-tariff-bands.md`: a note that the single-tariff
   chart still uses the representative-price derivation (§11, risk 2).
-- `AGENTS.md`: add this spec to the completed feature specs list when it ships.
+- `docs/specs/README.md`: this spec listed under completed feature specs.
 
 ## 10. Test plan
 

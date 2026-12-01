@@ -69,6 +69,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | VAT application with validity-windowed VAT rate table | `shipped` | — | [spec](specs/2026-03-tariffs-and-billing-engine.md) |
 | Annual financial report for tax purposes | `shipped` | — | — |
 | Annual ZEV report | `shipped` | — | [spec](specs/2026-09-annual-zev-report.md) |
+| Combined tariff progression (Preisverlauf) across every tariff category of a ZEV | `shipped` | — | [spec](specs/2026-11-tariff-progression.md), #1117 |
 | Period overview with strict daily completeness checking | `shipped` | — | [spec](specs/2026-03-invoice-lifecycle-and-communication.md) |
 | Invoice readiness + attention cockpit | `shipped` | — | [spec](specs/2026-03-invoice-lifecycle-and-communication.md) §5.6a |
 | Tariff overview PDF | `shipped` | — | [spec](specs/2026-09-tariff-overview-pdf.md), #566 |
@@ -83,7 +84,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Dynamic tariffs — fetched quarter-hourly price series (VSE-compatible v1.0.5/v2.0.0, provider-neutral capability discovery), engine resolution with a hard refusal on gaps, category-agnostic readiness coverage, VSE import and a manual two-step creation wizard, fetched-price history (chart/stats/gaps), and a global admin operations console (refresh/backfill/recheck/edit/clear/delete, guarded and audited) | `shipped` | — | [spec](specs/2026-09-dynamic-tariffs.md), [ADR 0018](adr/0018-dynamic-tariff-price-series.md), [guide](user-guide/07-tariff-configuration.md#dynamic-tariffs), #530, #702, #703 |
 | Invoice data export — CSV export of invoice line items | `idea` | `low` | Useful for external accounting software |
 | Mark invoice as disputed / on-hold state | `idea` | `low` | Would require an extra lifecycle state and guard |
-| Credit note / corrective invoice generation | `idea` | `low` | Complex billing edge case; needs dedicated spec |
+| Credit note / corrective invoice generation, payments and refunds | `shipped` | — | [spec](specs/2026-10-payments-and-credits.md), [ADR 0037](adr/0037-issued-invoices-are-corrected-not-deleted.md) |
 | Send invoice email from custom SMTP sender per ZEV | `idea` | `low` | Currently uses system-wide SMTP settings |
 | Invoice run reject + auto-recalculate workflow | `idea` | `medium` | PVshare: reject a run, fix config, confirm → system auto-rebuilds run in 1–2 days; smoother than manual regenerate |
 | Vacant unit auto-billing to ZEV responsible | `idea` | `medium` | When no participant assignment exists for a unit in a period, bill the ZEV owner automatically (PVshare parity) |
@@ -111,7 +112,8 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Automated SDAT-CH polling / scheduled import from VNB | `idea` | `medium` | Removes manual upload step for SDAT customers |
 | Bulk meter reading export (CSV/Excel) for a period and ZEV | `idea` | `medium` | Needed for external analysis and audit |
 | Anomaly / outlier detection on imported readings | `idea` | `low` | Flag unusually high/low values before billing |
-| Real-time or near-real-time metering ingestion (MQTT / push API) | `deferred` | — | Significant infrastructure change; out of scope for current architecture |
+| Push API for own and live energy data (statistics and live view, not billing input) | `shipped` | — | [supplementary spec](specs/2026-10-supplementary-energy-data.md), [live spec](specs/2026-10-live-energy-data.md) |
+| Billing-grade near-real-time metering ingestion (MQTT, push into `MeterReading`) | `deferred` | — | Significant infrastructure change; billing reads only imported readings ([ADR 0030](adr/0030-supplementary-energy-data-is-not-billing-input.md)) |
 | Demand tariff (Leistungstarif) support | `idea` | `high` | Monthly peak-demand billing (CHF/kW); CKW introduced in 2025; required for some Swiss grids. Peak kW *is* derivable from stored readings (`energy_kwh × 4` at 15-minute resolution); what is missing is a billing mode, an engine pass, and a decision on whose peak is billed — #529 |
 | BFE reference market price auto-fetch | `shipped` | — | Quarterly/monthly federal reference price fetched as a shared price source, with an optional guaranteed minimum on the feed-in tariff — [spec](specs/2026-09-bfe-reference-market-price.md), #720 |
 
@@ -198,6 +200,8 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Per-user API keys for automated integrations | `shipped` | — | Owner-managed keys with revoke; backend key auth + throttling — [guide](user-guide/16-api-keys.md) |
 | Admin console for API key management | `shipped` | — | PR #409 |
 | MCP server for AI assistants (read-only, in-process over the REST views) | `shipped` | — | [spec](specs/2026-09-mcp-server.md), [ADR 0025](adr/0025-mcp-server-in-process-over-rest.md) |
+| Analytics dataset API and analytics tokens (beta) | `shipped` | — | [spec](specs/2026-10-analytics-dataset-api.md), [ADR 0039](adr/0039-analytics-through-a-scoped-dataset-api.md), #1058. Not built: the Analysis page (§13) |
+| Tokens & keys: one page for API keys, analytics tokens and energy data tokens | `shipped` | — | [spec](specs/2026-10-tokens-and-keys.md) |
 | External SSO / enterprise IdP (SAML, OIDC beyond current OAuth) | `deferred` | — | Out of scope; requires significant auth infrastructure work |
 
 ---
@@ -234,6 +238,8 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Contract PDF self-download | `shipped` | — | — |
 | Profile self-management (name, email) | `shipped` | — | — |
 | Password self-service (initial set + change) | `shipped` | — | — |
+| Notification center (in-app bell) | `shipped` | — | [spec](specs/2026-11-notification-center.md), #989 |
+| Participant document inbox | `shipped` | — | [spec](specs/2026-11-participant-document-inbox.md), #862 |
 | Participant audit log view (own actions only) | `deferred` | — | Deferred to v2; requires role-scoped audit queryset extension |
 | Participant energy export (own readings as CSV) | `idea` | `medium` | Useful for personal tax filings or energy monitoring |
 | Participant invoice dispute / comment channel | `idea` | `low` | Would require a messaging/comment thread model |
@@ -250,7 +256,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Multi-tenant architecture (all data ZEV-scoped, object-level enforcement) | `shipped` | — | [ADR 0003](adr/0003-role-and-zev-scope-enforcement.md) |
 | Async job processing with Celery + Valkey (email delivery, retries, correlation) | `shipped` | — | [ADR 0004](adr/0004-async-invoice-email-delivery.md) |
 | UTC storage and explicit timezone handling | `shipped` | — | [ADR 0007](adr/0007-timezone-policy.md), superseded by ADR 0026 |
-| Swiss civil time for billing, analytics and import (UTC instants, Europe/Zurich days and hours, import timezone setting, legacy re-anchoring) | `in-progress` | `high` | [ADR 0026](adr/0026-swiss-civil-time-for-billing.md), [spec](specs/2026-09-swiss-civil-time.md) |
+| Swiss civil time for billing, analytics and import (UTC instants, Europe/Zurich days and hours, import timezone setting, legacy re-anchoring) | `shipped` | — | [ADR 0026](adr/0026-swiss-civil-time-for-billing.md), [spec](specs/2026-09-swiss-civil-time.md) |
 | Docker Compose local development setup (backend, frontend, DB, Valkey, Celery) | `shipped` | — | — |
 | Helm chart for Kubernetes deployment | `shipped` | — | — |
 | Single-container fullstack Dockerfile with nginx | `shipped` | — | — |
@@ -260,7 +266,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | UI redesign + print parity | `shipped` | — | [spec](specs/2026-08-ui-redesign-pdf-style.md), [ADR 0014](adr/0014-print-parity-and-ui-tokens.md) |
 | Backend test suite (pytest, per-app test modules) | `shipped` | — | — |
 | Integrated backup and restore — scheduled, encrypted, verifiable backups to local/S3 with retention, whole-instance recovery from the command line, per-ZEV rollback with a safety backup | `shipped` | — | [spec](specs/2026-09-backup-and-restore.md), [ADR 0023](adr/0023-backup-archives-preserve-keys.md), [ADR 0024](adr/0024-backup-encryption-key.md), #767. Replaces the `pg_dump`-only guidance, which omits `MEDIA_ROOT`. Not built: real-object-store (S3) smoke test, Helm provisioning of a shared local destination volume |
-| Helm chart maturity (resource limits, liveness probes, secrets management) | `in-progress` | `medium` | Non-root images, fail-closed secrets, resource bounds, and transport hardening; NetworkPolicy remains deployment-specific follow-up |
+| Helm chart maturity (resource limits, liveness probes, secrets management) | `shipped` | — | Non-root images, fail-closed secrets, resource bounds, and transport hardening — [spec](specs/2026-09-production-hardening.md). NetworkPolicy remains deployment-specific follow-up |
 | Observability — structured application logging and metrics endpoint | `idea` | `medium` | No Prometheus metrics or structured log format today |
 | End-to-end test suite (Playwright or similar) | `idea` | `medium` | Playwright is used for automated user-guide screenshots; no interactive end-to-end coverage of user flows yet |
 | Frontend component-level unit tests | `shipped` | — | `npm run test:unit` (Vitest) covers API helpers, reducers and page-level logic |

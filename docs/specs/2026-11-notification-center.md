@@ -1,12 +1,12 @@
 # Feature Spec: Notification center (#989)
 
 - Spec ID: SPEC-2026-11-notification-center
-- Status: In Progress
+- Status: Completed
 - Scope: Major
 - Type: Feature
 - Owners: Sebastian Plattner
 - Created: 2026-11-04
-- Target Release: next minor
+- Target Release: 1.30.0
 - Related Issues: #989 (see also #862 document inbox, #761 parties vs. accounts, #861 draft invoices, #925 supplementary sync)
 - Related ADRs: none (the "store type and payload, render in the client" decision is recorded in §4.1)
 - Impacted Areas: backend | frontend | async jobs | docs

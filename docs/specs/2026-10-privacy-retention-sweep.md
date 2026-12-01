@@ -6,7 +6,7 @@
 - Type: Feature
 - Owners: Sebastian Plattner
 - Created: 2026-10-09
-- Target Release: next minor
+- Target Release: 1.23.0
 - Related Issues: [#795](https://github.com/splattner/openzev/issues/795)
 - Related ADRs: —
 - Impacted Areas: backend | async jobs | docs

@@ -1,6 +1,6 @@
 # ADR 0026: Readings are UTC instants; every calendar question is answered in Swiss civil time
 
-- Status: Proposed
+- Status: Accepted
 - Date: 2026-09-29
 - Supersedes: ADR 0007
 

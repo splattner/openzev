@@ -20,9 +20,9 @@ no second factor of any kind: `grep -ril "webauthn\|passkey\|totp" backend/ fron
 returns nothing, and `backend/requirements.txt` carries no MFA dependency.
 
 For an instance holding metering data, IBANs, participant addresses and the authority to issue
-invoices, a single stolen or reused password is the whole attack. The roadmap carries
-*"Two-factor authentication (TOTP)"* as `idea`/`medium`
-([ROADMAP.md](../ROADMAP.md?plain=1#L236)).
+invoices, a single stolen or reused password is the whole attack. When this spec was written, the
+roadmap carried *"Two-factor authentication (TOTP)"* as `idea`/`medium`
+([ROADMAP.md](../ROADMAP.md#access--auth)).
 
 **Outcome.** A user can protect their account with a passkey (which replaces the password
 entirely) or with TOTP (which is checked after it). An administrator can require either for
