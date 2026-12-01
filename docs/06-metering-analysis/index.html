@@ -2035,6 +2035,13 @@ number of readings. Bars show each day's total relative to the largest total
 for that direction in the selected period, so an outlier stands out without
 reading every value. Long periods are paginated a month
 (31 days) at a time.</p>
+<p><strong>Download daily totals (CSV)</strong> saves one row per day with readings for the
+whole selected period, not just the page you are on: date, consumption,
+feed-in/production and number of readings. Individual readings are not
+included; for 15-minute values, use the
+<a href="../21-analytics-and-grafana/">analytics data</a> CSV.
+In Excel, open the file with <strong>Data → From Text/CSV</strong>: a double-click may put
+every value in one column.</p>
 <p>Two flags can appear next to a day's date:</p>
 <ul>
 <li><strong>Zero consumption</strong> — the day has an assignment holder but recorded no
