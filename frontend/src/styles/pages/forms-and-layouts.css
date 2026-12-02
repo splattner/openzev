@@ -6,6 +6,21 @@
   gap: 1rem;
 }
 
+.form-grid--fit {
+  --form-grid-min: 12.5rem;
+
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--form-grid-min)), 1fr));
+  align-items: start;
+}
+
+.form-grid--fit-compact {
+  --form-grid-min: 11.25rem;
+}
+
+.form-grid--fit-wide {
+  --form-grid-min: 13.75rem;
+}
+
 fieldset.form-grid {
   min-width: 0;
   margin: 0;

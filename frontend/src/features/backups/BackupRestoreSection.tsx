@@ -155,7 +155,7 @@ export function BackupRestoreSection({ status }: { status?: BackupStatus } = {})
                         if (canPreview) start.mutate(true)
                     }}
                 >
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '1rem' }}>
+                    <div className="form-grid form-grid--fit form-grid--fit-wide">
                         <label>
                             <span>{t('pages.backups.restore.backup')}</span>
                             <select value={backup?.id ?? ''} onChange={(event) => reset({ backupId: event.target.value, zevId: '' })}>

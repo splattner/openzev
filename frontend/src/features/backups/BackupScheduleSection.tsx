@@ -97,7 +97,7 @@ export function BackupScheduleSection({ status }: { status: BackupStatus | undef
                     label={t('pages.backups.schedule.enabled')}
                 />
 
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '1rem' }}>
+                <div className="form-grid form-grid--fit form-grid--fit-compact">
                     <label>
                         <span>{t('pages.backups.schedule.frequency')}</span>
                         <select

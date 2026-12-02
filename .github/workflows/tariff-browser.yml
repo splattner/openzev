@@ -38,7 +38,7 @@ jobs:
             - name: Build frontend
               run: npm run build
 
-            - name: Run tariff, notification, shell, and registration browser tests
+            - name: Run mocked browser regression tests
               env:
                   SCREENSHOT_BASE_URL: http://127.0.0.1:4173
               run: |
@@ -50,7 +50,7 @@ jobs:
                   # --no-deps: the login setup project needs a backend; these specs start logged out.
                   npm run test:browser -- --no-deps --trace=retain-on-failure \
                       screenshots/tariff-*.spec.ts screenshots/notification-bell-layout.spec.ts screenshots/shell-sticky-layout.spec.ts \
-                      screenshots/registration-dialog.spec.ts
+                      screenshots/registration-dialog.spec.ts screenshots/admin-form-grid.spec.ts
 
             - name: Upload Playwright results
               if: failure()

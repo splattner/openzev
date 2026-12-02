@@ -223,7 +223,7 @@
   }
 
   /* Two-column form grids collapse to single column */
-  .form-grid {
+  .form-grid:where(:not(.form-grid--fit)) {
     grid-template-columns: 1fr;
   }
 
