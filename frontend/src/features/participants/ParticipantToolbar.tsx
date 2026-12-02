@@ -35,7 +35,7 @@ export function ParticipantToolbar({
   const { t } = useTranslation()
 
   return (
-    <section className="card participant-toolbar">
+    <section className="page-toolbar">
       <Toolbar
         actions={!readOnly ? (
           <button className="button button-primary" type="button" onClick={onOpenCreateModal}>

@@ -125,8 +125,8 @@ test('scope loading, initial failure and confirmed empty results keep the settin
 })
 
 for (const [path, endpoint, body] of [
-  ['/participants', '/zev/participants/', '.participant-toolbar'],
-  ['/tariffs', '/tariffs/tariffs/series/', '.tariff-toolbar'],
+  ['/participants', '/zev/participants/', '.page-toolbar'],
+  ['/tariffs', '/tariffs/tariffs/series/', '.tariff-page-actions'],
   ['/metering/imports', '/metering/import-logs/', '.empty-state'],
   ['/admin/accounts/users', '/auth/users/', 'table'],
   ['/admin/zevs', '/zev/zevs/', 'table'],

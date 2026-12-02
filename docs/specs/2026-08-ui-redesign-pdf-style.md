@@ -1076,11 +1076,13 @@ contracts are unchanged.
   its name (`Vierteljährlich`), its label (`.period-selector-interval-label`,
   "Abrechnungsintervall:") stays for screen readers. Phones stack the
   trigger's two lines with the label.
-- Management toolbars (`.participant-toolbar`, `.metering-toolbar`,
-  `.tariff-toolbar`) lose their sheet: a `.toolbar` row with the main filter
-  tabs on the left and the page's actions on the right (also when wrapped),
-  then, where the page has further filters, a `.list-filters` row with search
-  and those filters. The tariff summary chips are gone.
+- Management toolbars use `.page-toolbar`, without `.card` (participants,
+  metering points, which also keep `.metering-toolbar`, and the dynamic price
+  sources): a baseline-aligned `.toolbar` row with the main filter tabs (the
+  dynamic price sources: the heading) on the left and the page's actions on the
+  right (also when wrapped), then, where the page has further filters, a
+  `.list-filters` row with search and those filters. The tariff summary chips
+  are gone.
 - Filter tabs (`FilterTabs`, `frontend/src/components/FilterTabs.tsx`;
   `.filter-tabs`, `.filter-tab`, `.filter-tab-count`,
   `.filter-tab--attention`): one segmented group of counted, mutually
