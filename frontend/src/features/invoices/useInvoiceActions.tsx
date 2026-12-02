@@ -42,6 +42,7 @@ import { useWriteScope } from '../../lib/useWriteScope'
 import { liveInvoice, type InvoiceRowWork } from './invoiceRowState'
 import { getLatestEmailLog } from './emailLogs'
 import { useEmailDelivery } from './useEmailDelivery'
+import { refreshAfterInvoiceDelete } from './refreshInvoiceViews'
 import { invoiceRowCounts } from './invoiceRowFilters'
 import { isAllowed, isPartlyPaid, nextInvoiceWorkflowAction } from './invoiceStatus'
 import type { RecordPaymentValues } from './RecordPaymentModal'
@@ -101,7 +102,7 @@ export function useInvoiceActions({
         () => (
             selectedZevId
                 ? queryKeys.invoices.periodOverview(selectedZevId, period.period_start, period.period_end)
-                : (['invoices', 'period-overview'] as const)
+                : queryKeys.invoices.periodOverviewRoot
         ),
         [selectedZevId, period.period_start, period.period_end],
     )
@@ -199,11 +200,9 @@ export function useInvoiceActions({
 
     const deleteMutation = useMutation({
         mutationFn: deleteInvoice,
-        onSuccess: () => {
+        onSuccess: (_result, invoiceId) => {
             pushToast(t('pages.invoices.messages.deleted'), 'success')
-            invalidatePeriodOverview()
-            invalidateInvoicesList()
-            invalidateCockpit()
+            refreshAfterInvoiceDelete(queryClient, invoiceId)
         },
         onError: (error) => pushToast(formatApiError(error, t('pages.invoices.messages.deleteFailed')), 'error'),
     })

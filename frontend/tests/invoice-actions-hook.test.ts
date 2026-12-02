@@ -6,6 +6,7 @@ import { recordPayment } from '../src/lib/api/invoices'
 
 const pushToast = vi.fn()
 const invalidateQueries = vi.fn()
+const removeQueries = vi.fn()
 const onPdfQueued = vi.fn()
 // Appends the interpolated count so tests can assert the scope a label claims,
 // not just which label was chosen.
@@ -52,7 +53,7 @@ const MANAGER_ACTIONS: Record<string, string[]> = {
 const managed = <T extends { status: string }>(invoice: T) => ({ allowed_actions: MANAGER_ACTIONS[invoice.status], ...invoice })
 
 vi.mock('@tanstack/react-query', () => ({
-  useQueryClient: () => ({ invalidateQueries }),
+  useQueryClient: () => ({ invalidateQueries, removeQueries }),
   useMutation: (options: Record<string, unknown>) => {
     const instance = {
       mutate: vi.fn(),
@@ -173,6 +174,7 @@ describe('useInvoiceActions hook', () => {
     pushToast.mockClear()
     onPdfQueued.mockClear()
     invalidateQueries.mockClear()
+    removeQueries.mockClear()
     container = document.createElement('div')
     document.body.appendChild(container)
     root = createRoot(container)
@@ -361,6 +363,23 @@ describe('useInvoiceActions hook', () => {
     const onError = instance.options.onError as (error: unknown, vars: typeof submitted) => void
     act(() => onError(new Error('network down'), submitted))
     expect(pushToast).toHaveBeenLastCalledWith('pages.invoiceDetail.payments.recordFailed', 'error')
+  })
+
+  it('drops the deleted invoice detail and refreshes billing views of every period', () => {
+    const { Harness, getResult } = createHarness()
+    act(() => root.render(createElement(Harness)))
+    const instance = mutationInstances.find((item) => item.mutate === getResult()!.deleteMutation.mutate)!
+    act(() => (instance.options.onSuccess as (result: unknown, id: string) => void)(undefined, 'invoice-draft'))
+    expect(pushToast).toHaveBeenCalledWith('pages.invoices.messages.deleted', 'success')
+    expect(removeQueries).toHaveBeenCalledWith({ queryKey: ['invoices', 'detail', 'invoice-draft'] })
+    const invalidatedKeys = invalidateQueries.mock.calls.map((call) => (call[0] as { queryKey: unknown }).queryKey)
+    expect(invalidatedKeys).toEqual(expect.arrayContaining([
+      ['invoices', 'list'],
+      ['invoices', 'period-overview'],
+      ['invoices', 'readiness'],
+      ['invoices', 'readiness-list'],
+      ['invoices', 'attention'],
+    ]))
   })
 
   it('rejects a retained payment submission after write access is revoked', () => {
