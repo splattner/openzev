@@ -109,8 +109,7 @@ class TimestampReader:
     occurrence is summer time and the second winter time. The spring hour does
     not exist at all and raises ``NonexistentLocalTime``.
 
-    The repeated-hour rule keeps state, so every pass over a file (prefetch,
-    preview, import) uses a fresh reader and visits the rows in file order.
+    The repeated-hour rule keeps state, so resolve standard rows in file order.
     """
 
     def __init__(self, timestamp_format=None, zone_name=DEFAULT_TIMESTAMP_TIMEZONE):
@@ -909,24 +908,19 @@ def _prefetch_daily_existing(table, resolved_cols, meter_lookup, reader):
     return existing
 
 
-def _prefetch_standard_existing(table, resolved_cols, meter_lookup, reader):
-    """Fetch existing standard readings for one upload in bounded queries.
+def _prepare_standard_preview(table, resolved_cols, meter_lookup, reader):
+    """Fetch existing standard readings and cache per-row interpretations.
 
-    Standard rows carry exact timestamps, so candidates are matched with
-    timestamp ``__in`` filters (chunked to stay below DB parameter limits)
-    and intersected in memory against the exact ``(mp_id, ts, direction)``
-    keys. Rows with unresolvable meters or values are skipped here; the main
-    loop reports them individually.
+    Query by exact timestamps in bounded chunks. Keep the timestamp, direction
+    and error for each known-meter row in file order so preview can reuse them
+    and preserve the autumn repeated-hour resolution.
     """
-    mp_ids: set = set()
-    timestamps: set = set()
-    directions: set = set()
-    for row in table.rows:
-        try:
-            raw_meter = row[resolved_cols["meter_id"]]
-        except (IndexError, TypeError):
-            continue
-        meter_id, _ = _parse_meter_id(raw_meter)
+    mp_ids = set()
+    timestamps = set()
+    directions = set()
+    interpreted_rows = [None] * len(table.rows)
+    for idx, row in enumerate(table.rows):
+        meter_id, _ = _parse_meter_id(row[resolved_cols["meter_id"]])
         mp = meter_lookup.get(meter_id)
         if mp is None:
             continue
@@ -937,13 +931,14 @@ def _prefetch_standard_existing(table, resolved_cols, meter_lookup, reader):
             meter_type=mp.meter_type,
             series_key=meter_id,
         )
+        interpreted_rows[idx] = (ts, direction, error)
         if error is not None:
             continue
         mp_ids.add(mp.id)
         timestamps.add(ts)
         directions.add(direction)
     if not mp_ids or not timestamps:
-        return set()
+        return set(), interpreted_rows
 
     existing = set()
     ordered_timestamps = sorted(timestamps)
@@ -955,7 +950,7 @@ def _prefetch_standard_existing(table, resolved_cols, meter_lookup, reader):
             direction__in=list(directions),
         ).values_list("metering_point_id", "timestamp", "direction")
         existing.update(rows)
-    return existing
+    return existing, interpreted_rows
 
 
 def preview_csv(
@@ -1001,15 +996,14 @@ def preview_csv(
     errors: list[dict] = []
     meter_pos = resolved_cols["meter_id"]
     is_daily = format_profile == "daily_15min"
-    # Reading keys in the database, plus slots seen earlier in this file.
-    known: set = set()
+    reader = TimestampReader(timestamp_format, timestamp_timezone)
     if is_daily:
         known = _prefetch_daily_existing(
-            table, resolved_cols, meter_lookup, TimestampReader(timestamp_format, timestamp_timezone),
+            table, resolved_cols, meter_lookup, reader,
         )
-    elif format_profile == "standard":
-        known = _prefetch_standard_existing(
-            table, resolved_cols, meter_lookup, TimestampReader(timestamp_format, timestamp_timezone),
+    else:
+        known, interpreted_standard = _prepare_standard_preview(
+            table, resolved_cols, meter_lookup, reader,
         )
     # Day-level index for the existing_data flag: any reading that day with an
     # overlapping direction warns, even when no exact slot collides (e.g. an
@@ -1018,7 +1012,6 @@ def preview_csv(
     if is_daily:
         for mp_id, ts, direction in known:
             preexisting_by_mp_dir.setdefault((mp_id, direction), []).append(ts)
-    reader = TimestampReader(timestamp_format, timestamp_timezone)
     dst_gap_skipped = 0
 
     skipped_existing = 0
@@ -1032,7 +1025,7 @@ def preview_csv(
         mp = None
         window = None
         row_directions: list = []
-        slots = ()
+        slot_keys = ()
         # After the error cap, keep scanning meter IDs so summary counts stay exact.
         deep = len(errors) < MAX_REPORTED_ERRORS
         if not deep:
@@ -1077,16 +1070,19 @@ def preview_csv(
                 if daily.error is not None:
                     add_error(errors, _csv_error(row_number, meter_id, daily.error))
                 elif mp is not None:
-                    slots = daily.slots
+                    slot_keys = [(mp.id, ts, direction) for ts, direction, _ in daily.slots]
         elif deep:
-            probe_type = mp.meter_type if mp is not None else "consumption"
-            ts, direction, energy, row_error = _interpret_standard_row(
-                row,
-                resolved_cols=resolved_cols,
-                reader=reader,
-                meter_type=probe_type,
-                series_key=meter_id,
-            )
+            interpreted = interpreted_standard[idx]
+            if interpreted is not None:
+                ts, direction, row_error = interpreted
+            else:
+                ts, direction, _, row_error = _interpret_standard_row(
+                    row,
+                    resolved_cols=resolved_cols,
+                    reader=reader,
+                    meter_type="consumption",
+                    series_key=meter_id,
+                )
             if isinstance(row_error, DstGapSkip):
                 # Not an error: the import skips it with a warning.
                 dst_gap_skipped += 1
@@ -1095,17 +1091,18 @@ def preview_csv(
             else:
                 row_directions = [direction]
                 if mp is not None:
-                    slots = ((ts, direction, energy),)
-        if slots:
-            new_keys = [(mp.id, ts, direction) for ts, direction, _ in slots
-                        if (mp.id, ts, direction) not in known]
-            known.update(new_keys)
-            duplicates = len(slots) - len(new_keys)
-            if duplicates:
-                readings_existing += duplicates
-                preview_existing_data = True
-                if not new_keys and not overwrite_existing:
-                    skipped_existing += 1
+                    slot_keys = ((mp.id, ts, direction),)
+        duplicates = 0
+        for key in slot_keys:
+            if key in known:
+                duplicates += 1
+            else:
+                known.add(key)
+        if duplicates:
+            readings_existing += duplicates
+            preview_existing_data = True
+            if duplicates == len(slot_keys) and not overwrite_existing:
+                skipped_existing += 1
         if idx < max_rows:
             exists = mp is not None
             if is_daily:
@@ -1151,7 +1148,7 @@ def preview_csv(
             "rows_previewed": len(preview_rows),
             "rows_skipped_existing": skipped_existing,
             # Duplicate readings, not rows, for the overwrite confirmation.
-            # Estimate only: rows past the error cap are not interpreted.
+            # Rows past the error cap do not contribute to this count.
             "readings_existing": readings_existing,
         },
         "missing_meter_ids": sorted(missing_ids)[:MAX_REPORTED_ERRORS],
