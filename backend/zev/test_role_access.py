@@ -219,6 +219,19 @@ class LastManagerTests(TestCase):
         self.row.refresh_from_db()
         self.assertIsNone(self.row.valid_to)
 
+    def test_a_pending_manager_invitation_does_not_let_the_role_go(self):
+        from django.core.exceptions import ValidationError
+
+        invited = make_user("lm_invited", UserRole.USER)
+        invited.is_active = False
+        invited.save(update_fields=["is_active"])
+        ZevAccessGrant.objects.create(zev=self.zev, user=invited, role=ZevAccessRole.MANAGER)
+        with self.assertRaises(ValidationError) as ctx:
+            end_role(self.row, timezone.localdate() - timedelta(days=1))
+        self.assertEqual(ctx.exception.message_dict, {"party": [NO_MANAGER_LEFT]})
+        self.row.refresh_from_db()
+        self.assertIsNone(self.row.valid_to)
+
     def test_handing_the_role_to_a_party_without_a_login_is_refused(self):
         from django.core.exceptions import ValidationError
 
@@ -288,6 +301,24 @@ class LastManagerOutsideRolesTests(TestCase):
         self.assertTrue(User.objects.filter(pk=agency_account.pk).exists())
         event = AuditEvent.objects.filter(action_type="user.delete").latest("created_at")
         self.assertEqual(event.status, "denied")
+
+    def test_a_pending_manager_invitation_does_not_let_the_issuers_account_go(self):
+        invited = make_user("lme_invited", UserRole.USER)
+        ZevAccessGrant.objects.create(zev=self.zev, user=invited, role=ZevAccessRole.MANAGER)
+        User.objects.filter(pk=invited.pk).update(is_active=False)
+        response = self.client.post(f"/api/v1/zev/participants/{self.issuer.pk}/unlink-account/")
+        self.assertEqual(response.status_code, 400, response.content)
+        self.issuer.refresh_from_db()
+        self.assertEqual(self.issuer.user, self.account)
+
+    def test_an_inactive_only_manager_account_can_be_deleted(self):
+        other = create_managed_zev(name="Inactive Only", start_date=date(2026, 1, 1))
+        inactive = make_user("lme_inactive", UserRole.USER)
+        ZevAccessGrant.objects.create(zev=other, user=inactive, role=ZevAccessRole.MANAGER)
+        User.objects.filter(pk=inactive.pk).update(is_active=False)
+        response = self.client.delete(f"/api/v1/auth/users/{inactive.pk}/")
+        self.assertEqual(response.status_code, 204, response.content)
+        self.assertFalse(User.objects.filter(pk=inactive.pk).exists())
 
     def test_deleting_the_only_grant_manager_is_refused(self):
         other = create_managed_zev(name="Grant Only", start_date=date(2026, 1, 1))

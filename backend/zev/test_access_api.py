@@ -150,6 +150,26 @@ class ZevAccessGrantApiTests(AccessApiTestCase):
         self.assertFalse(access.can_view(self.owner, self.zev))
         self.assertTrue(AuditEvent.objects.filter(action_type="zev_access.revoke").exists())
 
+    def test_a_deactivated_manager_does_not_count(self):
+        second = make_user("api_deactivated_manager", UserRole.USER)
+        ZevAccessGrant.objects.create(zev=self.zev, user=second, role=MANAGER, valid_from=date(2026, 1, 1))
+        deactivated = self.client_for(self.admin).patch(
+            f"/api/v1/auth/users/{second.pk}/", {"is_active": False}, format="json",
+        )
+        self.assertEqual(deactivated.status_code, 200, deactivated.content)
+
+        response = self.client_for(self.owner).delete(self.url(self.owner_grant.pk))
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data, {"detail": "A ZEV needs at least one manager."})
+        self.assertTrue(ZevAccessGrant.objects.filter(pk=self.owner_grant.pk, valid_to=None).exists())
+
+    def test_an_admin_may_deactivate_the_only_manager(self):
+        response = self.client_for(self.admin).patch(
+            f"/api/v1/auth/users/{self.owner.pk}/", {"is_active": False}, format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+
     def test_revoking_a_viewer_ends_its_access(self):
         self.assertEqual(self.client_for(self.owner).delete(self.url(self.viewer_grant.pk)).status_code, 204)
         self.assertEqual(self.client_for(self.viewer).get("/api/v1/zev/participants/").status_code, 403)
@@ -365,6 +385,56 @@ class ZevAccessInvitationTests(AccessApiTestCase):
         EmailVerificationToken.objects.filter(user=grant.user).update(consumed_at=timezone.now())
         self.client_for(self.owner).delete(self.url(grant.pk))
         self.assertTrue(User.objects.filter(pk=grant.user.pk).exists())
+
+    def test_a_pending_manager_invitation_does_not_let_the_last_manager_leave(self):
+        invited = self.invite("pending.manager@example.com", role=MANAGER)
+        self.assertEqual(invited.status_code, 201, invited.content)
+
+        response = self.client_for(self.owner).delete(self.url(self.owner_grant.pk))
+
+        self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data, {"detail": "A ZEV needs at least one manager."})
+        self.assertTrue(ZevAccessGrant.objects.filter(pk=self.owner_grant.pk, valid_to=None).exists())
+
+    def test_an_admin_can_revoke_the_pending_invitation_of_an_unmanaged_zev(self):
+        invited = self.invite("pending.manager@example.com", role=MANAGER)
+        self.assertEqual(invited.status_code, 201, invited.content)
+        self.owner_grant.delete()
+
+        response = self.client_for(self.admin).delete(self.url(invited.data["id"]))
+
+        self.assertEqual(response.status_code, 204, response.content)
+        self.assertFalse(User.objects.filter(email="pending.manager@example.com").exists())
+
+    def test_only_an_admin_can_invite_a_passwordless_manager_of_another_zev(self):
+        other_manager = make_user("api_passwordless_manager", UserRole.USER)
+        other = create_managed_zev(name="Other", owner=other_manager)
+        # A grant needs credentials; losing them later (say, a disabled OAuth provider) leaves none.
+        other_manager.set_unusable_password()
+        other_manager.save(update_fields=["password"])
+
+        response = self.invite(other_manager.email, role=MANAGER)
+
+        self.assertEqual(response.status_code, 403, response.content)
+        other_manager.refresh_from_db()
+        self.assertTrue(other_manager.is_active)
+        self.assertTrue(access.can_manage(other_manager, other))
+
+    def test_an_accepted_manager_invitation_lets_the_first_manager_leave(self):
+        invited = self.invite("accepted.manager@example.com", role=MANAGER)
+        self.assertEqual(invited.status_code, 201, invited.content)
+        account = User.objects.get(email="accepted.manager@example.com")
+        token = EmailVerificationToken.objects.get(user=account)
+        accepted = APIClient().post("/api/v1/auth/verify-email/", {"token": token.token}, format="json")
+        self.assertEqual(accepted.status_code, 200, accepted.content)
+
+        response = self.client_for(self.owner).delete(self.url(self.owner_grant.pk))
+
+        self.assertEqual(response.status_code, 204)
+        access.invalidate(self.owner)
+        access.invalidate(account)
+        self.assertFalse(access.can_manage(self.owner, self.zev))
+        self.assertTrue(access.can_manage(account, self.zev))
 
     def test_a_failed_send_keeps_the_grant_and_says_so(self):
         with mock.patch("zev.views_access.EmailMessage.send", side_effect=OSError("smtp down")):

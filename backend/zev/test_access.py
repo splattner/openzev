@@ -18,7 +18,8 @@ from accounts.models import UserRole
 from invoices.models import Credit, Invoice
 from testing.helpers import make_user, create_managed_zev
 from zev import access
-from zev.models import Participant, Zev, ZevAccessGrant, ZevAccessRole
+from zev.models import Participant, Party, PartyRole, Zev, ZevAccessGrant, ZevAccessRole
+from zev.parties import assign_role
 
 TODAY = date(2026, 6, 15)
 MANAGER, VIEWER = ZevAccessRole.MANAGER, ZevAccessRole.VIEWER
@@ -173,6 +174,53 @@ class AccessHelperTests(GrantTestCase):
         self.grant(self.other, role=MANAGER)
         self.assertFalse(access.is_last_manager(owner_grant))
         self.assertFalse(access.is_last_manager(self.grant(make_user("ga_v2", UserRole.USER))))
+
+
+class ManagerAvailabilityTests(GrantTestCase):
+    """Only an active account counts as a manager; an unaccepted invitation cannot act."""
+
+    def setUp(self):
+        super().setUp()
+        self.owner_grant = ZevAccessGrant.objects.get(zev=self.zev, user=self.owner)
+
+    def inactive_manager(self, username="ga_inactive", **window):
+        user = make_user(username, UserRole.USER)
+        user.is_active = False
+        user.save(update_fields=["is_active"])
+        return self.grant(user, role=MANAGER, **window)
+
+    def test_an_inactive_manager_does_not_let_the_last_manager_leave(self):
+        self.inactive_manager()
+        self.assertFalse(access.has_manager(self.zev, exclude_grant=self.owner_grant))
+        self.assertTrue(access.is_last_manager(self.owner_grant))
+
+    def test_an_inactive_role_manager_does_not_count(self):
+        inactive = make_user("ga_inactive_role", UserRole.USER)
+        inactive.is_active = False
+        inactive.save(update_fields=["is_active"])
+        party = Party.objects.create(zev=self.zev, user=inactive, last_name="Inactive")
+        assign_role(self.zev, party, PartyRole.ISSUER, TODAY)
+        self.assertEqual(access.role_managers(self.zev)[0][0], inactive)
+        self.assertTrue(access.is_last_manager(self.owner_grant))
+
+    def test_an_active_replacement_lets_the_first_manager_leave(self):
+        self.grant(make_user("ga_replacement", UserRole.USER), role=MANAGER)
+        self.assertFalse(access.is_last_manager(self.owner_grant))
+
+    def test_an_unmanaged_zev_can_drop_its_pending_and_future_manager_grants(self):
+        self.owner_grant.delete()
+        pending = self.inactive_manager()
+        future = self.grant(self.other, role=MANAGER, valid_from=TODAY + timedelta(days=10))
+        self.assertFalse(access.is_last_manager(pending))
+        self.assertFalse(access.is_last_manager(future))
+
+    def test_keeping_a_manager_blocks_handing_over_to_an_inactive_manager(self):
+        self.inactive_manager()
+        owner_grant_pk = self.owner_grant.pk
+        with self.assertRaises(access.NoManagerLeft):
+            with access.keeping_a_manager(self.zev):
+                self.owner_grant.delete()
+        self.assertTrue(ZevAccessGrant.objects.filter(pk=owner_grant_pk, valid_to=None).exists())
 
 
 class CreatorGrantTests(GrantTestCase):

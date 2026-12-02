@@ -134,11 +134,15 @@ def role_holdings_by_account(day: date | None = None) -> dict:
 
 
 def has_manager(zev, *, exclude_grant=None, day: date | None = None) -> bool:
-    """Whether ``zev`` has an account that manages it on ``day``, by grant or role."""
-    grants = active_on(ZevAccessGrant.objects.filter(zev_id=_zev_id(zev), role=ZevAccessRole.MANAGER), day or _today())
+    """Whether ``zev`` has an active account managing it by grant or role on
+    ``day``; an inactive account, such as an unaccepted invitation, cannot act."""
+    grants = active_on(
+        ZevAccessGrant.objects.filter(zev_id=_zev_id(zev), role=ZevAccessRole.MANAGER, user__is_active=True),
+        day or _today(),
+    )
     if exclude_grant is not None:
         grants = grants.exclude(pk=exclude_grant.pk)
-    return grants.exists() or bool(role_managers(zev, day))
+    return grants.exists() or any(account.is_active for account, _row in role_managers(zev, day))
 
 
 NO_MANAGER_LEFT = "This would leave the ZEV without a manager. Give someone manager access first."
@@ -274,11 +278,12 @@ def active_grants(user):
 
 
 def is_last_manager(grant: ZevAccessGrant) -> bool:
-    """Whether ending ``grant`` would leave its ZEV without a manager — no other
-    manager grant and nobody managing through the issuer or representative role."""
+    """Whether ending ``grant`` would take away its ZEV's last manager (see
+    ``has_manager``). Ending a pending or future grant of an already-unmanaged
+    ZEV takes nothing away, so it stays allowed."""
     if grant.role != ZevAccessRole.MANAGER:
         return False
-    return not has_manager(grant.zev_id, exclude_grant=grant)
+    return has_manager(grant.zev_id) and not has_manager(grant.zev_id, exclude_grant=grant)
 
 
 @transaction.atomic
