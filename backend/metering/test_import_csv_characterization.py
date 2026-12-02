@@ -660,6 +660,47 @@ class CsvImportCharacterizationTests(TestCase):
         self.assertEqual(upload.status_code, 201)
         self.assertEqual(MeterReading.objects.get().direction, "out")
 
+    def test_overwrite_repeated_slots_compare_against_current_values(self):
+        cases = (
+            ("timestamp,energy_kwh", "2026-02-07T00:00:00Z", datetime(2026, 2, 7, tzinfo=timezone.utc), {}),
+            ("date,v1", "2026-02-08", datetime(2026, 2, 8, tzinfo=timezone.utc), {
+                "format_profile": "daily_15min", "col_timestamp": "date",
+                "col_energy_start": "v1", "values_count": "1",
+            }),
+        )
+        for columns, timestamp, slot, options in cases:
+            with self.subTest(columns=columns):
+                header = f"meter_id,{columns}\n"
+                first = f"CH-IMPORT-1,{timestamp},1\n"
+                payload = (header + first + "".join(
+                    f"CH-IMPORT-1,{timestamp},{value}\n" for value in (2, 2, 3)
+                )).encode()
+                fields = dict(zev_id=str(self.zev.id), timestamp_timezone="UTC", **options)
+                preview = preview_csv(self.client, "repeat.csv", payload, overwrite_existing="true", **fields)
+                self.assertEqual(preview.status_code, 200, preview.data)
+                self.assertEqual(preview.data["summary"]["readings_existing"], 3)
+                self.assertEqual(preview.data["summary"]["rows_skipped_existing"], 0)
+                self.assertEqual([row["existing_data"] for row in preview.data["preview_rows"]],
+                                 [False, True, True, True])
+
+                seeded = upload_csv(self.client, "seed.csv", (header + first).encode(), **fields)
+                self.assertEqual(seeded.status_code, 201, seeded.data)
+                result = upload_csv(self.client, "repeat.csv", payload, overwrite_existing="true", **fields)
+
+                self.assertEqual(result.status_code, 201, result.data)
+                self.assertEqual(result.data["rows_imported"], 2)
+                self.assertEqual(result.data["rows_overwritten"], 2)
+                self.assertEqual(result.data["rows_skipped"], 2)
+                self.assertEqual(result.data["errors"], [])
+                self.assertEqual([
+                    (change["kind"], change["old_energy"], change["new_energy"])
+                    for change in result.data["reading_changes"]
+                ], [("value", "1.0000", "2.0000"), ("value", "2.0000", "3.0000")])
+                reading = MeterReading.objects.get(
+                    metering_point__meter_id="CH-IMPORT-1", timestamp=slot, direction="in",
+                )
+                self.assertEqual(reading.energy_kwh, Decimal("3"))
+
     def test_csv_errors_carry_meter_id(self):
         csv_bytes = (
             b"meter_id,timestamp,energy_kwh\n"
