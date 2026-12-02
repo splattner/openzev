@@ -2402,6 +2402,7 @@ alike. Delimiter may be any single character (for example <code>,</code>, <code>
 <li><code>Direction column</code> (optional) → which column says consumption vs. feed-in?</li>
 </ul>
 </li>
+<li>Enter a column name or index for each required mapping. Preview treats whitespace-only entries as missing.</li>
 <li>Set <strong>Date/time format</strong> as a Python <code>strptime</code> pattern (e.g. <code>%d.%m.%Y</code>, <code>%Y-%m-%dT%H:%M:%S%z</code>), or leave empty for auto-detect. The format must capture the full calendar date (year + month + day); <code>%d.%m</code> is rejected. Day-of-year (<code>%Y-%j</code>) is accepted.</li>
 <li>Set <strong>Timestamps without an offset are</strong> to <em>Swiss time (CET/CEST)</em> (the
    default) or <em>UTC</em> — see <a href="#timestamp-handling">Timestamp Handling</a>.</li>
