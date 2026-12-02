@@ -770,7 +770,7 @@ describe('ImportsPage wizard gating', () => {
         expect(container.textContent).toContain('alpha.csv')
         expect(container.textContent).not.toContain('beta.xml')
         setInputValue(search, '')
-        const select = container.querySelector('.imports-history-filters select') as HTMLSelectElement
+        const select = container.querySelector<HTMLSelectElement>('select[aria-label="pages.imports.history.filterSource"]')!
         const setter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!
         act(() => {
             setter.call(select, 'sdatch')

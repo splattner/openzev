@@ -518,7 +518,7 @@ visible labels; every select starts on an "all …" option):
    actor and status selects, then the From/To date range (`CivilDateInput`)
    and an icon-only Refresh. *Clear filters* appears only while a filter, a
    search draft or a URL filter is set. The row wraps to a second line at
-   narrow widths.
+   narrow widths, keeping the date pair together and the actions last.
 2. ZEV select, admin scope only (options from `fetchAuditFilterOptions`/
    `queryKeys.admin.auditFilterOptions`, derived from the audit queryset
    itself, so the options match the visible event scope). The owner scope

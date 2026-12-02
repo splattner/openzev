@@ -322,8 +322,8 @@ export function AdminAccountsPage({ embedded = false }: { embedded?: boolean }) 
                 <StatCard label={t('pages.accounts.stats.neverSignedIn')} value={stats.neverSignedIn} />
             </section>
 
-            <section>
-                <div className="participant-filter-grid">
+            <section className="filter-bar">
+                <div className="filter-bar-fields">
                     <label>
                         <span>{t('pages.accounts.filters.search')}</span>
                         <input
