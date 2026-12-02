@@ -98,6 +98,24 @@ test('the switcher and bell are operable at the desktop boundary and the bell mo
   }
 })
 
+test('the phone notification panel clears both bars with enlarged text', async ({ page }) => {
+  await page.setViewportSize({ width: 400, height: 850 })
+  await mockApi(page, { role: 'participant', impersonating: true })
+  await page.route('**/api/v1/notifications/', route => route.fulfill({
+    json: { count: 0, next: null, previous: null, results: [] },
+  }))
+  await page.goto('/dashboard')
+  await page.locator('html').evaluate(el => { el.style.fontSize = '20px' })
+  await expect(page.locator('.impersonation-banner')).toBeVisible()
+  await page.getByRole('button', { name: 'Notifications' }).click()
+  const panel = page.locator('.notification-panel')
+  await expect(panel).toBeVisible()
+  await expect.poll(() => panel.evaluate(el => {
+    const bar = document.querySelector('.mobile-bar')!
+    return el.getBoundingClientRect().top - bar.getBoundingClientRect().bottom
+  })).toBeGreaterThan(0)
+})
+
 test('My metering points aligns a plain scope and Account retains a separate bell row', async ({ page }) => {
   await mockApi(page, { role: 'participant' })
   await page.route('**/api/v1/metering/supplementary/sources/', route => route.fulfill({

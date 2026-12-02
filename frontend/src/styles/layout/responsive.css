@@ -95,6 +95,11 @@
     grid-template-columns: 1fr;
   }
 
+  .shell {
+    /* The single-row app bar has the same height as its sticky allowance. */
+    --shell-mobile-bar-height: calc(3.5rem + 1px);
+  }
+
   /* Sidebar is a fixed drawer */
   .sidebar,
   .sidebar.collapsed {
@@ -159,12 +164,8 @@
   }
 
   .content {
-    padding: 0 1rem 1.5rem;
-  }
-
-  .content-main,
-  .content-main :focus {
-    scroll-margin-top: calc(var(--shell-banner-height) + 4.25rem);
+    --shell-workspace-gutter: 1rem;
+    padding: 0 var(--shell-workspace-gutter) 1.5rem;
   }
 
   /* The app bar: a full-bleed white strip, pinned while the page scrolls. */
@@ -173,7 +174,7 @@
     top: var(--shell-banner-height);
     z-index: 150;
     width: auto;
-    margin: 0 -1rem 1.25rem;
+    margin: 0 calc(-1 * var(--shell-workspace-gutter)) 1.25rem;
   }
 
   /* In the app bar, at its right edge. */
@@ -186,9 +187,8 @@
 
   .notification-panel {
     position: fixed;
-    top: calc(var(--shell-banner-height) + 3.75rem);
-    right: 1rem;
-    left: 1rem;
+    top: calc(var(--shell-sticky-clearance) + 0.25rem);
+    inset-inline: var(--shell-workspace-gutter);
     width: auto;
   }
 
@@ -196,7 +196,7 @@
     display: flex;
     align-items: center;
     gap: 0.5rem;
-    min-height: 3.5rem;
+    height: var(--shell-mobile-bar-height);
     padding: 0.375rem 0.75rem 0.375rem 0.375rem;
     border-bottom: 1px solid var(--border-default);
     background: var(--surface-card);

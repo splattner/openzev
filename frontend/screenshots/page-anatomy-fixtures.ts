@@ -1,13 +1,18 @@
 import type { Page } from '@playwright/test'
-import type { InvoicePeriodParticipantRow } from '../src/types/api'
+import type { InvoicePeriodParticipantRow, User } from '../src/types/api'
 
 export const apiErrors = new WeakMap<Page, string[]>()
 
 const currentPeriod: [string, string] = ['2026-10-01', '2026-10-31']
-const defaultZev = { id: '42', name: 'Review ZEV' }
+const defaultZev = { id: '42', name: 'Review ZEV', disabled_at: null }
+const impersonator: User = {
+  id: 3, username: 'admin', email: 'admin@example.test', first_name: 'Review', last_name: 'Admin',
+  role: 'admin', must_change_password: false, preferred_zev: null,
+}
 export type ApiState = {
   language?: string
   role?: 'admin' | 'manager' | 'viewer' | 'participant' | 'former' | 'none'
+  impersonating?: boolean
   roleByZev?: Record<string, 'manager' | 'viewer' | 'participant' | 'former'>
   zevs?: Array<{ id: string; name: string; disabled_at?: string | null }>
   membershipIds?: string[]
@@ -65,10 +70,11 @@ export async function mockApi(page: Page, state: ApiState = {}) {
     }
   }, state.language ?? 'en')
   const zevs = () => state.scopeEmpty ? [] : state.zevs ?? [defaultZev]
-  const user = () => ({
+  const user = (): User => ({
     id: 1, role: state.role === 'admin' || (!state.role && !state.roleByZev) ? 'admin' : 'user',
     username: 'review', email: 'review@example.test', first_name: 'Review', last_name: 'User',
     must_change_password: false, preferred_zev: state.preferred ?? null, may_create_zev: false,
+    ...(state.impersonating ? { impersonated_by: impersonator } : {}),
     memberships: state.role === 'none' ? [] : zevs()
       .filter(zev => !state.membershipIds || state.membershipIds.includes(zev.id))
       .map(zev => {
