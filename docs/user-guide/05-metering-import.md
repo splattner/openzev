@@ -91,6 +91,7 @@ alike. Delimiter may be any single character (for example `,`, `;`, `|`, or tab)
      - `Timestamp`/`Date column` → which column?
      - `Energy column` or `First interval column` → which column?
      - `Direction column` (optional) → which column says consumption vs. feed-in?
+   - Enter a column name or index for each required mapping. Preview treats whitespace-only entries as missing.
    - Set **Date/time format** as a Python `strptime` pattern (e.g. `%d.%m.%Y`, `%Y-%m-%dT%H:%M:%S%z`), or leave empty for auto-detect. The format must capture the full calendar date (year + month + day); `%d.%m` is rejected. Day-of-year (`%Y-%j`) is accepted.
    - Set **Timestamps without an offset are** to *Swiss time (CET/CEST)* (the
      default) or *UTC* — see [Timestamp Handling](#timestamp-handling).

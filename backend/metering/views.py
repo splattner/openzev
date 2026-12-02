@@ -36,7 +36,7 @@ from .serializers import (
     QuarantinedReadingSerializer,
 )
 from .importers.csv_detect import detect_csv_settings
-from .importers.csv_importer import ImportFileError, import_csv, preview_csv
+from .importers.csv_importer import FORMAT_PROFILES, ImportFileError, import_csv, preview_csv
 from .importers.sdatch_importer import import_sdatch
 from .analytics import (
     owner_dashboard_summary,
@@ -856,7 +856,7 @@ class ImportView(viewsets.ViewSet):
             metadata={
                 "filename": file.name,
                 "zev_id": str(zev.id),
-                "format_profile": format_profile,
+                "format_profile": format_profile if format_profile in FORMAT_PROFILES else "invalid",
                 # The preview succeeded, so both values are int-coercible.
                 "interval_minutes": int(interval_minutes),
                 "values_count": int(values_count),
