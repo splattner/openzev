@@ -354,7 +354,10 @@ export const DynamicPriceHistoryPanel = memo(function DynamicPriceHistoryPanel({
               <Tooltip
                 contentStyle={CHART_TOOLTIP_STYLE}
                 labelFormatter={(value) => formatDateTime(new Date(Number(value)).toISOString(), settings)}
-                formatter={(value) => [`${Number(value).toFixed(5)} CHF/kWh`, t('pages.dynamicSources.history.price')]}
+                formatter={(value) => [
+                  t('pages.tariffs.pricePerKwh', { price: Number(value).toFixed(5) }),
+                  t('pages.dynamicSources.history.price'),
+                ]}
               />
               <Line
                 dataKey="price"

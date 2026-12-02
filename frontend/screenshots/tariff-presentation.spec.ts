@@ -47,8 +47,19 @@ test('the scheduled-price preview formats stored and edited band prices', async 
   await expect(preview).toContainText('CHF — / 0.29455/kWh')
 })
 
+test('the saved tariff chart shows stored band precision in its tooltip', async ({ page }, testInfo) => {
+  const past = { ...current, id: 'past', valid_from: '2025-01-01', valid_to: '2025-12-31' }
+  await tariffs(page, [{ ...grid, versions: [current, past], version_count: 2 }])
+  await page.setViewportSize({ width: 400, height: 850 })
+  await page.goto('/tariffs?tariff=42%3AGrid&version=past')
+  const chart = page.locator('.tariff-price-history')
+  await chart.locator('svg[tabindex="0"]').focus()
+  await expect(chart.getByText('CHF 0.295/kWh', { exact: true })).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('saved-price-tooltip.png') })
+})
+
 for (const [stored, displayed] of [['0.08000', '0.080'], ['0.08455', '0.08455']]) {
-  test(`the feed-in summary and history show the same minimum for ${stored}`, async ({ page }) => {
+  test(`the feed-in summary and history show the same minimum for ${stored}`, async ({ page }, testInfo) => {
     const feed: TariffVersion = { ...current, name: 'Feed-in', energy_type: 'feed_in', periods: [],
       dynamic_source: 's1', minimum_price_chf_per_kwh: stored, dynamic_price_summary: {
         status: 'complete', average_chf_per_kwh: '0.12345', reference_from: '2026-09-01', reference_to: '2026-09-30',
@@ -59,13 +70,19 @@ for (const [stored, displayed] of [['0.08000', '0.080'], ['0.08455', '0.08455']]
       last_fetch_status: 'pending', point_count: 0, linked_tariff_count: 1, linked_zev_count: 1,
     }] }))
     await page.route('**/api/v1/tariffs/dynamic-sources/s1/prices/**', route => route.fulfill({ json: {
-      points: [], gaps: [], stats: { point_count: 0, negative_count: 0, gap_count: 0,
-        average_chf_per_kwh: null, minimum_chf_per_kwh: null, maximum_chf_per_kwh: null },
+      points: [{ valid_from: '2026-10-01T00:00:00Z', valid_to: '2026-10-01T00:15:00Z', price_chf_per_kwh: '0.05000' }],
+      gaps: [], stats: { point_count: 1, negative_count: 0, gap_count: 0,
+        average_chf_per_kwh: '0.05000', minimum_chf_per_kwh: '0.05000', maximum_chf_per_kwh: '0.05000' },
     } }))
+    await page.setViewportSize({ width: 400, height: 850 })
     await page.goto('/tariffs?tariff=42%3AFeed-in&version=current')
     const pane = page.locator('.detail-pane')
     await expect(pane).toContainText(`Avg CHF 0.123/kWh · min. CHF ${displayed}/kWh`)
     await expect(pane).toContainText(`Prices below the minimum of CHF ${displayed}/kWh are shown at the minimum.`)
+    const chart = pane.locator('.recharts-wrapper')
+    await chart.locator('svg[tabindex="0"]').focus()
+    await expect(chart.getByText(`CHF ${stored}/kWh`, { exact: true })).toBeVisible()
+    await page.screenshot({ path: testInfo.outputPath('dynamic-price-tooltip.png') })
   })
 }
 

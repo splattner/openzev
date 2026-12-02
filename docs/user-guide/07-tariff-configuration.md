@@ -291,6 +291,8 @@ prices again or wait for them to fill in. Dates in the future are not reported,
 as prices may not be published yet. Change the date range above the chart to look
 further back; **Fetched interval prices** opens the statistics and the interval
 table, twelve rows at a time, with previous and next buttons under it.
+The chart tooltip displays interval prices at five decimals, for example
+`CHF 0.08450/kWh`.
 Administrators can follow **Manage source in platform admin** to its operational
 row; managers create and reuse sources in the tariff form.
 
@@ -788,6 +790,8 @@ its price moved over time; open **History** to see the chart.
 - The line is **stepped**, not sloped — a price holds for its whole window and
   then jumps. A sloped line would suggest it drifted between two Januaries.
 - HT and NT are **separate lines**, so you can see the spread widen or narrow.
+- The chart tooltip shows saved band prices with three to five decimals, just
+  like the detail pane (for example, `CHF 0.295/kWh`).
 - **Uncovered stretches are shaded red** and the line breaks: nothing was billed
   there. This is the same problem the list's gap badge reports, shown on a
   timeline.
