@@ -92,17 +92,12 @@
 /* ── Management toolbars: controls set directly on the page ────────────────
    Filter tabs, the page's actions and the filters; no sheet around them —
    the list below is the sheet. */
-.metering-toolbar,
-.participant-toolbar,
-.tariff-toolbar {
+.page-toolbar {
   display: grid;
   gap: 0.75rem;
 }
 
-:is(.metering-toolbar, .participant-toolbar, .tariff-toolbar).card {
-  padding: 0;
-  border: 0;
-  border-radius: 0;
-  background: transparent;
-  box-shadow: none;
+/* Match the sheet toolbar's baseline alignment (sheet.css). */
+.page-toolbar > .toolbar {
+  align-items: baseline;
 }

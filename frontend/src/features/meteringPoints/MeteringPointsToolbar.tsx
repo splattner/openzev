@@ -90,7 +90,7 @@ export function MeteringPointsToolbar({
   const showTypeTabs = typeFilter !== 'all' || typeTabs.filter((tab) => tab.value !== 'all' && tab.count > 0).length > 1
 
   return (
-    <section className="card metering-toolbar">
+    <section className="page-toolbar metering-toolbar">
       <Toolbar
         actions={
           isManagedScope && !readOnly ? (

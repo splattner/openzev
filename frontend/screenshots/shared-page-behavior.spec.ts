@@ -365,8 +365,8 @@ for (const [label, state] of [
 }
 
 for (const [path, endpoint, body] of [
-  ['/participants', '/zev/participants/', '.participant-toolbar'],
-  ['/tariffs', '/tariffs/tariffs/series/', '.tariff-toolbar'],
+  ['/participants', '/zev/participants/', '.page-toolbar'],
+  ['/tariffs', '/tariffs/tariffs/series/', '.tariff-page-actions'],
 ] as const) {
   test(`${path} waits for resolved scope through loading, failure and empty results`, async ({ page }) => {
     let release!: () => void

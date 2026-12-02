@@ -293,7 +293,7 @@ export function AdminDynamicSourcesPanel() {
 
   return (
     <div className="page-stack">
-      <section className="card tariff-toolbar">
+      <section className="page-toolbar">
         <Toolbar
           actions={
             <button className="button button-primary" type="button" onClick={() => setFormSource(null)}>

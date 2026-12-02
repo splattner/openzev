@@ -120,7 +120,7 @@ when to reach for each. **new** marks a component defined in §7.
 | Counted, mutually exclusive list filters | `FilterTabs`; counts only when they help (§10.1) | `AppTabs` |
 | Period or interval | `PeriodSelector`, `YearPicker` | bare date inputs for billing periods |
 | Period with view filters, or labelled filters without a toolbar | `.filter-bar` + `.filter-bar-fields` | ad hoc flex rows or grids |
-| List toolbar: filter tabs, filters, page actions | `Toolbar`; compact controls in `.list-filters`, each with an accessible name; labelled fields directly in the toolbar | a page-specific filter row |
+| List toolbar: filter tabs, filters, page actions | `Toolbar` inside a `.page-toolbar` (no `.card`) above the list; compact controls in `.list-filters`, each with an accessible name; labelled fields directly in the toolbar | a page-specific filter row |
 | KPI tiles | `StatCard` in `.stat-grid`, no totals added to fill space | custom tiles |
 | Tabular records | `DataTable`, or the `.table-card.invoice-rows` row-table classes | bare `<table>` without table classes |
 | Empty list | `EmptyState` with an authorised corrective action | free text in a `.card` |
