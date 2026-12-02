@@ -51,6 +51,7 @@ from .band_labels import band_description, translations_for as band_translations
 from .document_parties import build_issuer, build_recipient
 from .charges import CHARGE_SORT_ORDER, ChargeLine, charge_lines_by_participant, pass_through_total
 from .models import Invoice, InvoiceItem, InvoiceStatus
+from .overlap import first_replacement_blocker, load_overlaps
 from .rounding import rounding_difference, rounding_step
 from .workflow import apply_open_credits
 from metering.locks import lock_billing_inputs
@@ -280,43 +281,21 @@ class InvoiceNotReplaceableError(ValueError):
         return {"code": self.code, "reason": self.reason, "invoice_number": self.invoice_number, "error": str(self)}
 
 
-def replacement_blocker(status, approved_at, invoice_start, invoice_end, *, period_start, period_end):
-    """Return the reason an overlapping invoice blocks regeneration, or None.
-
-    ``"issued"``: approved, sent or paid. ``"partial_overlap"``: never approved
-    (regeneration would delete it) but not fully inside the requested period.
-    The invoice must already overlap the period."""
-    if status not in (InvoiceStatus.DRAFT, InvoiceStatus.CANCELLED):
-        return "issued"
-    if approved_at is None and not (period_start <= invoice_start and period_end >= invoice_end):
-        return "partial_overlap"
-    return None
-
-
 def _replaceable_overlapping_invoice_ids(participant, period_start, period_end):
     """Lock overlaps once, refusing issued states before pricing or replacement."""
-    overlapping = list(Invoice.objects.filter(
-        participant=participant, period_start__lte=period_end, period_end__gte=period_start,
-    ).order_by("pk").select_for_update().only("id", "status", "approved_at", "invoice_number", "period_start", "period_end"))
-    partial = None
-    for invoice in overlapping:
-        reason = replacement_blocker(
-            invoice.status, invoice.approved_at, invoice.period_start, invoice.period_end,
-            period_start=period_start, period_end=period_end,
-        )
+    overlapping = load_overlaps(
+        Invoice.objects.filter(participant=participant).order_by("pk").select_for_update(),
+        period_start, period_end,
+    )
+    blocker = first_replacement_blocker(overlapping, period_start, period_end)
+    if blocker is not None:
+        invoice, reason = blocker
         if reason == "issued":
-            raise InvoiceNotReplaceableError(
-                invoice, reason,
-                f"Invoice {invoice.invoice_number} already has status '{invoice.status}' and cannot be regenerated.",
-            )
-        if reason == "partial_overlap" and partial is None:
-            partial = invoice
-    if partial is not None:
-        raise InvoiceNotReplaceableError(
-            partial, "partial_overlap",
-            f"Replacement period must cover the whole period of invoice {partial.invoice_number}.",
-        )
-    return [invoice.pk for invoice in overlapping if invoice.approved_at is None]
+            message = f"Invoice {invoice.invoice_number} already has status '{invoice.status}' and cannot be regenerated."
+        else:
+            message = f"Replacement period must cover the whole period of invoice {invoice.invoice_number}."
+        raise InvoiceNotReplaceableError(invoice, reason, message)
+    return [invoice.id for invoice in overlapping if invoice.approved_at is None]
 
 
 # ─── Pricing state ────────────────────────────────────────────────────────────

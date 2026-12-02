@@ -298,7 +298,7 @@ invoices:
   original is shown with its generation eligibility, as today. **No change needed.** A test pins it.
 - `readiness._bulk_invoice_steps` / `_load_bulk`: ordered `participant_id, -created_at`, and
   cancelled rows are skipped in the counts. **No change needed.** A test pins it.
-- `readiness.resolve_cockpit_period` (`status == CANCELLED: continue`) and `_covered_participant_ids`: skip
+- `readiness.resolve_cockpit_period` (`status == CANCELLED: continue`) and `_bulk_generation_steps`: skip
   cancelled already.
 - `financial_summary` overlap deduplication ("newest wins"): it must ignore cancelled invoices
   before deduplicating. This falls out of §4.6.

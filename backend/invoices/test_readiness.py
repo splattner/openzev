@@ -1833,6 +1833,25 @@ class GenerationConflictTests(ReadinessTestCase):
         )
         self.assertEqual(conflicts[0]["invoices"][0]["status"], "paid")
 
+    def test_single_day_settlement_gap_reports_all_blockers_in_period_order(self):
+        from invoices.test_helpers import make_invoice
+
+        paid, start, end = self._quarter_with_paid_january()
+        sent = make_invoice(
+            self.zev, self.participant, InvoiceStatus.SENT,
+            period=(date(2026, 2, 2), end),
+        )
+        draft = make_invoice(
+            self.zev, self.participant, InvoiceStatus.DRAFT,
+            period=(date(2025, 12, 1), date(2026, 1, 14)),
+        )
+        steps = self._steps_by_key(compute_readiness(self.zev, start, end))
+        conflict = steps["generation_conflicts"]["detail_data"]["conflicts"][0]
+        self.assertEqual(
+            [inv["id"] for inv in conflict["invoices"]],
+            [str(inv.id) for inv in (draft, paid, sent)],
+        )
+
     def test_generation_attempt_still_refuses_and_preserves_the_invoice(self):
         from invoices.engine import generate_invoice
         from invoices.models import InvoiceItem

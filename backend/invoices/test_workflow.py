@@ -6,6 +6,7 @@ from decimal import Decimal
 from threading import Event
 from time import monotonic, sleep
 from unittest import mock
+from uuid import UUID
 
 import pytest
 from django.db import connection, connections, transaction
@@ -264,6 +265,21 @@ class InvoiceEngineGuardTests(TestCase):
             "error": f"Replacement period must cover the whole period of invoice {draft.invoice_number}.",
         })
         self.assertTrue(Invoice.objects.filter(pk=draft.pk).exists())
+
+    def test_first_issued_overlap_in_lock_order_takes_precedence(self):
+        for pk, status, start, end in (
+            (1, InvoiceStatus.DRAFT, date(2025, 12, 31), date(2026, 1, 1)),
+            (2, InvoiceStatus.APPROVED, date(2026, 1, 11), date(2026, 1, 20)),
+            (3, InvoiceStatus.SENT, date(2026, 1, 2), date(2026, 1, 10)),
+        ):
+            Invoice.objects.create(
+                id=UUID(int=pk), zev=self.zev, participant=self.participant,
+                invoice_number=f"T-{pk}", status=status, period_start=start, period_end=end,
+            )
+        resp = self._generate(self.participant.pk)
+        self.assertEqual(resp.status_code, 409)
+        self.assertEqual(resp.data["reason"], "issued")
+        self.assertEqual(resp.data["invoice_number"], "T-2")
 
     def test_regenerate_paid_invoice_returns_409(self):
         make_invoice(self.zev, self.participant, InvoiceStatus.PAID)
