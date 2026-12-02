@@ -24,7 +24,7 @@
 /* One control size across the bar, the overflow menu's compact button included. */
 
 .invoice-command-bar .button {
-  min-height: 2.5rem;
+  min-height: var(--field-height);
   font-size: 0.9rem;
 }
 

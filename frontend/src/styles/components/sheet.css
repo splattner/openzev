@@ -13,7 +13,7 @@
 .card,
 .table-card {
   --sheet-pad-block: 1.25rem;
-  --sheet-pad-inline: 1.5rem;
+  --sheet-pad-inline: var(--space-24);
 
   padding: var(--sheet-pad-block) var(--sheet-pad-inline);
 }
@@ -21,7 +21,7 @@
 /* A form set straight into a sheet stacks its fields with breathing room. */
 .card > form {
   display: grid;
-  gap: 1rem;
+  gap: var(--space-16);
   align-content: start;
 }
 

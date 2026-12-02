@@ -166,7 +166,7 @@
 
 .stat-grid {
   display: grid;
-  gap: 1rem;
+  gap: var(--space-16);
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 150px), 1fr));
 }
 
@@ -177,7 +177,7 @@
 /* Two grids in one card (the viewer's own figures, then the ZEV totals) keep the grid's own gap between them. */
 
 .stat-grid + .stat-grid {
-  margin-top: 1rem;
+  margin-top: var(--space-16);
 }
 
 /* Long compound labels (Amortisationsdauer) hyphenate in narrow tiles. */
@@ -198,7 +198,7 @@
 .kpi-row {
   display: grid;
   grid-template-columns: 1.25fr repeat(4, minmax(0, 1fr));
-  gap: 1rem;
+  gap: var(--space-16);
 }
 
 /* A row of equal tiles with no hero (the fetched-price statistics): as many

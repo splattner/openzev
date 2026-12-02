@@ -8,7 +8,7 @@
   justify-content: center;
   gap: 0.5rem;
   padding: 0.5rem 0.95rem;
-  min-height: 2.5rem;
+  min-height: var(--field-height);
   border: 1px solid transparent;
   border-radius: var(--radius-sm);
   background: var(--brand-deep);
@@ -86,7 +86,7 @@
    aria-label and a title. */
 
 .button-icon {
-  width: 2.5rem;
+  width: var(--field-height);
   padding: 0;
 }
 
