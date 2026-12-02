@@ -13,6 +13,7 @@ import io
 import re
 import uuid
 import zipfile
+from contextlib import nullcontext
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -48,6 +49,7 @@ MAX_ENERGY_KWH = Decimal("99999999.9999")  # MeterReading.energy_kwh bound (max_
 MAX_XLSX_DECOMPRESSED_BYTES = 50 * 1024 * 1024  # decompressed budget, deliberately not aliased to MAX_UPLOAD_BYTES
 MAX_XLSX_MEMBERS = 200
 MAX_XLSX_RATIO = 500
+_DUPLICATE_READING = "Duplicate reading for metering_point + timestamp + direction."
 
 DEFAULT_COLUMN_MAP = {
     "meter_id": "meter_id",
@@ -417,6 +419,15 @@ def _is_missing(value):
     return isinstance(value, float) and value != value
 
 
+def _parse_meter_id(raw):
+    if _is_missing(raw):
+        return None, "Missing meter_id value."
+    meter_id = str(raw).strip()
+    if not meter_id:
+        return None, "Empty meter_id value."
+    return meter_id, None
+
+
 def _cell(row, position):
     """Positional access that returns None on a miss, like ``Series.get``."""
     if position is None or position < 0 or position >= len(row):
@@ -715,6 +726,44 @@ def _upsert_reading(mp, ts, direction, energy, batch_id, overwrite_existing):
     return False, old_energy
 
 
+def _upsert_slots(mp, slots, batch_id, overwrite_existing):
+    """Return changed slots with their previous energy (None for new slots)."""
+    changes = []
+    for ts, direction, energy in slots:
+        created, old_energy = _upsert_reading(mp, ts, direction, energy, batch_id, overwrite_existing)
+        if created or old_energy is not None:
+            changes.append((ts, direction, energy, old_energy))
+    return changes
+
+
+def _create_daily_slots(mp, slots, batch_id):
+    def create_slot(ts, direction, energy):
+        MeterReading.objects.create(
+            metering_point=mp,
+            timestamp=ts,
+            direction=direction,
+            energy_kwh=energy,
+            import_source=ImportSource.CSV,
+            import_batch=batch_id,
+        )
+        return ts, direction, energy, None
+
+    try:
+        with transaction.atomic():
+            return [create_slot(*slot) for slot in slots]
+    except IntegrityError:
+        # Retry individually so a duplicate doesn't block the other slots.
+        changes = []
+        for slot in slots:
+            try:
+                with transaction.atomic():
+                    change = create_slot(*slot)
+            except IntegrityError:
+                continue
+            changes.append(change)
+        return changes
+
+
 def _contiguous_day_ranges(windows):
     """Coalesce day windows into half-open [start, end) ranges.
 
@@ -824,10 +873,8 @@ def _prefetch_daily_existing(table, resolved_cols, meter_lookup, reader):
             raw_day = row[resolved_cols["timestamp"]]
         except (IndexError, TypeError):
             continue
-        if _is_missing(raw_meter):
-            continue
-        meter_id = str(raw_meter).strip()
-        mp = meter_lookup.get(meter_id) if meter_id else None
+        meter_id, _ = _parse_meter_id(raw_meter)
+        mp = meter_lookup.get(meter_id)
         if mp is None:
             continue
         try:
@@ -862,10 +909,8 @@ def _prefetch_standard_existing(table, resolved_cols, meter_lookup, reader):
             raw_meter = row[resolved_cols["meter_id"]]
         except (IndexError, TypeError):
             continue
-        if _is_missing(raw_meter):
-            continue
-        meter_id = str(raw_meter).strip()
-        mp = meter_lookup.get(meter_id) if meter_id else None
+        meter_id, _ = _parse_meter_id(raw_meter)
+        mp = meter_lookup.get(meter_id)
         if mp is None:
             continue
         ts, direction, _, error = _interpret_standard_row(
@@ -940,62 +985,47 @@ def preview_csv(
     missing_ids: set[str] = set()
     errors: list[dict] = []
     meter_pos = resolved_cols["meter_id"]
-    # Bounded duplicate source for daily rows: contiguous day blocks, never a
-    # single earliest→latest range (sparse files must not load years of data).
-    # Also backs intra-file duplicate detection so preview agrees with import.
-    preexisting_daily: set = set()
-    if format_profile == "daily_15min":
-        preexisting_daily = _prefetch_daily_existing(
+    is_daily = format_profile == "daily_15min"
+    # Reading keys in the database, plus slots seen earlier in this file.
+    known: set = set()
+    if is_daily:
+        known = _prefetch_daily_existing(
+            table, resolved_cols, meter_lookup, TimestampReader(timestamp_format, timestamp_timezone),
+        )
+    elif format_profile == "standard":
+        known = _prefetch_standard_existing(
             table, resolved_cols, meter_lookup, TimestampReader(timestamp_format, timestamp_timezone),
         )
     # Day-level index for the existing_data flag: any reading that day with an
     # overlapping direction warns, even when no exact slot collides (e.g. an
-    # hourly 06:00 reading vs a midnight daily slot). Exact-slot sets above
-    # still drive duplicate errors and gap-fill decisions.
+    # hourly 06:00 reading vs a midnight daily slot).
     preexisting_by_mp_dir: dict = {}
-    for mp_id, ts, direction in preexisting_daily:
-        preexisting_by_mp_dir.setdefault((mp_id, direction), []).append(ts)
-    preview_written: set = set()
-    # Exact-match duplicate source for standard rows (chunked __in query, no
-    # range scan). Backs the existing_data flag and intra-file duplicate
-    # detection so preview agrees with import for both profiles.
-    preexisting_standard: set = set()
-    if format_profile == "standard":
-        preexisting_standard = _prefetch_standard_existing(
-            table, resolved_cols, meter_lookup, TimestampReader(timestamp_format, timestamp_timezone),
-        )
-    preview_written_standard: set = set()
+    if is_daily:
+        for mp_id, ts, direction in known:
+            preexisting_by_mp_dir.setdefault((mp_id, direction), []).append(ts)
     reader = TimestampReader(timestamp_format, timestamp_timezone)
     dst_gap_skipped = 0
 
     skipped_existing = 0
-    # Exact reading keys already present (database or earlier in this file).
-    # For standard rows each duplicate is one reading; for daily rows each
-    # duplicate slot is one reading. This is the overwrite confirmation
-    # count, so it must be readings, not file rows.
     readings_existing = 0
     truncated = False
     for idx, row in enumerate(table.rows):
         row_number = idx + (2 if has_header else 1)
         # Rows are padded to table width, so positional access is safe.
-        raw_meter = row[meter_pos]
         raw_timestamp = row[resolved_cols["timestamp"]]
-        meter_id = None
+        meter_id, meter_error = _parse_meter_id(row[meter_pos])
         mp = None
         window = None
         row_directions: list = []
+        slots = ()
         # After the error cap, keep scanning meter IDs so summary counts stay exact.
         deep = len(errors) < MAX_REPORTED_ERRORS
         if not deep:
             truncated = True
-        if _is_missing(raw_meter):
+        if meter_error is not None:
             if deep:
-                add_error(errors, _csv_error(row_number, None, "Missing meter_id value."))
-        elif not str(raw_meter).strip():
-            if deep:
-                add_error(errors, _csv_error(row_number, None, "Empty meter_id value."))
+                add_error(errors, _csv_error(row_number, None, meter_error))
         else:
-            meter_id = str(raw_meter).strip()
             mp = meter_lookup.get(meter_id)
             if mp is None:
                 missing_ids.add(meter_id)
@@ -1004,7 +1034,7 @@ def preview_csv(
         # Fields are validated whether or not the meter exists, so a file of
         # unknown meters cannot hide errors the import would surface.
         preview_existing_data = False
-        if format_profile == "daily_15min":
+        if is_daily:
             source_directions: set[str] = set()
             if deep or idx < max_rows:
                 try:
@@ -1032,23 +1062,10 @@ def preview_csv(
                 if daily.error is not None:
                     add_error(errors, _csv_error(row_number, meter_id, daily.error))
                 elif mp is not None:
-                    duplicates = 0
-                    for ts, direction, _ in daily.slots:
-                        key = (mp.id, ts, direction)
-                        if key in preexisting_daily or key in preview_written:
-                            duplicates += 1
-                        else:
-                            preview_written.add(key)
-                    readings_existing += duplicates
-                    if duplicates:
-                        preview_existing_data = True
-                        if duplicates == len(daily.slots) and not overwrite_existing:
-                            skipped_existing += 1
+                    slots = daily.slots
         elif deep:
-            # Shared with import_csv via _interpret_standard_row: timestamps,
-            # values and directions report identically in both paths.
             probe_type = mp.meter_type if mp is not None else "consumption"
-            ts, direction, _, row_error = _interpret_standard_row(
+            ts, direction, energy, row_error = _interpret_standard_row(
                 row,
                 resolved_cols=resolved_cols,
                 reader=reader,
@@ -1062,19 +1079,21 @@ def preview_csv(
                 add_error(errors, _csv_error(row_number, meter_id, row_error))
             else:
                 row_directions = [direction]
-            if row_error is None and mp is not None:
-                key = (mp.id, ts, direction)
-                if key in preexisting_standard or key in preview_written_standard:
-                    preview_existing_data = True
-                    # One standard row is one reading.
-                    readings_existing += 1
-                    if not overwrite_existing:
-                        skipped_existing += 1
-                else:
-                    preview_written_standard.add(key)
+                if mp is not None:
+                    slots = ((ts, direction, energy),)
+        if slots:
+            new_keys = [(mp.id, ts, direction) for ts, direction, _ in slots
+                        if (mp.id, ts, direction) not in known]
+            known.update(new_keys)
+            duplicates = len(slots) - len(new_keys)
+            if duplicates:
+                readings_existing += duplicates
+                preview_existing_data = True
+                if not new_keys and not overwrite_existing:
+                    skipped_existing += 1
         if idx < max_rows:
             exists = mp is not None
-            if format_profile == "daily_15min":
+            if is_daily:
                 date_value = None if _is_missing(raw_timestamp) else str(raw_timestamp)
                 if window is not None:
                     date_value = window.day.isoformat()
@@ -1116,9 +1135,8 @@ def preview_csv(
             "missing_metering_points": len(missing_ids),
             "rows_previewed": len(preview_rows),
             "rows_skipped_existing": skipped_existing,
-            # Exact matching reading keys across the whole file, including
-            # repeated writes within the file. Estimate only: data can change
-            # between preview and import. Feeds the overwrite confirmation.
+            # Duplicate readings, not rows, for the overwrite confirmation.
+            # Estimate only: rows past the error cap are not interpreted.
             "readings_existing": readings_existing,
         },
         "missing_meter_ids": sorted(missing_ids)[:MAX_REPORTED_ERRORS],
@@ -1250,12 +1268,12 @@ def _import_table_rows(
     skipped = 0
     overwritten = 0
     errors: list[dict] = []
-    # Batch the daily duplicate pre-check by contiguous blocks of file days.
-    preexisting_daily: set = set()
-    # Track slots written earlier in this file so their duplicates get the same error.
-    written_daily: set = set()
-    if format_profile == "daily_15min" and not overwrite_existing:
-        preexisting_daily = _prefetch_daily_existing(
+    is_daily = format_profile == "daily_15min"
+    gap_fill = is_daily and not overwrite_existing
+    # Gap-fill skips reading keys in the database or written earlier in this file.
+    known: set = set()
+    if gap_fill:
+        known = _prefetch_daily_existing(
             table, resolved_cols, meter_lookup, TimestampReader(timestamp_format, timestamp_timezone),
         )
     reader = TimestampReader(timestamp_format, timestamp_timezone)
@@ -1265,22 +1283,14 @@ def _import_table_rows(
     # by invoices.reading_impact.flag_import_impacts (invoice-lifecycle §4.6).
     change_log = ReadingChangeRecorder(cap=READING_CHANGE_CAP)
 
-    def record_change(mp, ts, direction, *, kind, old, new):
-        change_log.record(metering_point=mp, timestamp=ts, direction=direction, kind=kind, old=old, new=new)
-
     for idx, row in enumerate(table.rows):
         row_number = idx + (2 if has_header else 1)
         meter_id = None
         try:
-            if _is_missing(row[resolved_cols["meter_id"]]):
+            meter_id, meter_error = _parse_meter_id(row[resolved_cols["meter_id"]])
+            if meter_error is not None:
                 skipped += 1
-                add_error(errors, _csv_error(row_number, None, "Missing meter_id value."))
-                continue
-
-            meter_id = str(row[resolved_cols["meter_id"]]).strip()
-            if not meter_id:
-                skipped += 1
-                add_error(errors, _csv_error(row_number, None, "Empty meter_id value."))
+                add_error(errors, _csv_error(row_number, None, meter_error))
                 continue
 
             mp = meter_lookup.get(meter_id)
@@ -1296,7 +1306,7 @@ def _import_table_rows(
                 )
                 continue
 
-            if format_profile == "daily_15min":
+            if is_daily:
                 window = reader.day_window(row[resolved_cols["timestamp"]])
                 daily = _interpret_daily_row(
                     row,
@@ -1312,160 +1322,57 @@ def _import_table_rows(
                     add_error(errors, _csv_error(row_number, meter_id, daily.error))
                     continue
                 slots = daily.slots
-                if not overwrite_existing:
-                    slots = [
-                        (ts, direction, energy) for ts, direction, energy in slots
-                        if (mp.id, ts, direction) not in preexisting_daily
-                        and (mp.id, ts, direction) not in written_daily
-                    ]
-                if not slots:
-                    skipped += 1
-                    add_error(
-                        errors,
-                        _csv_error(
-                            row_number,
-                            meter_id,
-                            "Duplicate reading for metering_point + timestamp + direction.",
-                        ),
-                    )
-                    continue
-                if overwrite_existing:
-                    row_imported = 0
-                    row_overwritten = 0
-                    row_changes = []
-                    with transaction.atomic():
-                        for ts, direction, energy in slots:
-                            created, old_energy = _upsert_reading(mp, ts, direction, energy, batch_id, True)
-                            if created:
-                                row_imported += 1
-                                row_changes.append((ts, direction, energy, ReadingChangeKind.AVAILABILITY, None))
-                            elif old_energy is not None:
-                                row_overwritten += 1
-                                row_changes.append((ts, direction, energy, ReadingChangeKind.VALUE, old_energy))
-                    for ts, direction, energy, kind, old in row_changes:
-                        record_change(mp, ts, direction, kind=kind, old=old, new=energy)
-                    imported += row_imported
-                    overwritten += row_overwritten
-                    if row_imported + row_overwritten == 0:
-                        skipped += 1
-                else:
-                    # Late collisions retry per slot after the row savepoint rolls back.
-                    row_written: list = []
-                    try:
-                        with transaction.atomic():
-                            for ts, direction, energy in slots:
-                                MeterReading.objects.create(
-                                    metering_point=mp,
-                                    timestamp=ts,
-                                    direction=direction,
-                                    energy_kwh=energy,
-                                    import_source=ImportSource.CSV,
-                                    import_batch=batch_id,
-                                )
-                                row_written.append((ts, direction, energy))
-                    except IntegrityError:
-                        # A late collision aborted the row savepoint. Retry
-                        # each slot individually so the row still commits its
-                        # surviving slots.
-                        row_written = []
-                        for ts, direction, energy in slots:
-                            try:
-                                with transaction.atomic():
-                                    MeterReading.objects.create(
-                                        metering_point=mp,
-                                        timestamp=ts,
-                                        direction=direction,
-                                        energy_kwh=energy,
-                                        import_source=ImportSource.CSV,
-                                        import_batch=batch_id,
-                                    )
-                            except IntegrityError:
-                                # Absorbed late collision: the row still
-                                # succeeds with its surviving slots.
-                                continue
-                            row_written.append((ts, direction, energy))
-                    # Record changes only for slots that committed: the aborted
-                    # fast-path attempt must not leave duplicate or phantom
-                    # entries in reading_changes (invoice-impact evidence).
-                    row_imported = len(row_written)
-                    for ts, direction, energy in row_written:
-                        record_change(
-                            mp, ts, direction,
-                            kind=ReadingChangeKind.AVAILABILITY, old=None, new=energy,
-                        )
-                        written_daily.add((mp.id, ts, direction))
-                    if row_imported == 0:
-                        # Nothing survived (every remaining slot collided
-                        # after the prefetch): same duplicate report as a
-                        # fully existing row.
-                        skipped += 1
-                        add_error(
-                            errors,
-                            _csv_error(
-                                row_number,
-                                meter_id,
-                                "Duplicate reading for metering_point + timestamp + direction.",
-                            ),
-                        )
-                    else:
-                        imported += row_imported
-                continue
-
-            # Shared with preview_csv via _interpret_standard_row: timestamps,
-            # values and directions validate identically in both paths.
-            ts, direction, energy, row_error = _interpret_standard_row(
-                row,
-                resolved_cols=resolved_cols,
-                reader=reader,
-                meter_type=mp.meter_type,
-                series_key=meter_id,
-            )
-            if isinstance(row_error, DstGapSkip):
-                skipped += 1
-                dst_gap_skipped[row_error.day] = dst_gap_skipped.get(row_error.day, 0) + 1
-                continue
-            if row_error is not None:
-                skipped += 1
-                add_error(errors, _csv_error(row_number, meter_id, row_error))
-                continue
-
-            created, old_energy = _upsert_reading(mp, ts, direction, energy, batch_id, overwrite_existing)
-            if created:
-                imported += 1
-                record_change(
-                    mp, ts, direction,
-                    kind=ReadingChangeKind.AVAILABILITY, old=None, new=energy,
-                )
-            elif overwrite_existing and old_energy is not None:
-                overwritten += 1
-                record_change(
-                    mp, ts, direction,
-                    kind=ReadingChangeKind.VALUE,
-                    old=old_energy, new=energy,
-                )
-            elif overwrite_existing:
-                skipped += 1
             else:
-                skipped += 1
-                add_error(
-                    errors,
-                    _csv_error(
-                        row_number,
-                        meter_id,
-                        "Duplicate reading for metering_point + timestamp + direction.",
-                    ),
+                ts, direction, energy, row_error = _interpret_standard_row(
+                    row,
+                    resolved_cols=resolved_cols,
+                    reader=reader,
+                    meter_type=mp.meter_type,
+                    series_key=meter_id,
                 )
+                if isinstance(row_error, DstGapSkip):
+                    skipped += 1
+                    dst_gap_skipped[row_error.day] = dst_gap_skipped.get(row_error.day, 0) + 1
+                    continue
+                if row_error is not None:
+                    skipped += 1
+                    add_error(errors, _csv_error(row_number, meter_id, row_error))
+                    continue
+                slots = ((ts, direction, energy),)
+
+            if gap_fill:
+                slots = [(ts, direction, energy) for ts, direction, energy in slots
+                         if (mp.id, ts, direction) not in known]
+                changes = _create_daily_slots(mp, slots, batch_id) if slots else []
+            else:
+                # A daily row commits or rolls back as a unit.
+                with transaction.atomic() if is_daily else nullcontext():
+                    changes = _upsert_slots(mp, slots, batch_id, overwrite_existing)
+
+            if not changes:
+                skipped += 1
+                # Without overwrite every slot already exists; with it, nothing changed.
+                if not overwrite_existing:
+                    add_error(errors, _csv_error(row_number, meter_id, _DUPLICATE_READING))
+                continue
+
+            for ts, direction, energy, old_energy in changes:
+                if old_energy is None:
+                    imported += 1
+                    kind = ReadingChangeKind.AVAILABILITY
+                else:
+                    overwritten += 1
+                    kind = ReadingChangeKind.VALUE
+                change_log.record(
+                    metering_point=mp, timestamp=ts, direction=direction,
+                    kind=kind, old=old_energy, new=energy,
+                )
+                if gap_fill:
+                    known.add((mp.id, ts, direction))
         except IntegrityError:
-            # A concurrent standard-profile insert can win between the
-            # get_or_create read and insert. Treat it like any other duplicate.
-            add_error(
-                errors,
-                _csv_error(
-                    row_number,
-                    meter_id,
-                    "Duplicate reading for metering_point + timestamp + direction.",
-                ),
-            )
+            # Safety net: get_or_create absorbs insert races itself, and a
+            # daily overwrite collision rolls back inside the row savepoint.
+            add_error(errors, _csv_error(row_number, meter_id, _DUPLICATE_READING))
             skipped += 1
         except (KeyError, InvalidOperation, TypeError, ValueError) as exc:
             add_error(errors, _csv_error(row_number, meter_id, str(exc)))

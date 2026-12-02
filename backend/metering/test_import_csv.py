@@ -874,6 +874,32 @@ class CsvImportTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertFalse(resp.data["preview_rows"][0]["existing_data"])
 
+    def test_preview_daily_existing_data_flags_same_day_reading_without_exact_match(self):
+        # An hourly 06:00 reading shares the day but no slot with the midnight slot.
+        MeterReading.objects.create(
+            metering_point=self.metering_point,
+            timestamp=datetime(2026, 1, 20, 6, 0, tzinfo=ZURICH),
+            energy_kwh=Decimal("1.0000"),
+            direction="in",
+        )
+        csv_bytes = b"meter_id,date,v1\nCH-IMPORT-1,2026-01-20,1.0000\n"
+
+        resp = preview_csv(
+            self.client,
+            "same-day.csv",
+            csv_bytes,
+            format_profile="daily_15min",
+            col_timestamp="date",
+            col_energy_start="2",
+            values_count="1",
+            zev_id=self.zev_id,
+        )
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertTrue(resp.data["preview_rows"][0]["existing_data"])
+        self.assertEqual(resp.data["summary"]["readings_existing"], 0)
+        self.assertEqual(resp.data["summary"]["rows_skipped_existing"], 0)
+
     def test_preview_rejects_yearless_timestamp_format(self):
         csv_bytes = b"meter_id,timestamp,energy_kwh\nCH-IMPORT-1,2026-01-24T00:00:00Z,1.0000\n"
 
@@ -928,7 +954,8 @@ class CsvImportTests(TestCase):
         rows = b"".join(
             f"CH-IMPORT-1,2026-01-21T00:{i:02d}:00Z,not-a-number\n".encode() for i in range(60)
         )
-        csv_bytes = b"meter_id,timestamp,energy_kwh\n" + rows
+        repeated = b"CH-IMPORT-1,2026-01-22T00:00:00Z,1\n" * 2
+        csv_bytes = b"meter_id,timestamp,energy_kwh\n" + rows + repeated
 
         resp = preview_csv(self.client, "cap.csv", csv_bytes, zev_id=self.zev_id)
 
@@ -938,6 +965,8 @@ class CsvImportTests(TestCase):
         self.assertIn("Too many errors", errors[-1]["error"])
         # Whole-file meter coverage survives the validation short-circuit.
         self.assertEqual(resp.data["summary"]["existing_metering_points"], 1)
+        # Rows past the cap are not interpreted, so their duplicates go uncounted.
+        self.assertEqual(resp.data["summary"]["readings_existing"], 0)
 
     def test_preview_caps_missing_meter_ids_at_50(self):
         rows = b"".join(
