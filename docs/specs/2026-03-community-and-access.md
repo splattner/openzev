@@ -631,6 +631,13 @@ responses, and the detail view do not carry it.
    unavailable addresses and issuance/delivery failures. The guarantee is
    status/body normalization, not timing resistance.
 
+On `/login`, **Create account** opens the registration dialog when public registration is enabled.
+Closing with an unsent address prompts for discard. A pending request continues while the
+dialog is closed, and its **Cancel** reads **Close**. Reopening shows the same attempt or its
+result; a failure while the dialog is closed also raises an error toast. Errors preserve the
+address for retry. On success, the dialog announces a neutral, localized confirmation, clears
+the discard guard and ends with a primary **Close**. Closing returns focus to **Create account**.
+
 **Lifecycle:** pending signup → verification activates it; explicit admin
 `is_active: false` → cancelled signup with no unused activation credentials.
 Cancellation applies even when already inactive, including edits that also

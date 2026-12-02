@@ -8,6 +8,8 @@ import { I18nextProvider, initReactI18next } from 'react-i18next'
 import { LoginPage } from '../src/pages/LoginPage'
 import { OAuthCallbackPage } from '../src/pages/OAuthCallbackPage'
 import { oauthTokenExchange } from '../src/lib/api/auth'
+import { queryKeys } from '../src/lib/api/queryKeys'
+import { ToastProvider } from '../src/lib/toast'
 import { en } from '../src/i18n/locales/en'
 import { de } from '../src/i18n/locales/de'
 import { fr } from '../src/i18n/locales/fr'
@@ -25,7 +27,7 @@ vi.mock('../src/lib/api/auth', () => ({
     oauthTokenExchange: vi.fn(),
 }))
 
-describe('OAuth refusal messages', () => {
+describe('Public sign-in pages', () => {
     let container: HTMLDivElement
     let root: ReturnType<typeof createRoot>
     let client: QueryClient
@@ -57,8 +59,10 @@ describe('OAuth refusal messages', () => {
             root.render(
                 createElement(I18nextProvider, { i18n: instance },
                     createElement(QueryClientProvider, { client },
-                        createElement(MemoryRouter, { initialEntries: [path + (error ? `?oauth_error=${error}` : '')] },
-                            createElement(path === '/login' ? LoginPage : OAuthCallbackPage),
+                        createElement(ToastProvider, null,
+                            createElement(MemoryRouter, { initialEntries: [path + (error ? `?oauth_error=${error}` : '')] },
+                                createElement(path === '/login' ? LoginPage : OAuthCallbackPage),
+                            ),
                         ),
                     ),
                 ),
@@ -81,5 +85,13 @@ describe('OAuth refusal messages', () => {
 
     it('reports a missing exchange code', async () => {
         expect(await renderPage('/oauth/callback')).toBe(en.auth.oauth.errors.missingCode)
+    })
+
+    it.each([false, true])('reflects the resolved registration flag %s', async enabled => {
+        await instance.changeLanguage('en')
+        client.setQueryData(queryKeys.auth.registrationEnabled(), enabled)
+        await renderPage('/login')
+        const buttons = Array.from(container.querySelectorAll('button'), button => button.textContent)
+        expect(buttons.includes(en.auth.register.cta)).toBe(enabled)
     })
 })

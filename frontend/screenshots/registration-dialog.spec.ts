@@ -1,0 +1,111 @@
+import { expect, test, type Route } from '@playwright/test'
+
+test.use({ storageState: { cookies: [], origins: [] }, locale: 'en-CH' })
+
+test('public registration retains a pending request across dismissal', async ({ page }, testInfo) => {
+  const registrationPath = '/api/v1/auth/register/'
+  const address = 'signup@example.test'
+  const requests: (string | null)[][] = []
+  const errors: string[] = []
+  const publicResponses: Record<string, unknown> = {
+    '/api/v1/auth/me/': null,
+    '/api/v1/auth/oauth/providers/': [],
+    '/api/v1/auth/registration-enabled/': { enabled: true },
+  }
+
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('console', message => {
+    if (message.type() === 'error' && !message.location().url.endsWith(registrationPath)) errors.push(message.text())
+  })
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === registrationPath) requests.push([request.method(), request.postData()])
+  })
+  await page.route(url => url.pathname.startsWith('/api/'), route => {
+    const path = new URL(route.request().url()).pathname
+    if (Object.hasOwn(publicResponses, path)) return route.fulfill({ json: publicResponses[path] })
+    errors.push(`Unexpected API request: ${route.request().method()} ${path}`)
+    return route.abort()
+  })
+
+  await page.goto('/login')
+  const opener = page.getByRole('button', { name: 'Create account', exact: true })
+  const dialog = page.getByRole('dialog', { name: 'Create your account' })
+  const discard = page.getByRole('dialog', { name: 'Discard changes?' })
+  const email = dialog.getByRole('textbox', { name: 'Email address' })
+  const submit = dialog.getByRole('button', { name: 'Request verification link' })
+  const status = dialog.getByRole('status')
+  // The header ✕ comes first; the footer action is the last "Close".
+  const close = dialog.getByRole('button', { name: 'Close', exact: true })
+  const focusInside = () => dialog.evaluate(node => node.contains(document.activeElement))
+
+  await opener.click()
+  await expect.poll(focusInside).toBe(true)
+  await page.screenshot({ path: testInfo.outputPath('registration-1440.png') })
+  for (const width of [400, 320]) {
+    await page.setViewportSize({ width, height: 800 })
+    await expect(email).toBeInViewport({ ratio: 1 })
+    await expect(submit).toBeInViewport({ ratio: 1 })
+    expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true)
+    await page.screenshot({ path: testInfo.outputPath(`registration-${width}.png`) })
+  }
+  await page.setViewportSize({ width: 1440, height: 900 })
+
+  await email.fill('\u00a0')
+  await page.keyboard.press('Escape')
+  await expect(opener).toBeFocused()
+
+  await opener.click()
+  await email.fill(address)
+  await page.keyboard.press('Escape')
+  await discard.getByRole('button', { name: 'Keep editing' }).click()
+  await expect(email).toHaveValue(address)
+  await page.keyboard.press('Escape')
+  await discard.getByRole('button', { name: 'Discard', exact: true }).click()
+  await expect(opener).toBeFocused()
+
+  await opener.click()
+  await expect(email).toBeEmpty()
+  expect(requests).toHaveLength(0)
+  const first = Promise.withResolvers<Route>()
+  await page.route(registrationPath, first.resolve, { times: 1 })
+  await email.fill(address)
+  await email.press('Enter')
+  const failing = await first.promise
+  await expect(dialog.getByRole('button', { name: 'Cancel' })).toHaveCount(0)
+  await expect(close).toHaveCount(2)
+  await close.last().click()
+  await expect(opener).toBeFocused()
+  await failing.abort('internetdisconnected')
+  await expect(page.locator('.toast-error')).toHaveText('Network Error')
+  await opener.click()
+  await expect(dialog.getByRole('alert')).toHaveText('Network Error')
+  await expect(email).toHaveValue(address)
+  await expect(email).toBeEditable()
+
+  const pending = Promise.withResolvers<Route>()
+  await page.route(registrationPath, pending.resolve, { times: 1 })
+  await submit.evaluate(button => {
+    const form = (button as HTMLButtonElement).form!
+    form.requestSubmit()
+    form.requestSubmit()
+  })
+  const retry = await pending.promise
+  await expect(status).toHaveText('Closing this dialog does not stop the action.')
+  await page.keyboard.press('Escape')
+  await expect(opener).toBeFocused()
+  await opener.click()
+  await expect(email).toHaveValue(address)
+  await expect(email).not.toBeEditable()
+  await expect(dialog.getByRole('button', { name: 'Loading...' })).toBeDisabled()
+  await email.press('Enter')
+
+  await retry.fulfill({ status: 201, json: { detail: 'server-response-marker' } })
+  await expect(status).toHaveText('If this address can be used, check your inbox.')
+  await expect.poll(focusInside).toBe(true)
+  await page.screenshot({ path: testInfo.outputPath('registration-success-1440.png') })
+  await expect(close).toHaveCount(2)
+  await close.last().click()
+  await expect(opener).toBeFocused()
+  expect(requests).toEqual(Array(2).fill(['POST', JSON.stringify({ email: address })]))
+  expect(errors).toEqual([])
+})
