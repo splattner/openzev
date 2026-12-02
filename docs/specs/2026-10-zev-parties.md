@@ -335,8 +335,8 @@ Access is derived from the role rows, never stored as `ZevAccessGrant`s.
 | `holds_managing_role_ever(user)` | Any managing role row, at any time — `services.requires_independent_login` counts it, so a non-admin cannot rewrite the login of an issuer's participant row |
 | `party_accounts(party)` | As above |
 | `role_managers(zev, day=None)` | `[(account, role_row)]` managing `zev` through a role on `day` |
-| `has_manager(zev, *, exclude_grant=None, day=None)` | An active manager grant (other than `exclude_grant`) or any `role_managers` |
-| `is_last_manager(grant)` | A manager grant whose ZEV has no other manager — grant or role (`has_manager(..., exclude_grant=grant)`) |
+| `has_manager(zev, *, exclude_grant=None, day=None)` | A manager grant (other than `exclude_grant`) or any `role_managers` entry whose account is active (access-grants §5) |
+| `is_last_manager(grant)` | A manager grant whose ZEV has a manager and would have none without it (`has_manager(..., exclude_grant=grant)`) |
 | `keeping_a_manager(*zevs, account=None)` | Locks affected ZEVs, then rolls back a change that removes a ZEV's last manager today; account relationship locking: access-grants §7.1 |
 | `role_holdings_by_account(day=None)` | `{account_id: [role rows]}` for the admin accounts list, in a fixed number of queries |
 | `build_memberships(grants, participants, *, roles=())` | Each entry gains `roles` (managing role names held today); a role sets `access` to `manager` |
@@ -745,13 +745,13 @@ through the participant endpoints keep the existing participant audit events.
   date; end a landowner), `tests/participant-form-mapping.test.ts` (+2: organisation payload and
   validation, a second participation sends only the participation). User guide: ZEV setup →
   Parties tab, participant management (type, second name line, same party).
-- **PR 7** (shipped; current coverage): `zev/test_role_access.py` (26): `RoleAccessTests` (the issuer's
+- **PR 7** (shipped; current coverage): `zev/test_role_access.py` (29): `RoleAccessTests` (the issuer's
   participant account manages exactly while the role lasts; a representative with its own
   account manages, a landowner neither manages nor views; memberships name the role; holding the
   role protects the login; first managing access retires participant links and sessions;
   passwordless promotion requires an invitation; later account links retire onboarding
   sessions; linking a passwordless account is refused), `LastManagerTests` (ending the only managing role or handing it to a
-  party without a login is refused; with a manager grant the role can go; a manager grant can go
+  party without a login is refused, also while only a pending manager invitation remains; with a manager grant the role can go; a manager grant can go
   while the issuer manages; the API reports the reason), `ZugangTests` (the list shows role
   managers; access for a party with a login goes to that login; a party without one is invited
   and linked; no email → 400; email or party, not both; a role assignment's audit names the
@@ -765,8 +765,9 @@ through the participant endpoints keep the existing participant audit events.
   controls). `ZevAccessSection` and its test are removed. `zev-parties-section.test.ts` mocks the
   access list and auth. No backend change.
 - **Review follow-up** (QR readiness and last-manager guards): `zev/test_role_access.py`
-  `LastManagerOutsideRolesTests` (5: unlinking the issuer's account and deleting its participant
-  are refused; with a manager grant both go through; deleting the account behind the issuer
+  `LastManagerOutsideRolesTests` (7: unlinking the issuer's account and deleting its participant
+  are refused, also while only a pending manager invitation remains; with a manager grant both
+  go through; an inactive account that is a ZEV's only manager can be deleted; deleting the account behind the issuer
   party is refused with a denied audit event; deleting a ZEV's only grant manager is refused);
   `invoices/test_readiness.py` `IssuerSetupTests` (2: no issuer; an issuer without and then with
   an address). Frontend `tests/readiness-cockpit.test.ts` +1 (the issuer-address warning links to

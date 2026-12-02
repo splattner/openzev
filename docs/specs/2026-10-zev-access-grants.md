@@ -274,9 +274,10 @@ never answers from stale rows; `invalidate(user)` drops it outright. Bulk
 | `grant_manager(zev, user, *, by=None)` | an active manager grant from today; returns one the account already holds, promotes an open grant of another role (what a transfer import does for the importing account) |
 | `grant_manager_until_role(zev, user, role_start)` | bridges the days before a managing role starts: a manager grant from today to the day before `role_start`; `None` when the role already applies today |
 | `revoke(grant, *, today=None)` / `change_role(grant, role, *, by=None)` | §4.2; `revoke` leaves an already-ended grant alone |
-| `is_last_manager(grant) -> bool` | the grant is `manager` and no other manager exists on its ZEV through an active grant or managing party role |
+| `has_manager(zev, *, exclude_grant=None, day=None) -> bool` | a manager grant or managing party role in effect on `day` whose account is active (`is_active`). An inactive account, such as an unaccepted invitation, does not count |
+| `is_last_manager(grant) -> bool` | the grant is `manager`, its ZEV has a manager (`has_manager`) and would have none without it. A pending or future grant of an already-unmanaged ZEV is not the last manager |
 | `lock_zevs(*zevs) -> None` | Inside the caller's transaction, locks matching ZEV rows in primary-key order before any operation-specific row locks; PostgreSQL uses `FOR NO KEY UPDATE` |
-| `keeping_a_manager(*zevs, account=None)` | Locks affected ZEVs before checking managers today; rolls back a change that removes the last one. Account deletion also stabilizes its relationships (§7.1), yielding the locked account |
+| `keeping_a_manager(*zevs, account=None)` | Locks affected ZEVs before checking managers today; rolls back a change that removes the last one (`has_manager`). Account deletion also stabilizes its relationships (§7.1), yielding the locked account |
 | `refresh_write_access(user, zev=None)` | After waiting, invalidates the caller's access memo and refreshes platform role/active flags and the ZEV's disabled state; deleted/inactive callers are denied (a deleted caller's stale `pk` is cleared for audit snapshots), a deleted ZEV returns 404 |
 | `invalidate(user)` | drop the per-request memo after a write |
 
@@ -470,11 +471,12 @@ the request returns 404 rather than recreating the recipient. PATCH/DELETE mutat
 and success audits share a transaction. POST and resend retain their post-commit
 delivery-outcome audits: an audit failure cannot undo the committed grant/invitation.
 
-**Refusals on PATCH/DELETE:** downgrading or revoking the last active manager → 400
-`{"detail": "A ZEV needs at least one manager."}` (also when a manager revokes
-themself). A planned `valid_to` on the last manager is refused the same way. A
-`valid_to` before the start that applies (today when the role also changes) →
-400, checked before anything is written.
+**Refusals on PATCH/DELETE:** downgrading or revoking the last manager
+(`is_last_manager`) → 400 `{"detail": "A ZEV needs at least one manager."}`
+(also when a manager revokes themself). A planned `valid_to` on the last
+manager is refused the same way. A `valid_to` before the start that
+applies (today when the role also changes) → 400, checked before anything is
+written.
 
 **Concurrent removals.** Grant PATCH/DELETE, managing-role assignment/end,
 account deletion and participant unlink/deletion lock affected ZEVs in primary-key
@@ -506,8 +508,13 @@ checks use the locked account; manager checks run after relationship validation.
 Denied deletion audits are written outside the rolled-back transaction. The platform-wide
 last-admin check remains separate and does not serialize concurrent admin removals.
 
-The guard counts today's dated relationships, including inactive invitation
-accounts. It does not repair unmanaged ZEVs or guarantee future expiry coverage.
+The guard counts today's dated relationships of active accounts only.
+It does not repair unmanaged ZEVs or guarantee future expiry coverage.
+Admins may still leave a ZEV without an active manager: deactivating an account
+(`PATCH /auth/users/{id}/` with `is_active: false`) is not guarded, so a
+compromised account can always be shut off, and inviting an account without
+independent credentials (grant POST, admin only) deactivates it until it
+accepts, also where it manages another ZEV.
 Django admin and direct database/script writes bypass these API guards.
 
 **Serializer `ZevAccessGrantSerializer`** — fields: `id`, `zev`, `role`,
@@ -690,7 +697,8 @@ a passwordless protected account needs independent credential recovery through
 someone with server access (user guide §11).
 See [onboarding §4](2026-09-participant-onboarding-link.md#no-link-signs-in-an-account-with-its-own-login)
 for eligibility and history policy. An expired invitation keeps the account
-pending; resend issues a fresh token.
+pending; resend issues a fresh token. An invited account is inactive until it
+accepts, so it does not count as a manager (§7.1).
 
 **Templates.** Two new `EmailTemplate` keys, `zev_access_invitation` and
 `zev_access_granted`, follow the magic-link contract: shipped defaults per
@@ -1044,8 +1052,8 @@ fails the list, detail and MCP checks, so the suite discriminates.
 
 ### Backend — `zev/test_access.py` (PR 3)
 
-Shipped with 24 tests (plus 2 in `backups/test_restore_zev.py`,
-`AccessGrantRestoreTests`).
+Currently 29 tests (24 shipped with PR 3; plus 2 in
+`backups/test_restore_zev.py`, `AccessGrantRestoreTests`).
 
 **`ZevAccessGrantModelTests`** (7): one open grant per account and ZEV; a closed
 and an open grant may coexist; the window may not end before it starts; revoke
@@ -1058,6 +1066,9 @@ strings work and garbage is refused; an admin may do everything with no grant;
 anonymous may do nothing; the id sets; inclusive window bounds and inactive
 future grants; `participant_zev_ids` skips ended rows unless asked; future
 participant rows count as current; one query per memoised user; `is_last_manager`.
+
+**`ManagerAvailabilityTests`** (5): only active accounts, by grant or role,
+count as managers; pending and future grants of an unmanaged ZEV can go.
 
 **`CreatorGrantTests`** (6): creating a ZEV makes its owner manager;
 saving without an owner change adds nothing; granting manager to a viewer
@@ -1115,9 +1126,9 @@ backdate the owner grant before patching "today" into the past.
 
 ### Backend — current coverage of PR 5 and later corrections
 
-`zev/test_access_api.py` (38 tests):
+`zev/test_access_api.py` (44 tests):
 
-**`ZevAccessGrantApiTests`** (15): managers, viewers and admins list the
+**`ZevAccessGrantApiTests`** (17): managers, viewers and admins list the
 grants, a stranger gets 404; ended grants only with `include_ended`; a manager
 gives an existing account access (case-insensitive email, notice in the ZEV's
 language, audited); the grantee sees the ZEV at once; viewers get 403 (audited
@@ -1126,10 +1137,11 @@ already has access, a past end date, an unknown role); a disabled ZEV refuses
 changes except by an admin; a role change keeps the history (two rows); the
 last manager cannot be downgraded, given an end date or revoked; with a second
 manager the first may leave; revoking a viewer ends its access; a planned end
-date keeps access until then; an unknown grant returns 404 before PATCH payload validation.
+date keeps access until then; an unknown grant returns 404 before PATCH payload validation;
+a deactivated manager does not count; an admin may deactivate the only manager.
 Audit failure rolls back PATCH and DELETE.
 
-**`ZevAccessInvitationTests`** (16): an unknown email gets an inactive account
+**`ZevAccessInvitationTests`** (20): an unknown email gets an inactive account
 without password or `may_create_zev`, a grant and an `invitation` token, and
 the email carries the link and the 7 days; accepting signs in, reports
 `purpose: "invitation"` and reaches the ZEV (a signup token still reports
@@ -1144,7 +1156,10 @@ invitation and choosing a password succeeds; a participant whose invitation emai
 failed is inactive and the resend issues a fresh token; a participant session is invalidated
 on its first grant; cancellation restores participant login and spends the
 invitation when no independent access remains, but preserves inactivity with
-another grant; only enabled OAuth providers count as login credentials.
+another grant; only enabled OAuth providers count as login credentials; a
+manager invitation lets the inviter leave only once accepted; an admin can
+revoke the pending invitation of an unmanaged ZEV; only an admin can invite a
+passwordless manager of another ZEV.
 
 **`AccountsAroundGrantsTests`** (7): `/auth/me` lists every ZEV the account
 relates to with access and participant rows, plus `may_create_zev`; self-setup
