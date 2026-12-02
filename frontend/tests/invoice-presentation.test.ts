@@ -159,6 +159,7 @@ describe('shared invoice presentation', () => {
         api.remove.mockResolvedValue(undefined)
         const { container, client } = await mount(createElement(AdminInvoicesContent))
         client.setQueryData(['invoices', 'detail', 'i1'], invoice)
+        client.setQueryData(['invoices', 'detail', 'i1', 'calculation-preview'], {})
         const invalidate = vi.spyOn(client, 'invalidateQueries')
         const row = [...container.querySelectorAll('tbody tr')].find(row => row.querySelector('a')?.textContent === 'INV-1')!
         await act(async () => row.querySelector<HTMLButtonElement>('button.button-danger')!.click())
@@ -173,6 +174,7 @@ describe('shared invoice presentation', () => {
         })
         expect(api.remove).toHaveBeenCalledWith('i1')
         expect(client.getQueryData(['invoices', 'detail', 'i1'])).toBeUndefined()
+        expect(client.getQueryData(['invoices', 'detail', 'i1', 'calculation-preview'])).toBeUndefined()
     })
 
     it('shows only the load error for an initial admin invoice failure', async () => {

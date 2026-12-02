@@ -1798,7 +1798,9 @@ visibility, restored access, and strict selection with a second membership.
   primary step among the offered ones. Covered by `invoice-actions`,
   `invoice-actions-hook`, `invoice-workflow-action`, `invoice-credits`,
   `invoice-credit-application`, `invoice-payments` and `invoice-presentation`
-  (admin list offers Delete only where `allowed_actions` does; a delete refreshes the billing views) tests.
+  (admin list offers Delete only where `allowed_actions` does) tests. Admin and
+  billing-period deletes drop the deleted invoice's cached detail and refresh
+  the billing views of every period.
 - `InvoiceWorkflowAction` shares `nextInvoiceWorkflowAction` with billing:
   draft → Approve, approved → Send email, sent → Mark paid. Detail adds the
   first two as one right-aligned next-action button, matching correction resolution; sent invoices retain the existing

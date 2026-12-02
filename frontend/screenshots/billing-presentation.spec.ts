@@ -57,7 +57,7 @@ const period = { period_start: '2026-09-01', period_end: '2026-09-30' }
 const invoice: Invoice = {
   id: '1', invoice_number: 'R-1', zev: '42', zev_name: 'Review ZEV',
   participant: 'p1', participant_name: 'Participant A', ...period,
-  status: 'draft', total_chf: '123.45', pdf_status: 'ready', pdf_url: '/stored.pdf',
+  status: 'draft', total_chf: '123.45', pdf_status: 'ready', pdf_url: '/stored.pdf', allowed_actions: [],
 }
 const row: InvoicePeriodParticipantRow = {
   participant_id: 'p1', participant_name: 'Participant A', participant_email: 'participant@example.test',
@@ -79,8 +79,9 @@ const rows: InvoicePeriodParticipantRow[] = [
 test('settling an invoice keeps focus on its row when the menu becomes a button', async ({ page }) => {
   const sent: Invoice = {
     ...invoice, status: 'sent', pdf_url: null, paid_chf: '10.00', outstanding_chf: '113.45',
+    allowed_actions: ['record_payment'],
   }
-  const paid: Invoice = { ...sent, status: 'paid', paid_chf: '123.45', outstanding_chf: '0.00' }
+  const paid: Invoice = { ...sent, status: 'paid', paid_chf: '123.45', outstanding_chf: '0.00', allowed_actions: [] }
   const state: ApiState = { periodRows: [{ ...row, invoice: sent }] }
   await mockApi(page, state)
   await page.route('**/api/v1/invoices/invoices/1/payments/', async route => {
