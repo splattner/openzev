@@ -821,7 +821,8 @@ positive coverage and maintenance-link permissions.
   panel can skip rerendering when the delete confirmation opens.
   The source summary lists gaps. The lazy “Fetched interval prices” disclosure
   contains four flat `StatCard`s in a `.kpi-row.kpi-row--fit` grid with a 9.5rem
-  minimum column width, plus the interval table. The pane sets `DataTable`'s
+  minimum column width, plus the interval table. On phones the four tiles form
+  a 2×2 grid (`screenshots/tariff-price-tiles.spec.ts`). The pane sets `DataTable`'s
   `pageSize` to 12, and the modal uses the default of 100. The table uses the
   shared range label and previous/next buttons. Paging keeps the date range, and
   a new range returns to the first page (`tests/dynamic-price-history-paging.test.ts`).

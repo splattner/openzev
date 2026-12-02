@@ -237,7 +237,8 @@
     gap: 0.75rem;
   }
 
-  .kpi-row > :first-child {
+  /* Fit rows have no hero tile. */
+  .kpi-row:not(.kpi-row--fit) > :first-child {
     grid-column: 1 / -1;
   }
 
