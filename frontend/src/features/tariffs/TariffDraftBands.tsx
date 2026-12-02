@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next'
 import type { ItemFieldErrors } from '../../lib/api/errors'
 import { bandName } from './bands'
 import { MONTH_KEYS, WEEKDAY_KEYS } from './recurrence'
-import { formatBandSchedule, kwhPrice } from './rateLines'
+import { formatBandSchedule, kwhPriceLabel } from './rateLines'
 import type { BandSeed } from './bandCoverage'
 import { TariffBandCoverage } from './TariffBandCoverage'
 import { TariffBandFields, toCoverageBand, useWatchedBand } from './TariffBandFields'
@@ -129,7 +129,7 @@ export function TariffDraftBands({
                   <div className="tariff-period-main">
                     <div className="tariff-period-line">
                       <span className="tariff-band-name">{name}</span>
-                      <strong>CHF {kwhPrice.format(Number(band.price_chf_per_kwh))}/kWh</strong>
+                      <strong>{kwhPriceLabel(band.price_chf_per_kwh, t)}</strong>
                     </div>
                     <div className="muted tariff-period-meta">{describe(band)}</div>
                     {messages.map((message) => (

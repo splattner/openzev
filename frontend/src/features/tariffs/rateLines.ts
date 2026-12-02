@@ -1,4 +1,4 @@
-import type { TariffSeries, TariffVersion } from '../../types/api'
+import type { TariffPeriod, TariffSeries, TariffVersion } from '../../types/api'
 import { bandName, bandWindow } from './bands'
 import { formatSeason, formatWeekdays } from './recurrence'
 import type { Translate } from '../../lib/translate'
@@ -20,6 +20,17 @@ export function tariffRateUnit(series: Pick<TariffSeries, 'billing_mode'>, versi
 // At least three decimals, so 0.18 lines up with 0.085; the API's five would
 // read 0.29500.
 export const kwhPrice = new Intl.NumberFormat('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 5, useGrouping: false })
+
+/** A stored price as `CHF 0.295/kWh`, or a dash when the band has none. */
+export function kwhPriceLabel(price: string | null | undefined, t: RateLineTranslate): string {
+    return price ? t('pages.tariffs.pricePerKwh', { price: kwhPrice.format(Number(price)) }) : '—'
+}
+
+export function formatBandPrices(periods: readonly Pick<TariffPeriod, 'price_chf_per_kwh'>[], t: RateLineTranslate): string {
+    if (!periods.length) return t('pages.tariffs.noPeriods')
+    const prices = periods.map(({ price_chf_per_kwh: price }) => price ? kwhPrice.format(Number(price)) : '—')
+    return t('pages.tariffs.pricePerKwh', { price: prices.join(' / ') })
+}
 
 /** When a band applies, as the tariff overview PDF names it:
  * `High (HT) Mon–Fri, 07:00–21:00`. A non-flat band without a window prices

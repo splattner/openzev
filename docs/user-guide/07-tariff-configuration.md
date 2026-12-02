@@ -70,7 +70,7 @@ such band catches, use the first band in the matching season (or the tariff's
 first band if no season matches). The detail
 pane and the band form say which hours are affected and what they are billed
 at — for example *No band covers 00:00–07:00, 21:00–24:00; 07:00–21:00 · Sat–Sun.
-Those hours are billed as High (HT) 07:00–21:00 at 0.295 CHF/kWh* — and warn
+Those hours are billed as High (HT) 07:00–21:00 at CHF 0.295/kWh* — and warn
 when more than one band matches the same hour (the first match applies). Managers
 can select **Add a band for these hours** under the uncovered-hours warning, then
 enter a price: the form preselects the weekdays and months with a gap and leaves the
@@ -291,6 +291,8 @@ prices again or wait for them to fill in. Dates in the future are not reported,
 as prices may not be published yet. Change the date range above the chart to look
 further back; **Fetched interval prices** opens the statistics and the interval
 table, twelve rows at a time, with previous and next buttons under it.
+The chart tooltip displays interval prices at five decimals, for example
+`CHF 0.08450/kWh`.
 Administrators can follow **Manage source in platform admin** to its operational
 row; managers create and reuse sources in the tariff form.
 
@@ -343,8 +345,9 @@ Set this up in two parts:
 
 Every exported kWh is then credited at whichever is higher for that moment.
 The Tariffs page shows the reference average with `min. CHF 0.080/kWh` beside
-it, and the tariff overview PDF prints the rate together with the guaranteed
-minimum.
+it (up to five decimals, as entered; the price-history note shows the minimum
+the same way), and the tariff overview PDF prints the rate together with the
+guaranteed minimum.
 
 - **A quarter can only be billed once BFE has published it** — roughly ten
   working days after the quarter ends. Until then the period counts as
@@ -787,6 +790,8 @@ its price moved over time; open **History** to see the chart.
 - The line is **stepped**, not sloped — a price holds for its whole window and
   then jumps. A sloped line would suggest it drifted between two Januaries.
 - HT and NT are **separate lines**, so you can see the spread widen or narrow.
+- The chart tooltip shows saved band prices with three to five decimals, just
+  like the detail pane (for example, `CHF 0.295/kWh`).
 - **Uncovered stretches are shaded red** and the line breaks: nothing was billed
   there. This is the same problem the list's gap badge reports, shown on a
   timeline.

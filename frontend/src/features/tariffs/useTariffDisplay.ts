@@ -8,7 +8,7 @@ import { formatChf } from '../../lib/numbers'
 import type { AppSettings, DynamicTariffSource, Tariff, TariffSeries, TariffVersion } from '../../types/api'
 import { validityState } from './validity'
 import { MONTH_KEYS, WEEKDAY_KEYS } from './recurrence'
-import { buildRateLines, kwhPrice, type RateLine } from './rateLines'
+import { buildRateLines, formatBandPrices, kwhPrice, type RateLine } from './rateLines'
 
 export type { RateLine }
 
@@ -82,16 +82,11 @@ export function useTariffDisplay(settings: AppSettings, today: string) {
                 ? t('pages.tariffs.dynamicPricedFrom', { label: source.label })
                 : t('pages.tariffs.dynamicPriced')
             const minimumSuffix = version.minimum_price_chf_per_kwh
-                ? ` · ${t('pages.tariffs.dynamicMinimum', { price: Number(version.minimum_price_chf_per_kwh).toFixed(3) })}`
+                ? ` · ${t('pages.tariffs.dynamicMinimum', { price: kwhPrice.format(Number(version.minimum_price_chf_per_kwh)) })}`
                 : ''
             return `${sourceLabel} · ${dynamicAverageLabel(version)}${minimumSuffix}`
         }
-        if (series.billing_mode === 'energy') {
-            const prices = version.periods.map((period) => (period.price_chf_per_kwh ? kwhPrice.format(Number(period.price_chf_per_kwh)) : '—'))
-            return prices.length
-                ? `CHF ${prices.join(' / ')}/kWh`
-                : t('pages.tariffs.noPeriods')
-        }
+        if (series.billing_mode === 'energy') return formatBandPrices(version.periods, t)
         if (series.billing_mode === 'percentage_of_energy') {
             return percentageRangeLabel(percentageValues(version)) ?? t('pages.tariffs.noPeriods')
         }

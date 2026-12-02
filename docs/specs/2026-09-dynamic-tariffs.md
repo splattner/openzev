@@ -816,9 +816,11 @@ positive coverage and maintenance-link permissions.
   chart, explicit coverage gaps, and a paginated interval table. The inline
   chart passes up to six Swiss-midnight tick candidates to the axis and grid.
   `ReferenceArea` shades elapsed gaps, and the chart's accessible label gives
-  the date window, price range and missing dates. The pane passes the existing
-  `source` and tariff version (`tariff`) objects from query data so the memoized
-  panel can skip rerendering when the delete confirmation opens.
+  the date window, price range and missing dates. The chart tooltip shows
+  interval values at five decimals, for example `CHF 0.08450/kWh`. The pane
+  passes the existing `source` and tariff version (`tariff`) objects from query
+  data so the memoized panel can skip rerendering when the delete confirmation
+  opens.
   The source summary lists gaps. The lazy “Fetched interval prices” disclosure
   contains four flat `StatCard`s in a `.kpi-row.kpi-row--fit` grid with a 9.5rem
   minimum column width, plus the interval table. The pane sets `DataTable`'s

@@ -16,6 +16,7 @@ import { queryKeys } from '../../lib/api/queryKeys'
 import { formatTariffError } from './errors'
 import type { AppSettings, DynamicPriceHistory, DynamicPricePoint, DynamicTariffSource, Tariff } from '../../types/api'
 import { dynamicChartData, elapsedPriceGaps, missingPriceDates, missingRangeLabel, windowBounds } from './dynamicPriceGaps'
+import { kwhPrice } from './rateLines'
 
 /** Interval rows per page in the compact (pane) table: it is for checking a value, the chart is the overview. */
 const COMPACT_PAGE_SIZE = 12
@@ -304,7 +305,7 @@ export const DynamicPriceHistoryPanel = memo(function DynamicPriceHistoryPanel({
             to: tariff.valid_to ? formatShortDate(tariff.valid_to, settings) : t('pages.tariffs.openEnded'),
           })}
           {hasFloor && ` ${t('pages.dynamicSources.history.minimumApplied', {
-            price: Number(tariff.minimum_price_chf_per_kwh).toFixed(5),
+            price: kwhPrice.format(Number(tariff.minimum_price_chf_per_kwh)),
           })}`}
         </p>
       )}
@@ -353,7 +354,10 @@ export const DynamicPriceHistoryPanel = memo(function DynamicPriceHistoryPanel({
               <Tooltip
                 contentStyle={CHART_TOOLTIP_STYLE}
                 labelFormatter={(value) => formatDateTime(new Date(Number(value)).toISOString(), settings)}
-                formatter={(value) => [`${Number(value).toFixed(5)} CHF/kWh`, t('pages.dynamicSources.history.price')]}
+                formatter={(value) => [
+                  t('pages.tariffs.pricePerKwh', { price: Number(value).toFixed(5) }),
+                  t('pages.dynamicSources.history.price'),
+                ]}
               />
               <Line
                 dataKey="price"

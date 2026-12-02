@@ -2621,6 +2621,7 @@ export const fr = {
                 incompleteBaseAverage: 'moyenne de base incomplète',
             },
             approxPrice: '≈ CHF {{price}}/kWh',
+            pricePerKwh: 'CHF {{price}}/kWh',
             approxPriceTooltip: '{{percentage}} % du tarif réseau actif (CHF {{basePrice}}/kWh) = CHF {{effectivePrice}}/kWh',
             approxPriceTooltipRange: '{{min}}–{{max}} % du tarif réseau actif (CHF {{basePrice}}/kWh) = CHF {{effectiveMin}}–{{effectiveMax}}/kWh',
             dynamicBadge: 'Dynamique',
