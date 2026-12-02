@@ -221,12 +221,12 @@ is rejected with an explicit error asking for `.xlsx` or CSV.
 **Column resolution:** columns are resolved by name first; if the reference is
 a numeric string, it is used as a zero-based column index.  Out-of-range
 indices raise a column error that terminates the import with all rows skipped.
-The optional `direction` reference is the one exception, and only at its
-default value (`"direction"`): most files carry no such column, so an
-unresolvable *default* falls back to meter-type inference. A reference the
-caller set to anything else must resolve — silently dropping it would send a
-feed-in file to `in` — so it terminates the import as a column error like the
-required keys.
+A whitespace-only required reference produces a file-level missing-mapping
+error (§5.6).
+For the optional `direction` reference, a blank value or a missing default
+column (`"direction"`) falls back to meter-type inference. An explicit
+nonblank reference to a different column must resolve. Otherwise the import
+reports a column error, since falling back could assign the wrong direction.
 Internally a reference resolves to a column *position*, so named columns and the
 positional `daily_15min` interval slots are read the same way.
 
@@ -234,6 +234,7 @@ positional `daily_15min` interval slots are read the same way.
 
 | Aspect | Behaviour |
 |---|---|
+| Format profile | `standard` or `daily_15min`. An invalid profile skips column resolution and reports a file-level error (§5.6). An invalid `timestamp_format` produces a separate error |
 | Encoding | UTF-8, BOM tolerated (`utf-8-sig`). Anything else is rejected with a 400 asking for a UTF-8 re-export |
 | Delimiter | Exactly one character. `\t` may be written as the two-character escape, since the UI field is free text. Multi-character delimiters are rejected with a 400 |
 | Blank lines | CSV blank lines are skipped and do **not** consume a row number |
@@ -1411,6 +1412,12 @@ the required `zev_id` and optional `overwrite_existing` (default `false`).
 With overwrite enabled, daily duplicate rows remain valid; malformed values
 and missing meters still block the wizard.
 
+**CSV configuration errors.** Invalid column mappings, format profiles and
+timestamp formats produce `errors` entries with `row: null`. Preview returns
+**200** with empty `preview_rows`. Upload returns **201** with an `ImportLog`
+recording all rows skipped and zero readings written. Preview audit metadata
+records an unsupported `format_profile` as `invalid`.
+
 **SDAT-CH import form fields:**
 
 | Field | Required | Description |
@@ -1885,7 +1892,11 @@ and participant versus grant-based quality visibility.
 
 | Test module / class | Validates |
 |---|---|
-| `metering/test_import_csv.py::CsvImportTests` | §4.1/4.3/5.6/8.3: malformed CSV reported without crash; concurrent standard-profile duplicate races are skipped; timezone offset normalized (default parsing and explicit `%z` format); direct upload without preview valid (advisory contract); duplicate rows skipped; idempotent re-import; overwrite (`overwrite_existing=true`) updates in place and returns the overwrite note in `warnings` (never in `errors`); headerless positional mapping; `daily_15min` with `energy_start`/`values_count`; invalid/missing timestamp/energy handling; daily atomic rollback leaks no `imported` count on `IntegrityError`; empty daily rows skipped with an error; daily existence checks batched per contiguous file-day block (query-bound regression test); ZEV scoping (target-ZEV required, missing → 400, bad UUID → 400, unknown → 404, foreign-owned for owner → 403, disabled for owner → 400; admins can import into disabled ZEVs; mixed-ZEV file scoped to target with per-row errors; `log.zev` equals the requested target); preview (existing/missing meters without writing, unique counts, `missing_meter_ids` capped at 50, rows-beyond-cap still blocking, preview cap, no-write, field validation on missing-meter rows, clean invalid-number messages, single error per truncated/invalid daily row, validation stop at the error cap with whole-file meter coverage intact and no duplicate count for rows past the cap; ZEV rejections: missing → 400, bad UUID → 400, unknown → 404, foreign → 403; owners retain preview access for disabled ZEVs); import (truncated daily row writes nothing and counts one skip with zero readings; CSV errors carry `meter_id` when the row names a meter); same-owner multi-ZEV scoping (a meter from the owner's other ZEV is missing/skipped when targeting the first, for both import and preview); combined row-level field errors (bad timestamp, bad energy, bad direction, blank `meter_id`, missing timestamp/energy); column-mapping failure shape (200, empty `preview_rows`, single `row: null` error); exactly-50 missing IDs with no overflow remainder; audit events recorded for foreign-ZEV preview and import rejections; invalid `timestamp_format` rejected up front on preview (200 with a `row: null` error) and import (201 log, nothing written); year-less formats rejected on preview and upload; invalid timestamps report `Invalid timestamp value` without dateutil internals; daily `existing_data` is direction-aware and set by a same-day reading without an exact slot match; `test_daily_overwrite_preview_allows_duplicates_without_writing` covers skip/overwrite parity, invalid-value rejection, unchanged readings/logs during preview, and the final overwrite; OBIS direction mapping (a `1.29.0` file and a `2.29.0` file import onto one bidirectional point as `in` and `out`; an OBIS code overrides meter-type inference on the standard profile; reactive `3.29.0` is rejected; an invalid daily direction rejects the row in preview and import; preview rows report their `directions`) |
+| `metering/test_import_csv.py::CsvImportTests` | §4.1/4.3/5.6/8.3. CSV configuration, parsing, preview, upload and ZEV scoping |
+| ↳ Configuration and parsing | `test_invalid_format_profile_is_rejected_by_preview_and_upload` covers unknown, blank and control-character profiles, safe preview audit metadata, and zero readings on upload. `test_whitespace_only_required_column_mapping_is_rejected` covers file-level errors at both endpoints. Further cases cover malformed CSV, headerless positions, blank and missing values, numeric errors, timestamp offsets and `%z`, invalid and year-less formats, `daily_15min` interval settings, OBIS direction overrides, unsupported reactive codes and invalid direction cells |
+| ↳ ZEV scoping | Both endpoints require a ZEV. Missing or malformed ID returns 400, unknown returns 404 and foreign returns 403 with an audit event. Owners can preview disabled ZEVs. Upload to a disabled ZEV returns 400 for owners and succeeds for admins. Mixed-ZEV files stay in the selected ZEV, including meters from another ZEV managed by the same user |
+| ↳ Preview | Read-only preview validates unknown-meter rows, reports unique whole-file meter counts and caps displayed rows and missing IDs. `test_preview_stops_validating_past_the_error_cap` covers whole-file meter counts and excludes later duplicates. Cases also cover exactly 50 missing IDs, row-specific meter IDs in errors, direction-aware same-day hints without an exact match, and skip/overwrite parity through upload |
+| ↳ Upload | Direct upload, duplicate skips and idempotent replay, overwrite warnings and overwrite in place, atomic rejection of empty or truncated daily rows, daily rollback on a write failure, and bounded queries for contiguous file days |
 | `metering/test_import_csv.py::CsvOverwriteImpactTests` | §4.1: billed-slot CSV overwrite flags invoices with `csv-import` filename evidence and quantity-change counts/warnings; past holders and Swiss civil days match correctly; CSV clears SDAT provenance; unchanged prefixes consume no evidence capacity, and capped changes still flag later-period invoices; daily rollback and late collisions leave only committed evidence; identical standard/daily replays and skips flag nothing; failure after flag creation restores the previous quantity and batch with no surviving flag |
 | `metering/test_import_csv_characterization.py` | §4.1/4.3 parsing semantics (BOM, blank lines, ragged rows, Excel first-sheet and blank rows, empty-vs-missing, comma decimals, etc.), plus ZEV-required calls (every `upload_csv`/`preview_csv` passes `zev_id`; helper injects it by default), the unique preview summary (`"existing_metering_points" == 1` not 30), atomic daily validation (truncated/invalid rows write nothing: one error, one skip, zero readings) with per-slot gap-fill for partial duplicates, overwrite of repeated slots (standard and daily) compared against the current value with only real changes recorded, native Excel datetimes bypassing `timestamp_format` (standard and daily), `meter_id` on CSV errors, and `direction` column resolution (an explicitly mapped but unresolvable reference is a column error; the default reference stays lenient and falls back to meter-type inference) |
 | `metering/test_import_limits.py::CsvLimitTests` / `XlsxZipLimitTests` / `BackendUploadCapTests` | §4.4/§8.3: size/row/col caps, `values_count`/`interval_minutes` bounds on both import and preview (with `zev_id`), error truncation with sentinel; overwrite note lives in `warnings`, XLSX ZIP limits; characterization also exercises preview with `zev_id` |

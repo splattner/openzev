@@ -608,6 +608,23 @@ class CsvImportTests(TestCase):
         self.assertEqual(len(resp.data["errors"]), 1)
         self.assertIsNone(resp.data["errors"][0]["row"])
 
+    def test_whitespace_only_required_column_mapping_is_rejected(self):
+        csv_bytes = b"meter_id,timestamp,energy_kwh\nCH-IMPORT-1,2026-01-24T00:00:00Z,1.0\n"
+        options = {"col_meter_id": " \t ", "zev_id": self.zev_id}
+        expected_errors = [{"row": None, "error": "Missing required column mappings for: meter_id"}]
+
+        preview = preview_csv(self.client, "blank-mapping.csv", csv_bytes, **options)
+        self.assertEqual(preview.status_code, 200)
+        self.assertEqual(preview.data["preview_rows"], [])
+        self.assertEqual(preview.data["errors"], expected_errors)
+
+        upload = upload_csv(self.client, "blank-mapping.csv", csv_bytes, **options)
+        self.assertEqual(upload.status_code, 201)
+        self.assertEqual(upload.data["rows_imported"], 0)
+        self.assertEqual(upload.data["rows_skipped"], 1)
+        self.assertEqual(upload.data["errors"], expected_errors)
+        self.assertFalse(MeterReading.objects.exists())
+
     def test_preview_rejects_invalid_timestamp_format(self):
         csv_bytes = b"meter_id,timestamp,energy_kwh\nCH-IMPORT-1,2026-01-24T00:00:00Z,1.0000\n"
 
@@ -626,6 +643,32 @@ class CsvImportTests(TestCase):
         self.assertEqual(resp.data["rows_imported"], 0)
         self.assertTrue(any("Invalid timestamp format" in err["error"] for err in resp.data["errors"]))
         self.assertEqual(MeterReading.objects.count(), 0)
+
+    def test_invalid_format_profile_is_rejected_by_preview_and_upload(self):
+        # Five columns satisfy the daily mapping and used to reach the wrong row parser.
+        csv_bytes = (
+            b"meter_id,timestamp,energy_kwh,a,b\n"
+            b"CH-IMPORT-1,2026-01-24T00:00:00Z,1.0000,x,y\n"
+            b"CH-IMPORT-1,2026-01-24T00:15:00Z,2.0000,x,y\n"
+        )
+        errors = [{"row": None, "error": "Invalid format profile. Expected 'standard' or 'daily_15min'."}]
+        for profile in ("hourly", "", "invalid\x00profile"):
+            with self.subTest(profile=profile):
+                options = {"format_profile": profile, "zev_id": self.zev_id}
+                preview = preview_csv(self.client, "bad-profile.csv", csv_bytes, **options)
+                self.assertEqual(preview.status_code, 200)
+                self.assertEqual(preview.data["preview_rows"], [])
+                self.assertEqual(preview.data["errors"], errors)
+
+                upload = upload_csv(self.client, "bad-profile.csv", csv_bytes, **options)
+                self.assertEqual(upload.status_code, 201)
+                self.assertEqual(upload.data["rows_imported"], 0)
+                self.assertEqual(upload.data["rows_skipped"], 2)
+                self.assertEqual(upload.data["errors"], errors)
+                self.assertFalse(MeterReading.objects.exists())
+
+        previews = AuditEvent.objects.filter(action_type="import.preview_csv")
+        self.assertEqual(list(previews.values_list("metadata_json__format_profile", flat=True)), ["invalid"] * 3)
 
     def test_preview_reports_row_level_field_errors(self):
         csv_bytes = (

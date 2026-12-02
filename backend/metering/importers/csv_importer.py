@@ -50,6 +50,7 @@ MAX_XLSX_DECOMPRESSED_BYTES = 50 * 1024 * 1024  # decompressed budget, deliberat
 MAX_XLSX_MEMBERS = 200
 MAX_XLSX_RATIO = 500
 _DUPLICATE_READING = "Duplicate reading for metering_point + timestamp + direction."
+FORMAT_PROFILES = ("standard", "daily_15min")
 
 DEFAULT_COLUMN_MAP = {
     "meter_id": "meter_id",
@@ -613,7 +614,7 @@ def _meter_queryset_for_user(user, zev):
 
 
 def _resolve_columns(table, col, required_keys):
-    missing_mapping_keys = [key for key in required_keys if key not in col or not col.get(key)]
+    missing_mapping_keys = [key for key in required_keys if not str(col.get(key) or "").strip()]
     if missing_mapping_keys:
         return None, f"Missing required column mappings for: {', '.join(missing_mapping_keys)}"
 
@@ -638,6 +639,22 @@ def _resolve_columns(table, col, required_keys):
         resolved_cols["direction"] = None
 
     return resolved_cols, None
+
+
+def _resolve_import_config(table, col, format_profile, timestamp_format):
+    format_error = _check_timestamp_format(timestamp_format)
+    if not isinstance(format_profile, str) or format_profile not in FORMAT_PROFILES:
+        # Required columns depend on the profile.
+        profile_error = "Invalid format profile. Expected 'standard' or 'daily_15min'."
+        return None, [error for error in (profile_error, format_error) if error]
+
+    required_keys = (
+        ["meter_id", "timestamp", "energy_kwh"]
+        if format_profile == "standard"
+        else ["meter_id", "timestamp", "energy_start"]
+    )
+    resolved_cols, column_error = _resolve_columns(table, col, required_keys)
+    return resolved_cols, [error for error in (column_error, format_error) if error]
 
 
 def _check_timestamp_format(timestamp_format):
@@ -965,16 +982,14 @@ def preview_csv(
     timestamp_timezone = _coerce_timestamp_timezone(timestamp_timezone)
     table = _read_table(file, has_header=has_header, delimiter=delimiter)
 
-    required_keys = ["meter_id", "timestamp", "energy_kwh"] if format_profile == "standard" else ["meter_id", "timestamp", "energy_start"]
-    resolved_cols, column_error = _resolve_columns(table, col, required_keys)
-    format_error = _check_timestamp_format(timestamp_format)
-    if column_error or format_error:
+    resolved_cols, config_errors = _resolve_import_config(table, col, format_profile, timestamp_format)
+    if config_errors:
         return {
             "rows_total": len(table.rows),
             "preview_rows": [],
             "summary": {"existing_metering_points": 0, "missing_metering_points": 0, "rows_previewed": 0, "rows_skipped_existing": 0, "readings_existing": 0},
             "missing_meter_ids": [],
-            "errors": [{"row": None, "error": error} for error in (column_error, format_error) if error],
+            "errors": [{"row": None, "error": error} for error in config_errors],
             "timestamp_timezone": timestamp_timezone,
             "rows_skipped_dst_gap": 0,
         }
@@ -1181,8 +1196,6 @@ def import_csv(
     table = _read_table(file, has_header=has_header, delimiter=delimiter)
     filename = getattr(file, "name", "upload")
 
-    required_keys = ["meter_id", "timestamp", "energy_kwh"] if format_profile == "standard" else ["meter_id", "timestamp", "energy_start"]
-
     try:
         with transaction.atomic():
             lock_billing_inputs(zev)
@@ -1195,12 +1208,11 @@ def import_csv(
                 rows_total=len(table.rows),
                 timestamp_timezone=timestamp_timezone,
             )
-            resolved_cols, column_error = _resolve_columns(table, col, required_keys)
-            format_error = _check_timestamp_format(timestamp_format)
-            if column_error or format_error:
+            resolved_cols, config_errors = _resolve_import_config(table, col, format_profile, timestamp_format)
+            if config_errors:
                 log.rows_imported = 0
                 log.rows_skipped = len(table.rows)
-                log.errors = [{"row": None, "error": error} for error in (column_error, format_error) if error]
+                log.errors = [{"row": None, "error": error} for error in config_errors]
                 log.save()
                 return log
             _import_table_rows(
