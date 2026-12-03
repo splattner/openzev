@@ -6,7 +6,7 @@
 - Type: Change
 - Owners: Core maintainers
 - Created: 2026-04-05
-- Updated: 2026-12-02
+- Updated: 2026-12-05
 - Target Release: Ongoing baseline
 - Related Issues: n/a
 - Related ADRs: n/a
@@ -292,8 +292,6 @@ component-provided dimensions, and tokens owned by TypeScript constants
 states. When extracting a style, preserve its effective value: an inline style
 out-ranks normal declarations, so the replacement rule must match or out-rank
 any contextual rule that sets the same property, including in media queries.
-Shared components and the dashboard follow this; other pages and feature
-modals are migrated separately.
 
 Form controls: native text-like inputs and single-value selects share one
 default presentation with Mantine field controls (`TextInput`,

@@ -275,8 +275,8 @@ export function AdminSystemSettingsPage() {
 
                 <AppTabs.Panel value="regional">
                 <section className="card">
-                    <div className="mb-1">
-                        <h3 style={{ marginTop: 0, marginBottom: '0.35rem' }}>{t('adminSystemSettings.regional.title')}</h3>
+                    <div className="settings-intro mb-1">
+                        <h3>{t('adminSystemSettings.regional.title')}</h3>
                         <p className="muted m-0">{t('adminSystemSettings.regional.description')}</p>
                     </div>
                     {appSettingsLoading ? (
@@ -328,15 +328,15 @@ export function AdminSystemSettingsPage() {
                                 </select>
                             </label>
 
-                            <div className="card" style={{ background: 'var(--surface)' }}>
+                            <div className="card regional-preview">
                                 <h3 className="mt-0">{t('adminSystemSettings.regional.previewTitle')}</h3>
-                                <p style={{ marginBottom: '0.35rem' }}>
+                                <p>
                                     <strong>{t('adminSystemSettings.regional.previewShort')}</strong> {formatDateByPattern(previewDate, regionalForm.date_format_short)}
                                 </p>
-                                <p style={{ marginBottom: '0.35rem' }}>
+                                <p>
                                     <strong>{t('adminSystemSettings.regional.previewLong')}</strong> {formatDateByPattern(previewDate, regionalForm.date_format_long)}
                                 </p>
-                                <p style={{ marginBottom: 0 }}>
+                                <p>
                                     <strong>{t('adminSystemSettings.regional.previewDateTime')}</strong> {formatDateTime(previewDateTime, {
                                         ...settings,
                                         date_format_short: regionalForm.date_format_short,
@@ -366,8 +366,8 @@ export function AdminSystemSettingsPage() {
 
                 <AppTabs.Panel value="features">
                 <section className="card">
-                    <div className="mb-1">
-                        <h3 style={{ marginTop: 0, marginBottom: '0.35rem' }}>{t('features.title')}</h3>
+                    <div className="settings-intro mb-1">
+                        <h3>{t('features.title')}</h3>
                         <p className="muted m-0">{t('features.description')}</p>
                     </div>
 
@@ -392,11 +392,11 @@ export function AdminSystemSettingsPage() {
                                             <td>
                                                 {flag.description || <span className="muted">—</span>}
                                                 {flag.controlled_by_env ? (
-                                                    <small className="muted" style={{ display: 'block' }}>
+                                                    <small className="muted feature-flag-note">
                                                         {t('features.controlledByEnv', { variable: `FEATURE_${flag.name.toUpperCase()}` })}
                                                     </small>
                                                 ) : flag.follows_default ? (
-                                                    <small className="muted" style={{ display: 'block' }}>{t('features.followsDefault')}</small>
+                                                    <small className="muted feature-flag-note">{t('features.followsDefault')}</small>
                                                 ) : null}
                                             </td>
                                             <td>
@@ -420,9 +420,9 @@ export function AdminSystemSettingsPage() {
 
                 <AppTabs.Panel value="oauth">
                 <div className="table-card">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', gap: '1rem', alignItems: 'flex-start', flexWrap: 'wrap', marginBottom: '1rem' }}>
-                        <div>
-                            <h3 style={{ marginTop: 0, marginBottom: '0.35rem' }}>{t('adminOAuth.providersTitle')}</h3>
+                    <div className="actions-row actions-row-wrap actions-row-between oauth-toolbar">
+                        <div className="settings-intro">
+                            <h3>{t('adminOAuth.providersTitle')}</h3>
                             <p className="muted m-0">{t('adminOAuth.description')}</p>
                         </div>
                         <button type="button" className="button button-primary" onClick={openCreateOAuthForm}>
@@ -432,7 +432,7 @@ export function AdminSystemSettingsPage() {
                     </div>
 
                     {oauthProvidersQuery.isLoading && (
-                        <div style={{ display: 'grid', gap: '0.5rem' }}>
+                        <div className="skeleton-table-rows oauth-loading">
                             <Skeleton className="skeleton-block" animate={animate} height={14} width="60%" />
                             <Skeleton className="skeleton-block" animate={animate} height={14} width="40%" />
                         </div>
@@ -449,7 +449,7 @@ export function AdminSystemSettingsPage() {
                                         <SortableHeader {...providerSort.header('colClientId')}>{t('adminOAuth.colClientId')}</SortableHeader>
                                         <SortableHeader {...providerSort.header('colRedirectUrl')}>{t('adminOAuth.colRedirectUrl')}</SortableHeader>
                                         <SortableHeader {...providerSort.header('colScope')}>{t('adminOAuth.colScope')}</SortableHeader>
-                                        <SortableHeader {...providerSort.header('colEnabled')} style={{ textAlign: 'center' }}>{t('adminOAuth.colEnabled')}</SortableHeader>
+                                        <SortableHeader {...providerSort.header('colEnabled')} className="oauth-enabled-col">{t('adminOAuth.colEnabled')}</SortableHeader>
                                         <th>{t('common.actions')}</th>
                                     </tr>
                                 </thead>
@@ -459,14 +459,14 @@ export function AdminSystemSettingsPage() {
                                             <td>
                                                 <strong>{provider.display_name}</strong>
                                                 <br />
-                                                <code style={{ fontSize: '0.8em' }}>{provider.name}</code>
+                                                <code className="oauth-code">{provider.name}</code>
                                             </td>
-                                            <td><code style={{ fontSize: '0.8em' }}>{provider.client_id}</code></td>
+                                            <td><code className="oauth-code">{provider.client_id}</code></td>
                                             <td>
-                                                <code style={{ fontSize: '0.8em', wordBreak: 'break-all' }}>{provider.redirect_url}</code>
+                                                <code className="oauth-code oauth-code-url">{provider.redirect_url}</code>
                                             </td>
-                                            <td style={{ fontSize: '0.85em' }}>{provider.scope}</td>
-                                            <td style={{ textAlign: 'center' }}>
+                                            <td className="oauth-scope">{provider.scope}</td>
+                                            <td className="oauth-enabled-col">
                                                 <Badge tone={provider.enabled ? 'success' : 'neutral'}>
                                                     {provider.enabled ? t('common.yes') : t('common.no')}
                                                 </Badge>

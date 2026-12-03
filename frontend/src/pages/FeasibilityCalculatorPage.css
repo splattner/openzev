@@ -45,3 +45,47 @@
   }
 }
 
+.feasibility-hint {
+  font-size: 0.78rem;
+}
+
+.feasibility-yield-hint {
+  margin: 0.2rem 0 0;
+}
+
+.feasibility-total {
+  font-size: 0.82rem;
+}
+
+.feasibility-mode-label {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+select.feasibility-mode-select {
+  width: auto;
+  /* Keep the in-label switch compact. */
+  padding: 0.1rem 0.3rem;
+  font-size: 0.78rem;
+}
+
+.feasibility-kwp-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0.6rem;
+  margin-top: 0.3rem;
+}
+
+.feasibility-results {
+  transition: opacity 0.15s;
+}
+
+.feasibility-results--pending {
+  opacity: 0.6;
+}
+
+.feasibility-split-total {
+  margin: 0.3rem 0 0;
+  font-weight: 600;
+}

@@ -37,3 +37,25 @@
   }
 }
 
+.wizard-step-intro {
+  --compact-sheet-pad-block: 0.85rem;
+  --compact-sheet-pad-inline: var(--space-16);
+}
+
+.wizard-step-intro > p {
+  margin: 0.35rem 0 0;
+}
+
+.wizard-owner-modes {
+  display: flex;
+  gap: var(--space-24);
+}
+
+.wizard-review-hint {
+  margin-bottom: 0;
+}
+
+.wizard-created-note {
+  --compact-sheet-pad-block: var(--space-16);
+  --compact-sheet-pad-inline: var(--space-16);
+}

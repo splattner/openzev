@@ -230,8 +230,8 @@
   /* Override component and page padding while keeping table insets in sync. */
   .card,
   .table-card {
-    --sheet-pad-block: var(--space-16);
-    --sheet-pad-inline: var(--space-16);
+    --sheet-pad-block: var(--compact-sheet-pad-block, var(--space-16));
+    --sheet-pad-inline: var(--compact-sheet-pad-inline, var(--space-16));
 
     padding: var(--sheet-pad-block) var(--sheet-pad-inline);
   }

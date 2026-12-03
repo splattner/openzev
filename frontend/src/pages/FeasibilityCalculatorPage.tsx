@@ -132,9 +132,9 @@ function FeasibilityCalculator() {
 
                     {watchedValues.energy_input_mode === 'participants' ? (
                         <div>
-                            <p className="muted" style={{ fontSize: '0.78rem', marginTop: 0 }}>{t('pages.feasibility.form.participantsHint')}</p>
+                            <p className="muted mt-0 feasibility-hint">{t('pages.feasibility.form.participantsHint')}</p>
                             <ParticipantRowsEditor form={form} />
-                            <p className="muted" style={{ fontSize: '0.82rem', marginTop: '0.5rem' }}>
+                            <p className="muted mt-05 feasibility-total">
                                 {t('pages.feasibility.form.participantsTotal', {
                                     production: formatKwh(participantTotals.production, { maxDecimals: 0 }),
                                     consumption: formatKwh(participantTotals.consumption, { maxDecimals: 0 }),
@@ -143,11 +143,11 @@ function FeasibilityCalculator() {
                         </div>
                     ) : (
                         <div>
-                            <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                            <span className="feasibility-mode-label">
                                 {t('pages.feasibility.form.annualProduction')}
                                 <select
                                     {...form.register('annual_production_mode')}
-                                    style={{ width: 'auto', fontSize: '0.78rem', padding: '0.1rem 0.3rem' }}
+                                    className="feasibility-mode-select"
                                 >
                                     <option value="absolute">{t('pages.feasibility.form.annualProductionModeAbsolute')}</option>
                                     <option value="from_kwp">{t('pages.feasibility.form.annualProductionModeFromKwp')}</option>
@@ -155,17 +155,17 @@ function FeasibilityCalculator() {
                             </span>
                             {watchedValues.annual_production_mode === 'from_kwp' ? (
                                 <>
-                                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.6rem', marginTop: '0.3rem' }}>
+                                    <div className="feasibility-kwp-grid">
                                         <label>
-                                            <span className="muted" style={{ fontSize: '0.78rem' }}>{t('pages.feasibility.form.pvKwp')}</span>
+                                            <span className="muted feasibility-hint">{t('pages.feasibility.form.pvKwp')}</span>
                                             <input type="number" step="any" min="0" {...form.register('pv_kwp')} />
                                         </label>
                                         <label>
-                                            <span className="muted" style={{ fontSize: '0.78rem' }}>{t('pages.feasibility.form.specificYield')}</span>
+                                            <span className="muted feasibility-hint">{t('pages.feasibility.form.specificYield')}</span>
                                             <input type="number" step="any" min="0" {...form.register('specific_yield_kwh_per_kwp')} />
                                         </label>
                                     </div>
-                                    <span className="muted" style={{ fontSize: '0.78rem' }}>
+                                    <span className="muted feasibility-hint">
                                         {t('pages.feasibility.form.annualProductionComputed', {
                                             value: formatKwh(resolveAnnualProductionKwh(watchedValues), { maxDecimals: 0 }),
                                         })}
@@ -176,7 +176,7 @@ function FeasibilityCalculator() {
                                     <input type="number" step="any" min="0" {...form.register('annual_production_kwh')} />
                                 </label>
                             )}
-                            <p className="muted" style={{ fontSize: '0.78rem', margin: '0.2rem 0 0' }}>{t('pages.feasibility.form.specificYieldHint')}</p>
+                            <p className="muted feasibility-hint feasibility-yield-hint">{t('pages.feasibility.form.specificYieldHint')}</p>
                             <label>
                                 <span>{t('pages.feasibility.form.annualConsumption')}</span>
                                 <input type="number" step="any" min="0" {...form.register('annual_consumption_kwh')} />
@@ -187,7 +187,7 @@ function FeasibilityCalculator() {
                     <label>
                         <span>{t('pages.feasibility.form.selfConsumptionRate')}</span>
                         <input type="number" step="any" min="0" max="100" {...form.register('self_consumption_rate_pct')} />
-                        <span className="muted" style={{ fontSize: '0.78rem' }}>{t('pages.feasibility.form.selfConsumptionHint')}</span>
+                        <span className="muted feasibility-hint">{t('pages.feasibility.form.selfConsumptionHint')}</span>
                     </label>
 
                     <h3>{t('pages.feasibility.form.tariffsTitle')}</h3>
@@ -200,7 +200,7 @@ function FeasibilityCalculator() {
                         <input type="number" step="any" min="0" {...form.register('feed_in_price_chf_per_kwh')} />
                     </label>
                     <label>
-                        <span style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+                        <span className="feasibility-mode-label">
                             {t('pages.feasibility.form.internalEnergyPrice')}
                             <select
                                 {...form.register('internal_energy_price_mode')}
@@ -212,7 +212,7 @@ function FeasibilityCalculator() {
                                     if (converted) form.setValue(converted.field, converted.value)
                                     void form.register('internal_energy_price_mode').onChange(event)
                                 }}
-                                style={{ width: 'auto', fontSize: '0.78rem', padding: '0.1rem 0.3rem' }}
+                                className="feasibility-mode-select"
                             >
                                 <option value="absolute">{t('pages.feasibility.form.internalEnergyPriceModeAbsolute')}</option>
                                 <option value="percentage_of_retail">{t('pages.feasibility.form.internalEnergyPriceModePercentage')}</option>
@@ -221,7 +221,7 @@ function FeasibilityCalculator() {
                         {watchedValues.internal_energy_price_mode === 'percentage_of_retail' ? (
                             <>
                                 <input type="number" step="any" min="0" {...form.register('internal_energy_price_pct_of_retail')} />
-                                <span className="muted" style={{ fontSize: '0.78rem' }}>
+                                <span className="muted feasibility-hint">
                                     {t('pages.feasibility.form.internalEnergyPriceComputed', {
                                         value: formatNumber(resolveInternalEnergyPriceChf(watchedValues), { minDecimals: 3, maxDecimals: 3 }),
                                     })}
@@ -230,7 +230,7 @@ function FeasibilityCalculator() {
                         ) : (
                             <input type="number" step="any" min="0" {...form.register('internal_energy_price_chf_per_kwh')} />
                         )}
-                        <span className="muted" style={{ fontSize: '0.78rem' }}>{t('pages.feasibility.form.internalEnergyPriceHint')}</span>
+                        <span className="muted feasibility-hint">{t('pages.feasibility.form.internalEnergyPriceHint')}</span>
                     </label>
 
                     <h3>{t('pages.feasibility.form.costsTitle')}</h3>
@@ -264,8 +264,7 @@ function FeasibilityCalculator() {
                     {result && (
                         <>
                             <section
-                                className="stat-grid"
-                                style={{ opacity: mutation.isPending ? 0.6 : 1, transition: 'opacity 0.15s' }}
+                                className={`stat-grid feasibility-results${mutation.isPending ? ' feasibility-results--pending' : ''}`}
                             >
                                 <StatCard label={t('pages.feasibility.results.annualNetBenefit')} value={formatChfAmount(Number(result.annual_net_benefit_chf))} currency="CHF" />
                                 <StatCard
@@ -289,13 +288,13 @@ function FeasibilityCalculator() {
                                         <p className="eyebrow">{t('pages.feasibility.results.consumers')}</p>
                                         <p className="m-0">{t('pages.feasibility.results.baselineCost')}: {formatChf(Number(result.baseline_consumer_cost_chf))}</p>
                                         <p className="m-0">{t('pages.feasibility.results.vzevCost')}: {formatChf(Number(result.vzev_consumer_cost_chf))}</p>
-                                        <p style={{ margin: '0.3rem 0 0', fontWeight: 600 }}>{t('pages.feasibility.results.savings')}: {formatChf(Number(result.consumer_savings_chf))}</p>
+                                        <p className="feasibility-split-total">{t('pages.feasibility.results.savings')}: {formatChf(Number(result.consumer_savings_chf))}</p>
                                     </div>
                                     <div>
                                         <p className="eyebrow">{t('pages.feasibility.results.producer')}</p>
                                         <p className="m-0">{t('pages.feasibility.results.baselineRevenue')}: {formatChf(Number(result.baseline_producer_revenue_chf))}</p>
                                         <p className="m-0">{t('pages.feasibility.results.vzevRevenue')}: {formatChf(Number(result.vzev_producer_revenue_chf))}</p>
-                                        <p style={{ margin: '0.3rem 0 0', fontWeight: 600 }}>{t('pages.feasibility.results.gain')}: {formatChf(Number(result.producer_gain_chf))}</p>
+                                        <p className="feasibility-split-total">{t('pages.feasibility.results.gain')}: {formatChf(Number(result.producer_gain_chf))}</p>
                                     </div>
                                 </div>
                             </section>

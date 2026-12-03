@@ -117,10 +117,9 @@ function DetectionNotice({ detection, onRedetect }: { detection: DetectionState;
             {t('pages.imports.detection.redetect')}
         </button>
     )
-    const row = { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.5rem 1rem', flexWrap: 'wrap' } as const
     if (detection.status === 'failed') {
         return (
-            <div className="warning-banner" style={row}>
+            <div className="warning-banner import-detection">
                 <span>{t('pages.imports.detection.failed')}</span>
                 {redetect}
             </div>
@@ -128,7 +127,7 @@ function DetectionNotice({ detection, onRedetect }: { detection: DetectionState;
     }
     const undetected = detection.undetected
     return (
-        <div className={undetected.length > 0 ? 'warning-banner' : 'info-banner'} style={row}>
+        <div className={`${undetected.length > 0 ? 'warning-banner' : 'info-banner'} import-detection`}>
             <div>
                 <div>
                     {detection.fileCount > 1
@@ -136,7 +135,7 @@ function DetectionNotice({ detection, onRedetect }: { detection: DetectionState;
                         : t('pages.imports.detection.done', { filename: detection.fileName })}
                 </div>
                 {undetected.length > 0 && (
-                    <div style={{ marginTop: '0.3rem' }}>
+                    <div className="import-detection-undetected">
                         {t('pages.imports.detection.undetected', { fields: undetected.map((field) => undetectedLabel(field, t)).join(', ') })}
                     </div>
                 )}
@@ -159,7 +158,7 @@ function FilePreviewBlock({ entry, heading }: { entry: FilePreview; heading: boo
         existingData: row => row.existing_data == null ? null : Number(row.existing_data),
     })
     return (
-        <div className="page-stack" style={{ gap: '0.5rem' }}>
+        <div className="page-stack import-file-preview">
             {heading && <strong>{entry.fileName}</strong>}
             {entry.error && (
                 <div className="error-banner">{entry.error}</div>
@@ -256,13 +255,13 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
 
     return (
         <FormModal isOpen={true} title={t('pages.imports.wizard.title')} onClose={props.onClose} size="xl" navigationBypassRef={props.navigationBypassRef}>
-            <div className="page-stack plain-feedback" style={{ gap: '0.75rem' }}>
-                <div className="muted" style={{ fontSize: '0.9rem' }}>
+            <div className="page-stack plain-feedback import-wizard-stack">
+                <div className="muted import-wizard-step">
                     {t('pages.imports.wizard.step', { step })}
                 </div>
 
                 {step === 1 && (
-                    <form onSubmit={props.onSubmitStep1} className="page-stack" style={{ gap: '0.75rem' }}>
+                    <form onSubmit={props.onSubmitStep1} className="page-stack import-wizard-stack">
                         <label>
                             <span>{t('pages.imports.wizard.sourceFormat')}</span>
                             <select value={source} onChange={(event) => props.onSourceChange(event.target.value as ImportSource)}>
@@ -281,14 +280,14 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                                 accept={source === 'csv' ? '.csv,.xlsx' : SDAT_UPLOAD_ACCEPT}
                             />
                         </label>
-                        <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
+                        <p className="muted m-0 import-wizard-note">
                             {t('pages.imports.wizard.supportedExtensions', {
                                 extensions: source === 'csv' ? '.csv, .xlsx' : '.xml, .xml.gz, .gz',
                             })}{' '}
                             {t('pages.imports.wizard.sizeLimit', { limit: formatBytes(MAX_UPLOAD_BYTES) })}
                         </p>
                         {source === 'csv' && (
-                            <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
+                            <p className="muted m-0 import-wizard-note">
                                 {t('pages.imports.wizard.sampleFiles')}{' '}
                                 <a href="/samples/standard-readings.csv" download>{t('pages.imports.wizard.sampleStandard')}</a>
                                 {' | '}
@@ -296,11 +295,11 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                             </p>
                         )}
                         {files.map((file, index) => (
-                            <div key={`${file.name}-${file.size}-${file.lastModified}-${index}`} className="card" style={{ padding: '0.6rem 0.8rem' }}>
-                                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
+                            <div key={`${file.name}-${file.size}-${file.lastModified}-${index}`} className="card import-file-card">
+                                <div className="actions-row actions-row-wrap actions-row-between">
                                     <div>
                                         <div><strong>{file.name}</strong></div>
-                                        <div className="muted" style={{ fontSize: '0.85rem' }}>
+                                        <div className="muted import-wizard-note">
                                             {formatBytes(file.size)} · {source === 'csv' ? t('pages.imports.format.csv') : t('pages.imports.format.sdatch')}
                                         </div>
                                     </div>
@@ -310,19 +309,19 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                                     </button>
                                 </div>
                                 {fileErrors[index] && (
-                                    <p className="field-error" style={{ margin: '0.4rem 0 0' }}>
+                                    <p className="field-error">
                                         {fileErrors[index]}
                                     </p>
                                 )}
                             </div>
                         ))}
                         {files.length > 1 && (
-                            <p className="muted" style={{ margin: 0, fontSize: '0.85rem' }}>
+                            <p className="muted m-0 import-wizard-note">
                                 {t('pages.imports.wizard.sameSettingsHint', { count: files.length })}
                             </p>
                         )}
 
-                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.6rem' }}>
+                        <div className="import-wizard-actions">
                             <button type="button" className="button button-secondary" onClick={props.onClose}>
                                 <FontAwesomeIcon icon={faXmark} fixedWidth />
                                 {t('pages.imports.wizard.cancel')}
@@ -333,7 +332,7 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                             </button>
                         </div>
                         {!scopedZevId && (
-                            <p className="muted" style={{ margin: 0, color: 'var(--danger-700)' }}>
+                            <p className="text-error m-0">
                                 {t('pages.imports.messages.selectZevFirst')}
                             </p>
                         )}
@@ -341,12 +340,12 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                 )}
 
                 {step === 2 && (
-                    <div className="page-stack" style={{ gap: '1.1rem' }}>
+                    <div className="page-stack import-wizard-sections">
                         {source === 'csv' ? (
                             <>
                                 {targetZev}
                                 {!scopedZevId && (
-                                    <p className="muted" style={{ margin: 0, color: 'var(--danger-700)' }}>{t('pages.imports.messages.selectZevFirst')}</p>
+                                    <p className="text-error m-0">{t('pages.imports.messages.selectZevFirst')}</p>
                                 )}
                                 <DetectionNotice detection={detection} onRedetect={props.onRedetect} />
 
@@ -390,7 +389,7 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                                                 <option value="Europe/Zurich">{t('pages.imports.wizard.timestampTimezoneZurich')}</option>
                                                 <option value="UTC">{t('pages.imports.wizard.timestampTimezoneUtc')}</option>
                                             </select>
-                                            <span className="muted" style={{ fontSize: '0.82rem' }}>{t('pages.imports.wizard.timestampTimezoneHint')}</span>
+                                            <span className="muted import-wizard-hint">{t('pages.imports.wizard.timestampTimezoneHint')}</span>
                                         </label>
                                     </div>
                                     <label className="actions-row">
@@ -485,16 +484,15 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
 
                                 <div className="form-section">
                                     <p className="form-section-header">{t('pages.imports.wizard.sections.options')}</p>
-                                    <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem' }}>
+                                    <label className="checkbox-row align-start import-overwrite">
                                         <input
                                             type="checkbox"
-                                            style={{ marginTop: '0.2rem' }}
                                             checked={overwriteExisting}
                                             onChange={(event) => props.onOverwriteChange(event.target.checked)}
                                         />
                                         <span>
                                             {t('pages.imports.wizard.overwriteExisting')}
-                                            <small className="muted" style={{ display: 'block' }}>{t('pages.imports.wizard.overwriteExistingHint')}</small>
+                                            <small className="muted">{t('pages.imports.wizard.overwriteExistingHint')}</small>
                                         </span>
                                     </label>
                                 </div>
@@ -514,16 +512,16 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                                     </div>
 
                                     {previewOutdated && (
-                                        <div className="error-banner" style={{ marginTop: '0.4rem' }}>
+                                        <div className="error-banner import-wizard-offset">
                                             {t('pages.imports.messages.previewOutdated')}
                                         </div>
                                     )}
 
                                     {showPreview && missingMeteringPoints > 0 && (
-                                        <div className="error-banner" style={{ marginTop: '0.4rem' }}>
+                                        <div className="error-banner import-wizard-offset">
                                             <div>{t('pages.imports.previewMissingBanner', { count: missingMeteringPoints })}</div>
                                             {missingMeterIds.length > 0 && (
-                                                <div style={{ marginTop: '0.4rem', fontSize: '0.85rem' }}>
+                                                <div className="import-wizard-offset import-wizard-note">
                                                     <strong>{t('pages.imports.preview.missingIdsLabel')}</strong>{' '}
                                                     {missingMeterIds.join(', ')}
                                                     {missingMeteringPoints > missingMeterIds.length && (
@@ -560,12 +558,12 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                                 </p>
                                 {targetZev}
                                 {!scopedZevId && (
-                                    <p className="muted" style={{ margin: 0, color: 'var(--danger-700)' }}>{t('pages.imports.messages.selectZevFirst')}</p>
+                                    <p className="text-error m-0">{t('pages.imports.messages.selectZevFirst')}</p>
                                 )}
                             </>
                         )}
 
-                        <div style={{ display: 'flex', justifyContent: 'space-between', gap: '0.6rem', marginTop: '0.4rem' }}>
+                        <div className="import-wizard-actions import-wizard-offset">
                             <button type="button" className="button button-secondary" onClick={props.onBackToStep1}>
                                 <FontAwesomeIcon icon={faArrowLeft} fixedWidth />
                                 {t('pages.imports.wizard.back')}

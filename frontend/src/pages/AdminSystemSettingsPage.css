@@ -1,0 +1,45 @@
+.settings-intro > h3 {
+  margin: 0 0 0.35rem;
+}
+
+.regional-preview {
+  background: var(--surface);
+}
+
+.regional-preview > p {
+  margin-bottom: 0.35rem;
+}
+
+.regional-preview > p:last-child {
+  margin-bottom: 0;
+}
+
+small.feature-flag-note {
+  display: block;
+}
+
+.oauth-toolbar {
+  align-items: flex-start;
+  gap: var(--space-16);
+  margin-bottom: var(--space-16);
+}
+
+.oauth-loading {
+  gap: var(--space-8);
+}
+
+code.oauth-code {
+  font-size: 0.8em;
+}
+
+code.oauth-code-url {
+  word-break: break-all;
+}
+
+td.oauth-scope {
+  font-size: 0.85em;
+}
+
+.oauth-enabled-col {
+  text-align: center;
+}

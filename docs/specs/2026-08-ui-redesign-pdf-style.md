@@ -965,6 +965,8 @@ contracts are unchanged.
 - `design/tokens.json` defines the spacing, radius and shadow scales (§4.1).
   Spacing tokens supply gaps for page and form-section stacks, shared grids
   and toolbars. Sheet padding aliases also align table edges (§7.4).
+  Set `--compact-sheet-pad-block` and `--compact-sheet-pad-inline` on a sheet
+  to override its insets at all widths. Nested sheets keep their defaults.
   `--radius-pill` rounds every fully rounded shape. Tinted translucency (the dialog
   and drawer scrims) uses `color-mix()` over `var(--brand-ink)` — no new raw
   colour literal. `h1–h4` use `--text-heading`; `hr` is a hairline.
