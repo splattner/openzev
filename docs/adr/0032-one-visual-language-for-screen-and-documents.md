@@ -79,7 +79,7 @@ read as relatives rather than as one product:
    sidebar names no scope: the community is named — and chosen — in each
    page's scope line, the kicker above the title, which opens the list of the
    account's communities when there is more than one (the documents, too,
-   name their issuer once, above the title). On phones a white app bar carries the menu button and
+   name their issuer once, above the title). On phones a forest app bar, like the sidebar, carries the menu button and
    the lockup. Forest is kept for what matters — the current page, the primary
    action, the one accent figure — as the documents keep it for their rule,
    table headers and accent card. Sheets are white with a hairline and no

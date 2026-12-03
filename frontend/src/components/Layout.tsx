@@ -499,8 +499,8 @@ export function Layout() {
                             </svg>
                         </button>
                         <span className="mobile-bar-brand" aria-hidden="true">
-                            <img src="/brand/openzev-mark.png" alt="" />
-                            <img src="/brand/openzev-wordmark-dark.png" alt="" />
+                            <img src="/brand/openzev-mark-light.png" alt="" />
+                            <img src="/brand/openzev-wordmark-light.png" alt="" />
                         </span>
                     </div>
 
