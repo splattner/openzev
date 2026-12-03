@@ -7,7 +7,7 @@ from zev.models import Zev
 class Command(BaseCommand):
     help = (
         "Deliver the stored PDF of every invoice and credit note that already reached its participant "
-        "into the participant inbox. Idempotent. Lists the ones that have no document to deliver."
+        "into the participant inbox. Idempotent. Lists the ones it could not deliver."
     )
 
     def add_arguments(self, parser):
@@ -37,5 +37,6 @@ class Command(BaseCommand):
                 self.stdout.write(f"{len(report.missing)} {label}(s) without a document, {len(report.failed)} failed.")
         if not clean:
             self.stdout.write(
-                "These stay reachable through the live invoice and credit note endpoints; the cut-over waits for this list."
+                "These are missing from the participants' inboxes. Restore or generate the missing PDFs, "
+                "fix any delivery errors, then run openzev_inbox_backfill."
             )

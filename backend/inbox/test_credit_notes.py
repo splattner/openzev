@@ -174,6 +174,14 @@ class BackfillTests(CreditNoteBase):
         self.assertFalse(report.clean)
         self.assertFalse(self.documents().exists())
 
+    def test_a_storage_error_is_reported_as_failed(self):
+        credit = self.rendered()
+
+        with mock.patch("inbox.backfill.default_storage.exists", side_effect=OSError("storage down")):
+            report = backfill_credits()
+
+        self.assertEqual((report.delivered, report.failed), (0, [(credit.credit_number, "storage down")]))
+
     def test_is_idempotent_and_dry_run_writes_nothing(self):
         self.rendered()
         self.assertEqual(backfill_credits(dry_run=True).delivered, 1)

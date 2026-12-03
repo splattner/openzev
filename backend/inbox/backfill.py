@@ -2,11 +2,10 @@
 
 Invoices sent and credit notes issued before the inbox existed have no row. This
 delivers the stored PDF of each one that has a document, dated by when the invoice
-was sent or the credit note issued. It is
-idempotent (an invoice with a row is skipped) and never renders: a document
-that is gone is reported, not recreated, because a render would be today's
-template rather than what the participant received. The cut-over to the inbox
-(phase 6) waits for ``missing`` to be empty or accepted by the operator.
+was sent or the credit note issued. It is idempotent (a document with a row is
+skipped) and never renders: a document that is gone is reported, not recreated,
+because a render would be today's template rather than what the participant
+received.
 """
 
 from __future__ import annotations
@@ -31,7 +30,7 @@ FILE_MISSING = "file_missing"
 class BackfillReport:
     delivered: int = 0
     already_delivered: int = 0
-    # (invoice number, reason) for each invoice that has no document to deliver.
+    # (invoice or credit note number, reason) for each one with no document to deliver.
     missing: list[tuple[str, str]] = field(default_factory=list)
     failed: list[tuple[str, str]] = field(default_factory=list)
     dry_run: bool = False
@@ -60,13 +59,13 @@ def backfill_invoices(*, zev=None, dry_run: bool = False) -> BackfillReport:
         if not invoice.pdf_file:
             report.missing.append((invoice.invoice_number, NO_DOCUMENT))
             continue
-        if not default_storage.exists(invoice.pdf_file.name):
-            report.missing.append((invoice.invoice_number, FILE_MISSING))
-            continue
-        if dry_run:
-            report.delivered += 1
-            continue
         try:
+            if not default_storage.exists(invoice.pdf_file.name):
+                report.missing.append((invoice.invoice_number, FILE_MISSING))
+                continue
+            if dry_run:
+                report.delivered += 1
+                continue
             with invoice.pdf_file.open("rb") as source:
                 body = source.read()
             deliver_invoice_document(
@@ -99,13 +98,13 @@ def backfill_credits(*, zev=None, dry_run: bool = False) -> BackfillReport:
         if not credit.pdf_file:
             report.missing.append((credit.credit_number, NO_DOCUMENT))
             continue
-        if not default_storage.exists(credit.pdf_file.name):
-            report.missing.append((credit.credit_number, FILE_MISSING))
-            continue
-        if dry_run:
-            report.delivered += 1
-            continue
         try:
+            if not default_storage.exists(credit.pdf_file.name):
+                report.missing.append((credit.credit_number, FILE_MISSING))
+                continue
+            if dry_run:
+                report.delivered += 1
+                continue
             with credit.pdf_file.open("rb") as source:
                 body = source.read()
             deliver_credit_document(credit, body)
