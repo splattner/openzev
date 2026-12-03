@@ -74,7 +74,7 @@
   flex-wrap: wrap;
   gap: 0.25rem 1rem;
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-13);
 }
 
 .tariff-type-legend > span {
@@ -105,7 +105,7 @@
 
 .tariff-table-notes {
   margin-top: 0.125rem;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-13);
   color: var(--text-muted);
   overflow: hidden;
   white-space: nowrap;
@@ -157,7 +157,7 @@ td.tariff-table-valid {
   border: 0;
   background: transparent;
   font: inherit;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-13);
   color: var(--brand-mid);
   text-align: left;
   white-space: normal;
@@ -319,7 +319,7 @@ td.tariff-table-valid {
   }
 
   .tariff-table td.tariff-table-valid {
-    font-size: 0.8125rem;
+    font-size: var(--font-size-13);
   }
 
   .tariff-table td.tariff-table-open {

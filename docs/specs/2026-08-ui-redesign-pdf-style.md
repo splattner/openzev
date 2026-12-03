@@ -85,10 +85,11 @@ Top-level keys:
 | `themes` | `object<string, object>` | The default theme is expressed by `semantics` directly (emitted as `:root`). `themes` holds only *alternate* maps (`paper-light`, `high-contrast`, etc.) once one ships — deferred until a tested use case exists. Adding a theme is a token-file change only (pure data: reassignment of the same semantic names to primitives/ramp steps; no component code branches). |
 | `fields` | `object` | Frontend-only form-field dimensions (`--field-*`: height, type, radius, insets, label/help sizes, gaps). Dimension literals only — never hex, never `var()`; emitted to the frontend stylesheet only, so chart/PDF outputs stay color-only |
 | `spacing` | `object` | Frontend-only layout lengths (`--space-8/12/16/24` → `0.5/0.75/1/1.5rem`). Suffixes give the pixel equivalent at a 16px root; the generator rejects a value that does not match its suffix. |
+| `fontSize` | `object` | Frontend font sizes. `--font-size-N` equals `N / 16` rem, where `N` is a positive integer. |
 | `radius` | `object` | `--radius-xs/sm/md/lg/xl` (`0.375rem` → `1rem`) + `--radius-pill` `999px`. Dimension literals; frontend-only, like `fields` |
 | `shadow` | `object` | `--shadow-sheet` (hairline lift), `--shadow-raised`, `--shadow-overlay`. Each value is offsets plus `rgba()` layers (no hex, no `var()`); frontend-only |
 | `charts` | `object` | Mirrors `invoices/pdf_charts.py:7-18` 1:1 (see §4.3) |
-| `type` | `object` | Font families for screen (`'Inter Variable', Inter, …`) and print (`Inter, "Helvetica Neue", Helvetica, Arial, sans-serif` — Inter installed in the backend image, ADR 0032). Both stacks are validated as plain font-family lists (no `;{}<>`) and emitted: screen as `--font-sans` (`tokens.css`), print as `--font-print` (`pdf/_tokens.css`) and `_CHART_FONT_FAMILY` (`generated_chart_tokens.py`). Additional scale/tracking/numeric-policy properties are deferred until they are consumed by generated outputs.
+| `type` | `object` | Font families for screen (`'Inter Variable', Inter, …`) and print (`Inter, "Helvetica Neue", Helvetica, Arial, sans-serif` — Inter installed in the backend image, ADR 0032). Both stacks are validated as plain font-family lists (no `;{}<>`) and emitted: screen as `--font-sans` (`tokens.css`), print as `--font-print` (`pdf/_tokens.css`) and `_CHART_FONT_FAMILY` (`generated_chart_tokens.py`). Screen font sizes live in `fontSize`; tracking and numeric-policy properties are deferred until they are consumed by generated outputs.
 
 The schema is purpose-built (no external token framework). DTCG 2025.10 (`.tokens.json`, `$value`/`$type` groups) is the recognized standard and the migration target **if** a design-tool pipeline (Figma Variables, Style Dictionary) ever enters the workflow — not adopted now: there is no design-tool consumer today and the generator stays dependency-free. The primitive → semantic-alias → theme structure already maps 1:1 onto DTCG concepts.
 
@@ -158,7 +159,7 @@ All five are pure derivations; hand-editing them is a lint/test error.
 
 | File | Consumes | Consumed by |
 |---|---|---|
-| `frontend/src/styles/tokens.css` | `primitives + semantics + fields + spacing + radius + shadow` → `:root` map, plus `--font-sans` from `type.fontFamily.screen`. `themes` supplies alternate `[data-theme]` maps when a second theme ships. | Imported by `frontend/src/styles/index.css` in the `tokens` layer. |
+| `frontend/src/styles/tokens.css` | `primitives + semantics + fields + spacing + fontSize + radius + shadow` → `:root` map, plus `--font-sans` from `type.fontFamily.screen`. `themes` supplies alternate `[data-theme]` maps when a second theme ships. | Imported by `frontend/src/styles/index.css` in the `tokens` layer. |
 | `frontend/src/styles/generatedTheme.ts` | Mantine theme object: `primitives.brand` ramp + semantics (`primaryColor: "brand"`, `primaryShade: 6`, `fontFamily` sync with `index.css:2`) — replaces sky ramp `#f0f9ff … #0c4a6e` | Imported by `MantineProvider` in `main.tsx`; the entrypoint stays hand-written — generated code lives only in visibly generated files |
 | `frontend/src/lib/chartTokens.ts` | `charts` block, emitted as **resolved literal strings** (Recharts props and SVG `fill="…"` need real color values; they do not resolve `var(--…)`) | dashboard cards (`components/dashboard/`), `MeteringChartPage`, `TariffPriceHistoryChart`, `DynamicPriceHistoryModal`, `AnnualReportSection`, feasibility charts, `EnergyFlowChart`, `RawMeteringTable` (recharts); `BuildingsMap` (building footprints, Leaflet) |
 | `backend/invoices/generated_chart_tokens.py` | `charts` block as plain Python constants (same literals as `chartTokens.ts`), plus `_CHART_FONT_FAMILY` from `type.fontFamily.print` | imported by `invoices/pdf_charts.py` and `invoices/annual_statement.py` (its SVG chart) — no duplicated color literals in Python; every chart `<svg>` root sets `font-family='{_CHART_FONT_FAMILY}'` because inline SVG does not inherit the document font |
@@ -357,7 +358,22 @@ A `rg --pcre2 '#[0-9a-fA-F]{3,8}\b' frontend/src` inventory is committed as a Ph
 ### 7.3 Typography
 
 - One typeface (ADR 0032): the app sets `var(--font-sans)` (`'Inter Variable'`, loaded from `@fontsource-variable/inter/opsz.css` so display sizes use Inter's optical-size axis); every document sets `var(--font-print)` (Inter, installed in the backend images as Debian `fonts-inter`, falling back to the former Helvetica/Arial chain). The Swiss QR payment part keeps its standard's fonts (Liberation Sans via `qrbill`).
-- Hierarchy: page title `1.75rem / 700 / -0.025em` in `--text-heading` (1.5rem at ≤640px) + one-line description (`0.9375rem`, muted, ≤90ch); page kicker `0.6875rem / 650 / 0.1em / uppercase` in `--accent-rule`; sheet titles `1rem / 650` in `--text-heading`; body `0.9375rem / 400` (`body`); field labels `0.875rem / 500` in `--text-body` (field tokens); KPI and table labels `0.6875rem / 650 / uppercase` via `text-transform`. `tabular-nums` only on CHF/kWh/money/quantities (`td.numeric`, `stat-value`, `kpi-value`, `raw-metering-num`) — not on identifiers: Inter's tabular forms widen the hyphen.
+| Role | Size | Treatment |
+|---|---|---|
+| Page title | `--font-size-28`, `--font-size-24` at ≤640px | 700, `-0.025em` tracking, `--text-heading` |
+| Page description | `--font-size-15` | Muted, up to 90ch |
+| Page kicker | `--font-size-11` | 650, `0.1em` tracking, uppercase, `--accent-rule` |
+| Form dialog title | `--font-size-18` | 650 |
+| Sheet title | `--font-size-16` | 650, `--text-heading` |
+| Body | `--font-size-15` | 400 |
+| Field label | `--field-label-size` | 500, `--text-body` |
+| KPI and table label | `--font-size-11` | 650, uppercase |
+
+- Use shared sizes where they fit the role. Field tokens define form typography.
+  Glyphs, fluid figures, dense grid labels, and public invoice documents can
+  use dedicated sizes.
+- Use `tabular-nums` for quantities and money. Identifiers use proportional
+  numerals to avoid widening Inter's hyphen.
 - Management page titles use `PageHeader` (`h1`), outside data/scope state
   branches. Embedded views inherit the host title; see the management-page
   reference spec for the shell contract.
@@ -365,8 +381,8 @@ A `rg --pcre2 '#[0-9a-fA-F]{3,8}\b' frontend/src` inventory is committed as a Ph
 ### 7.4 Tables
 
 - Plain tables (`.page-stack table`) + the shared `frontend/src/components/DataTable.tsx` (TanStack) styled by the `.data-table` CSS contract (sticky header, `td.numeric`, hover). The planned bridging module `frontend/src/lib/dataGridTheme.ts` was never needed — MUI was retired in one sweep rather than re-themed first.
-- **Header:** sticky cells on a `--brand-deep` band, with matching bottom border and white uppercase labels (`0.6875rem / 650 / 0.05em`). Sort buttons inherit the label styling. Document line-item tables and `.participant-table` use the same band; the raw metering grid keeps its light header. Fractional-pixel seam handling lives in `table.css`.
-- **Rows:** `44px` (`2.75rem`) at `0.875rem`, `--border-default` separators except under the last row, hover `--surface`, selection `--brand-pale`. Quantities and money align right with tabular numerals. DataTable cells have `0.75rem` horizontal padding; `td code` identifiers do not wrap. Optional zebra rows use `--zebra`.
+- **Header:** sticky cells on a `--brand-deep` band, with matching bottom border and white uppercase labels (`--font-size-11 / 650 / 0.05em`). Sort buttons inherit the label styling. Document line-item tables and `.participant-table` use the same band; the raw metering grid keeps its light header. Fractional-pixel seam handling lives in `table.css`.
+- **Rows:** `44px` (`2.75rem`) at `--font-size-14`, `--border-default` separators except under the last row, hover `--surface`, selection `--brand-pale`. Quantities and money align right with tabular numerals. DataTable cells have `0.75rem` horizontal padding; `td code` identifiers do not wrap. Optional zebra rows use `--zebra`.
 - **Sheet alignment:** tables meet the sheet's sides, and its top/bottom edges when they open/close the sheet. Outer-cell text aligns with sheet headings. Corners match the sheet at its outer edges and remain square within it. A nested final table opts into bottom alignment with `.sheet-table-body`; do not infer that intent from an unclassed wrapper. Document scrollbars meet the panel's bottom above the hidden phone cards. The margin and corner rules live in `sheet.css` and `DocumentCards.css`.
 - **Scrolling:** wide tables stay inside `.table-scroll`. Its height is bounded; headers stick within that scrollport, while page scrolling moves the panel as a whole. ZEV, account, VAT and feature lists use this shared wrapper.
 - **Cards and sorting:** follow the approved [responsive-table contract](2026-04-frontend-management-page-design.md#72-information-architecture-rules), including category-only tariff headings, retained order and focus recovery. Card dividers still span the sheet; content keeps the sheet inset.
@@ -727,9 +743,9 @@ Existing suites stay green (contract: 59 tests in `test_contract_context.py`; te
 
 - `npm run test:unit` (if present) + `npm run build` green; `stylelint` step green ( `pr-quality.yml`).
 - `design/tokens.test.mjs` checks generated output with `--check`, rejects
-  inverted or tied brand ramps and malformed field, spacing, radius and
-  shadow entries, and checks that frontend spacing, radius and shadow token
-  references are defined.
+  inverted or tied brand ramps and malformed field, spacing, font-size,
+  radius and shadow entries. It checks that frontend references to those
+  four scales are defined.
 - Playwright `npm run screenshots` captures the guide against seeded demo data with reduced motion, so charts render without animating. The `capture-data` project (`capture.setup.ts`) prepares the data the captures share (the 08b invoice PDF) before any of them runs. Each capture is rewritten in place as a 256-colour palette PNG (`quantizePng` in `screenshots/helpers.ts`, via `sharp`), which keeps the set at about a third of its raw size; the output is deterministic, so an unchanged screen yields an unchanged file.
 - Participant captures impersonate the seeded Anna (`anna@openzev.local`) and fail unless she is a plain user with a live participation in the flagship ZEV and no management access; the dynamic-source capture additionally requires the configured demo tariff described in `capture.spec.ts`.
 - `npm run test:pdf-helpers` (`screenshots/pdf-helpers.spec.ts`) covers native PDF loading, sidebar closing, and failure cases without the demo stack. `tests/screenshots-pdf.test.ts` covers transient-frame retries.
@@ -962,7 +978,7 @@ contracts are unchanged.
 - `backend/Dockerfile` and `Dockerfile.fullstack` install `fonts-inter` and
   fail the build when `fc-match Inter` resolves to another face.
   `frontend/src/main.tsx` imports `@fontsource-variable/inter/opsz.css`.
-- `design/tokens.json` defines the spacing, radius and shadow scales (§4.1).
+- `design/tokens.json` defines the spacing, font-size, radius and shadow scales (§4.1).
   Spacing tokens supply gaps for page and form-section stacks, shared grids
   and toolbars. Sheet padding aliases also align table edges (§7.4).
   `--radius-pill` rounds every fully rounded shape. Tinted translucency (the dialog

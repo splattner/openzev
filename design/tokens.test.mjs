@@ -97,7 +97,7 @@ describe('design tokens', () => {
     }
   })
 
-  it('field, spacing, radius and shadow tokens reject malformed entries', () => {
+  it('rejects malformed frontend tokens', () => {
     // Copy the generator into a temp tree because it resolves paths relative to itself.
     const cases = [
       ['non-dimension value', 'fields', { '--field-height': 'huge' }, /Field --field-height must be a dimension literal/],
@@ -106,6 +106,10 @@ describe('design tokens', () => {
       ['pixel spacing', 'spacing', { '--space-8': '8px' }, /Spacing --space-8 must be a rem literal/],
       ['wrong spacing key', 'spacing', { '--spacing-sm': '0.5rem' }, /Spacing key must be --space-<px>/],
       ['spacing value contradicts its name', 'spacing', { '--space-8': '3rem' }, /Spacing --space-8 must equal its suffix in px/],
+      ['pixel font size', 'fontSize', { '--font-size-14': '14px' }, /Font size --font-size-14 must be 0\.875rem/],
+      ['font size mismatched with key', 'fontSize', { '--font-size-14': '0.85rem' }, /Font size --font-size-14 must be 0\.875rem/],
+      ['role-named font size', 'fontSize', { '--font-size-sm': '0.875rem' }, /Font size key must be --font-size-<px>/],
+      ['oversized font size suffix', 'fontSize', { [`--font-size-${'9'.repeat(310)}`]: 'Infinityrem' }, /Font size --font-size-\d+ must have a safe integer suffix/],
       ['non-dimension radius', 'radius', { '--radius-md': 'round' }, /Radius --radius-md must be a dimension literal/],
       ['radius key with a space', 'radius', { '--radius-bad key': '4px' }, /Radius key must be --radius-<name>/],
       ['hex shadow', 'shadow', { '--shadow-sheet': '0 1px 2px #000000' }, /Shadow --shadow-sheet must be offsets \+ rgba/],
@@ -145,34 +149,37 @@ describe('design tokens', () => {
     assert.ok(py.includes('_DIVERGING_POSITIVE'), 'generated_chart_tokens.py missing _DIVERGING_POSITIVE')
   })
 
-  it('emits spacing, radius and shadow tokens only to tokens.css', () => {
+  it('emits frontend scales only to tokens.css', () => {
     const css = fs.readFileSync(path.join(ROOT, 'frontend/src/styles/tokens.css'), 'utf8')
     const tokensJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'design/tokens.json'), 'utf8'))
-    for (const group of ['spacing', 'radius', 'shadow']) {
+    for (const group of ['spacing', 'fontSize', 'radius', 'shadow']) {
       for (const [k, v] of Object.entries(tokensJson[group])) {
         assert.ok(css.includes(`${k}: ${v}`), `tokens.css missing ${k}: ${v}`)
       }
     }
-    const scaleKeys = /--(space|radius|shadow)-/
+    const scaleKeys = /--(space|font-size|radius|shadow)-/
     for (const rel of ['backend/invoices/generated_chart_tokens.py', 'backend/templates/pdf/_tokens.css', 'frontend/src/lib/chartTokens.ts']) {
       const content = fs.readFileSync(path.join(ROOT, rel), 'utf8')
-      assert.ok(!scaleKeys.test(content), `${rel} must not contain spacing, radius or shadow tokens`)
+      assert.ok(!scaleKeys.test(content), `${rel} must not contain spacing, font-size, radius or shadow tokens`)
     }
     const theme = fs.readFileSync(path.join(ROOT, 'frontend/src/styles/generatedTheme.ts'), 'utf8')
-    assert.ok(!theme.includes('--space-'), 'generatedTheme.ts must not contain spacing tokens')
+    assert.ok(!/--(space|font-size)-/.test(theme), 'generatedTheme.ts must not contain spacing or font-size tokens')
     const base = fs.readFileSync(path.join(ROOT, 'frontend/src/styles/base.css'), 'utf8')
-    assert.ok(!/--(space|radius|shadow)-[a-z0-9-]+\s*:/.test(base), 'base.css must not define spacing, radius or shadow tokens')
+    assert.ok(!/--(space|font-size|radius|shadow)-[a-z0-9-]+\s*:/.test(base), 'base.css must not define spacing, font-size, radius or shadow tokens')
   })
 
   it('frontend scale token references are defined', () => {
     const tokensJson = JSON.parse(fs.readFileSync(path.join(ROOT, 'design/tokens.json'), 'utf8'))
-    const defined = new Set([...Object.keys(tokensJson.spacing), ...Object.keys(tokensJson.radius), ...Object.keys(tokensJson.shadow)])
+    const defined = new Set(['spacing', 'fontSize', 'radius', 'shadow'].flatMap(group => Object.keys(tokensJson[group])))
     const src = path.join(ROOT, 'frontend/src')
     const missing = []
     for (const rel of fs.readdirSync(src, { recursive: true })) {
       if (!/\.(css|tsx?)$/.test(rel)) continue
-      for (const m of fs.readFileSync(path.join(src, rel), 'utf8').matchAll(/var\((--(?:space|radius|shadow)-[a-z0-9-]+)/g)) {
-        if (!defined.has(m[1])) missing.push(`${rel}: ${m[1]}`)
+      const isCss = rel.endsWith('.css')
+      const source = fs.readFileSync(path.join(src, rel), 'utf8')
+      const code = isCss ? source.replace(/\/\*[\s\S]*?\*\//g, '') : source
+      for (const [, key] of code.matchAll(/var\(\s*(--(?:space|font-size|radius|shadow)-[^,\s)]+)/g)) {
+        if (!defined.has(key)) missing.push(`${rel}: ${key}`)
       }
     }
     assert.deepEqual(missing, [], 'Undefined frontend token references')

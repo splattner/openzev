@@ -136,7 +136,7 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.15rem 0.9rem;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-13);
 }
 
 .building-header-actions {
@@ -228,14 +228,14 @@
 
 .metering-point-id-main > strong {
   overflow-wrap: anywhere;
-  font-size: 0.9375rem;
+  font-size: var(--font-size-15);
   font-weight: 650;
   color: var(--ink);
 }
 
 .metering-point-subtitle {
   overflow-wrap: anywhere;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-13);
 }
 
 /* The meter type is a quiet icon before the ID; its name is the tooltip. */
@@ -243,7 +243,7 @@
 .metering-point-type {
   display: inline-flex;
   align-items: center;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-13);
   color: var(--text-muted);
 }
 
@@ -253,7 +253,7 @@
   align-items: center;
   gap: 0.25rem 0.5rem;
   min-width: 0;
-  font-size: 0.875rem;
+  font-size: var(--font-size-14);
 }
 
 .metering-holder-name {
@@ -267,13 +267,13 @@
   padding: 0 0.4rem;
   border: 1px solid var(--border-default);
   border-radius: var(--radius-pill);
-  font-size: 0.75rem;
+  font-size: var(--font-size-12);
   color: var(--text-muted);
 }
 
 .metering-holder-since,
 .metering-point-last {
-  font-size: 0.8125rem;
+  font-size: var(--font-size-13);
 }
 
 .metering-point-last {
@@ -338,7 +338,7 @@
 
 .metering-detail-card h4 {
   margin: 0;
-  font-size: 0.75rem;
+  font-size: var(--font-size-12);
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -357,7 +357,7 @@
   gap: 1rem;
   padding: 0.3rem 0;
   border-bottom: 1px solid var(--border-subtle);
-  font-size: 0.8125rem;
+  font-size: var(--font-size-13);
 }
 
 .metering-detail-facts > div:last-child {
@@ -406,16 +406,16 @@
   max-width: 100%;
   overflow-wrap: anywhere;
   gap: 0.15rem;
-  font-size: 0.875rem;
+  font-size: var(--font-size-14);
 }
 
 .metering-assignment-main > .muted {
-  font-size: 0.8125rem;
+  font-size: var(--font-size-13);
 }
 
 .metering-no-assignments {
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-13);
 }
 
 @container (max-width: 43rem) {

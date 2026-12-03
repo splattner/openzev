@@ -60,7 +60,7 @@
 .participant-row-address,
 .participant-row-validity,
 .participant-rows .invoice-row-total {
-  font-size: 0.875rem;
+  font-size: var(--font-size-14);
 }
 
 .participant-row-address > span,
@@ -76,7 +76,7 @@
 }
 
 .participant-row-weight {
-  font-size: 0.8125rem;
+  font-size: var(--font-size-13);
 }
 
 /* Cards: who and share, then where and since when, then status and the menu. */

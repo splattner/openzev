@@ -148,7 +148,7 @@
 
 .eyebrow {
   margin: 0 0 0.35rem;
-  font-size: 0.75rem;
+  font-size: var(--font-size-12);
   font-weight: 650;
   text-transform: uppercase;
   letter-spacing: 0.08em;
@@ -172,7 +172,7 @@
   min-height: 2.25rem;
   border-radius: var(--radius-sm);
   color: var(--sidebar-text);
-  font-size: 0.875rem;
+  font-size: var(--font-size-14);
   font-weight: 500;
   transition: background-color 0.15s ease, color 0.15s ease;
 }
@@ -254,7 +254,7 @@
 
 .nav-group-label {
   padding: 0.5rem 0.625rem 0.25rem;
-  font-size: 0.6875rem;
+  font-size: var(--font-size-11);
   font-weight: 650;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -310,7 +310,7 @@
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--white);
-  font-size: 0.8125rem;
+  font-size: var(--font-size-13);
   font-weight: 600;
 }
 
@@ -355,7 +355,7 @@
   padding: 0.25rem 0.625rem 0.5rem;
   border-bottom: 1px solid var(--border-subtle);
   color: var(--text-muted);
-  font-size: 0.75rem;
+  font-size: var(--font-size-12);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -370,7 +370,7 @@
   padding: 0.5rem 0.625rem 0.25rem;
   border-top: 1px solid var(--border-subtle);
   color: var(--text-muted);
-  font-size: 0.75rem;
+  font-size: var(--font-size-12);
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 0.18em;
@@ -497,7 +497,7 @@
   background: var(--gold);
   color: var(--brand-ink);
   padding: 0.5rem 1rem;
-  font-size: 0.875rem;
+  font-size: var(--font-size-14);
   font-weight: 500;
 }
 
@@ -536,7 +536,7 @@
 }
 
 .user-meta strong {
-  font-size: 0.875rem;
+  font-size: var(--font-size-14);
   color: var(--ink);
 }
 
@@ -568,7 +568,7 @@
   padding: 0.5rem 0.625rem;
   color: var(--ink);
   font: inherit;
-  font-size: 0.875rem;
+  font-size: var(--font-size-14);
   cursor: pointer;
 }
 

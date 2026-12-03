@@ -91,19 +91,19 @@
 
 .period-selector-title {
   font-weight: 650;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-13);
   color: var(--ink);
 }
 
 .period-selector-range {
   font-weight: 650;
-  font-size: 0.9375rem;
+  font-size: var(--font-size-15);
   font-variant-numeric: tabular-nums;
   color: var(--ink);
 }
 
 .period-selector-interval {
-  font-size: 0.75rem;
+  font-size: var(--font-size-12);
 }
 
 .period-selector-caret {
@@ -136,7 +136,7 @@
   padding: 0.45rem 0.65rem;
   text-align: left;
   font: inherit;
-  font-size: 0.875rem;
+  font-size: var(--font-size-14);
   color: var(--ink);
   cursor: pointer;
 }
@@ -152,7 +152,7 @@
 }
 
 .period-selector-preset small {
-  font-size: 0.75rem;
+  font-size: var(--font-size-12);
   font-weight: 400;
   color: var(--ink-soft);
 }

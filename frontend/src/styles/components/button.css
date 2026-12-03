@@ -16,7 +16,7 @@
   color: var(--white);
   font: inherit;
   font-weight: 600;
-  font-size: 0.875rem;
+  font-size: var(--font-size-14);
   line-height: 1.2;
   text-decoration: none;
   cursor: pointer;
@@ -79,7 +79,7 @@
   min-height: 2rem;
   padding: 0.3rem 0.7rem;
   gap: 0.4rem;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-13);
 }
 
 /* Icon-only button: a square at the button's own height. Pair with an
@@ -99,7 +99,7 @@
 .impersonation-banner .button {
   min-height: 2rem;
   padding: 0.3rem 0.7rem;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-13);
 }
 
 /* Button variants */

@@ -43,7 +43,7 @@
   flex: none;
   white-space: nowrap;
   padding: 0.6rem 0.125rem;
-  font-size: 0.9375rem;
+  font-size: var(--font-size-15);
   font-weight: 500;
   color: var(--text-muted);
 }

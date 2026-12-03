@@ -40,7 +40,7 @@
   padding: 0.75rem 0 0;
   border-top: 1px solid var(--border-default);
   color: var(--warning-800);
-  font-size: 0.875rem;
+  font-size: var(--font-size-14);
   list-style: none;
 }
 

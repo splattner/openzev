@@ -54,7 +54,7 @@
 .filter-bar-note {
   flex-basis: 100%;
   margin: -0.25rem 0 0;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-13);
   text-align: end;
 }
 

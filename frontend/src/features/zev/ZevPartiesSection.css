@@ -43,8 +43,8 @@
 
 .zev-parties-block-header h4 {
   margin: 0;
-  /* Quieter than the sheet title above it (1rem / 650). */
-  font-size: 0.9375rem;
+  /* Quieter than the sheet title. */
+  font-size: var(--font-size-15);
   font-weight: 600;
 }
 
@@ -88,7 +88,7 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 0.25rem 1rem;
-  font-size: 0.875rem;
+  font-size: var(--font-size-14);
 }
 
 .zev-role-who {
@@ -169,14 +169,14 @@
 
 .people-rows-header h3 {
   margin: 0;
-  font-size: 1rem;
+  font-size: var(--font-size-16);
   font-weight: 650;
   line-height: 1.35;
 }
 
 .people-rows-header p {
   margin: 0.15rem 0 0;
-  font-size: 0.875rem;
+  font-size: var(--font-size-14);
 }
 
 .people-rows-header .actions-row {

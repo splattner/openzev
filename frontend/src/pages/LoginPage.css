@@ -38,7 +38,7 @@
     align-items: center;
     gap: 0.75rem;
     color: var(--muted);
-    font-size: 0.875rem;
+    font-size: var(--font-size-14);
   }
 
 .login-divider::before,

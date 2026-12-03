@@ -45,7 +45,7 @@ function relativeLuminance(hex) {
 }
 
 function validate(tokens) {
-  const required = ['primitives', 'semantics', 'fields', 'spacing', 'radius', 'shadow', 'themes', 'charts', 'type']
+  const required = ['primitives', 'semantics', 'fields', 'spacing', 'fontSize', 'radius', 'shadow', 'themes', 'charts', 'type']
   for (const k of required) {
     assert(tokens[k] !== undefined, `Missing top-level key: ${k}`)
     assert(tokens[k] !== null && typeof tokens[k] === 'object' && !Array.isArray(tokens[k]), `Top-level key ${k} must be an object`)
@@ -83,6 +83,14 @@ function validate(tokens) {
     assert(/^--space-[1-9]\d*$/.test(k), `Spacing key must be --space-<px>: ${k}`)
     assert(typeof v === 'string' && /^\d*\.?\d+rem$/.test(v), `Spacing ${k} must be a rem literal, got: ${v}`)
     assert(parseFloat(v) * 16 === Number(k.slice('--space-'.length)), `Spacing ${k} must equal its suffix in px at a 16px root, got: ${v}`)
+  }
+  for (const [k, v] of Object.entries(tokens.fontSize)) {
+    const match = /^--font-size-([1-9]\d*)$/.exec(k)
+    assert(match, `Font size key must be --font-size-<px>: ${k}`)
+    const pixels = Number(match[1])
+    assert(Number.isSafeInteger(pixels), `Font size ${k} must have a safe integer suffix`)
+    const expected = `${pixels / 16}rem`
+    assert(v === expected, `Font size ${k} must be ${expected}, got: ${v}`)
   }
   for (const [k, v] of Object.entries(tokens.radius)) {
     assert(/^--radius-[a-z0-9-]+$/.test(k), `Radius key must be --radius-<name>: ${k}`)
@@ -179,8 +187,8 @@ function generateTokensCss(tokens) {
   for (const k of fieldKeys) {
     lines.push(`  ${k}: ${tokens.fields[k]};`)
   }
-  // spacing, shape and depth, in tokens.json order
-  for (const group of ['spacing', 'radius', 'shadow']) {
+  // spacing, type sizes, shape and depth, in tokens.json order
+  for (const group of ['spacing', 'fontSize', 'radius', 'shadow']) {
     for (const [k, v] of Object.entries(tokens[group])) {
       lines.push(`  ${k}: ${v};`)
     }

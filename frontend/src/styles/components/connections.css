@@ -113,7 +113,7 @@
 
 .source-section h3 {
   margin: 0;
-  font-size: 1rem;
+  font-size: var(--font-size-16);
 }
 
 .source-facts {
@@ -169,7 +169,7 @@
 
 .own-data h4 {
   margin: 0;
-  font-size: 1rem;
+  font-size: var(--font-size-16);
 }
 
 /* On a phone a capability's label has a line of its own, so a long one does not wrap beside its source. */
