@@ -2,7 +2,7 @@
   display: flex;
   align-items: flex-end;
   justify-content: space-between;
-  gap: 1rem;
+  gap: var(--space-16);
   flex-wrap: wrap;
   min-width: 0;
 }
@@ -10,7 +10,7 @@
 .toolbar-main {
   display: flex;
   align-items: flex-end;
-  gap: 0.75rem 1rem;
+  gap: var(--space-12) var(--space-16);
   flex-wrap: wrap;
   min-width: 0;
 }
@@ -24,7 +24,7 @@
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 0.5rem;
+  gap: var(--space-8);
   flex-wrap: wrap;
 }
 

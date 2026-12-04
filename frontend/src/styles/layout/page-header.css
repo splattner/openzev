@@ -1,7 +1,7 @@
 .page-stack {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
-  gap: 1.5rem;
+  gap: var(--space-24);
 }
 
 /* ── Page header — the documents' header in screen form ─────────────────────
@@ -194,7 +194,7 @@
 
 .grid {
   display: grid;
-  gap: 1rem;
+  gap: var(--space-16);
 }
 
 .grid-2 {
@@ -211,7 +211,7 @@
 
 .form-section {
   display: grid;
-  gap: 1rem;
+  gap: var(--space-16);
 }
 
 /* A kicker over a hairline, as the documents label their blocks. */

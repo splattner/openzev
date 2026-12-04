@@ -45,7 +45,7 @@ function relativeLuminance(hex) {
 }
 
 function validate(tokens) {
-  const required = ['primitives', 'semantics', 'fields', 'radius', 'shadow', 'themes', 'charts', 'type']
+  const required = ['primitives', 'semantics', 'fields', 'spacing', 'radius', 'shadow', 'themes', 'charts', 'type']
   for (const k of required) {
     assert(tokens[k] !== undefined, `Missing top-level key: ${k}`)
     assert(tokens[k] !== null && typeof tokens[k] === 'object' && !Array.isArray(tokens[k]), `Top-level key ${k} must be an object`)
@@ -79,6 +79,11 @@ function validate(tokens) {
   }
 
   // Frontend-only, like fields.
+  for (const [k, v] of Object.entries(tokens.spacing)) {
+    assert(/^--space-[1-9]\d*$/.test(k), `Spacing key must be --space-<px>: ${k}`)
+    assert(typeof v === 'string' && /^\d*\.?\d+rem$/.test(v), `Spacing ${k} must be a rem literal, got: ${v}`)
+    assert(parseFloat(v) * 16 === Number(k.slice('--space-'.length)), `Spacing ${k} must equal its suffix in px at a 16px root, got: ${v}`)
+  }
   for (const [k, v] of Object.entries(tokens.radius)) {
     assert(/^--radius-[a-z0-9-]+$/.test(k), `Radius key must be --radius-<name>: ${k}`)
     assert(/^(\d*\.?\d+rem|\d+px)$/.test(v), `Radius ${k} must be a dimension literal, got: ${v}`)
@@ -174,8 +179,8 @@ function generateTokensCss(tokens) {
   for (const k of fieldKeys) {
     lines.push(`  ${k}: ${tokens.fields[k]};`)
   }
-  // shape and depth, in tokens.json order
-  for (const group of ['radius', 'shadow']) {
+  // spacing, shape and depth, in tokens.json order
+  for (const group of ['spacing', 'radius', 'shadow']) {
     for (const [k, v] of Object.entries(tokens[group])) {
       lines.push(`  ${k}: ${v};`)
     }
