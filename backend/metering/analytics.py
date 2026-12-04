@@ -724,22 +724,26 @@ def compute_hourly_profile(selected_zev_id, participant_ids, start_dt, end_dt, p
         ps,
         pe,
     ).values_list("metering_point_id", flat=True)
-    consumption_mps = MeteringPoint.objects.filter(
-        id__in=set(personal_mp_ids) | set(community_mp_ids)
-    )
+    # Literal ids, not a subquery: the planner then uses the (meter, timestamp) index.
+    consumption_mp_ids = set(personal_mp_ids) | set(community_mp_ids)
 
     participant_readings_qs = MeterReading.objects.filter(
-        metering_point__in=consumption_mps,
+        metering_point_id__in=consumption_mp_ids,
         timestamp__gte=start_dt,
         timestamp__lt=end_dt,
         direction="in",
     )
-    participant_readings = list(participant_readings_qs.order_by("timestamp"))
+    # Plain tuples: building a model instance per reading dominated the request.
+    participant_readings = list(
+        participant_readings_qs.order_by("timestamp").values_list(
+            "metering_point_id", "timestamp", "energy_kwh", "resolution",
+        )
+    )
 
     if not participant_readings:
         return {"hourly_profile": None, "has_behind_meter_generation": False}
 
-    resolutions = {r.resolution for r in participant_readings}
+    resolutions = {row[3] for row in participant_readings}
     if resolutions == {"daily"}:
         return {"hourly_profile": None, "has_behind_meter_generation": False}
 
@@ -751,7 +755,7 @@ def compute_hourly_profile(selected_zev_id, participant_ids, start_dt, end_dt, p
         participant_readings_qs, ps, pe
     )
     mp_to_zev, shares_by_zev = _community_shares_by_zev(
-        participant_readings_qs.values_list("metering_point_id", flat=True).distinct(), ps, pe,
+        {row[0] for row in participant_readings}, ps, pe,
     )
     net_metered_ids = net_metered_participant_ids(windows, participant_readings_qs)
     has_behind_meter_generation = bool(participant_ids_set & net_metered_ids)
@@ -768,22 +772,27 @@ def compute_hourly_profile(selected_zev_id, participant_ids, start_dt, end_dt, p
     hourly_local = [Decimal("0")] * 24
     hourly_grid = [Decimal("0")] * 24
 
-    for reading in participant_readings:
-        ts = reading.timestamp
-        # The selected participants' combined share: 1 if one of them
-        # personally holds the meter, their normalized weight share for a
-        # community assignment, 0 for a gap or somebody else's meter — it
-        # must not shape their profile.
-        my_share = sum(
-            share for raw_pid, share in _distribute_reading(
-                windows, mp_to_zev, shares_by_zev, reading.metering_point_id, ts,
+    # Shares are constant within a civil day (see _distribute_reading): resolve once per meter and day.
+    share_by_mp_day = {}
+    for mp_id, ts, energy_kwh, _resolution in participant_readings:
+        local_ts = wall_clock(ts)
+        mp_day = (mp_id, local_ts.date())
+        my_share = share_by_mp_day.get(mp_day)
+        if my_share is None:
+            # The selected participants' combined share: 1 if one of them
+            # personally holds the meter, their normalized weight share for a
+            # community assignment, 0 for a gap or somebody else's meter — it
+            # must not shape their profile.
+            my_share = share_by_mp_day[mp_day] = sum(
+                share for raw_pid, share in _distribute_reading(
+                    windows, mp_to_zev, shares_by_zev, mp_id, ts,
+                )
+                if str(raw_pid) in participant_ids_set
             )
-            if str(raw_pid) in participant_ids_set
-        )
         if my_share == 0:
             continue
-        hour = wall_clock(ts).hour
-        p_kwh = reading.energy_kwh * my_share
+        hour = local_ts.hour
+        p_kwh = energy_kwh * my_share
         zev_cons = zev_cons_by_ts.get(ts, Decimal("0"))
         zev_prod = zev_prod_by_ts.get(ts, Decimal("0"))
         r_local, r_grid = split_consumption(p_kwh, zev_cons, zev_prod)
