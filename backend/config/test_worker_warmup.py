@@ -1,0 +1,50 @@
+"""Workers must not pay for loading the app on their first request."""
+
+import json
+import os
+import runpy
+import subprocess
+import sys
+from pathlib import Path
+
+from django.test import SimpleTestCase
+
+BACKEND = Path(__file__).resolve().parents[1]
+
+
+class WorkerWarmupTests(SimpleTestCase):
+    def test_gunicorn_loads_the_app_in_the_master(self):
+        config = runpy.run_path(str(BACKEND / "gunicorn.conf.py"))
+
+        self.assertIs(config["preload_app"], True)
+
+    def test_wsgi_import_loads_views_and_stays_fork_safe(self):
+        """A fresh interpreter, as gunicorn's master: importing the WSGI module
+        loads the URLconf and its views, but leaves no database connection open and
+        starts no thread, which forked workers would otherwise share."""
+        env = os.environ.copy()
+        env["DJANGO_SETTINGS_MODULE"] = "config.settings"
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-c",
+                "import json, sys, threading, config.wsgi; "
+                "from django.conf import settings; from django.db import connections; "
+                "print(json.dumps({"
+                "'urlconf': settings.ROOT_URLCONF in sys.modules, "
+                "'views': 'invoices.views' in sys.modules, "
+                "'db': [c.alias for c in connections.all() if c.connection is not None], "
+                "'threads': threading.active_count()}))",
+            ],
+            cwd=BACKEND,
+            env=env,
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=60,
+        )
+
+        self.assertEqual(
+            json.loads(result.stdout.strip().splitlines()[-1]),
+            {"urlconf": True, "views": True, "db": [], "threads": 1},
+        )
