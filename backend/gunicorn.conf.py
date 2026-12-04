@@ -4,6 +4,8 @@ import os
 secure_scheme_headers = {}
 forwarded_allow_ips = os.environ.get("GUNICORN_FORWARDED_ALLOW_IPS", "127.0.0.1")
 control_socket = "/tmp/gunicorn.ctl"
+# A page fires 8-14 API calls at once; one sync worker queues them behind the slowest.
+workers = int(os.environ.get("GUNICORN_WORKERS", "3"))
 accesslog = "-"
 access_log_format = (
     '%({x-forwarded-for}i)s %(l)s %(u)s %(t)s '

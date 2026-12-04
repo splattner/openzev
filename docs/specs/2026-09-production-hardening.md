@@ -53,7 +53,9 @@ headers have no effect. The shared file also holds access-log settings and
 `GUNICORN_FORWARDED_ALLOW_IPS` (default `127.0.0.1`). This allowlist controls
 Gunicorn's forwarded WSGI headers, not Django's acceptance of forwarded HTTPS.
 Its control socket is `/tmp/gunicorn.ctl`, keeping runtime writes outside
-root-owned `/app`.
+root-owned `/app`. It starts `GUNICORN_WORKERS` sync workers (default `3`), so the
+split backend image, the fullstack image and the Helm chart serve a page's
+parallel API calls side by side instead of queueing them behind one worker.
 
 ### Logging
 
