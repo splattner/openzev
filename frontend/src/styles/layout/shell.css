@@ -2,8 +2,9 @@
    The sidebar is deep forest: sage text, white for what is current. */
 
 .shell {
-  /* Shared height for the identity strip and the shell's sticky offsets. */
   --shell-banner-height: 0px;
+  --shell-mobile-bar-height: 0px;
+  --shell-sticky-clearance: calc(var(--shell-banner-height) + var(--shell-mobile-bar-height));
   display: grid;
   grid-template-columns: 14rem minmax(0, 1fr);
   min-height: 100dvh;
@@ -421,9 +422,6 @@
   padding: 2rem 2rem 2.5rem;
 }
 
-/* Page content only; the top bar is a separate banner. Programmatic focus
-   target for the skip link and route changes, not a tab stop. */
-
 .content-main {
   width: 100%;
   max-width: 88rem;
@@ -431,6 +429,7 @@
   margin-inline: auto;
 }
 
+/* The skip link and route changes move focus outside the tab order. */
 .content-main:focus,
 .page-header h1:focus {
   outline: none;
@@ -438,7 +437,7 @@
 
 .content-main,
 .content-main :focus {
-  scroll-margin-top: calc(var(--shell-banner-height) + 0.75rem);
+  scroll-margin-top: calc(var(--shell-sticky-clearance) + 0.75rem);
 }
 
 /* First tab stop; off screen until focused. Above the mobile drawer (200),

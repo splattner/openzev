@@ -40,8 +40,8 @@
 
 .detail-split[data-layout='wide'] .detail-pane {
   position: sticky;
-  top: 1rem;
-  max-height: calc(100dvh - 2rem);
+  top: calc(var(--shell-sticky-clearance, 0px) + 1rem);
+  max-height: calc(100dvh - var(--shell-sticky-clearance, 0px) - 2rem);
   overflow-y: auto;
 }
 
@@ -57,6 +57,10 @@
   border-bottom: 1px solid var(--border-default);
   border-radius: var(--radius-lg) var(--radius-lg) 0 0;
   background: var(--surface-card);
+}
+
+.detail-split[data-layout='narrow'] .detail-pane-header {
+  top: var(--shell-sticky-clearance, 0px);
 }
 
 /* The brand's dark green, as the list's group bands, with the title, the

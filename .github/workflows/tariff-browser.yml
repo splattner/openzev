@@ -38,7 +38,7 @@ jobs:
             - name: Build frontend
               run: npm run build
 
-            - name: Run tariff and notification layout browser tests
+            - name: Run tariff, notification, and shell tests
               env:
                   SCREENSHOT_BASE_URL: http://127.0.0.1:4173
               run: |
@@ -48,7 +48,8 @@ jobs:
                   curl --fail --silent --retry 30 --retry-delay 1 --retry-all-errors "$SCREENSHOT_BASE_URL" > /dev/null \
                       || { cat /tmp/tariff-preview.log; exit 1; }
                   # --no-deps: the login setup project needs a backend; these specs start logged out.
-                  npm run test:browser -- --no-deps --trace=retain-on-failure screenshots/tariff-*.spec.ts screenshots/notification-bell-layout.spec.ts
+                  npm run test:browser -- --no-deps --trace=retain-on-failure \
+                      screenshots/tariff-*.spec.ts screenshots/notification-bell-layout.spec.ts screenshots/shell-sticky-layout.spec.ts
 
             - name: Upload Playwright results
               if: failure()

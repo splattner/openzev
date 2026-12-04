@@ -1899,8 +1899,11 @@ On desktop community pages, the notification bell aligns with the community
 name even when it is plain text. During impersonation,
 a sticky gold strip spans the full viewport above both sidebar and content,
 identifies the account in use, and keeps the stop button at the right. The phone
-navigation scrim dims the strip while it is inert. Focused page controls scroll
-clear of the sticky strip and mobile app bar.
+navigation scrim dims the strip while it is inert. Sticky detail panes and the
+phone notification panel clear the strip and the app bar when present. A wide
+pane scrolls independently. A narrow pane's heading sticks below the shell as
+the page scrolls. Keyboard focus scrolls controls clear of the shell and of the
+narrow pane's heading.
 My documents, the one participant page that lists across
 every membership, shows the community name only when the account has exactly
 one membership (`soleCommunityName(user)`, from `/auth/me` `memberships`) and
