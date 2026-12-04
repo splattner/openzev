@@ -12,6 +12,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from uuid import UUID
 
+from django.db import connection
 from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Window
 from django.db.models.functions import RowNumber, TruncDate
 
@@ -295,7 +296,7 @@ def _dynamic_uncovered_days_by_source(
     return uncovered_by_source
 
 
-def _tariff_is_priced_on(tariff: Tariff, day: date, dynamic_uncovered: dict) -> bool:
+def _tariff_is_priced_on(tariff: Tariff, day: date, dynamic_uncovered: dict, banded: set) -> bool:
     """Whether ``tariff`` has an actual price to bill with on ``day``.
 
     A static tariff needs at least one price band — the engine falls back to
@@ -307,7 +308,7 @@ def _tariff_is_priced_on(tariff: Tariff, day: date, dynamic_uncovered: dict) -> 
     """
     if tariff.dynamic_source_id:
         return day not in dynamic_uncovered.get(tariff.dynamic_source_id, ())
-    return len(tariff.periods.all()) > 0
+    return tariff.pk in banded
 
 
 def _uncovered_tariff_days(
@@ -330,18 +331,20 @@ def _uncovered_tariff_days(
     }
     if not needed_types:
         return []
+    # Once per call, not per day: ``periods.all()`` clones a queryset each time.
+    banded = {t.pk for t in (*energy_tariffs, *pct_tariffs) if len(t.periods.all()) > 0}
     uncovered: list[date] = []
     day = start
     while day <= end:
         covered = {
             t.energy_type
             for t in energy_tariffs
-            if is_active(t, day) and _tariff_is_priced_on(t, day, dynamic_uncovered)
+            if is_active(t, day) and _tariff_is_priced_on(t, day, dynamic_uncovered, banded)
         }
         pct_active = [
             t
             for t in pct_tariffs
-            if is_active(t, day) and len(t.periods.all()) > 0
+            if is_active(t, day) and t.pk in banded
         ]
         # A percentage tariff prices its own type through the grid rate: when
         # the grid is priced it covers its type, otherwise the grid itself
@@ -461,12 +464,54 @@ def step_to_dict(step: StepResult) -> dict:
     return data
 
 
+def reading_days(mp_ids, first: date, last: date) -> dict[UUID, set[date]]:
+    """Civil days from ``first`` to ``last`` with at least one reading, per metering point.
+
+    On PostgreSQL this is one index probe per point and day (``LIMIT 1`` on the
+    ``(point, timestamp, direction)`` index). Elsewhere the portable aggregate
+    (``TruncDate``, never ``timestamp__date``, ADR 0026) gives the same days.
+    """
+    if not mp_ids:
+        return {}
+    if connection.vendor == "postgresql":
+        with connection.cursor() as cursor:
+            cursor.execute(
+                f"""
+                SELECT r.mp, array_agg(g.day::date)
+                FROM unnest(%(mps)s::uuid[]) AS r(mp)
+                CROSS JOIN generate_series(%(first)s::date, %(last)s::date, interval '1 day') AS g(day)
+                CROSS JOIN LATERAL (
+                    SELECT 1 FROM {MeterReading._meta.db_table} m
+                    WHERE m.metering_point_id = r.mp
+                      AND m.timestamp >= g.day::date::timestamp AT TIME ZONE %(tz)s
+                      AND m.timestamp < (g.day::date + 1)::timestamp AT TIME ZONE %(tz)s
+                    LIMIT 1
+                ) AS hit
+                GROUP BY r.mp
+                """,
+                {"mps": [str(mp) for mp in mp_ids], "first": first, "last": last, "tz": business_tz().key},
+            )
+            return {mp_id: set(mp_days) for mp_id, mp_days in cursor.fetchall()}
+    start_dt, end_dt = period_window(first, last)
+    days: dict[UUID, set[date]] = {}
+    for mp_id, day in (
+        MeterReading.objects.filter(metering_point_id__in=mp_ids, timestamp__gte=start_dt, timestamp__lt=end_dt)
+        .annotate(day=TruncDate("timestamp", tzinfo=business_tz()))
+        .values_list("metering_point_id", "day")
+        .distinct()
+        .order_by()
+    ):
+        days.setdefault(mp_id, set()).add(day)
+    return days
+
+
 @dataclass
 class BulkData:
     meter_id_by_mp: dict[int, str]
     participants: dict[int, "Participant"]
     assignments: list[tuple[int, int, date, date | None]]  # (pid, mp, vf, vt)
-    readings: dict[int, dict[date, int]]  # meter -> {day: reading count}
+    readings: dict[UUID, set[date]]  # meter -> days with a reading
+    reading_counts: dict[UUID, dict[date, int]]  # meter -> {day: reading count}, meters with unassigned readings
     energy: list[Tariff]
     pct: list[Tariff]
     dynamic_uncovered: dict  # dynamic source id -> {uncovered day, ...}, span-wide
@@ -512,14 +557,20 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
         MeteringPointAssignment.objects.filter(metering_point_id__in=mp_ids)
         .values_list("participant_id", "metering_point_id", "valid_from", "valid_to")
     )
+    readings = reading_days(mp_ids, span_start, span_end)
+    # Readings are counted only on meters with a reading no assignment covers (``_bulk_assignments``).
+    unheld_days = dict(readings)
+    for _pid, mp_id, vf, vt in assignments:
+        unheld_days[mp_id] = {day for day in unheld_days.get(mp_id, ()) if day < vf or (vt is not None and day > vt)}
+    unheld = [mp_id for mp_id, days in unheld_days.items() if days]
     start_dt, end_dt = period_window(span_start, span_end)
-    readings: dict[int, dict[date, int]] = {}
-    if mp_ids:
+    reading_counts: dict[UUID, dict[date, int]] = {}
+    if unheld:
         # The database buckets the days (never ``timestamp__date``, ADR 0026),
         # so only one row per meter and day reaches Python, not one per reading.
         reading_rows = (
             MeterReading.objects.filter(
-                metering_point_id__in=mp_ids,
+                metering_point_id__in=unheld,
                 timestamp__gte=start_dt,
                 timestamp__lt=end_dt,
             )
@@ -529,7 +580,7 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
             .order_by()
         )
         for mp_id, day, count in reading_rows:
-            readings.setdefault(mp_id, {})[day] = count
+            reading_counts.setdefault(mp_id, {})[day] = count
     tariffs = _load_energy_tariffs(zev)
     energy = [t for t in tariffs if t.billing_mode == BillingMode.ENERGY]
     pct = [t for t in tariffs if t.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY]
@@ -595,6 +646,7 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
         participants=participants,
         assignments=assignments,
         readings=readings,
+        reading_counts=reading_counts,
         energy=energy,
         pct=pct,
         dynamic_uncovered=dynamic_uncovered,
@@ -630,12 +682,7 @@ def _bulk_metering(data: BulkData, period_start: date, period_end: date) -> Step
             while day <= eff_end:
                 expected.add(day)
                 day += timedelta(days=1)
-        covered = {
-            day
-            for day in expected
-            if day in data.readings.get(mp_id, ())
-        }
-        missing = sorted(expected - covered)
+        missing = sorted(expected - data.readings.get(mp_id, set()))
         if missing:
             meter_gaps.append(
                 {
@@ -680,7 +727,7 @@ def _bulk_assignments(data: BulkData, period_start: date, period_end: date) -> S
         windows_by_mp.setdefault(mp_id, []).append((vf, vt))
     unassigned_days: set[date] = set()
     unassigned_readings = 0
-    for mp_id, days in data.readings.items():
+    for mp_id, days in data.reading_counts.items():
         for day, count in days.items():
             if day < period_start or day > period_end:
                 continue
