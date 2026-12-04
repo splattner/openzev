@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
 from io import StringIO
+from unittest import mock
 
 from django.core.files.base import ContentFile
 from django.core.files.storage import default_storage
@@ -94,6 +95,22 @@ class BackfillTests(TestCase):
 
         self.assertEqual(DeliveredDocument.objects.get(invoice=invoice).delivered_at, approved_at)
 
+    def test_a_storage_error_is_reported_and_the_run_goes_on(self):
+        broken = _sent_invoice(self.zev, self.participant)
+        fine = _sent_invoice(self.zev, self.participant)
+        real_exists = default_storage.exists
+
+        def exists(name):
+            if name == broken.pdf_file.name:
+                raise OSError("storage down")
+            return real_exists(name)
+
+        with mock.patch("inbox.backfill.default_storage.exists", side_effect=exists):
+            report = backfill_invoices()
+
+        self.assertEqual((report.delivered, report.failed), (1, [(broken.invoice_number, "storage down")]))
+        self.assertTrue(DeliveredDocument.objects.filter(invoice=fine).exists())
+
     def test_zev_filter_limits_the_run(self):
         other_zev = make_zev(make_user("inbox_bf_other", UserRole.USER), "Other")
         mine = _sent_invoice(self.zev, self.participant)
@@ -112,3 +129,4 @@ class BackfillTests(TestCase):
         text = out.getvalue()
         self.assertIn("Would deliver 0 invoice(s)", text)
         self.assertIn(f"skipped {invoice.invoice_number}: no_document", text)
+        self.assertIn("missing from the participants' inboxes", text)
