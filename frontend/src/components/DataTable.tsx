@@ -25,6 +25,7 @@ import {
 import { useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SortableHeader } from './tableSorting'
+import { TablePaginationFooter } from './TablePaginationFooter'
 
 const features = tableFeatures({
     columnFilteringFeature,
@@ -174,39 +175,16 @@ export function DataTable<T extends Record<string, any>>({
                     </tbody>
                 </table>
             </div>
-            {/* Footer (range, prev/next) only when data spans more
-                than one page — a single-page footer would render permanently
-                disabled buttons. */}
-            {rows.length > 0 && table.getPageCount() > 1 && (
-                <div className="data-table-footer actions-row actions-row-end muted">
-                    <span aria-live="polite">
-                        {t('common.pagination.range', {
-                            from: table.state.pagination.pageIndex * table.state.pagination.pageSize + 1,
-                            to: Math.min((table.state.pagination.pageIndex + 1) * table.state.pagination.pageSize, filteredRowCount),
-                            total: filteredRowCount,
-                        })}
-                    </span>
-                    <span className="flex-1" />
-                    <button
-                        className="button button-secondary button-compact"
-                        type="button"
-                        aria-label={t('common.pagination.previous')}
-                        onClick={() => table.previousPage()}
-                        disabled={!table.getCanPreviousPage()}
-                    >
-                        ‹
-                    </button>
-                    <span>{table.state.pagination.pageIndex + 1} / {Math.max(1, table.getPageCount())}</span>
-                    <button
-                        className="button button-secondary button-compact"
-                        type="button"
-                        aria-label={t('common.pagination.next')}
-                        onClick={() => table.nextPage()}
-                        disabled={!table.getCanNextPage()}
-                    >
-                        ›
-                    </button>
-                </div>
+            {/* A shrinking filter can leave the page index past the end until
+                TanStack resets it; hide the footer for that render. */}
+            {rows.length > 0 && (
+                <TablePaginationFooter
+                    pageIndex={table.state.pagination.pageIndex}
+                    pageSize={table.state.pagination.pageSize}
+                    rowCount={filteredRowCount}
+                    onPrevious={() => table.previousPage()}
+                    onNext={() => table.nextPage()}
+                />
             )}
         </div>
     )

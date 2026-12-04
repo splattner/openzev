@@ -18,6 +18,7 @@ import { downloadBlob } from '../lib/downloadBlob'
 import { conditionLabel, formatMeteringTimestamp, outReadingLabelKey } from '../lib/meteringLabels'
 import { HeldReadingsPanel } from './HeldReadingsPanel'
 import { PageSkeleton } from './PageSkeleton'
+import { TablePaginationFooter } from './TablePaginationFooter'
 import type {
     MeteringPoint,
     MeteringPointAssignment,
@@ -609,7 +610,6 @@ export function RawMeteringTable({
         outTotal: row => row.out_kwh,
         rawReadings: row => row.readings_count,
     })
-    const pageCount = Math.max(1, Math.ceil(days.length / DAYS_PER_PAGE))
     const visibleDays = sorting.rows.slice(page * DAYS_PER_PAGE, (page + 1) * DAYS_PER_PAGE)
     // Bar scale spans the whole period, not just the visible page, so a
     // day's bar stays comparable after paging (#641).
@@ -717,37 +717,13 @@ export function RawMeteringTable({
                 </table>
             )}
 
-            {days.length > DAYS_PER_PAGE && (
-                <div className="data-table-footer actions-row actions-row-end muted">
-                    <span>
-                        {t('common.pagination.range', {
-                            from: page * DAYS_PER_PAGE + 1,
-                            to: Math.min((page + 1) * DAYS_PER_PAGE, days.length),
-                            total: days.length,
-                        })}
-                    </span>
-                    <span className="flex-1" />
-                    <button
-                        className="button button-secondary button-compact"
-                        type="button"
-                        aria-label={t('common.pagination.previous')}
-                        onClick={() => setPage((p) => p - 1)}
-                        disabled={page === 0}
-                    >
-                        ‹
-                    </button>
-                    <span>{page + 1} / {pageCount}</span>
-                    <button
-                        className="button button-secondary button-compact"
-                        type="button"
-                        aria-label={t('common.pagination.next')}
-                        onClick={() => setPage((p) => p + 1)}
-                        disabled={page >= pageCount - 1}
-                    >
-                        ›
-                    </button>
-                </div>
-            )}
+            <TablePaginationFooter
+                pageIndex={page}
+                pageSize={DAYS_PER_PAGE}
+                rowCount={days.length}
+                onPrevious={() => setPage((p) => p - 1)}
+                onNext={() => setPage((p) => p + 1)}
+            />
 
             {canReadHeld && (
                 <HeldReadingsPanel

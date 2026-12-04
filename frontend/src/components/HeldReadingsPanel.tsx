@@ -9,6 +9,7 @@ import { useAppSettings } from '../lib/appSettings'
 import { conditionLabel, formatMeteringTimestamp } from '../lib/meteringLabels'
 import { formatNumber } from '../lib/numbers'
 import type { HeldMeteringReading } from '../types/api'
+import { TablePaginationFooter } from './TablePaginationFooter'
 
 export function HeldReadingsPanel({
     meteringPointId,
@@ -44,7 +45,6 @@ export function HeldReadingsPanel({
     const rows: HeldMeteringReading[] = query.data?.results ?? []
     const count = query.data?.count ?? 0
     const pageSize = query.data?.page_size ?? 1
-    const pageCount = Math.max(1, Math.ceil(count / pageSize))
     const title = t(importBatch ? 'pages.imports.protocol.heldTitle' : 'pages.meteringData.rawTable.heldTitle')
 
     if (!importBatch && !open && !query.isError && (query.isPending || query.data?.count === 0)) return null
@@ -163,39 +163,13 @@ export function HeldReadingsPanel({
                                     </tbody>
                                 </table>
                             </div>
-                            {count > pageSize && (
-                                <div className="data-table-footer actions-row actions-row-end muted">
-                                    <span>
-                                        {t('common.pagination.range', {
-                                            from: (page - 1) * pageSize + 1,
-                                            to: Math.min(page * pageSize, count),
-                                            total: count,
-                                        })}
-                                    </span>
-                                    <span className="flex-1" />
-                                    <button
-                                        className="button button-secondary button-compact"
-                                        type="button"
-                                        aria-label={t('common.pagination.previous')}
-                                        onClick={() => setPage((value) => value - 1)}
-                                        disabled={page === 1}
-                                    >
-                                        ‹
-                                    </button>
-                                    <span>
-                                        {page} / {pageCount}
-                                    </span>
-                                    <button
-                                        className="button button-secondary button-compact"
-                                        type="button"
-                                        aria-label={t('common.pagination.next')}
-                                        onClick={() => setPage((value) => value + 1)}
-                                        disabled={page >= pageCount}
-                                    >
-                                        ›
-                                    </button>
-                                </div>
-                            )}
+                            <TablePaginationFooter
+                                pageIndex={page - 1}
+                                pageSize={pageSize}
+                                rowCount={count}
+                                onPrevious={() => setPage((value) => value - 1)}
+                                onNext={() => setPage((value) => value + 1)}
+                            />
                         </>
                     )}
                     {page > 1 && (query.isError || (!query.isLoading && rows.length === 0)) && (
