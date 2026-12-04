@@ -977,10 +977,8 @@ contracts are unchanged.
   logo for dark backgrounds — `public/brand/openzev-mark-light.png` (the mark
   with its white halo, `alt=""`) and `public/brand/openzev-wordmark-light.png`
   (white wordmark, `alt` = `app.title`); collapsed, the mark stacks above the
-  expand button and the wordmark hides. The phone app bar keeps the
-  light-background lockup (`openzev-mark.png`, `openzev-wordmark-dark.png`,
-  cropped from `openzevlogo_whitebg.png`). The stacked logo files stay for the
-  login page.
+  expand button and the wordmark hides. The phone app bar carries the same
+  dark-background lockup. The stacked logo files stay for the login page.
 - Navigation: compact rows (tighter on short viewports) in `--sidebar-text`
   (sage) with icons in the same colour, group labels as muted sage kickers;
   hover `--sidebar-hover` with white text. Current page: pale
@@ -1005,6 +1003,8 @@ contracts are unchanged.
   as before.
 - `header.top-nav` is the banner outside `main`. It holds the sticky phone app
   bar (`.mobile-bar`), which has a hairline, the menu button, lockup and bell.
+  It uses the sidebar's colours (`--sidebar-*`, white focus ring); the bell's
+  panel stays a white sheet.
   On desktop community pages, the bell is in the page header inside `main`.
   Tab reaches it after the switcher when both are present. For placement on
   other pages, see the [notification-center spec](2026-11-notification-center.md#71-notificationbell).
