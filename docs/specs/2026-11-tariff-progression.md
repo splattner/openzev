@@ -236,8 +236,9 @@ averaging (`tariffs.pricing.floored`), as the engine applies it per lookup.
   line at 0.00000 never stands for a missing price.
 - **Slots** are shaped by the static bands only; a dynamic tariff alone gives one
   all-hours line per month.
-- Stored prices are read once per request for the sources involved, streamed, and
-  summed into cells; no query per interval.
+- Stored prices are read with one query per source (rows carry no source id),
+  streamed, and summed into cells; no query per interval. A price within one part
+  of one day goes straight to its cell; others are walked part by part.
 
 ### 5.5 VAT: net and gross
 
@@ -745,6 +746,12 @@ source, floors 0.05 and 0.08, each averaged with its own floor);
 | `test_the_query_count_is_bounded` | At most eight queries with twelve tariffs |
 | `test_the_default_range_runs_to_today` | `from` earliest `valid_from`, `to` today |
 
+### Backend — `tariffs/test_progression_perf.py` (1 test)
+
+| Test | Asserts |
+|---|---|
+| `test_prices_are_read_once_per_source` | Two dynamic sources: two price queries, and the summed price |
+
 ### Frontend — `frontend/tests/tariff-progression.test.ts` (27 tests)
 
 | Group | Tests |
@@ -765,7 +772,8 @@ screenshots, no horizontal overflow, and no unexpected console errors.
 
 `screenshots/tariff-tabs.spec.ts` covers the real-page filter-changing round
 trip with pane close and Back/Forward, URL/hash preservation, reload focus,
-keyboard draft confirmation, and keyboard navigation while a panel loads.
+keyboard draft confirmation, and keyboard navigation while the progression
+panel's data loads.
 
 ### Validation
 
