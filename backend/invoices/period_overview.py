@@ -7,6 +7,7 @@ request/response layer.
 """
 
 from datetime import date as date_type
+from uuid import UUID
 
 from django.db.models import Count, OuterRef, Prefetch, Subquery
 from django.db.models.functions import TruncDate
@@ -14,9 +15,8 @@ from django.db.models.functions import TruncDate
 from allocation.validity import active_during, business_tz, period_window
 from zev.models import Participant, MeteringPointAssignment
 from metering.models import MeterReading
-from .engine import replacement_blocker
 from .models import Credit, EmailLog, Invoice, InvoiceReadingImpact, InvoiceStatus
-from .readiness import _spans_cover
+from .overlap import InvoiceOverlap, covering_invoice, first_replacement_blocker, load_overlaps
 from .serializers import InvoiceSerializer
 
 READING_IMPACT_PREVIEW_LIMIT = 20
@@ -78,21 +78,15 @@ def compute_period_overview(*, zev, period_start: date_type, period_end: date_ty
         if current is not invoice:
             current._same_period_invoices.append(invoice)
 
-    # One overlap query for rows without an issued exact-period invoice; full
-    # sent/paid coverage takes precedence over ``replacement_blocker``.
-    overlap_by_pid: dict[int, list[tuple]] = {}
-    for pid, ps, pe, status, inv_id, number, approved_at in (
-        Invoice.objects.filter(
-            zev=zev, period_start__lte=period_end, period_end__gte=period_start
-        )
+    # Exact-period invoices are the row's own invoice; only other overlapping periods count here.
+    overlap_by_pid: dict[UUID, list[InvoiceOverlap]] = {}
+    for overlap in load_overlaps(
+        Invoice.objects.filter(zev=zev)
         .exclude(period_start=period_start, period_end=period_end)
-        .order_by("participant_id", "period_start", "period_end", "id")
-        .values_list(
-            "participant_id", "period_start", "period_end", "status", "id",
-            "invoice_number", "approved_at",
-        )
+        .order_by("participant_id", "period_start", "period_end", "id"),
+        period_start, period_end,
     ):
-        overlap_by_pid.setdefault(pid, []).append((ps, pe, status, inv_id, number, approved_at))
+        overlap_by_pid.setdefault(overlap.participant_id, []).append(overlap)
 
     invoice_participant_ids = set(invoice_map)
     participant_ids = {p.id for p in participants}
@@ -143,45 +137,19 @@ def compute_period_overview(*, zev, period_start: date_type, period_end: date_ty
 
         eligibility = None
         if invoice is None or invoice.status in (InvoiceStatus.DRAFT, InvoiceStatus.CANCELLED):
-            overlaps = overlap_by_pid.get(participant.id, [])
-            settled = [
-                (ps, pe) for ps, pe, status, _inv_id, _number, _approved_at in overlaps
-                if status in (InvoiceStatus.SENT, InvoiceStatus.PAID)
-            ]
-            if settled and _spans_cover(settled, period_start, period_end):
-                covering = next(
-                    (inv_id, number)
-                    for ps, pe, status, inv_id, number, _approved_at in overlaps
-                    if status in (InvoiceStatus.SENT, InvoiceStatus.PAID)
-                )
-                eligibility = {
-                    "state": "covered",
-                    "invoice_id": str(covering[0]),
-                    "invoice_number": covering[1],
-                }
+            overlaps = overlap_by_pid.get(participant.id, ())
+            destination = covering_invoice(overlaps, period_start, period_end)
+            if destination is not None:
+                state = "covered"
             else:
-                # Name an issued blocker before a partial one, as the engine does.
-                blockers = [
-                    (reason, inv_id, number)
-                    for ps, pe, status, inv_id, number, approved_at in overlaps
-                    if (reason := replacement_blocker(
-                        status, approved_at, ps, pe,
-                        period_start=period_start, period_end=period_end,
-                    ))
-                ]
-                blocker = min(blockers, key=lambda b: b[0] != "issued", default=None)
-                if blocker is None:
-                    eligibility = {
-                        "state": "eligible",
-                        "invoice_id": None,
-                        "invoice_number": None,
-                    }
-                else:
-                    eligibility = {
-                        "state": "blocked",
-                        "invoice_id": str(blocker[1]),
-                        "invoice_number": blocker[2],
-                    }
+                blocker = first_replacement_blocker(overlaps, period_start, period_end)
+                state = "blocked" if blocker else "eligible"
+                destination = blocker[0] if blocker else None
+            eligibility = {
+                "state": state,
+                "invoice_id": str(destination.id) if destination else None,
+                "invoice_number": destination.invoice_number if destination else None,
+            }
 
         missing_meter_ids = []
         missing_meter_details = []

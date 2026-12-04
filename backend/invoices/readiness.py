@@ -8,8 +8,9 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from decimal import Decimal
+from uuid import UUID
 
 from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Window
 from django.db.models.functions import RowNumber, TruncDate
@@ -24,8 +25,8 @@ from zev.models import PARTY_NAME_FIELDS, MeteringPoint, MeteringPointAssignment
 from zev.iban import is_valid_iban
 
 from .charges import CHARGE_SORT_ORDER, bearers_among, split_charge
-from .engine import replacement_blocker
 from .models import Charge, EmailLog, Invoice, InvoiceItem, InvoiceReadingImpact, InvoiceStatus
+from .overlap import InvoiceOverlap, covering_invoice, load_overlaps, replacement_blockers, spans_cover
 
 
 # Billing-period alignment
@@ -95,21 +96,6 @@ def is_ended(end: date, today: date | None = None) -> bool:
 
 def _overlaps(valid_from: date, valid_to: date | None, start: date, end: date) -> bool:
     return valid_from <= end and (valid_to is None or valid_to >= start)
-
-
-def _spans_cover(
-    periods: list[tuple[date, date]], start: date, end: date
-) -> bool:
-    """True when the day-union of ``periods`` fully covers [start, end]."""
-    cursor = start
-    for period_start, period_end in sorted(periods):
-        if period_start > cursor:
-            break
-        if period_end >= cursor:
-            cursor = period_end + timedelta(days=1)
-        if cursor > end:
-            return True
-    return cursor > end
 
 
 def _history_anchor(zev) -> date:
@@ -221,7 +207,7 @@ def resolve_cockpit_period(zev, today: date | None = None) -> tuple[date, date] 
             pid
             for pid in eligible
             if pid not in have
-            and not _spans_cover(settled_spans.get(pid, ()), start, end)
+            and not spans_cover(settled_spans.get(pid, ()), start, end)
         ]
         if open_participants:
             candidates.append((start, end))
@@ -484,7 +470,7 @@ class BulkData:
     energy: list[Tariff]
     pct: list[Tariff]
     dynamic_uncovered: dict  # dynamic source id -> {uncovered day, ...}, span-wide
-    invoice_rows: list[tuple[int, int, date, date, str, str, datetime | None]]  # (id, pid, ps, pe, status, number, approved_at)
+    invoice_rows: list[InvoiceOverlap]
     latest_email_status: dict[int, str]  # per invoice id
     impacts: list[tuple]  # open reading impacts: (invoice id, pid, ps, pe, status, number, name, delivery id, created)
     charges: list[Charge] = field(default_factory=list)  # dated in the span, participants prefetched
@@ -552,14 +538,9 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
     # Newest first per participant so `_bulk_invoice_steps` picks the same
     # invoice as the single-period path when duplicates exist. Bounded to the
     # requested span so old ZEVs don't load their entire invoice history.
-    invoices = list(
-        Invoice.objects.filter(
-            zev=zev, period_start__lte=span_end, period_end__gte=span_start
-        )
-        .order_by("participant_id", "-created_at", "-id")
-        .values_list(
-            "id", "participant_id", "period_start", "period_end", "status", "invoice_number", "approved_at",
-        )
+    invoices = load_overlaps(
+        Invoice.objects.filter(zev=zev).order_by("participant_id", "-created_at", "-id"),
+        span_start, span_end,
     )
     latest_email_status: dict[int, str] = {}
     for invoice_id, status in _newest_email_logs_qs(zev).values_list(
@@ -722,102 +703,30 @@ def _bulk_assignments(data: BulkData, period_start: date, period_end: date) -> S
     )
 
 
-def _covered_participant_ids(
-    data: BulkData, billable: set[int], period_start: date, period_end: date
-) -> set[int]:
-    """Billable participants needing no generation: exact-period invoice, or
-    full coverage by sent/paid sub-period invoices (regeneration would overlap
-    locked invoices)."""
-    covered = {
-        pid
-        for _inv_id, pid, ps, pe, status, _number, _approved_at in data.invoice_rows
-        if (ps, pe) == (period_start, period_end)
-        and status != InvoiceStatus.CANCELLED
-    }
-    if billable - covered:
-        settled_spans: dict[int, list[tuple[date, date]]] = {}
-        for _inv_id, pid, ps, pe, status, _number, _approved_at in data.invoice_rows:
-            if status not in (InvoiceStatus.SENT, InvoiceStatus.PAID):
-                continue
-            if ps > period_end or pe < period_start:
-                continue
-            settled_spans.setdefault(pid, []).append((ps, pe))
-        covered |= {
-            pid
-            for pid, rows in settled_spans.items()
-            if _spans_cover(rows, period_start, period_end)
-        }
-    return covered
-
-
 def _bulk_invoice_steps(data: BulkData, period_start: date, period_end: date) -> list[StepResult]:
-    invoice_map: dict[int, tuple[int, date, date, str]] = {}
-    for inv_id, pid, ps, pe, status, _number, _approved_at in data.invoice_rows:
-        if (ps, pe) != (period_start, period_end):
-            continue
-        invoice_map.setdefault(pid, (inv_id, ps, pe, status))
-    pool = [inv for inv in invoice_map.values() if inv[3] != InvoiceStatus.CANCELLED]
-    by_status = Counter(inv[3] for inv in pool)
+    exact_invoices = [
+        invoice for invoice in data.invoice_rows
+        if (invoice.period_start, invoice.period_end) == (period_start, period_end)
+    ]
+    invoice_map: dict[UUID, InvoiceOverlap] = {}
+    for invoice in exact_invoices:
+        invoice_map.setdefault(invoice.participant_id, invoice)
+    by_status = Counter(
+        invoice.status for invoice in invoice_map.values() if invoice.status != InvoiceStatus.CANCELLED
+    )
     draft = by_status.get(InvoiceStatus.DRAFT, 0)
     approved = by_status.get(InvoiceStatus.APPROVED, 0)
     sent = by_status.get(InvoiceStatus.SENT, 0)
     paid = by_status.get(InvoiceStatus.PAID, 0)
-    pool_size = len(pool)
+    pool_size = sum(by_status.values())
 
     failed_emails = {
-        inv_id
-        for inv_id, _pid, ps, pe, status, _number, _approved_at in data.invoice_rows
-        if (ps, pe) == (period_start, period_end)
-        and status not in (InvoiceStatus.PAID, InvoiceStatus.CANCELLED)
-        and data.latest_email_status.get(inv_id) == EmailLog.Status.FAILED
+        invoice.id for invoice in exact_invoices
+        if invoice.status not in (InvoiceStatus.PAID, InvoiceStatus.CANCELLED)
+        and data.latest_email_status.get(invoice.id) == EmailLog.Status.FAILED
     }
 
     link = f"/billing/invoices?period_start={period_start.isoformat()}&period_end={period_end.isoformat()}"
-
-    # billable participant ids (active + assignment overlap)
-    billable = _billable_participant_ids_from(
-        data.participants, data.assignments, period_start, period_end
-    )
-    covered = _covered_participant_ids(data, billable, period_start, period_end)
-    uncovered = billable - covered
-    # Conflicted participants are not ordinary generation work: their remedy
-    # is the generation_conflicts step, so they leave the missing set.
-    conflicted = set(
-        _blocking_overlaps_by_pid(data, uncovered, period_start, period_end)
-    )
-    missing_ids = sorted(uncovered - conflicted)
-    generated_count = len(billable & covered)
-    if not billable:
-        generated = StepResult("generated", "done", 0, total=0)
-    elif missing_ids:
-        missing_names = [
-            data.participants[pid].full_name
-            for pid in sorted(
-                missing_ids,
-                key=lambda pid: (
-                    data.participants[pid].last_name,
-                    data.participants[pid].first_name,
-                ),
-            )
-        ]
-        generated = StepResult(
-            "generated",
-            "todo",
-            generated_count,
-            total=len(billable),
-            detail=(
-                f"{len(missing_ids)} of {len(billable)} participant(s) still "
-                "have no invoice for this period"
-            ),
-            detail_data={
-                "missing": len(missing_ids),
-                "missing_participants": missing_names[:3],
-                "more_missing": max(0, len(missing_names) - 3),
-            },
-            link=link,
-        )
-    else:
-        generated = StepResult("generated", "done", generated_count, total=len(billable))
 
     if draft:
         approved_step = StepResult(
@@ -828,7 +737,7 @@ def _bulk_invoice_steps(data: BulkData, period_start: date, period_end: date) ->
         approved_step = StepResult("approved", "done", 0, total=pool_size)
 
     awaiting_send = approved
-    if not pool:
+    if not pool_size:
         sent_step = StepResult("sent", "done", 0, total=0)
     elif awaiting_send or failed_emails:
         detail = (
@@ -866,7 +775,7 @@ def _bulk_invoice_steps(data: BulkData, period_start: date, period_end: date) ->
     else:
         paid_step = StepResult("paid", "done", 0, total=pool_size)
 
-    return [generated, approved_step, sent_step, paid_step]
+    return [approved_step, sent_step, paid_step]
 
 
 def _bulk_charges(data: BulkData, period_start: date, period_end: date) -> StepResult:
@@ -923,42 +832,73 @@ def _bulk_charges(data: BulkData, period_start: date, period_end: date) -> StepR
     return StepResult("charges", "done", len(charges))
 
 
-def _blocking_overlaps_by_pid(
-    data: BulkData, missing: set[int], period_start: date, period_end: date
-) -> dict[int, list[dict]]:
-    """Overlapping invoices ``replacement_blocker`` refuses, per participant in ``missing``."""
-    blockers_by_pid: dict[int, list[dict]] = {}
-    for inv_id, pid, ps, pe, status, number, approved_at in data.invoice_rows:
-        if pid not in missing:
-            continue
-        if ps > period_end or pe < period_start:
-            continue
-        if replacement_blocker(status, approved_at, ps, pe, period_start=period_start, period_end=period_end) is None:
-            continue
-        blockers_by_pid.setdefault(pid, []).append(
-            {
-                "id": str(inv_id),
-                "number": number,
-                "status": status,
-                "start": ps.isoformat(),
-                "end": pe.isoformat(),
-            }
-        )
-    return blockers_by_pid
-
-
-def _bulk_generation_conflicts(
-    data: BulkData, period_start: date, period_end: date
-) -> StepResult:
-    """Report regeneration blockers for uncovered billable participants."""
+def _bulk_generation_steps(data: BulkData, period_start: date, period_end: date) -> tuple[StepResult, StepResult]:
     link = f"/billing/invoices?period_start={period_start.isoformat()}&period_end={period_end.isoformat()}"
     billable = _billable_participant_ids_from(
         data.participants, data.assignments, period_start, period_end
     )
-    missing = billable - _covered_participant_ids(
-        data, billable, period_start, period_end
-    )
-    blockers_by_pid = _blocking_overlaps_by_pid(data, missing, period_start, period_end)
+    covered = set()
+    overlaps_by_pid: dict[UUID, list[InvoiceOverlap]] = {}
+    for invoice in data.invoice_rows:
+        pid = invoice.participant_id
+        if pid not in billable or invoice.period_start > period_end or invoice.period_end < period_start:
+            continue
+        if (invoice.period_start, invoice.period_end) == (period_start, period_end) and invoice.status != InvoiceStatus.CANCELLED:
+            covered.add(pid)
+        else:
+            overlaps_by_pid.setdefault(pid, []).append(invoice)
+
+    # An exact-period draft already counts as generated, even if another invoice blocks regeneration.
+    blockers_by_pid: dict[UUID, list[InvoiceOverlap]] = {}
+    for pid, overlaps in overlaps_by_pid.items():
+        if pid in covered:
+            continue
+        if covering_invoice(overlaps, period_start, period_end) is not None:
+            covered.add(pid)
+            continue
+        blockers = [invoice for invoice, _reason in replacement_blockers(overlaps, period_start, period_end)]
+        if blockers:
+            blockers_by_pid[pid] = blockers
+
+    # Conflicted participants leave the missing set and get a separate review action.
+    missing_ids = billable - covered - blockers_by_pid.keys()
+    if missing_ids:
+        missing_names = [
+            data.participants[pid].full_name
+            for pid in sorted(
+                missing_ids,
+                key=lambda pid: (
+                    data.participants[pid].last_name,
+                    data.participants[pid].first_name,
+                    pid,
+                ),
+            )
+        ]
+        generated = StepResult(
+            "generated",
+            "todo",
+            len(covered),
+            total=len(billable),
+            detail=(
+                f"{len(missing_ids)} of {len(billable)} participant(s) still "
+                "have no invoice for this period"
+            ),
+            detail_data={
+                "missing": len(missing_ids),
+                "missing_participants": missing_names[:3],
+                "more_missing": max(0, len(missing_names) - 3),
+            },
+            link=link,
+        )
+    else:
+        generated = StepResult("generated", "done", len(covered), total=len(billable))
+    return generated, _bulk_generation_conflicts(data, blockers_by_pid, link)
+
+
+def _bulk_generation_conflicts(
+    data: BulkData, blockers_by_pid: dict[UUID, list[InvoiceOverlap]], link: str,
+) -> StepResult:
+    """Report regeneration blockers for uncovered billable participants."""
     ordered = sorted(
         blockers_by_pid,
         key=lambda pid: (
@@ -968,28 +908,36 @@ def _bulk_generation_conflicts(
     )
     if not ordered:
         return StepResult("generation_conflicts", "ok", 0)
-    conflicts = [
+    visible = [
         {
             "participant_id": str(pid),
             "participant_name": data.participants[pid].full_name,
-            "invoices": sorted(
-                blockers_by_pid[pid], key=lambda inv: (inv["start"], inv["end"], inv["id"])
-            ),
+            "invoices": [
+                {
+                    "id": str(invoice.id),
+                    "number": invoice.invoice_number,
+                    "status": invoice.status,
+                    "start": invoice.period_start.isoformat(),
+                    "end": invoice.period_end.isoformat(),
+                }
+                for invoice in sorted(
+                    blockers_by_pid[pid], key=lambda inv: (inv.period_start, inv.period_end, inv.id)
+                )
+            ],
         }
-        for pid in ordered
+        for pid in ordered[:3]
     ]
-    visible = conflicts[:3]
-    extra = len(conflicts) - len(visible)
+    extra = len(ordered) - len(visible)
     names = ", ".join(c["participant_name"] for c in visible) + ("…" if extra else "")
     return StepResult(
         "generation_conflicts",
         "warn",
-        len(conflicts),
+        len(ordered),
         detail=(
-            f"{len(conflicts)} participant(s) blocked by overlapping invoices: {names}"
+            f"{len(ordered)} participant(s) blocked by overlapping invoices: {names}"
         ),
         detail_data={
-            "conflict_count": len(conflicts),
+            "conflict_count": len(ordered),
             "conflicts": visible,
             "more_conflicts": extra,
         },
@@ -1048,17 +996,17 @@ def _bulk_data_corrections(
 def _bulk_period_readiness(
     zev, data: BulkData, period_start: date, period_end: date
 ) -> dict:
-    invoice_steps = _bulk_invoice_steps(data, period_start, period_end)
+    generated, generation_conflicts = _bulk_generation_steps(data, period_start, period_end)
     steps = [
         _bulk_metering(data, period_start, period_end),
         _bulk_assignments(data, period_start, period_end),
         _tariffs_step_from_list(data.energy, data.pct, period_start, period_end, data.dynamic_uncovered),
-        _bulk_generation_conflicts(data, period_start, period_end),
+        generation_conflicts,
         _bulk_data_corrections(data, period_start, period_end),
         # Between "generated" and "approved": stale drafts are regenerated before approval.
-        invoice_steps[0],
+        generated,
         _bulk_charges(data, period_start, period_end),
-        *invoice_steps[1:],
+        *_bulk_invoice_steps(data, period_start, period_end),
     ]
     next_action = _select_next_action(steps)
     return {
