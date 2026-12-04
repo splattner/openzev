@@ -11,6 +11,8 @@ type FormModalFooterProps = {
   submitIcon?: ReactNode
   submitLabel?: ReactNode
   cancelIcon?: ReactNode
+  /** Replaces "Cancel", e.g. with "Close" while a request that closing does not stop is pending. */
+  cancelLabel?: ReactNode
   /** Tighter top margin for the assignment modal variant. */
   compact?: boolean
   /** The form this footer submits, when it sits outside the form element. */
@@ -21,25 +23,26 @@ type FormModalCancelButtonProps = {
   onCancel: () => void
   disabled?: boolean
   icon?: ReactNode
+  label?: ReactNode
 }
 
 /** A hand-written Cancel for a `FormModal`: leaving asks first when there is unsaved input. */
-export function FormModalCancelButton({ onCancel, disabled, icon }: FormModalCancelButtonProps) {
+export function FormModalCancelButton({ onCancel, disabled, icon, label }: FormModalCancelButtonProps) {
   const { t } = useTranslation()
   const guard = useFormModalGuard()
   return (
     <button className="button button-secondary" type="button" onClick={() => guard(onCancel)} disabled={disabled}>
       {icon}
-      {t('common.cancel')}
+      {label ?? t('common.cancel')}
     </button>
   )
 }
 
-export function FormModalFooter({ onCancel, isPending, disabled, submitIcon, submitLabel, cancelIcon, compact, formId }: FormModalFooterProps) {
+export function FormModalFooter({ onCancel, isPending, disabled, submitIcon, submitLabel, cancelIcon, cancelLabel, compact, formId }: FormModalFooterProps) {
   const { t } = useTranslation()
   return (
     <div className={`dialog-actions grid-span-full ${compact ? 'mt-05' : 'mt-1'}`}>
-      <FormModalCancelButton onCancel={onCancel} icon={cancelIcon} />
+      <FormModalCancelButton onCancel={onCancel} icon={cancelIcon} label={cancelLabel} />
       <button className="button button-primary" type="submit" form={formId} disabled={isPending || disabled}>
         {submitIcon}
         {submitLabel ?? t('common.save')}

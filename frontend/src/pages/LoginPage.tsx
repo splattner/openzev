@@ -1,10 +1,14 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { AppFooter } from '../components/AppFooter'
+import { FormModal } from '../components/FormModal'
+import { FormModalFooter } from '../components/FormModalFooter'
+import { Notice } from '../components/Notice'
 import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { useAuth } from '../lib/auth'
+import { useToast } from '../lib/toast'
 import { fetchRegistrationEnabled, fetchOAuthProviders, oauthLoginInitiate, register as apiRegister } from '../lib/api/auth'
 import { formatApiError } from '../lib/api/errors'
 import { queryKeys } from '../lib/api/queryKeys'
@@ -15,6 +19,7 @@ export function LoginPage() {
     const { t } = useTranslation()
     const navigate = useNavigate()
     const { login, completeMfaChallenge, loginWithPasskey } = useAuth()
+    const { pushToast } = useToast()
     const featureFlagsQuery = useQuery({
         queryKey: queryKeys.auth.registrationEnabled(),
         queryFn: fetchRegistrationEnabled,
@@ -48,12 +53,27 @@ export function LoginPage() {
     const mfaInput = challengeInput(pendingMfa?.methods ?? ['totp', 'recovery_code'], preferRecovery)
     const useRecoveryCode = mfaInput.recovery
 
-    // Register modal state
     const [showModal, setShowModal] = useState(false)
+    const modalOpen = useRef(false)
     const [regEmail, setRegEmail] = useState('')
-    const [regError, setRegError] = useState<string | null>(null)
-    const [regLoading, setRegLoading] = useState(false)
-    const [regSuccess, setRegSuccess] = useState<string | null>(null)
+    const registering = useRef(false)
+    const registration = useMutation({
+        mutationFn: apiRegister,
+        // Surface a connection error immediately so reconnecting does not submit a signup later.
+        networkMode: 'always',
+        // Closing the dialog does not stop the request, so a failure must still reach the user.
+        onError: (err) => { if (!modalOpen.current) pushToast(formatApiError(err), 'error') },
+        onSettled: () => { registering.current = false },
+    })
+    const registrationOpener = useRef<HTMLButtonElement>(null)
+    const registrationStatus = useRef<HTMLDivElement>(null)
+    const registrationSucceeded = registration.isSuccess
+    useLayoutEffect(() => {
+        // Replacing the form can remove the focused control while the dialog stays open.
+        if (registrationSucceeded && document.activeElement === document.body) {
+            registrationStatus.current?.closest<HTMLElement>('[role="dialog"]')?.focus()
+        }
+    }, [registrationSucceeded])
     // Fail closed: if the registration-enabled request is missing, errored, or
     // blocked, do not advertise self-registration. The backend still enforces
     // the flag, so this only affects UI/operational correctness.
@@ -154,25 +174,26 @@ export function LoginPage() {
         }
     }
 
-    async function handleRegister(event: FormEvent<HTMLFormElement>) {
+    function handleRegister(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
-        setRegLoading(true)
-        setRegError(null)
-        try {
-            await apiRegister({ email: regEmail })
-            setRegSuccess(t('auth.register.success'))
-        } catch (err) {
-            setRegError(formatApiError(err))
-        } finally {
-            setRegLoading(false)
-        }
+        const address = regEmail.trim()
+        if (!address || registering.current || registration.isPending) return
+        registering.current = true
+        registration.mutate({ email: address })
     }
 
     function openModal() {
-        setRegEmail('')
-        setRegError(null)
-        setRegSuccess(null)
+        modalOpen.current = true
         setShowModal(true)
+    }
+
+    function closeModal() {
+        modalOpen.current = false
+        setShowModal(false)
+        if (!registering.current && !registration.isPending) {
+            setRegEmail('')
+            registration.reset()
+        }
     }
 
     useDocumentTitle(t(pendingMfa ? 'auth.mfa.title' : 'auth.pageTitle'))
@@ -343,7 +364,7 @@ export function LoginPage() {
                         <div className="login-register-inner">
                             <h2>{t('auth.register.title')}</h2>
                             <p>{t('auth.register.description')}</p>
-                            <button className="button button-outline" type="button" onClick={openModal}>
+                            <button ref={registrationOpener} className="button button-outline" type="button" onClick={openModal}>
                                 {t('auth.register.cta')}
                             </button>
                         </div>
@@ -351,54 +372,47 @@ export function LoginPage() {
                 )}
             </div>
 
-            {/* Register modal */}
-            {showModal && (
-                <div className="modal-backdrop" onClick={() => setShowModal(false)}>
-                    <div className="modal-box card" onClick={(e) => e.stopPropagation()}>
-                        <h2>{t('auth.register.modalTitle')}</h2>
-
-                        {regSuccess ? (
-                            <div className="success-banner">{regSuccess}</div>
-                        ) : (
-                            <form onSubmit={handleRegister}>
-                                <label>
-                                    <span>{t('auth.register.email')}</span>
-                                    <input
-                                        type="email"
-                                        value={regEmail}
-                                        onChange={(e) => setRegEmail(e.target.value)}
-                                        placeholder={t('auth.register.emailPlaceholder')}
-                                        required
-                                    />
-                                </label>
-
-                                {regError ? <div className="error-banner">{regError}</div> : null}
-
-                                <div className="modal-actions">
-                                    <button
-                                        type="button"
-                                        className="button button-ghost"
-                                        onClick={() => setShowModal(false)}
-                                    >
-                                        {t('common.cancel')}
-                                    </button>
-                                    <button className="button button-primary" type="submit" disabled={regLoading}>
-                                        {regLoading ? t('common.loading') : t('auth.register.submitModal')}
-                                    </button>
-                                </div>
-                            </form>
-                        )}
-
-                        {regSuccess && (
-                            <div className="modal-actions">
-                                <button className="button button-primary" type="button" onClick={() => setShowModal(false)}>
-                                    {t('common.close')}
-                                </button>
-                            </div>
-                        )}
-                    </div>
+            <FormModal
+                isOpen={showModal}
+                title={t('auth.register.modalTitle')}
+                size="xs"
+                onClose={closeModal}
+                dirty={!registration.isPending && !registrationSucceeded && regEmail.trim() !== ''}
+                returnFocusRef={registrationOpener}
+            >
+                <div ref={registrationStatus} role="status">
+                    {registrationSucceeded && <div className="success-banner">{t('auth.register.success')}</div>}
+                    {registration.isPending && <p className="muted mb-1">{t('common.actionContinues')}</p>}
                 </div>
-            )}
+                {registrationSucceeded ? (
+                    <div className="dialog-actions mt-1">
+                        <button type="button" className="button button-primary" onClick={closeModal}>{t('common.close')}</button>
+                    </div>
+                ) : (
+                    <form onSubmit={handleRegister} aria-busy={registration.isPending}>
+                        <label>
+                            <span>{t('auth.register.email')}</span>
+                            <input
+                                type="email"
+                                value={regEmail}
+                                onChange={(e) => setRegEmail(e.target.value)}
+                                placeholder={t('auth.register.emailPlaceholder')}
+                                readOnly={registration.isPending}
+                                required
+                            />
+                        </label>
+
+                        {registration.isError && <Notice tone="error">{formatApiError(registration.error)}</Notice>}
+
+                        <FormModalFooter
+                            onCancel={closeModal}
+                            isPending={registration.isPending}
+                            cancelLabel={registration.isPending ? t('common.close') : undefined}
+                            submitLabel={t(registration.isPending ? 'common.loading' : 'auth.register.submitModal')}
+                        />
+                    </form>
+                )}
+            </FormModal>
 
             <AppFooter />
         </div>
