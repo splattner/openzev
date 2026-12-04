@@ -18,11 +18,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 const fixedT = vi.fn((key: string) => key)
 const getFixedT = vi.fn(() => fixedT)
 const changeLanguage = vi.fn()
+const loadLanguages = vi.fn(() => Promise.resolve())
 
 vi.mock('react-i18next', () => ({
     useTranslation: () => ({
         t: (key: string) => `browser:${key}`,
-        i18n: { language: 'en', getFixedT, changeLanguage },
+        i18n: { language: 'en', getFixedT, changeLanguage, loadLanguages },
     }),
 }))
 
@@ -111,6 +112,7 @@ describe('PublicInvoicePage language', () => {
     it('renders in the language the invoice was issued in', async () => {
         const { unmount } = await renderPage()
 
+        expect(loadLanguages).toHaveBeenCalledWith('fr')
         expect(getFixedT).toHaveBeenCalledWith('fr')
         unmount()
     })

@@ -1,0 +1,65 @@
+import { describe, it, expect, vi, afterEach } from 'vitest'
+import { act, createElement, useEffect } from 'react'
+import { createRoot } from 'react-dom/client'
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { preloadRoute } from '../src/components/AppRoutes'
+import { AuthProvider, useAuth } from '../src/lib/auth'
+import type { User } from '../src/types/api'
+
+// Boot fetches the URL's page chunk while `/auth/me/` is in flight, and AuthProvider uses that boot request.
+const loaded = vi.hoisted(() => [] as string[])
+const fetchMe = vi.hoisted(() => vi.fn())
+
+vi.mock('../src/lib/api/auth', async (importOriginal) => ({
+    ...(await importOriginal<typeof import('../src/lib/api/auth')>()),
+    fetchMe,
+}))
+vi.mock('../src/components/Layout', () => ({ Layout: () => null }))
+vi.mock('../src/pages/HomePage', () => (loaded.push('home'), { HomePage: () => null }))
+vi.mock('../src/pages/DashboardPage', () => (loaded.push('dashboard'), { DashboardPage: () => null }))
+vi.mock('../src/pages/InvoiceDetailPage', () => (loaded.push('invoice-detail'), { InvoiceDetailPage: () => null }))
+
+it.each([['/', 'home'], ['/billing/invoices/42', 'invoice-detail']])('preloads the page chunk %s renders, and no other', async (path, page) => {
+    loaded.length = 0
+    preloadRoute(path)
+    await vi.waitFor(() => expect(loaded).toEqual([page]))
+})
+
+describe('AuthProvider bootUser', () => {
+    const cleanups: (() => void)[] = []
+    afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
+
+    async function render(bootUser: Promise<User>) {
+        const auth = { current: null as ReturnType<typeof useAuth> | null }
+        function Harness() {
+            const context = useAuth()
+            useEffect(() => { auth.current = context }, [context])
+            return null
+        }
+        const container = document.createElement('div')
+        const root = createRoot(container)
+        cleanups.push(() => act(() => root.unmount()))
+        await act(async () => root.render(createElement(QueryClientProvider, { client: new QueryClient() },
+            createElement(AuthProvider, { bootUser }, createElement(Harness)))))
+        await act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+        return auth
+    }
+
+    it('signs in with the boot request instead of asking again', async () => {
+        fetchMe.mockReset()
+        const auth = await render(Promise.resolve({ id: 3, username: 'anna' } as User))
+        expect(auth.current).toMatchObject({ isLoading: false, user: { id: 3 } })
+        expect(fetchMe).not.toHaveBeenCalled()
+
+        fetchMe.mockResolvedValue({ id: 3, username: 'anne' }) // later identity loads are fresh requests
+        await act(() => auth.current!.refreshUser())
+        expect(fetchMe).toHaveBeenCalledOnce()
+    })
+
+    it('treats a failed boot request as signed out', async () => {
+        const failed = Promise.reject(new Error('401'))
+        failed.catch(() => undefined) // as main.tsx does
+        const auth = await render(failed)
+        expect(auth.current).toMatchObject({ isLoading: false, user: null, isAuthenticated: false })
+    })
+})
