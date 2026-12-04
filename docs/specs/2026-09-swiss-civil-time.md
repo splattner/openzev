@@ -244,11 +244,10 @@ All timestamp interpretation goes through one class, **`TimestampReader(timestam
 | `resolve(parsed, series_key)` | The UTC instant. Aware values pass through; naive values are localized in the zone (UTC: `replace(tzinfo=utc)`, i.e. the legacy behaviour). Raises `NonexistentLocalTime` inside the spring gap; applies the autumn rule below |
 | `day_window(raw_day)` | A `DayWindow(day, start, end)`: the row's civil date and its `[local midnight, next local midnight)` as UTC. ISO dates parse as ISO, other text day-first (`07.01.2026`) — unchanged |
 
-The autumn rule keeps per-file state, so **every pass over a file uses a fresh
-reader** and visits rows in file order: the existing-data prefetch, the preview
-loop and the import loop each create their own. `_parse_row_timestamp` and
-`_build_day_start` are removed. `_parse_datetime_utc` stays, unchanged, for the
-transfer-archive importer, whose timestamps always carry an offset.
+The autumn rule keeps per-file state. Import and preview resolve standard
+rows in file order within each meter and direction.
+`_parse_datetime_utc` serves the transfer-archive importer, whose timestamps
+always carry an offset.
 
 **Standard profile** (`_interpret_standard_row(row, *, resolved_cols, reader, meter_type, series_key)`,
 shared by prefetch, preview and import; callers pass the meter id as `series_key`):
@@ -560,11 +559,12 @@ The bulk-delete response type's `timezone` becomes `'Europe/Zurich'`.
 
 ### Backend — `metering/test_import_timezone.py`
 
-**`ImportTimezoneTests`** (18 tests): `test_csv_offsetless_default_is_zurich`,
+**`ImportTimezoneTests`** (21 tests): `test_csv_offsetless_default_is_zurich`,
 `test_csv_utc_option_keeps_legacy_behaviour`,
 `test_csv_offset_ignores_timezone_setting`,
 `test_csv_autumn_hour_imports_both_occurrences`,
 `test_csv_autumn_hour_is_per_direction`,
+`test_preview_csv_autumn_hour_distinguishes_both_occurrences`,
 `test_csv_spring_hour_zero_rows_skipped_with_warning`,
 `test_csv_spring_hour_nonzero_row_errors`,
 `test_preview_counts_spring_gap_rows_instead_of_reporting_errors`,
@@ -576,6 +576,8 @@ The bulk-delete response type's `timezone` becomes `'Europe/Zurich'`.
 `test_daily_profile_dst_start_rejects_96_filled_values`,
 `test_daily_profile_dst_end_requires_100`,
 `test_daily_profile_dst_end_imports_100_values`,
+`test_daily_profile_dst_end_row_longer_than_the_declared_96_is_read_whole`,
+`test_daily_profile_dst_end_short_row_still_fails_beside_a_long_one`,
 `test_daily_profile_100_columns_on_an_ordinary_day_drops_trailing_empties`,
 `test_daily_profile_existing_check_uses_the_civil_day` — the rules of §5.4 and §6.1.
 

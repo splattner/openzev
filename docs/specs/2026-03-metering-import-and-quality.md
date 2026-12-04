@@ -246,8 +246,8 @@ positional `daily_15min` interval slots are read the same way.
 | Numbers | Comma decimal separators are accepted. Non-finite values (`nan`, `inf`) are rejected. Unparseable numbers report `Invalid numeric value '<input>'` rather than leaking `decimal` conversion codes. Magnitudes above `99999999.9999` kWh (the `DecimalField(max_digits=12, decimal_places=4)` bound) are rejected with an actionable error in both preview and import, so no `DataError` can escape the import transaction on PostgreSQL |
 | Timestamps | `timestamp_format` (a `strptime` string) wins if supplied; otherwise ISO-8601 is parsed first, falling back to a lenient parser. A parsed offset is converted to UTC (`astimezone`), never discarded. An offset-less value — text or a native Excel datetime cell — is a wall-clock time in `timestamp_timezone` (default Europe/Zurich), with the DST rules of §4.1.1. For `daily_15min`, non-ISO dates are parsed day-first to suit European exports |
 | Daily row interpretation | Daily rows are interpreted by the shared `_interpret_daily_row` helper, which returns a `DailyRow` (fitted slots, source directions, error), so preview and import use the same UTC timestamp, direction and absolute kWh for each fitted slot. Blanks keep their interval positions. After validating the date, check the column count, numeric cells from left to right, presence of at least one value, civil-day length and direction. A slot timestamp past the supported range reports the same out-of-range date error. A rejected row yields no slots and counts as one skip on import |
-| Daily duplicates / gap-fill | Without overwrite, missing slots are imported and existing slots skipped; a row reports one `Duplicate reading` error only if every slot already exists in the database or earlier in the file. Preview sets `existing_data` for partial and full duplicates without returning blocking errors; it also sets it when an existing reading falls in the same civil day and source direction without an exact slot match (e.g. an hourly 06:00 reading against a midnight slot), but only exact matches count towards `summary.readings_existing`. Fully existing daily rows, including repeats within the file, increment `summary.rows_skipped_existing`. The wizard shows a localized skip notice and permits merge re-imports. With overwrite, only new or changed slots write; an entirely unchanged row is skipped while `existing_data` remains set |
-| Standard duplicates | Standard rows are interpreted by the shared `_interpret_standard_row` helper, so preview and import validate timestamps, values and directions identically. Preview prefetches existing `(metering_point, timestamp, direction)` pairs with chunked exact-timestamp queries (no range scan) and sets `existing_data` for rows matching the database or an earlier row in the same file; duplicates without overwrite increment `summary.rows_skipped_existing` without blocking errors, mirroring the daily contract. `summary.readings_existing` counts duplicate `(metering_point, UTC timestamp, direction)` keys — one per duplicate standard row, one per duplicate daily slot, including repeats earlier in the file (validation failures excluded; data may change before execution) — and feeds the overwrite confirmation count. Rows past the preview error cap are not interpreted, so their duplicates are not counted |
+| Daily duplicates / gap-fill | Skip mode fills missing slots and reports one duplicate error on upload when every slot exists. Preview flags existing slots and uses same-day hints (§4.3). Overwrite writes new or changed slots. An unchanged row is skipped while `existing_data` remains set |
+| Standard duplicates | Preview and import use `_interpret_standard_row` to validate timestamps, energy and direction. Preview caches timestamps, directions and errors for known meters while collecting exact-timestamp query keys. A matching row sets `existing_data`, and in skip mode it increments `summary.rows_skipped_existing` without blocking import (§4.3) |
 
 Unreadable files (wrong format, bad encoding, invalid delimiter) return **400**
 before any `ImportLog` row is created, so a failed read leaves no orphan log.
@@ -314,12 +314,12 @@ substitution, quantized to 4 decimal places.
 
 #### 4.1.1 Declared zone and daylight saving (ADR 0026)
 
-One `TimestampReader(timestamp_format, zone_name)` per pass over the file
-(prefetch, preview, import) turns cells into instants: `parse()` returns an
-aware UTC value or a naive wall clock, `resolve(parsed, series_key)` localizes
-a wall clock, and `day_window()` returns a daily row's `DayWindow(day, start,
-end)` — local midnight to local midnight, as UTC. `_parse_datetime_utc` remains
-only for the transfer-archive importer, whose timestamps carry offsets.
+`TimestampReader(timestamp_format, zone_name)` turns cells into instants.
+`parse()` returns an aware UTC value or a naive wall clock.
+`resolve(parsed, series_key)` localizes a wall clock and tracks repeated autumn
+times in file order. `day_window()` returns a daily row's `DayWindow(day, start,
+end)` from local midnight to local midnight in UTC. The transfer-archive
+importer uses `_parse_datetime_utc` for timestamps carrying offsets.
 
 - **Autumn hour** (02:00–02:59 on the last Sunday of October occurs twice):
   per meter and direction, in file order, the first occurrence is summer time
@@ -696,6 +696,13 @@ where they block **Start Import** in the wizard, and adds a truncation note
 at the error cap if further rows remain. The meter-ID scan continues through
 the whole file so coverage counts stay exact.
 
+**Duplicate counts.** `summary.readings_existing` counts exact
+`(metering_point, UTC timestamp, direction)` matches with stored readings or
+earlier rows. It counts one per duplicate standard row or daily slot, including
+identical values. Rows after the error cap are excluded. A capped preview has
+errors, so the wizard blocks overwrite confirmation for that preview. Stored
+readings may change between preview and upload.
+
 **Advisory contract.** The wizard requires a fresh, clean preview before
 import. The upload endpoint accepts direct uploads and validates the file
 again using the current meter configuration.
@@ -745,8 +752,7 @@ For `daily_15min` profile, each preview row includes `interval_minutes` and
 uses one range query per contiguous block of file days. It flags any stored
 reading on the row's civil day (`DayWindow`) with a direction shown for the row.
 For valid rows it also flags exact duplicate slots earlier in the file.
-Only exact fitted-slot matches contribute to `summary.readings_existing` in
-either mode. In skip mode, fully duplicate daily rows contribute to
+In skip mode, fully duplicate daily rows contribute to
 `summary.rows_skipped_existing`. This count covers validated rows and is zero
 in overwrite mode and for invalid configuration. New days in the same file
 remain importable without overwrite. Upload still records skipped fully
@@ -1662,7 +1668,7 @@ interface ImportPreviewResult {
     missing_metering_points: number   // unique meters over the whole file that are missing in the target ZEV
     rows_previewed: number            // display-row cap (max_rows, currently 30)
     rows_skipped_existing: number     // rows skipped because every slot already exists
-    readings_existing: number         // reading keys (metering point, timestamp, direction) that already exist or repeat within the file; identical values included
+    readings_existing: number         // exact matches in validated rows (§4.3)
   }
   missing_meter_ids: string[]         // sorted distinct missing IDs over the whole file, capped at 50
   errors: Array<{ row: number | null; error: string }>
@@ -1900,10 +1906,11 @@ and participant versus grant-based quality visibility.
 | `metering/test_import_csv.py::CsvOverwriteImpactTests` | §4.1: billed-slot CSV overwrite flags invoices with `csv-import` filename evidence and quantity-change counts/warnings; past holders and Swiss civil days match correctly; CSV clears SDAT provenance; unchanged prefixes consume no evidence capacity, and capped changes still flag later-period invoices; daily rollback and late collisions leave only committed evidence; identical standard/daily replays and skips flag nothing; failure after flag creation restores the previous quantity and batch with no surviving flag |
 | `metering/test_import_csv_characterization.py` | §4.1/4.3 parsing semantics (BOM, blank lines, ragged rows, Excel first-sheet and blank rows, empty-vs-missing, comma decimals, etc.), plus ZEV-required calls (every `upload_csv`/`preview_csv` passes `zev_id`; helper injects it by default), the unique preview summary (`"existing_metering_points" == 1` not 30), atomic daily validation (truncated/invalid rows write nothing: one error, one skip, zero readings) with per-slot gap-fill for partial duplicates, overwrite of repeated slots (standard and daily) compared against the current value with only real changes recorded, native Excel datetimes bypassing `timestamp_format` (standard and daily), `meter_id` on CSV errors, and `direction` column resolution (an explicitly mapped but unresolvable reference is a column error; the default reference stays lenient and falls back to meter-type inference) |
 | `metering/test_import_limits.py::CsvLimitTests` / `XlsxZipLimitTests` / `BackendUploadCapTests` | §4.4/§8.3: size/row/col caps, `values_count`/`interval_minutes` bounds on both import and preview (with `zev_id`), error truncation with sentinel; overwrite note lives in `warnings`, XLSX ZIP limits; characterization also exercises preview with `zev_id` |
+| `metering/test_import_csv.py::CsvImportTests::test_preview_standard_parses_each_row_once` | §4.3. Standard preview interprets each fixture row once and preserves duplicate and validation counts |
 | `metering/testing.py` | Shared `upload_csv`/`preview_csv`/`detect_csv` helpers used by the import modules (the upload/preview helpers always exercise the required-`zev_id` path) |
 | `metering/test_import_csv_detect.py` | §4.3.1: delimiter, header, column, layout, interval and timestamp-format detection across standard/headerless/OBIS/daily/hourly-with-total/Excel files, each detected configuration round-tripped through the real preview endpoint (no errors, no missing meters); undetected reporting; bounded sample; 400 for missing/legacy files; role gating |
 | `metering/test_import_logs.py::ImportLogDeletionTests` | §3.3/§5.7/§8.2: deletion/rollback plus list-payload identity (`zev_name`, `imported_by_display`, `batch_id` alongside the raw IDs); bulk delete without `zev_id` covers all visible ZEVs but never foreign ones; delete/bulk-delete audit events are ZEV-scoped (one per ZEV for bulk), hidden from other owners, and never scoped from an unowned `zev_id` |
-| `metering/test_import_timezone.py::ImportTimezoneTests` (20) / `SdatTimestampTests` (2) | §4.1.1/§5.6: default Swiss zone, `UTC` option, offsets win, autumn hour per meter and direction, spring-gap skip and error, preview `rows_skipped_dst_gap`, invalid zone 400, daily rows at Swiss midnight and fitted to 92/96/100 slots, civil-day existing check, a 100-value row in a 96-value file read whole and a short row beside it still rejected; SDAT offset-less timestamps read as Zurich whatever the process `TZ` |
+| `metering/test_import_timezone.py::ImportTimezoneTests` (21) / `SdatTimestampTests` (2) | §4.1.1/§5.6: default Swiss zone, `UTC` option, offsets win, autumn hour per meter and direction (plus standard-profile preview distinguishing both occurrences), spring-gap skip and error, preview `rows_skipped_dst_gap`, invalid zone 400, daily rows at Swiss midnight and fitted to 92/96/100 slots, civil-day existing check, a 100-value row in a 96-value file read whole and a short row beside it still rejected; SDAT offset-less timestamps read as Zurich whatever the process `TZ` |
 | `metering/test_reanchor_readings.py` (12) | §7 legacy data: `reanchor_readings` list, dry run, apply, idempotency, refusals (SDAT, collisions outside the selection, spring-gap readings with energy, invoiced periods without `--allow-invoiced`), adjacent batches planned together, audit event |
 
 ### Backend (`metering/test_reading_visibility.py`)

@@ -1008,8 +1008,28 @@ class CsvImportTests(TestCase):
         self.assertIn("Too many errors", errors[-1]["error"])
         # Whole-file meter coverage survives the validation short-circuit.
         self.assertEqual(resp.data["summary"]["existing_metering_points"], 1)
-        # Rows past the cap are not interpreted, so their duplicates go uncounted.
+        # Duplicates past the cap go uncounted.
         self.assertEqual(resp.data["summary"]["readings_existing"], 0)
+
+    def test_preview_standard_parses_each_row_once(self):
+        csv_bytes = (
+            b"meter_id,timestamp,energy_kwh\n"
+            b"CH-IMPORT-1,2026-01-21T00:00:00Z,1.0000\n"
+            b"CH-IMPORT-1,2026-01-21T00:00:00Z,1.0000\n"
+            b"CH-IMPORT-1,2026-01-21T00:15:00Z,bad-energy\n"
+            b"CH-MISSING,2026-01-21T00:30:00Z,2.0000\n"
+        )
+
+        with mock.patch.object(
+            csv_importer, "_interpret_standard_row", wraps=csv_importer._interpret_standard_row,
+        ) as interpret_mock:
+            resp = preview_csv(self.client, "once.csv", csv_bytes, zev_id=self.zev_id)
+
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(interpret_mock.call_count, 4)
+        self.assertEqual(resp.data["summary"]["readings_existing"], 1)
+        self.assertEqual(resp.data["summary"]["rows_skipped_existing"], 1)
+        self.assertEqual(len(resp.data["errors"]), 1)
 
     def test_preview_caps_missing_meter_ids_at_50(self):
         rows = b"".join(

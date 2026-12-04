@@ -115,6 +115,33 @@ class ImportTimezoneTests(TestCase):
             (_utc(2026, 10, 25, 1), "in"), (_utc(2026, 10, 25, 1), "out"),
         ])
 
+    def test_preview_csv_autumn_hour_distinguishes_both_occurrences(self):
+        two_rows = (
+            b"meter_id,timestamp,energy_kwh\n"
+            b"CH-TZ-1,2026-10-25 02:00,1.0\n"
+            b"CH-TZ-1,2026-10-25 02:00,2.0\n"
+        )
+        csv_bytes = two_rows + b"CH-TZ-1,2026-10-25 02:00,3.0\n"
+        fresh = preview_csv(self.client, "autumn.csv", csv_bytes, zev_id=str(self.zev.id))
+
+        self.assertEqual(fresh.status_code, 200)
+        self.assertEqual(fresh.data["errors"], [])
+        self.assertEqual([row["existing_data"] for row in fresh.data["preview_rows"]], [False, False, True])
+        self.assertEqual(fresh.data["summary"]["readings_existing"], 1)
+        self.assertEqual(fresh.data["summary"]["rows_skipped_existing"], 1)
+
+        # Seeding only the winter (CET) instant must flag the second row, not the first.
+        MeterReading.objects.create(
+            metering_point=self.meter, timestamp=_utc(2026, 10, 25, 1), energy_kwh=Decimal("1.0"), direction="in",
+        )
+        with_winter = preview_csv(self.client, "autumn-winter.csv", two_rows, zev_id=str(self.zev.id))
+
+        self.assertEqual(with_winter.status_code, 200)
+        self.assertEqual(with_winter.data["errors"], [])
+        self.assertEqual([row["existing_data"] for row in with_winter.data["preview_rows"]], [False, True])
+        self.assertEqual(with_winter.data["summary"]["readings_existing"], 1)
+        self.assertEqual(with_winter.data["summary"]["rows_skipped_existing"], 1)
+
     def test_csv_spring_hour_zero_rows_skipped_with_warning(self):
         resp = self._upload(
             "meter_id,timestamp,energy_kwh\n"
