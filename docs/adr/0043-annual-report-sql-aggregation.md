@@ -50,6 +50,15 @@ no participant was selected and JSON payloads matched. These measure uncached
 API work, not cold storage or browser loading. Dashboard day-bucket gains were
 small; hourly buckets benefit more from avoiding unused participant timelines.
 
+## Single-scan readings (2026-12-04)
+
+This replaces the `MATERIALIZED` hint: its one-row estimate made PostgreSQL
+join community days to shares by nested loop, rereading the year per point.
+The readings are now read once, in one index scan over all the ZEV's points
+(`= ANY(ARRAY(...))` on PostgreSQL, where `IN (SELECT ...)` loops per point),
+with the civil day per timestamp and the shares inline. Sonnenhof 2025 fell
+from about 310 to 150 ms with byte-identical JSON.
+
 ## Alternatives considered
 
 - Keep the Python pass: simpler ownership of the rules, but slower on yearly reads.

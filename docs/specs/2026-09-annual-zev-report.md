@@ -214,7 +214,7 @@ timestamp, then summed, in both the dashboard and the annual report.
   in the year.
 
 The query uses Django's backend month/date SQL hooks for PostgreSQL and SQLite.
-The community-share CTE is materialized on PostgreSQL to avoid repeated window evaluation; see ADR 0043.
+The year's readings are read once, in one index scan over the ZEV's metering points, with the civil day computed per timestamp and community shares inline; see ADR 0043.
 `AssignmentWindows` rejects overlapping assignments before they can duplicate
 energy in the join. [ADR 0043](../adr/0043-annual-report-sql-aggregation.md)
 records the separate SQL implementation and its validation requirements.
