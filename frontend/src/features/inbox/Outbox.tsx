@@ -61,7 +61,8 @@ export function Outbox() {
     queryFn: () => listInboxDocuments(filters),
     enabled: !!selectedZevId,
   })
-  const participantsQuery = useQuery({ queryKey: queryKeys.zev.participants(selectedZevId ?? undefined), queryFn: fetchParticipants })
+  // Waits for the selection like the documents query: a fetch under the empty key was repeated under the selected one.
+  const participantsQuery = useQuery({ queryKey: queryKeys.zev.participants(selectedZevId ?? undefined), queryFn: fetchParticipants, enabled: !!selectedZevId })
   const participants = useMemo(
     () => (participantsQuery.data ?? []).filter((participant) => participant.zev === selectedZevId),
     [participantsQuery.data, selectedZevId],

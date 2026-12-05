@@ -133,7 +133,7 @@ changed as stated; no other behaviour changes.
 | `metering/analytics.py` | `_distribute_reading` | UTC date | `civil_date(ts)` |
 | `metering/analytics.py` | `compute_hourly_profile` | `ts.hour` (UTC) | `wall_clock(ts).hour`. The autumn DST day adds two hours to bucket 2 and the spring day none to it; the per-day average keeps dividing by the number of civil days |
 | `metering/analytics.py` | `compute_data_quality_status` | UTC date | `civil_date(ts)` |
-| `metering/analytics.py` | `_qs_bounds` | `Min/Max("timestamp").date()` (UTC) | `civil_date(...)` on both bounds — assignment validity is date-granular in civil time, so a UTC bound dropped the holder of a reading after local 22:00/23:00 |
+| `metering/analytics.py` | `_dashboard_readings` | `Min/Max("timestamp").date()` (UTC) | `civil_date(...)` on both bounds — assignment validity is date-granular in civil time, so a UTC bound dropped the holder of a reading after local 22:00/23:00 |
 | `invoices/pdf_stats.py` | `_entry` (both) | UTC date | `civil_date(reading.timestamp)` |
 | `invoices/pdf_charts.py` | `_build_hourly_profile_chart_svg` | UTC date, `ts.hour` | `civil_date(ts)`, `wall_clock(ts).hour` |
 | `invoices/annual_statement.py` | `_compute_monthly_data` | `datetime(year, 1, 1, tzinfo=utc)` bounds | `period_window(date(year, 1, 1), date(year, 12, 31))` |
@@ -171,7 +171,7 @@ included and read-only by virtue of never being writable through the log API.
 
 | Endpoint | Change |
 |---|---|
-| `GET /api/v1/metering/readings/chart-data/` (`chart_data`) | `bucket=day`/`month`: `TruncDay`/`TruncMonth(..., tzinfo=business_tz())`. `bucket=hour`: unchanged `TruncHour(..., tzinfo=timezone.utc)`. `date_from`/`date_to` bounds come from `period_start_dt`/`period_end_exclusive_dt` (already the case; their meaning changes) |
+| `GET /api/v1/metering/readings/chart-data/` (`chart_data`) | `bucket=day`/`month`: `TruncDay`/`TruncMonth(..., tzinfo=business_tz())`; on PostgreSQL with both `date_from` and `date_to` at most 3,660 days apart, the same civil days come from `_civil_day_bin` (each reading shifted by its UTC offset, then `DATE_BIN` by whole days; months are summed from their days in Python), which avoids a timezone conversion per reading. `bucket=hour`: unchanged `TruncHour(..., tzinfo=timezone.utc)`. `date_from`/`date_to` bounds come from `period_start_dt`/`period_end_exclusive_dt` (already the case; their meaning changes) |
 | `GET /api/v1/metering/readings/raw-data/` (`raw_data`) | Day grouping `TruncDay(..., tzinfo=business_tz())`; the row key is the Zurich civil date. Detail mode (`?date=`) returns the readings in `period_window(day, day)`, i.e. the local day, 92–100 rows |
 | `GET /api/v1/metering/readings/dashboard-summary/` (`dashboard_summary`) | Same bucket rule as `chart_data` |
 | `GET /api/v1/metering/readings/hourly-profile/` (`hourly_profile`) | Hours are Zurich wall-clock hours (§4.3) |
@@ -614,7 +614,7 @@ Tests that encoded UTC days or hours now express the same intent in Swiss time:
   `test_month_bucket_does_not_cross_the_civil_month_boundary`.
 - `metering/tests.py`: new `DashboardCivilBoundsTests`
   (`test_reading_after_local_midnight_is_attributed_to_the_new_holder`) pins
-  `_qs_bounds` to civil dates: the only reading sits at 00:30 Swiss time on
+  `_dashboard_readings` to civil dates: the only reading sits at 00:30 Swiss time on
   1 February, so a UTC-derived bound would drop the assignment that starts
   that day and the reading would land on no participant.
 - `metering/test_import_csv_characterization.py`: `test_naive_timestamp_is_read_as_swiss_time`,

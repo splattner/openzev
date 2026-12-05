@@ -30,7 +30,8 @@ export function PublicInvoicePage() {
 
     const { data, isPending, isError } = useQuery({
         queryKey: ['public-invoice', prefix, secret],
-        queryFn: () => fetchPublicInvoice(prefix, secret),
+        // Only the app language's dictionary is loaded at boot; `getFixedT` below needs the document's.
+        queryFn: () => fetchPublicInvoice(prefix, secret).then((invoice) => i18n.loadLanguages(invoice.language).then(() => invoice)),
         enabled: Boolean(prefix && secret),
         // A bad link does not become good by asking again, and every failure
         // here is a 404 rather than a transient error.

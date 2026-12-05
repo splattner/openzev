@@ -64,7 +64,7 @@ Follow the [Getting Started guide](docs/user-guide/01-getting-started.md) to con
 - **Backend:** Django, Django REST Framework, SimpleJWT.
 - **Frontend:** React, TypeScript, Vite, TanStack Query, i18next.
 - **Async jobs:** Celery worker and Beat with Valkey (Redis-compatible).
-- **Database:** PostgreSQL for production; SQLite for local development/tests *(MariaDB is not supported due to metering correction and identity-lock workflows)*.
+- **Database:** PostgreSQL 14 or newer for production; SQLite for local development/tests *(MariaDB is not supported due to metering correction and identity-lock workflows)*.
 - **Deployment:** Docker Compose or Kubernetes (Helm); GHCR images are signed and include an SBOM.
 
 ## Disclaimer

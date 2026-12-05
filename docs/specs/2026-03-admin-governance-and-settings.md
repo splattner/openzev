@@ -906,6 +906,10 @@ ignored counter input on create/update, timestamps, and concurrent VAT edits.
   configured queue selection, broken-DB-probe degradation, zero-worker
   degradation, and real Kombu publication failure without reconnect retries.
   Tests never broadcast to real workers.
+- `accounts/test_system_health_latency.py` (1 test, 3 cases): with real Kombu
+  pidbox nodes on the in-memory transport, the Celery ping returns once every
+  bound worker answered and waits out the timeout for a bound worker that does
+  not answer and when no worker is bound.
 - ZevSettingsPage: `zev-settings-tabs.test.ts` covers shared draft saves, Discard, refresh/version ordering, validation focus, email errors, pending saves across ZEV switches, in-app navigation blocking, audit/export actions, `beforeunload`, and disabled-ZEV read-only. Its real field components cover delayed save rejections, same-tab and cross-tab email editor focus, live IBAN association, and server-error associations for native, autocomplete and date controls. `layout-nav.test.ts` covers dirty community-switch confirmation/cancellation for owners and admins, and clean/current-community switches. `zev-email-template-fields.test.ts` covers field insertion, fallback loading/failure, customization, and read-only mode.
 
 ### 13.3 Acceptance criteria

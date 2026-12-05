@@ -1578,8 +1578,8 @@ wherever the endpoint documents them as such. This avoids Django's `__date`
 lookup, whose result depends on the connection timezone rather than the helper.
 
 Bounds derived from the readings themselves follow the same rule: the
-dashboard's assignment window takes `civil_date()` of the queryset's
-`Min`/`Max` timestamp (`metering.analytics._qs_bounds`), never the UTC date of
+dashboard's assignment window takes `civil_date()` of the earliest and latest
+reading timestamp (`metering.analytics._dashboard_readings`), never the UTC date of
 those instants — otherwise a reading after local 22:00/23:00 would put the
 window one day early and drop the assignment holding it.
 

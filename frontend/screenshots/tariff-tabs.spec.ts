@@ -110,14 +110,15 @@ test('keyboard draft guard keeps edits on cancel and discards them on a real swi
   await expect(notes).toHaveValue('')
 })
 
-test('a cold progression route can be left by keyboard before its code loads', async ({ page }) => {
+test('the progression tab can be left by keyboard before its data loads', async ({ page }) => {
   let release!: () => void
   let intercepted = false
   const pending = new Promise<void>(resolve => { release = resolve })
-  await page.route('**/TariffProgressionPage*', async route => {
+  // The tab's code ships with the route; its data request is what is still in flight.
+  await page.route('**/api/v1/tariffs/tariffs/progression/**', async route => {
     intercepted = true
     await pending
-    await route.continue()
+    await route.fallback()
   })
   try {
     await page.goto('/tariffs')

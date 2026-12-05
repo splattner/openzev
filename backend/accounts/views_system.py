@@ -57,7 +57,13 @@ def _ping_workers(app, conn):
         serializer=app.conf.task_serializer,
         accept=app.conf.accept_content,
     )
-    return mailbox.multi_call("ping", timeout=PING_TIMEOUT_SECONDS)
+    try:
+        # Stop once every worker queue bound to the control exchange replied, instead of
+        # always waiting out the timeout; a crashed or slow worker still gets the full timeout.
+        limit = len({queue for *_, queue in conn.default_channel.get_table(mailbox.exchange.name)}) or None
+    except Exception:  # noqa: BLE001 — a transport without a binding table: wait as before
+        limit = None
+    return mailbox.multi_call("ping", timeout=PING_TIMEOUT_SECONDS, limit=limit)
 
 
 def _probe_database() -> dict:

@@ -10,7 +10,7 @@ from datetime import date
 from decimal import Decimal
 
 from django.db import connection
-from django.db.models import Q
+from django.db.models import Exists, OuterRef, Q
 
 from allocation.errors import InvalidAllocationInputError
 from allocation.validity import business_tz, period_end_exclusive_dt, period_start_dt
@@ -26,15 +26,22 @@ WITH zmp AS (
     FROM zev_meteringpoint
     WHERE zev_id = %s
 ),
+-- One index scan over all the ZEV's points: a join to zmp would loop per
+-- point and revisit the same heap pages.
+readings AS (
+    SELECT mr.metering_point_id, mr.timestamp, mr.direction, mr.energy_kwh
+    FROM metering_meterreading mr
+    WHERE mr.metering_point_id {in_zmp}
+      AND mr.timestamp >= %s AND mr.timestamp < %s
+),
 physical AS (
-    SELECT mr.timestamp AS ts,
+    SELECT mr.timestamp AS ts, {day_sql} AS day,
            SUM(CASE WHEN mr.direction = 'in' THEN mr.energy_kwh ELSE 0 END) AS consumed,
            SUM(CASE WHEN mr.direction = 'out' THEN mr.energy_kwh ELSE 0 END) AS produced,
            MIN(mr.energy_kwh) AS min_reading,
-           MAX(CASE WHEN zmp.has_behind_meter_generation THEN 1 ELSE 0 END) AS flagged
-    FROM metering_meterreading mr
-    JOIN zmp ON zmp.id = mr.metering_point_id
-    WHERE mr.timestamp >= %s AND mr.timestamp < %s
+           MAX(CASE WHEN mr.metering_point_id IN (SELECT id FROM zmp WHERE has_behind_meter_generation)
+                    THEN 1 ELSE 0 END) AS flagged
+    FROM readings mr
     GROUP BY mr.timestamp
 ),
 monthly AS (
@@ -63,7 +70,7 @@ _PARTICIPANT_TAIL = """,
 -- summed here against each reading's own timestamp, not against a day total.
 weighted AS (
     SELECT mr.metering_point_id AS mp_id,
-           {day_sql} AS day,
+           p.day,
            mr.direction AS direction,
            SUM(mr.energy_kwh) AS energy,
            -- 1.0 keeps SQLite from truncating the fractional local share.
@@ -72,10 +79,8 @@ weighted AS (
                          * (CASE WHEN p.produced < p.consumed THEN p.produced ELSE p.consumed END)
                          / p.consumed
                     ELSE 0 END) AS from_zev
-    FROM metering_meterreading mr
+    FROM readings mr
     JOIN physical p ON p.ts = mr.timestamp
-    WHERE mr.metering_point_id IN (SELECT id FROM zmp)
-      AND mr.timestamp >= %s AND mr.timestamp < %s
     GROUP BY mr.metering_point_id, day, mr.direction
 ),
 assigned AS (
@@ -104,27 +109,25 @@ community_days AS (
     WHERE allocation_mode = 'community'
     GROUP BY day, direction
 ),
--- Keep PostgreSQL from rescanning the window calculation per community day.
-shares AS {materialized}(
-    SELECT cd.day, pa.id AS participant_id,
-           -- Participant.allocation_weight is validated >= 0.0001, so the
-           -- divisor is positive for valid data.
-           1.0 * pa.allocation_weight
-               / SUM(pa.allocation_weight) OVER (PARTITION BY cd.day) AS share
-    FROM (SELECT DISTINCT day FROM community_days) cd
-    JOIN zev_participant pa
-        ON pa.zev_id = %s
-       AND pa.valid_from <= cd.day
-       AND (pa.valid_to IS NULL OR pa.valid_to >= cd.day)
-),
+-- Shares inline: as a separate CTE, PostgreSQL joined them day by day.
 community_totals AS (
-    SELECT sh.participant_id, cd.direction,
-           SUM(cd.energy * sh.share) AS energy,
-           SUM(cd.from_zev * sh.share) AS from_zev,
+    SELECT participant_id, direction,
+           SUM(energy * share) AS energy,
+           SUM(from_zev * share) AS from_zev,
            0 AS flagged
-    FROM community_days cd
-    JOIN shares sh ON sh.day = cd.day
-    GROUP BY sh.participant_id, cd.direction
+    FROM (
+        SELECT pa.id AS participant_id, cd.direction, cd.energy, cd.from_zev,
+               -- Participant.allocation_weight is validated >= 0.0001, so the
+               -- divisor is positive for valid data.
+               1.0 * pa.allocation_weight
+                   / SUM(pa.allocation_weight) OVER (PARTITION BY cd.day, cd.direction) AS share
+        FROM community_days cd
+        JOIN zev_participant pa
+            ON pa.zev_id = %s
+           AND pa.valid_from <= cd.day
+           AND (pa.valid_to IS NULL OR pa.valid_to >= cd.day)
+    ) shared
+    GROUP BY participant_id, direction
 ),
 totals AS (
     SELECT participant_id, direction, energy, from_zev, flagged FROM personal_totals
@@ -189,25 +192,24 @@ def year_energy(zev, year: int, *, with_participants: bool = False) -> YearEnerg
     """Aggregate a civil year's balance, optionally including participant attribution."""
     tz = str(business_tz())
     month_sql, month_params = connection.ops.datetime_extract_sql("month", "ts", [], tz)
+    # The civil day per timestamp, not per reading: one conversion per instant.
+    day_sql, day_params = connection.ops.datetime_cast_date_sql("mr.timestamp", [], tz)
     start = connection.ops.adapt_datetimefield_value(period_start_dt(date(year, 1, 1)))
     end = connection.ops.adapt_datetimefield_value(period_end_exclusive_dt(date(year, 12, 31)))
     zev_id = _uuid_param(zev.pk)
+    # Placeholder order: zmp.zev_id, readings start/end, physical day tz,
+    # monthly tz, community_totals zev_id.
+    params = [zev_id, start, end, *day_params, *month_params]
 
     if with_participants:
         _ensure_assignments_do_not_overlap(zev, year)
-        day_sql, day_params = connection.ops.datetime_cast_date_sql(
-            "mr.timestamp", [], tz,
-        )
-        sql = _WITH_PARTICIPANTS_SQL.format(
-            month_sql=month_sql, day_sql=day_sql,
-            materialized="MATERIALIZED " if connection.vendor == "postgresql" else "",
-        )
-        # Placeholder order: zmp.zev_id, physical start/end, monthly tz,
-        # weighted day tz, weighted start/end, shares zev_id.
-        params = [zev_id, start, end, *month_params, *day_params, start, end, zev_id]
+        sql = _WITH_PARTICIPANTS_SQL
+        params.append(zev_id)
     else:
-        sql = _MONTHLY_ONLY_SQL.format(month_sql=month_sql)
-        params = [zev_id, start, end, *month_params]
+        sql = _MONTHLY_ONLY_SQL
+    # PostgreSQL turns ``IN (SELECT ...)`` into a per-point loop; an array is one scan.
+    in_zmp = "= ANY(ARRAY(SELECT id FROM zmp))" if connection.vendor == "postgresql" else "IN (SELECT id FROM zmp)"
+    sql = sql.format(month_sql=month_sql, day_sql=day_sql, in_zmp=in_zmp)
 
     with connection.cursor() as cursor:
         cursor.execute(sql, params)
@@ -263,18 +265,16 @@ def _ensure_assignments_do_not_overlap(zev, year: int) -> None:
     """Reject overlapping assignment windows before the SQL join double-counts readings."""
     start = date(year, 1, 1)
     end = date(year, 12, 31)
-    reading_mps = (
-        MeterReading.objects.filter(
-            metering_point__zev=zev,
-            timestamp__gte=period_start_dt(start),
-            timestamp__lt=period_end_exclusive_dt(end),
-        )
-        .values_list("metering_point_id", flat=True)
-        .distinct()
+    # One index probe per assignment, not a DISTINCT over the year's readings.
+    has_readings = MeterReading.objects.filter(
+        metering_point_id=OuterRef("metering_point_id"),
+        timestamp__gte=period_start_dt(start),
+        timestamp__lt=period_end_exclusive_dt(end),
     )
     rows = (
         MeteringPointAssignment.objects.filter(
-            metering_point_id__in=reading_mps,
+            Exists(has_readings),
+            metering_point__zev=zev,
             valid_from__lte=end,
         )
         .filter(Q(valid_to__isnull=True) | Q(valid_to__gte=start))

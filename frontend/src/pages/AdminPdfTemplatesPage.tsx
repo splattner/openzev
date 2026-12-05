@@ -258,6 +258,8 @@ function TemplateEditor({
     const urlRef = useRef<string | null>(null)
     const abortRef = useRef<AbortController | null>(null)
     const textareaHandleRef = useRef<TemplateTextareaHandle>(null)
+    // The loaded template's first preview must not wait for the edit debounce.
+    const firstPreviewRef = useRef(true)
 
     async function save() {
         if (busy) return
@@ -335,6 +337,11 @@ function TemplateEditor({
     useEffect(() => {
         if (!showPreview || debugSource) return
         if (!content.trim()) return
+        if (firstPreviewRef.current) {
+            firstPreviewRef.current = false
+            void renderPreview(content)
+            return
+        }
         const timer = window.setTimeout(() => void renderPreview(content), 700)
         return () => window.clearTimeout(timer)
     }, [content, showPreview, debugSource, renderPreview])

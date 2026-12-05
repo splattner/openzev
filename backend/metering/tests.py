@@ -17,6 +17,7 @@ from allocation.validity import business_tz
 from metering.analytics import _bucket_bounds
 from metering.models import MeterReading, ReadingDirection, ReadingResolution
 from zev.models import AllocationMode, Participant, MeteringPoint, MeteringPointAssignment, MeteringPointType
+from zev.models import ZevAccessGrant, ZevAccessRole
 
 
 from testing.helpers import authenticate as auth, make_user, create_managed_zev
@@ -1656,6 +1657,30 @@ class ChartDataEndpointTests(TestCase):
 		)
 		self.assertEqual(mismatched.status_code, 200)
 		self.assertEqual(mismatched.data, [])
+
+	def test_chart_data_zev_id_totals_every_reading_for_a_viewer_and_none_for_an_outsider(self):
+		"""A viewer grant shows the whole ZEV, even a disabled one and even when
+		the viewer also participates in it holding no meter; a caller without
+		access to the ZEV gets no readings."""
+		viewer = make_user("chart_viewer", UserRole.USER)
+		ZevAccessGrant.objects.create(zev=self.zev, user=viewer, role=ZevAccessRole.VIEWER)
+		Participant.objects.create(
+			zev=self.zev, user=viewer, first_name="Vera", last_name="Viewer",
+			email="vera.chart@example.com", valid_from=date(2026, 1, 1),
+		)
+		self.zev.disabled_at = datetime(2026, 5, 1, tzinfo=timezone.utc)
+		self.zev.save(update_fields=["disabled_at"])
+		params = {"zev_id": str(self.zev.id), "date_from": "2026-04-01", "date_to": "2026-04-01"}
+
+		auth(self.client, viewer)
+		resp = self.client.get("/api/v1/metering/readings/chart-data/", params)
+		self.assertEqual(resp.status_code, 200)
+		self.assertAlmostEqual(resp.data[0]["in_kwh"], 4.0)
+
+		auth(self.client, make_user("chart_outsider", UserRole.USER))
+		resp = self.client.get("/api/v1/metering/readings/chart-data/", params)
+		self.assertEqual(resp.status_code, 200)
+		self.assertEqual(resp.data, [])
 
 	def test_chart_data_rejects_invalid_zev_id(self):
 		auth(self.client, self.owner)

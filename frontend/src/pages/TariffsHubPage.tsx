@@ -1,14 +1,13 @@
-import { lazy, Suspense } from 'react'
 import { useTranslation } from 'react-i18next'
 import { AppTabs } from '../components/AppTabs'
 import { PageHeader } from '../components/PageHeader'
-import { PageSkeleton } from '../components/PageSkeleton'
 import { useScopeNote } from '../lib/communityAccess'
 import { useManagedZev } from '../lib/managedZev'
 import { usePageNavigation } from '../lib/usePageNavigation'
-
-const TariffsPage = lazy(async () => ({ default: (await import('./TariffsPage')).TariffsPage }))
-const TariffProgressionPage = lazy(async () => ({ default: (await import('./TariffProgressionPage')).TariffProgressionPage }))
+// Not lazy tabs: a nested lazy boundary holds the tab back for React's 300 ms
+// fallback throttle before the tab's own requests can start.
+import { TariffsPage } from './TariffsPage'
+import { TariffProgressionPage } from './TariffProgressionPage'
 
 export function TariffsHubPage({ tab }: { tab: 'components' | 'progression' }) {
     const { t } = useTranslation()
@@ -35,14 +34,10 @@ export function TariffsHubPage({ tab }: { tab: 'components' | 'progression' }) {
                     <AppTabs.Tab value="progression">{t('pages.tariffs.tabs.progression')}</AppTabs.Tab>
                 </AppTabs.List>
                 <AppTabs.Panel value="components">
-                    <Suspense fallback={<PageSkeleton variant="table" />}>
-                        <TariffsPage />
-                    </Suspense>
+                    <TariffsPage />
                 </AppTabs.Panel>
                 <AppTabs.Panel value="progression">
-                    <Suspense fallback={<PageSkeleton variant="table" />}>
-                        <TariffProgressionPage />
-                    </Suspense>
+                    <TariffProgressionPage />
                 </AppTabs.Panel>
             </AppTabs>
         </div>

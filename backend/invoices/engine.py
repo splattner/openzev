@@ -17,6 +17,7 @@ from typing import Iterable, NamedTuple
 from uuid import UUID
 
 from django.db import connection, models, transaction
+from django.db.models.functions import Cast
 from django.utils import timezone
 
 from billiard.exceptions import SoftTimeLimitExceeded
@@ -29,7 +30,7 @@ from allocation.read_model import (
     community_totals_by_timestamp,
     iter_allocated_readings,
 )
-from allocation.validity import active_during, civil_date, period_window, wall_clock
+from allocation.validity import active_during, civil_date, period_end_exclusive_dt, period_window, wall_clock
 from allocation.split import split_consumption, split_production
 from allocation.windows import AssignmentWindows
 from zev.models import AllocationMode, Zev, Participant, MeteringPoint, MeteringPointAssignment, VatMode
@@ -206,16 +207,33 @@ def _readings_in_period(metering_points, start_dt, end_dt, direction):
     )
 
 
-def _reading_rows(readings: models.QuerySet):
-    """Stream ``readings`` oldest first as ``(id, timestamp, metering_point_id, energy_kwh)``.
+def _reading_rows(readings: models.QuerySet, assignment_windows: AssignmentWindows):
+    """Stream ``readings`` oldest first as ``(id, timestamp, day, resolution, energy_kwh)``.
 
-    The pricing loops read these four values and nothing else, and a period
+    The pricing loops read these values and nothing else, and a period
     holds tens of thousands of readings per invoice: building a model
     instance for each costs more than pricing it.
+
+    ``resolution`` is ``assignment_windows.assignment_at`` for the reading,
+    memoised per metering point and day, since assignment windows are
+    date-granular. Both UUIDs travel as text: the driver parses each UUID
+    column in Python, which cost more than the query. The id is only
+    compared with other ids from here.
     """
-    return readings.order_by("timestamp").values_list(
-        "id", "timestamp", "metering_point_id", "energy_kwh",
-    ).iterator()
+    resolutions: dict[tuple[str, date], object] = {}
+    day_end = None
+    for reading_id, ts, point, energy_kwh in readings.order_by("timestamp").values_list(
+        Cast("id", models.TextField()), "timestamp",
+        Cast("metering_point_id", models.TextField()), "energy_kwh",
+    ).iterator():
+        if day_end is None or ts >= day_end:  # oldest first: a new civil day starts here
+            day = civil_date(ts)
+            day_end = period_end_exclusive_dt(day)
+        try:
+            resolution = resolutions[point, day]
+        except KeyError:
+            resolution = resolutions[point, day] = assignment_windows.assignment_at(UUID(point), ts)
+        yield reading_id, ts, day, resolution, energy_kwh
 
 
 def _gather_period_readings(
@@ -486,6 +504,10 @@ class TariffResolver:
                 self._percentage.setdefault(tariff.energy_type, []).append(tariff)
         self._active_cache: dict[tuple[str, str, date], list[Tariff]] = {}
         self._band_cache: dict[tuple[UUID, tuple], "TariffPeriod | None"] = {}
+        # (energy_type, day) -> (its rates, whether a dynamic tariff takes part); days
+        # with the same static tariffs in force share one dict (see ``rates``).
+        self._rates_by_day: dict[tuple[str, date], tuple[dict, bool]] = {}
+        self._rates_by_set: dict[tuple, dict] = {}
         self._context = generation_context
 
     def _active(self, bucket: str, buckets: dict, energy_type: str, day: date) -> list[Tariff]:
@@ -546,6 +568,62 @@ class TariffResolver:
             return price, None
         return price_at(tariff, ts, band=self._band(tariff, ts))
 
+    def rates(self, energy_type: str, ts: datetime, day: date) -> tuple[tuple, tuple]:
+        """Every per-kWh rate that prices ``energy_type`` at ``ts``, memoised.
+
+        Returns ``(energy, percentage)``: ``(tariff, price, band)`` for each
+        energy tariff and ``(tariff, effective_price, grid_base, band)`` for
+        each percentage tariff that charges something at ``ts``. A rate does
+        not depend on the quantity, so it is computed once: per instant when
+        a dynamic tariff takes part, otherwise per set of tariffs in force
+        and band key, since static bands read nothing else (see ``_band``).
+        """
+        try:
+            cache, dynamic = self._rates_by_day[energy_type, day]
+        except KeyError:
+            in_force = (
+                tuple(self.energy(energy_type, day)),
+                tuple(self.percentage(energy_type, day)),
+                tuple(self.energy(EnergyType.GRID, day)),  # the percentage base
+            )
+            dynamic = any(tariff.dynamic_source_id for group in in_force for tariff in group)
+            cache = {} if dynamic else self._rates_by_set.setdefault(in_force, {})
+            self._rates_by_day[energy_type, day] = cache, dynamic
+        key = ts if dynamic else _band_key(ts)
+        if key in cache:
+            return cache[key]
+        energy = tuple((tariff, *self.price_at(tariff, ts)) for tariff in self.energy(energy_type, day))
+        # A 0% band at ts produces nothing and does not resolve the grid base, so the
+        # base is only computed once at least one band charges something at ts.
+        pct_prices = []
+        for tariff in self.percentage(energy_type, day):
+            pct, period = self.percentage_at(tariff, ts)
+            if pct:
+                pct_prices.append((tariff, pct, period))
+        percentage = []
+        if pct_prices:
+            # A dynamic grid tariff flows into the percentage base through the same
+            # funnel a direct energy line uses, so a levy charged as a % of the grid
+            # rate follows the fetched series.
+            net_base = Decimal("0")
+            gross_base = Decimal("0")
+            for t in self.energy(EnergyType.GRID, day):
+                price = self.price_at(t, ts)[0]
+                net_base += price
+                # The same classifier the engine grosses lines with, so the base is
+                # exactly what a participant would otherwise be billed.
+                gross_base += with_input_vat(t, price, self.input_vat_rate)
+            # A percentage line that itself bears input VAT is grossed afterwards
+            # in _build_item_payloads, so its base stays net here (grossing both
+            # would apply the VAT twice). The usual line (local energy) is never
+            # grossed, so it takes the grossed base. Credits (sign=-1) take the
+            # same base, so a producer's credit and the charges still net to zero.
+            for tariff, pct, period in pct_prices:
+                grid_base = percentage_base(tariff, net_base, gross_base)
+                percentage.append((tariff, grid_base * (pct / Decimal("100")), grid_base, period))
+        rates = cache[key] = (energy, tuple(percentage))
+        return rates
+
     def percentage_at(self, tariff: Tariff, ts: datetime) -> tuple[Decimal, "TariffPeriod | None"]:
         """The percentage-of-energy tariff's band percentage at ``ts``, and the band.
 
@@ -578,6 +656,8 @@ class ItemAccumulator:
     def __init__(self, *, itemize_bands: bool = False):
         self._entries: dict[str, dict] = {}
         self._itemize_bands = itemize_bands
+        # (tariff id, bucket, period id) -> (entry key, group key, split)
+        self._slots: dict[tuple, tuple] = {}
 
     def add(
         self,
@@ -592,15 +672,20 @@ class ItemAccumulator:
     ) -> None:
         if quantity == 0 and total == 0:
             return
-        group_key = f"{tariff.id}:{bucket}"
-        # A tariff with one band has nothing to split: keying it by that band
-        # would only add a redundant name to a line that already reads right.
-        split = (
-            self._itemize_bands
-            and period is not None
-            and len(tariff.periods.all()) > 1
-        )
-        key = f"{group_key}:{period.id}" if split else group_key
+        slot_key = (tariff.id, bucket, period.id if period is not None else None)
+        slot = self._slots.get(slot_key)
+        if slot is None:
+            group_key = f"{tariff.id}:{bucket}"
+            # A tariff with one band has nothing to split: keying it by that band
+            # would only add a redundant name to a line that already reads right.
+            split = (
+                self._itemize_bands
+                and period is not None
+                and len(tariff.periods.all()) > 1
+            )
+            key = f"{group_key}:{period.id}" if split else group_key
+            slot = self._slots[slot_key] = (key, group_key, split)
+        key, group_key, split = slot
         entry = self._entries.get(key)
         if entry is None:
             entry = self._entries[key] = {
@@ -1503,8 +1588,8 @@ def _is_zero_chf(total: Decimal) -> bool:
 
 def _price_energy(acc, tariffs, energy_type, quantity, ts, day, *, sign, bucket="default"):
     """Price one (energy_type, quantity) at a timestamp. sign=-1 for credits."""
-    for tariff in tariffs.energy(energy_type, day):
-        price, period = tariffs.price_at(tariff, ts)
+    energy, percentage = tariffs.rates(energy_type, ts, day)
+    for tariff, price, period in energy:
         acc.add(
             tariff=tariff,
             quantity=quantity,
@@ -1513,35 +1598,7 @@ def _price_energy(acc, tariffs, energy_type, quantity, ts, day, *, sign, bucket=
             bucket=bucket,
             period=period,
         )
-    # A 0% band at ts produces nothing and does not resolve the grid base, just
-    # as a 0% tariff did before bands existed — so the base is only computed
-    # once at least one band actually charges something at this timestamp.
-    pct_prices = []
-    for tariff in tariffs.percentage(energy_type, day):
-        pct, period = tariffs.percentage_at(tariff, ts)
-        if pct:
-            pct_prices.append((tariff, pct, period))
-    if not pct_prices:
-        return
-    # A dynamic grid tariff flows into the percentage base through the same
-    # funnel a direct energy line uses, so a levy charged as a % of the grid
-    # rate follows the fetched series for free.
-    net_base = Decimal("0")
-    gross_base = Decimal("0")
-    for t in tariffs.energy(EnergyType.GRID, day):
-        price = tariffs.price_at(t, ts)[0]
-        net_base += price
-        # The same classifier the engine grosses lines with, so the base is
-        # exactly what a participant would otherwise be billed.
-        gross_base += with_input_vat(t, price, tariffs.input_vat_rate)
-    for tariff, pct, period in pct_prices:
-        # A percentage line that itself bears input VAT is grossed afterwards
-        # in _build_item_payloads, so its base stays net here (grossing both
-        # would apply the VAT twice). The usual line (local energy) is never
-        # grossed, so it takes the grossed base. Credits (sign=-1) take the
-        # same base, so a producer's credit and the charges still net to zero.
-        grid_base = percentage_base(tariff, net_base, gross_base)
-        effective_price = grid_base * (pct / Decimal("100"))
+    for tariff, effective_price, grid_base, period in percentage:
         acc.add(
             tariff=tariff,
             quantity=quantity,
@@ -1660,9 +1717,9 @@ def generate_invoice(
     personal_gap_reading_ids: set = set()
 
     items_accumulator = ItemAccumulator(itemize_bands=zev.itemize_tariff_bands)
+    windows = readings.assignment_windows
 
-    for reading_id, ts, metering_point_id, energy_kwh in _reading_rows(readings.participant_consumption):
-        resolution = readings.assignment_windows.assignment_at(metering_point_id, ts)
+    for reading_id, ts, day, resolution, energy_kwh in _reading_rows(readings.participant_consumption, windows):
         if resolution is None:
             # A true gap: no assignment covers this timestamp. Belongs to
             # nobody in this billing run.
@@ -1686,8 +1743,6 @@ def generate_invoice(
         local_kwh_acc += r_local
         grid_kwh_acc += r_grid
 
-        day = civil_date(ts)
-
         for energy_type, quantity in ((EnergyType.LOCAL, r_local), (EnergyType.GRID, r_grid)):
             if quantity <= 0:
                 continue
@@ -1702,8 +1757,7 @@ def generate_invoice(
     skipped_production_readings = 0
     skipped_production_kwh = Decimal("0")
 
-    for reading_id, ts, metering_point_id, energy_kwh in _reading_rows(readings.participant_production):
-        resolution = readings.assignment_windows.assignment_at(metering_point_id, ts)
+    for reading_id, ts, day, resolution, energy_kwh in _reading_rows(readings.participant_production, windows):
         if resolution is None:
             personal_gap_reading_ids.add(reading_id)
             skipped_production_readings += 1
@@ -1721,8 +1775,6 @@ def generate_invoice(
         )
 
         exported_kwh_acc += exported_kwh
-
-        day = civil_date(ts)
 
         if local_sold_kwh > 0:
             _price_energy(
@@ -1755,8 +1807,7 @@ def generate_invoice(
     # shared energy.
     skipped_community_consumption_readings = 0
     skipped_community_consumption_kwh = Decimal("0")
-    for reading_id, ts, metering_point_id, energy_kwh in _reading_rows(readings.community_consumption):
-        resolution = readings.assignment_windows.assignment_at(metering_point_id, ts)
+    for reading_id, ts, day, resolution, energy_kwh in _reading_rows(readings.community_consumption, windows):
         if resolution is None:
             # A true gap: no assignment covers this timestamp — belongs to
             # nobody. Counted here only if the personal loops did not already
@@ -1767,7 +1818,6 @@ def generate_invoice(
             continue
         if resolution.allocation_mode != AllocationMode.COMMUNITY:
             continue  # personal window — billed in the personal loop above
-        day = civil_date(ts)
         if not _overlaps(participant.valid_from, participant.valid_to, day, day):
             continue  # a mid-period joiner/leaver pays no share outside their own membership
         weight_sum = readings.weight_sum_by_date.get(day)
@@ -1796,8 +1846,7 @@ def generate_invoice(
 
     skipped_community_production_readings = 0
     skipped_community_production_kwh = Decimal("0")
-    for reading_id, ts, metering_point_id, energy_kwh in _reading_rows(readings.community_production):
-        resolution = readings.assignment_windows.assignment_at(metering_point_id, ts)
+    for reading_id, ts, day, resolution, energy_kwh in _reading_rows(readings.community_production, windows):
         if resolution is None:
             if reading_id not in personal_gap_reading_ids:
                 skipped_community_production_readings += 1
@@ -1805,7 +1854,6 @@ def generate_invoice(
             continue
         if resolution.allocation_mode != AllocationMode.COMMUNITY:
             continue
-        day = civil_date(ts)
         if not _overlaps(participant.valid_from, participant.valid_to, day, day):
             continue
         weight_sum = readings.weight_sum_by_date.get(day)
