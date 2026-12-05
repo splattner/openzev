@@ -1,10 +1,10 @@
 import uuid
 from functools import partial
-from datetime import date as date_type, timedelta, timezone as dt_timezone
+from datetime import date as date_type, datetime, timedelta, timezone as dt_timezone
 
 from allocation.validity import business_tz, period_end_exclusive_dt, period_start_dt, period_window
-from django.db import transaction
-from django.db.models import Count, Exists, OuterRef, Q, Subquery, Sum
+from django.db import connection, transaction
+from django.db.models import Case, Count, DateTimeField, Exists, F, Func, OuterRef, Q, Subquery, Sum, Value, When
 from django.db.models.functions import TruncDate, TruncDay, TruncHour, TruncMonth
 from django.utils.dateparse import parse_date
 from rest_framework import mixins, viewsets, status
@@ -143,6 +143,34 @@ def _bucket_trunc(bucket):
     return partial(trunc_cls, tzinfo=business_tz())
 
 
+def _zev_readings(**zev_filter):
+    """Readings of the metering points matching ``zev_filter``, named by id: a join
+    on ``metering_point__zev_id`` makes the planner read the table once per meter."""
+    return MeterReading.objects.filter(
+        metering_point_id__in=list(MeteringPoint.objects.filter(**zev_filter).values_list("id", flat=True))
+    )
+
+
+def _civil_day_bin(date_from, date_to):
+    """``TruncDay(tzinfo=business_tz())`` for readings from ``date_from`` to ``date_to``
+    without a time zone conversion per reading, which dominated long chart ranges
+    (PostgreSQL only): each reading is shifted by its day's UTC offset, which on a
+    clock-change day switches at local noon, and binned by whole days. The result
+    is a UTC datetime whose wall clock is the civil day's midnight.
+    """
+    def offset(day):
+        return datetime(day.year, day.month, day.day, tzinfo=business_tz()).utcoffset()
+
+    days = [date_from + timedelta(days=n) for n in range(max((date_to - date_from).days, 0) + 2)]
+    whens = [
+        When(timestamp__lt=period_start_dt(day) + timedelta(hours=12), then=Value(offset(day)))
+        for day, next_day in zip(days, days[1:]) if offset(day) != offset(next_day)
+    ]
+    wall_clock = F("timestamp") + Case(*whens, default=Value(offset(days[-1])))
+    epoch = datetime(2000, 1, 1, tzinfo=dt_timezone.utc)
+    return Func(Value(timedelta(days=1)), wall_clock, Value(epoch), function="DATE_BIN", output_field=DateTimeField())
+
+
 def _resolve_dashboard_scope(user, zev_id):
     """Whose dashboard to show: ``("zev", zev_id, None)``, ``("participant", zev_ids, None)``
     or ``(None, None, error_response)``.
@@ -213,9 +241,9 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
 
         Query params:
           metering_point  – UUID of a single metering point
-          zev_id          – UUID of a ZEV; already applied by
-                             self.get_queryset() (ZevScopedQuerySetMixin),
-                             including validating it's a UUID. Give it
+          zev_id          – UUID of a ZEV (400 if malformed); narrows to
+                             its metering points, scoped to the caller like
+                             self.get_queryset(). Give it
                              without metering_point to aggregate across
                              every metering point in that ZEV instead of one
                              meter (#650) — the two can also be combined, to
@@ -225,7 +253,7 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
           bucket          – day | hour | month  (default: day)
         """
         mp_id = _validated_uuid(request.query_params.get("metering_point"), "metering_point")
-        zev_id = request.query_params.get("zev_id")
+        zev_id = _validated_uuid(request.query_params.get("zev_id"), "zev_id")
         if not mp_id and not zev_id:
             return Response({"error": "metering_point or zev_id query parameter is required."}, status=400)
 
@@ -235,10 +263,14 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
 
         trunc_fn = _bucket_trunc(bucket)
 
-        # get_queryset() -> scope_queryset() already narrows by ?zev_id= (and
-        # validates it), so a bare zev_id here — no metering_point — leaves
-        # every metering point in that ZEV in qs, which is the aggregate.
-        qs = self.get_queryset()
+        if zev_id and access.can_view(request.user, zev_id):
+            # Every reading of a ZEV the caller can view is in scope: name its meters.
+            qs = _zev_readings(zev_id=zev_id)
+        else:
+            # get_queryset() -> scope_queryset() already narrows by ?zev_id= (and
+            # validates it), so a bare zev_id here — no metering_point — leaves
+            # every metering point in that ZEV in qs, which is the aggregate.
+            qs = self.get_queryset()
         if mp_id:
             qs = qs.filter(metering_point_id=mp_id)
         # Independent optional bounds: a lone date_from/date_to still filters.
@@ -247,25 +279,36 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
         if date_to:
             qs = qs.filter(timestamp__lt=period_end_exclusive_dt(date_to))
 
+        # Day and month buckets over a bounded range group by civil day in SQL
+        # (months are summed up from their days below) — see _civil_day_bin,
+        # which adds two CASE branches a year, so only up to about ten years.
+        civil = (bucket != "hour" and date_from and date_to and connection.vendor == "postgresql"
+                 and (date_to - date_from).days <= 3660)
         rows = (
-            qs.annotate(bucket=trunc_fn("timestamp"))
-            .values("bucket", "direction")
-            .annotate(total_kwh=Sum("energy_kwh"))
+            qs.annotate(bucket=_civil_day_bin(date_from, date_to) if civil else trunc_fn("timestamp"))
+            .values("bucket")
+            .annotate(
+                in_kwh=Sum("energy_kwh", filter=Q(direction="in")),
+                out_kwh=Sum("energy_kwh", filter=Q(direction="out")),
+            )
             .order_by("bucket")
         )
 
         pivot: dict = {}
         for row in rows:
-            key = row["bucket"].isoformat()
-            if key not in pivot:
-                pivot[key] = {"bucket": key, "in_kwh": 0.0, "out_kwh": 0.0}
-            direction = row["direction"]
-            if direction == "in":
-                pivot[key]["in_kwh"] = float(row["total_kwh"])
-            elif direction == "out":
-                pivot[key]["out_kwh"] = float(row["total_kwh"])
-
-        return Response(sorted(pivot.values(), key=lambda x: x["bucket"]))
+            start = row["bucket"]
+            if civil:  # The UTC wall clock is the local midnight.
+                start = start.replace(tzinfo=business_tz())
+                if bucket == "month":
+                    start = start.replace(day=1)
+            # Exact Decimal sums until the end: a month adds up its days.
+            totals = pivot.setdefault(start.isoformat(), [0, 0])
+            totals[0] += row["in_kwh"] or 0
+            totals[1] += row["out_kwh"] or 0
+        return Response([
+            {"bucket": key, "in_kwh": float(in_kwh), "out_kwh": float(out_kwh)}
+            for key, (in_kwh, out_kwh) in pivot.items()
+        ])
 
     @action(detail=False, methods=["get"], url_path="raw-data", permission_classes=[IsAuthenticated])
     def raw_data(self, request):
@@ -351,13 +394,12 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
         if error is not None:
             return error
         if kind == "zev":
-            qs = self.get_queryset()
+            selected_zev_id = scope
+            qs = _zev_readings(zev_id=selected_zev_id)
             if date_from:
                 qs = qs.filter(timestamp__gte=period_start_dt(date_from))
             if date_to:
                 qs = qs.filter(timestamp__lt=period_end_exclusive_dt(date_to))
-            selected_zev_id = scope
-            qs = qs.filter(metering_point__zev_id=selected_zev_id)
             if selected_participant_id and selected_zev_id and not Participant.objects.filter(
                 id=selected_participant_id,
                 zev_id=selected_zev_id,
@@ -377,7 +419,7 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
         # from its assignment windows and community weights, so they include
         # shares of meters held by other participants (or no personal meter).
         zev_ids = Zev.objects.filter(pk__in=scope, disabled_at__isnull=True).values_list("id", flat=True)
-        zev_qs = MeterReading.objects.filter(metering_point__zev_id__in=zev_ids)
+        zev_qs = _zev_readings(zev_id__in=zev_ids)
         if date_from:
             zev_qs = zev_qs.filter(timestamp__gte=period_start_dt(date_from))
         if date_to:

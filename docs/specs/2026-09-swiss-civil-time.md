@@ -171,7 +171,7 @@ included and read-only by virtue of never being writable through the log API.
 
 | Endpoint | Change |
 |---|---|
-| `GET /api/v1/metering/readings/chart-data/` (`chart_data`) | `bucket=day`/`month`: `TruncDay`/`TruncMonth(..., tzinfo=business_tz())`. `bucket=hour`: unchanged `TruncHour(..., tzinfo=timezone.utc)`. `date_from`/`date_to` bounds come from `period_start_dt`/`period_end_exclusive_dt` (already the case; their meaning changes) |
+| `GET /api/v1/metering/readings/chart-data/` (`chart_data`) | `bucket=day`/`month`: `TruncDay`/`TruncMonth(..., tzinfo=business_tz())`; on PostgreSQL with both `date_from` and `date_to` at most 3,660 days apart, the same civil days come from `_civil_day_bin` (each reading shifted by its UTC offset, then `DATE_BIN` by whole days; months are summed from their days in Python), which avoids a timezone conversion per reading. `bucket=hour`: unchanged `TruncHour(..., tzinfo=timezone.utc)`. `date_from`/`date_to` bounds come from `period_start_dt`/`period_end_exclusive_dt` (already the case; their meaning changes) |
 | `GET /api/v1/metering/readings/raw-data/` (`raw_data`) | Day grouping `TruncDay(..., tzinfo=business_tz())`; the row key is the Zurich civil date. Detail mode (`?date=`) returns the readings in `period_window(day, day)`, i.e. the local day, 92–100 rows |
 | `GET /api/v1/metering/readings/dashboard-summary/` (`dashboard_summary`) | Same bucket rule as `chart_data` |
 | `GET /api/v1/metering/readings/hourly-profile/` (`hourly_profile`) | Hours are Zurich wall-clock hours (§4.3) |
