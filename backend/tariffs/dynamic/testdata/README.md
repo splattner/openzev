@@ -1,7 +1,7 @@
 # Dynamic tariff fixtures
 
-Real responses, captured live on 2026-09-11, plus synthetic files for the shapes a
-single real day does not contain.
+Real responses, captured live on 2026-09-11 unless the table gives another date, plus
+synthetic files for the shapes a single real day does not contain.
 
 ## Captured
 
@@ -9,12 +9,13 @@ single real day does not contain.
 |---|---|---|
 | `groupe_e_v2_day.json` | `https://api.tariffs.groupe-e.ch/v2/tariffs` | One day of the `vario` product: 96 quarter-hours carrying `grid` and `integrated`. Timestamps are local Swiss time with offset. **22 of the 96 `grid` values are negative** (min `-0.0543`) — that is the fixture's whole point, negative grid-usage prices are how a dynamic tariff steers consumption into the solar peak, and no synthetic file would be believed. |
 | `bkw_energyreturn_day.json` | `https://api.bkw.ch/api/dyntariffs/v1/Tariffs/energyreturn` | One day of feed-in remuneration: 96 quarter-hours carrying `feed_in`, timestamps in UTC. |
+| `bkw_energyreturn_quarter_hourly_day.json` | `https://api.bkw.ch/api/dyntariffs/v1/Tariffs/energyreturn` | The same BKW endpoint, captured 2026-11-29 23:01:30 UTC (plain GET, no query): one local day (2026-11-30, `23:00Z` → `23:00Z`), 96 `feed_in` values in `CHF_kWh`, 3 decimals, timestamps in UTC. Unlike the September capture, which repeats each hourly value four times, **values vary within every hour**. No negative values on this day. |
 | `bfe_rmp_quarterly.csv` | `https://www.bfe-ogd.ch/ogd60_rmp_quartalspreise.csv` | Full published history (2023-Q3 onward) of the BFE reference market price, quarterly, per technology. Captured 2026-09-14; re-takeable any time, BFE keeps the whole series. |
 | `bfe_rmp_monthly.csv` | `https://www.bfe-ogd.ch/ogd60_rmp_monatspreise.csv` | Same series, monthly. Captured 2026-09-14. |
 
-**The BKW capture cannot be re-taken.** That endpoint accepts no query parameters and
+**The BKW captures cannot be re-taken.** That endpoint accepts no query parameters and
 serves only the current day out of a cache; the day it was captured is gone from the
-operator. Do not regenerate it — re-capturing gives a different day, not this one.
+operator. Do not regenerate them — re-capturing gives a different day.
 
 The Groupe E capture is re-takeable for roughly nine months, after which the operator
 drops it too.

@@ -149,6 +149,7 @@ when the capability changes; do not treat them as baselines.
 
 - `2026-06-leg-billing-model.md` (Draft) — LEG billing model; design review pending (see the spec for
   the open gates).
+- `2026-11-feed-in-spot-premium.md` (Draft) — statutory 2027 feed-in remuneration: spot price plus Minimalvergütungsprämie per interval, billed from BFE's quarterly CHF market prices and reference market price, with BKW's live feed as a DSO example and a worked example. See [#804](https://github.com/splattner/openzev/issues/804). ADRs 0018, 0019.
 
 ## Archived
 
