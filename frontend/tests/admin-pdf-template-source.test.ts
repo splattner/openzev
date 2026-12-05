@@ -77,6 +77,9 @@ async function renderEditor() {
             .find((button) => button.textContent === 'admin.backToEditor')!.click()
     })
     cleanups.push(() => { act(() => root.unmount()); container.remove(); client.clear() })
+    // The loaded template's preview went out at once, without the 700 ms edit debounce.
+    expect(api.preview).toHaveBeenCalledOnce()
+    api.preview.mockClear()
     return { container, client, editor: container.querySelector<HTMLTextAreaElement>('textarea.template-editor')! }
 }
 
