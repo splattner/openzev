@@ -937,6 +937,9 @@ the backup status request rather than showing a generic failure message.
 
 All under `frontend/src/features/backups/`.
 
+Jobs uses `.form-grid.form-grid--fit`, Schedule adds `.form-grid--fit-compact`,
+and Restore adds `.form-grid--fit-wide` for its longer backup labels.
+
 The destination, backup-job and restore-history tables use the shared `DataTable`:
 100 rows per page, pagination controls only for multiple pages, and sort controls
 only with at least two rows. Destinations initially sort by name ascending;

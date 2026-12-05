@@ -329,7 +329,7 @@ export function BackupJobsSection({ status }: { status: BackupStatus | undefined
                     if (canStart) startMutation.mutate()
                 }}
             >
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
+                <div className="form-grid form-grid--fit">
                     <label>
                         <span>{t('pages.backups.jobs.scope')}</span>
                         <select value={scope} onChange={(event) => setScope(event.target.value as BackupJobScope)}>

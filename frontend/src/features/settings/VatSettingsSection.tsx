@@ -124,7 +124,7 @@ export function VatSettingsSection() {
                         saveMutation.mutate({ id: editingId ?? undefined, payload })
                     }}
                 >
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '1rem' }}>
+                    <div className="form-grid form-grid--fit">
                         <label>
                             <span>{t('adminVatSettings.form.rate')}</span>
                             <input

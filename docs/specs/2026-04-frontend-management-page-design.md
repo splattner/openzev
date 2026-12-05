@@ -273,6 +273,8 @@ language and should be reused instead of ad hoc page-local CSS when possible:
 | `.skeleton-table-rows` | Grid for `PageSkeleton` table rows (`display:grid; gap:0.6rem`); shared by `table` and `tableRows` variants |
 | `.checkbox-row` | Flex row for a checkbox and its label (`display:flex; align-items:center; gap:0.6rem`) |
 | `.checkbox-row.align-start`, `.checkbox-row-text` | Checkbox with its label and hint stacked |
+| `.form-grid` | Two columns with a `1rem` gap. Stacks at viewport widths up to `768px`. |
+| `.form-grid.form-grid--fit` | Top-aligned fields wrap to fit the form. Minimum column width is `12.5rem` (`11.25rem` with `.form-grid--fit-compact`, `13.75rem` with `.form-grid--fit-wide`), capped at the form width. |
 | `.inline-form--narrow` | Caps an `.inline-form` holding one short control at 320px |
 | `.grid-span-full` | Full-width row inside `.form-grid` and other grids |
 | `.m-0`, `.mt-0`, `.mt-05`, `.mt-1`, `.mb-1`, `.mb-15` | Margin utilities; suffix is rem (`05` = 0.5, `15` = 1.5) |

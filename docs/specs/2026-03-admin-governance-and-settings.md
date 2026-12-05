@@ -555,8 +555,9 @@ link the invoice breakdown to `/admin/invoices` and email statistics to
 **File:** `frontend/src/features/settings/VatSettingsSection.tsx`
 
 - Query: `useQuery({ queryKey: ['vat-rates'], queryFn: fetchVatRates })`.
-- Layout: root is a `.page-stack` (stats grid, full-width form card, rate list);
-  the form fields use a wrapping `repeat(auto-fit, minmax(200px, 1fr))` grid.
+- Layout: root is a `.page-stack` (stats grid, full-width form card, rate list).
+  The VAT fields use `.form-grid.form-grid--fit` to keep controls with one-line
+  labels aligned when help wraps.
   The native rate input and both `CivilDateInput` controls use the shared
   2.75rem field height, 1rem value text, and 0.75rem radius. Labels and helper
   text have the same spacing across all three fields; calendar sizing remains
