@@ -19,7 +19,7 @@
   max-width: 100%;
   margin: 0.125rem 0 0;
   container-type: inline-size;
-  font-size: 1rem;
+  font-size: var(--font-size-16);
   font-weight: 650;
   line-height: 1.15;
   letter-spacing: -0.02em;
@@ -38,7 +38,7 @@
 }
 
 .stat-unit {
-  font-size: 0.8125rem;
+  font-size: var(--font-size-13);
   font-weight: 500;
   letter-spacing: 0;
   color: var(--text-muted);
@@ -47,7 +47,7 @@
 .stat-card > p.muted,
 .stat-card > span.muted {
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-13);
   line-height: 1.4;
   color: var(--text-muted);
 }
@@ -108,7 +108,7 @@
   border: 1px solid var(--border-strong);
   border-radius: 50%;
   background: transparent;
-  font-size: 0.6875rem;
+  font-size: var(--font-size-11);
   font-style: italic;
   font-weight: 650;
   line-height: 1;
@@ -129,7 +129,7 @@
   border-radius: var(--radius-md);
   background: var(--surface-card);
   box-shadow: var(--shadow-sheet);
-  font-size: 0.8125rem;
+  font-size: var(--font-size-13);
   font-weight: 400;
   line-height: 1.4;
   color: var(--ink);
@@ -184,7 +184,7 @@
 
 .stat-label {
   margin: 0;
-  font-size: 0.6875rem;
+  font-size: var(--font-size-11);
   font-weight: 650;
   letter-spacing: 0.07em;
   line-height: 1.35;
@@ -227,7 +227,7 @@
 
 .stat-card--accent-hint {
   margin: 0;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-13);
   line-height: 1.4;
   color: var(--brand-accent);
 }
@@ -265,7 +265,7 @@
 }
 
 .status-tile-label {
-  font-size: 0.6875rem;
+  font-size: var(--font-size-11);
   font-weight: 650;
   letter-spacing: 0.07em;
   text-transform: uppercase;
@@ -273,7 +273,7 @@
 }
 
 .status-tile-value {
-  font-size: 1.625rem;
+  font-size: 1.625rem; /* Matches the maximum size of .stat-figure. */
   font-weight: 650;
   line-height: 1.15;
   letter-spacing: -0.02em;

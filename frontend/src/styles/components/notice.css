@@ -5,7 +5,7 @@
   border-radius: var(--radius-md);
   background: var(--surface-card);
   color: var(--text-primary);
-  font-size: 0.875rem;
+  font-size: var(--font-size-14);
   box-shadow: none;
 }
 
@@ -24,7 +24,7 @@
   border-radius: var(--radius-md);
   background: var(--surface-sunken);
   color: var(--text-body);
-  font-size: 0.875rem;
+  font-size: var(--font-size-14);
 }
 
 .warning-banner a {
@@ -35,7 +35,7 @@
 
 .metering-dq-warning {
   margin-top: 0.25rem;
-  font-size: 0.75rem;
+  font-size: var(--font-size-12);
   color: var(--warning-800);
   max-width: 220px;
 }
@@ -70,6 +70,6 @@
   border-radius: var(--radius-md);
   background: var(--brand-pale);
   color: var(--brand-mid);
-  font-size: 0.875rem;
+  font-size: var(--font-size-14);
 }
 

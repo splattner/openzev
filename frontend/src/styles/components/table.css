@@ -6,7 +6,7 @@
 .data-table table {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.875rem;
+  font-size: var(--font-size-14);
 }
 
 .page-stack th,
@@ -243,7 +243,7 @@
 .metering-point-columns {
   padding-block: 0.55rem;
   border-bottom-color: var(--brand-deep);
-  font-size: 0.6875rem;
+  font-size: var(--font-size-11);
   font-weight: 650;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -348,7 +348,7 @@
 }
 
 .data-table-footer {
-  font-size: 0.8125rem;
+  font-size: var(--font-size-13);
 }
 
 /* Invoice total, credit notes applied, amount due (#388): the sum line closes the table. */

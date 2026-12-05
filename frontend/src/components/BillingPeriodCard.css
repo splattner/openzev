@@ -24,7 +24,7 @@
 }
 
 .overview-period-range {
-  font-size: 0.75rem;
+  font-size: var(--font-size-12);
   font-variant-numeric: tabular-nums;
 }
 

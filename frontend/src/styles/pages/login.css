@@ -22,7 +22,7 @@
 
 .login-card h1 {
   margin: 0.25rem 0 0;
-  font-size: 1.5rem;
+  font-size: var(--font-size-24);
   font-weight: 700;
   letter-spacing: -0.025em;
 }

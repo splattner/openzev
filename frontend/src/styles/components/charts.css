@@ -3,7 +3,7 @@
    tooltips are small raised sheets. Recharts writes these styles inline. */
 
 .recharts-default-legend {
-  font-size: 0.8125rem;
+  font-size: var(--font-size-13);
 }
 
 .recharts-legend-item-text {
@@ -18,7 +18,7 @@
   border: 1px solid var(--border-default) !important;
   border-radius: var(--radius-md) !important;
   box-shadow: var(--shadow-raised);
-  font-size: 0.8125rem;
+  font-size: var(--font-size-13);
 }
 
 .chart-line-halo .recharts-line-curve {
@@ -30,7 +30,7 @@
 
 .chart-card-description {
   margin-top: 0;
-  font-size: 0.875rem;
+  font-size: var(--font-size-14);
 }
 
 /* Fit the paired charts to their panel, including the desktop sidebar. */
@@ -48,7 +48,7 @@
 .balance-chart-label {
   margin: 0 0 0.5rem;
   font-weight: 600;
-  font-size: 0.875rem;
+  font-size: var(--font-size-14);
 }
 
 .energy-flow-svg {

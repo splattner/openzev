@@ -7,7 +7,7 @@
 
 .tariff-overview-title {
   margin: 0 0 0.5rem;
-  font-size: 1rem;
+  font-size: var(--font-size-16);
 }
 
 /* The ended tariffs' disclosure: its summary is a heading like the other

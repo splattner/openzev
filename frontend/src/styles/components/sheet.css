@@ -107,14 +107,14 @@
   align-items: center;
   gap: 0.5rem;
   margin: 0 0 0.875rem;
-  font-size: 1rem;
+  font-size: var(--font-size-16);
   font-weight: 650;
   line-height: 1.35;
 }
 
 .section-title + p.muted {
   margin: -0.5rem 0 0.75rem;
-  font-size: 0.875rem;
+  font-size: var(--font-size-14);
 }
 
 /* Title and a control (a mode switch, a filter) on one line. */
@@ -145,7 +145,7 @@ select.select-compact {
   width: auto;
   height: 2rem;
   padding: 0 1.75rem 0 0.625rem;
-  font-size: 0.8125rem;
+  font-size: var(--font-size-13);
 }
 
 :is(.card, .table-card) > .toolbar:first-child {
@@ -191,7 +191,7 @@ select.select-compact {
 :is(.card, .table-card) > :is(h2, h3):first-child + p.muted,
 :is(.card, .table-card) > div:first-child:not([class]) > :is(h2, h3):first-child + p.muted {
   margin: -0.5rem 0 1rem;
-  font-size: 0.875rem;
+  font-size: var(--font-size-14);
 }
 
 :is(.card, .table-card) > div:first-child:not([class]) > :is(h2, h3):first-child:last-child,

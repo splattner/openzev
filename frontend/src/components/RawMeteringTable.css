@@ -183,7 +183,7 @@
 .raw-metering .raw-metering-grid {
   width: 100%;
   border-collapse: collapse;
-  font-size: 0.75rem;
+  font-size: var(--font-size-12);
   font-variant-numeric: tabular-nums;
 }
 
@@ -252,7 +252,7 @@
 
 .raw-metering-cell-count {
   margin-left: 0.1rem;
-  font-size: 0.6rem;
+  font-size: 0.6rem; /* Fits the count in dense cells. */
   color: var(--muted);
 }
 
@@ -273,7 +273,7 @@
 
 .raw-metering-quality-legend {
   margin: 0.5rem 0 0.1rem;
-  font-size: 0.75rem;
+  font-size: var(--font-size-12);
   color: var(--muted);
 }
 
@@ -308,7 +308,7 @@
   }
 
   .raw-metering-days thead th {
-    font-size: 0.62rem;
+    font-size: 0.62rem; /* Fits day headers on narrow screens. */
     letter-spacing: 0;
   }
 

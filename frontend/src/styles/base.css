@@ -23,7 +23,7 @@ body,
 
 body {
   background: var(--app-bg);
-  font-size: 0.9375rem;
+  font-size: var(--font-size-15);
 }
 
 h1,

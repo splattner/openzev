@@ -17,7 +17,7 @@
   margin: 0;
   border-top: 1px solid var(--border-default);
   background: var(--surface-card);
-  font-size: 0.875rem;
+  font-size: var(--font-size-14);
 }
 
 .pdf-preview-empty {
