@@ -469,9 +469,9 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                 <form onSubmit={submitCreate} className="form-grid">
                     {wizardStep === 1 && (
                         <>
-                            <div className="card grid-span-full" style={{ padding: '0.85rem 1rem' }}>
+                            <div className="card wizard-step-intro grid-span-full">
                                 <strong>{t('pages.zevs.wizard.step1Header')}</strong>
-                                <p className="muted" style={{ margin: '0.35rem 0 0' }}>{t('pages.zevs.wizard.step1Description')}</p>
+                                <p className="muted">{t('pages.zevs.wizard.step1Description')}</p>
                             </div>
                             <label>
                                 <span>{t('pages.zevs.form.name')}</span>
@@ -541,11 +541,11 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
 
                     {wizardStep === 2 && (
                         <>
-                            <div className="card grid-span-full" style={{ padding: '0.85rem 1rem' }}>
+                            <div className="card wizard-step-intro grid-span-full">
                                 <strong>{t('pages.zevs.wizard.step2Header')}</strong>
-                                <p className="muted" style={{ margin: '0.35rem 0 0' }}>{t('pages.zevs.wizard.step2Description')}</p>
+                                <p className="muted">{t('pages.zevs.wizard.step2Description')}</p>
                             </div>
-                            <div className="grid-span-full" role="radiogroup" aria-label={t('pages.zevs.wizard.ownerModeLabel')} style={{ display: 'flex', gap: '1.5rem', flexWrap: 'wrap' }}>
+                            <div className="grid-span-full actions-row-wrap wizard-owner-modes" role="radiogroup" aria-label={t('pages.zevs.wizard.ownerModeLabel')}>
                                 <label className="actions-row">
                                     <input type="radio" name="owner_mode" checked={ownerMode === 'new'} onChange={() => setOwnerMode('new')} />
                                     <span>{t('pages.zevs.wizard.ownerModeNew')}</span>
@@ -654,9 +654,9 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
 
                     {wizardStep === 3 && (
                         <div className="grid-span-full page-stack">
-                            <div className="card" style={{ padding: '0.85rem 1rem' }}>
+                            <div className="card wizard-step-intro">
                                 <strong>{t('pages.zevs.wizard.step3Header')}</strong>
-                                <p className="muted" style={{ margin: '0.35rem 0 0' }}>{t('pages.zevs.wizard.step3Description')}</p>
+                                <p className="muted">{t('pages.zevs.wizard.step3Description')}</p>
                             </div>
 
                             <ol className="wizard-metering-points" data-testid="wizard-metering-points">
@@ -748,7 +748,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                                 ))}
                             </ul>
                             <p><strong>{t('pages.zevs.wizard.reviewIban')}</strong> {reviewIban}{reviewBankName ? ` (${reviewBankName})` : ''}</p>
-                            <p className="muted" style={{ marginBottom: 0 }}>{t('pages.zevs.wizard.reviewHint')}</p>
+                            <p className="muted wizard-review-hint">{t('pages.zevs.wizard.reviewHint')}</p>
                         </div>
                     )}
 
@@ -757,7 +757,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                             <p className="m-0">{t('pages.zevs.wizard.createdIntro', { name: createdZevName })}</p>
 
                             {createdCredentials.temporary_password === null ? (
-                                <div className="card" style={{ padding: '1rem' }}>
+                                <div className="card wizard-created-note">
                                     {t('pages.zevs.wizard.createdExistingAccount', { username: createdCredentials.username })}
                                 </div>
                             ) : (

@@ -12,8 +12,11 @@
 
 .card,
 .table-card {
-  --sheet-pad-block: 1.25rem;
-  --sheet-pad-inline: var(--space-24);
+  /* A compact inset belongs to this sheet, even when it contains another sheet. */
+  --compact-sheet-pad-block: initial;
+  --compact-sheet-pad-inline: initial;
+  --sheet-pad-block: var(--compact-sheet-pad-block, 1.25rem);
+  --sheet-pad-inline: var(--compact-sheet-pad-inline, var(--space-24));
 
   padding: var(--sheet-pad-block) var(--sheet-pad-inline);
 }

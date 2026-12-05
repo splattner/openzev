@@ -353,6 +353,27 @@ test('long German headers and narrow tile containers fit at desktop and mobile w
 
 })
 
+test('sheets nested in a compact sheet keep their default padding', async ({ page }) => {
+  await mockApi(page)
+  await page.goto('/zev-settings/general')
+  await expectTitle(page)
+  await page.evaluate(() => {
+    document.body.insertAdjacentHTML('beforeend', `
+      <div class="card import-file-card" data-testid="compact-sheet">
+        <div class="card" data-testid="nested-card"></div>
+        <div class="table-card" data-testid="nested-table-card"></div>
+      </div>
+    `)
+  })
+
+  for (const [width, defaultPadding] of [[768, '16px'], [769, '20px 24px']] as const) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(page.getByTestId('compact-sheet')).toHaveCSS('padding', '9.6px 12.8px')
+    await expect(page.getByTestId('nested-card')).toHaveCSS('padding', defaultPadding)
+    await expect(page.getByTestId('nested-table-card')).toHaveCSS('padding', defaultPadding)
+  }
+})
+
 for (const [path, endpoint, text] of [
   ['/participants', '/zev/participants/', 'Participant A'],
   ['/tariffs', '/tariffs/tariffs/series/', 'Tariff 42'],

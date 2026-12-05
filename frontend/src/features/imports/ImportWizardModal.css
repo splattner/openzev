@@ -4,3 +4,74 @@
   border: 1px solid var(--border-default);
   border-radius: 6px;
 }
+
+.import-wizard-stack {
+  gap: var(--space-12);
+}
+
+.import-wizard-sections {
+  gap: 1.1rem;
+}
+
+.import-file-preview {
+  gap: var(--space-8);
+}
+
+.import-wizard-step {
+  font-size: 0.9rem;
+}
+
+.import-wizard-note {
+  font-size: 0.85rem;
+}
+
+.import-wizard-hint {
+  font-size: 0.82rem;
+}
+
+.import-file-card {
+  --compact-sheet-pad-block: 0.6rem;
+  --compact-sheet-pad-inline: 0.8rem;
+}
+
+.import-file-card > .field-error {
+  margin: 0.4rem 0 0;
+}
+
+.import-detection {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-8) var(--space-16);
+  align-items: center;
+  justify-content: space-between;
+}
+
+.import-detection-undetected {
+  margin-top: 0.3rem;
+}
+
+.import-file-card > .actions-row {
+  gap: 0.6rem;
+}
+
+.import-wizard-actions {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.6rem;
+}
+
+.import-wizard-offset {
+  margin-top: 0.4rem;
+}
+
+.import-overwrite {
+  gap: var(--space-8);
+}
+
+.import-overwrite > input {
+  margin-top: 0.2rem;
+}
+
+.import-overwrite small {
+  display: block;
+}
