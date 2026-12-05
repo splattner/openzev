@@ -1,5 +1,39 @@
 # Changelog
 
+## [1.33.0](https://github.com/splattner/openzev/compare/v1.32.0...v1.33.0) (2026-12-05)
+
+
+### Features
+
+* **frontend:** forest phone app bar, like the sidebar ([#1388](https://github.com/splattner/openzev/issues/1388)) ([52d2901](https://github.com/splattner/openzev/commit/52d29013391c20177c07bb46c4c1b0817ce29ed8))
+* **invoices:** serve allowed invoice actions from the workflow ([#1336](https://github.com/splattner/openzev/issues/1336)) ([55bd74c](https://github.com/splattner/openzev/commit/55bd74c1b1f05b84f61de711e6fa2bde3ce3acb2))
+* **metering:** export daily metering totals as CSV ([#1357](https://github.com/splattner/openzev/issues/1357)) ([c5c734f](https://github.com/splattner/openzev/commit/c5c734fe07d687d95dd2c62997ffb92db64ab672)), closes [#649](https://github.com/splattner/openzev/issues/649)
+
+
+### Bug Fixes
+
+* **auth:** use the shared dialog for public registration ([#1384](https://github.com/splattner/openzev/issues/1384)) ([587f998](https://github.com/splattner/openzev/commit/587f998dfcfb662ee3627801147dd57949ab1255))
+* **frontend:** align responsive admin form fields ([#1386](https://github.com/splattner/openzev/issues/1386)) ([c2954f1](https://github.com/splattner/openzev/commit/c2954f1d91b66f3a60b194ec97586dba45e5496e))
+* **frontend:** format fixed tariff fees through formatChf ([#1348](https://github.com/splattner/openzev/issues/1348)) ([f1ea5ff](https://github.com/splattner/openzev/commit/f1ea5ff6b76bcf20b602fe5985415b0724157580))
+* **frontend:** keep detail panes clear of sticky shell bars ([#1385](https://github.com/splattner/openzev/issues/1385)) ([390aed9](https://github.com/splattner/openzev/commit/390aed92c0a553823bbe85f92dbc2b2d6b2c33a3))
+* **frontend:** refresh views left stale by invoice delete, community save and feature toggles ([#1353](https://github.com/splattner/openzev/issues/1353)) ([b119ead](https://github.com/splattner/openzev/commit/b119eadcdfc730332c6b61f3becd9a9cc1c90761))
+* **inbox:** correct backfill advice and keep going on a storage error ([#1389](https://github.com/splattner/openzev/issues/1389)) ([a010a63](https://github.com/splattner/openzev/commit/a010a63123623e2beeb17538d762edbb0fea682e))
+* **inbox:** prevent resends when the document email audit fails ([#1331](https://github.com/splattner/openzev/issues/1331)) ([598d5df](https://github.com/splattner/openzev/commit/598d5df8fdaf9b61bde3f0cad80ddd8e5e2c70cc))
+* **invoices:** check invoice status before queueing invoice emails ([#1356](https://github.com/splattner/openzev/issues/1356)) ([3bb6040](https://github.com/splattner/openzev/commit/3bb604063b9fc9da9b207f2188938de7c9796840)), closes [#1342](https://github.com/splattner/openzev/issues/1342)
+* **invoices:** correct blended percentage display ([#1333](https://github.com/splattner/openzev/issues/1333)) ([41a938b](https://github.com/splattner/openzev/commit/41a938bd9572c5e26bc76e06dcab478940a9c2c1))
+* **invoices:** draft rows respect regeneration blockers ([#1338](https://github.com/splattner/openzev/issues/1338)) ([aaeb7bf](https://github.com/splattner/openzev/commit/aaeb7bf7a9054bc03afc91fabfaf10b38943be2f))
+* **invoices:** drop the cached detail on billing-period delete ([#1376](https://github.com/splattner/openzev/issues/1376)) ([de1ccfa](https://github.com/splattner/openzev/commit/de1ccfa48c13ac9b051a99d0c8bb9668d9441eb6))
+* **invoices:** readiness reports drafts that block regeneration ([#1335](https://github.com/splattner/openzev/issues/1335)) ([88e147d](https://github.com/splattner/openzev/commit/88e147dff0d9f10cbb742f2a687f58d5d85fd8b9))
+* **metering:** reject invalid CSV configuration safely ([#1379](https://github.com/splattner/openzev/issues/1379)) ([ae7d45e](https://github.com/splattner/openzev/commit/ae7d45efe9bc7385279216adf228d944ea734ef8))
+* **metering:** share daily CSV row interpretation ([#1339](https://github.com/splattner/openzev/issues/1339)) ([19db943](https://github.com/splattner/openzev/commit/19db943938a23bc9cd4eb1ee07d0ae3371d41d1a))
+* **tariffs:** show stored per-kWh prices at three to five decimals everywhere ([#1369](https://github.com/splattner/openzev/issues/1369)) ([0e132e2](https://github.com/splattner/openzev/commit/0e132e2153e0d64c848ec1d1cd8e0763dd2da026))
+* **zev:** count only active accounts as a ZEV's managers ([#1371](https://github.com/splattner/openzev/issues/1371)) ([8645752](https://github.com/splattner/openzev/commit/8645752d10bb2ca68c197fb36000b5b797442950))
+
+
+### Performance Improvements
+
+* **metering:** reuse standard CSV preview interpretations ([#1382](https://github.com/splattner/openzev/issues/1382)) ([1976a55](https://github.com/splattner/openzev/commit/1976a55b8be26993a5c7ab072ee7cc6e7b97a177))
+
 ## [1.32.0](https://github.com/splattner/openzev/compare/v1.31.0...v1.32.0) (2026-11-24)
 
 
