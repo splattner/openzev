@@ -6,6 +6,8 @@ import { Badge } from '../components/Badge'
 import { ConfirmDialog, consumeReportedError, useConfirmDialog } from '../components/ConfirmDialog'
 import { DataTable } from '../components/DataTable'
 import { EmptyState } from '../components/EmptyState'
+import { Notice } from '../components/Notice'
+import { PageSkeleton } from '../components/PageSkeleton'
 import { formatShortDate, useAppSettings } from '../lib/appSettings'
 import { deleteInvoice, fetchInvoices } from '../lib/api/invoices'
 import { formatApiError } from '../lib/api/errors'
@@ -146,15 +148,26 @@ export function AdminInvoicesContent() {
         [t, handleDelete, deleteMutation.isPending],
     )
 
+    if (invoicesQuery.isError && !invoicesQuery.data) {
+        return (
+            <Notice tone="error" onRetry={() => void invoicesQuery.refetch()} isRetrying={invoicesQuery.isFetching}>
+                {t('adminInvoices.loadError')}
+            </Notice>
+        )
+    }
+    if (invoicesQuery.isLoading) return <PageSkeleton variant="table" />
     if (invoicesQuery.isSuccess && invoices.length === 0) {
         return <EmptyState titleKey="adminInvoices.empty" descriptionKey="adminInvoices.emptyDescription" />
     }
 
     return (
         <div className="page-stack">
+            {invoicesQuery.isError && (
+                <Notice tone="warning" onRetry={() => void invoicesQuery.refetch()} isRetrying={invoicesQuery.isFetching}>
+                    {t('common.refreshError')}
+                </Notice>
+            )}
             <section className="card">
-                {invoicesQuery.isLoading && <p>{t('adminInvoices.loading')}</p>}
-                {invoicesQuery.isError && <p className="text-error">{t('adminInvoices.loadError')}</p>}
                 {invoices.length > 0 && (
                     <div className="page-stack sheet-table-body">
                         <div className="list-filters">

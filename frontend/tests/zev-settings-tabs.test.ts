@@ -541,7 +541,7 @@ describe('ZEV settings routed form', () => {
 
         state.emailError = true
         const { container: failed } = await renderAt('/zev-settings/documents')
-        await waitForText(failed, 'common.error')
+        await waitForText(failed, 'pages.zevSettings.emailTemplateLoadError')
         await clickTab(failed, 'general')
         const input = generalInput(failed)!
         setField(input, 'Still editable')

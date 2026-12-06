@@ -519,6 +519,10 @@ two-factor card (`TwoFactorSection`). Panels stay mounted while hidden, because 
 new API key are shown once in component state and would otherwise be lost on a tab switch. The
 enrolment gate links to `/account?tab=security`.
 
+Until the MFA status has loaded, the card keeps its heading and shows a `lines` `PageSkeleton`;
+if the request fails it shows `Notice tone="error"` (`account.mfa.loadError`) with **Retry** instead
+of loading forever.
+
 The **Security** tab's two-factor card contains:
 
 - **Passkeys** — list with nickname, created and last-used dates, a rename and a remove action,

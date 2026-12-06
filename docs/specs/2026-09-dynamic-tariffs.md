@@ -813,7 +813,11 @@ positive coverage and maintenance-link permissions.
   `DynamicPriceHistoryPanel` is shown inline in the tariff detail pane
   (`compact`). It exposes a seven-day default/31-day maximum date window (opened
   for a tariff: the last 30 days within its validity), summary statistics, a step
-  chart, explicit coverage gaps, and a paginated interval table. The inline
+  chart, explicit coverage gaps, and a paginated interval table. Without loaded
+  prices (a failed first load, or no range yet) the table is left out rather than
+  claiming there are none; the failure shows `Notice tone="error"` with Retry, and
+  a failed refresh keeps the loaded prices under the catalogue's refresh warning
+  (§10.2), both covered by `dynamic-price-history-paging.test.ts`. The inline
   chart passes up to six Swiss-midnight tick candidates to the axis and grid.
   `ReferenceArea` shades elapsed gaps, and the chart's accessible label gives
   the date window, price range and missing dates. The chart tooltip shows

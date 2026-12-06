@@ -7,6 +7,8 @@ import { queryKeys } from '../../lib/api/queryKeys'
 import { formatDateTime, useAppSettings } from '../../lib/appSettings'
 import { DetailPane } from '../../components/DetailPane'
 import { Disclosure } from '../../components/Disclosure'
+import { Notice } from '../../components/Notice'
+import { PageSkeleton } from '../../components/PageSkeleton'
 import { auditActionLabel, auditActorLabel, auditTargetLabel } from './auditEventText'
 import { ChangesDiff } from './ChangesDiff'
 
@@ -46,8 +48,12 @@ export function AuditEventPane({ eventId, onClose, titleRef }: AuditEventPanePro
     return (
         <DetailPane title={t('pages.auditLogs.detail.title')} onClose={onClose} titleRef={titleRef}>
             <div className="detail-pane-body page-stack">
-                {eventQuery.isLoading && <p>{t('pages.auditLogs.detail.loading')}</p>}
-                {eventQuery.isError && <p className="text-error">{t('pages.auditLogs.detail.loadError')}</p>}
+                {eventQuery.isLoading && <PageSkeleton variant="lines" />}
+                {eventQuery.isError && !event && (
+                    <Notice tone="error" onRetry={() => void eventQuery.refetch()} isRetrying={eventQuery.isFetching}>
+                        {t('pages.auditLogs.detail.loadError')}
+                    </Notice>
+                )}
 
                 {event && (
                     <>

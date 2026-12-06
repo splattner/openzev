@@ -24,6 +24,9 @@ import {
     filterCredentials,
     type CredentialFilter,
 } from './credentials'
+import { EmptyState } from '../../components/EmptyState'
+import { Notice } from '../../components/Notice'
+import { PageSkeleton } from '../../components/PageSkeleton'
 
 const EXPIRY_CHOICES: Array<{ days: number | null; labelKey: string }> = [
     { days: 30, labelKey: 'account.apiKeys.expiry30' },
@@ -72,7 +75,9 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
     const credentials = query.data?.credentials ?? []
     const canCreateAnalytics = query.data?.can_create.analytics ?? false
     const counts = credentialCounts(credentials)
-    const visible = filterCredentials(credentials, filter)
+    // A filter whose last credential was revoked falls back to all, rather than to an empty list.
+    const activeFilter = counts[filter] > 0 ? filter : 'all'
+    const visible = filterCredentials(credentials, activeFilter)
 
     function refresh() {
         void queryClient.invalidateQueries({ queryKey: queryKeys.auth.credentials() })
@@ -204,13 +209,22 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
             )}
             {creating === null && <small className="muted" style={{ display: 'block', marginBottom: '1rem' }}>{t('account.tokens.energyDataHint')}</small>}
 
-            <FilterTabs label={t('account.tokens.filterLabel')} tabs={tabs} value={filter} onChange={setFilter} />
+            <FilterTabs label={t('account.tokens.filterLabel')} tabs={tabs} value={activeFilter} onChange={setFilter} />
 
-            {query.isLoading && <p className="muted">{t('common.loading')}</p>}
-            {query.isError && <p className="muted" role="alert">{t('common.error')}</p>}
-            {!query.isLoading && !query.isError && credentials.length === 0 && (
-                <p className="muted">{t('account.tokens.empty')}</p>
+            {query.isError && query.data && (
+                <Notice tone="warning" onRetry={() => void query.refetch()} isRetrying={query.isFetching}>
+                    {t('common.refreshError')}
+                </Notice>
             )}
+            {query.isLoading ? (
+                <PageSkeleton variant="tableRows" />
+            ) : query.isError && !query.data ? (
+                <Notice tone="error" onRetry={() => void query.refetch()} isRetrying={query.isFetching}>
+                    {t('account.tokens.loadError')}
+                </Notice>
+            ) : credentials.length === 0 ? (
+                <EmptyState titleKey="account.tokens.emptyTitle" />
+            ) : null}
 
             <ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>
                 {visible.map((credential) => {

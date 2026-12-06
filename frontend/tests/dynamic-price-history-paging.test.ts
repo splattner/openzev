@@ -139,3 +139,25 @@ describe('the fetched-price table in the tariff pane', () => {
         expect(container.querySelector('.data-table-footer')).toBeNull()
     })
 })
+
+describe('the price history when the load fails', () => {
+    it('says so with a retry, without an empty table claiming there are no prices', async () => {
+        api.fetchDynamicPriceHistory.mockRejectedValueOnce(new Error('offline'))
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+        await act(async () => {
+            root.render(createElement(QueryClientProvider, { client }, createElement(DynamicPriceHistoryPanel, { source: SOURCE, compact: false })))
+        })
+        await flush()
+
+        const alert = container.querySelector<HTMLElement>('[role="alert"]')!
+        expect(alert.textContent).toContain('pages.dynamicSources.history.loadError')
+        expect(container.querySelector('table')).toBeNull()
+        expect(container.textContent).not.toContain('pages.dynamicSources.history.empty')
+
+        api.fetchDynamicPriceHistory.mockResolvedValue(history(3))
+        await act(async () => alert.querySelector('button')!.click())
+        await flush()
+        expect(container.querySelector('[role="alert"]')).toBeNull()
+        expect(bodyRows()).toHaveLength(3)
+    })
+})

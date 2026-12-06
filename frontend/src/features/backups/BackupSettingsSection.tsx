@@ -41,7 +41,7 @@ export function BackupSettingsSection() {
                     <p className="muted m-0">{t('pages.backups.intro')}</p>
 
                     {status?.stale && (
-                        <div className="error-banner">
+                        <Notice tone="error" role="status">
                             <strong>{t('pages.backups.status.staleTitle')}</strong>
                             <div>
                                 {status.age_hours == null
@@ -51,18 +51,18 @@ export function BackupSettingsSection() {
                                           interval: status.schedule_interval_hours ?? 0,
                                       })}
                             </div>
-                        </div>
+                        </Notice>
                     )}
 
                     {status?.encryption_key_problem ? (
-                        <div className="error-banner">
+                        <Notice tone="error" role="status">
                             {t('pages.backups.status.keyProblem', { problem: status.encryption_key_problem })}
-                        </div>
+                        </Notice>
                     ) : status && !status.encrypted && status.encryption_required ? (
-                        <div className="error-banner">
+                        <Notice tone="error" role="status">
                             <strong>{t('pages.backups.status.blockedTitle')}</strong>
                             <div>{t('pages.backups.status.blocked')}</div>
-                        </div>
+                        </Notice>
                     ) : status && !status.encrypted ? (
                         <div className="warning-text" role="status">
                             <p className="m-0"><strong>{t('pages.backups.status.unencryptedTitle')}</strong></p>

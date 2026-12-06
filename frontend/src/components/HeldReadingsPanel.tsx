@@ -10,6 +10,8 @@ import { conditionLabel, formatMeteringTimestamp } from '../lib/meteringLabels'
 import { formatNumber } from '../lib/numbers'
 import type { HeldMeteringReading } from '../types/api'
 import { TablePaginationFooter } from './TablePaginationFooter'
+import { Notice } from './Notice'
+import { PageSkeleton } from './PageSkeleton'
 
 export function HeldReadingsPanel({
     meteringPointId,
@@ -74,18 +76,17 @@ export function HeldReadingsPanel({
 
             {visible && (
                 <>
+                    {query.isError && query.data && (
+                        <Notice tone="warning" onRetry={() => void query.refetch()} isRetrying={query.isFetching}>
+                            {t('common.refreshError')}
+                        </Notice>
+                    )}
                     {query.isLoading ? (
-                        <div className="held-readings-status muted">
-                            {t('pages.meteringData.rawTable.heldLoading')}
-                        </div>
-                    ) : query.isError ? (
-                        <div className="error-banner">
-                            {t('pages.meteringData.rawTable.heldError')}{' '}
-                            <button type="button" className="button button-secondary button-compact"
-                                disabled={query.isFetching} onClick={() => void query.refetch()}>
-                                {t('common.retry')}
-                            </button>
-                        </div>
+                        <PageSkeleton variant="tableRows" />
+                    ) : query.isError && !query.data ? (
+                        <Notice tone="error" onRetry={() => void query.refetch()} isRetrying={query.isFetching}>
+                            {t('pages.meteringData.rawTable.heldError')}
+                        </Notice>
                     ) : rows.length === 0 ? (
                         <div className="held-readings-status muted">
                             {t(importBatch ? 'pages.imports.protocol.heldEmpty' : 'pages.meteringData.rawTable.heldEmpty')}

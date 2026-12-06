@@ -71,7 +71,7 @@ function respond(credentials: AccessCredential[], canAnalytics = true) {
 
 async function mount() {
     const view = await renderWithProviders(createElement(TokensSection, { onRevoke, onRotate }), cleanups)
-    await waitForCondition(() => view.container.querySelector('[data-testid^="credential-"]') !== null || view.container.textContent!.includes('account.tokens.empty'), 'the list')
+    await waitForCondition(() => view.container.querySelector('[data-testid^="credential-"]') !== null || view.container.textContent!.includes('account.tokens.emptyTitle'), 'the list')
     return view
 }
 
@@ -141,7 +141,20 @@ describe('TokensSection list', () => {
         respond([])
         const { container } = await mount()
 
-        expect(container.textContent).toContain('account.tokens.empty')
+        expect(container.textContent).toContain('account.tokens.emptyTitle')
+    })
+
+    it('says the list could not be loaded instead of claiming there is nothing, and retries', async () => {
+        credentialsApi.fetchMyCredentials.mockRejectedValueOnce(new Error('offline'))
+        const { container } = await renderWithProviders(createElement(TokensSection, { onRevoke, onRotate }), cleanups)
+        await waitForCondition(() => container.querySelector('[role="alert"]') !== null, 'the load error')
+
+        const alert = container.querySelector<HTMLElement>('[role="alert"]')!
+        expect(alert.textContent).toContain('account.tokens.loadError')
+        expect(container.textContent).not.toContain('account.tokens.emptyTitle')
+
+        await click(buttonWith(alert, 'common.retry'))
+        await waitForCondition(() => container.querySelector('[data-testid^="credential-"]') !== null, 'the list after retry')
     })
 
     it('offers rotate and a link to the source for an energy token, and only revoke for the others', async () => {

@@ -254,8 +254,11 @@ aborts/disposes old document state and generates only the active document.
 **File:** `frontend/src/features/reports/AnnualReportSection.tsx`
 
 - Query: `useQuery({ queryKey: queryKeys.invoices.annualReport(zevId, year), queryFn: () => fetchAnnualReport({ zev_id: zevId, year }) })`
-- Pending: `PageSkeleton variant="cardList"`. Error: card with
-  `role="alert"` and `pages.reports.annualReport.error`. `has_data === false`:
+- Pending: `PageSkeleton variant="cardList"`. Error without a loaded report:
+  `Notice tone="error"` (`role="alert"`) with `pages.reports.annualReport.error`
+  and **Retry** (`refetch`); a failed refresh keeps the report under the
+  catalogue's refresh warning (SPEC-2026-ui-patterns-and-component-catalog
+  §10.2). `has_data === false`:
   `EmptyState` with `annualReport.noData` (`{ year }`) as title and
   `annualReport.noDataHint`, plus a link to `/metering/imports`
   (`annualReport.importAction`) when `canWriteSelectedCommunity`; the document
@@ -279,7 +282,12 @@ aborts/disposes old document state and generates only the active document.
   net-metered participant, so it renders `—` here too; that row's name cell
   also gets a `BehindMeterBadge` (`behindMeter.participantHint`). A `tfoot`
   total row appears when `savings_total_chf` is set, followed by an
-  explanatory note (`participants.note`).
+  explanatory note (`participants.note`). A year with data but no
+  participant rows shows an `EmptyState` titled `participants.emptyTitle`:
+  for a writer with the same import link and no description, otherwise with
+  `participants.emptyDescription` (readings must be imported first) and no
+  link. `ParticipantSavingsCard` receives the permission as `canImport` from
+  `AnnualReportSection` rather than reading it again.
 - kWh is shown whole (`formatKwh(v, {maxDecimals: 0})` + ` kWh`), percentages
   with `formatPercent`, money with `formatChf`.
 
@@ -443,7 +451,8 @@ selected-producer exports, mixed personal/community energy and separate ZEV pool
   hint, savings, table rows, `—` for rows without savings, and the footer
   total; the no-data empty state with documents still available, its
   import link for a writer and none for a viewer; the error
-  alert; and (SPEC-2026-behind-the-meter-generation) a net-metered
+  alert with its retry bringing the report back; the participant empty
+  state per audience; and (SPEC-2026-behind-the-meter-generation) a net-metered
   participant's row rendering `—` plus the `behindMeter.badge`, and the
   `behindMeter.zevNote` note under the KPI row when the top-level flag is set.
 - `tests/annual-statements-export.test.ts`: the page-level export tests render

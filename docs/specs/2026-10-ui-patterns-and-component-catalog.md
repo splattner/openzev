@@ -572,6 +572,22 @@ the workflow status.
 | Form failure | Inline field errors or `Notice`; keep values |
 | Action completed | Brief `useToast`, not duplicating permanent page information |
 
+A section that loads on its own inside a page (a card with its own query)
+keeps its heading and owns these states in place of its content. While loading
+it shows a `PageSkeleton` of the content's shape: `tableRows` for a table
+inside the card (`table` when the section has no card of its own), `lines` for
+a form, a detail or a status line. On an initial failure (`isError` without
+data) it shows `Notice tone="error"` naming what failed, with a retry that
+calls the query's `refetch`. A failed refresh keeps the loaded content with
+`Notice tone="warning"` (`common.refreshError`, with the same retry) above it.
+A successful empty list shows `EmptyState`; its description is left out when
+the title and the action already say everything. A failed load never falls
+through to the empty state or to a skeleton that never ends. Counts, "none"
+values and other summaries derived from a list render only once the list has
+loaded. Form, save and other action errors use `Notice tone="error"` too, so
+they are announced; a banner that describes a standing configuration state
+rather than something that just happened passes `role="status"`.
+
 Prefer the concrete condition or next step over vague workflow text:
 "Processing…" only for work that is running, not as a stand-in for "Awaiting
 review". Keep important explanations visible and add an action when one exists.

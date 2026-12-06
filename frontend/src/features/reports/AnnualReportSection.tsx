@@ -11,6 +11,7 @@ import { formatMonthName } from '../../lib/dates'
 import { formatChf, formatChfAmount, formatKwh, formatPercent, formatPercentFigure } from '../../lib/numbers'
 import { behindMeterHintKey, grossRate } from '../../lib/supplementary'
 import { EmptyState } from '../../components/EmptyState'
+import { Notice } from '../../components/Notice'
 import { StatCard } from '../../components/StatCard'
 import { PageSkeleton } from '../../components/PageSkeleton'
 import { BehindMeterBadge } from '../../components/BehindMeterBadge'
@@ -41,11 +42,11 @@ export function AnnualReportSection({ zevId, year }: AnnualReportSectionProps) {
     })
 
     if (reportQuery.isPending) return <PageSkeleton variant="cardList" />
-    if (reportQuery.isError) {
+    if (reportQuery.isError && !reportQuery.data) {
         return (
-            <section className="card">
-                <p className="error-text m-0" role="alert">{t('pages.reports.annualReport.error')}</p>
-            </section>
+            <Notice tone="error" onRetry={() => void reportQuery.refetch()} isRetrying={reportQuery.isFetching}>
+                {t('pages.reports.annualReport.error')}
+            </Notice>
         )
     }
 
@@ -65,9 +66,14 @@ export function AnnualReportSection({ zevId, year }: AnnualReportSectionProps) {
 
     return (
         <>
+            {reportQuery.isError && (
+                <Notice tone="warning" onRetry={() => void reportQuery.refetch()} isRetrying={reportQuery.isFetching}>
+                    {t('common.refreshError')}
+                </Notice>
+            )}
             <AnnualReportKpis report={report} />
             <AnnualTrendCard report={report} />
-            <ParticipantSavingsCard report={report} />
+            <ParticipantSavingsCard report={report} canImport={canWriteSelectedCommunity} />
             <ProducerUpliftCard report={report} />
         </>
     )
@@ -190,7 +196,7 @@ function AnnualTrendCard({ report }: { report: AnnualReport }) {
     )
 }
 
-function ParticipantSavingsCard({ report }: { report: AnnualReport }) {
+function ParticipantSavingsCard({ report, canImport }: { report: AnnualReport; canImport: boolean }) {
     const { t } = useTranslation()
     const savingsSort = useTableSorting(report.participants, {
         participant: row => row.participant_name,
@@ -206,7 +212,13 @@ function ParticipantSavingsCard({ report }: { report: AnnualReport }) {
             <h3 className="mt-0">{t('pages.reports.annualReport.participants.title')}</h3>
             <p className="muted">{t('pages.reports.annualReport.participants.description')}</p>
             {report.participants.length === 0 ? (
-                <p className="muted">{t('pages.reports.annualReport.participants.empty')}</p>
+                <EmptyState
+                    titleKey="pages.reports.annualReport.participants.emptyTitle"
+                    descriptionKey={canImport ? undefined : 'pages.reports.annualReport.participants.emptyDescription'}
+                    actions={canImport ? [
+                        { labelKey: 'pages.reports.annualReport.importAction', variant: 'secondary', to: '/metering/imports' },
+                    ] : undefined}
+                />
             ) : (
                 <div className="table-scroll">
                     <table className="participant-table participant-table--static">

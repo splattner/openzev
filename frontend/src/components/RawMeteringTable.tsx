@@ -25,6 +25,7 @@ import type {
     RawMeteringDailyRow,
     RawMeteringReading,
 } from '../types/api'
+import { Notice } from './Notice'
 
 // ── Anomaly detection (#652) ──────────────────────────────────────────────────
 //
@@ -446,10 +447,19 @@ function RawDayDetail({
     return (
         <tr id={id}>
             <td colSpan={colSpan} className="raw-metering-detail-cell">
+                {query.isError && query.data && (
+                    <Notice tone="warning" onRetry={() => void query.refetch()} isRetrying={query.isFetching}>
+                        {t('common.refreshError')}
+                    </Notice>
+                )}
                 {query.isLoading ? (
-                    <div className="raw-metering-detail-status muted">{t('pages.meteringData.loadingRawTable')}</div>
-                ) : query.isError ? (
-                    <div className="raw-metering-detail-status error-banner">{t('pages.meteringData.rawTableError')}</div>
+                    <div className="raw-metering-detail-status"><PageSkeleton variant="tableRows" /></div>
+                ) : query.isError && !query.data ? (
+                    <div className="raw-metering-detail-status">
+                        <Notice tone="error" onRetry={() => void query.refetch()} isRetrying={query.isFetching}>
+                            {t('pages.meteringData.rawTableError')}
+                        </Notice>
+                    </div>
                 ) : readings.length === 0 ? (
                     <div className="raw-metering-detail-status muted">{t('pages.meteringData.noRawReadings')}</div>
                 ) : (
@@ -640,10 +650,17 @@ export function RawMeteringTable({
                 )}
             </div>
 
+            {summaryQuery.isError && summaryQuery.data && (
+                <Notice tone="warning" onRetry={() => void summaryQuery.refetch()} isRetrying={summaryQuery.isFetching}>
+                    {t('common.refreshError')}
+                </Notice>
+            )}
             {summaryQuery.isLoading ? (
                 <PageSkeleton variant="tableRows" />
-            ) : summaryQuery.isError ? (
-                <div className="error-banner">{t('pages.meteringData.rawTableError')}</div>
+            ) : summaryQuery.isError && !summaryQuery.data ? (
+                <Notice tone="error" onRetry={() => void summaryQuery.refetch()} isRetrying={summaryQuery.isFetching}>
+                    {t('pages.meteringData.rawTableError')}
+                </Notice>
             ) : days.length === 0 ? (
                 <div className="raw-metering-detail-status muted">{t('pages.meteringData.noRawReadings')}</div>
             ) : (

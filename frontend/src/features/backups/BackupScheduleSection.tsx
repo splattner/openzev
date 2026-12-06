@@ -18,6 +18,8 @@ import {
     scheduleToForm,
     type ScheduleFormState,
 } from './backupHelpers'
+import { Notice } from '../../components/Notice'
+import { PageSkeleton } from '../../components/PageSkeleton'
 
 /**
  * When backups run by themselves.
@@ -55,7 +57,13 @@ export function BackupScheduleSection({ status }: { status: BackupStatus | undef
         return (
             <section className="card page-stack">
                 <h3 className="m-0">{t('pages.backups.schedule.title')}</h3>
-                <div className="muted">{t('common.loading')}</div>
+                {scheduleQuery.isError && !saved ? (
+                    <Notice tone="error" onRetry={() => void scheduleQuery.refetch()} isRetrying={scheduleQuery.isFetching}>
+                        {t('pages.backups.schedule.loadError')}
+                    </Notice>
+                ) : (
+                    <PageSkeleton variant="lines" />
+                )}
             </section>
         )
     }
@@ -73,9 +81,9 @@ export function BackupScheduleSection({ status }: { status: BackupStatus | undef
 
             {form.enabled && status && !status.encrypted && (
                 status.encryption_key_problem ? (
-                    <div className="error-banner">{t('pages.backups.schedule.keyProblem', { problem: status.encryption_key_problem })}</div>
+                    <Notice tone="error" role="status">{t('pages.backups.schedule.keyProblem', { problem: status.encryption_key_problem })}</Notice>
                 ) : status.encryption_required ? (
-                    <div className="error-banner">{t('pages.backups.schedule.blocked')}</div>
+                    <Notice tone="error" role="status">{t('pages.backups.schedule.blocked')}</Notice>
                 ) : (
                     <div className="warning-banner">{t('pages.backups.schedule.unencrypted')}</div>
                 )

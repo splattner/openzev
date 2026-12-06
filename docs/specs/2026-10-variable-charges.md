@@ -340,7 +340,9 @@ period overview has loaded (also when the period has no invoice rows). Props: `z
   changes update the ordering. Covered by `frontend/tests/period-charges-sorting.test.ts`.
 - Locked period: no *Add charge* button, no row actions, and a warning `Notice` ("An invoice of this
   period has been approved, so its charges can no longer change"). The table is rendered even when
-  the period has no charges; its single row says so (`pages.charges.emptyPeriod`).
+  the period has no charges; its single row says so (`pages.charges.emptyPeriod`). The first load
+  is a `table` `PageSkeleton`; a failed load is `Notice tone="error"` with **Retry**, and a failed
+  refresh keeps the table under the catalogue's refresh warning (§10.2).
 - Create/edit dialog (`ChargeFormModal`, `chargeForm.ts`): description, amount, date, "Who pays":
   *All participants* | *Selected participants*; participant multi-select when selected; split key
   (hidden for exactly one participant); a participation is named by `participantLabels`: its name, plus

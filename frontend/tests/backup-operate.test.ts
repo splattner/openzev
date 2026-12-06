@@ -355,7 +355,7 @@ describe('checking and deleting a backup\'s file', () => {
     it('does not offer a deleted backup as something to restore from', async () => {
         setup({ jobs: [backup({ artifact_available: false, artifact_deleted_at: '2026-09-22T00:00:00Z' })] })
         // The restore section reads the same list and finds nothing usable in it.
-        expect((await render()).textContent).toContain('pages.backups.restore.noBackups')
+        expect((await render()).textContent).toContain('pages.backups.restore.noBackupsTitle')
     })
 })
 

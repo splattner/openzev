@@ -2,9 +2,8 @@ import { IconActionButton } from '../components/IconActionButton'
 import { SortableHeader, useTableSorting } from '../components/tableSorting'
 import { useEffect, useState, type ChangeEvent, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Skeleton, Switch } from '@mantine/core'
+import { Switch } from '@mantine/core'
 import { AppTabs } from '../components/AppTabs'
-import { useReducedMotion } from '@mantine/hooks'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCheck, faPen, faPlus, faTrash, faXmark } from '@fortawesome/free-solid-svg-icons'
 import { usePageNavigation } from '../lib/usePageNavigation'
@@ -39,6 +38,9 @@ import { MfaPolicySection } from '../features/settings/MfaPolicySection'
 import { VatSettingsSection } from '../features/settings/VatSettingsSection'
 import { PageHeader } from '../components/PageHeader'
 import { FormModalCancelButton } from '../components/FormModalFooter'
+import { Notice } from '../components/Notice'
+import { PageSkeleton } from '../components/PageSkeleton'
+import { EmptyState } from '../components/EmptyState'
 
 type SystemSettingsTab = 'regional' | 'features' | 'oauth' | 'security' | 'vat' | 'backup'
 
@@ -65,7 +67,6 @@ function getValidTab(value: string | null): SystemSettingsTab {
 
 export function AdminSystemSettingsPage() {
     const { t } = useTranslation()
-    const animate = !useReducedMotion()
     const { searchParams, updateParams } = usePageNavigation()
     const queryClient = useQueryClient()
     const { pushToast } = useToast()
@@ -371,9 +372,13 @@ export function AdminSystemSettingsPage() {
                         <p className="muted m-0">{t('features.description')}</p>
                     </div>
 
-                    {featureFlagsQuery.isLoading && <p className="muted">{t('features.loading')}</p>}
-                    {featureFlagsQuery.isError && <p className="error-banner">{t('features.loadError')}</p>}
-                    {!featureFlagsQuery.isLoading && !featureFlagsQuery.isError && flags.length === 0 && <p className="muted">{t('features.empty')}</p>}
+                    {featureFlagsQuery.isLoading && <PageSkeleton variant="tableRows" />}
+                    {featureFlagsQuery.isError && !featureFlagsQuery.data && (
+                        <Notice tone="error" onRetry={() => void featureFlagsQuery.refetch()} isRetrying={featureFlagsQuery.isFetching}>
+                            {t('features.loadError')}
+                        </Notice>
+                    )}
+                    {featureFlagsQuery.isSuccess && flags.length === 0 && <EmptyState titleKey="features.emptyTitle" />}
 
                     {flags.length > 0 && (
                         <div className="table-scroll">
@@ -431,14 +436,13 @@ export function AdminSystemSettingsPage() {
                         </button>
                     </div>
 
-                    {oauthProvidersQuery.isLoading && (
-                        <div className="skeleton-table-rows oauth-loading">
-                            <Skeleton className="skeleton-block" animate={animate} height={14} width="60%" />
-                            <Skeleton className="skeleton-block" animate={animate} height={14} width="40%" />
-                        </div>
+                    {oauthProvidersQuery.isLoading && <PageSkeleton variant="tableRows" />}
+                    {oauthProvidersQuery.isError && !oauthProvidersQuery.data && (
+                        <Notice tone="error" onRetry={() => void oauthProvidersQuery.refetch()} isRetrying={oauthProvidersQuery.isFetching}>
+                            {t('adminSystemSettings.oauth.loadError')}
+                        </Notice>
                     )}
-                    {oauthProvidersQuery.isError && <p className="error-banner">{t('adminSystemSettings.oauth.loadError')}</p>}
-                    {!oauthProvidersQuery.isLoading && !oauthProvidersQuery.isError && providers.length === 0 && <p className="muted">{t('adminOAuth.noProviders')}</p>}
+                    {oauthProvidersQuery.isSuccess && providers.length === 0 && <EmptyState titleKey="adminOAuth.emptyTitle" />}
 
                     {providers.length > 0 && (
                         <div className="table-scroll">
@@ -625,7 +629,7 @@ export function AdminSystemSettingsPage() {
                     />
                     <small className="muted">{t('adminOAuth.fieldTrustMissingEmailVerifiedHint')}</small>
 
-                    {oauthFormError && <div className="error-banner">{oauthFormError}</div>}
+                    {oauthFormError && <Notice tone="error">{oauthFormError}</Notice>}
 
                     <div className="actions-row actions-row-end actions-row-wrap">
                         <FormModalCancelButton onCancel={closeOAuthForm} disabled={oauthMutationPending} icon={<FontAwesomeIcon icon={faXmark} fixedWidth />} />

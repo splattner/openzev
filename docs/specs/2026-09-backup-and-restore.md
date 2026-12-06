@@ -933,6 +933,25 @@ or zero. Failed status refetches retain the cached status with a
 retry warning that identifies the last known status. Initial errors identify
 the backup status request rather than showing a generic failure message.
 
+Destinations, Schedule, Jobs and Restore each own their load states inside their
+card, keeping the heading, as the catalogue describes
+(SPEC-2026-ui-patterns-and-component-catalog §10.2). Their skeletons follow the
+content: `tableRows` for the Destinations and Jobs tables, `lines` for the
+Schedule and Restore forms. A failed first request names what failed, with
+**Retry**: `pages.backups.destinations.loadError`, `schedule.loadError`,
+`jobs.loadError` (Jobs and the Restore form, which read the same jobs query)
+and `restore.historyLoadError` (past restores; the table is otherwise hidden
+while it loads or is empty). Destinations and Jobs keep a loaded list under the
+refresh warning when a refresh fails. Empty lists are `EmptyState`s:
+Destinations (*No destination yet*, with **Add destination**, which replaces
+the header button while the list is empty), Jobs (*No backups yet*, title only;
+the **Back up now** form above it is the action) and Restore (*No restorable
+backups*, with a description, because backups can exist whose file is gone; no
+action). The encryption, stale and blocked banners of this tab describe a
+standing configuration and render as `Notice tone="error" role="status"`, so
+they keep the `error-banner` styling without interrupting as an alert when the
+page opens; a failed restore's outcome and a refused plan are alerts.
+
 ### 7.2 Components (phase 1)
 
 All under `frontend/src/features/backups/`.
@@ -1326,7 +1345,7 @@ the dev worker.
 - `tests/backup-helpers.test.ts` (17) — the payload contract: a blank edit never
   wipes a secret, a clear is explicit, switching kind clears the other kind's
   fields; target formatting; manifest reading; polling and download rules.
-- `tests/backup-settings-section.test.ts` (35) — action focus during pending destination tests and backup checks; natural destination-name and unlimited-retention sorting; chronological start-time sorting across daylight-saving changes; status and integrity priority sorting; independent destination,
+- `tests/backup-settings-section.test.ts` (44) — action focus during pending destination tests and backup checks; natural destination-name and unlimited-retention sorting; chronological start-time sorting across daylight-saving changes; status and integrity priority sorting; independent destination,
   schedule, job and restore access during status loading/failure; status retry,
   cached refetch failure, and the encryption banner in its four states
   (encrypted; plaintext warning where permitted, including non-stale and stale ordering cases; "cannot run"
@@ -1335,7 +1354,10 @@ the dev worker.
   payload; server validation shown inside the form; start-backup rules (blocked
   create disabled with a visible reason, rejected key keeps archive actions
   (download, check, details) enabled and working, stale-page 409 detail shown); job list
-  (download only for local archives, unencrypted badge, failed reason, details).
+  (download only for local archives, unencrypted badge, failed reason, details);
+  failed section loads (jobs and destinations, the schedule, past restores) say
+  what failed with a retry instead of an empty list or a lasting skeleton, and
+  recover on retry.
 - `tests/backup-restore-helpers.test.ts` (10) — `canStartRestore` (clean, needs `force`, **never past a hard conflict**), the name to type, reading a plan, choosing a backup and community, polling.
 - `tests/backup-restore-section.test.ts` (23) — no backup, communities follow the chosen backup, the whole instance never offered; **a preview is a dry run** and remains available when safety-backup encryption blocks a real restore; a deleted community can still be recreated; unlinked accounts named; a refusal shows the reason, the conflicts and no way forward; damaged-archive failures listed; **apply needs the exact name** (case matters); the request carries the safety destination, no `force` unless asked; a chosen destination; none for a community that no longer exists; **`force` required for overridable conflicts and absent for hard ones**; a finished restore reports and refreshes every cache; changing the community resets the flow; history with failed-first status sorting and chronological start-time and source-backup sorting across UTC offsets, undated sources last.
 - `tests/backup-operate-helpers.test.ts` (12) — the schedule form (HH:MM with leading zeros, the request, **the weekday only for weekly**, invalid times refused, a change reported only when the server would store a difference), retention parsing (blank/zero/negative/junk keep everything) and its place in the payload, the four verification states, a finished backup without a file, polling while a check runs.

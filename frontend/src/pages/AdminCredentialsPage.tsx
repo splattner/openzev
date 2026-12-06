@@ -16,6 +16,7 @@ import { apiKeyStatus } from '../features/account/apiKeyStatus'
 import type { AdminAccessCredential, CredentialKind } from '../types/api'
 import { PageHeader } from '../components/PageHeader'
 import { Notice } from '../components/Notice'
+import { EmptyState } from '../components/EmptyState'
 
 type StatusFilter = '' | 'active' | 'expired' | 'revoked'
 type KindFilter = '' | CredentialKind
@@ -71,6 +72,12 @@ export function AdminCredentialsPage({ embedded = false }: { embedded?: boolean 
         colExpires: row => row.expires_at,
     })
     const users = usersQuery.data ?? []
+    const filtered = userFilter !== '' || kindFilter !== '' || statusFilter !== ''
+    function clearFilters() {
+        setUserFilter('')
+        setKindFilter('')
+        setStatusFilter('')
+    }
 
     const revokeMutation = useMutation({
         mutationFn: (credential: AdminAccessCredential) => revokeCredential(credential, { asAdmin: true }),
@@ -122,11 +129,13 @@ export function AdminCredentialsPage({ embedded = false }: { embedded?: boolean 
                 />
             )}
 
-            <div className="stat-grid">
-                <StatCard label={t('pages.adminCredentials.statActive')} value={activeCount} />
-                <StatCard label={t('pages.adminCredentials.statExpiring')} value={expiringCount} />
-                <StatCard label={t('pages.adminCredentials.statRevoked')} value={revokedCount} />
-            </div>
+            {credentialsQuery.data && (
+                <div className="stat-grid">
+                    <StatCard label={t('pages.adminCredentials.statActive')} value={activeCount} />
+                    <StatCard label={t('pages.adminCredentials.statExpiring')} value={expiringCount} />
+                    <StatCard label={t('pages.adminCredentials.statRevoked')} value={revokedCount} />
+                </div>
+            )}
 
             <section className="card">
                 <div className="form-grid" style={{ gap: '1rem' }}>
@@ -165,12 +174,24 @@ export function AdminCredentialsPage({ embedded = false }: { embedded?: boolean 
                 </div>
             </section>
 
+            {credentialsQuery.isError && credentialsQuery.data && (
+                <Notice tone="warning" onRetry={() => void credentialsQuery.refetch()} isRetrying={credentialsQuery.isFetching}>
+                    {t('common.refreshError')}
+                </Notice>
+            )}
             {credentialsQuery.isLoading ? (
                 <PageSkeleton variant="table" />
-            ) : credentialsQuery.isError ? (
-                <Notice tone="error" onRetry={() => void credentialsQuery.refetch()} isRetrying={credentialsQuery.isFetching}>{t('common.error')}</Notice>
+            ) : credentialsQuery.isError && !credentialsQuery.data ? (
+                <Notice tone="error" onRetry={() => void credentialsQuery.refetch()} isRetrying={credentialsQuery.isFetching}>
+                    {t('pages.adminCredentials.loadError')}
+                </Notice>
+            ) : credentials.length === 0 && filtered ? (
+                <EmptyState
+                    titleKey="pages.adminCredentials.noMatchesTitle"
+                    actions={[{ labelKey: 'pages.adminCredentials.clearFilters', variant: 'secondary', onClick: clearFilters }]}
+                />
             ) : credentials.length === 0 ? (
-                <div className="card muted">{t('pages.adminCredentials.empty')}</div>
+                <EmptyState titleKey="pages.adminCredentials.emptyTitle" descriptionKey="pages.adminCredentials.emptyDescription" />
             ) : (
                 <section className="card table-scroll">
                     <table className="data-table">

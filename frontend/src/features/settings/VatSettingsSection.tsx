@@ -15,6 +15,9 @@ import { ConfirmDialog, useConfirmDialog } from '../../components/ConfirmDialog'
 import { StatCard } from '../../components/StatCard'
 import { todayBusinessIso } from '../../lib/dates'
 import type { VatRate, VatRateInput } from '../../types/api'
+import { EmptyState } from '../../components/EmptyState'
+import { Notice } from '../../components/Notice'
+import { PageSkeleton } from '../../components/PageSkeleton'
 
 type VatRateFormState = {
     rate_percent: string
@@ -105,13 +108,15 @@ export function VatSettingsSection() {
     })
     return (
         <div className="page-stack">
-            <section className="stat-grid">
-                <StatCard
-                    label={t('adminVatSettings.stats.active')}
-                    value={activeVatRate ? (Number(activeVatRate.rate) * 100).toFixed(2) : t('adminVatSettings.stats.none')}
-                    unit={activeVatRate ? '%' : undefined}
-                />
-            </section>
+            {vatRatesQuery.data && (
+                <section className="stat-grid">
+                    <StatCard
+                        label={t('adminVatSettings.stats.active')}
+                        value={activeVatRate ? (Number(activeVatRate.rate) * 100).toFixed(2) : t('adminVatSettings.stats.none')}
+                        unit={activeVatRate ? '%' : undefined}
+                    />
+                </section>
+            )}
 
             <section className="card page-stack">
                 <h3 className="mt-0">{editingId ? t('adminVatSettings.editTitle') : t('adminVatSettings.createTitle')}</h3>
@@ -174,10 +179,19 @@ export function VatSettingsSection() {
 
             <section className="page-stack">
                 <h3 className="mt-0">{t('adminVatSettings.listTitle')}</h3>
+                {vatRatesQuery.isError && vatRatesQuery.data && (
+                    <Notice tone="warning" onRetry={() => void vatRatesQuery.refetch()} isRetrying={vatRatesQuery.isFetching}>
+                        {t('common.refreshError')}
+                    </Notice>
+                )}
                 {vatRatesQuery.isLoading ? (
-                    <div className="muted">{t('adminVatSettings.loading')}</div>
+                    <PageSkeleton variant="table" />
+                ) : vatRatesQuery.isError && !vatRatesQuery.data ? (
+                    <Notice tone="error" onRetry={() => void vatRatesQuery.refetch()} isRetrying={vatRatesQuery.isFetching}>
+                        {t('adminVatSettings.loadError')}
+                    </Notice>
                 ) : vatRates.length === 0 ? (
-                    <div className="muted">{t('adminVatSettings.empty')}</div>
+                    <EmptyState titleKey="adminVatSettings.emptyTitle" descriptionKey="adminVatSettings.emptyDescription" />
                 ) : (
                     <div className="table-card">
                         <div className="table-scroll">

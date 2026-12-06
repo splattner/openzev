@@ -1508,7 +1508,12 @@ period rows retain participants without invoices, metering details, eligibility
 and workflow actions; since #862 a participant's own invoices are the rows of
 My documents (SPEC-2026-11-participant-document-inbox §7.1), not a live list;
 `AdminInvoicesContent`
-retains sorting, filtering, pagination, stable row IDs, and confirmed deletion. Deleting an invoice
+retains sorting, filtering, pagination, stable row IDs, and confirmed deletion.
+Its load states follow the catalogue (SPEC-2026-ui-patterns-and-component-catalog
+§10.2): a `table` `PageSkeleton`, an initial failure as `Notice tone="error"`
+(`adminInvoices.loadError`) with **Retry** and never the empty state, and a
+failed refresh keeping the list under the refresh warning
+(`admin-invoices-page.test.ts`, 2 tests). Deleting an invoice
 updates the invoice lists, period overviews and billing cockpit (readiness, readiness list, attention), and
 drops the deleted invoice's cached detail. Invoice numbers link to detail;
 period links carry their exact return period, own links carry `/me/documents`,
@@ -1527,7 +1532,12 @@ BillingEmailsPage keeps ScopeGuard mounted while its invoice query loads or
 fails, so cached-scope warnings and retry remain available.
 
 `BillingEmailsPage` requests the selected ZEV's `approved,sent,paid` invoice
-list with one local filter (`all`, `failed`, `pending`, `sent`). It is the
+list with one local filter (`all`, `failed`, `pending`, `sent`). With no
+emailed invoice at all it shows only an `EmptyState`
+(`pages.billingEmails.emptyTitle` / `emptyDescription`), without the filter;
+when the filter matches nothing it shows an `EmptyState` titled
+`noMatchesTitle` with **Show all** (`showAll`) and hides the table, instead
+of an empty table row (both covered by `billing-email-history.test.ts`). It is the
 canonical email-history surface: **View history** loads `fetchEmailLogs` on
 demand into `EmailLogsModal`; only the latest history request may update
 the modal. History uses `FormModal` for the shared

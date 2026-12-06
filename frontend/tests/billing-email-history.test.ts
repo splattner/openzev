@@ -201,3 +201,30 @@ describe('billing email retry ownership', () => {
         }
     }
 })
+
+describe('billing email states', () => {
+    it('shows an empty state without the filter when nothing was emailed yet', async () => {
+        vi.mocked(fetchInvoices).mockResolvedValue([])
+        await act(async () => { await client.invalidateQueries() })
+        await waitForCondition(() => container.querySelector('.empty-state') !== null, 'the empty state')
+
+        expect(container.querySelector('.empty-state')!.textContent).toContain('pages.billingEmails.emptyTitle')
+        expect(container.querySelector('select')).toBeNull()
+        expect(container.querySelector('.billing-workflow-table')).toBeNull()
+    })
+
+    it('says no email has the chosen status and offers to show all', async () => {
+        const select = container.querySelector('select')!
+        await act(async () => {
+            Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, 'failed')
+            select.dispatchEvent(new Event('change', { bubbles: true }))
+        })
+        const empty = container.querySelector('.empty-state')!
+        expect(empty.textContent).toContain('pages.billingEmails.noMatchesTitle')
+        expect(container.querySelector<HTMLElement>('.table-card')!.hidden).toBe(true)
+
+        await act(async () => Array.from(empty.querySelectorAll('button')).find(button => button.textContent === 'pages.billingEmails.showAll')!.click())
+        expect(container.querySelector('.empty-state')).toBeNull()
+        expect(container.querySelectorAll('.billing-workflow-table tbody tr')).toHaveLength(2)
+    })
+})

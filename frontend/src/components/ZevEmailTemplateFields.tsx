@@ -6,6 +6,8 @@ import { useTranslation } from 'react-i18next'
 import { fetchEmailTemplate } from '../lib/api/invoices'
 import { queryKeys } from '../lib/api/queryKeys'
 import { FieldReference, useTemplateTokenInsertion } from './FieldReference'
+import { Notice } from './Notice'
+import { PageSkeleton } from './PageSkeleton'
 import { TemplateSourceStatus } from './TemplateSourceStatus'
 
 type ZevEmailTemplateFieldsProps = {
@@ -179,9 +181,11 @@ export function ZevEmailTemplateFields({
                         )}
                     </div>
                 ) : globalTemplateQuery.isError ? (
-                    <p className="error-banner" role="alert">{t('common.error')}</p>
+                    <Notice tone="error" onRetry={() => void globalTemplateQuery.refetch()} isRetrying={globalTemplateQuery.isFetching}>
+                        {t('pages.zevSettings.emailTemplateLoadError')}
+                    </Notice>
                 ) : (
-                    <p className="muted" role="status">{t('common.loading')}</p>
+                    <PageSkeleton variant="lines" />
                 )}
             </div>
         </div>

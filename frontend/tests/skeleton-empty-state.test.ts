@@ -115,6 +115,15 @@ describe('PageSkeleton', () => {
         expect(container.querySelectorAll('.mantine-Skeleton-root, .skeleton-block').length).toBe(4)
     })
 
+    it('renders lines variant as three text lines without a card', () => {
+        act(() => {
+            root.render(wrap(createElement(PageSkeleton, { variant: 'lines' })))
+        })
+        expect(container.querySelector('.skeleton-lines')).toBeTruthy()
+        expect(container.querySelectorAll('.mantine-Skeleton-root, .skeleton-block').length).toBe(3)
+        expect(container.querySelector('.card')).toBeFalsy()
+    })
+
     it('renders page variant with eyebrow + title + kpiRow + 2 cards', () => {
         act(() => {
             root.render(wrap(createElement(PageSkeleton, { variant: 'page' })))
@@ -195,6 +204,15 @@ describe('EmptyState', () => {
         const desc = descId ? container.querySelector(`#${CSS.escape(descId)}`) : null
         expect(desc?.tagName).toBe('P')
         expect(desc?.textContent).toBe('pages.zevs.emptyState.description')
+    })
+
+    it('renders no description and no aria-describedby when the title says it all', () => {
+        act(() => {
+            root.render(wrap(createElement(EmptyState, { titleKey: 'pages.zevs.emptyState.title' })))
+        })
+        const section = container.querySelector('section.empty-state')
+        expect(section?.hasAttribute('aria-describedby')).toBe(false)
+        expect(section?.querySelector('p')).toBeNull()
     })
 
     it('passes descriptionOptions through to t() for interpolated descriptions (#642)', () => {
