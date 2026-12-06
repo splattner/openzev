@@ -1149,6 +1149,8 @@ export interface Tariff {
     minimum_price_chf_per_kwh?: string | null
     feed_in_pricing_mode?: 'floor' | 'statutory_premium'
     rmp_source?: string | null
+    /** Feed-in energy only: `add_on` (e.g. HKN) credits beside the base remuneration. */
+    feed_in_role?: FeedInRole
     /** Bounded, duration-weighted display summary for the fetched series. */
     dynamic_price_summary?: DynamicPriceSummary | null
     /** Shared document/display grid base at today clamped to this version's validity. */
@@ -1187,6 +1189,7 @@ export interface TariffInput {
     minimum_price_chf_per_kwh?: string | null
     feed_in_pricing_mode?: 'floor' | 'statutory_premium'
     rmp_source?: string | null
+    feed_in_role?: FeedInRole
 }
 
 /**
@@ -1199,6 +1202,9 @@ export type DynamicTariffType =
     | 'dso' | 'dso_complete' | 'integrated' | 'integrated_complete' | 'feed_in' | 'refund'
 
 export type DynamicApiVersion = 'v1_0_5' | 'v2_0_0' | 'bfe_rmp' | 'bfe_market_price'
+
+/** Whether a feed-in tariff pays the base remuneration or adds to it. */
+export type FeedInRole = 'base' | 'add_on'
 
 /** The technology column a BFE reference-market-price source reads. */
 export type BfeRmpTechnology = 'pv' | 'wasserkraft' | 'windenergie' | 'biomasse'

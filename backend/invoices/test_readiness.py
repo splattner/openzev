@@ -35,8 +35,12 @@ from invoices.readiness import (
 )
 from invoices.test_helpers import make_participant, make_user, make_zev
 from metering.models import MeterReading, ReadingDirection, ReadingResolution
+from tariffs.dynamic.adapters import DynamicApiVersion
+from tariffs.dynamic.bfe_rmp import QUARTERLY_URL
 from tariffs.dynamic.models import DynamicPricePoint, DynamicTariffSource
-from tariffs.models import BillingMode, EnergyType, PeriodType, Tariff, TariffCategory, TariffPeriod
+from tariffs.models import (
+    BillingMode, EnergyType, FeedInPricingMode, FeedInRole, PeriodType, Tariff, TariffCategory, TariffPeriod,
+)
 from testing.helpers import authenticate as auth
 from zev.models import MeteringPoint, MeteringPointAssignment, MeteringPointType
 
@@ -1271,6 +1275,151 @@ class DynamicTariffPricingCoverageTests(ReadinessTestCase):
         )
 
         self.assertEqual(steps["tariffs"]["status"], "ok")
+
+    def test_a_priced_static_tariff_does_not_mask_an_unpriced_dynamic_one(self):
+        # The engine bills every active tariff of a type and refuses the
+        # dynamic one's gap, so a priced static tariff beside it is not enough.
+        static_grid = Tariff.objects.create(
+            zev=self.zev, name="Grid", category=TariffCategory.ENERGY,
+            billing_mode=BillingMode.ENERGY, energy_type=EnergyType.GRID, valid_from=date(2026, 1, 1),
+        )
+        TariffPeriod.objects.create(
+            tariff=static_grid, period_type=PeriodType.FLAT, price_chf_per_kwh=Decimal("0.20000"),
+        )
+        _dynamic_tariff(self.zev)
+
+        steps = self._steps_by_key(
+            compute_readiness(self.zev, date(2026, 1, 1), date(2026, 1, 31))
+        )
+
+        self.assertEqual((steps["tariffs"]["status"], steps["tariffs"]["count"]), ("warn", 31))
+
+
+class PremiumTariffPricingCoverageTests(ReadinessTestCase):
+    """A premium feed-in tariff is priced on a day only when both of its
+    sources are: the market price for the day and the reference price for the
+    day's whole Zurich quarter (feed-in premium spec §7.2)."""
+
+    def setUp(self):
+        super().setUp()
+        self.market = DynamicTariffSource(
+            label="Synthetic BFE day-ahead prices", url="https://example.invalid/bfe-market-prices",
+            api_version=DynamicApiVersion.BFE_MARKET_PRICE, tariff_type=EnergyType.FEED_IN, enabled=False,
+        )
+        # Only the BFE importer (Phase C) may create this source; tests bypass the gate.
+        DynamicTariffSource.objects.bulk_create([self.market])
+        self.reference = DynamicTariffSource.objects.create(
+            label="Quarterly PV reference", url=QUARTERLY_URL, tariff_name="pv",
+            api_version=DynamicApiVersion.BFE_RMP, tariff_type=EnergyType.FEED_IN, enabled=False,
+        )
+        Tariff.objects.create(
+            zev=self.zev, name="Statutory feed-in", category=TariffCategory.ENERGY,
+            billing_mode=BillingMode.ENERGY, energy_type=EnergyType.FEED_IN, valid_from=date(2026, 1, 1),
+            dynamic_source=self.market, rmp_source=self.reference,
+            feed_in_pricing_mode=FeedInPricingMode.STATUTORY_PREMIUM, minimum_price_chf_per_kwh=Decimal("0.06000"),
+        )
+        _store_series(
+            self.market, datetime(2026, 1, 1, tzinfo=ZURICH), datetime(2026, 7, 1, tzinfo=ZURICH),
+        )
+
+    def _tariffs_step(self, start, end):
+        return self._steps_by_key(compute_readiness(self.zev, start, end))["tariffs"]
+
+    def _hkn_add_on(self):
+        hkn = Tariff.objects.create(
+            zev=self.zev, name="HKN", category=TariffCategory.ENERGY, billing_mode=BillingMode.ENERGY,
+            energy_type=EnergyType.FEED_IN, valid_from=date(2026, 1, 1), feed_in_role=FeedInRole.ADD_ON,
+        )
+        TariffPeriod.objects.create(tariff=hkn, period_type=PeriodType.FLAT, price_chf_per_kwh=Decimal("0.01000"))
+
+    def test_both_sources_covering_the_period_is_ok(self):
+        _store_series(
+            self.reference, datetime(2026, 1, 1, tzinfo=ZURICH), datetime(2026, 4, 1, tzinfo=ZURICH),
+            price="0.04210",
+        )
+
+        self.assertEqual(self._tariffs_step(date(2026, 1, 1), date(2026, 1, 31))["status"], "ok")
+
+    def test_a_missing_quarterly_reference_leaves_the_period_uncovered(self):
+        # The market price alone covers January; the engine would refuse
+        # every reading with quarterly_rmp_missing.
+        step = self._tariffs_step(date(2026, 1, 1), date(2026, 1, 31))
+
+        self.assertEqual((step["status"], step["count"]), ("warn", 31))
+
+    def test_a_reference_point_spanning_only_a_month_is_not_the_quarter(self):
+        # Gap-free for January, yet billing refuses a point that is not the quarter's.
+        _store_series(
+            self.reference, datetime(2026, 1, 1, tzinfo=ZURICH), datetime(2026, 2, 1, tzinfo=ZURICH),
+            price="0.04210",
+        )
+
+        step = self._tariffs_step(date(2026, 1, 1), date(2026, 1, 31))
+
+        self.assertEqual((step["status"], step["count"]), ("warn", 31))
+
+    def test_only_the_unpublished_quarter_is_uncovered(self):
+        _store_series(
+            self.reference, datetime(2026, 1, 1, tzinfo=ZURICH), datetime(2026, 4, 1, tzinfo=ZURICH),
+            price="0.04210",
+        )
+
+        step = self._tariffs_step(date(2026, 3, 1), date(2026, 4, 30))
+
+        self.assertEqual((step["status"], step["count"]), ("warn", 30))
+        self.assertEqual(step["detail_data"]["ranges"], [{"from": "2026-04-01", "to": "2026-04-30"}])
+
+    def test_a_market_price_gap_still_counts_with_the_reference_published(self):
+        _store_series(
+            self.reference, datetime(2026, 4, 1, tzinfo=ZURICH), datetime(2026, 7, 1, tzinfo=ZURICH),
+            price="0.06350",
+        )
+        self.market.points.filter(valid_from__lt=datetime(2026, 7, 1, tzinfo=ZURICH)).update(
+            valid_to=datetime(2026, 6, 21, tzinfo=ZURICH),
+        )
+
+        step = self._tariffs_step(date(2026, 6, 1), date(2026, 6, 30))
+
+        self.assertEqual((step["status"], step["count"]), ("warn", 10))
+
+    def test_a_priced_add_on_does_not_mask_a_missing_reference(self):
+        self._hkn_add_on()
+        step = self._tariffs_step(date(2026, 1, 1), date(2026, 1, 31))
+        self.assertEqual((step["status"], step["count"]), ("warn", 31))
+
+        _store_series(
+            self.reference, datetime(2026, 1, 1, tzinfo=ZURICH), datetime(2026, 4, 1, tzinfo=ZURICH),
+            price="0.04210",
+        )
+
+        self.assertEqual(self._tariffs_step(date(2026, 1, 1), date(2026, 1, 31))["status"], "ok")
+
+    def test_a_priced_add_on_does_not_mask_a_market_price_gap(self):
+        self._hkn_add_on()
+        _store_series(
+            self.reference, datetime(2026, 4, 1, tzinfo=ZURICH), datetime(2026, 7, 1, tzinfo=ZURICH),
+            price="0.06350",
+        )
+        self.market.points.update(valid_to=datetime(2026, 6, 21, tzinfo=ZURICH))
+
+        step = self._tariffs_step(date(2026, 6, 1), date(2026, 6, 30))
+
+        self.assertEqual((step["status"], step["count"]), ("warn", 10))
+
+    def test_bulk_matches_single_period_across_a_quarter_boundary(self):
+        self._hkn_add_on()
+        _store_series(
+            self.reference, datetime(2026, 1, 1, tzinfo=ZURICH), datetime(2026, 4, 1, tzinfo=ZURICH),
+            price="0.04210",
+        )
+        march, april = (date(2026, 3, 1), date(2026, 3, 31)), (date(2026, 4, 1), date(2026, 4, 30))
+
+        entries = compute_readiness_many(self.zev, [march[0], april[0]])
+
+        self.assertEqual(entries, [compute_readiness(self.zev, *march), compute_readiness(self.zev, *april)])
+        self.assertEqual(
+            [self._steps_by_key(entry)["tariffs"]["status"] for entry in entries], ["ok", "warn"],
+        )
 
 
 class IntervalChangeTests(ReadinessTestCase):

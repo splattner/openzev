@@ -14,7 +14,7 @@ from invoices.models import InvoiceDynamicSourceEvidence
 from tariffs.dynamic.adapters import DynamicApiVersion
 from tariffs.dynamic.bfe_rmp import QUARTERLY_URL
 from tariffs.dynamic.models import DynamicTariffSource
-from tariffs.models import BillingMode, EnergyType, FeedInPricingMode, Tariff, TariffCategory
+from tariffs.models import BillingMode, EnergyType, FeedInPricingMode, FeedInRole, Tariff, TariffCategory
 from testing import factories
 
 pytestmark = pytest.mark.django_db
@@ -44,7 +44,7 @@ def sources():
     return market, reference_source()
 
 
-def feed_in_tariff(market, reference, *, premium=True) -> Tariff:
+def feed_in_tariff(market, reference, *, premium=True, **fields) -> Tariff:
     pricing = (
         {"dynamic_source": market, "feed_in_pricing_mode": FeedInPricingMode.STATUTORY_PREMIUM,
          "rmp_source": reference}
@@ -52,10 +52,19 @@ def feed_in_tariff(market, reference, *, premium=True) -> Tariff:
         # A transitional plant (Art. 80c EnV): the quarterly reference with a floor.
         else {"dynamic_source": reference}
     )
+    return Tariff.objects.create(**{
+        "name": "Export", "category": TariffCategory.ENERGY,
+        "billing_mode": BillingMode.ENERGY, "energy_type": EnergyType.FEED_IN, "valid_from": date(2027, 1, 1),
+        "minimum_price_chf_per_kwh": Decimal("0.06000"), **pricing, **fields,
+        "zev": fields.get("zev") or factories.ZevFactory(),
+    })
+
+
+def static_feed_in(zev, name="HKN", *, valid_from=date(2027, 1, 1), role=FeedInRole.BASE, **fields) -> Tariff:
+    """A fixed-price feed-in tariff; its price bands do not matter to these checks."""
     return Tariff.objects.create(
-        zev=factories.ZevFactory(), name="Export", category=TariffCategory.ENERGY,
-        billing_mode=BillingMode.ENERGY, energy_type=EnergyType.FEED_IN, valid_from=date(2027, 1, 1),
-        minimum_price_chf_per_kwh=Decimal("0.06000"), **pricing,
+        zev=zev, name=name, category=TariffCategory.ENERGY, billing_mode=BillingMode.ENERGY,
+        energy_type=EnergyType.FEED_IN, valid_from=valid_from, feed_in_role=role, **fields,
     )
 
 
@@ -178,7 +187,8 @@ def test_billed_premium_tariff_keeps_its_reference_source(premium_tariff, admin_
                  "0.06000", id="floor-duplicate"),
 ])
 def test_tariff_copy_keeps_its_feed_in_pricing(sources, admin_client, premium, action, data, minimum):
-    tariff = feed_in_tariff(*sources, premium=premium)
+    # A duplicate is a second base remuneration, so a premium one must start after its source ends.
+    tariff = feed_in_tariff(*sources, premium=premium, valid_to=date(2027, 3, 31) if action == "duplicate" else None)
 
     response = admin_client.post(f"/api/v1/tariffs/tariffs/{tariff.pk}/{action}/", data, format="json")
 
@@ -187,3 +197,136 @@ def test_tariff_copy_keeps_its_feed_in_pricing(sources, admin_client, premium, a
     assert (body["feed_in_pricing_mode"], body["rmp_source"], body["minimum_price_chf_per_kwh"]) == (
         tariff.feed_in_pricing_mode, str(tariff.rmp_source_id) if premium else None, minimum,
     )
+
+
+@pytest.mark.parametrize(("sent", "role"), [
+    pytest.param({}, FeedInRole.BASE, id="default"),
+    pytest.param({"feed_in_role": FeedInRole.ADD_ON}, FeedInRole.ADD_ON, id="add-on"),
+])
+def test_feed_in_role_is_written_through_the_tariff_api(admin_client, sent, role):
+    created = admin_client.post("/api/v1/tariffs/tariffs/", {
+        "zev": str(factories.ZevFactory().pk), "name": "HKN", "category": TariffCategory.ENERGY,
+        "billing_mode": BillingMode.ENERGY, "energy_type": EnergyType.FEED_IN, "valid_from": "2027-01-01",
+        **sent,
+    }, format="json")
+
+    assert created.status_code == 201, created.data
+    assert created.json()["feed_in_role"] == role
+
+
+@pytest.mark.parametrize("fields", [
+    pytest.param({"energy_type": EnergyType.GRID}, id="grid-energy"),
+    pytest.param(
+        {"billing_mode": BillingMode.MONTHLY_FEE, "energy_type": None, "fixed_price_chf": Decimal("5.00")},
+        id="monthly-fee",
+    ),
+])
+def test_add_on_is_limited_to_feed_in_energy(fields):
+    tariff = Tariff(**{
+        "zev": factories.ZevFactory(), "name": "Supplement", "category": TariffCategory.ENERGY,
+        "billing_mode": BillingMode.ENERGY, "energy_type": EnergyType.FEED_IN, "valid_from": date(2027, 1, 1),
+        "feed_in_role": FeedInRole.ADD_ON, **fields,
+    })
+
+    with pytest.raises(ValidationError) as error:
+        tariff.full_clean()
+
+    assert error.value.error_dict["feed_in_role"][0].code == "add_on_feed_in_only"
+
+
+def test_premium_tariff_cannot_be_an_add_on(premium_tariff, admin_client):
+    response = admin_client.patch(
+        f"/api/v1/tariffs/tariffs/{premium_tariff.pk}/", {"feed_in_role": FeedInRole.ADD_ON}, format="json",
+    )
+
+    assert response.status_code == 400, response.data
+    assert ("feed_in_role", "premium_add_on") in error_codes(response)
+
+
+def test_base_feed_in_tariff_may_not_overlap_a_premium_tariff(premium_tariff, admin_client):
+    payload = {
+        "zev": str(premium_tariff.zev_id), "name": "Fixed feed-in", "category": TariffCategory.ENERGY,
+        "billing_mode": BillingMode.ENERGY, "energy_type": EnergyType.FEED_IN,
+        "valid_from": "2026-07-01", "valid_to": "2027-01-01",
+    }
+
+    refused = admin_client.post("/api/v1/tariffs/tariffs/", payload, format="json")
+    assert refused.status_code == 400, refused.data
+    assert ("valid_from", "premium_base_overlap") in error_codes(refused)
+    entry = next(e for e in refused.json()["validation_errors"] if e["code"] == "premium_base_overlap")
+    assert entry["params"] == {"name": premium_tariff.name, "date": "2027-01-01"}
+
+    # Ending the day before the premium starts leaves one base remuneration per day.
+    accepted = admin_client.post("/api/v1/tariffs/tariffs/", {**payload, "valid_to": "2026-12-31"}, format="json")
+    assert accepted.status_code == 201, accepted.data
+
+    # Extending it back into the premium's validity is refused the same way.
+    extended = admin_client.patch(
+        f"/api/v1/tariffs/tariffs/{accepted.json()['id']}/", {"valid_to": None}, format="json",
+    )
+    assert extended.status_code == 400, extended.data
+    assert ("valid_from", "premium_base_overlap") in error_codes(extended)
+
+
+def test_premium_tariff_may_not_overlap_a_base_feed_in_tariff(sources):
+    zev = factories.ZevFactory()
+    static_feed_in(zev, "Fixed feed-in", valid_from=date(2026, 1, 1))
+
+    with pytest.raises(ValidationError) as error:
+        feed_in_tariff(*sources, zev=zev)
+
+    refused = error.value.error_dict["valid_from"][0]
+    assert refused.code == "premium_base_overlap"
+    assert refused.params["name"] == "Fixed feed-in"
+    assert not Tariff.objects.filter(zev=zev, feed_in_pricing_mode=FeedInPricingMode.STATUTORY_PREMIUM).exists()
+
+
+def test_add_on_overlaps_a_premium_tariff_until_it_claims_the_base(premium_tariff, admin_client):
+    hkn = static_feed_in(premium_tariff.zev, role=FeedInRole.ADD_ON)
+
+    response = admin_client.patch(
+        f"/api/v1/tariffs/tariffs/{hkn.pk}/", {"feed_in_role": FeedInRole.BASE}, format="json",
+    )
+
+    assert response.status_code == 400, response.data
+    assert ("valid_from", "premium_base_overlap") in error_codes(response)
+    hkn.refresh_from_db()
+    assert hkn.feed_in_role == FeedInRole.ADD_ON
+
+
+def test_feed_in_tariffs_still_stack_without_a_premium_tariff(sources):
+    zev = factories.ZevFactory()
+    static_feed_in(zev, "Fixed feed-in")
+    static_feed_in(zev, "HKN")
+
+    feed_in_tariff(*sources, premium=False, zev=zev)
+
+    assert zev.tariffs.filter(feed_in_role=FeedInRole.BASE).count() == 3
+
+
+@pytest.mark.parametrize("action", ["new-version", "duplicate"])
+@pytest.mark.parametrize(("data", "role"), [
+    pytest.param({}, FeedInRole.ADD_ON, id="copied"),
+    pytest.param({"feed_in_role": FeedInRole.BASE}, FeedInRole.BASE, id="override"),
+])
+def test_tariff_copy_keeps_its_feed_in_role(admin_client, action, data, role):
+    hkn = static_feed_in(factories.ZevFactory(), role=FeedInRole.ADD_ON)
+    data = {"valid_from": "2027-04-01", **data, **({"name": "HKN 2"} if action == "duplicate" else {})}
+
+    response = admin_client.post(f"/api/v1/tariffs/tariffs/{hkn.pk}/{action}/", data, format="json")
+
+    assert response.status_code == 201, response.data
+    assert response.json()["feed_in_role"] == role
+
+
+def test_copied_add_on_beside_a_premium_tariff_stays_an_add_on(premium_tariff, admin_client):
+    hkn = static_feed_in(premium_tariff.zev, role=FeedInRole.ADD_ON)
+    url = f"/api/v1/tariffs/tariffs/{hkn.pk}/duplicate/"
+
+    copied = admin_client.post(url, {"name": "HKN 2"}, format="json")
+    claimed = admin_client.post(url, {"name": "HKN 3", "feed_in_role": FeedInRole.BASE}, format="json")
+
+    assert copied.status_code == 201, copied.data
+    assert claimed.status_code == 400, claimed.data
+    assert ("valid_from", "premium_base_overlap") in error_codes(claimed)
+

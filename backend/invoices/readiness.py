@@ -16,12 +16,12 @@ from django.db import connection
 from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Window
 from django.db.models.functions import RowNumber, TruncDate
 
-from allocation.validity import business_tz, civil_date, period_window
+from allocation.validity import business_tz, civil_date, period_start_dt, period_window
 from metering.models import MeterReading
 from tariffs.dynamic.fetch import coverage_gaps
 from tariffs.dynamic.models import DynamicTariffSource
 from tariffs.models import BillingMode, EnergyType, Tariff, TariffCategory
-from tariffs.pricing import is_active
+from tariffs.pricing import DynamicSeries, is_active, quarter_bounds, quarterly_reference_price
 from zev.models import PARTY_NAME_FIELDS, MeteringPoint, MeteringPointAssignment, Participant
 from zev.iban import is_valid_iban
 
@@ -296,7 +296,31 @@ def _dynamic_uncovered_days_by_source(
     return uncovered_by_source
 
 
-def _tariff_is_priced_on(tariff: Tariff, day: date, dynamic_uncovered: dict, banded: set) -> bool:
+def _quarterly_reference_missing_days(source_ids: set, start: date, end: date) -> dict:
+    """Days each reference source lacks a point spanning exactly the day's Zurich quarter.
+
+    Checked once per quarter: every day of a quarter resolves the same point.
+    """
+    if not source_ids:
+        return {}
+    span_start, span_end = period_window(start, end)
+    missing_by_source: dict = {}
+    for source_id in source_ids:
+        series = DynamicSeries.load(source_id, start=span_start, end=span_end)
+        missing: set[date] = set()
+        day = start
+        while day <= end:
+            quarter_end = min(quarter_bounds(day)[1] - timedelta(days=1), end)
+            if quarterly_reference_price(series, period_start_dt(day)) is None:
+                missing.update(day + timedelta(days=offset) for offset in range((quarter_end - day).days + 1))
+            day = quarter_end + timedelta(days=1)
+        missing_by_source[source_id] = missing
+    return missing_by_source
+
+
+def _tariff_is_priced_on(
+    tariff: Tariff, day: date, dynamic_uncovered: dict, banded: set, reference_missing: dict,
+) -> bool:
     """Whether ``tariff`` has an actual price to bill with on ``day``.
 
     A static tariff needs at least one price band — the engine falls back to
@@ -304,10 +328,13 @@ def _tariff_is_priced_on(tariff: Tariff, day: date, dynamic_uncovered: dict, ban
     band (any season, any window) counts as coverage. A dynamic tariff instead
     needs its fetched series to have no gap that day: a band existing tells
     you nothing about whether a series was ever fetched, and the engine
-    refuses to bill a gap rather than falling back to anything (#530).
+    refuses to bill a gap rather than falling back to anything (#530). A
+    premium tariff also needs its quarter's reference price.
     """
     if tariff.dynamic_source_id:
-        return day not in dynamic_uncovered.get(tariff.dynamic_source_id, ())
+        if day in dynamic_uncovered.get(tariff.dynamic_source_id, ()):
+            return False
+        return not tariff.rmp_source_id or day not in reference_missing.get(tariff.rmp_source_id, ())
     return tariff.pk in banded
 
 
@@ -317,15 +344,20 @@ def _uncovered_tariff_days(
     start: date,
     end: date,
     dynamic_uncovered: dict | None = None,
+    reference_missing: dict | None = None,
 ) -> list[date]:
     """Days the billing engine cannot price end-to-end.
 
     Every configured energy type — direct or percentage — must be priced every
     day: a priced tariff of one type must not mask a missing one of another.
-    A percentage tariff prices its own energy type through the grid rate, so
-    it needs a priced grid tariff on the days it applies.
+    Nor may it mask an unpriced dynamic tariff of its own type (an HKN add-on
+    beside a premium tariff, say): the engine bills every active tariff and
+    refuses a dynamic one it cannot price. A percentage tariff prices its own
+    energy type through the grid rate, so it needs a priced grid tariff on the
+    days it applies.
     """
     dynamic_uncovered = dynamic_uncovered or {}
+    reference_missing = reference_missing or {}
     needed_types = {t.energy_type for t in energy_tariffs} | {
         t.energy_type for t in pct_tariffs
     }
@@ -336,11 +368,16 @@ def _uncovered_tariff_days(
     uncovered: list[date] = []
     day = start
     while day <= end:
-        covered = {
-            t.energy_type
-            for t in energy_tariffs
-            if is_active(t, day) and _tariff_is_priced_on(t, day, dynamic_uncovered, banded)
-        }
+        priced: set = set()
+        unpriced_dynamic: set = set()
+        for t in energy_tariffs:
+            if not is_active(t, day):
+                continue
+            if _tariff_is_priced_on(t, day, dynamic_uncovered, banded, reference_missing):
+                priced.add(t.energy_type)
+            elif t.dynamic_source_id:
+                unpriced_dynamic.add(t.energy_type)
+        covered = priced - unpriced_dynamic
         pct_active = [
             t
             for t in pct_tariffs
@@ -366,6 +403,7 @@ def _tariffs_step_from_list(
     period_start: date,
     period_end: date,
     dynamic_uncovered: dict | None = None,
+    reference_missing: dict | None = None,
 ) -> StepResult:
     tariffs_link = "/tariffs"
     if not energy and not pct:
@@ -378,7 +416,9 @@ def _tariffs_step_from_list(
             link=tariffs_link,
         )
 
-    uncovered_days = _uncovered_tariff_days(energy, pct, period_start, period_end, dynamic_uncovered)
+    uncovered_days = _uncovered_tariff_days(
+        energy, pct, period_start, period_end, dynamic_uncovered, reference_missing,
+    )
     if not uncovered_days:
         return StepResult("tariffs", "ok", 0)
     ranges: list[dict] = []
@@ -515,6 +555,7 @@ class BulkData:
     energy: list[Tariff]
     pct: list[Tariff]
     dynamic_uncovered: dict  # dynamic source id -> {uncovered day, ...}, span-wide
+    reference_missing: dict  # premium rmp_source id -> {day without its quarter's point, ...}, span-wide
     invoice_rows: list[InvoiceOverlap]
     latest_email_status: dict[int, str]  # per invoice id
     impacts: list[tuple]  # open reading impacts: (invoice id, pid, ps, pe, status, number, name, delivery id, created)
@@ -586,6 +627,9 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
     pct = [t for t in tariffs if t.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY]
     dynamic_source_ids = {t.dynamic_source_id for t in tariffs if t.dynamic_source_id}
     dynamic_uncovered = _dynamic_uncovered_days_by_source(dynamic_source_ids, span_start, span_end)
+    reference_missing = _quarterly_reference_missing_days(
+        {t.rmp_source_id for t in tariffs if t.rmp_source_id}, span_start, span_end,
+    )
     # Newest first per participant so `_bulk_invoice_steps` picks the same
     # invoice as the single-period path when duplicates exist. Bounded to the
     # requested span so old ZEVs don't load their entire invoice history.
@@ -650,6 +694,7 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
         energy=energy,
         pct=pct,
         dynamic_uncovered=dynamic_uncovered,
+        reference_missing=reference_missing,
         invoice_rows=invoices,
         latest_email_status=latest_email_status,
         charges=charges,
@@ -1047,7 +1092,9 @@ def _bulk_period_readiness(
     steps = [
         _bulk_metering(data, period_start, period_end),
         _bulk_assignments(data, period_start, period_end),
-        _tariffs_step_from_list(data.energy, data.pct, period_start, period_end, data.dynamic_uncovered),
+        _tariffs_step_from_list(
+            data.energy, data.pct, period_start, period_end, data.dynamic_uncovered, data.reference_missing,
+        ),
         generation_conflicts,
         _bulk_data_corrections(data, period_start, period_end),
         # Between "generated" and "approved": stale drafts are regenerated before approval.

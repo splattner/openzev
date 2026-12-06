@@ -28,7 +28,9 @@ from testing.sdat import build_block, build_e66
 from tariffs.dynamic.adapters import DynamicApiVersion
 from tariffs.dynamic.bfe_rmp import QUARTERLY_URL
 from tariffs.dynamic.models import DynamicTariffSource
-from tariffs.models import BillingMode, EnergyType, FeedInPricingMode, PeriodType, Tariff, TariffCategory, TariffPeriod
+from tariffs.models import (
+    BillingMode, EnergyType, FeedInPricingMode, FeedInRole, PeriodType, Tariff, TariffCategory, TariffPeriod,
+)
 from testing.helpers import authenticate as auth, make_user, create_managed_zev
 from zev.models import (
     Building,
@@ -1106,8 +1108,15 @@ class DynamicTariffTransferTests(TestCase):
         # The very same shared row, because this instance already had it.
         self.assertEqual(dynamic.dynamic_source_id, source.pk)
 
+    def _hkn_tariff(self, zev, valid_from=date(2026, 1, 1)):
+        """A fixed HKN supplement credited beside the base feed-in remuneration."""
+        return Tariff.objects.create(
+            zev=zev, name="HKN", category=TariffCategory.ENERGY, billing_mode=BillingMode.ENERGY,
+            energy_type=EnergyType.FEED_IN, valid_from=valid_from, feed_in_role=FeedInRole.ADD_ON,
+        )
+
     def _premium_archive(self):
-        """An exported premium tariff, with an invoice that retains both sources."""
+        """An exported premium tariff and its HKN add-on, with an invoice that retains both sources."""
         from tariffs.dynamic.evidence import record_invoice_evidence
 
         zev = build_populated_zev(self.owner, meter_prefix="PREMIUM")
@@ -1129,6 +1138,7 @@ class DynamicTariffTransferTests(TestCase):
             feed_in_pricing_mode=FeedInPricingMode.STATUTORY_PREMIUM,
             minimum_price_chf_per_kwh=Decimal("0.06000"),
         )
+        self._hkn_tariff(zev, valid_from=invoice.period_start)
         record_invoice_evidence(invoice, [tariff])
         return export_and_clear(zev), tariff, market, reference, invoice
 
@@ -1142,6 +1152,10 @@ class DynamicTariffTransferTests(TestCase):
         self.assertEqual(restored.feed_in_pricing_mode, FeedInPricingMode.STATUTORY_PREMIUM)
         self.assertEqual(restored.minimum_price_chf_per_kwh, Decimal("0.06000"))
         self.assertEqual((restored.dynamic_source_id, restored.rmp_source_id), (market.pk, reference.pk))
+        self.assertEqual(
+            dict(imported.tariffs.filter(energy_type=EnergyType.FEED_IN).values_list("name", "feed_in_role")),
+            {tariff.name: FeedInRole.BASE, "HKN": FeedInRole.ADD_ON},
+        )
         evidence = imported.invoices.get(invoice_number=invoice.invoice_number).dynamic_evidence
         self.assertCountEqual(evidence.values_list("source_id", flat=True), [market.pk, reference.pk])
 
@@ -1166,7 +1180,7 @@ class DynamicTariffTransferTests(TestCase):
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
             tariffs = json.loads(archive.read("tariffs.json"))
         for tariff in tariffs:
-            del tariff["feed_in_pricing_mode"], tariff["rmp_source"]
+            del tariff["feed_in_pricing_mode"], tariff["rmp_source"], tariff["feed_in_role"]
         raw = as_format_version(raw, 11, replace={"tariffs.json": tariffs})
 
         result = import_archive(io.BytesIO(raw), owner=self.importer)
@@ -1174,6 +1188,22 @@ class DynamicTariffTransferTests(TestCase):
         restored = Tariff.objects.get(zev_id=result["zev_id"], dynamic_source=source)
         self.assertEqual(restored.feed_in_pricing_mode, FeedInPricingMode.FLOOR)
         self.assertIsNone(restored.rmp_source_id)
+
+    def test_format_12_tariffs_default_to_the_base_role(self):
+        zev = build_populated_zev(self.owner, meter_prefix="ROLE")
+        self._hkn_tariff(zev)
+        raw = export_and_clear(zev)
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            tariffs = json.loads(archive.read("tariffs.json"))
+        self.assertEqual(next(entry for entry in tariffs if entry["name"] == "HKN")["feed_in_role"], "add_on")
+        for tariff in tariffs:
+            del tariff["feed_in_role"]
+        raw = as_format_version(raw, 12, replace={"tariffs.json": tariffs})
+
+        result = import_archive(io.BytesIO(raw), owner=self.importer)
+
+        restored = Tariff.objects.get(zev_id=result["zev_id"], name="HKN")
+        self.assertEqual(restored.feed_in_role, FeedInRole.BASE)
 
     def test_invoice_provenance_survives_without_the_tariff_section(self):
         from tariffs.dynamic.evidence import record_invoice_evidence
