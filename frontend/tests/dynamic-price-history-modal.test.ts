@@ -9,12 +9,7 @@ import {
 } from '../src/features/tariffs/DynamicPriceHistoryModal'
 import type { AppSettings, DynamicPricePoint, DynamicTariffSource } from '../src/types/api'
 
-// defaultHistoryDateRange reads a BFE source's covers_from/covers_to (UTC
-// instants marking Europe/Zurich civil-month boundaries) via formatIsoDate's
-// local Date getters — the same "viewer's own timezone" convention every
-// billing-period picker in this app uses (see lib/dates.ts). That only
-// resolves to the intended calendar date for a Zurich-local viewer, so it is
-// pinned here the same way date-utils.test.ts pins a fixed zone, rather than
+// Pinned the same way date-utils.test.ts pins a fixed zone, rather than
 // depending on whatever TZ the machine running the tests happens to have.
 const SAVED_TZ = process.env.TZ
 
@@ -48,6 +43,16 @@ const BFE_SOURCE = {
 } as unknown as DynamicTariffSource
 
 describe('defaultHistoryDateRange', () => {
+  // A BFE source's covers_from/covers_to are UTC instants on Zurich month
+  // boundaries; read in a viewer's zone west of Zurich they would land a day early.
+  beforeAll(() => {
+    process.env.TZ = 'America/Los_Angeles'
+  })
+
+  afterAll(() => {
+    process.env.TZ = 'Europe/Zurich'
+  })
+
   it('defaults a VSE source to the last week ending today', () => {
     expect(defaultHistoryDateRange(VSE_SOURCE, TODAY)).toEqual({
       dateFrom: '2026-09-08',
@@ -62,6 +67,27 @@ describe('defaultHistoryDateRange', () => {
       dateFrom: '2023-07-01',
       dateTo: '2026-06-30',
     })
+  })
+
+  it('ends a BFE market-price source\'s default on its last published day, not today', () => {
+    const market = { ...BFE_SOURCE, api_version: 'bfe_market_price' } as unknown as DynamicTariffSource
+    const tariff: TariffValidityContext = {
+      valid_from: '2026-04-01', valid_to: null, minimum_price_chf_per_kwh: '0.06000',
+      feed_in_pricing_mode: 'statutory_premium',
+    }
+
+    // Quarter-hour prices: a week, or a month for a tariff, never the whole coverage.
+    expect(defaultHistoryDateRange(market, TODAY)).toEqual({ dateFrom: '2026-06-24', dateTo: '2026-06-30' })
+    expect(defaultHistoryDateRange(market, TODAY, tariff)).toEqual({ dateFrom: '2026-06-01', dateTo: '2026-06-30' })
+  })
+
+  it('reads a BFE source\'s coverage as Zurich dates across the winter offset too', () => {
+    // Q4 2026: from Zurich midnight on 1 October (CEST) to Zurich midnight on 1 January (CET).
+    const q4 = { ...BFE_SOURCE, covers_from: '2026-09-30T22:00:00Z', covers_to: '2026-12-31T23:00:00Z' } as unknown as DynamicTariffSource
+    const market = { ...q4, api_version: 'bfe_market_price' } as unknown as DynamicTariffSource
+
+    expect(defaultHistoryDateRange(q4, '2027-02-10')).toEqual({ dateFrom: '2026-10-01', dateTo: '2026-12-31' })
+    expect(defaultHistoryDateRange(market, '2027-02-10')).toEqual({ dateFrom: '2026-12-25', dateTo: '2026-12-31' })
   })
 
   it('falls back to the last week for a BFE source with nothing fetched yet', () => {
@@ -84,18 +110,28 @@ describe('defaultHistoryDateRange', () => {
     })
   })
 
-  it('falls back to a closed tariff\'s own window when its validity predates the source default', () => {
-    // The VSE source's default range (last week ending today) is entirely
-    // after this tariff was closed — the tariff's own [valid_from, valid_to]
-    // is what "this tariff's price history" actually means here.
+  it('falls back to a closed tariff\'s last 30 days when the source default lies after it', () => {
+    // Its whole validity (46 days) would exceed the 31-day history cap.
     const tariff: TariffValidityContext = {
       valid_from: '2026-01-01', valid_to: '2026-02-15', minimum_price_chf_per_kwh: null,
     }
 
     expect(defaultHistoryDateRange(VSE_SOURCE, TODAY, tariff)).toEqual({
-      dateFrom: '2026-01-01',
+      dateFrom: '2026-01-17',
       dateTo: '2026-02-15',
     })
+  })
+
+  it('keeps a market-price default within the cap when it misses the tariff\'s validity', () => {
+    const market = { ...BFE_SOURCE, api_version: 'bfe_market_price' } as unknown as DynamicTariffSource
+    const premium = { minimum_price_chf_per_kwh: '0.06000', feed_in_pricing_mode: 'statutory_premium' } as const
+
+    // Starting after the last published day (30 June): its first quarter is not published yet.
+    expect(defaultHistoryDateRange(market, TODAY, { ...premium, valid_from: '2026-07-01', valid_to: null }))
+      .toEqual({ dateFrom: '2026-08-16', dateTo: '2026-09-14' })
+    // Closed before the last published day.
+    expect(defaultHistoryDateRange(market, TODAY, { ...premium, valid_from: '2026-01-01', valid_to: '2026-03-31' }))
+      .toEqual({ dateFrom: '2026-03-02', dateTo: '2026-03-31' })
   })
 
   it('looks back a month inside an active, open-ended tariff, so an earlier hole shows', () => {

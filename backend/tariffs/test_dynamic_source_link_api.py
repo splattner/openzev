@@ -182,6 +182,8 @@ class TestPickingASourceThroughTheTariffApi:
             "average_chf_per_kwh": "0.20000",
             "reference_from": today.isoformat(),
             "reference_to": today.isoformat(),
+            "quarter": None,
+            "premium_chf_per_kwh": None,
         }
 
 

@@ -221,7 +221,21 @@ duration-weighted average, and returns its coverage as `complete`, `partial`,
 or `unavailable`. The reference dates appear in the row label.
 
 Complete and partial results use distinct localized footnotes. An unavailable
-series remains visible with an em dash and an explanation. If any dynamic
+series remains visible with an em dash and an explanation. A dynamic feed-in
+tariff with a `minimum_price_chf_per_kwh` states it after the dates: in `floor`
+mode as `dynamic_minimum` (", mindestens 8.00 Rp./kWh"), in `statutory_premium`
+mode as the formula `premium_formula` (", Marktpreis + max(0, 6.00 Rp./kWh −
+Referenzmarktpreis des Quartals)"), also when no price is available.
+
+A `statutory_premium` tariff's summary covers part of one Zurich quarter
+([feed-in premium spec](2026-11-feed-in-spot-premium.md) §11 D), so its average
+already includes that quarter's premium. Its dates read
+`premium_reference_dates` with the quarter named by `quarter`
+(" (Q1 2027: 01.01.2027 – 31.03.2027)"; `T1 2027` in French and Italian). Its
+footnotes are `footnote_premium_average` ("Time-weighted average for the dates
+shown, including the quarter's premium."), `footnote_premium_partial` and
+`footnote_premium_unavailable` (market prices or the quarter's reference
+price missing). If any dynamic
 component of a percentage tariff's grid base is unavailable, the effective
 amount is also unavailable; summing only the remaining static components would
 understate the base. The participation contract calls the same grid-base helper
@@ -447,7 +461,10 @@ Keys: `document_label`, `all_versions`, `vat_label`, `vat_not_registered`, `vat_
 `fee_shared_weight`, `footnote_multiband_base`, the dynamic-tariff keys
 (`dynamic_average_label`, `dynamic_partial_label`, `dynamic_unavailable_label`,
 `dynamic_reference_dates`, `dynamic_minimum`, `footnote_dynamic_average`,
-`footnote_dynamic_partial`, `footnote_dynamic_unavailable`), and
+`footnote_dynamic_partial`, `footnote_dynamic_unavailable`), the statutory
+premium keys (`premium_reference_dates`, `premium_formula`, `quarter`,
+`footnote_premium_average`, `footnote_premium_partial`,
+`footnote_premium_unavailable`), and
 `billing_modes` (a sub-dict over every `BillingMode` value, mirroring the
 frontend's `billingModes` block).
 
@@ -546,8 +563,10 @@ enforces them across all four locales.
 | `test_not_registered_has_no_vat_footnote` | Neither footnote |
 | `test_inclusive_net_note_reaches_the_rendered_page` | The `inclusive` net-price note is in the extracted PDF text and precedes the first price (§13's top risk) |
 
-**`TariffOverviewDynamicTariffTests`** (6 tests): unfetched, fetched-average,
-floored and unfloored feed-in, and dynamic-base percentage cases; listed in
+**`TariffOverviewDynamicTariffTests`** (10 tests): unfetched, fetched-average,
+floored and unfloored feed-in, statutory premium (formula instead of a floor,
+the quarter named in every language, the partial footnote, no rate without the
+quarter's reference price), and dynamic-base percentage cases; listed in
 `2026-09-dynamic-tariffs.md` §12.
 
 **`TariffOverviewEdgeTests`** (3 tests):

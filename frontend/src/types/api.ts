@@ -1123,9 +1123,14 @@ export type TariffBillingMode = 'energy' | 'percentage_of_energy' | 'monthly_fee
 
 export interface DynamicPriceSummary {
     status: 'complete' | 'partial' | 'unavailable'
+    /** Includes the quarter's premium for a statutory premium tariff. */
     average_chf_per_kwh: string | null
     reference_from: string | null
     reference_to: string | null
+    /** Statutory premium tariffs only: the Zurich quarter the window lies in, `"2027-Q1"`. */
+    quarter?: string | null
+    /** Statutory premium tariffs only: that quarter's premium, whenever there is an average. */
+    premium_chf_per_kwh?: string | null
 }
 
 export interface Tariff {

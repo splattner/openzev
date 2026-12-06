@@ -198,33 +198,44 @@ A period-published source is always weeks behind: the trailing 30-day window
 `summarize_dynamic_tariff` uses would sit in the unpublished stretch and
 report "price unavailable" permanently, printed tariff overview included.
 
-- `PERIOD_PUBLISHED_API_VERSIONS` marks the protocols this applies to.
-  For those, the display window is anchored on the last **fully covered**
-  civil day (derived from `covers_to`) instead of on today. Every other
-  source still anchors on today, where an empty window is the honest answer
-  and is how a stalled endpoint surfaces.
+- `PERIOD_PUBLISHED_API_VERSIONS` marks the protocols this applies to:
+  `bfe_rmp` and the feed-in premium's `bfe_market_price`, which BFE publishes
+  a quarter at a time. For those, the display window is anchored on the last
+  **fully covered** civil day (derived from `covers_to`) instead of on today.
+  Every other source still anchors on today, where an empty window is the
+  honest answer and is how a stalled endpoint surfaces.
+- A `statutory_premium` tariff anchors on the earlier of its two sources'
+  last fully covered days and shows part of one quarter with its premium
+  instead of a floor
+  ([feed-in premium spec](2026-11-feed-in-spot-premium.md) §11 D).
 - The floor is applied **per interval before duration weighting**, never to
   the finished average — otherwise the displayed rate would disagree with
   what the invoice bills.
 - The tariff overview PDF states the minimum beside the figure
   (`dynamic_minimum`, all four languages), including when the series is
-  unavailable: the floor is knowable even when the reference is not.
-- The Tariffs page appends `min. CHF x/kWh` to the price summary.
+  unavailable: the floor is knowable even when the reference is not. A
+  premium tariff states the formula with its minimum instead
+  (`premium_formula`).
+- The Tariffs page appends `min. CHF x/kWh` to the price summary, or the
+  premium formula with the minimum for a premium tariff.
 
 ### 9.1 Price history
 
 The `prices/` endpoint's 31-day cap is sized for a quarter-hourly series and
 would make even a single BFE quarter (~91 days) un-viewable, so the cap is
-keyed by protocol (`MAX_PRICE_HISTORY_DAYS_BY_API_VERSION`); a
-period-published source gets a 20-year cap, which is free when the whole
-series is a few dozen rows.
+keyed by protocol (`MAX_PRICE_HISTORY_DAYS_BY_API_VERSION`); a `bfe_rmp`
+source gets a 20-year cap, which is free when the whole series is a few dozen
+rows. A `bfe_market_price` source is quarter-hourly and keeps the 31-day cap.
 
 Opened from the Tariffs page, the history view is scoped to the tariff it was
 opened for: the date range defaults to and is bounded by that tariff's own
 validity — a shared source's series can start years before a given tariff
 linked to it — and displayed points and stats are floored at the tariff's
-minimum. The admin Dynamic Sources panel, which has no single tariff to scope
-to, still shows the raw shared series.
+minimum. A premium tariff's market prices are shown as published, not
+floored, with a note giving the premium formula and its minimum
+(`pages.dynamicSources.history.premiumNotApplied`). The admin Dynamic Sources
+panel, which has no single tariff to scope to, still shows the raw shared
+series.
 
 ## 10. API contracts
 
@@ -292,7 +303,8 @@ change, and the importing instance re-fetches the series itself.
 ### Frontend
 
 - `tests/dynamic-price-history-modal.test.ts` — default range by source kind
-  and tariff validity, the floor applied to points, recomputed stats. Pins
+  (a `bfe_market_price` source ends on its last covered day) and tariff
+  validity, the floor applied to points, recomputed stats. Pins
   `TZ` rather than depending on the runner's.
 - `tests/tariff-form-mapping.test.ts` — the floor is carried for a dynamic
   feed-in tariff and dropped otherwise.

@@ -13,7 +13,7 @@ from accounts.models import AppSettings
 from tariffs.display_pricing import GridBaseSummary, display_grid_base_summary
 from tariffs.dynamic.pricing import summarize_dynamic_tariff
 from tariffs.models import BillingMode, EnergyType, SplitKey, TariffCategory
-from tariffs.pricing import is_active
+from tariffs.pricing import is_active, is_statutory_premium
 from zev.models import VatMode
 
 from .band_labels import band_description, band_recurrence, translations_for
@@ -57,6 +57,19 @@ DYNAMIC_FOOTNOTE = {
     "unavailable": "dynamic_unavailable",
 }
 
+# A premium tariff's average covers part of one quarter, not 30 days, and includes its premium.
+PREMIUM_FOOTNOTE = {
+    "complete": "premium_average",
+    "partial": "premium_partial",
+    "unavailable": "premium_unavailable",
+}
+
+
+def _quarter_display(quarter: str, tr: dict) -> str:
+    """``"2027-Q1"`` as this document's language names a quarter."""
+    year, number = quarter.split("-Q")
+    return tr["quarter"].format(number=number, year=year)
+
 
 def _select_tariffs(zev, as_of: date, scope: str) -> list:
     tariffs = list(zev.tariffs.prefetch_related("periods").all())
@@ -79,20 +92,27 @@ def _price_rows_for_energy_tariff(
     if tariff.dynamic_source_id:
         # Always show one row, including an explicit unavailable state.
         summary = summarize_dynamic_tariff(tariff, as_of=as_of)
+        premium = is_statutory_premium(tariff)
         dates = ""
         if summary.reference_from and summary.reference_to:
-            dates = tr["dynamic_reference_dates"].format(
-                start=format_date_value(summary.reference_from, date_pattern),
-                end=format_date_value(summary.reference_to, date_pattern),
+            start = format_date_value(summary.reference_from, date_pattern)
+            end = format_date_value(summary.reference_to, date_pattern)
+            dates = (
+                tr["premium_reference_dates"].format(
+                    quarter=_quarter_display(summary.quarter, tr), start=start, end=end,
+                )
+                if premium and summary.quarter
+                else tr["dynamic_reference_dates"].format(start=start, end=end)
             )
-        footnote = DYNAMIC_FOOTNOTE[summary.status]
-        label_key = f"{footnote}_label"
+        label_key = f"{DYNAMIC_FOOTNOTE[summary.status]}_label"
+        footnote = (PREMIUM_FOOTNOTE if premium else DYNAMIC_FOOTNOTE)[summary.status]
         # The floor is part of what this tariff pays, and it is knowable even
         # when the series is not — so it is stated beside the figure rather
-        # than left for the reader to infer from a flat-looking average.
+        # than left for the reader to infer from a flat-looking average. A
+        # statutory minimum is no floor: the premium formula states it instead.
         minimum = ""
         if tariff.minimum_price_chf_per_kwh is not None:
-            minimum = tr["dynamic_minimum"].format(
+            minimum = tr["premium_formula" if premium else "dynamic_minimum"].format(
                 price=f"{float(tariff.minimum_price_chf_per_kwh) * 100:.2f}",
                 unit=tr["unit_rp"],
             )

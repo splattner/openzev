@@ -35,16 +35,20 @@ from typing import NamedTuple
 from django.utils import timezone
 
 from accounts.models import VatRate
-from allocation.validity import period_window, wall_clock
+from allocation.validity import period_start_dt, period_window, wall_clock
 from tariffs.dynamic.models import DynamicPricePoint
 from tariffs.models import BillingMode, EnergyType, TariffCategory
 from tariffs.periods import resolve_band
 from tariffs.pricing import (
+    DynamicSeries,
     daily_vat_rate,
     floored,
     is_active,
     is_active_during,
+    is_statutory_premium,
     percentage_base,
+    quarter_bounds,
+    quarter_premium,
     with_input_vat,
 )
 from tariffs.series import series_key, sort_versions
@@ -222,7 +226,9 @@ class _DynamicMeans:
     that covers it and resolves its band by the reading's own time, so a price
     valid for a quarter (BFE) covers every day of it, and an hourly price that
     straddles a band edge counts in both bands. A tariff's floor (feed-in only) is
-    applied per interval, as the engine applies it per price lookup.
+    applied per interval, as the engine applies it per price lookup; a statutory
+    premium tariff adds the premium of each day's quarter instead, and counts a
+    price as missing while that quarter's reference price is.
     """
 
     def __init__(self, tariffs, bounds, cells):
@@ -245,6 +251,23 @@ class _DynamicMeans:
             ]))
         first_day, last_day = starts[0], self._bounds[-1][1]
         window_start, window_end = period_window(first_day, last_day)
+        reference_series = {
+            source_id: DynamicSeries.load(source_id, start=window_start, end=window_end)
+            for source_id in {t.rmp_source_id for t in tariffs if is_statutory_premium(t)}
+        }
+        premiums: dict[tuple, Decimal | None] = {}
+
+        def rate(tariff, price: Decimal, day: date) -> Decimal | None:
+            if not is_statutory_premium(tariff):
+                return floored(tariff, price)
+            quarter, _ = quarter_bounds(day)
+            if (tariff.pk, quarter) not in premiums:
+                premiums[tariff.pk, quarter] = quarter_premium(
+                    tariff, period_start_dt(quarter), reference_series[tariff.rmp_source_id],
+                )
+            premium = premiums[tariff.pk, quarter]
+            return None if premium is None else price + premium
+
         # (interval, first cell of the day) per day: the same for every price of that day.
         days: dict[date, tuple[int, int]] = {}
         cells = self._cells
@@ -276,10 +299,13 @@ class _DynamicMeans:
                         cell_stats = stats[index]
                         if cell_stats is None:
                             continue
+                        billed = rate(tariff, price, day)
+                        if billed is None:
+                            continue
                         entry = cell_stats.get(first_cell + part)
                         if entry is None:
                             entry = cell_stats[first_cell + part] = [Decimal("0"), 0]
-                        entry[0] += floored(tariff, price) * seconds
+                        entry[0] += billed * seconds
                         entry[1] += seconds
 
     def _spread(self, begin: datetime, finish: datetime, first_day: date, last_day: date):

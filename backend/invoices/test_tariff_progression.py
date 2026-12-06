@@ -13,8 +13,10 @@ from allocation.validity import period_window, wall_clock
 from invoices import tariff_progression
 from invoices.engine import ItemAccumulator, TariffResolver, _price_energy
 from invoices.tariff_progression import TooManyBands, build_progression
+from tariffs.dynamic.adapters import DynamicApiVersion
+from tariffs.dynamic.bfe_rmp import QUARTERLY_URL
 from tariffs.dynamic.models import DynamicPricePoint, DynamicTariffSource
-from tariffs.models import BillingMode, EnergyType, PeriodType, Tariff, TariffCategory
+from tariffs.models import BillingMode, EnergyType, FeedInPricingMode, PeriodType, Tariff, TariffCategory
 from tariffs.pricing import DynamicSeries, price_at, with_input_vat
 from testing import factories
 from testing.helpers import clear_vat_rates
@@ -477,6 +479,29 @@ def make_dynamic(zev, name="Spot", *, source=None, tariff_type="grid", **kwargs)
     return make(zev, name, [], dynamic_source=source, **kwargs), source
 
 
+def premium_sources():
+    """A BFE market-price source and the quarterly PV reference price."""
+    market = DynamicTariffSource(
+        label="Synthetic BFE day-ahead prices", url="https://example.invalid/bfe-market-prices",
+        api_version=DynamicApiVersion.BFE_MARKET_PRICE, tariff_type="feed_in", enabled=False,
+    )
+    # Only the BFE importer (Phase C) may create this source; tests bypass the gate.
+    DynamicTariffSource.objects.bulk_create([market])
+    reference = DynamicTariffSource.objects.create(
+        label="BFE reference market price — PV", url=QUARTERLY_URL, api_version=DynamicApiVersion.BFE_RMP,
+        tariff_type="feed_in", tariff_name="pv",
+    )
+    return market, reference
+
+
+def make_premium(zev, market, reference):
+    return make(
+        zev, "Einspeisung", [], energy_type=EnergyType.FEED_IN, valid_from=date(2027, 1, 1),
+        dynamic_source=market, feed_in_pricing_mode=FeedInPricingMode.STATUTORY_PREMIUM,
+        rmp_source=reference, minimum_price_chf_per_kwh=D("0.06"),
+    )
+
+
 class TestDynamic:
     def test_a_dynamic_tariff_is_averaged_per_month(self, zev):
         spot, source = make_dynamic(zev)
@@ -668,6 +693,32 @@ class TestDynamic:
 
         nets = {c["tariff_id"]: c["net"] for cat in slot["categories"] for c in cat["components"]}
         assert nets == {str(low.pk): "0.07500", str(high.pk): "0.09000"}
+
+    def test_a_premium_tariff_adds_the_premium_of_each_quarter(self, zev):
+        market, reference = premium_sources()
+        seed_period_price(reference, date(2027, 1, 1), date(2027, 3, 31), "0.04210")
+        seed_period_price(reference, date(2027, 4, 1), date(2027, 6, 30), "0.06350")
+        seed_prices(market, date(2027, 3, 1), date(2027, 4, 30), lambda moment: "-0.01", minutes=60)
+        make_premium(zev, market, reference)
+
+        result = progress(zev, "feed_in", date_from=date(2027, 3, 1), date_to=date(2027, 4, 30))
+
+        # Not floored: Q1 adds 0.06 - 0.0421 to the negative price, Q2 nothing.
+        assert totals(result) == [["0.00790"], ["-0.01000"]]
+        assert all(interval["incomplete"] == [] for interval in result["intervals"])
+
+    def test_a_quarter_without_its_reference_price_is_reported_as_no_data(self, zev):
+        market, reference = premium_sources()
+        seed_period_price(reference, date(2027, 1, 1), date(2027, 3, 31), "0.04210")
+        seed_prices(market, date(2027, 3, 1), date(2027, 4, 30), lambda moment: "-0.01", minutes=60)
+        tariff = make_premium(zev, market, reference)
+
+        result = progress(zev, "feed_in", date_from=date(2027, 3, 1), date_to=date(2027, 4, 30))
+
+        assert [(i["from"], i["slots"] != []) for i in result["intervals"]] == [("2027-03-01", True), ("2027-04-01", False)]
+        assert result["intervals"][1]["incomplete"] == [
+            {"tariff_id": str(tariff.pk), "name": "Einspeisung", "reason": "dynamic_no_data"},
+        ]
 
     def test_a_percentage_takes_its_share_of_the_dynamic_grid_mean(self, zev):
         _, source = make_dynamic(zev)

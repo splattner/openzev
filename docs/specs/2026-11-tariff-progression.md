@@ -221,7 +221,14 @@ month) covers every day of it, and an hourly price that straddles a band edge
 counts in both bands. Stored prices are therefore loaded by overlap with the
 range, not by start: a quarter that began before the range still applies. A feed-in
 tariff's `minimum_price_chf_per_kwh` floor is applied to each stored price before
-averaging (`tariffs.pricing.floored`), as the engine applies it per lookup.
+averaging (`tariffs.pricing.floored`), as the engine applies it per lookup. A
+`statutory_premium` tariff is not floored: each stored price gets the premium of the
+Zurich quarter of the wall-clock day it falls on (`tariffs.pricing.quarter_premium`,
+`max(0, minimum − RMP)` from the tariff's `rmp_source`, loaded once per request and
+cached per tariff and quarter). While that quarter has no quarterly reference point,
+its prices count as missing, so the month reads `dynamic_partial` or
+`dynamic_no_data` rather than a zero premium
+([feed-in premium spec](2026-11-feed-in-spot-premium.md) §11 D).
 
 - **Component:** `band_period_id` is `null`, `dynamic` is `true`, `coverage` is the
   share of the slot's hours that have a stored price (0 to 1); `net`/`gross` follow
@@ -617,7 +624,7 @@ hard-coded text.
 
 ## 10. Test plan
 
-### Backend — `invoices/test_tariff_progression.py` (computation, 61 tests, 68 cases)
+### Backend — `invoices/test_tariff_progression.py` (computation, 64 tests, 71 cases)
 
 A fixture clears the Swiss VAT rates a migration seeds, so each test chooses its
 own. Tariffs are built with `factories.TariffFactory` and `TariffPeriodFactory`.
@@ -671,7 +678,7 @@ own. Tariffs are built with `factories.TariffFactory` and `TariffPeriodFactory`.
 | `test_inclusive_takes_a_share_of_the_gross_grid_base` | Net 0.15, gross 0.16215 |
 | `test_inclusive_never_grosses_a_bearing_percentage_twice` | Net base, then grossed once |
 
-**`TestDynamic`** (19 tests): `test_a_dynamic_tariff_is_averaged_per_month`;
+**`TestDynamic`** (21 tests): `test_a_dynamic_tariff_is_averaged_per_month`;
 `test_months_are_breakpoints_only_while_the_tariff_is_in_force`;
 `test_the_mean_is_added_to_the_static_components`;
 `test_a_price_valid_for_a_quarter_covers_every_month_of_it` (one stored point
@@ -695,6 +702,11 @@ quarter-hour);
 `test_a_feed_in_floor_applies_to_each_interval`;
 `test_tariffs_sharing_a_source_keep_their_own_floor` (two feed-in tariffs on one
 source, floors 0.05 and 0.08, each averaged with its own floor);
+`test_a_premium_tariff_adds_the_premium_of_each_quarter` (hourly market prices of
+−0.01 for March and April 2027, minimum 0.06, reference prices 0.04210 (Q1) and
+0.06350 (Q2): March reads 0.00790, April −0.01000, never floored);
+`test_a_quarter_without_its_reference_price_is_reported_as_no_data` (April without
+its quarterly reference is `dynamic_no_data` with no slots);
 `test_a_percentage_takes_its_share_of_the_dynamic_grid_mean`;
 `test_a_percentage_follows_the_dynamic_mean_in_each_slot`;
 `test_a_percentage_is_blocked_when_the_dynamic_base_has_no_data`;

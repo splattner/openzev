@@ -193,7 +193,12 @@ Only what this spec's own algorithm needs to know:
 - Tariff API responses include `dynamic_price_summary` for a linked source:
   a bounded, duration-weighted display average with `complete`, `partial`, or
   `unavailable` coverage and its reference dates. It is display metadata; the
-  engine always resolves exact intervals.
+  engine always resolves exact intervals. Its `quarter` (`"2027-Q1"`) and
+  `premium_chf_per_kwh` (the premium only alongside an average) are `null`
+  except in `statutory_premium` mode, whose window is one Zurich quarter with
+  that quarter's premium in every interval, and which is `unavailable` without
+  the quarter's reference point, never priced at a zero premium
+  ([feed-in premium spec](2026-11-feed-in-spot-premium.md) §11 D).
 - Percentage tariff responses include `percentage_base_summary` (null for
   other billing modes): `price_chf_per_kwh` (decimal string or null),
   `dynamic_status` (`complete`, `partial`, `unavailable`, or null for static
@@ -770,8 +775,11 @@ feasibility prefill):
 | `percentage_base(tariff, net_base, gross_base)` | net base if the percentage tariff bears input VAT, else gross (§4.8) |
 | `DynamicSeries` | a source's stored points; `point_at(ts)` returns the interval and price by bisection, `price_at(ts)` returns the price, and both return `None` for a gap |
 | `floored(tariff, price)` | `max(price, minimum_price_chf_per_kwh)` when a minimum is set |
+| `is_statutory_premium(tariff)` | a dynamic tariff in `statutory_premium` mode |
 | `quarter_bounds(day)` | the first day of the calendar quarter containing `day` and of the next quarter; shared by premium pricing and readiness |
 | `quarterly_reference_price(rmp_series, ts)` | the reference price of the point spanning exactly the Zurich calendar quarter containing `ts`, `None` otherwise; shared by premium pricing and readiness |
+| `civil_quarter(ts)` | the UTC bounds of the Zurich quarter containing `ts` |
+| `quarter_premium(tariff, ts, rmp_series)` | `max(0, minimum − RMP)` for `ts`'s quarter, or `None` without a reference point spanning exactly that quarter (displays; billing raises `QuarterlyRmpMissing`) |
 | `price_at(tariff, ts, *, series=None, rmp_series=None, band=…)` | `(price, band)`: dynamic from `series`, with either a contractual floor or the statutory premium from `rmp_series`, no band, `None` for a missing market price. Static by its band at `ts` (or the passed `band`), `0` without one |
 
 After computing `r_local` and `r_grid` for a reading at timestamp `ts`:

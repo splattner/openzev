@@ -537,7 +537,10 @@ percentage tariff gets no numeric effective price when any dynamic grid-base
 component is unavailable, because summing only the static remainder would
 understate its base. The participation contract shares the same grid-base
 summary and prints the matching dynamic-average/partial/unavailable note. The
-tariff API exposes direct source averages as `dynamic_price_summary`.
+tariff API exposes direct source averages as `dynamic_price_summary`. A
+`statutory_premium` feed-in tariff's summary covers one published Zurich quarter
+and includes its premium instead of a floor; see the
+[feed-in premium spec](2026-11-feed-in-spot-premium.md) §11 D.
 Static display fallback is flat → HT → NT → first band.
 
 The [tariff API's reference-date rule](2026-03-tariffs-and-billing-engine.md#312-dynamic-tariffs)
@@ -706,6 +709,10 @@ the two never disagree. It does not create price bands for a dynamic candidate.
   a queued audit event which pairs with the Celery outcome.
 - Tariff responses include `dynamic_price_summary` (`complete`/`partial`/
   `unavailable`, average, and reference dates) for a linked dynamic source.
+  It also carries `quarter` (`"2027-Q1"`) and `premium_chf_per_kwh` (decimal
+  string, only alongside an average), both `null` except for a
+  `statutory_premium` tariff, whose average already includes the quarter's
+  premium (feed-in premium spec §11 D).
   Percentage tariffs carry the shared `percentage_base_summary` described in §9.4.
 - **`DELETE /tariffs/dynamic-sources/{id}/prices/`**: admin only; requires exact
   source-label confirmation. Under the cache lease and database source lock,
@@ -809,7 +816,15 @@ positive coverage and maintenance-link permissions.
   price (`rateLines`); the dates are the summary's `reference_from` /
   `reference_to`, the window the average covers, which ends today and is not
   the version's validity shown in the Valid column;
-  the pane shows the source label with it (`priceSummary`). When the source's `last_fetch_status` is `failed`, a
+  the pane shows the source label with it (`priceSummary`, text from
+  `rateLines.dynamicPriceLabel`). A `statutory_premium` version's row reads
+  "Market price + premium CHF 0.0179/kWh, average Q1 2027 (01.01.2027 – 31.03.2027)"
+  and its pane summary "Q1 2027: avg CHF 0.008/kWh · market price + max(0,
+  CHF 0.060/kWh − reference market price of the quarter)", with the quarter
+  named by `pages.tariffs.quarter` (`T1 2027` in French and Italian); a floor
+  version keeps `min. CHF x/kWh`. Without a premium rate, the tooltip is
+  `pages.tariffs.premiumUnavailableTooltip` instead of the generic
+  `dynamicPriceUnavailableTooltip`. When the source's `last_fetch_status` is `failed`, a
   red "Price fetch failed" issue text (`pages.tariffs.dynamicFetchFailed`, `IssueText`)
   appears beside the name in both, with the fetch error as its tooltip.
   Its representative number and percentage-of-grid display use the API's
@@ -828,7 +843,11 @@ positive coverage and maintenance-link permissions.
 - **`DynamicPriceHistoryModal`** — opened from the platform admin table; the same
   `DynamicPriceHistoryPanel` is shown inline in the tariff detail pane
   (`compact`). It exposes a seven-day default/31-day maximum date window (opened
-  for a tariff: the last 30 days within its validity), summary statistics, a step
+  for a tariff: the last 30 days within its validity, or, when that window misses
+  the validity entirely, the same length ending on its end date (today while it
+  runs, its start date before it starts), so the request stays within the cap; a
+  `bfe_market_price` source ends on its last covered day instead of today, and a BFE source's coverage is
+  read as Zurich dates in any viewer timezone), summary statistics, a step
   chart, explicit coverage gaps, and a paginated interval table. Without loaded
   prices (a failed first load, or no range yet) the table is left out rather than
   claiming there are none; the failure shows `Notice tone="error"` with Retry, and
@@ -948,8 +967,8 @@ accepts version 1 static archives and legacy adapter-based dynamic descriptors.
 | `tariffs/test_feed_in_premium_api.py` | Statutory premium configuration: field errors through the tariff API, feed-in-only mode, the market-price source gate, writing and correcting the reference source, billed reference-source and delete guards, version and duplicate copies in both modes; `feed_in_role` written, limited to feed-in energy, refused on a premium tariff and kept by copies; the base-overlap guard from both sides, add-ons exempt, stacking unchanged without a premium tariff |
 | `invoices/test_readiness.py::DynamicTariffPricingCoverageTests` | Full/partial/no coverage, type-masking, a priced static tariff not masking an unpriced dynamic one of its type, percentage-tariff coupling, DST, static→dynamic series versioning, and coverage checked regardless of category (a dynamic tariff filed under `grid_fees`) |
 | `invoices/test_readiness.py::PremiumTariffPricingCoverageTests` | A premium tariff needs both sources: covered with both, uncovered without a quarterly reference or with only a monthly point, only the unpublished quarter uncovered across a quarter boundary, market-price gaps still counted, neither gap masked by a priced HKN add-on, bulk readiness matching single periods across a quarter boundary |
-| `invoices/test_dynamic_tariff_pricing.py` | Duration weighting, bounded batches, version-specific dates, off-page grid lookup, flat/HT/NT/band fallback, nonpositive and unavailable bases, and static multi-band flags |
-| `invoices/test_tariff_overview.py::TariffOverviewDynamicTariffTests` | Unfetched tariff prints an unavailable row, fetched average with its footnote, percentage-tariff footnote and amount |
+| `invoices/test_dynamic_tariff_pricing.py` | Duration weighting, bounded batches, version-specific dates, off-page grid lookup, flat/HT/NT/band fallback, nonpositive and unavailable bases, and static multi-band flags; `TestStatutoryPremiumSummary`: the last published quarter with its premium while the next is pending, market prices waiting for their quarter's reference price, a zero premium, a monthly reference refused as unavailable, a quarter missing inside the reference series not skipped, a reference price without market prices carrying no premium, missing market prices giving a partial average, a tariff starting mid-quarter, no published quarter within validity, and `quarter`/`premium_chf_per_kwh` in the tariff response |
+| `invoices/test_tariff_overview.py::TariffOverviewDynamicTariffTests` | Unfetched tariff prints an unavailable row, fetched average with its footnote, floored feed-in minimum, statutory premium formula and quarter in all four languages, the partial premium footnote, premium without a reference price, percentage-tariff footnote and amount |
 | `tariffs/test_dynamic_components.py` | Per-version aggregate composition, recursive v2 expansion, `dso` excludes electricity, `integrated` certain/possible split, plain/unknown types empty |
 | `tariffs/test_vse_import.py` | Dynamic grid candidate is importable, no-URL and storage-refund blocks, the missing-product warning, version-aware aggregate warnings (preview names certain + possible-extra, apply upgrades to the probed version's exact list), `is_free` correctness, source get-or-create + probe + version-aware reuse after probing, real probe-point initialization with successful status/timestamps, unreachable-URL error, post-commit initial-backfill enqueueing only after a successful new-source tariff write, auto-detection of the probed API version (not hardcoded v1.0.5), and a new source's dropped-unit warnings reaching the apply result |
 | `tariffs/test_dynamic_source_api.py` | Authenticated role access, global list and picker fields |
