@@ -17,20 +17,29 @@ hour); for a dynamic one it means the fetched series has a hole.
 
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
+from typing import NamedTuple
 
 import pytest
 
-from metering.models import MeterReading, ReadingDirection
+from metering.models import MeterReading, ReadingDirection, ReadingResolution
+from tariffs.dynamic.adapters import DynamicApiVersion
+from tariffs.dynamic.bfe_rmp import QUARTERLY_URL
+from tariffs.dynamic.fetch import BilledPriceChanged, store_points
 from tariffs.dynamic.models import DynamicPricePoint, DynamicTariffSource
-from tariffs.models import BillingMode, EnergyType, PeriodType, Tariff, TariffCategory, TariffPeriod
+from tariffs.dynamic.vse_v1 import PricePoint
+from tariffs.models import BillingMode, EnergyType, FeedInPricingMode, PeriodType, Tariff, TariffCategory, TariffPeriod
 from tariffs.pricing import DynamicSeries
 from testing import factories
+from zev.models import MeteringPointType
 
 from .engine import (
     DynamicPriceGapError,
+    DynamicTariffError,
     InvoiceGenerationContext,
+    QuarterlyRmpMissingError,
     TariffResolver,
     generate_invoice,
+    preflight_dynamic_prices,
 )
 
 pytestmark = pytest.mark.django_db
@@ -433,3 +442,219 @@ class TestDynamicInvoiceGeneration:
 
         # A credit at the 0.08 CHF/kWh floor, not the fetched 0.05: 8 * 0.08 = 0.64.
         assert invoice.subtotal_chf == Decimal("-0.64")
+
+
+# ---------------------------------------------------------------------------
+# Statutory premium (feed-in premium spec §10)
+# ---------------------------------------------------------------------------
+
+class SpecReading(NamedTuple):
+    ts: datetime
+    kwh: str
+    spot: str
+    rate: str  # spot + premium
+
+
+#: PV < 30 kW, minimum 0.06000. RMP(Q1) 0.04210 gives a 0.01790 premium;
+#: RMP(Q2) 0.06350 gives none.
+QUARTER_BOUNDARY = datetime(2027, 3, 31, 22, tzinfo=UTC)
+SPEC_READINGS = (
+    SpecReading(datetime(2027, 3, 31, 10, tzinfo=UTC), "3.2500", "0.02350", "0.04140"),
+    SpecReading(datetime(2027, 3, 31, 10, 15, tzinfo=UTC), "3.4100", "-0.01200", "0.00590"),
+    SpecReading(datetime(2027, 3, 31, 10, 30, tzinfo=UTC), "3.3800", "-0.03875", "-0.02085"),
+    SpecReading(datetime(2027, 3, 31, 21, 45, tzinfo=UTC), "0.4000", "0.09120", "0.10910"),
+    SpecReading(QUARTER_BOUNDARY, "0.3500", "0.08870", "0.08870"),
+    SpecReading(datetime(2027, 4, 1, 10, tzinfo=UTC), "3.6200", "0.01510", "0.01510"),
+    SpecReading(datetime(2027, 4, 1, 10, 15, tzinfo=UTC), "3.7000", "-0.00525", "-0.00525"),
+)
+PERIOD = (date(2027, 3, 31), date(2027, 4, 1))
+BILLING_PATHS = ("preflight", "generate")
+
+
+def bill(path, participant):
+    if path == "preflight":
+        preflight_dynamic_prices(participant.zev, *PERIOD)
+    else:
+        generate_invoice(participant, *PERIOD)
+
+
+@pytest.fixture
+def premium_invoice_inputs():
+    """The spec example as stored price series, metered by one producer."""
+    participant = factories.ParticipantFactory(valid_from=date(2027, 1, 1))
+    mp = factories.MeteringPointFactory(zev=participant.zev, meter_type=MeteringPointType.PRODUCTION)
+    factories.MeteringPointAssignmentFactory(
+        metering_point=mp, participant=participant, valid_from=date(2027, 1, 1),
+    )
+    market = DynamicTariffSource(
+        label="Synthetic BFE day-ahead prices", url="https://example.invalid/bfe-market-prices",
+        api_version=DynamicApiVersion.BFE_MARKET_PRICE, tariff_type=EnergyType.FEED_IN, enabled=False,
+    )
+    # Only the BFE importer (Phase C) may create this source; tests bypass the gate.
+    DynamicTariffSource.objects.bulk_create([market])
+    rmp = make_source(
+        api_version=DynamicApiVersion.BFE_RMP, tariff_type=EnergyType.FEED_IN,
+        url=QUARTERLY_URL, tariff_name="pv",
+    )
+    DynamicPricePoint.objects.bulk_create([
+        DynamicPricePoint(
+            source=rmp, valid_from=datetime(2026, 12, 31, 23, tzinfo=UTC), valid_to=QUARTER_BOUNDARY,
+            price_chf_per_kwh=Decimal("0.04210"),
+        ),
+        DynamicPricePoint(
+            source=rmp, valid_from=QUARTER_BOUNDARY, valid_to=datetime(2027, 6, 30, 22, tzinfo=UTC),
+            price_chf_per_kwh=Decimal("0.06350"),
+        ),
+    ])
+    for reading in SPEC_READINGS:
+        store(market, reading.ts, reading.spot)
+        MeterReading.objects.create(
+            metering_point=mp, timestamp=reading.ts, energy_kwh=Decimal(reading.kwh),
+            direction=ReadingDirection.OUT,
+        )
+    tariff = dynamic_tariff(
+        participant.zev, market, category=TariffCategory.ENERGY,
+        energy_type=EnergyType.FEED_IN, feed_in_pricing_mode=FeedInPricingMode.STATUTORY_PREMIUM,
+        rmp_source=rmp, minimum_price_chf_per_kwh=Decimal("0.06000"),
+    )
+    return participant, tariff
+
+
+def test_statutory_premium_reproduces_the_spec_and_retains_both_sources(premium_invoice_inputs):
+    participant, tariff = premium_invoice_inputs
+    resolver = TariffResolver([tariff], InvoiceGenerationContext.build(participant.zev, *PERIOD))
+    for reading in SPEC_READINGS:
+        assert resolver.price_at(tariff, reading.ts) == (Decimal(reading.rate), None)
+
+    preflight_dynamic_prices(participant.zev, *PERIOD)
+    invoice = generate_invoice(participant, *PERIOD)
+    assert invoice.total_feed_in_kwh == Decimal("18.1100")
+    assert invoice.items.get().total_chf == Decimal("-0.19")
+    assert set(invoice.dynamic_evidence.values_list("source_id", flat=True)) == {
+        tariff.dynamic_source_id, tariff.rmp_source_id,
+    }
+
+
+@pytest.mark.parametrize("path", BILLING_PATHS)
+@pytest.mark.parametrize("reference_from", [
+    pytest.param(None, id="missing"),
+    pytest.param(datetime(2027, 2, 28, 23, tzinfo=UTC), id="one-month"),
+])
+def test_quarterly_reference_must_cover_the_quarter(premium_invoice_inputs, path, reference_from):
+    participant, tariff = premium_invoice_inputs
+    tariff.rmp_source.points.all().delete()
+    if reference_from is not None:
+        DynamicPricePoint.objects.create(
+            source=tariff.rmp_source, valid_from=reference_from, valid_to=QUARTER_BOUNDARY,
+            price_chf_per_kwh=Decimal("0.04210"),
+        )
+
+    with pytest.raises(QuarterlyRmpMissingError) as error:
+        bill(path, participant)
+
+    assert error.value.as_dict()["source_id"] == str(tariff.rmp_source_id)
+    assert error.value.missing_at == SPEC_READINGS[0].ts
+    assert not participant.invoices.exists()
+
+
+@pytest.mark.parametrize("path", BILLING_PATHS)
+def test_market_price_must_cover_the_whole_reading(premium_invoice_inputs, path):
+    participant, tariff = premium_invoice_inputs
+    timestamp = SPEC_READINGS[0].ts
+    tariff.dynamic_source.points.filter(valid_from=timestamp).update(valid_to=timestamp + timedelta(minutes=5))
+
+    with pytest.raises(DynamicPriceGapError) as error:
+        bill(path, participant)
+
+    assert error.value.missing_at == timestamp
+    assert not participant.invoices.exists()
+
+
+def unheld_hourly_reading(zev, meter_type, direction):
+    meter = factories.MeteringPointFactory(zev=zev, meter_type=meter_type)
+    MeterReading.objects.create(
+        metering_point=meter, timestamp=SPEC_READINGS[0].ts, energy_kwh=Decimal("0.1000"),
+        direction=direction, resolution=ReadingResolution.HOURLY,
+    )
+
+
+@pytest.mark.parametrize("path", BILLING_PATHS)
+@pytest.mark.parametrize("held", [pytest.param(True, id="own-meter"), pytest.param(False, id="unassigned-meter")])
+def test_coarse_reading_in_the_community_totals_blocks_premium_billing(premium_invoice_inputs, path, held):
+    participant, _ = premium_invoice_inputs
+    if held:
+        MeterReading.objects.filter(timestamp=SPEC_READINGS[0].ts).update(resolution=ReadingResolution.HOURLY)
+    else:
+        # ADR 0013: an unassigned meter still feeds the community totals.
+        unheld_hourly_reading(participant.zev, MeteringPointType.PRODUCTION, ReadingDirection.OUT)
+
+    with pytest.raises(DynamicTariffError, match="15-minute readings"):
+        bill(path, participant)
+
+    assert not participant.invoices.exists()
+
+
+def test_coarse_reading_outside_the_community_totals_does_not_block(premium_invoice_inputs):
+    participant, _ = premium_invoice_inputs
+    # The totals read only imports from consumption meters, so this export is unused.
+    unheld_hourly_reading(participant.zev, MeteringPointType.CONSUMPTION, ReadingDirection.OUT)
+
+    invoice = generate_invoice(participant, *PERIOD)
+
+    assert invoice.items.get().total_chf == Decimal("-0.19")
+
+
+@pytest.mark.parametrize(("minimum", "rate", "total"), [
+    pytest.param(Decimal("0.06000"), Decimal("0.06000"), Decimal("-1.11"), id="floor"),
+    # Spot alone sums to 0.007242 over the seven readings.
+    pytest.param(None, Decimal("-0.03875"), Decimal("-0.01"), id="spot-only"),
+])
+def test_floor_and_spot_only_tariffs_bill_without_a_reference(premium_invoice_inputs, minimum, rate, total):
+    participant, tariff = premium_invoice_inputs
+    tariff.rmp_source.points.all().delete()
+    tariff.feed_in_pricing_mode = FeedInPricingMode.FLOOR
+    tariff.rmp_source = None
+    tariff.minimum_price_chf_per_kwh = minimum
+    tariff.save()
+
+    resolver = TariffResolver([tariff], InvoiceGenerationContext.build(participant.zev, *PERIOD))
+    assert resolver.price_at(tariff, SPEC_READINGS[2].ts) == (rate, None)
+
+    preflight_dynamic_prices(participant.zev, *PERIOD)
+    invoice = generate_invoice(participant, *PERIOD)
+    assert invoice.items.get().total_chf == total
+    assert invoice.dynamic_evidence.get().source_id == tariff.dynamic_source_id
+
+
+def test_billed_quarterly_reference_cannot_be_revised(premium_invoice_inputs):
+    participant, tariff = premium_invoice_inputs
+    invoice = generate_invoice(participant, *PERIOD)
+    q1 = tariff.rmp_source.points.get(valid_to=QUARTER_BOUNDARY)
+
+    with pytest.raises(BilledPriceChanged):
+        store_points(tariff.rmp_source, [PricePoint(q1.valid_from, q1.valid_to, Decimal("0.05000"))])
+
+    q1.refresh_from_db()
+    assert q1.price_chf_per_kwh == Decimal("0.04210")
+    assert invoice.dynamic_evidence.count() == 2
+
+
+def test_local_sale_value_uses_the_premium_rate(premium_invoice_inputs):
+    participant, _ = premium_invoice_inputs
+    factories.flat_tariff(participant.zev, energy_type=EnergyType.LOCAL, price="0.20000")
+    consumer = factories.ParticipantFactory(zev=participant.zev, valid_from=date(2027, 1, 1))
+    meter = factories.MeteringPointFactory(zev=participant.zev)
+    factories.MeteringPointAssignmentFactory(
+        metering_point=meter, participant=consumer, valid_from=date(2027, 1, 1),
+    )
+    MeterReading.objects.create(
+        metering_point=meter, timestamp=SPEC_READINGS[0].ts, energy_kwh=Decimal("3.2500"),
+        direction=ReadingDirection.IN,
+    )
+
+    invoice = generate_invoice(participant, *PERIOD)
+
+    # Reading 1 is sold locally: 3.25 kWh at spot + premium (0.04140) = 0.13455,
+    # not the 0.06 floor (0.20) or spot alone (0.08).
+    assert invoice.total_local_sold_kwh == Decimal("3.2500")
+    assert invoice.local_sale_feed_in_chf == Decimal("0.13")

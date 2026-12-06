@@ -5,14 +5,15 @@ Band choice at an instant is ``tariffs.periods.resolve_band``.
 from __future__ import annotations
 
 import bisect
-from datetime import date, datetime
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from typing import Iterable
 from uuid import UUID
 
 from accounts.models import VatRate
+from allocation.validity import civil_date, period_start_dt
 from tariffs.dynamic.models import DynamicPricePoint
-from tariffs.models import EnergyType, Tariff, TariffCategory, TariffPeriod
+from tariffs.models import EnergyType, FeedInPricingMode, Tariff, TariffCategory, TariffPeriod
 from tariffs.periods import resolve_band
 
 _ONE = Decimal("1")
@@ -95,6 +96,10 @@ def percentage_base(tariff: Tariff, net_base: Decimal, gross_base: Decimal) -> D
 # ─── Per-kWh price ────────────────────────────────────────────────────────────
 
 
+class QuarterlyRmpMissing(ValueError):
+    """The reference series has no point for exactly the reading’s quarter."""
+
+
 class DynamicSeries:
     """A dynamic tariff source's stored prices, sorted and ready to bisect."""
 
@@ -123,12 +128,14 @@ class DynamicSeries:
 
     def price_at(self, ts: datetime) -> Decimal | None:
         """The stored price whose interval covers ``ts``, or None for a gap."""
+        point = self.point_at(ts)
+        return point[2] if point is not None else None
+
+    def point_at(self, ts: datetime) -> tuple[datetime, datetime, Decimal] | None:
+        """Return the matching interval and price together."""
         index = bisect.bisect_right(self._starts, ts) - 1
-        if index < 0:
-            return None
-        valid_from, valid_to, price = self.points[index]
-        if valid_from <= ts < valid_to:
-            return price
+        if index >= 0 and ts < self.points[index][1]:
+            return self.points[index]
         return None
 
 
@@ -139,25 +146,62 @@ def floored(tariff: Tariff, price: Decimal) -> Decimal:
     return price
 
 
+#: A premium-mode reading spans one quarter hour; the engine refuses coarser ones.
+_READING_SPAN = timedelta(minutes=15)
+
+
+def _civil_quarter(ts: datetime) -> tuple[datetime, datetime]:
+    """The UTC bounds of the Zurich calendar quarter containing ``ts``."""
+    day = civil_date(ts)
+    first_month = 1 + 3 * ((day.month - 1) // 3)
+    start = date(day.year, first_month, 1)
+    end = date(day.year + 1, 1, 1) if first_month == 10 else date(day.year, first_month + 3, 1)
+    return period_start_dt(start), period_start_dt(end)
+
+
+def _statutory_premium(tariff: Tariff, ts: datetime, rmp_series: DynamicSeries | None) -> Decimal:
+    """``max(0, minimum − RMP)`` for the quarter containing ``ts``.
+
+    The reference point must span exactly that quarter, so a monthly or merged
+    point is refused rather than read as the quarter's price.
+    """
+    if rmp_series is None or tariff.minimum_price_chf_per_kwh is None:
+        raise ValueError("Statutory premium pricing needs a minimum and reference series.")
+    point = rmp_series.point_at(ts)
+    if point is None or point[:2] != _civil_quarter(ts):
+        raise QuarterlyRmpMissing
+    return max(Decimal("0"), tariff.minimum_price_chf_per_kwh - point[2])
+
+
 def price_at(
     tariff: Tariff,
     ts: datetime,
     *,
     series: DynamicSeries | None = None,
+    rmp_series: DynamicSeries | None = None,
     band=_UNRESOLVED,
 ) -> tuple[Decimal | None, TariffPeriod | None]:
     """The per-kWh price of ``tariff`` at ``ts``, and the band that set it.
 
-    A dynamic tariff is priced from ``series`` with its floor and has no band;
-    the price is ``None`` for a gap, which is missing information. A static
-    tariff is priced by its band at ``ts`` (``band``, if the caller resolved
-    it already) and bills ``Decimal("0")`` without one.
+    A dynamic tariff has no band and returns ``None`` for a missing market
+    price. Premium pricing adds the quarter's premium and raises
+    ``QuarterlyRmpMissing`` without a reference point for exactly that quarter.
+    A static tariff is priced by its band at ``ts`` (``band``, if the caller
+    resolved it already) and bills ``Decimal("0")`` without one.
     """
     if tariff.dynamic_source_id:
         if series is None:
             raise ValueError("A dynamic tariff is priced from its series.")
-        price = series.price_at(ts)
-        return (None if price is None else floored(tariff, price)), None
+        market = series.point_at(ts)
+        if market is None:
+            return None, None
+        _valid_from, valid_to, price = market
+        if tariff.feed_in_pricing_mode != FeedInPricingMode.STATUTORY_PREMIUM:
+            return floored(tariff, price), None
+        # The whole reading must earn one market price.
+        if ts.astimezone(timezone.utc) + _READING_SPAN > valid_to:
+            return None, None
+        return price + _statutory_premium(tariff, ts, rmp_series), None
     if band is _UNRESOLVED:
         band = resolve_band(tariff.periods.all(), ts)
     return (band.price_chf_per_kwh if band is not None else Decimal("0")), band

@@ -22,7 +22,7 @@ from invoices.models import ContractIssue, Invoice
 from testing.helpers import make_user
 from zev.transfer import ImportFailed, import_archive
 from zev.transfer.export import delivered_document_member_name
-from zev.transfer.schema import SECTION_DEPENDENCIES, SECTIONS
+from zev.transfer.schema import FORMAT_VERSION, SECTION_DEPENDENCIES, SECTIONS
 
 from .test_transfer import (
     as_format_version,
@@ -218,7 +218,7 @@ class RoundTripTests(TestCase):
             manifest = json.loads(archive.read("manifest.json"))
         self.assertIn("delivered_documents", manifest["sections"])
         self.assertEqual(manifest["counts"]["delivered_documents"], 1)
-        self.assertEqual(manifest["format_version"], 11)
+        self.assertEqual(manifest["format_version"], FORMAT_VERSION)
 
 
 def export_and_clear_with_issues(zev, sections):

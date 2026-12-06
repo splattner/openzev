@@ -222,7 +222,7 @@ def _export_tariffs(zev):
     # The Prefetch pins the period ordering, so ``periods.all()`` below serves
     # from the prefetch cache instead of re-querying per tariff (a plain
     # prefetch_related("periods") is defeated by the order_by).
-    tariffs = Tariff.objects.filter(zev=zev).select_related("dynamic_source").prefetch_related(
+    tariffs = Tariff.objects.filter(zev=zev).select_related("dynamic_source", "rmp_source").prefetch_related(
         Prefetch("periods", queryset=TariffPeriod.objects.order_by("period_type", "id"))
     ).order_by("name", "valid_from")
     return [
@@ -235,6 +235,7 @@ def _export_tariffs(zev):
                 _fields(tariff.dynamic_source, DYNAMIC_SOURCE_FIELDS)
                 if tariff.dynamic_source_id else None
             ),
+            "rmp_source": _fields(tariff.rmp_source, DYNAMIC_SOURCE_FIELDS) if tariff.rmp_source_id else None,
             "periods": [
                 {"id": str(period.id), **_fields(period, TARIFF_PERIOD_FIELDS)}
                 for period in tariff.periods.all()

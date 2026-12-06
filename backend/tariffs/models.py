@@ -1,5 +1,6 @@
 import uuid
 from datetime import date
+from decimal import Decimal
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import models
@@ -10,6 +11,7 @@ from allocation.validity import active_during
 
 from .dynamic.models import DynamicTariffSource
 from .dynamic.adapters import DynamicApiVersion
+from .dynamic.bfe_rmp import PREMIUM_TECHNOLOGIES, is_quarterly_publication
 from .dynamic.protocol import V2_PRODUCT_REQUIRED
 from .periods import hhmm, parse_number_list
 from .series import SERIES_FIELDS
@@ -20,6 +22,11 @@ class EnergyType(models.TextChoices):
     LOCAL = "local", "Local (Solar/ZEV)"
     GRID = "grid", "Grid (Netzstrom)"
     FEED_IN = "feed_in", "Feed-in (Einspeisung)"
+
+
+class FeedInPricingMode(models.TextChoices):
+    FLOOR = "floor", "Contractual floor"
+    STATUTORY_PREMIUM = "statutory_premium", "Statutory quarterly premium"
 
 
 class TariffCategory(models.TextChoices):
@@ -172,15 +179,21 @@ class Tariff(models.Model):
         DynamicTariffSource, on_delete=models.PROTECT, null=True, blank=True,
         related_name="tariffs", help_text="Price series this tariff is billed from.",
     )
-    # A floor under a fetched series, not a price of its own — the greater of
-    # this and the fetched price is billed. Restricted to feed-in: a floor on
-    # a grid series would leak into the percentage-of-energy base every such
-    # tariff feeds (Art. 16 ceiling), which is not what a VNB's "at least X"
-    # feed-in clause means.
+    feed_in_pricing_mode = models.CharField(
+        max_length=20, choices=FeedInPricingMode.choices, default=FeedInPricingMode.FLOOR,
+    )
+    rmp_source = models.ForeignKey(
+        DynamicTariffSource, on_delete=models.PROTECT, null=True, blank=True,
+        related_name="premium_tariffs", help_text="Quarterly reference price for the feed-in premium.",
+    )
+    # In floor mode, a floor under a fetched series, not a price of its own —
+    # the greater of this and the fetched price is billed. Restricted to
+    # feed-in: a floor on a grid series would leak into the percentage-of-energy
+    # base every such tariff feeds (Art. 16 ceiling), which is not what a VNB's
+    # "at least X" feed-in clause means.
     minimum_price_chf_per_kwh = models.DecimalField(
         max_digits=8, decimal_places=5, null=True, blank=True,
-        help_text="Floor for a fetched feed-in series: the greater of this and the "
-                  "fetched price is billed.",
+        help_text="Contractual floor or statutory minimum, according to the feed-in pricing mode.",
     )
 
     created_at = models.DateTimeField(auto_now_add=True)
@@ -221,7 +234,7 @@ class Tariff(models.Model):
                     "remove_bands_for_mode",
                 )
 
-        for field, message in self._dynamic_source_errors().items():
+        for field, message in (self._dynamic_source_errors() | self._feed_in_premium_errors()).items():
             errors.setdefault(field, message)
 
         if self.dynamic_source_id and not self._state.adding and self.periods.exists():
@@ -333,6 +346,42 @@ class Tariff(models.Model):
                 )
             }
         return {}
+
+    def _feed_in_premium_errors(self) -> dict[str, ValidationError]:
+        if self.feed_in_pricing_mode != FeedInPricingMode.STATUTORY_PREMIUM:
+            return {"rmp_source": model_error(
+                "A reference price source requires statutory premium pricing.", "rmp_source_mode",
+            )} if self.rmp_source_id else {}
+
+        errors = {}
+        if self.billing_mode != BillingMode.ENERGY or self.energy_type != EnergyType.FEED_IN:
+            errors["feed_in_pricing_mode"] = model_error(
+                "The statutory premium only applies to feed-in energy.", "premium_feed_in_only",
+            )
+        minimum = self.minimum_price_chf_per_kwh
+        if not isinstance(minimum, Decimal) or not minimum.is_finite() or minimum <= 0:
+            errors["minimum_price_chf_per_kwh"] = model_error(
+                "Enter a positive statutory minimum price.", "premium_minimum_required",
+            )
+        try:
+            market_source, rmp_source = self.dynamic_source, self.rmp_source
+        except DynamicTariffSource.DoesNotExist:
+            # The ForeignKey field validator already reports the missing source.
+            return errors
+        if market_source is None or market_source.api_version != DynamicApiVersion.BFE_MARKET_PRICE:
+            errors["dynamic_source"] = model_error(
+                "Select the BFE day-ahead market-price source.", "premium_market_source",
+            )
+        if rmp_source is None or not (
+            rmp_source.api_version == DynamicApiVersion.BFE_RMP
+            and rmp_source.tariff_type == EnergyType.FEED_IN
+            and is_quarterly_publication(rmp_source.url)
+            and rmp_source.tariff_name in PREMIUM_TECHNOLOGIES
+        ):
+            errors["rmp_source"] = model_error(
+                "Select the quarterly BFE reference price for PV or hydropower.", "premium_quarterly_source",
+            )
+        return errors
 
     def save(self, *args, **kwargs):
         self.full_clean()

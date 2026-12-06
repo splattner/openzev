@@ -35,10 +35,11 @@ from allocation.split import split_consumption, split_production
 from allocation.windows import AssignmentWindows
 from zev.models import AllocationMode, Zev, Participant, MeteringPoint, MeteringPointAssignment, VatMode
 from tariffs.dynamic.evidence import fetch_sources, record_invoice_evidence
-from tariffs.models import BillingMode, EnergyType, SplitKey, Tariff, TariffCategory, TariffPeriod
+from tariffs.models import BillingMode, EnergyType, FeedInPricingMode, SplitKey, Tariff, TariffCategory, TariffPeriod
 from tariffs.periods import resolve_band
 from tariffs.pricing import (
     DynamicSeries,
+    QuarterlyRmpMissing,
     bears_input_vat,
     invoice_vat_rate,
     is_active,
@@ -47,7 +48,7 @@ from tariffs.pricing import (
     price_at,
     with_input_vat,
 )
-from metering.models import MeterReading, ReadingDirection
+from metering.models import MeterReading, ReadingDirection, ReadingResolution
 from .band_labels import band_description, translations_for as band_translations_for
 from .document_parties import build_issuer, build_recipient
 from .charges import CHARGE_SORT_ORDER, ChargeLine, charge_lines_by_participant, pass_through_total
@@ -91,6 +92,8 @@ class InvoiceGenerationContext:
     _charge_lines: "dict[UUID, list[ChargeLine]] | None" = field(default=None, repr=False)
     # Valid only while the current invoice holds the source locks.
     _dynamic_series_cache: "dict[UUID, DynamicSeries]" = field(default_factory=dict, repr=False)
+    # One community-wide reading scan per premium window, not one per participant.
+    _coarse_readings_by_window: dict[tuple[datetime, datetime], bool] = field(default_factory=dict, repr=False)
 
     def issuer(self, zev: Zev) -> dict:
         if self._issuer is None:
@@ -112,6 +115,12 @@ class InvoiceGenerationContext:
                 source_id, start=start, end=end
             )
         return series
+
+    def coarse_allocation_readings(self, start: datetime, end: datetime) -> bool:
+        window = (start, end)
+        if window not in self._coarse_readings_by_window:
+            self._coarse_readings_by_window[window] = _coarse_allocation_readings_exist(self.scope[0], start, end)
+        return self._coarse_readings_by_window[window]
 
     @classmethod
     def build(
@@ -323,11 +332,13 @@ class DynamicTariffError(ValueError):
     """A tariff configuration cannot safely price an invoice."""
 
     code = "invalid_dynamic_tariff"
+    #: The tariff's link to the source the error is about.
+    source_field = "dynamic_source_id"
 
     def __init__(self, *, tariff: Tariff, message: str):
         self.tariff_id = tariff.pk
         self.tariff_name = tariff.name
-        self.source_id = tariff.dynamic_source_id
+        self.source_id = getattr(tariff, self.source_field)
         super().__init__(message)
 
     def as_dict(self) -> dict:
@@ -355,13 +366,67 @@ class DynamicPriceGapError(DynamicTariffError):
         return {**super().as_dict(), "missing_at": self.missing_at.isoformat()}
 
 
+class QuarterlyRmpMissingError(DynamicTariffError):
+    """A premium needs BFE's reference price for the whole quarter; never assume none."""
+
+    code = "quarterly_rmp_missing"
+    source_field = "rmp_source_id"
+
+    def __init__(self, *, tariff: Tariff, missing_at: datetime):
+        self.missing_at = missing_at
+        super().__init__(tariff=tariff, message=(
+            f'"{tariff.name}" has no BFE reference price for the quarter containing '
+            f"{missing_at.isoformat()}. Bill after BFE publishes it."
+        ))
+
+    def as_dict(self) -> dict:
+        return {**super().as_dict(), "missing_at": self.missing_at.isoformat()}
+
+
 def _validate_dynamic_tariff(tariff):
-    errors = tariff._dynamic_source_errors()
+    errors = tariff._dynamic_source_errors() | tariff._feed_in_premium_errors()
     if errors:
         raise DynamicTariffError(
             tariff=tariff,
             message=" ".join(message for error in errors.values() for message in error.messages),
         )
+
+
+def _coarse_allocation_readings_exist(zev_id, start: datetime, end: datetime) -> bool:
+    """Whether a reading in the community totals is coarser than 15 minutes.
+
+    Same readings as ``community_totals_by_timestamp``: every meter of the ZEV,
+    assigned or not (ADR 0013), since each one feeds the export split.
+    """
+    return MeterReading.objects.filter(
+        models.Q(direction=ReadingDirection.IN, metering_point__meter_type__in=CONSUMPTION_METER_TYPES)
+        | models.Q(direction=ReadingDirection.OUT, metering_point__meter_type__in=PRODUCTION_METER_TYPES),
+        metering_point__zev_id=zev_id, timestamp__gte=start, timestamp__lt=end,
+    ).exclude(resolution=ReadingResolution.FIFTEEN_MIN).exists()
+
+
+def _validate_premium_meter_resolution(tariff, period_start, period_end, generation_context=None):
+    if tariff.feed_in_pricing_mode != FeedInPricingMode.STATUTORY_PREMIUM:
+        return
+    window = period_window(max(period_start, tariff.valid_from), min(period_end, tariff.valid_to or period_end))
+    coarse = (
+        generation_context.coarse_allocation_readings(*window) if generation_context is not None
+        else _coarse_allocation_readings_exist(tariff.zev_id, *window)
+    )
+    if coarse:
+        raise DynamicTariffError(tariff=tariff, message=(
+            f'"{tariff.name}": premium billing requires 15-minute readings.'
+        ))
+
+
+def _dynamic_price_at(tariff, ts, series, rmp_series=None) -> Decimal:
+    try:
+        price, _ = price_at(tariff, ts, series=series, rmp_series=rmp_series)
+    except QuarterlyRmpMissing as exc:
+        raise QuarterlyRmpMissingError(tariff=tariff, missing_at=ts) from exc
+    if price is None:
+        raise DynamicPriceGapError(tariff=tariff, missing_at=ts)
+    return price
 
 
 def _billable_energy_types_by_timestamp(zev, period_start, period_end):
@@ -428,10 +493,11 @@ def preflight_dynamic_prices(zev, period_start, period_end):
     """
     tariffs = list(active_during(
         Tariff.objects.filter(zev=zev), period_start, period_end,
-    ).select_related("dynamic_source").prefetch_related("periods"))
+    ).select_related("dynamic_source", "rmp_source").prefetch_related("periods"))
     dynamic_tariffs = [tariff for tariff in tariffs if tariff.dynamic_source_id]
     for tariff in dynamic_tariffs:
         _validate_dynamic_tariff(tariff)
+        _validate_premium_meter_resolution(tariff, period_start, period_end)
     if not dynamic_tariffs:
         return
 
@@ -458,11 +524,11 @@ def preflight_dynamic_prices(zev, period_start, period_end):
     start, end = period_window(period_start, period_end)
     series_by_source = {}
     for tariff in dynamic_tariffs:
-        series = series_by_source.get(tariff.dynamic_source_id)
-        if series is None:
-            series = series_by_source[tariff.dynamic_source_id] = DynamicSeries.load(
-                tariff.dynamic_source_id, start=start, end=end,
-            )
+        for source_id in (tariff.dynamic_source_id, tariff.rmp_source_id):
+            if source_id is not None and source_id not in series_by_source:
+                series_by_source[source_id] = DynamicSeries.load(source_id, start=start, end=end)
+        series = series_by_source[tariff.dynamic_source_id]
+        rmp_series = series_by_source.get(tariff.rmp_source_id)
         for timestamp, energy_types in sorted(requirements.items()):
             if not is_active(tariff, civil_date(timestamp)):
                 continue
@@ -471,8 +537,8 @@ def preflight_dynamic_prices(zev, period_start, period_end):
                 tariff.energy_type == EnergyType.GRID
                 and timestamp in grid_base_required
             )
-            if (directly_priced or needed_for_base) and series.price_at(timestamp) is None:
-                raise DynamicPriceGapError(tariff=tariff, missing_at=timestamp)
+            if directly_priced or needed_for_base:
+                _dynamic_price_at(tariff, timestamp, series, rmp_series)
 
 
 class TariffResolver:
@@ -560,12 +626,9 @@ class TariffResolver:
                 raise ValueError(
                     "TariffResolver needs a generation_context to price a dynamic tariff."
                 )
-            price, _ = price_at(
-                tariff, ts, series=self._context.dynamic_series(tariff.dynamic_source_id),
-            )
-            if price is None:
-                raise DynamicPriceGapError(tariff=tariff, missing_at=ts)
-            return price, None
+            series = self._context.dynamic_series(tariff.dynamic_source_id)
+            rmp_series = self._context.dynamic_series(tariff.rmp_source_id) if tariff.rmp_source_id else None
+            return _dynamic_price_at(tariff, ts, series, rmp_series), None
         return price_at(tariff, ts, band=self._band(tariff, ts))
 
     def rates(self, energy_type: str, ts: datetime, day: date) -> tuple[tuple, tuple]:
@@ -1626,7 +1689,7 @@ def _feed_in_value(tariffs, quantity, ts, day) -> Decimal | None:
         return None
     try:
         return sum((quantity * tariffs.price_at(tariff, ts)[0] for tariff in active), Decimal("0"))
-    except DynamicPriceGapError:
+    except (DynamicPriceGapError, QuarterlyRmpMissingError):
         return None
 
 
@@ -1688,12 +1751,18 @@ def generate_invoice(
         if tariff.dynamic_source_id
         and is_active_during(tariff, period_start, period_end)
     ]
-    dynamic_source_ids = {tariff.dynamic_source_id for tariff in dynamic_tariffs}
+    dynamic_source_ids = {
+        source_id for tariff in dynamic_tariffs
+        for source_id in (tariff.dynamic_source_id, tariff.rmp_source_id) if source_id is not None
+    }
     sources = fetch_sources(dynamic_source_ids, lock=not preview)
     sources_by_id = {source.pk: source for source in sources}
     for tariff in dynamic_tariffs:
         tariff.dynamic_source = sources_by_id[tariff.dynamic_source_id]
+        if tariff.rmp_source_id:
+            tariff.rmp_source = sources_by_id[tariff.rmp_source_id]
         _validate_dynamic_tariff(tariff)
+        _validate_premium_meter_resolution(tariff, period_start, period_end, generation_context)
     # A previous participant may have rolled back, or maintenance may have run
     # between invoices. Never reuse prices after releasing their source locks.
     generation_context._dynamic_series_cache.clear()

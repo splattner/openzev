@@ -122,7 +122,7 @@ def _save_or_400(tariff) -> None:
 
 
 def _apply_price_overrides(tariff, data: dict) -> None:
-    """Carry an explicit ``fixed_price_chf`` / ``minimum_price_chf_per_kwh`` onto a copied tariff.
+    """Carry explicit price overrides onto a copied tariff.
 
     Absent keys leave the copied value in place; a new version that only shifts
     its validity window should not have to restate its price. A percentage
@@ -134,6 +134,23 @@ def _apply_price_overrides(tariff, data: dict) -> None:
     for field in ('fixed_price_chf', 'minimum_price_chf_per_kwh'):
         if field in data:
             setattr(tariff, field, data[field])
+    fields = TariffSerializer().fields
+    for field in ('feed_in_pricing_mode', 'rmp_source'):
+        if field in data:
+            try:
+                value = fields[field].run_validation(data[field])
+            except DRFValidationError as exc:
+                raise DRFValidationError({field: exc.detail}) from exc
+            setattr(tariff, field, value)
+
+
+def _copied_feed_in_pricing(source) -> dict:
+    """The feed-in pricing a new version or duplicate inherits from ``source``."""
+    return {
+        "feed_in_pricing_mode": source.feed_in_pricing_mode,
+        "rmp_source_id": source.rmp_source_id,
+        "minimum_price_chf_per_kwh": source.minimum_price_chf_per_kwh,
+    }
 
 
 def _copy_or_replace_periods(source, target, periods_data) -> None:
@@ -245,9 +262,13 @@ class TariffViewSet(TariffErrorResponseMixin, AuditedUpdateMixin, ZevScopedQuery
         self.assert_target_not_disabled(instance)
         # Preserve the billed-tariff workflow guard; frozen provenance is
         # retained independently of the tariff row.
-        if instance.dynamic_source_id and tariff_has_dynamic_billing_evidence(
-            zev_id=instance.zev_id, valid_from=instance.valid_from,
-            valid_to=instance.valid_to, dynamic_source_id=instance.dynamic_source_id,
+        if any(
+            tariff_has_dynamic_billing_evidence(
+                zev_id=instance.zev_id, valid_from=instance.valid_from,
+                valid_to=instance.valid_to, dynamic_source_id=source_id,
+            )
+            for source_id in (instance.dynamic_source_id, instance.rmp_source_id)
+            if source_id is not None
         ):
             raise DRFValidationError({
                 "detail": (
@@ -419,6 +440,7 @@ class TariffViewSet(TariffErrorResponseMixin, AuditedUpdateMixin, ZevScopedQuery
                 valid_from=valid_from,
                 valid_to=window.valid_to,
                 dynamic_source=source.dynamic_source,
+                **_copied_feed_in_pricing(source),
             )
             _apply_price_overrides(new_version, request.data)
             _save_or_400(new_version)
@@ -500,6 +522,7 @@ class TariffViewSet(TariffErrorResponseMixin, AuditedUpdateMixin, ZevScopedQuery
                     else None
                 ),
                 dynamic_source=source.dynamic_source,
+                **_copied_feed_in_pricing(source),
             )
             _apply_price_overrides(copy, request.data)
             _save_or_400(copy)

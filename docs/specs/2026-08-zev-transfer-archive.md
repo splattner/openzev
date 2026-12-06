@@ -117,7 +117,11 @@ commit — a failed audit must not cause a duplicate import on client retry).
 
 ## 6. Archive format (`backend/zev/transfer/schema.py`)
 
-`FORMAT_VERSION = 11`, `SUPPORTED_FORMAT_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}`.
+`FORMAT_VERSION = 12`, `SUPPORTED_FORMAT_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}`.
+Version 12 carries `feed_in_pricing_mode` and the quarterly reference-price
+source for statutory premium tariffs. Older archives default to `floor` with
+no `rmp_source`. A premium tariff whose reference is not BFE's quarterly
+publication fails tariff validation and is rejected.
 Version 11 adds the `delivered_documents` section (the participant document
 inbox, ADR 0045): see "Delivered documents" below. A version 10 archive lists no
 such section and imports with an empty inbox.
@@ -245,6 +249,7 @@ openzev-export-<community>-<date>.zip
                            "assignments": [{"id", "participant_id", <ASSIGNMENT_FIELDS>}]}]
   tariffs.json           [{"id", <TARIFF_FIELDS>,
                            "dynamic_source": {<DYNAMIC_SOURCE_FIELDS>} | null,
+                           "rmp_source": {<DYNAMIC_SOURCE_FIELDS>} | null (format 12),
                            "periods": [{"id", <TARIFF_PERIOD_FIELDS>}]}]
   invoices.json          [{"id", "participant_id", <INVOICE_FIELDS>,
                            "items": [{"id", <INVOICE_ITEM_FIELDS>}],
@@ -368,7 +373,10 @@ importer recomputes the member name from each imported invoice's own
 `invoice_number` rather than reading a mapping from the manifest —
 deterministic on both sides, so nothing needs to be stored twice.
 
-Dynamic sources match on `(url, api_version, tariff_type, tariff_name)`.
+Both the tariff's `dynamic_source` and its quarterly `rmp_source` match on
+`(url, api_version, tariff_type, tariff_name)`. A premium tariff uses the
+destination's existing BFE day-ahead source. Until the official importer
+is available, restoring an archive cannot create that source.
 Existing sources retain their settings; descriptor mismatches are logged and
 returned as nonfatal `warnings: string[]`. Disabled or failing reused sources
 also produce warnings. The frontend keeps these visible in the import result
@@ -727,10 +735,10 @@ garbled, missing-column and unknown-meter reading; a dropped readings file caugh
 bad row rolls everything back). `SchemaParityTests` gains `SUPPLEMENTARY_SOURCE_FIELDS` against
 `SupplementarySource` with its excluded set.
 
-### Backend — `backend/zev/test_transfer_invoice_pdfs.py` (format version 11)
+### Backend — `backend/zev/test_transfer_invoice_pdfs.py`
 
-`FormatVersionTests`: `FORMAT_VERSION == 11`; `SUPPORTED_FORMAT_VERSIONS ==
-{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11}`; `invoice_pdfs` is a known section depending on `invoices`.
+`FormatVersionTests`: `FORMAT_VERSION == 12`; `SUPPORTED_FORMAT_VERSIONS ==
+{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12}`; `invoice_pdfs` is a known section depending on `invoices`.
 `MemberNamingTests`: `pdf_member_name` is deterministic and collision-safe
 (same construction as reading member names), stays under `invoices/pdf/`.
 `RoundTripTests`: a PDF travels when `invoice_pdfs` is selected and does not

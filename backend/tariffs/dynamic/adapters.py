@@ -31,6 +31,7 @@ class DynamicApiVersion(models.TextChoices):
     V1_0_5 = "v1_0_5", "v1.0.5"
     V2_0_0 = "v2_0_0", "v2.0.0"
     BFE_RMP = "bfe_rmp", "BFE reference market price"
+    BFE_MARKET_PRICE = "bfe_market_price", "BFE day-ahead market price"
 
 
 class DynamicRequestMode(models.TextChoices):

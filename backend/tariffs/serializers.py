@@ -15,6 +15,12 @@ from .errors import TariffValidationMixin, error_detail, model_validation_error
 from .dynamic.protocol import V2_PRODUCT_REQUIRED
 
 
+SUPPORTED_SOURCE_VERSIONS = [
+    (value, label) for value, label in DynamicApiVersion.choices
+    if value != DynamicApiVersion.BFE_MARKET_PRICE
+]
+
+
 class TariffPeriodSerializer(TariffValidationMixin, serializers.ModelSerializer):
     def _reject_flat_beside_timed_bands(self, tariff, attrs, siblings=None):
         """A flat band and a timed band may not price the same months.
@@ -252,6 +258,17 @@ class TariffSerializer(TariffValidationMixin, serializers.ModelSerializer):
                         )
                     }
                 )
+
+        if self.instance is not None and self.instance.rmp_source_id and "rmp_source" in attrs:
+            source = attrs["rmp_source"]
+            if self.instance.rmp_source_id != getattr(source, "pk", None) and tariff_has_dynamic_billing_evidence(
+                zev_id=self.instance.zev_id, valid_from=self.instance.valid_from,
+                valid_to=self.instance.valid_to, dynamic_source_id=self.instance.rmp_source_id,
+            ):
+                raise serializers.ValidationError({"rmp_source": error_detail(
+                    "This tariff used its reference price source on an invoice. Create a new tariff version to change it.",
+                    "billed_source_change",
+                )})
 
         billing_mode = attrs.get("billing_mode") or getattr(self.instance, "billing_mode", BillingMode.ENERGY)
         energy_type = attrs.get("energy_type") if "energy_type" in attrs else getattr(self.instance, "energy_type", None)
@@ -584,7 +601,7 @@ class DynamicTariffSourceWriteSerializer(TariffValidationMixin, serializers.Mode
     """Configuration accepted for manual source creation and admin correction."""
 
     api_version = serializers.ChoiceField(
-        choices=DynamicApiVersion.choices
+        choices=SUPPORTED_SOURCE_VERSIONS
     )
     tariff_name = serializers.CharField(
         max_length=120, required=False, allow_blank=True, default=""
@@ -629,7 +646,7 @@ class DynamicTariffSourceWriteSerializer(TariffValidationMixin, serializers.Mode
 class DynamicSourceDiscoverySerializer(TariffValidationMixin, serializers.Serializer):
     url = serializers.URLField(max_length=500)
     api_version = serializers.ChoiceField(
-        choices=DynamicApiVersion.choices, required=False, allow_null=True
+        choices=SUPPORTED_SOURCE_VERSIONS, required=False, allow_null=True
     )
 
 
