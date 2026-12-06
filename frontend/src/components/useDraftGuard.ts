@@ -1,8 +1,8 @@
-import { useEffect, useLayoutEffect, useRef, type RefObject } from 'react'
-import { useBlocker } from 'react-router-dom'
+import { createContext, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, type RefObject } from 'react'
+import { useBlocker, type BlockerFunction } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 
-type ConfirmOptions = {
+export type ConfirmOptions = {
   title: string
   message: string
   confirmText: string
@@ -55,10 +55,11 @@ export function useDraftConfirm({ dirty, saving = false, confirm, bypass }: Draf
     return (typeof current === 'function' ? current() : current) || savingRef.current
   }
 
-  function ask(onDiscard: () => void, onStay?: () => void) {
+  function ask(onDiscard: () => void, onStay?: () => void, additionalMessage?: string) {
+    const message = t(savingRef.current ? 'common.unsavedChanges.messageSaving' : 'common.unsavedChanges.message')
     confirm({
       title: t('common.unsavedChanges.title'),
-      message: t(savingRef.current ? 'common.unsavedChanges.messageSaving' : 'common.unsavedChanges.message'),
+      message: additionalMessage ? `${message} ${additionalMessage}` : message,
       confirmText: t('common.unsavedChanges.discard'),
       cancelText: t('common.unsavedChanges.keepEditing'),
       isDangerous: true,
@@ -82,18 +83,98 @@ export function useDraftConfirm({ dirty, saving = false, confirm, bypass }: Draf
   return { run, ask, isActive }
 }
 
-/** The router half: browser Back/Forward and links elsewhere in the app. Needs a data router. */
-export function useRouterDraftBlock({ ask, isActive, bypass }: {
+type NavigationDraft = {
+  shouldBlock: BlockerFunction
   ask: ReturnType<typeof useDraftConfirm>['ask']
+}
+
+type RouterDraft = {
+  ask: NavigationDraft['ask']
   isActive: () => boolean
   bypass: RefObject<boolean>
-}) {
-  const blocker = useBlocker(() => isActive() && !bypass.current)
+}
+
+export const DraftNavigationContext = createContext<((draft: NavigationDraft) => () => void) | null>(null)
+
+function useDraftBlocker(shouldBlock: BlockerFunction, ask: NavigationDraft['ask']) {
+  const blocker = useBlocker(shouldBlock)
+  const askCurrent = useEffectEvent(ask)
   useEffect(() => {
     if (blocker.state !== 'blocked') return
-    ask(() => blocker.proceed(), () => blocker.reset())
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- asking once per block
-  }, [blocker.state])
+    askCurrent(blocker.proceed, blocker.reset)
+  }, [blocker])
+}
+
+/** A page with its own draft and one open form shares a React Router blocker. */
+export function useDraftNavigationScope(pageDraft: NavigationDraft & { additionalMessage?: string }) {
+  const page = useRef(pageDraft)
+  useLayoutEffect(() => { page.current = pageDraft }, [pageDraft])
+  const child = useRef<NavigationDraft | null>(null)
+  const selected = useRef<{ child: NavigationDraft | null; alsoPage: boolean } | null>(null)
+  const active = useRef<{ child: NavigationDraft | null; reset: () => void } | null>(null)
+
+  const register = useCallback((draft: NavigationDraft) => {
+    child.current = draft
+    return () => {
+      if (child.current === draft) child.current = null
+      // A successful save can unmount the dialog along with its prompt.
+      if (active.current?.child === draft) {
+        active.current.reset()
+        active.current = null
+      }
+    }
+  }, [])
+
+  const shouldBlock = useCallback<BlockerFunction>((navigation) => {
+    const editor = child.current?.shouldBlock(navigation) ? child.current : null
+    const alsoPage = page.current.shouldBlock(navigation)
+    selected.current = editor || alsoPage ? { child: editor, alsoPage } : null
+    return selected.current !== null
+  }, [])
+
+  useDraftBlocker(shouldBlock, (proceed, reset) => {
+    const request = selected.current
+    if (!request || !reset) return
+    if (request.child && request.child !== child.current) {
+      reset()
+      return
+    }
+    const owner = { child: request.child, reset }
+    active.current = owner
+    function finish(action: () => void) {
+      if (active.current !== owner) return
+      active.current = null
+      action()
+    }
+    const draft = request.child ?? page.current
+    draft.ask(
+      () => finish(proceed),
+      () => finish(reset),
+      request.child && request.alsoPage ? page.current.additionalMessage : undefined,
+    )
+  })
+  return register
+}
+
+/** The router half: browser Back/Forward and links elsewhere in the app. Needs a data router. */
+export function useRouterDraftBlock(draft: RouterDraft) {
+  const guard = useRef(draft)
+  useLayoutEffect(() => { guard.current = draft }, [draft])
+  const shouldBlock = useCallback(() => guard.current.isActive() && !guard.current.bypass.current, [])
+  useDraftBlocker(shouldBlock, draft.ask)
+}
+
+export function useRegisterDraftNavigation(draft: RouterDraft) {
+  const register = useContext(DraftNavigationContext)
+  const guard = useRef(draft)
+  useLayoutEffect(() => {
+    guard.current = draft
+  }, [draft])
+  const registeredDraft = useRef<NavigationDraft>({
+    shouldBlock: () => guard.current.isActive() && !guard.current.bypass.current,
+    ask: (proceed, reset, additionalMessage) => guard.current.ask(proceed, reset, additionalMessage),
+  })
+  useLayoutEffect(() => register?.(registeredDraft.current), [register])
 }
 
 /**

@@ -3,9 +3,13 @@ import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../lib/auth'
 import { requestEmailChange } from '../../lib/api/auth'
-import { apiErrorPayload, formatApiError } from '../../lib/api/errors'
-import { useToast } from '../../lib/toast'
+import { apiErrorPayload } from '../../lib/api/errors'
+import { FormFieldError } from '../../components/FormFieldError'
+import { FormModal } from '../../components/FormModal'
+import { FormModalFooter } from '../../components/FormModalFooter'
 import { Notice } from '../../components/Notice'
+import { useFormErrors } from '../../components/useFormErrors'
+import { useToast } from '../../lib/toast'
 
 /**
  * Changing the address the account signs in with.
@@ -24,29 +28,43 @@ export function EmailChangeForm() {
     const [open, setOpen] = useState(false)
     const [newEmail, setNewEmail] = useState('')
     const [password, setPassword] = useState('')
-    const [error, setError] = useState<string | null>(null)
+    const available = !managed && !isImpersonating
+    const errors = useFormErrors()
+    const emailField = errors.field('new_email')
+    const passwordField = errors.field('current_password')
+
+    function close() {
+        setOpen(false)
+        setNewEmail('')
+        setPassword('')
+        errors.reset()
+    }
 
     const mutation = useMutation({
-        mutationFn: () => requestEmailChange(newEmail.trim(), password),
-        onSuccess: () => {
-            pushToast(t('account.emailChange.sent', { email: newEmail.trim() }), 'success')
-            setOpen(false)
-            setNewEmail('')
-            setPassword('')
-            setError(null)
+        mutationFn: ({ email, password }: { email: string; password: string }) => requestEmailChange(email, password),
+        onSuccess: (_, { email }) => {
+            pushToast(t('account.emailChange.sent', { email }), 'success')
+            close()
         },
         onError: (err) => {
-            const code = String(apiErrorPayload(err)?.code)
-            setError(['no_password', 'managed_email'].includes(code)
-                ? t('account.emailChange.managed')
-                : formatApiError(err, t('account.emailChange.failed')))
+            const code = apiErrorPayload(err)?.code
+            if (code === 'bad_password') {
+                errors.setFieldErrors({ current_password: t('account.emailChange.invalidPassword') })
+            } else if (code === 'invalid_email' || code === 'unchanged_email') {
+                errors.setFieldErrors({ new_email: t(code === 'invalid_email' ? 'account.emailChange.invalidEmail' : 'account.emailChange.unchangedEmail') })
+            } else if (code === 'no_password' || code === 'managed_email') {
+                errors.showError(t('account.emailChange.managed'))
+            } else {
+                errors.showApiError(err, t('account.emailChange.failed'))
+            }
         },
     })
 
     function submit(event: FormEvent) {
         event.preventDefault()
-        setError(null)
-        mutation.mutate()
+        if (!available || mutation.isPending) return
+        errors.reset()
+        mutation.mutate({ email: newEmail.trim(), password })
     }
 
     return (
@@ -58,7 +76,7 @@ export function EmailChangeForm() {
 
             {managed && !isImpersonating && <small className="muted">{t('account.emailChange.managed')}</small>}
 
-            {!managed && !open && (
+            {available && (
                 <div>
                     <button type="button" className="button button-secondary button-compact" onClick={() => setOpen(true)}>
                         {t('account.emailChange.button')}
@@ -66,40 +84,43 @@ export function EmailChangeForm() {
                 </div>
             )}
 
-            {!managed && open && (
-                <form onSubmit={submit} style={{ display: 'grid', gap: '0.75rem' }}>
-                    <small className="muted">{t('account.emailChange.hint')}</small>
-                    <label>
-                        <span>{t('account.emailChange.newEmail')}</span>
-                        <input
-                            type="email"
-                            value={newEmail}
-                            onChange={(event) => setNewEmail(event.target.value)}
-                            autoComplete="off"
-                            required
-                        />
-                    </label>
-                    <label>
-                        <span>{t('account.emailChange.currentPassword')}</span>
-                        <input
-                            type="password"
-                            value={password}
-                            onChange={(event) => setPassword(event.target.value)}
-                            autoComplete="current-password"
-                            required
-                        />
-                    </label>
-                    {error && <Notice tone="error">{error}</Notice>}
-                    <div className="actions-row actions-row-end actions-row-wrap">
-                        <button type="button" className="button button-secondary" onClick={() => setOpen(false)}>
-                            {t('common.cancel')}
-                        </button>
-                        <button type="submit" className="button button-primary" disabled={mutation.isPending}>
-                            {t('account.emailChange.submit')}
-                        </button>
-                    </div>
+            <FormModal isOpen={available && open} title={t('account.emailChange.button')} onClose={close} size="xs" saving={mutation.isPending}>
+                <form id={errors.formId} onSubmit={submit} className="page-stack">
+                    <p className="muted m-0">{t('account.emailChange.hint')}</p>
+                    <fieldset className="form-grid" disabled={mutation.isPending}>
+                        <label className="grid-span-full">
+                            <span>{t('account.emailChange.newEmail')}</span>
+                            <input
+                                type="email"
+                                value={newEmail}
+                                onChange={(event) => { setNewEmail(event.target.value); errors.clearField('new_email') }}
+                                autoComplete="off"
+                                required
+                                {...emailField.controlProps}
+                            />
+                            <FormFieldError {...emailField} />
+                        </label>
+                        <label className="grid-span-full">
+                            <span>{t('account.emailChange.currentPassword')}</span>
+                            <input
+                                type="password"
+                                value={password}
+                                onChange={(event) => { setPassword(event.target.value); errors.clearField('current_password') }}
+                                autoComplete="current-password"
+                                required
+                                {...passwordField.controlProps}
+                            />
+                            <FormFieldError {...passwordField} />
+                        </label>
+                    </fieldset>
+                    {errors.message && <Notice tone="error">{errors.message}</Notice>}
+                    <FormModalFooter
+                        onCancel={close}
+                        isPending={mutation.isPending}
+                        submitLabel={t('account.emailChange.submit')}
+                    />
                 </form>
-            )}
+            </FormModal>
         </div>
     )
 }

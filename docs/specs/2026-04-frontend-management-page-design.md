@@ -97,7 +97,7 @@ defined by shared frontend primitives and CSS contracts.
 |---|---|---|
 | `frontend/src/components/ActionMenu.tsx` | `ActionMenu` | Use an ellipsis for multiple secondary actions. In icon-only overflow, a single entry becomes a button. Show its label unless it has a named icon. Labelled task menus stay menus. Keep long menus scrollable and restore focus after dialogs. A disabled item that the user can make available carries a `hint`, shown under its label, with the reason and the remedy; it stays reachable by keyboard (`aria-disabled`, not activated) with only its label dimmed, and a menu, or lone item, with such a reason stays openable. An item that can never run for the record is left out. |
 | `frontend/src/components/ConfirmDialog.tsx` | `useConfirmDialog`, `ConfirmDialog` | Required wrapper for destructive or high-impact actions. Supports `title`, `message`, `isDangerous`, `confirmDisabled`, optional children, and async confirm handlers. `confirmText` and `cancelText` default to `common.confirm` / `common.cancel`. Uses the [dialog behavior](#dialog-behavior) below. |
-| `frontend/src/components/FormModal.tsx` | `FormModal`, `useFormModalGuard` | Generic modal shell for CRUD forms and small workflow dialogs. Props: `isOpen`, `title`, `children`, `onClose`, optional `size` (`xs` 480px, `sm` 600px (default), `md` 760px, `lg` 960px, `xl` 1080px, as `.form-modal-<size>` max widths under the 90% responsive bound), `dirty` (explicit unsaved-input override), and `returnFocusRef` (`RefObject<HTMLElement \| null>`). Uses the shared [dialog behavior](#dialog-behavior). **Dirty guard:** X, Escape, scrim click, `FormModalFooter`/`FormModalCancelButton` Cancel and in-app navigation (a router blocker, only under a data router) ask **Discard changes?** (`ConfirmDialog`, `common.unsavedChanges.*`) when the form holds unsaved input, and close at once otherwise; `beforeunload` raises the browser's own prompt. Unsaved input is read from the dialog's own controls by `useUnsavedInput` (`input`, `select`, `textarea`, including Mantine's hidden inputs): the controls are snapshotted at the first key or pointer press inside the dialog and compared when asked, so prefilled and late-loaded forms are clean until touched and an undone change is clean again. A dialog without controls never asks. `dirty` overrides the reading: `false` for a finished step (`ZevListPage` wizard step 5, `ZevImportModal` result), `true` for a draft outside the controls. A save's own `onClose` bypasses the guard, which wraps only user dismissals. A Cancel written by hand inside a dialog uses `FormModalCancelButton` (or `useFormModalGuard()` from a component rendered inside the dialog); outside a `FormModal` both run the action unguarded. The shared logic is `useDraftConfirm`/`useRouterDraftBlock`/`useDraftGuard` in `components/useDraftGuard.ts`, also used by the tariff pane. |
+| `frontend/src/components/FormModal.tsx` | `FormModal`, `useFormModalGuard` | Modal shell with named sizes and [shared dialog behavior](#dialog-behavior). |
 | `frontend/src/components/FormModalFooter.tsx` | `FormModalFooter`, `FormModalCancelButton` | Cancel (`button-secondary`, `type="button"`) then the primary submit (`formId` when the footer sits outside its form); `compact`, icons and labels optional. Cancel goes through the surrounding `FormModal`'s dirty guard; in the tariff pane the page's own guard wraps `onCancel`. |
 | `frontend/src/components/Disclosure.tsx` | `Disclosure` | Native `details/summary` with `.disclosure` styling (+/− marker, muted summary, focus ring): props `summary`, `children`, `defaultOpen`, controlled `open`/`onOpenChange` (fired only on a real change), `lazy` (body mounted only while open) and a host `className` modifier (`overview-period-details`, `tariff-overview-history`, `disclosure-sm`). Used by the billing period cards and history, the tariff list history and pane sections, and the import protocol's technical details. |
 | `.disclosure-toggle` (+ `.disclosure-toggle-icon`) | show-more and row-expansion buttons | Shared style for a `button button-ghost button-compact` (or the host's row style) that carries `aria-expanded`; its chevron turns over while expanded. Used by `HeldReadingsPanel`, `ZevEmailTemplateFields`, `MeteringPointRow` and the tariff pane's folded versions. |
@@ -118,6 +118,21 @@ defined by shared frontend primitives and CSS contracts.
 | `frontend/src/components/EmptyState.tsx` | `EmptyState` | Factory for list empty states. Props `titleKey`, `titleOptions?`, `descriptionKey?` (omitted when the title and the actions already say everything: no `p` and no `aria-describedby` then), `descriptionOptions?`, `note?`, `actions?: ({ labelKey, variant?: 'primary'\|'secondary', icon? } & ({ to: string } \| { onClick: () => void }))[]`. Renders `<section className="card empty-state" aria-labelledby aria-describedby>` with `h3`, muted `p`, `.actions-row.actions-row-wrap`. CRUD lists offer a next-step CTA when results are empty and an action is available. Read-only inventories, filtered results and missing-access guidance may omit a CTA. Thin wrappers `TariffEmptyState`, `InvoicesEmptyState`, `MeteringPointsEmptyState` (and participant no-results) delegate to it. |
 
 <a id="dialog-behavior"></a>
+
+#### Dialog behavior
+
+- `FormModal` sizes are `xs` (480px), `sm` (600px, default), `md` (760px),
+  `lg` (960px), and `xl` (1080px), under the 90% width bound.
+- Close, Escape, scrim click, Cancel, and in-app navigation under a data router
+  ask before discarding unsaved input. The browser handles reload and tab close.
+  `useUnsavedInput` snapshots controls on the first interaction and compares them
+  on dismissal. Use `dirty` to override the snapshot when a draft lives outside
+  the controls. A successful save calls `onClose` directly.
+- `saving` marks the dialog busy, blocks dismissal, and warns before in-app
+  navigation. The footer shows the saving label and accepts a `pendingLabel`
+  override. A custom Cancel control uses `FormModalCancelButton` or
+  `useFormModalGuard`.
+
 
 Usage rules:
 

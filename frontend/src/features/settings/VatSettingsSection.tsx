@@ -1,9 +1,9 @@
 import { IconActionButton } from '../../components/IconActionButton'
 import { SortableHeader, useTableSorting } from '../../components/tableSorting'
-import { useMemo, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faCheck, faPen, faPlus, faTrash, faXmark } from '@fortawesome/free-solid-svg-icons'
+import { faPen, faPlus, faTrash } from '@fortawesome/free-solid-svg-icons'
 import { createVatRate, deleteVatRate, fetchVatRates, updateVatRate } from '../../lib/api/auth'
 import { formatApiError } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
@@ -12,11 +12,14 @@ import { useTranslation } from 'react-i18next'
 import { CivilDateInput } from '../../components/CivilDateInput'
 import { useToast } from '../../lib/toast'
 import { ConfirmDialog, useConfirmDialog } from '../../components/ConfirmDialog'
-import { StatCard } from '../../components/StatCard'
+import { FormFieldError } from '../../components/FormFieldError'
+import { FormModal } from '../../components/FormModal'
+import { FormModalFooter } from '../../components/FormModalFooter'
+import { Notice } from '../../components/Notice'
+import { useFormErrors } from '../../components/useFormErrors'
 import { todayBusinessIso } from '../../lib/dates'
 import type { VatRate, VatRateInput } from '../../types/api'
 import { EmptyState } from '../../components/EmptyState'
-import { Notice } from '../../components/Notice'
 import { PageSkeleton } from '../../components/PageSkeleton'
 
 type VatRateFormState = {
@@ -31,7 +34,7 @@ const makeDefaultForm = (): VatRateFormState => ({
     valid_to: null,
 })
 
-// Stable empty array so the useMemo calls below keep consistent dependency references.
+// Stable input for table sorting while the rates are loading.
 const EMPTY_VAT_RATES: VatRate[] = []
 
 export function VatSettingsSection() {
@@ -41,7 +44,7 @@ export function VatSettingsSection() {
     const { t } = useTranslation()
     const { dialog, confirm, handleConfirm, handleCancel, isLoading: dialogLoading } = useConfirmDialog()
     const [form, setForm] = useState<VatRateFormState>(() => makeDefaultForm())
-    const [editingId, setEditingId] = useState<number | null>(null)
+    const [target, setTarget] = useState<VatRate | null | undefined>(undefined)
 
     const vatRatesQuery = useQuery({
         queryKey: queryKeys.auth.vatRates(),
@@ -51,11 +54,9 @@ export function VatSettingsSection() {
     const vatRates = vatRatesQuery.data ?? EMPTY_VAT_RATES
     const today = todayBusinessIso()
 
-    const activeVatRate = useMemo(
-        () => vatRates.find((rate) => rate.valid_from <= today && (!rate.valid_to || rate.valid_to >= today)) ?? null,
-        [today, vatRates],
-    )
+    const activeRateId = vatRates.find((rate) => rate.valid_from <= today && (!rate.valid_to || rate.valid_to >= today))?.id
 
+    const formErrors = useFormErrors()
     const saveMutation = useMutation({
         mutationFn: ({ id, payload }: { id?: number; payload: VatRateInput }) => {
             if (id) return updateVatRate(id, payload)
@@ -63,12 +64,12 @@ export function VatSettingsSection() {
         },
         onSuccess: (_, variables) => {
             void queryClient.invalidateQueries({ queryKey: queryKeys.auth.vatRates() })
-            setForm(makeDefaultForm())
-            setEditingId(null)
+            setTarget(undefined)
             pushToast(variables.id ? t('adminVatSettings.messages.updated') : t('adminVatSettings.messages.created'), 'success')
         },
-        onError: (error) => pushToast(formatApiError(error, t('adminVatSettings.messages.saveFailed')), 'error'),
+        onError: (error) => formErrors.showApiError(error, t('adminVatSettings.messages.saveFailed'), ['rate', 'valid_from', 'valid_to']),
     })
+
 
     const deleteMutation = useMutation({
         mutationFn: deleteVatRate,
@@ -79,27 +80,51 @@ export function VatSettingsSection() {
         onError: (error) => pushToast(formatApiError(error, t('adminVatSettings.messages.deleteFailed')), 'error'),
     })
 
-    function resetForm() {
-        setForm(makeDefaultForm())
-        setEditingId(null)
+    function openForm(rate: VatRate | null) {
+        formErrors.reset()
+        setForm(rate ? {
+            rate_percent: (Number(rate.rate) * 100).toFixed(4).replace(/\.?0+$/, ''),
+            valid_from: rate.valid_from,
+            valid_to: rate.valid_to ?? null,
+        } : makeDefaultForm())
+        setTarget(rate)
     }
 
-    function toVatPayload(values: VatRateFormState): VatRateInput | null {
-        const percentage = Number(values.rate_percent)
-        if (!Number.isFinite(percentage) || percentage < 0 || percentage > 100) {
-            pushToast(t('adminVatSettings.messages.invalidRate'), 'error')
-            return null
-        }
-        if (!values.valid_from) {
-            pushToast(t('adminVatSettings.messages.missingValidFrom'), 'error')
-            return null
-        }
-        return {
-            rate: (percentage / 100).toFixed(4),
-            valid_from: values.valid_from,
-            valid_to: values.valid_to || null,
-        }
+    function closeForm() {
+        setTarget(undefined)
     }
+
+    function submit(element: HTMLFormElement) {
+        if (saveMutation.isPending || target === undefined) return
+        formErrors.reset()
+        const percentage = Number(form.rate_percent)
+        const fields: Record<string, string> = {}
+        if (!form.rate_percent.trim() || !Number.isFinite(percentage) || percentage < 0 || percentage > 100) {
+            fields.rate = t('adminVatSettings.messages.invalidRate')
+        }
+        const input = element.elements.namedItem('rate')
+        if (!fields.rate && input instanceof HTMLInputElement && input.validity.stepMismatch) {
+            fields.rate = t('adminVatSettings.messages.ratePrecision')
+        }
+        if (!form.valid_from) fields.valid_from = t('adminVatSettings.messages.missingValidFrom')
+        if (Object.keys(fields).length) {
+            formErrors.setFieldErrors(fields)
+            return
+        }
+        saveMutation.mutate({
+            id: target?.id,
+            payload: {
+                rate: (percentage / 100).toFixed(4),
+                valid_from: form.valid_from,
+                valid_to: form.valid_to || null,
+            },
+        })
+    }
+
+    const rateHintId = `${formErrors.formId}-rate-hint`
+    const rateField = formErrors.field('rate', rateHintId)
+    const fromField = formErrors.field('valid_from')
+    const toField = formErrors.field('valid_to')
 
     const sorting = useTableSorting(vatRates, {
         rate: row => Number(row.rate),
@@ -108,81 +133,21 @@ export function VatSettingsSection() {
     })
     return (
         <div className="page-stack">
-            {vatRatesQuery.data && (
-                <section className="stat-grid">
-                    <StatCard
-                        label={t('adminVatSettings.stats.active')}
-                        value={activeVatRate ? (Number(activeVatRate.rate) * 100).toFixed(2) : t('adminVatSettings.stats.none')}
-                        unit={activeVatRate ? '%' : undefined}
-                    />
-                </section>
-            )}
-
-            <section className="card page-stack">
-                <h3 className="mt-0">{editingId ? t('adminVatSettings.editTitle') : t('adminVatSettings.createTitle')}</h3>
-                <form
-                    className="page-stack"
-                    onSubmit={(event) => {
-                        event.preventDefault()
-                        const payload = toVatPayload(form)
-                        if (!payload) return
-                        saveMutation.mutate({ id: editingId ?? undefined, payload })
-                    }}
-                >
-                    <div className="form-grid form-grid--fit">
-                        <label>
-                            <span>{t('adminVatSettings.form.rate')}</span>
-                            <input
-                                type="number"
-                                min="0"
-                                max="100"
-                                step="0.0001"
-                                value={form.rate_percent}
-                                onChange={(event) => setForm((prev) => ({ ...prev, rate_percent: event.target.value }))}
-                                placeholder="8.1"
-                                required
-                            />
-                            <small className="muted">{t('adminVatSettings.form.rateHint')}</small>
-                        </label>
-                        <label>
-                            <span>{t('adminVatSettings.form.validFrom')}</span>
-                            <CivilDateInput
-                                value={form.valid_from || null}
-                                onChange={(iso) => setForm((prev) => ({ ...prev, valid_from: iso ?? '' }))}
-                            />
-                            <small className="muted">{t('adminVatSettings.form.validFromHint')}</small>
-                        </label>
-                        <label>
-                            <span>{t('adminVatSettings.form.validTo')}</span>
-                            <CivilDateInput
-                                value={form.valid_to || null}
-                                onChange={(iso) => setForm((prev) => ({ ...prev, valid_to: iso }))}
-                            />
-                            <small className="muted">{t('adminVatSettings.form.validToHint')}</small>
-                        </label>
-                    </div>
-
-                    <div className="actions-row actions-row-wrap">
-                        <button className="button button-primary" type="submit" disabled={saveMutation.isPending}>
-                            <FontAwesomeIcon icon={editingId ? faCheck : faPlus} fixedWidth />
-                            {saveMutation.isPending ? t('common.saving') : editingId ? t('adminVatSettings.actions.update') : t('adminVatSettings.actions.create')}
-                        </button>
-                        {editingId && (
-                            <button className="button button-secondary" type="button" onClick={resetForm}>
-                                <FontAwesomeIcon icon={faXmark} fixedWidth />
-                                {t('adminVatSettings.actions.cancelEdit')}
-                            </button>
-                        )}
-                    </div>
-                </form>
-            </section>
-
             <section className="page-stack">
-                <h3 className="mt-0">{t('adminVatSettings.listTitle')}</h3>
+                <div className="actions-row actions-row-between actions-row-wrap">
+                    <h3 className="m-0">{t('adminVatSettings.listTitle')}</h3>
+                    <button className="button button-primary" type="button" onClick={() => openForm(null)}>
+                        <FontAwesomeIcon icon={faPlus} fixedWidth />
+                        {t('adminVatSettings.createTitle')}
+                    </button>
+                </div>
                 {vatRatesQuery.isError && vatRatesQuery.data && (
                     <Notice tone="warning" onRetry={() => void vatRatesQuery.refetch()} isRetrying={vatRatesQuery.isFetching}>
                         {t('common.refreshError')}
                     </Notice>
+                )}
+                {vatRatesQuery.isSuccess && vatRates.length > 0 && activeRateId === undefined && (
+                    <p className="muted m-0">{t('adminVatSettings.noRateToday')}</p>
                 )}
                 {vatRatesQuery.isLoading ? (
                     <PageSkeleton variant="table" />
@@ -212,21 +177,17 @@ export function VatSettingsSection() {
                                         const description = `${displayRate}% · ${validFrom}`
                                         return (
                                             <tr key={rate.id}>
-                                                <td>{displayRate}%</td>
+                                                <td>
+                                                    {displayRate}%
+                                                    {rate.id === activeRateId && <small className="muted">{' '}{t('adminVatSettings.validToday')}</small>}
+                                                </td>
                                                 <td>{validFrom}</td>
                                                 <td>{rate.valid_to ? formatShortDate(rate.valid_to, settings) : t('adminVatSettings.table.openEnded')}</td>
                                                 <td className="actions-cell">
                                                     <div className="actions-cell-content">
                                                         <IconActionButton
                                                             label={t('common.editNamed', { name: description })}
-                                                            onClick={() => {
-                                                                setEditingId(rate.id)
-                                                                setForm({
-                                                                    rate_percent: percentage.toFixed(4).replace(/\.?0+$/, ''),
-                                                                    valid_from: rate.valid_from,
-                                                                    valid_to: rate.valid_to ?? null,
-                                                                })
-                                                            }}
+                                                            onClick={() => openForm(rate)}
                                                         >
                                                             <FontAwesomeIcon icon={faPen} fixedWidth />
                                                         </IconActionButton>
@@ -255,6 +216,79 @@ export function VatSettingsSection() {
                     </div>
                 )}
             </section>
+
+            <FormModal
+                isOpen={target !== undefined}
+                title={t(target ? 'adminVatSettings.editTitle' : 'adminVatSettings.createTitle')}
+                onClose={closeForm}
+                size="xs"
+                saving={saveMutation.isPending}
+            >
+                <form id={formErrors.formId} className="page-stack" noValidate onSubmit={(event) => {
+                    event.preventDefault()
+                    submit(event.currentTarget)
+                }}>
+                    <fieldset className="form-grid" disabled={saveMutation.isPending}>
+                        <label className="grid-span-full">
+                            <span>{t('adminVatSettings.form.rate')}</span>
+                            <input
+                                name="rate"
+                                type="number"
+                                min="0"
+                                max="100"
+                                step="0.0001"
+                                required
+                                value={form.rate_percent}
+                                onChange={(event) => {
+                                    setForm({ ...form, rate_percent: event.target.value })
+                                    formErrors.clearField('rate')
+                                }}
+                                {...rateField.controlProps}
+                            />
+                            <small id={rateHintId} className="muted">{t('adminVatSettings.form.rateHint')}</small>
+                            <FormFieldError {...rateField} />
+                        </label>
+                        <label className="grid-span-full">
+                            <span>{t('adminVatSettings.form.validFrom')}</span>
+                            <CivilDateInput
+                                ariaLabel={t('adminVatSettings.form.validFrom')}
+                                value={form.valid_from || null}
+                                onChange={(iso) => {
+                                    setForm({ ...form, valid_from: iso ?? '' })
+                                    formErrors.clearField('valid_from')
+                                }}
+                                disabled={saveMutation.isPending}
+                                error={fromField.error}
+                                errorId={fromField.errorId}
+                                announceError={false}
+                            />
+                            <small className="muted">{t('adminVatSettings.form.validFromHint')}</small>
+                        </label>
+                        <label className="grid-span-full">
+                            <span>{t('adminVatSettings.form.validTo')}</span>
+                            <CivilDateInput
+                                ariaLabel={t('adminVatSettings.form.validTo')}
+                                value={form.valid_to || null}
+                                onChange={(iso) => {
+                                    setForm({ ...form, valid_to: iso })
+                                    formErrors.clearField('valid_to')
+                                }}
+                                disabled={saveMutation.isPending}
+                                error={toField.error}
+                                errorId={toField.errorId}
+                                announceError={false}
+                            />
+                            <small className="muted">{t('adminVatSettings.form.validToHint')}</small>
+                        </label>
+                    </fieldset>
+                    {formErrors.message && <Notice tone="error">{formErrors.message}</Notice>}
+                    <FormModalFooter
+                        onCancel={closeForm}
+                        isPending={saveMutation.isPending}
+                        submitLabel={t(target ? 'adminVatSettings.actions.update' : 'adminVatSettings.actions.create')}
+                    />
+                </form>
+            </FormModal>
 
             {dialog && (
                 <ConfirmDialog

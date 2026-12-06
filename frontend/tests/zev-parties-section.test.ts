@@ -178,7 +178,7 @@ describe('ZevPartiesSection', () => {
         vi.mocked(fetchBuildings).mockResolvedValue([{ id: 'b1', zev: 'z1', name: 'Haus A' } as Building])
         const container = await render(true)
         await click(buttons(container, 'pages.zevSettings.parties.setBuilding')[0])
-        const select = container.querySelector<HTMLSelectElement>('.zev-role-inline-form select')!
+        const select = container.querySelector<HTMLSelectElement>('.form-modal select')!
         await act(async () => {
             select.value = 'b1'
             select.dispatchEvent(new Event('change', { bubbles: true }))

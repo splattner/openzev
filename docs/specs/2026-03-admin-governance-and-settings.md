@@ -555,20 +555,25 @@ link the invoice breakdown to `/admin/invoices` and email statistics to
 **File:** `frontend/src/features/settings/VatSettingsSection.tsx`
 
 - Query: `useQuery({ queryKey: ['vat-rates'], queryFn: fetchVatRates })`.
-- Layout: root is a `.page-stack` (stats grid, full-width form card, rate list).
-  The VAT fields use `.form-grid.form-grid--fit` to keep controls with one-line
-  labels aligned when help wraps.
-  The native rate input and both `CivilDateInput` controls use the shared
-  2.75rem field height, 1rem value text, and 0.75rem radius. Labels and helper
-  text have the same spacing across all three fields; calendar sizing remains
-  independent of field height.
-- **Summary card:** one `StatCard` above the form — today's active rate (percentage, or the translated "none" label). It renders only once the rates have loaded, so a loading or failed request never reads as "no active rate".
-- **Load states:** as in the catalogue (§10.2), with a `table` `PageSkeleton` for the rate list and `adminVatSettings.loadError` for a failed first load. No rates is an `EmptyState` (`adminVatSettings.emptyTitle`, with `emptyDescription` pointing to the form above, which adds a rate; no action). The form stays usable in every state.
-- **Create/Edit form:** 3 fields (rate %, valid_from date input with app-settings format, valid_to date input optional). Default rate: `8.1`. The frontend converts percentage to fraction before sending (`(percentage / 100).toFixed(4)`). Dates use the shared `CivilDateInput` (`frontend/src/components/CivilDateInput.tsx`, a Mantine `DatePickerInput` typing civil dates in the app's configured format); calendar localization comes from the app-level Mantine `DatesProvider` supplied by `DateLocaleProvider` (`frontend/src/components/DateLocaleProvider.tsx`, mounted in `main.tsx`), which maps the active UI language to a dayjs locale for month names, weekday order, and picker text. Submitting an empty valid_from is rejected client-side with a toast (`adminVatSettings.messages.missingValidFrom`).
+- Layout: a `.page-stack` with **Add VAT rate** beside the rate list heading.
+- Load states follow the catalogue (§10.2). The rate list uses a `table`
+  `PageSkeleton` while loading and `adminVatSettings.loadError` with Retry
+  if the initial load fails. An empty result shows an `EmptyState`.
+- Add and Edit open the same `FormModal` at `xs`. Add starts with 8.1%,
+  today's business date, and an empty optional end date. Edit loads the selected
+  rate. Two `CivilDateInput` controls use the app's date format and calendar
+  locale. On submit the percentage is converted to a fraction with
+  `(percentage / 100).toFixed(4)`. Save closes the modal and invalidates the
+  rate list.
 - **Rate table:** inside `.table-card > .table-scroll`, a `data-table` (same shared table styling
   as the Features and OAuth tabs) displays rate as percentage (`(rate × 100).toFixed(2)%`), valid_from (formatted), valid_to (formatted or "Open"), with Edit/Delete buttons. The wrapper contains overflow and keeps the header flush with the sheet.
+- **Today’s rate:** `Valid today` appears in the rate cell for the row whose
+  inclusive validity window covers the current business date. If the list
+  loads successfully and has rates but none covers today, a note appears
+  above the table.
 - **Delete:** Uses `ConfirmDialog` component for destructive confirmation.
-- **Validation feedback:** API errors (overlap, invalid range) displayed via toast.
+- The rate accepts 0–100 with up to four decimal places. Field errors appear
+  by the affected control. Other save failures stay in the dialog.
 
 ### 9.6 AdminPdfTemplatesPage
 
@@ -897,8 +902,11 @@ ignored counter input on create/update, timestamps, and concurrent VAT edits.
 - `frontend/tests/analytics-privacy-section.test.ts` (11 tests): platform default as placeholder and the floor as `min`, a stored value, save payload, clearing sends `null`, six out-of-range inputs refused client-side without a request, disabled until the admin settings load. The card sits under the Security tab below the two-factor policy.
 - `frontend/tests/mfa-policy-section.test.ts` (4 tests): disabled controls before loading, initial fetch-error recovery (including `false` and `0`), preserved local edits and the Save payload after a failed refresh, and a polite missing-key warning with disabled controls.
 - `frontend/tests/app-settings-provider.test.ts` (3 tests): authenticated fetch-error propagation and recovery, retained policy data with an error after a failed refresh, and in-place Retry through the real provider (busy feedback, repeated failure, then recovery).
-- VatSettingsSection (VAT tab): form validates percentage 0–100, converts to fraction, create/edit/delete flows work. Overlap errors display as toast.
-- `frontend/tests/settings-load-states.test.ts` (3 tests): a failed VAT-rate load shows `adminVatSettings.loadError` with Retry and neither the empty state nor the "none" active-rate card, then recovers on retry; no rates shows the `EmptyState`; the two-factor card shows a skeleton while loading and `account.mfa.loadError` with Retry when the request fails.
+- VatSettingsSection (VAT tab): the dialog validates percentage 0–100, converts
+  to a fraction, and retains the draft on save errors. Edit pre-fills the rate.
+- `frontend/tests/settings-load-states.test.ts` covers the VAT list's load
+  failure, retry, empty state, active row, and dates with no applicable rate.
+  It also covers the two-factor status skeleton and recovery action.
 - `templates-hub.test.ts` covers the two-row hub, all PDF/email template keys, category switching, and fallbacks. `field-reference.test.ts` covers token parsing, whitespace/filter normalization, syntax-aware occurrence counting, and caret insertion; `zev-email-template-fields.test.ts` checks keyboard focusability, example rendering, catalog loading/error states, insertion into the last-focused subject, and the pending per-field inheritance cue. `admin-email-template-source.test.ts` and `admin-pdf-template-source.test.ts` cover dirty refetches, definitive mutation responses after failed refreshes, reset confirmation, single failure reporting, and preservation of server validation messages. `admin-pdf-template-source.test.ts` also verifies that delayed error bodies from older previews cannot overwrite a newer successful or failed render. `zev-email-template-fields.test.ts` also covers clearing and retyping inherited subject/body text without losing focus; `zev-settings-tabs.test.ts` covers returning to the inherited preview after Discard or Save. `email-template-parity.test.ts` checks frontend/backend email-key parity, tabs, and that every backend email/PDF catalog description key has an English translation; `locale-parity.test.ts` covers structural parity across all four locales. The hub tests mock the editor pages; real PDF preview rendering remains outside the unit tests.
 - AdminDashboardPage: stats display, auto-refresh at 30s interval (as the
   Overview hub tab).

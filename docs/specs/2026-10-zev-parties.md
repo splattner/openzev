@@ -527,8 +527,8 @@ with access shown and changed **on each person's row** — there is no separate 
   rows); a grant → `badge-tag` "Manage" / "Read only" (+ "Invitation pending" as `IssueText`,
   "until …"); no access → "No access to OpenZEV"; neither login nor email → "No login and no
   email address". Primary: only without access and with a login or an email — "Give access" (a
-  login exists) or "Invite" (only an email), which open the give-access form under that row with
-  the person chosen (only the level, and an optional end date, are left); the issuer and
+  login exists) or "Invite" (only an email), which open the give-access dialog with
+  the person preselected. The issuer and
   representative holder rows pass `managingRole`: without a login they say an invited login will
   manage and "Invite" sends it at once (as manager). Menu, per grant: Make manager / Make viewer
   (viewer through `ConfirmDialog`), Resend invitation, Remove access (danger, `ConfirmDialog`).
@@ -541,14 +541,16 @@ with access shown and changed **on each person's row** — there is no separate 
 - **Other people** table: name and access-entry count headings sort contacts and
   standalone logins together using the shared
   [sorting contract](2026-04-frontend-management-page-design.md#72-information-architecture-rules).
-  Expanded forms and access actions retain their person identity.
+  Row actions keep the associated person selected when opened.
 - **Other people** header (`.people-rows-header`): the title and hint, "Give access" (secondary) and
-  "Add contact" (primary), the only primary action of the tab. "Give access" opens `GiveAccessForm`
-  (an inline form with its own heading, above the table; opened from a row's "Give access" /
-  "Invite" it sits under that row: email — the default — or a party of the ZEV, role, optional end date with
-  `CivilDateInput`). An empty email or party is reported under the field (`aria-invalid`,
-  `field-error`, focus), not in a toast (SPEC-2026-10-ui-patterns §8.2); a failed save keeps the
-  toast.
+  "Add contact" (primary), the only primary action of the tab. "Give access" opens `GiveAccessModal`
+  with email (the header default) or an existing party of the ZEV, role, and an optional end
+  date using `CivilDateInput`. A row action opens the same dialog with that person selected.
+  Missing values and API field errors appear by the field, and non-field save errors remain
+  visible inside the dialog. The modal and Settings draft share a navigation
+  blocker. Leaving with both drafts names the Settings draft in the prompt.
+  If a save closes the modal while the prompt is open, navigation stays on the
+  current tab and the shared Settings draft remains guarded.
 - A contact can be deleted only without roles and without access. Ended grants are not listed
   (the audit log keeps them).
 
@@ -578,7 +580,7 @@ derives today's holder, upcoming rows ("From" badge) and the history client-side
 the role, else "Change issuer" / "Change representative", opening an inline `AssignForm` (a
 heading named like the button, picker + date, default today; a missing party is reported under the
 picker) with a hint that the previous holder ends the day before; no issuer → `IssueText` (warning) whose click opens the same form (plain text for a viewer).
-Landowners (for a ZEV and a vZEV alike; the hint says a community spanning several plots has several; a landowner row shows the building it owns and offers "Set building" / "Change building" (a compact building select with Save and Cancel, saved only on Save), and the add form an optional building select, SPEC-2026-10-buildings-and-sites §7.5): current and future rows; "End" opens an inline last-day form (default today) whose neutral "End" button asks for confirmation (`ConfirmDialog` naming the date and that earlier documents stay unchanged);
+Landowners (for a ZEV and a vZEV alike; the hint says a community spanning several plots has several; a landowner row shows the building it owns and offers "Set building" / "Change building" (a building select in an `xs` `FormModal`, saved only on Save), and the add form an optional building select, SPEC-2026-10-buildings-and-sites §7.5): current and future rows; "End" opens an inline last-day form (default today) whose neutral "End" button asks for confirmation (`ConfirmDialog` naming the date and that earlier documents stay unchanged);
 "Add landowner" the same `AssignForm` (submit "Add"). Other contacts: parties without participations, with
 their role tags; edit in `PartyFormModal` (`features/zev/PartyFormModal.tsx`: kind,
 organisation name, title, first/last name — "contact" labels for an organisation —, name
@@ -590,9 +592,10 @@ the managing login without the "Manages in OpenZEV" tag (their heading says it),
 landowner rows keep the tag; a login whose address the row already shows (the contact's email, or
 the name of a login without one) is not repeated (`shownEmail`).
 
-**Inline forms are an exception to SPEC-2026-10-ui-patterns §5 rule F** (#1224): role changes,
-"Add landowner" and "Give access" stay inline because their party picker offers "New contact…",
-which opens the contact dialog — a dialog over a dialog if the form were one (rule B). Each inline
+**Role assignment stays inline** (#1224): setting or changing the issuer or representative
+and adding a landowner use a picker with "New contact…". That action opens the
+contact dialog and returns the selection to the role form, consistent with
+SPEC-2026-10-ui-patterns §5 rule B. Each inline
 form has its own heading and validates on submit with field errors; revisit when the picker can
 create a contact inline.
 

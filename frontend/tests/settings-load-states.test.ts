@@ -25,8 +25,14 @@ vi.mock('../src/lib/api/auth', async (importOriginal) => ({
 const rate: VatRate = { id: 1, rate: '0.0810', valid_from: '2024-01-01', valid_to: null, created_at: '2024-01-01T00:00:00Z', updated_at: '2024-01-01T00:00:00Z' }
 
 const cleanups: Array<() => void> = []
-afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
-beforeEach(() => vi.clearAllMocks())
+afterEach(() => {
+    cleanups.splice(0).forEach((cleanup) => cleanup())
+    vi.useRealTimers()
+})
+beforeEach(() => {
+    vi.clearAllMocks()
+    vi.setSystemTime(new Date('2026-12-07T12:00:00Z'))
+})
 
 const alertIn = (container: HTMLElement) => container.querySelector<HTMLElement>('[role="alert"]')
 const retry = (alert: HTMLElement) => act(async () => { alert.querySelector('button')!.click() })
@@ -39,7 +45,7 @@ describe('VAT settings', () => {
 
         expect(alertIn(container)!.textContent).toContain('adminVatSettings.loadError')
         expect(container.textContent).not.toContain('adminVatSettings.emptyTitle')
-        expect(container.textContent).not.toContain('adminVatSettings.stats.none')
+        expect(container.textContent).not.toContain('adminVatSettings.noRateToday')
 
         await retry(alertIn(container)!)
         await waitForCondition(() => container.querySelector('tbody tr') !== null, 'the rates after retry')
@@ -51,6 +57,33 @@ describe('VAT settings', () => {
         const { container } = await renderWithProviders(createElement(VatSettingsSection), cleanups)
         await waitForCondition(() => container.querySelector('.empty-state') !== null, 'the empty state')
         expect(container.querySelector('.empty-state')!.textContent).toContain('adminVatSettings.emptyTitle')
+        expect(container.textContent).not.toContain('adminVatSettings.noRateToday')
+    })
+
+    it('marks only the rate valid today, including its last valid day', async () => {
+        authApi.fetchVatRates.mockResolvedValue([
+            { ...rate, valid_to: '2026-12-07' },
+            { ...rate, id: 2, valid_from: '2026-12-08' },
+        ])
+        const { container } = await renderWithProviders(createElement(VatSettingsSection), cleanups)
+        await waitForCondition(() => container.querySelectorAll('tbody tr').length === 2, 'both rate rows')
+
+        const marked = Array.from(container.querySelectorAll('tbody tr')).filter((row) =>
+            row.textContent?.includes('adminVatSettings.validToday'),
+        )
+        expect(marked).toHaveLength(1)
+        expect(marked[0].cells[0].textContent).toContain('8.10%')
+        expect(marked[0].cells[2].textContent).toBe('07.12.2026')
+        expect(container.textContent).not.toContain('adminVatSettings.noRateToday')
+    })
+
+    it('explains a gap when a configured rate does not cover today', async () => {
+        authApi.fetchVatRates.mockResolvedValue([{ ...rate, valid_to: '2026-12-06' }])
+        const { container } = await renderWithProviders(createElement(VatSettingsSection), cleanups)
+        await waitForCondition(() => container.querySelector('tbody tr') !== null, 'the expired rate')
+
+        expect(container.textContent).toContain('adminVatSettings.noRateToday')
+        expect(container.querySelector('tbody')?.textContent).not.toContain('adminVatSettings.validToday')
     })
 })
 

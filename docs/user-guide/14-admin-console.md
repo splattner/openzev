@@ -341,12 +341,13 @@ Admins configure VAT rates in **Platform → Settings → VAT**.
 
 ![VAT settings](screenshots/13-admin-vat-settings.png)
 
-The rate, **Valid from**, and optional **Valid to** fields appear together with
-guidance beneath each field. Select either date field to open its calendar;
-leave **Valid to** empty for an open-ended rate. On narrow screens the form wraps
-the fields onto separate rows.
+Choose **Add VAT rate** or the pencil on an existing row to open the VAT rate
+dialog. Enter the rate, **Valid from**, and optional **Valid to**. Select either
+date field to open its calendar. Leave **Valid to** empty for an open-ended rate.
 
-VAT rates are validity-window based — you can set rates for specific time periods. The system automatically applies the correct rate based on the invoice period end date.
+The table marks today's rate **Valid today**. If rates are configured but none
+applies today, a note appears above the table. Invoices use the rate valid on
+the invoice period's end date.
 
 ### How VAT Works
 

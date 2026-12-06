@@ -20,6 +20,11 @@ import { formatBytes } from '../../lib/numbers'
 import { useToast } from '../../lib/toast'
 import { Badge } from '../../components/Badge'
 import { ConfirmDialog, consumeReportedError, useConfirmDialog } from '../../components/ConfirmDialog'
+import { FormFieldError } from '../../components/FormFieldError'
+import { FormModal } from '../../components/FormModal'
+import { FormModalFooter } from '../../components/FormModalFooter'
+import { Notice } from '../../components/Notice'
+import { useFormErrors } from '../../components/useFormErrors'
 import { DataTable, type CellContext, type ColumnDef } from '../../components/DataTable'
 import type { BackupJob, BackupJobScope, BackupStatus } from '../../types/api'
 import { BackupJobDetailsModal } from './BackupJobDetailsModal'
@@ -33,7 +38,6 @@ import {
     verificationState,
 } from './backupHelpers'
 import { EmptyState } from '../../components/EmptyState'
-import { Notice } from '../../components/Notice'
 import { PageSkeleton } from '../../components/PageSkeleton'
 
 const POLL_MS = 3000
@@ -110,6 +114,7 @@ export function BackupJobsSection({ status }: { status: BackupStatus | undefined
     const { pushToast } = useToast()
     const { dialog, confirm, handleConfirm, handleCancel, isLoading: dialogLoading } = useConfirmDialog()
 
+    const [showStart, setShowStart] = useState(false)
     const [scope, setScope] = useState<BackupJobScope>('instance')
     const [zevId, setZevId] = useState('')
     const [destinationId, setDestinationId] = useState('')
@@ -148,6 +153,7 @@ export function BackupJobsSection({ status }: { status: BackupStatus | undefined
         ? destinationId
         : (enabledDestinations[0]?.id ?? '')
 
+    const errors = useFormErrors()
     const startMutation = useMutation({
         mutationFn: () =>
             createBackupJob({
@@ -157,13 +163,15 @@ export function BackupJobsSection({ status }: { status: BackupStatus | undefined
             }),
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: queryKeys.backups.jobs() })
+            setShowStart(false)
             pushToast(t('pages.backups.jobs.queued'), 'success')
         },
         onError: (error) => {
-            pushToast(formatApiError(error), 'error')
+            errors.showApiError(error, t('common.error'), ['scope', 'zev_id', 'destination_id'])
             void queryClient.invalidateQueries({ queryKey: queryKeys.backups.status() })
         },
     })
+
 
     const verifyMutation = useMutation({
         mutationFn: (job: BackupJob) => verifyBackupJob(job.id),
@@ -198,6 +206,16 @@ export function BackupJobsSection({ status }: { status: BackupStatus | undefined
     })
 
     const blocked = isBackupCreationBlocked(status)
+    const blockedMessage = blocked && status
+        ? status.encryption_key_problem
+            ? t('pages.backups.jobs.blockedKeyProblem', { problem: status.encryption_key_problem })
+            : t('pages.backups.jobs.blocked')
+        : null
+    // Arriving destinations can change the automatic default without editing the draft.
+    const dirty = scope !== 'instance' || selectedDestination !== (enabledDestinations[0]?.id ?? '')
+    const scopeField = errors.field('scope')
+    const communityField = errors.field('zev_id')
+    const destinationField = errors.field('destination_id')
     const canStart =
         !!selectedDestination && (scope === 'instance' || !!zevId) && !startMutation.isPending && !blocked
 
@@ -325,65 +343,19 @@ export function BackupJobsSection({ status }: { status: BackupStatus | undefined
                 </p>
             </div>
 
-            <form
-                className="page-stack"
-                onSubmit={(event) => {
-                    event.preventDefault()
-                    if (canStart) startMutation.mutate()
-                }}
-            >
-                <div className="form-grid form-grid--fit">
-                    <label>
-                        <span>{t('pages.backups.jobs.scope')}</span>
-                        <select value={scope} onChange={(event) => setScope(event.target.value as BackupJobScope)}>
-                            <option value="instance">{t('pages.backups.jobs.scopeInstance')}</option>
-                            <option value="zev">{t('pages.backups.jobs.scopeZev')}</option>
-                        </select>
-                    </label>
-
-                    {scope === 'zev' && (
-                        <label>
-                            <span>{t('pages.backups.jobs.zev')}</span>
-                            <select value={zevId} onChange={(event) => setZevId(event.target.value)}>
-                                <option value="">{t('pages.backups.jobs.selectZev')}</option>
-                                {zevs.map((zev) => (
-                                    <option key={zev.id} value={zev.id}>{zev.name}</option>
-                                ))}
-                            </select>
-                        </label>
-                    )}
-
-                    <label>
-                        <span>{t('pages.backups.jobs.destination')}</span>
-                        <select
-                            value={selectedDestination}
-                            onChange={(event) => setDestinationId(event.target.value)}
-                            disabled={enabledDestinations.length === 0}
-                        >
-                            {enabledDestinations.length === 0 && (
-                                <option value="">{t('pages.backups.jobs.noDestination')}</option>
-                            )}
-                            {enabledDestinations.map((destination) => (
-                                <option key={destination.id} value={destination.id}>{destination.name}</option>
-                            ))}
-                        </select>
-                    </label>
-                </div>
-
-                <div className="actions-row">
-                    <button type="submit" className="button button-primary" disabled={!canStart}>
-                        <FontAwesomeIcon icon={faPlay} fixedWidth />
-                        {t('pages.backups.jobs.backUpNow')}
-                    </button>
-                </div>
-                {blocked && status && (
-                    <Notice tone="error" role="status">
-                        {status.encryption_key_problem
-                            ? t('pages.backups.jobs.blockedKeyProblem', { problem: status.encryption_key_problem })
-                            : t('pages.backups.jobs.blocked')}
-                    </Notice>
-                )}
-            </form>
+            <div className="actions-row">
+                <button className="button button-primary" type="button" disabled={blocked} onClick={() => {
+                    errors.reset()
+                    setScope('instance')
+                    setZevId('')
+                    setDestinationId('')
+                    setShowStart(true)
+                }}>
+                    <FontAwesomeIcon icon={faPlay} fixedWidth />
+                    {t('pages.backups.jobs.backUpNow')}
+                </button>
+            </div>
+            {blockedMessage && <Notice tone="error" role="status">{blockedMessage}</Notice>}
 
             {jobsQuery.isError && jobsQuery.data && (
                 <Notice tone="warning" onRetry={() => void jobsQuery.refetch()} isRetrying={jobsQuery.isFetching}>
@@ -419,6 +391,80 @@ export function BackupJobsSection({ status }: { status: BackupStatus | undefined
                 </div>
             )}
 
+            <FormModal
+                isOpen={showStart}
+                title={t('pages.backups.jobs.backUpNow')}
+                onClose={() => setShowStart(false)}
+                size="xs"
+                dirty={dirty}
+                saving={startMutation.isPending}
+            >
+                <form id={errors.formId} className="page-stack" onSubmit={(event) => {
+                    event.preventDefault()
+                    if (!canStart) return
+                    errors.reset()
+                    startMutation.mutate()
+                }}>
+                    <fieldset className="form-grid" disabled={startMutation.isPending}>
+                        <label className="grid-span-full">
+                            <span>{t('pages.backups.jobs.scope')}</span>
+                            <select
+                                value={scope}
+                                onChange={(event) => { setScope(event.target.value as BackupJobScope); errors.clearField('scope'); errors.clearField('zev_id') }}
+                                {...scopeField.controlProps}
+                            >
+                                <option value="instance">{t('pages.backups.jobs.scopeInstance')}</option>
+                                <option value="zev">{t('pages.backups.jobs.scopeZev')}</option>
+                            </select>
+                            <FormFieldError {...scopeField} />
+                        </label>
+
+                        {scope === 'zev' && (
+                            <label className="grid-span-full">
+                                <span>{t('pages.backups.jobs.zev')}</span>
+                                <select
+                                    value={zevId}
+                                    onChange={(event) => { setZevId(event.target.value); errors.clearField('zev_id') }}
+                                    {...communityField.controlProps}
+                                >
+                                    <option value="">{t('pages.backups.jobs.selectZev')}</option>
+                                    {zevs.map((zev) => (
+                                        <option key={zev.id} value={zev.id}>{zev.name}</option>
+                                    ))}
+                                </select>
+                                <FormFieldError {...communityField} />
+                            </label>
+                        )}
+
+                        <label className="grid-span-full">
+                            <span>{t('pages.backups.jobs.destination')}</span>
+                            <select
+                                value={selectedDestination}
+                                onChange={(event) => { setDestinationId(event.target.value); errors.clearField('destination_id') }}
+                                disabled={enabledDestinations.length === 0}
+                                {...destinationField.controlProps}
+                            >
+                                {enabledDestinations.length === 0 && (
+                                    <option value="">{t('pages.backups.jobs.noDestination')}</option>
+                                )}
+                                {enabledDestinations.map((destination) => (
+                                    <option key={destination.id} value={destination.id}>{destination.name}</option>
+                                ))}
+                            </select>
+                            <FormFieldError {...destinationField} />
+                        </label>
+                    </fieldset>
+
+                    {blockedMessage && <Notice tone="error">{blockedMessage}</Notice>}
+                    {errors.message && <Notice tone="error">{errors.message}</Notice>}
+                    <FormModalFooter
+                        onCancel={() => setShowStart(false)}
+                        isPending={startMutation.isPending}
+                        disabled={!canStart}
+                        submitLabel={t('pages.backups.jobs.backUpNow')}
+                    />
+                </form>
+            </FormModal>
             <BackupJobDetailsModal job={detailJob} onClose={() => setDetailJob(null)} />
 
             {dialog && (

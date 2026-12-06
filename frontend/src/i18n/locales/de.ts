@@ -586,6 +586,9 @@ export const de = {
             submit: 'Bestätigungslink senden',
             sent: 'Falls {{email}} verwendet werden kann, haben wir einen Bestätigungslink dorthin gesendet.',
             failed: 'Die E-Mail-Änderung konnte nicht angefordert werden.',
+            invalidEmail: 'Geben Sie eine gültige E-Mail-Adresse ein.',
+            unchangedEmail: 'Geben Sie eine andere E-Mail-Adresse ein.',
+            invalidPassword: 'Das Passwort ist falsch.',
             managed: 'Ihre E-Mail-Adresse kann hier nicht geändert werden. Wenden Sie sich bei Bedarf an Ihre Administration.',
         },
         sessions: {
@@ -3757,6 +3760,7 @@ export const de = {
             saveBarLabel: 'Speicheraktionen',
             unsavedGuardSwitchMessage: 'Beim Wechsel der Gemeinschaft gehen ungespeicherte Änderungen verloren.',
             unsavedGuardLeaveMessage: 'Beim Verlassen der Einstellungen gehen ungespeicherte Änderungen verloren.',
+            unsavedGuardAdditionalDraft: 'Beim Verlassen gehen auch ungespeicherte Änderungen in den Einstellungen verloren.',
             emailInheritanceOnSave: 'Nach dem Speichern der Einstellungen gilt der Plattformstandard.',
             emailCustomize: 'Anpassen',
             emailCustomizeSubject: 'Betreff anpassen',
@@ -5203,12 +5207,9 @@ export const de = {
         actions: {
             create: 'MWST-Satz erstellen',
             update: 'MWST-Satz aktualisieren',
-            cancelEdit: 'Bearbeitung abbrechen',
         },
-        stats: {
-            active: 'Heute aktiv',
-            none: 'Keine',
-        },
+        validToday: 'Heute gültig',
+        noRateToday: 'Heute ist kein MWST-Satz gültig.',
         table: {
             rate: 'Satz',
             validFrom: 'Gültig ab',
@@ -5222,6 +5223,7 @@ export const de = {
             saveFailed: 'MWST-Satz konnte nicht gespeichert werden.',
             deleteFailed: 'MWST-Satz konnte nicht gelöscht werden.',
             invalidRate: 'Der Satz muss ein gültiger Prozentsatz zwischen 0 und 100 sein.',
+            ratePrecision: 'Geben Sie einen Satz mit höchstens vier Nachkommastellen ein.',
             missingValidFrom: 'Das Gültig-ab-Datum ist erforderlich.',
         },
     },

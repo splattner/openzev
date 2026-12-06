@@ -118,14 +118,13 @@ describe('ZevPeopleSection', () => {
         expect(issuer.textContent).toContain('paula@example.com')
     })
 
-    it('gives a landowner read-only access under its own row', async () => {
+    it('gives a landowner read-only access from its row', async () => {
         const container = await render()
         const landowner = rowOf(container, 'Lena')
         expect(landowner.textContent).toContain('pages.zevSettings.access.none')
         await act(async () => { button(landowner, 'pages.zevSettings.access.add').click() })
-        const form = container.querySelector<HTMLFormElement>('.zev-access-form')!
-        // The form opens where the person is, with the person chosen: only the level is left.
-        expect(landowner.closest('li')!.contains(form)).toBe(true)
+        const form = container.querySelector<HTMLFormElement>('.form-modal form')!
+        expect(form.querySelector<HTMLSelectElement>('select option[value="p2"]')?.selected).toBe(true)
         await act(async () => { form.requestSubmit() })
         expect(createZevAccess).toHaveBeenCalledWith('z1', { party: 'p2', role: 'viewer', valid_to: null })
     })
@@ -134,7 +133,7 @@ describe('ZevPeopleSection', () => {
         const container = await render()
         const contact = rowOf(container, 'Verwaltung Nord')
         await act(async () => { button(contact, 'pages.zevSettings.access.invite').click() })
-        const form = container.querySelector<HTMLFormElement>('.zev-access-form')!
+        const form = container.querySelector<HTMLFormElement>('.form-modal form')!
         const select = levelSelect(form)
         await act(async () => {
             select.value = 'manager'
@@ -160,8 +159,8 @@ describe('ZevPeopleSection', () => {
     it('reports an empty "Give access" form next to its field, not in a toast', async () => {
         const container = await render()
         await act(async () => { button(container.querySelector('.people-rows-header')!, 'pages.zevSettings.access.add').click() })
-        const form = container.querySelector<HTMLFormElement>('.zev-access-form')!
-        expect(form.querySelector('.zev-access-form-title')?.textContent).toBe('pages.zevSettings.access.formTitle')
+        const form = container.querySelector<HTMLFormElement>('.form-modal form')!
+        expect(form.closest('.form-modal')?.querySelector('h2')?.textContent).toBe('pages.zevSettings.access.formTitle')
         await act(async () => { form.requestSubmit() })
         const input = form.querySelector<HTMLInputElement>('input[type="email"]')!
         expect(input.getAttribute('aria-invalid')).toBe('true')

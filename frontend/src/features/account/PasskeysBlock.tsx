@@ -1,10 +1,16 @@
-import { useState, type FormEvent } from 'react'
+import { useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { passkeyRegisterBegin, passkeyRegisterComplete, removePasskey, renamePasskey } from '../../lib/api/auth'
 import { formatApiError } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { formatDateTime, useAppSettings } from '../../lib/appSettings'
+import { FormFieldError } from '../../components/FormFieldError'
+import { FormModal } from '../../components/FormModal'
+import { FormModalFooter } from '../../components/FormModalFooter'
+import { Notice } from '../../components/Notice'
+import { useFormErrors } from '../../components/useFormErrors'
+import { useAuth } from '../../lib/auth'
 import { useToast } from '../../lib/toast'
 import { createPasskey, isPasskeySupported, PasskeyCancelledError } from '../../lib/webauthn'
 import type { Passkey } from '../../types/api'
@@ -27,44 +33,48 @@ export function PasskeysBlock({ passkeys, onRecoveryCodes, onRemove }: Props) {
     const queryClient = useQueryClient()
     const { settings } = useAppSettings()
     const supported = isPasskeySupported()
+    const { isImpersonating } = useAuth()
 
-    const [adding, setAdding] = useState(false)
-    const [newName, setNewName] = useState('')
-    const [renamingId, setRenamingId] = useState<string | null>(null)
-    const [renameValue, setRenameValue] = useState('')
+    // Undefined is closed. Null opens the form to add a passkey.
+    const [target, setTarget] = useState<Passkey | null | undefined>(undefined)
+    const [name, setName] = useState('')
 
     function refresh() {
         void queryClient.invalidateQueries({ queryKey: queryKeys.auth.mfa() })
     }
 
-    const addMutation = useMutation({
-        mutationFn: async (name: string) => {
+    const errors = useFormErrors()
+    const save = useMutation({
+        mutationFn: async ({ passkey, name }: { passkey: Passkey | null; name: string }) => {
+            if (passkey) {
+                await renamePasskey(passkey.id, name)
+                return null
+            }
             const options = await passkeyRegisterBegin()
             const credential = await createPasskey(options)
             return passkeyRegisterComplete(credential, name)
         },
-        onSuccess: ({ recovery_codes }) => {
-            setAdding(false)
-            setNewName('')
+        onSuccess: (result) => {
+            setTarget(undefined)
             refresh()
-            if (recovery_codes.length > 0) onRecoveryCodes(recovery_codes)
-            pushToast(t('account.passkeys.addedSuccess'), 'success')
+            if (result) {
+                if (result.recovery_codes.length > 0) onRecoveryCodes(result.recovery_codes)
+                pushToast(t('account.passkeys.addedSuccess'), 'success')
+            }
         },
-        onError: (error) => {
-            // Dismissing the browser prompt is a choice, not a failure.
+        onError: (error, { passkey }) => {
             if (error instanceof PasskeyCancelledError) return
-            pushToast(formatApiError(error, t('account.passkeys.addFailed')), 'error')
+            errors.showApiError(error, t(passkey ? 'common.error' : 'account.passkeys.addFailed'), ['name'])
         },
     })
 
-    const renameMutation = useMutation({
-        mutationFn: ({ id, name }: { id: string; name: string }) => renamePasskey(id, name),
-        onSuccess: () => {
-            setRenamingId(null)
-            refresh()
-        },
-        onError: (error) => pushToast(formatApiError(error, t('common.error')), 'error'),
-    })
+    const nameField = errors.field('name')
+
+    function open(passkey: Passkey | null) {
+        errors.reset()
+        setName(passkey?.name ?? '')
+        setTarget(passkey)
+    }
 
     const removeMutation = useMutation({
         mutationFn: removePasskey,
@@ -74,11 +84,6 @@ export function PasskeysBlock({ passkeys, onRecoveryCodes, onRemove }: Props) {
         },
         onError: (error) => pushToast(formatApiError(error, t('common.error')), 'error'),
     })
-
-    function handleAdd(event: FormEvent<HTMLFormElement>) {
-        event.preventDefault()
-        addMutation.mutate(newName.trim() || t('account.passkeys.defaultName'))
-    }
 
     return (
         <div className="mb-15">
@@ -92,61 +97,31 @@ export function PasskeysBlock({ passkeys, onRecoveryCodes, onRemove }: Props) {
                             key={passkey.id}
                             style={{ display: 'flex', gap: '0.75rem', alignItems: 'center', flexWrap: 'wrap', padding: '0.5rem 0' }}
                         >
-                            {renamingId === passkey.id ? (
-                                <form
-                                    style={{ display: 'flex', gap: '0.5rem', flex: '1 1 14rem' }}
-                                    onSubmit={(event) => {
-                                        event.preventDefault()
-                                        renameMutation.mutate({ id: passkey.id, name: renameValue.trim() || passkey.name })
-                                    }}
-                                >
-                                    <input
-                                        type="text"
-                                        aria-label={t('account.passkeys.nameLabel')}
-                                        maxLength={100}
-                                        autoFocus
-                                        value={renameValue}
-                                        onChange={(event) => setRenameValue(event.target.value)}
-                                    />
-                                    <button type="submit" className="button button-primary button-compact" disabled={renameMutation.isPending}>
-                                        {t('common.save')}
-                                    </button>
-                                    <button type="button" className="button button-secondary button-compact" onClick={() => setRenamingId(null)}>
-                                        {t('common.cancel')}
-                                    </button>
-                                </form>
-                            ) : (
-                                <>
-                                    <div style={{ flex: '1 1 14rem' }}>
-                                        <strong>{passkey.name || t('account.passkeys.defaultName')}</strong>
-                                        <div className="muted">
-                                            {t('account.passkeys.createdOn', { date: formatDateTime(passkey.created_at, settings) })}
-                                            {' · '}
-                                            {passkey.last_used_at
-                                                ? t('account.passkeys.lastUsed', { date: formatDateTime(passkey.last_used_at, settings) })
-                                                : t('account.passkeys.neverUsed')}
-                                        </div>
-                                    </div>
-                                    <button
-                                        type="button"
-                                        className="button button-secondary button-compact"
-                                        onClick={() => {
-                                            setRenamingId(passkey.id)
-                                            setRenameValue(passkey.name)
-                                        }}
-                                    >
-                                        {t('account.passkeys.rename')}
-                                    </button>
-                                    <button
-                                        type="button"
-                                        className="button button-danger button-compact"
-                                        disabled={removeMutation.isPending}
-                                        onClick={() => onRemove(passkey, () => removeMutation.mutate(passkey.id))}
-                                    >
-                                        {t('account.mfa.remove')}
-                                    </button>
-                                </>
-                            )}
+                            <div style={{ flex: '1 1 14rem' }}>
+                                <strong>{passkey.name || t('account.passkeys.defaultName')}</strong>
+                                <div className="muted">
+                                    {t('account.passkeys.createdOn', { date: formatDateTime(passkey.created_at, settings) })}
+                                    {' · '}
+                                    {passkey.last_used_at
+                                        ? t('account.passkeys.lastUsed', { date: formatDateTime(passkey.last_used_at, settings) })
+                                        : t('account.passkeys.neverUsed')}
+                                </div>
+                            </div>
+                            <button
+                                type="button"
+                                className="button button-secondary button-compact"
+                                onClick={() => open(passkey)}
+                            >
+                                {t('account.passkeys.rename')}
+                            </button>
+                            <button
+                                type="button"
+                                className="button button-danger button-compact"
+                                disabled={removeMutation.isPending}
+                                onClick={() => onRemove(passkey, () => removeMutation.mutate(passkey.id))}
+                            >
+                                {t('account.mfa.remove')}
+                            </button>
                         </li>
                     ))}
                 </ul>
@@ -154,33 +129,47 @@ export function PasskeysBlock({ passkeys, onRecoveryCodes, onRemove }: Props) {
 
             {!supported ? (
                 <p className="muted">{t('account.passkeys.unsupported')}</p>
-            ) : adding ? (
-                <form onSubmit={handleAdd}>
+            ) : (
+                <button type="button" className="button button-primary" onClick={() => open(null)}>
+                    {t('account.passkeys.add')}
+                </button>
+            )}
+
+            <FormModal
+                isOpen={!isImpersonating && target !== undefined}
+                title={t(target ? 'account.passkeys.rename' : 'account.passkeys.add')}
+                onClose={() => setTarget(undefined)}
+                size="xs"
+                saving={save.isPending}
+            >
+                <form id={errors.formId} className="page-stack" onSubmit={(event) => {
+                    event.preventDefault()
+                    if (target === undefined || save.isPending || isImpersonating) return
+                    errors.reset()
+                    save.mutate({ passkey: target, name: name.trim() || (target?.name ?? t('account.passkeys.defaultName')) })
+                }}>
                     <label>
                         <span>{t('account.passkeys.nameLabel')}</span>
                         <input
                             type="text"
                             maxLength={100}
-                            autoFocus
-                            placeholder={t('account.passkeys.namePlaceholder')}
-                            value={newName}
-                            onChange={(event) => setNewName(event.target.value)}
+                            disabled={save.isPending}
+                            placeholder={target ? undefined : t('account.passkeys.namePlaceholder')}
+                            value={name}
+                            onChange={(event) => { setName(event.target.value); errors.clearField('name') }}
+                            {...nameField.controlProps}
                         />
+                        <FormFieldError {...nameField} />
                     </label>
-                    <div className="actions-row">
-                        <button type="submit" className="button button-primary" disabled={addMutation.isPending}>
-                            {addMutation.isPending ? t('common.loading') : t('account.passkeys.continue')}
-                        </button>
-                        <button type="button" className="button button-secondary" onClick={() => setAdding(false)}>
-                            {t('common.cancel')}
-                        </button>
-                    </div>
+                    {errors.message && <Notice tone="error">{errors.message}</Notice>}
+                    <FormModalFooter
+                        onCancel={() => setTarget(undefined)}
+                        isPending={save.isPending}
+                        submitLabel={t(target ? 'common.save' : 'account.passkeys.continue')}
+                        pendingLabel={t('common.loading')}
+                    />
                 </form>
-            ) : (
-                <button type="button" className="button button-primary" onClick={() => setAdding(true)}>
-                    {t('account.passkeys.add')}
-                </button>
-            )}
+            </FormModal>
         </div>
     )
 }

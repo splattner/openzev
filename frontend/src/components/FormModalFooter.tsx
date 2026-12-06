@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useFormModalGuard } from './FormModal'
+import { useFormModalGuard, useFormModalSaving } from './FormModal'
 
 type FormModalFooterProps = {
   /** Leaves the form; asked about first when a surrounding `FormModal` holds unsaved input. */
@@ -10,6 +10,7 @@ type FormModalFooterProps = {
   disabled?: boolean
   submitIcon?: ReactNode
   submitLabel?: ReactNode
+  pendingLabel?: ReactNode
   cancelIcon?: ReactNode
   /** Replaces "Cancel", e.g. with "Close" while a request that closing does not stop is pending. */
   cancelLabel?: ReactNode
@@ -30,22 +31,24 @@ type FormModalCancelButtonProps = {
 export function FormModalCancelButton({ onCancel, disabled, icon, label }: FormModalCancelButtonProps) {
   const { t } = useTranslation()
   const guard = useFormModalGuard()
+  const saving = useFormModalSaving()
   return (
-    <button className="button button-secondary" type="button" onClick={() => guard(onCancel)} disabled={disabled}>
+    <button className="button button-secondary" type="button" onClick={() => guard(onCancel)} disabled={disabled || saving}>
       {icon}
       {label ?? t('common.cancel')}
     </button>
   )
 }
 
-export function FormModalFooter({ onCancel, isPending, disabled, submitIcon, submitLabel, cancelIcon, cancelLabel, compact, formId }: FormModalFooterProps) {
+export function FormModalFooter({ onCancel, isPending, disabled, submitIcon, submitLabel, pendingLabel, cancelIcon, cancelLabel, compact, formId }: FormModalFooterProps) {
   const { t } = useTranslation()
+  const saving = useFormModalSaving()
   return (
     <div className={`dialog-actions grid-span-full ${compact ? 'mt-05' : 'mt-1'}`}>
       <FormModalCancelButton onCancel={onCancel} icon={cancelIcon} label={cancelLabel} />
       <button className="button button-primary" type="submit" form={formId} disabled={isPending || disabled}>
         {submitIcon}
-        {submitLabel ?? t('common.save')}
+        {(isPending ? pendingLabel ?? (saving ? t('common.saving') : undefined) : undefined) ?? submitLabel ?? t('common.save')}
       </button>
     </div>
   )

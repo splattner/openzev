@@ -3,6 +3,11 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { Badge } from '../../components/Badge'
+import { FormFieldError } from '../../components/FormFieldError'
+import { FormModal } from '../../components/FormModal'
+import { FormModalFooter } from '../../components/FormModalFooter'
+import { Notice } from '../../components/Notice'
+import { useFormErrors, type FormFieldFeedback } from '../../components/useFormErrors'
 import { FilterTabs } from '../../components/FilterTabs'
 import { SecretReveal } from '../../components/SecretReveal'
 import { PushTokenPanel } from '../supplementary/PushTokenPanel'
@@ -25,7 +30,6 @@ import {
     type CredentialFilter,
 } from './credentials'
 import { EmptyState } from '../../components/EmptyState'
-import { Notice } from '../../components/Notice'
 import { PageSkeleton } from '../../components/PageSkeleton'
 
 const EXPIRY_CHOICES: Array<{ days: number | null; labelKey: string }> = [
@@ -155,7 +159,7 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
             )}
             {fresh?.kind === 'energy_push' && <PushTokenPanel token={fresh.secret} onDismiss={() => setFresh(null)} />}
 
-            {creating === 'api_key' && (
+            {!isImpersonating && creating === 'api_key' && (
                 <CreateApiKeyForm
                     onCancel={() => setCreating(null)}
                     onCreated={(created) => {
@@ -165,7 +169,7 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
                     }}
                 />
             )}
-            {creating === 'analytics' && (
+            {!isImpersonating && creating === 'analytics' && (
                 <CreateAnalyticsTokenForm
                     onCancel={() => setCreating(null)}
                     onCreated={(secret) => {
@@ -178,36 +182,34 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
                 />
             )}
 
-            {creating === null && (
-                <div className="actions-row actions-row-wrap mb-15">
-                    {(query.data?.can_create.api_key || isImpersonating) && (
-                        <button
-                            type="button"
-                            className="button button-primary"
-                            disabled={isImpersonating}
-                            title={isImpersonating ? t('account.impersonationRestrictions') : undefined}
-                            onClick={() => setCreating('api_key')}
-                        >
-                            {t('account.tokens.newApiKey')}
-                        </button>
-                    )}
-                    {(canCreateAnalytics || isImpersonating) && (
-                        <button
-                            type="button"
-                            className="button button-secondary"
-                            disabled={isImpersonating}
-                            title={isImpersonating ? t('account.impersonationRestrictions') : undefined}
-                            onClick={() => setCreating('analytics')}
-                        >
-                            {t('account.tokens.newAnalytics')}
-                        </button>
-                    )}
-                    <Link className="button button-secondary" style={{ textDecoration: 'none' }} to="/me/metering-points">
-                        {t('account.tokens.energyDataLink')}
-                    </Link>
-                </div>
-            )}
-            {creating === null && <small className="muted" style={{ display: 'block', marginBottom: '1rem' }}>{t('account.tokens.energyDataHint')}</small>}
+            <div className="actions-row actions-row-wrap mb-15">
+                {(query.data?.can_create.api_key || isImpersonating) && (
+                    <button
+                        type="button"
+                        className="button button-primary"
+                        disabled={isImpersonating}
+                        title={isImpersonating ? t('account.impersonationRestrictions') : undefined}
+                        onClick={() => setCreating('api_key')}
+                    >
+                        {t('account.tokens.newApiKey')}
+                    </button>
+                )}
+                {(canCreateAnalytics || isImpersonating) && (
+                    <button
+                        type="button"
+                        className="button button-secondary"
+                        disabled={isImpersonating}
+                        title={isImpersonating ? t('account.impersonationRestrictions') : undefined}
+                        onClick={() => setCreating('analytics')}
+                    >
+                        {t('account.tokens.newAnalytics')}
+                    </button>
+                )}
+                <Link className="button button-secondary" style={{ textDecoration: 'none' }} to="/me/metering-points">
+                    {t('account.tokens.energyDataLink')}
+                </Link>
+            </div>
+            <small className="muted" style={{ display: 'block', marginBottom: '1rem' }}>{t('account.tokens.energyDataHint')}</small>
 
             <FilterTabs label={t('account.tokens.filterLabel')} tabs={tabs} value={activeFilter} onChange={setFilter} />
 
@@ -321,13 +323,14 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
     )
 }
 
-function ExpirySelect({ value, onChange }: { value: number | null; onChange: (days: number | null) => void }) {
+function ExpirySelect({ value, onChange, field }: { value: number | null; onChange: (days: number | null) => void; field: FormFieldFeedback }) {
     const { t } = useTranslation()
     return (
         <label>
             <span>{t('account.apiKeys.expiryLabel')}</span>
             <select
                 value={value === null ? 'never' : String(value)}
+                {...field.controlProps}
                 onChange={(event) => onChange(event.target.value === 'never' ? null : Number(event.target.value))}
             >
                 {EXPIRY_CHOICES.map((choice) => (
@@ -336,62 +339,86 @@ function ExpirySelect({ value, onChange }: { value: number | null; onChange: (da
                     </option>
                 ))}
             </select>
+            <FormFieldError {...field} />
+        </label>
+    )
+}
+
+function TokenNameField({ value, onChange, placeholder, field }: {
+    value: string
+    onChange: (value: string) => void
+    placeholder: string
+    field: FormFieldFeedback
+}) {
+    const { t } = useTranslation()
+    return (
+        <label className="grid-span-full">
+            <span>{t('account.apiKeys.nameLabel')}</span>
+            <input
+                type="text"
+                value={value}
+                onChange={(event) => onChange(event.target.value)}
+                placeholder={placeholder}
+                required
+                {...field.controlProps}
+            />
+            <FormFieldError {...field} />
         </label>
     )
 }
 
 function CreateApiKeyForm({ onCancel, onCreated }: { onCancel: () => void; onCreated: (key: ApiKeyWithSecret) => void }) {
     const { t } = useTranslation()
-    const { pushToast } = useToast()
     const [name, setName] = useState('')
     const [readOnly, setReadOnly] = useState(false)
     const [expiryDays, setExpiryDays] = useState<number | null>(365)
 
+    const errors = useFormErrors()
     const create = useMutation({
         mutationFn: () => createApiKey({ name: name.trim(), read_only: readOnly, expires_at: expiryFromDays(expiryDays) }),
         onSuccess: onCreated,
-        onError: (error: any) => {
-            const data = error.response?.data
-            pushToast(data?.detail ?? data?.name?.[0] ?? data?.expires_at?.[0] ?? t('common.error'), 'error')
-        },
+        onError: (error) => errors.showApiError(error, t('common.error'), ['name', 'expires_at']),
     })
 
     return (
-        <form
-            className="mb-15"
-            onSubmit={(event) => {
+        <FormModal isOpen title={t('account.tokens.newApiKey')} onClose={onCancel} size="xs" saving={create.isPending}>
+            <form id={errors.formId} className="page-stack" noValidate onSubmit={(event) => {
                 event.preventDefault()
+                if (create.isPending) return
+                errors.reset()
                 if (!name.trim()) {
-                    pushToast(t('account.apiKeys.nameRequired'), 'error')
+                    errors.setFieldErrors({ name: t('account.apiKeys.nameRequired') })
                     return
                 }
                 create.mutate()
-            }}
-        >
-            <h3>{t('account.tokens.newApiKey')}</h3>
-            <p className="muted">{t('account.apiKeys.description')}</p>
-            <label>
-                <span>{t('account.apiKeys.nameLabel')}</span>
-                <input
-                    type="text"
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    placeholder={t('account.apiKeys.namePlaceholder')}
-                />
-            </label>
-            <ExpirySelect value={expiryDays} onChange={setExpiryDays} />
-            <label className="actions-row">
-                <input type="checkbox" checked={readOnly} onChange={(event) => setReadOnly(event.target.checked)} />
-                <span>{t('account.apiKeys.readOnlyLabel')}</span>
-            </label>
-            <small className="muted" style={{ marginTop: '0.25rem', display: 'block' }}>{t('account.apiKeys.readOnlyHint')}</small>
-            <div className="actions-row">
-                <button type="submit" className="button button-primary" disabled={create.isPending}>
-                    {create.isPending ? t('common.saving') : t('account.apiKeys.create')}
-                </button>
-                <button type="button" className="button button-secondary" onClick={onCancel}>{t('common.cancel')}</button>
-            </div>
-        </form>
+            }}>
+                <p className="muted m-0">{t('account.apiKeys.description')}</p>
+                <fieldset className="form-grid" disabled={create.isPending}>
+                    <TokenNameField
+                        value={name}
+                        onChange={(value) => { setName(value); errors.clearField('name') }}
+                        placeholder={t('account.apiKeys.namePlaceholder')}
+                        field={errors.field('name')}
+                    />
+                    <div className="grid-span-full">
+                        <ExpirySelect
+                            value={expiryDays}
+                            onChange={(value) => { setExpiryDays(value); errors.clearField('expires_at') }}
+                            field={errors.field('expires_at')}
+                        />
+                    </div>
+                    <div className="grid-span-full">
+                        <label className="actions-row">
+                            <input type="checkbox" checked={readOnly} onChange={(event) => setReadOnly(event.target.checked)} />
+                            <span>{t('account.apiKeys.readOnlyLabel')}</span>
+                        </label>
+                        <small className="muted">{t('account.apiKeys.readOnlyHint')}</small>
+                    </div>
+                </fieldset>
+                {errors.message && <Notice tone="error">{errors.message}</Notice>}
+                <FormModalFooter onCancel={onCancel} isPending={create.isPending} submitLabel={t('account.apiKeys.create')} />
+            </form>
+        </FormModal>
     )
 }
 
@@ -407,7 +434,6 @@ function CreateAnalyticsTokenForm({
     user: { role?: string } | null | undefined
 }) {
     const { t } = useTranslation()
-    const { pushToast } = useToast()
     const isAdmin = user?.role === 'admin'
     // An admin reads any community, so the list is not limited to their own memberships.
     const zevsQuery = useQuery({ queryKey: queryKeys.zev.list(), queryFn: fetchZevs, enabled: isAdmin })
@@ -418,20 +444,18 @@ function CreateAnalyticsTokenForm({
     const selected = options.find((option) => option.value === scopeValue) ?? options[0]
     const [expiryDays, setExpiryDays] = useState<number | null>(365)
 
+    const errors = useFormErrors()
     const create = useMutation({
-        mutationFn: () => {
-            const scope = selected
-            if (!scope) throw new Error('no scope')
-            return createAnalyticsToken({
-                name: name.trim(),
-                zev: scope.zev,
-                participant: scope.participant ?? null,
-                expires_at: expiryFromDays(expiryDays),
-            })
-        },
+        mutationFn: (scope: NonNullable<typeof selected>) => createAnalyticsToken({
+            name: name.trim(),
+            zev: scope.zev,
+            participant: scope.participant ?? null,
+            expires_at: expiryFromDays(expiryDays),
+        }),
         onSuccess: (created) => onCreated(created.token),
-        onError: (error) => pushToast(formatApiError(error, t('common.error')), 'error'),
+        onError: (error) => errors.showApiError(error, t('common.error'), ['name', 'zev', 'participant', 'expires_at']),
     })
+    const scopeField = errors.field('scope', undefined, [errors.fields.zev, errors.fields.participant].filter(Boolean).join(' '))
 
     function optionLabel(option: (typeof options)[number]) {
         return option.kind === 'zev'
@@ -439,44 +463,67 @@ function CreateAnalyticsTokenForm({
             : t('account.tokens.analytics.scopeMine', { zev: option.zevName })
     }
 
+    // Options can arrive after editing begins. Their automatic default is clean.
     return (
-        <form
-            className="mb-15"
-            onSubmit={(event) => {
+        <FormModal
+            isOpen
+            title={t('account.tokens.newAnalytics')}
+            onClose={onCancel}
+            size="xs"
+            dirty={name !== '' || expiryDays !== 365 || selected?.value !== options[0]?.value}
+            saving={create.isPending}
+        >
+            <form id={errors.formId} className="page-stack" noValidate onSubmit={(event) => {
                 event.preventDefault()
+                if (!selected || create.isPending) return
+                errors.reset()
                 if (!name.trim()) {
-                    pushToast(t('account.tokens.analytics.nameRequired'), 'error')
+                    errors.setFieldErrors({ name: t('account.tokens.analytics.nameRequired') })
                     return
                 }
-                create.mutate()
-            }}
-        >
-            <h3>{t('account.tokens.newAnalytics')}</h3>
-            <p className="muted">{t('account.tokens.analytics.description')}</p>
-            <label>
-                <span>{t('account.apiKeys.nameLabel')}</span>
-                <input
-                    type="text"
-                    value={name}
-                    onChange={(event) => setName(event.target.value)}
-                    placeholder={t('account.tokens.analytics.namePlaceholder')}
+                create.mutate(selected)
+            }}>
+                <p className="muted m-0">{t('account.tokens.analytics.description')}</p>
+                <fieldset className="form-grid" disabled={create.isPending}>
+                    <TokenNameField
+                        value={name}
+                        onChange={(value) => { setName(value); errors.clearField('name') }}
+                        placeholder={t('account.tokens.analytics.namePlaceholder')}
+                        field={errors.field('name')}
+                    />
+                    <label className="grid-span-full">
+                        <span>{t('account.tokens.analytics.scopeLabel')}</span>
+                        <select
+                            value={selected?.value ?? ''}
+                            onChange={(event) => {
+                                setScopeValue(event.target.value)
+                                errors.clearField('zev')
+                                errors.clearField('participant')
+                            }}
+                            {...scopeField.controlProps}
+                        >
+                            {options.map((option) => (
+                                <option key={option.value} value={option.value}>{optionLabel(option)}</option>
+                            ))}
+                        </select>
+                        <FormFieldError {...scopeField} />
+                    </label>
+                    <div className="grid-span-full">
+                        <ExpirySelect
+                            value={expiryDays}
+                            onChange={(value) => { setExpiryDays(value); errors.clearField('expires_at') }}
+                            field={errors.field('expires_at')}
+                        />
+                    </div>
+                </fieldset>
+                {errors.message && <Notice tone="error">{errors.message}</Notice>}
+                <FormModalFooter
+                    onCancel={onCancel}
+                    isPending={create.isPending}
+                    disabled={!selected}
+                    submitLabel={t('account.tokens.analytics.create')}
                 />
-            </label>
-            <label>
-                <span>{t('account.tokens.analytics.scopeLabel')}</span>
-                <select value={selected?.value ?? ''} onChange={(event) => setScopeValue(event.target.value)}>
-                    {options.map((option) => (
-                        <option key={option.value} value={option.value}>{optionLabel(option)}</option>
-                    ))}
-                </select>
-            </label>
-            <ExpirySelect value={expiryDays} onChange={setExpiryDays} />
-            <div className="actions-row">
-                <button type="submit" className="button button-primary" disabled={create.isPending || options.length === 0}>
-                    {create.isPending ? t('common.saving') : t('account.tokens.analytics.create')}
-                </button>
-                <button type="button" className="button button-secondary" onClick={onCancel}>{t('common.cancel')}</button>
-            </div>
-        </form>
+            </form>
+        </FormModal>
     )
 }

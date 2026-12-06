@@ -152,9 +152,9 @@ there.
 
 ## Taking a backup
 
-**From the app:** choose *Whole instance* or *One community*, pick a destination and
-click **Back up now**. The backup runs in the background and the list updates as it
-progresses. **Details** shows what a finished backup contains, including any invoice
+In Jobs, choose **Back up now**, choose *Whole instance* or *One community*,
+pick a destination, and confirm. The backup runs in the background and the
+list updates as it progresses. **Details** shows what a finished backup contains, including any invoice
 PDFs that were referenced but missing from storage. **Download** is offered for
 archives in a local directory; archives in S3 are fetched from the bucket.
 

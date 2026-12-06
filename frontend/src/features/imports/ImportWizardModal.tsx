@@ -12,6 +12,7 @@ import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '../../components/Badge'
 import { FormModal } from '../../components/FormModal'
+import { FormModalCancelButton } from '../../components/FormModalFooter'
 import { MAX_UPLOAD_BYTES, type CsvColumnMap, type CsvFormatProfile, type DetectionState, type FilePreview } from './importUtils'
 import { SDAT_UPLOAD_ACCEPT } from './sdatOutcome'
 import { formatBytes } from '../../lib/numbers'
@@ -255,7 +256,7 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
     )
 
     return (
-        <FormModal isOpen={true} title={t('pages.imports.wizard.title')} onClose={props.onClose} size="xl" navigationBypassRef={props.navigationBypassRef}>
+        <FormModal isOpen={true} title={t('pages.imports.wizard.title')} onClose={props.onClose} size="xl" dirty={files.length > 0 || undefined} navigationBypassRef={props.navigationBypassRef}>
             <div className="page-stack plain-feedback import-wizard-stack">
                 <div className="muted import-wizard-step">
                     {t('pages.imports.wizard.step', { step })}
@@ -323,10 +324,11 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                         )}
 
                         <div className="import-wizard-actions">
-                            <button type="button" className="button button-secondary" onClick={props.onClose}>
-                                <FontAwesomeIcon icon={faXmark} fixedWidth />
-                                {t('pages.imports.wizard.cancel')}
-                            </button>
+                            <FormModalCancelButton
+                                onCancel={props.onClose}
+                                icon={<FontAwesomeIcon icon={faXmark} fixedWidth />}
+                                label={t('pages.imports.wizard.cancel')}
+                            />
                             <button type="submit" className="button button-primary" disabled={!canGoStep2}>
                                 <FontAwesomeIcon icon={faArrowRight} fixedWidth />
                                 {t('pages.imports.wizard.nextConfig')}

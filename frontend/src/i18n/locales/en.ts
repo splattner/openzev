@@ -595,6 +595,9 @@ export const en = {
             submit: 'Send confirmation link',
             sent: 'If {{email}} can be used, we sent a confirmation link to it.',
             failed: 'The email change could not be requested.',
+            invalidEmail: 'Enter a valid email address.',
+            unchangedEmail: 'Enter a different email address.',
+            invalidPassword: 'The password is incorrect.',
             managed: 'Your email address cannot be changed here. Contact your administrator if it needs to change.',
         },
         sessions: {
@@ -3768,6 +3771,7 @@ export const en = {
             saveBarLabel: 'Save actions',
             unsavedGuardSwitchMessage: 'Switching communities discards unsaved changes.',
             unsavedGuardLeaveMessage: 'Leaving settings discards unsaved changes.',
+            unsavedGuardAdditionalDraft: 'Leaving also discards unsaved changes in the Settings tabs.',
             emailInheritanceOnSave: 'The platform default will apply after you save settings.',
             emailCustomize: 'Customize',
             emailCustomizeSubject: 'Customize subject',
@@ -5214,12 +5218,9 @@ export const en = {
         actions: {
             create: 'Create VAT rate',
             update: 'Update VAT rate',
-            cancelEdit: 'Cancel edit',
         },
-        stats: {
-            active: 'Active today',
-            none: 'None',
-        },
+        validToday: 'Valid today',
+        noRateToday: 'No VAT rate applies today.',
         table: {
             rate: 'Rate',
             validFrom: 'Valid from',
@@ -5233,6 +5234,7 @@ export const en = {
             saveFailed: 'Failed to save VAT rate.',
             deleteFailed: 'Failed to delete VAT rate.',
             invalidRate: 'Rate must be a valid percentage between 0 and 100.',
+            ratePrecision: 'Enter a rate with no more than four decimal places.',
             missingValidFrom: 'Valid from date is required.',
         },
     },

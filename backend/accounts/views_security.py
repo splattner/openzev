@@ -76,7 +76,10 @@ class EmailChangeRequestView(APIView):
         try:
             new_email = serializers.EmailField().run_validation(str(request.data.get("new_email") or "").strip())
         except serializers.ValidationError:
-            return Response({"detail": "Enter a valid email address."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"detail": "Enter a valid email address.", "code": "invalid_email"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         if not user.check_password(str(request.data.get("current_password") or "")):
             _audit(
@@ -84,10 +87,16 @@ class EmailChangeRequestView(APIView):
                 f"Refused an email change for {user.email or user.username}: wrong password.",
                 actor=user, status_=AuditEventStatus.FAILED, metadata={"reason": "bad_password"},
             )
-            return Response({"detail": "The password is incorrect."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"detail": "The password is incorrect.", "code": "bad_password"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         if new_email.lower() == user.email.lower():
-            return Response({"detail": "That is already your email address."}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"detail": "That is already your email address.", "code": "unchanged_email"},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
 
         generic = Response(
             {"detail": "If the address can be used, a confirmation link has been sent to it."},
