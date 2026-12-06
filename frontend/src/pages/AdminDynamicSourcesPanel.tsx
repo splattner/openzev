@@ -224,12 +224,12 @@ export function AdminDynamicSourcesPanel() {
                 icon: <FontAwesomeIcon icon={faArrowsRotate} fixedWidth />,
                 onClick: () => queueFetch({ source, backfill: false }),
               },
-              {
+              // Not offered without range support; Re-check corrects a wrong detection.
+              ...(source.supports_backfill ? [{
                 key: 'backfill', label: t('pages.dynamicSources.fetchBackfill'),
                 icon: <FontAwesomeIcon icon={faClockRotateLeft} fixedWidth />,
-                disabled: !source.supports_backfill,
                 onClick: () => queueFetch({ source, backfill: true }),
-              },
+              }] : []),
               {
                 key: 'edit', label: t('common.edit'), section: t('pages.dynamicSources.actions.manage'),
                 icon: <FontAwesomeIcon icon={faPen} fixedWidth />,

@@ -107,7 +107,11 @@ sent yet), *Invited* (sent, not used yet, with its expiry date), *Invitation
 link used*, *Expired* (with the expiry date) or *Revoked* (by you, or
 because the participant set their own password). It is optional: invoices
 go out by email either way. Open **⋯** on an entry to send or copy the
-participant's onboarding link, or to revoke it. The link stays usable for 30 days and can be
+participant's onboarding link, or to revoke it. Revoking asks you to confirm
+first: the link stops working immediately; the participant's account is not
+affected. Sending needs an email address on the participant; until there is
+one, the menu says so under **Send onboarding link**. Copying works without
+one. The link stays usable for 30 days and can be
 reused within that time — copying or resending it hands out the same link,
 unless it has expired, in which case a fresh one is issued automatically. Once
 the participant sets their own password, the link is revoked. Administrators can also **Link existing** — attach

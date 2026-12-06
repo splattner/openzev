@@ -440,8 +440,15 @@ alongside `onboarding_url`, which the Participants page shows under the link
   not an error, so there is no "link already used" state, only "link is
   invalid or revoked."
 - Participants page: the single "Send Invitation" action is replaced by three
-  — send (disabled without an email), copy, and revoke (shown only for
-  `sent` or `active` links). The actions live in each row's **⋯** menu. The
+  — send, copy, and revoke (shown only for `sent` or `active` links). The
+  actions live in each row's **⋯** menu. Without an email address, send stays
+  in the menu, unavailable, with the reason under its label
+  (`pages.participants.sendOnboardingLinkNeedsEmail`). Revoke is a `danger`
+  item and asks first, on the page's shared confirmation: it names the
+  participant and says that their link stops working immediately while their
+  account is not affected (`pages.participants.revokeOnboardingTitle`,
+  `revokeOnboardingMessage`, `revokeOnboardingConfirm`). A scope change
+  cancels an open confirmation, like any other on the page. The
   **Invitation** icon in the Status column exposes `onboarding_status`
   in its tooltip and visually hidden text: `active` carries a done mark;
   other states carry no mark. The `sent` and `expired` tooltips include
@@ -496,8 +503,8 @@ acceptable because:
   one up, is never reachable through a link;
 - the account behind it can never authenticate with a password unless the
   participant sets one themselves; and
-- an operator who suspects a link has leaked has an explicit, one-click way
-  to kill it, discoverable from the same row that shows its status.
+- an operator who suspects a link has leaked has an explicit way to kill it,
+  one confirmed menu action on the same row that shows its status.
 
 A stolen participant link can also establish a durable password during recovery,
 subject to any required MFA. The 15-minute deadline limits the interval after login,
@@ -631,7 +638,12 @@ the locale and template-key changes.
 | `test_access_validation_failure_rolls_back_pending_invitation_changes` | 400 on request field; restore active state and discard invitation/grant |
 
 `frontend/tests/participant-write-scope.test.ts` covers localized send/copy
-refusals and ordinary failures for send, copy and revoke.
+refusals and ordinary failures for send, copy and revoke, and that revoke
+writes nothing until its confirmation is accepted (cancel revokes nothing), and that
+a scope change drops an open revoke confirmation without a request.
+`frontend/tests/participant-row-menu.test.ts` covers the row menu: send unavailable
+with its reason and copy available without an email address, and revoke marked
+`danger`.
 
 `LoginProtectionUpgradeTests` (4 tests) migrates real pre-0024 rows forward and
 restores the full migration graph in cleanup:

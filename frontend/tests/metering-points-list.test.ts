@@ -300,6 +300,32 @@ describe('MeteringPointsList', () => {
         expect(view.querySelector('.metering-point-detail')).not.toBeNull()
     })
 
+    it('says why a point with reading history cannot be deleted, and asks first otherwise', async () => {
+        const confirm = vi.fn()
+        const view = render({ points: [point('m1', { history_protected: true }), point('m2')], groups: null, confirm })
+        const triggers = Array.from(view.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="menu"]'))
+        expect(triggers).toHaveLength(2)
+        const deleteItem = async (trigger: HTMLButtonElement) => {
+            await act(async () => trigger.click())
+            await waitForCondition(() => document.querySelector('[role="menuitem"]') !== null, 'menu items')
+            const item = Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menu"] [role="menuitem"]'))
+                .find((element) => (element.querySelector('.action-menu-item-label') ?? element).textContent === 'common.delete')!
+            return item
+        }
+        const protectedDelete = await deleteItem(triggers[0])
+        expect(protectedDelete.getAttribute('aria-disabled')).toBe('true')
+        expect(protectedDelete.textContent).toContain('pages.meteringPoints.deleteNeedsNoHistory')
+        await act(async () => protectedDelete.click())
+        expect(confirm).not.toHaveBeenCalled()
+        await act(async () => triggers[0].click())
+        await waitForCondition(() => document.querySelector('[role="menuitem"]') === null, 'menu closed')
+
+        const plainDelete = await deleteItem(triggers[1])
+        expect(plainDelete.getAttribute('aria-disabled')).toBeNull()
+        await act(async () => plainDelete.click())
+        expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ isDangerous: true }))
+    })
+
     it('removes the selected assignment through a direct button and confirmation', () => {
         const confirm = vi.fn()
         const remove = vi.fn()

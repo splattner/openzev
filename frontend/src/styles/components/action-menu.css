@@ -3,6 +3,30 @@
   overflow-y: auto;
 }
 
+/* An unavailable item with a reason stays focusable (aria-disabled, not Mantine's
+   disabled state, which dims the whole row). Only the label and icon are dimmed;
+   the reason keeps full contrast. */
+.action-menu-item-unavailable {
+  cursor: not-allowed;
+}
+
+.action-menu-item-unavailable .action-menu-item-label,
+.action-menu-item-unavailable .menu-item-icon {
+  color: var(--text-muted);
+}
+
+.action-menu-item-label {
+  display: block;
+}
+
+.action-menu-item-hint {
+  display: block;
+  max-width: 22rem;
+  font-size: var(--font-size-13);
+  color: var(--text-body);
+  white-space: normal;
+}
+
 .menu-item-icon {
   display: inline-flex;
   align-items: center;

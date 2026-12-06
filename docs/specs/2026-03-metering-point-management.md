@@ -137,7 +137,9 @@ ID equal to its own primary ID.
   the explicit protocol (ADR 0042).
 - **Reading history:** the read-only `history_protected` response boolean is
   annotated from billable, held and supplementary readings or a connected supplementary source on lists/details (no extra per-row query).
-  The frontend disables point deletion and the type selector while it is true.
+  The frontend disables point deletion and the type selector while it is true; the disabled
+  *Delete* menu item says why (`pages.meteringPoints.deleteNeedsNoHistory`: not possible while it has
+  readings or a connected energy source; `tests/metering-points-list.test.ts`).
   Model saves reject changing `zev` or `meter_type` while
   billable/held/supplementary readings or a supplementary source exists, returning field-keyed API
   `400`s. Model deletion also refuses either stream (`400` through the API).

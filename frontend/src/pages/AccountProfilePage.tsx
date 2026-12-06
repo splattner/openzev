@@ -142,6 +142,15 @@ export function AccountProfilePage() {
                                     onConfirm,
                                 })
                             }
+                            onRegenerateCodes={(onConfirm) =>
+                                confirm({
+                                    title: t('account.mfa.regenerateConfirmTitle'),
+                                    message: t('account.mfa.regenerateConfirmMessage'),
+                                    confirmText: t('account.mfa.regenerateCodes'),
+                                    isDangerous: true,
+                                    onConfirm,
+                                })
+                            }
                         />
                     </fieldset>
                 </AppTabs.Panel>

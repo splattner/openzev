@@ -353,7 +353,8 @@ set secondary ID, and search matches it as well as the primary ID.
 > identifier needs no new point.
 
 A point with billable or held readings cannot be deleted, moved to another
-community, or changed to another meter type. This protects historical billing.
+community, or changed to another meter type. While it has readings or a
+connected energy source, **Delete** in **⋯** is unavailable and says why. This protects historical billing.
 Use the protected import-deletion workflow, or ask an admin to use **Delete
 data** first when removal is intended. Reading deletion flags affected invoices
 for review. To retire a meter while preserving its history, end its assignment

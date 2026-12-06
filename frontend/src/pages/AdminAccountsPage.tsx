@@ -435,6 +435,7 @@ export function AdminAccountsPage({ embedded = false }: { embedded?: boolean }) 
                                         // A member account has to be detached from its
                                         // communities first; the server refuses otherwise.
                                         disabled: !canDeleteAccount(account) || deleteUserMutation.isPending || dialogLoading,
+                                        hint: canDeleteAccount(account) ? undefined : t('pages.accounts.deleteNeedsNoMemberships'),
                                         danger: true,
                                         onClick: () => confirmDelete(account),
                                     },
