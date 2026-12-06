@@ -268,3 +268,13 @@
     justify-content: flex-start;
   }
 }
+
+@media (width > 700px) {
+  .toolbar-main:has(.audit-date-range) {
+    flex: 1 1 30rem;
+  }
+
+  .list-filters > .audit-search {
+    flex-basis: 10rem;
+  }
+}

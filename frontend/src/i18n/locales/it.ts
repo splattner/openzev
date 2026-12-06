@@ -195,6 +195,7 @@ export const it = {
         participantDescription: 'Il tuo consumo e la tua quota dal RCP.',
     },
     common: {
+        clearFilter: 'Cancella filtro',
         copy: 'Copia',
         copied: 'Copiato negli appunti.',
         copyFailed: 'Impossibile copiare. Seleziona il testo e copialo manualmente.',
@@ -653,6 +654,7 @@ export const it = {
             description: 'Credenziali che permettono a uno script o a uno strumento di usare OpenZEV per te. Le chiavi API agiscono con i tuoi permessi, i token di analisi leggono solo i dati di analisi di una comunità o i tuoi, e i token dei dati energetici consegnano solo letture per un contatore.',
             filterLabel: 'Filtra per tipo',
             filterAll: 'Tutti',
+            noFilteredResults: 'Nessuna credenziale corrisponde a questo filtro.',
             kind: {
                 api_key: 'Chiave API',
                 analytics: 'Token di analisi',

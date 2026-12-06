@@ -74,8 +74,10 @@ form, a missing metering point opens **Metering Points**.
 The tabs above the list count the rows and narrow the list: **Current &
 upcoming** (the default), **Needs attention**, **No metering point** and
 **Ended**. Participants whose membership has ended appear only under
-**Ended**. A tab with nothing or everything in it is left out, and clicking
-the active tab again returns to the default. The search field beside them
+**Ended**. Select the active tab again or choose **Current & upcoming** to return
+to the default list. If that list is empty, use **Clear filter** to reset a selection
+that has no matches.
+The search field beside the tabs
 finds a name, email address or address within the selected tab. To find a
 former participant, select **Ended** before searching.
 

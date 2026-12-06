@@ -3,18 +3,27 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { FilterTabs, type FilterTab } from '../src/components/FilterTabs'
 
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
+
 const cleanups: (() => void)[] = []
 afterEach(() => {
     cleanups.splice(0).forEach((cleanup) => cleanup())
 })
 
-async function render(tabs: FilterTab<string>[], value = 'all', onChange = vi.fn()) {
+function mount() {
     const container = document.createElement('div')
     document.body.append(container)
     const root = createRoot(container)
     cleanups.push(() => { act(() => root.unmount()); container.remove() })
-    await act(async () => root.render(createElement(FilterTabs<string>, { label: 'Views', tabs, value, onChange })))
-    return container
+    const render = (tabs: FilterTab<string>[], value = 'all', onChange = vi.fn()) =>
+        act(async () => root.render(createElement(FilterTabs<string>, { label: 'Views', tabs, value, onChange })))
+    return { container, render }
+}
+
+async function render(tabs: FilterTab<string>[], value = 'all', onChange = vi.fn()) {
+    const view = mount()
+    await view.render(tabs, value, onChange)
+    return view.container
 }
 
 const shownTabs = (container: HTMLElement) =>
@@ -31,12 +40,48 @@ describe('FilterTabs', () => {
         expect(shownTabs(container)).toEqual(['All 5', 'Some 2'])
     })
 
-    it('keeps the active tab, so it can be cleared', async () => {
+    it('hides a selected tab when it is empty', async () => {
         const container = await render([
             { value: 'all', label: 'All', count: 5 },
             { value: 'empty', label: 'Empty', count: 0 },
+            { value: 'some', label: 'Some', count: 2 },
         ], 'empty')
-        expect(shownTabs(container)).toEqual(['All 5', 'Empty 0'])
+        expect(shownTabs(container)).toEqual(['All 5', 'Some 2'])
+    })
+
+    it.each([5, 0])('keeps a focused selection clearable when its count drops to zero (default count %s)', async (defaultCount) => {
+        const page = mount()
+        const onChange = vi.fn()
+        const all = { value: 'all', label: 'All', count: 5 }
+        const selected = { value: 'selected', label: 'Selected', count: 1 }
+        await page.render([all, selected], 'selected', onChange)
+        const active = page.container.querySelector<HTMLButtonElement>('[aria-pressed="true"]')!
+        active.focus()
+
+        await page.render([{ ...all, count: defaultCount }, { ...selected, count: 0 }], 'selected', onChange)
+        const clear = page.container.querySelector<HTMLButtonElement>('[data-filter-reset]')!
+        expect(page.container.querySelectorAll('button')).toHaveLength(1)
+        expect(clear.textContent?.trim()).toBe(defaultCount > 0 ? 'All 5' : 'common.clearFilter')
+        expect(document.activeElement).toBe(clear)
+        expect(onChange).not.toHaveBeenCalled()
+        await act(async () => clear.click())
+        expect(onChange).toHaveBeenCalledWith('all')
+    })
+
+    it('keeps a populated alternative available when the default is empty', async () => {
+        const container = await render([
+            { value: 'all', label: 'All', count: 0 },
+            { value: 'next', label: 'Next', count: 2, distinct: true },
+        ])
+        expect(shownTabs(container)).toEqual(['Next 2'])
+    })
+
+    it('shows every useful tab regardless of the number of tabs', async () => {
+        const container = await render([
+            { value: 'all', label: 'All', count: 8 },
+            ...Array.from({ length: 8 }, (_, index) => ({ value: String(index), label: `View ${index}`, count: 1 })),
+        ])
+        expect(shownTabs(container)).toHaveLength(9)
     })
 
     it('keeps an attention tab while it has a count, even the default’s', async () => {

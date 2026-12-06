@@ -101,3 +101,8 @@
 .page-toolbar > .toolbar {
   align-items: baseline;
 }
+
+.page-toolbar > .toolbar > .toolbar-main:only-child,
+.page-toolbar > .toolbar > .toolbar-main:only-child > .list-filters {
+  flex-grow: 1;
+}

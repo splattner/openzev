@@ -1533,15 +1533,13 @@ BillingEmailsPage keeps ScopeGuard mounted while its invoice query loads or
 fails, so cached-scope warnings and retry remain available.
 
 `BillingEmailsPage` requests the selected ZEV's `approved,sent,paid` invoice
-list with one local filter (`all`, `failed`, `pending`, `sent`). With no
-emailed invoice at all it shows only an `EmptyState`
-(`pages.billingEmails.emptyTitle` / `emptyDescription`), without the filter;
-when the filter matches nothing it shows an `EmptyState` titled
-`noMatchesTitle` with **Show all** (`showAll`) and hides the table, instead
-of an empty table row (both covered by `billing-email-history.test.ts`). It is the
-canonical email-history surface: **View history** loads `fetchEmailLogs` on
-demand into `EmailLogsModal`; only the latest history request may update
-the modal. History uses `FormModal` for the shared
+list with one labelled delivery-status filter (`all`, `failed`, `pending`, `sent`).
+With no emailed invoices, it shows only an `EmptyState`
+(`pages.billingEmails.emptyTitle` / `emptyDescription`). When the filter matches
+nothing, an `EmptyState` titled `noMatchesTitle` replaces the table and offers
+**Show all** (`showAll`). Both cases are covered by `billing-email-history.test.ts`.
+**View history** loads `fetchEmailLogs` into `EmailLogsModal`. Only the latest
+history request may update the modal. History uses `FormModal` for the shared
 [dialog behavior](2026-04-frontend-management-page-design.md#dialog-behavior).
 Closing returns focus to the history button; long recipients, subjects and
 errors wrap. Pending delivery badges match the table's info styling.
@@ -1710,14 +1708,10 @@ visibility, restored access, and strict selection with a second membership.
   when documents exist. Rows and the batch toolbar show a labelled button
   for a single remaining action or a named ellipsis for multiple actions.
   Controls with no targets are omitted. In-flight operations disable their controls.
-- Filters are **All**, **Drafts**, **Approved**, **Sent** and **Issues** with
-  counts. A positive Issues count retains its emphasis while selected (SPEC-2026-08 §15). Sent means the exact sent status, excluding paid. Pressing All or
-  the active segment clears filtering. A zero-count segment, or one counting
-  the whole period (the same rows as All), is left out unless active, so an
-  emptied selection can still be released. Empty filtered results
-  have an explanation and clear action. Filtering changes visible rows only;
-  batch counts and payloads always use the full period. Filters reset on
-  account, community or period changes and remain available read-only.
+- Filters are **All**, **Drafts**, **Approved**, **Sent** and **Issues** (SPEC-2026-08 §15).
+  **Sent** matches the sent status. If a selection empties, the list explains that
+  no rows match and offers **Show all rows**. Batch actions use the full period.
+  Filters reset on account, community or period changes and remain available read-only.
 - Accepted generation keeps the original participant IDs until live invoices
   arrive, then follows PDF status. A 90-second watch polls the overview every
   2.5 seconds; ready/failed PDF states stop counting as pending. New watches

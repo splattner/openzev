@@ -2,10 +2,11 @@ import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EmptyState } from '../components/EmptyState'
-import { FilterTabs } from '../components/FilterTabs'
+import { FilterTabs, hasFilterTabControls, type FilterTab } from '../components/FilterTabs'
 import { Notice } from '../components/Notice'
 import { PageHeader } from '../components/PageHeader'
 import { PageSkeleton } from '../components/PageSkeleton'
+import { Toolbar } from '../components/Toolbar'
 import {
   countByKind,
   DOCUMENT_KINDS,
@@ -44,10 +45,21 @@ export function DocumentsPage() {
   const showCommunity = memberships.length > 1
   const inCommunity = zevId ? documents.filter((document) => document.zev === zevId) : documents
   const years = [...new Set(inCommunity.map(documentYear))].sort((a, b) => b - a)
-  const inYear = year ? inCommunity.filter((document) => String(documentYear(document)) === year) : inCommunity
-  const visible = kind === 'all' ? inYear : inYear.filter((document) => document.kind === kind)
+  const selectedYear = years.some((value) => String(value) === year) ? year : ''
+  const inYear = selectedYear ? inCommunity.filter((document) => String(documentYear(document)) === selectedYear) : inCommunity
   const counts = countByKind(inYear)
-  const kindsPresent = DOCUMENT_KINDS.filter((value) => counts[value] > 0 || value === kind)
+  const tabs: FilterTab<KindFilter>[] = [
+    { value: 'all', label: t('inbox.filter.all'), count: inYear.length },
+    ...DOCUMENT_KINDS.map((value) => ({ value, label: t(`inbox.kind.${value}`), count: counts[value] })),
+  ]
+  const visible = kind === 'all' ? inYear : inYear.filter((document) => document.kind === kind)
+
+  function changeCommunity(nextZevId: string) {
+    setZevId(nextZevId)
+    if (year && !documents.some((document) =>
+      (!nextZevId || document.zev === nextZevId) && String(documentYear(document)) === year,
+    )) setYear('')
+  }
 
   return (
     <div className="page-stack">
@@ -64,54 +76,40 @@ export function DocumentsPage() {
         <PageSkeleton variant="tableRows" />
       ) : query.isError && !query.data ? (
         <Notice tone="error" onRetry={() => void query.refetch()} isRetrying={query.isFetching}>{t('inbox.failed')}</Notice>
-      ) : documents.length === 0 ? (
+      ) : documents.length === 0 && kind === 'all' && !zevId ? (
         <EmptyState titleKey="inbox.empty.title" descriptionKey="inbox.empty.description" />
       ) : (
         <>
-          <div className="actions-row actions-row-wrap">
-            <div className="doc-filter-wide">
-              <FilterTabs<KindFilter>
-                label={t('inbox.filter.kind')}
-                value={kind}
-                onChange={setKind}
-                tabs={[
-                  { value: 'all', label: t('inbox.filter.all'), count: inYear.length },
-                  ...DOCUMENT_KINDS.map((value) => ({ value, label: t(`inbox.kind.${value}`), count: counts[value] })),
-                ]}
-              />
-            </div>
-            {kindsPresent.length > 1 && (
-              <label className="doc-filter-narrow">
-                <span className="visually-hidden">{t('inbox.filter.kind')}</span>
-                <select value={kind} onChange={(event) => setKind(event.target.value as KindFilter)} aria-label={t('inbox.filter.kind')}>
-                  <option value="all">{t('inbox.filter.all')} ({inYear.length})</option>
-                  {kindsPresent.map((value) => <option key={value} value={value}>{t(`inbox.kind.${value}`)} ({counts[value]})</option>)}
-                </select>
-              </label>
-            )}
-            {years.length > 1 && (
-              <label>
-                <span className="visually-hidden">{t('inbox.outbox.year')}</span>
-                <select value={year} onChange={(event) => setYear(event.target.value)} aria-label={t('inbox.outbox.year')}>
-                  <option value="">{t('inbox.outbox.allYears')}</option>
-                  {years.map((value) => <option key={value} value={value}>{value}</option>)}
-                </select>
-              </label>
-            )}
-            {showCommunity && (
-              <label>
-                <span className="visually-hidden">{t('inbox.filter.community')}</span>
-                <select value={zevId} onChange={(event) => setZevId(event.target.value)} aria-label={t('inbox.filter.community')}>
-                  <option value="">{t('inbox.allCommunities')}</option>
-                  {memberships.filter((membership) => membership.participants.length > 0).map((membership) => (
-                    <option key={membership.zev} value={membership.zev}>{membership.zev_name}</option>
-                  ))}
-                </select>
-              </label>
-            )}
-          </div>
+          {(hasFilterTabControls(tabs, kind) || years.length > 1 || showCommunity) && (
+            <section className="page-toolbar">
+              <Toolbar>
+                <div className="list-filters">
+                  <FilterTabs<KindFilter>
+                    label={t('inbox.filter.kind')}
+                    value={kind}
+                    onChange={setKind}
+                    tabs={tabs}
+                  />
+                  {years.length > 1 && (
+                    <select value={selectedYear} onChange={(event) => setYear(event.target.value)} aria-label={t('inbox.outbox.year')}>
+                      <option value="">{t('inbox.outbox.allYears')}</option>
+                      {years.map((value) => <option key={value} value={value}>{value}</option>)}
+                    </select>
+                  )}
+                  {showCommunity && (
+                    <select value={zevId} onChange={(event) => changeCommunity(event.target.value)} aria-label={t('inbox.filter.community')}>
+                      <option value="">{t('inbox.allCommunities')}</option>
+                      {memberships.filter((membership) => membership.participants.length > 0).map((membership) => (
+                        <option key={membership.zev} value={membership.zev}>{membership.zev_name}</option>
+                      ))}
+                    </select>
+                  )}
+                </div>
+              </Toolbar>
+            </section>
+          )}
           {visible.length === 0 ? (
-            <p className="muted">{t('inbox.filter.none')}</p>
+            <p className="muted" role="status">{t('inbox.filter.none')}</p>
           ) : (
             <DocumentsList documents={visible} showCommunity={showCommunity && !zevId} />
           )}

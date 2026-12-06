@@ -153,18 +153,20 @@ function BillingEmailsContent() {
                 <Notice tone="error" role="status">{t('pages.billingEmails.failedBanner', { count: failedCount })}</Notice>
             )}
 
-            <div className="actions-row">
-                <label className="inline-form">
-                    <span>{t('pages.billingEmails.filter')}</span>
-                    <select value={filter} onChange={(event) => setFilter(event.target.value as EmailFilter)}>
-                        {FILTERABLE.map((value) => (
-                            <option key={value} value={value}>
-                                {t(`pages.billingEmails.filters.${value}`)}
-                            </option>
-                        ))}
-                    </select>
-                </label>
-            </div>
+            <section className="filter-bar">
+                <div className="filter-bar-fields">
+                    <label>
+                        <span>{t('pages.billingEmails.filter')}</span>
+                        <select value={filter} onChange={(event) => setFilter(event.target.value as EmailFilter)}>
+                            {FILTERABLE.map((value) => (
+                                <option key={value} value={value}>
+                                    {t(`pages.billingEmails.filters.${value}`)}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                </div>
+            </section>
 
             {invoices.length === 0 && (
                 <EmptyState

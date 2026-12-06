@@ -195,6 +195,7 @@ export const de = {
         participantDescription: 'Ihr Verbrauch und Ihr Anteil aus dem ZEV.',
     },
     common: {
+        clearFilter: 'Filter zurücksetzen',
         copy: 'Kopieren',
         copied: 'In die Zwischenablage kopiert.',
         copyFailed: 'Kopieren hat nicht funktioniert. Markieren Sie den Text und kopieren Sie ihn von Hand.',
@@ -653,6 +654,7 @@ export const de = {
             description: 'Zugangsdaten, mit denen ein Skript oder ein Werkzeug OpenZEV für Sie nutzt. API-Schlüssel handeln mit Ihren Berechtigungen, Analyse-Token lesen nur die Analysedaten einer Gemeinschaft oder von Ihnen, und Energiedaten-Token liefern nur Messwerte für einen Zähler.',
             filterLabel: 'Nach Typ filtern',
             filterAll: 'Alle',
+            noFilteredResults: 'Keine Zugangsdaten entsprechen diesem Filter.',
             kind: {
                 api_key: 'API-Schlüssel',
                 analytics: 'Analyse-Token',

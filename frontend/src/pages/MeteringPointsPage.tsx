@@ -252,17 +252,7 @@ function MeteringPointsView({ canWrite, canDeleteData }: { canWrite: boolean; ca
                         {t('pages.meteringPoints.filteredCount', { shown: meteringPoints.length, total: scopedMeteringPoints.length })}
                     </p>
                 )}
-                {scopedMeteringPoints.length === 0 && !hasGroups ? (
-                    <div className="table-card">
-                        <MeteringPointsEmptyState
-                            isManagedScope={isManagedScope}
-                            readOnly={readOnly}
-                            hasFilters={false}
-                            onOpenCreateModal={openCreateMpModal}
-                            onClearFilters={() => undefined}
-                        />
-                    </div>
-                ) : meteringPoints.length === 0 && !hasGroups ? (
+                {meteringPoints.length === 0 && !hasGroups ? (
                     <div className="table-card">
                         <MeteringPointsEmptyState
                             isManagedScope={isManagedScope}

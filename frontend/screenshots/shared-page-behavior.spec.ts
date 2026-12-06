@@ -265,6 +265,45 @@ test('my documents show only the account\u2019s own participant rows', async ({ 
   expect(errors).toEqual([])
 })
 
+test('my documents keep narrow keyboard focus when the selected type disappears', async ({ page }, testInfo) => {
+  const errors = await mockApi(page, { role: 'participant', preferred: '42', language: 'fr' })
+  const notice = {
+    id: 'notice', participant: 'p42', zev: '42', kind: 'operator', title: 'Règlement de la communauté',
+    period_start: null, delivered_at: '2026-10-01T12:00:00Z', file_name: 'notice.pdf', size_bytes: 1024,
+  }
+  const contract = { ...notice, id: 'contract', kind: 'contract', title: 'Contrat solaire' }
+  let documents = [notice, contract]
+  await page.route('**/api/v1/inbox/documents/**', route => route.fulfill({
+    json: { count: documents.length, next: null, previous: null, results: documents },
+  }))
+  await page.setViewportSize({ width: 400, height: 900 })
+  await page.goto('/me/documents')
+
+  const contractTab = page.getByRole('button', { name: 'Contrat de participation 1', exact: true })
+  await expect(contractTab).toBeVisible()
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(400)
+  await contractTab.press('Space')
+  await expect(contractTab).toBeFocused()
+  await expect(page.locator('.doc-card')).toHaveText(/Contrat solaire/)
+
+  documents = [notice]
+  await page.evaluate(() => {
+    // Trigger the refetch that TanStack Query runs when the user returns to the page.
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    window.dispatchEvent(new Event('visibilitychange'))
+    Reflect.deleteProperty(document, 'visibilityState')
+    window.dispatchEvent(new Event('visibilitychange'))
+  })
+  const all = page.getByRole('button', { name: 'Tous 1', exact: true })
+  await expect(contractTab).toHaveCount(0)
+  await expect(all).toBeFocused()
+  await expect(page.getByText('Aucun document ne correspond à ce filtre.')).toBeVisible()
+  await page.screenshot({ path: testInfo.outputPath('empty-document-filter-400.png') })
+  await page.keyboard.press('Enter')
+  await expect(page.locator('.doc-card')).toHaveText(/Règlement de la communauté/)
+  expect(errors).toEqual([])
+})
+
 
 for (const [path, button, title] of [
   ['/participants', 'New Participant', 'Create Participant'],

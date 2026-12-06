@@ -79,9 +79,7 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
     const credentials = query.data?.credentials ?? []
     const canCreateAnalytics = query.data?.can_create.analytics ?? false
     const counts = credentialCounts(credentials)
-    // A filter whose last credential was revoked falls back to all, rather than to an empty list.
-    const activeFilter = counts[filter] > 0 ? filter : 'all'
-    const visible = filterCredentials(credentials, activeFilter)
+    const visible = filterCredentials(credentials, filter)
 
     function refresh() {
         void queryClient.invalidateQueries({ queryKey: queryKeys.auth.credentials() })
@@ -211,7 +209,7 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
             </div>
             <small className="muted" style={{ display: 'block', marginBottom: '1rem' }}>{t('account.tokens.energyDataHint')}</small>
 
-            <FilterTabs label={t('account.tokens.filterLabel')} tabs={tabs} value={activeFilter} onChange={setFilter} />
+            <FilterTabs label={t('account.tokens.filterLabel')} tabs={tabs} value={filter} onChange={setFilter} />
 
             {query.isError && query.data && (
                 <Notice tone="warning" onRetry={() => void query.refetch()} isRetrying={query.isFetching}>
@@ -224,6 +222,8 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
                 <Notice tone="error" onRetry={() => void query.refetch()} isRetrying={query.isFetching}>
                     {t('account.tokens.loadError')}
                 </Notice>
+            ) : filter !== 'all' && visible.length === 0 ? (
+                <p className="muted" role="status">{t('account.tokens.noFilteredResults')}</p>
             ) : credentials.length === 0 ? (
                 <EmptyState titleKey="account.tokens.emptyTitle" />
             ) : null}

@@ -197,14 +197,13 @@ the old `?tab=api-keys` to `tokens`, so existing links keep working. `AccountPro
 ### 7.2 `features/account/TokensSection.tsx` (replaces `ApiKeysSection.tsx`)
 
 - Query `queryKeys.auth.credentials()` → `fetchMyCredentials()`.
-- Header, one-time secret panel, "New" buttons, filter chips (`FilterTabs`: `All`, `API key`, `Analytics token`,
-  `Energy data token`; a chip appears only when it narrows the list, so an account with one kind sees none), the list.
-- Load states follow the catalogue (SPEC-2026-ui-patterns-and-component-catalog §10.2) in place of the chips and the
-  list: a `tableRows` skeleton, `account.tokens.loadError` for a failed first load, and the refresh warning above a
-  loaded list. No credentials is an `EmptyState` titled `account.tokens.emptyTitle`, without the chips and without a
-  description or action: the "New" buttons sit above it.
-- A chip whose kind has no credential left (its last one revoked) falls back to `All` rather than showing an empty
-  list.
+- Header, one-time secret panel, "New" buttons, `FilterTabs` (`All`, `API key`, `Analytics token`,
+  `Energy data token`), then the list. Filter recovery follows SPEC-2026-08 §15.3.
+- Load states follow the [component catalogue §10.2](2026-10-ui-patterns-and-component-catalog.md#102-feedback-and-wording).
+  The list shows a `tableRows` skeleton on first load, `account.tokens.loadError` if that load fails,
+  and a refresh warning above cached results if a refresh fails. An empty selection shows
+  `account.tokens.noFilteredResults`. With `All` selected and no credentials, an `EmptyState` titled
+  `account.tokens.emptyTitle` appears below the "New" buttons.
 - A row shows: name; type badge; scope line (ZEV, participant and/or meter as present); access badge (`Read-only`,
   `Read and write`, `Read`, `Delivers readings`); `prefix…`; created; last used (or "never used"); expiry (or "no
   expiry"); "expired" / "expires soon" badge as `apiKeyStatus` does today (reused for any row with `expires_at`).
@@ -248,7 +247,8 @@ rotating invalidates both prefixes and the supplementary sources query.
 `AdminAccountsHubPage`: the second tab becomes `tokens` (label `pages.adminAccounts.tabs.tokens`, "Tokens & keys");
 route `admin/accounts/tokens`, with `admin/accounts/api-keys` and `admin/api-keys` as aliases
 (`AliasNavigate`). `AdminApiKeysPage` becomes `AdminCredentialsPage`: stat cards (active, expiring soon,
-revoked) unchanged in meaning; filters user, **type**, status; the table gains type, scope and owner; Revoke per
+revoked) unchanged in meaning; labelled selects filter by user, type and status. The table gains
+type, scope and owner, with Revoke per
 row through the kind's admin endpoint (energy tokens: `revoke-push-token`).
 The stat cards render only once the list has loaded. Load states follow the catalogue (§10.2): a `table` skeleton,
 `pages.adminCredentials.loadError` for a failed first load, and the refresh warning above a loaded list. An empty

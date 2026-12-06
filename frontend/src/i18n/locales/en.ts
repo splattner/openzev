@@ -204,6 +204,7 @@ export const en = {
         participantDescription: 'Your consumption and your share from the ZEV.',
     },
     common: {
+        clearFilter: 'Clear filter',
         copy: 'Copy',
         copied: 'Copied to the clipboard.',
         copyFailed: "Couldn't copy. Select the text and copy it manually.",
@@ -662,6 +663,7 @@ export const en = {
             description: 'Credentials that let a script or a tool use OpenZEV for you. API keys act with your permissions, analytics tokens only read the analytics data of one community or of you, and energy data tokens only deliver readings for one meter.',
             filterLabel: 'Filter by type',
             filterAll: 'All',
+            noFilteredResults: 'No credentials match this filter.',
             kind: {
                 api_key: 'API key',
                 analytics: 'Analytics token',

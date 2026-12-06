@@ -3,7 +3,9 @@
 !!! note "Tokens & keys"
     **Account → Tokens & keys** lists every credential you have: API keys, [analytics tokens](21-analytics-and-grafana.md#analytics-tokens)
     and [energy data tokens](20-energy-data.md#send-the-data-yourself-push-or-file), with what each one can do, when it
-    was last used and when it expires, and revokes any of them.
+    was last used and when it expires, and revokes any of them. Use the type tabs
+    to narrow the list. If your selected type has no matches, use **All** or
+    **Clear filter** to show all types.
 
 API keys let you call the OpenZEV API from a script — pull consumption data into
 a spreadsheet, feed a dashboard, or automate a step of your billing run — without

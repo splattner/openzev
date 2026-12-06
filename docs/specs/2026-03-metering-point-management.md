@@ -654,7 +654,8 @@ python -m pytest -q
 - The Needs attention count includes missing assignments and incomplete/no data,
   not only severe errors; its presentation follows SPEC-2026-08 §15.
 - Lists support status, attention, search, type and building filters, with sort and filters stored
-  in the URL, including same-page navigation. Clickable Meter, Assignment and Last reading
+  in the URL, including same-page navigation. Clear filters is available for empty results
+  (SPEC-2026-08 §15.3). Clickable Meter, Assignment and Last reading
   headings share the menu's `sort` parameter: `meter_id`, `location`, `holder`, `last_reading`,
   or a `-` prefix to reverse direction. Without a valid explicit `sort`, rows use
   ascending meter-ID order but headers have no arrow or `aria-sort`. The first header

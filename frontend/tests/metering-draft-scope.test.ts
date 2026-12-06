@@ -2,7 +2,7 @@ import { queryKeys } from '../src/lib/api/queryKeys'
 import { waitForCondition } from './helpers/waitForCondition'
 import { act, createElement, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
-import { MemoryRouter, useNavigate } from 'react-router-dom'
+import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MantineProvider } from '@mantine/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -11,7 +11,7 @@ import { useMeteringPointActions } from '../src/features/meteringPoints/useMeter
 
 const state = vi.hoisted(() => ({
     zevId: '42', relation: 'manager', userId: 1, disabled: false, role: 'user', scopeFailed: false,
-    quality: vi.fn(), assignments: vi.fn(), navigate: null as ReturnType<typeof useNavigate> | null,
+    quality: vi.fn(), assignments: vi.fn(), navigate: null as ReturnType<typeof useNavigate> | null, url: '',
     toast: vi.fn(), translate: vi.fn((key: string) => key), write: vi.fn(), actions: null as ReturnType<typeof useMeteringPointActions> | null,
 }))
 vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ user: { id: state.userId, role: state.role } }) }))
@@ -59,16 +59,22 @@ let container: HTMLDivElement
 
 function NavigationProbe() {
     const navigate = useNavigate()
+    const location = useLocation()
     useEffect(() => { state.navigate = navigate }, [navigate])
+    useEffect(() => { state.url = location.pathname + location.search + location.hash }, [location])
     return null
 }
 
-async function render() {
-    await act(async () => root.render(createElement(MemoryRouter, null,
+async function renderRoute(initialEntries?: string[]) {
+    await act(async () => root.render(createElement(MemoryRouter, { initialEntries },
         createElement(NavigationProbe),
         createElement(QueryClientProvider, { client },
             createElement(MantineProvider, null, createElement(MeteringPointsPage))),
     )))
+}
+
+async function render() {
+    await renderRoute()
     await waitForCondition(() => !!container.querySelector('.metering-point-card'), 'meter rows')
 }
 
@@ -476,6 +482,47 @@ describe('metering status availability', () => {
         expect(state.actions!.meteringPoints.map(point => point.id)).toEqual(['mp42'])
         act(() => state.actions!.setSort('meter_id'))
         expect(state.actions!.sort).toBe('meter_id')
+    })
+
+    it('preserves both counted filters across an empty refresh, history and community changes', async () => {
+        await healthyPoint()
+        const filteredUrl = '/metering/points?view=active&type=consumption&search=mp&sort=location&source=bookmark#list'
+        act(() => state.navigate!(filteredUrl))
+        expect(state.actions!).toMatchObject({ view: 'active', typeFilter: 'consumption' })
+
+        act(() => client.setQueryData(queryKeys.metering.points('42'), [{
+            id: 'mp42', zev: '42', meter_id: 'MP-42', meter_type: 'production', is_active: false, reading_count: 10,
+        }]))
+        await waitForCondition(() => state.actions!.meteringPoints.length === 0, 'empty filtered list')
+        expect(state.url).toBe(filteredUrl)
+        act(() => state.navigate!(-1))
+        expect(state.actions!.meteringPoints.map(point => point.id)).toEqual(['mp42'])
+        act(() => state.navigate!(1))
+        expect(state.url).toBe(filteredUrl)
+        expect(state.actions!.meteringPoints).toEqual([])
+
+        state.zevId = '43'
+        await renderRoute()
+        await waitForCondition(() => state.actions!.scopedMeteringPoints[0]?.id === 'mp43', 'new community')
+        expect(state.url).toBe(filteredUrl)
+
+        act(() => state.actions!.setView('all'))
+        expect(state.url).toBe('/metering/points?type=consumption&search=mp&sort=location&source=bookmark#list')
+        expect(state.actions!.typeFilter).toBe('consumption')
+    })
+
+    it('offers Clear filters on a direct link in an empty community', async () => {
+        act(() => root.unmount())
+        client.clear()
+        root = createRoot(container)
+        state.zevId = 'empty'
+        const emptyUrl = '/metering/points?view=inactive&type=production&source=bookmark#list'
+        await renderRoute([emptyUrl])
+        await waitForCondition(() => container.textContent?.includes('pages.meteringPoints.filters.clear') === true, 'clear filters')
+        expect(state.url).toBe(emptyUrl)
+        const clear = [...container.querySelectorAll('button')].find(button => button.textContent === 'pages.meteringPoints.filters.clear')!
+        act(() => clear.click())
+        expect(state.url).toBe('/metering/points?source=bookmark#list')
     })
 })
 
