@@ -342,6 +342,17 @@ The managers' **Energy data** tab of the ZEV settings is the fourth adopter (a l
 sources with the same pane; `useSourcePane` is the extracted hook): the community's
 sources moved there from the metering-point list, which no longer carries energy data.
 
+**Backup jobs and import protocols.** `BackupJobPane` and `ImportProtocolPane`
+reuse the shared chrome and use `useListPane` for read-only record selection,
+focus and scroll restoration. At 72rem of content width the pane sits beside
+a reduced set of list columns. Below that width it replaces the list. Each
+record has a named row control and a selected-row highlight. Opening from the
+list adds a history step, switching replaces it, and closing an in-app open
+returns to the preceding list entry. On direct entry X removes the selection
+from the address in place. See the
+[backup spec](2026-09-backup-and-restore.md#72-components-phase-1) and
+[import spec](2026-03-metering-import-and-quality.md#84-import-protocol-and-deletion-ui).
+
 The metering-gaps drawer became a
 `FormModal` (`MeteringGapsModal`, size `xs`): it opens from a table row with no
 list of its own beside it, a dialog keeps the modal interaction the drawer had
@@ -741,3 +752,9 @@ matching user-guide chapter; regenerate guide screenshots as a set.
 3. Dialog size values and the pane's breakpoint: confirmed by pilot screenshots.
 4. ZEV creation and the import wizard: dialog or page, against §6.4? **Dialog for both (phase 5):** neither needs its own URL or recovery, and `lg` and `xl` give them the room; the criteria and the conditions to reopen are in §6.4.
 5. Row click: open the pane everywhere, or only through a named control so text selection and copy keep working?
+6. Backup jobs, import protocols, and admin dynamic price history. **Decided.**
+   Completed backup jobs and import protocols use a pane. For dynamic sources,
+   the edit dialog is the configuration's home (rule A). Its price history is
+   a supplementary chart and interval table and keeps the space of the
+   `xl` dialog (§6.1). The tariff pane embeds its compact history. The invoice
+   detail retains its own route at `/billing/invoices/:invoiceId` (§6.4).

@@ -1004,14 +1004,12 @@ export const it = {
                 imported: 'Importato',
                 skipped: 'Saltato',
                 protocol: 'Protocollo',
-                actions: 'Azioni',
             },
             actions: {
                 openProtocol: 'Apri protocollo',
                 deleteImport: 'Elimina importazione',
                 deleteImports: 'Elimina importazioni',
                 newImport: 'Nuova importazione',
-                rowActions: 'Azioni riga',
             },
             messages: {
                 previewLoadedWithIssues_one: 'Anteprima caricata con {{count}} problema.',
@@ -1052,6 +1050,7 @@ export const it = {
                 deleteSuccessWithHeld_other: '{{count}} importazioni, {{readings}} letture e {{held}} valori trattenuti eliminati.',
             },
             history: {
+                title: 'Cronologia delle importazioni',
                 searchFilename: 'Cerca nome file',
                 filterSource: 'Filtra per fonte',
                 allSources: 'Tutte le fonti',

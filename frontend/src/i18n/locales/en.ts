@@ -1013,14 +1013,12 @@ export const en = {
                 imported: 'Imported',
                 skipped: 'Skipped',
                 protocol: 'Protocol',
-                actions: 'Actions',
             },
             actions: {
                 openProtocol: 'Open protocol',
                 deleteImport: 'Delete import',
                 deleteImports: 'Delete imports',
                 newImport: 'New Import',
-                rowActions: 'Row actions',
             },
             messages: {
                 previewLoadedWithIssues_one: 'Preview loaded with {{count}} issue.',
@@ -1061,6 +1059,7 @@ export const en = {
                 deleteSuccessWithHeld_other: 'Deleted {{count}} imports, {{readings}} readings and {{held}} held values.',
             },
             history: {
+                title: 'Import history',
                 searchFilename: 'Search filename',
                 filterSource: 'Filter by source',
                 allSources: 'All sources',

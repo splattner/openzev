@@ -837,7 +837,7 @@ positive coverage and maintenance-link permissions.
   Admin Overview hub. It displays global source/point/reuse/failure KPIs and a
   `DataTable` with current fetch state, last error/time and reuse counts. Its
   icon-only ellipsis `ActionMenu` (named with the source label, with a hover/focus
-  tooltip) opens history or source-filtered audit activity, queues refresh
+  tooltip) opens price history in an `xl` dialog or source-filtered audit activity, queues refresh
   or supported backfill, re-checks discovered capabilities (§10.3's
   `recheck`, for correcting a wrongly-negative `supports_backfill`), edits
   configuration (including enabling/disabling scheduled refreshes), and opens
@@ -848,6 +848,10 @@ positive coverage and maintenance-link permissions.
   source list refreshes every 30 seconds. Both destructive actions validate
   and capture submitted inputs, and follow the shared
   [dialog contract](2026-04-frontend-management-page-design.md#dialog-behavior).
+
+The price history is secondary to the source configuration and keeps the full
+chart and interval table together. The tariff pane embeds its compact form.
+See the [record view decision](2026-10-ui-patterns-and-component-catalog.md#13-open-questions).
 
 Source and linked-tariff failures use the shared
 [tariff API error contract](2026-03-tariffs-and-billing-engine.md#tariff-api-error-contract).

@@ -4,12 +4,11 @@ import { Tooltip } from '@mantine/core'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
     faEye,
-    faEllipsis,
     faPlus,
     faTrash,
 } from '@fortawesome/free-solid-svg-icons'
 import { ConfirmDialog, useConfirmDialog } from '../components/ConfirmDialog'
-import { ActionMenu } from '../components/ActionMenu'
+import { useListPane } from '../components/useListPane'
 import type { ColumnDef, ColumnFiltersState } from '../components/DataTable'
 import {
     bulkDeleteImportLogs,
@@ -29,16 +28,14 @@ import { useAuth } from '../lib/auth'
 import { useWriteScope } from '../lib/useWriteScope'
 import { useManagedZev } from '../lib/managedZev'
 import { useCommunityAccess, useScopeNote } from '../lib/communityAccess'
-import { usePageNavigation } from '../lib/usePageNavigation'
 import { useTranslation } from 'react-i18next'
-import { useLocation } from 'react-router-dom'
-import { allowNavigation } from '../components/useDraftGuard'
+import { useLocation, useSearchParams } from 'react-router-dom'
 import { useToast } from '../lib/toast'
 import type { ImportLog, ImportTimestampTimezone } from '../types/api'
 import { PageSkeleton } from '../components/PageSkeleton'
 import { BulkDeleteModal } from '../features/imports/BulkDeleteModal'
 import { ImportHistoryTable } from '../features/imports/ImportHistoryTable'
-import { ImportProtocolModal } from '../features/imports/ImportProtocolModal'
+import { ImportProtocolPane } from '../features/imports/ImportProtocolPane'
 import { ImportWizardModal } from '../features/imports/ImportWizardModal'
 import {
     isFailedBatchOutcome,
@@ -68,6 +65,9 @@ import { copyToClipboard } from '../lib/clipboard'
 import { downloadBlob } from '../lib/downloadBlob'
 import { PageHeader } from '../components/PageHeader'
 import { Notice } from '../components/Notice'
+
+const CORRECTION_PARAMS = ['change_from', 'change_to']
+const SPLIT_COLUMNS = { zev_display: false, imported_by_display: false, rows_total: false, rows_imported: false, rows_skipped: false }
 
 const SDAT_SUCCESS_MESSAGES = {
     accepted: 'pages.imports.messages.importSdat_accepted',
@@ -155,7 +155,7 @@ export function ImportsContent() {
         [data, selectedZevId],
     )
 
-    const { searchParams, updateParams } = usePageNavigation()
+    const [searchParams] = useSearchParams()
     const requestedImportId = searchParams.get('import')
     const { hash } = useLocation()
     // Resolve against all accessible logs, not the selected community.
@@ -165,13 +165,21 @@ export function ImportsContent() {
     const linkedProtocol = !!protocolLog && hash === '#correction-history'
     const correctionPeriod = billingRangeFromParams(searchParams.get('change_from'), searchParams.get('change_to'))
 
-    function closeProtocol() {
-        allowNavigation(protocolNavigationBypass, () => updateParams((params) => {
-            params.delete('import')
-            params.delete('change_from')
-            params.delete('change_to')
-        }, { clearHash: '#correction-history' }))
-    }
+    const {
+        measure: splitRef, wide, hidden, list: listRef, listHeading, title: paneTitle,
+        open: openPane, close: closePane, clear: clearPane,
+    } = useListPane({
+        param: 'import',
+        visibleId: protocolLog?.id ?? null,
+        minWidth: 72,
+        relatedParams: CORRECTION_PARAMS,
+        relatedHash: '#correction-history',
+        suspended: wizardOpen,
+        navigationBypass: protocolNavigationBypass,
+    })
+    const canDeleteProtocol = protocolLog && canWriteSelectedCommunity
+        && (!selectedZevId || protocolLog.zev === selectedZevId)
+        && isImportLogDeletable(protocolLog)
 
     const openProtocol = useCallback((log: ImportLog) => {
         const listedLog = { ...log }
@@ -179,12 +187,8 @@ export function ImportsContent() {
         queryClient.setQueryData<ImportLog[]>(queryKeys.metering.importLogs(), (logs) =>
             logs?.some((item) => item.id === log.id) ? logs : [...(logs ?? []), listedLog],
         )
-        allowNavigation(protocolNavigationBypass, () => updateParams((params) => {
-            params.set('import', log.id)
-            params.delete('change_from')
-            params.delete('change_to')
-        }, { clearHash: '#correction-history' }))
-    }, [queryClient, updateParams])
+        openPane(log.id)
+    }, [queryClient, openPane])
 
     const currentStamp = useMemo<PreviewStamp | null>(() => {
         if (files.length === 0) return null
@@ -292,7 +296,7 @@ export function ImportsContent() {
                 0,
             ),
         }
-        // The protocol modal shows one log: open the first that needs a look.
+        // The protocol pane shows one log: open the first that needs a look.
         const logWithIssues = logs.find((log) => (log.errors?.length ?? 0) > 0 || (log.issues?.some((issue) => issue.severity === 'error') ?? false))
         const logWithNotes = logs.find((log) => (log.warnings ?? []).length > 0)
         const logToOpen = firstRejected ?? logWithIssues ?? logWithNotes ?? logs.find(isSdatLog) ?? null
@@ -394,11 +398,15 @@ export function ImportsContent() {
             return deleteImportLog(id)
         },
         onSuccess: (result, variables) => {
+            // The record is gone. Drop its detail before refreshing related queries,
+            // and remove its opener before the pane restores focus.
+            queryClient.removeQueries({ queryKey: queryKeys.metering.importLog(variables.id), exact: true })
+            queryClient.setQueryData<ImportLog[]>(queryKeys.metering.importLogs(), (logs) =>
+                logs?.filter((log) => log.id !== variables.id),
+            )
             invalidateReadingQueries(queryClient)
             if (!isCurrent(variables.scope)) return
-            if (protocolLog?.id === variables.id) {
-                closeProtocol()
-            }
+            clearPane(variables.id)
             pushToast(deletionSuccessMessage(result), 'success')
         },
         onError: (error, variables) => {
@@ -407,12 +415,30 @@ export function ImportsContent() {
         },
     })
 
+    function askToDeleteImport(log: ImportLog) {
+        void confirm({
+            title: t('pages.imports.delete.singleTitle'),
+            message: t('pages.imports.delete.singleMessage', {
+                filename: log.filename || '-',
+                createdAt: formatDateTime(log.created_at, settings),
+            }),
+            confirmText: t('pages.imports.delete.confirmAction'),
+            isDangerous: true,
+            onConfirm: () => {
+                if (scope.canWrite && isCurrent(scope)) deleteImportMutation.mutate({ id: log.id, scope })
+            },
+        })
+    }
+
     const bulkDeleteMutation = useMutation({
         mutationFn: (variables: Parameters<typeof bulkDeleteImportLogs>[0] & { scope: typeof scope }) => {
             assertWritable(variables.scope, false)
             return bulkDeleteImportLogs(variables)
         },
         onSuccess: (result, variables) => {
+            if (protocolLog && isCurrent(variables.scope)) {
+                queryClient.removeQueries({ queryKey: queryKeys.metering.importLog(protocolLog.id), exact: true })
+            }
             invalidateReadingQueries(queryClient)
             if (!isCurrent(variables.scope)) return
             setShowBulkDeleteModal(false)
@@ -420,7 +446,7 @@ export function ImportsContent() {
             setBulkDeleteFrom('')
             setBulkDeleteTo('')
             setBulkDeleteArmed(false)
-            closeProtocol()
+            clearPane()
             pushToast(deletionSuccessMessage(result), 'success')
         },
         onError: (error, variables) => {
@@ -462,8 +488,7 @@ export function ImportsContent() {
     )
 
     const importLogColumns = useMemo<ColumnDef<(typeof importLogRows)[number], unknown>[]>(
-        () => {
-            const columns: ColumnDef<(typeof importLogRows)[number], unknown>[] = [
+        () => [
             {
                 accessorKey: 'created_at',
                 header: t('pages.imports.columns.created'),
@@ -515,50 +540,20 @@ export function ImportsContent() {
                 enableSorting: false,
                 cell: (ctx) => (
                     <Tooltip label={t('pages.imports.actions.openProtocol')} events={{ hover: true, focus: true, touch: false }}>
-                        <button type="button" className="button button-secondary button-compact" aria-label={t('pages.imports.actions.openProtocol')} onClick={() => openProtocol(ctx.row.original)}>
+                        <button
+                            type="button"
+                            className="button button-secondary button-compact"
+                            aria-label={t('pages.imports.actions.openProtocol')}
+                            aria-expanded={ctx.row.original.id === protocolLog?.id}
+                            data-record-open={ctx.row.original.id}
+                            onClick={() => openProtocol(ctx.row.original)}
+                        >
                             <FontAwesomeIcon icon={faEye} fixedWidth aria-hidden="true" />
                         </button>
                     </Tooltip>
                 ),
             },
-            {
-                id: 'actions',
-                header: t('pages.imports.columns.actions'),
-                enableSorting: false,
-                cell: (ctx) => isImportLogDeletable(ctx.row.original) ? (
-                    <ActionMenu
-                        label={t('pages.imports.actions.rowActions')}
-                        icon={<FontAwesomeIcon icon={faEllipsis} fixedWidth />}
-                        iconOnly
-                        items={[
-                            {
-                                key: 'delete',
-                                label: t('pages.imports.actions.deleteImport'),
-                                iconButtonLabel: `${t('pages.imports.actions.deleteImport')}: ${ctx.row.original.filename || formatDateTime(ctx.row.original.created_at, settings)}`,
-                                icon: <FontAwesomeIcon icon={faTrash} fixedWidth />,
-                                danger: true,
-                                disabled: deleteImportMutation.isPending || dialogLoading,
-                                onClick: () => confirm({
-                                    title: t('pages.imports.delete.singleTitle'),
-                                    message: t('pages.imports.delete.singleMessage', {
-                                        filename: ctx.row.original.filename || '-',
-                                        createdAt: formatDateTime(ctx.row.original.created_at, settings),
-                                    }),
-                                    confirmText: t('pages.imports.delete.confirmAction'),
-                                    isDangerous: true,
-                                    onConfirm: () => {
-                                        if (scope.canWrite && isCurrent(scope)) deleteImportMutation.mutate({ id: ctx.row.original.id, scope })
-                                    },
-                                }),
-                            },
-                        ]}
-                    />
-                ) : null,
-            },
-        ]
-            return canWriteSelectedCommunity ? columns : columns.filter((column) => column.id !== 'actions')
-        },
-        [t, settings, confirm, deleteImportMutation, dialogLoading, canWriteSelectedCommunity, scope, isCurrent, openProtocol],
+        ], [t, protocolLog?.id, openProtocol],
     )
 
     function clearDetection() {
@@ -633,7 +628,7 @@ export function ImportsContent() {
     const resetWriteDialogs = useEffectEvent(() => {
         resetWizard()
         closeBulkDeleteModal()
-        closeProtocol()
+        clearPane()
         cancelConfirmation()
     })
     useEffect(() => {
@@ -934,28 +929,6 @@ export function ImportsContent() {
 
     return (
         <div className="page-stack plain-feedback">
-            {canWriteSelectedCommunity && (
-            <section className="card">
-                <div className="card-header">
-                    <h3>{t('pages.imports.startTitle')}</h3>
-                    <div className="actions-row actions-row-wrap">
-                        <button type="button" className="button button-primary" onClick={() => setWizardOpen(true)}>
-                            <FontAwesomeIcon icon={faPlus} fixedWidth />
-                            {t('pages.imports.actions.newImport')}
-                        </button>
-                        {/* Rare and destructive: last, and quiet — the confirm dialog carries the weight. */}
-                        {importLogs.length > 0 && (
-                            <button className="button button-secondary button-destructive" type="button" onClick={() => setShowBulkDeleteModal(true)}>
-                                <FontAwesomeIcon icon={faTrash} fixedWidth />
-                                {t('pages.imports.actions.deleteImports')}
-                            </button>
-                        )}
-                    </div>
-                </div>
-                <p className="muted">{t('pages.imports.startDescription')}</p>
-            </section>
-            )}
-
             {wizardOpen && (
                 <ImportWizardModal
                 step={wizardStep}
@@ -1015,14 +988,66 @@ export function ImportsContent() {
                 <p className="warning-banner">{t('pages.imports.requestedImportMissing')}</p>
             )}
 
-            <ImportHistoryTable
-                rows={importLogRows}
-                columns={importLogColumns}
-                getRowId={(row) => row.id}
-                filters={historyFilters}
-                onFiltersChange={setHistoryFilters}
-                onNewImport={canWriteSelectedCommunity ? () => setWizardOpen(true) : undefined}
-            />
+            <div ref={splitRef} className="detail-split" data-layout={wide ? 'wide' : 'narrow'} data-pane={protocolLog ? 'open' : 'closed'}>
+                <div ref={listRef} className="detail-split-list page-stack" hidden={hidden}>
+                    {canWriteSelectedCommunity && (
+                        <section className="card">
+                            <div className="card-header">
+                                <h3>{t('pages.imports.startTitle')}</h3>
+                                <div className="actions-row actions-row-wrap">
+                                    <button type="button" className="button button-primary" onClick={() => setWizardOpen(true)}>
+                                        <FontAwesomeIcon icon={faPlus} fixedWidth />
+                                        {t('pages.imports.actions.newImport')}
+                                    </button>
+                                    {/* Rare and destructive: last, and quiet — the confirm dialog carries the weight. */}
+                                    {importLogs.length > 0 && (
+                                        <button className="button button-secondary button-destructive" type="button" onClick={() => setShowBulkDeleteModal(true)}>
+                                            <FontAwesomeIcon icon={faTrash} fixedWidth />
+                                            {t('pages.imports.actions.deleteImports')}
+                                        </button>
+                                    )}
+                                </div>
+                            </div>
+                            <p className="muted">{t('pages.imports.startDescription')}</p>
+                        </section>
+                    )}
+                    <h2 className="m-0" tabIndex={-1} ref={listHeading}>{t('pages.imports.history.title')}</h2>
+                    <ImportHistoryTable
+                        rows={importLogRows}
+                        columns={importLogColumns}
+                        getRowId={(row) => row.id}
+                        filters={historyFilters}
+                        onFiltersChange={setHistoryFilters}
+                        onNewImport={canWriteSelectedCommunity ? () => setWizardOpen(true) : undefined}
+                        columnVisibility={protocolLog && wide ? SPLIT_COLUMNS : undefined}
+                        selectedId={protocolLog?.id}
+                    />
+                </div>
+                {protocolLog && (
+                    <ImportProtocolPane
+                        key={protocolLog.id}
+                        log={protocolLog}
+                        onClose={closePane}
+                        titleRef={paneTitle}
+                        focusCorrections={linkedProtocol && !wizardOpen}
+                        correctionPeriod={correctionPeriod ?? undefined}
+                        actions={canDeleteProtocol && (
+                            <button
+                                type="button"
+                                className="button button-secondary button-destructive"
+                                disabled={deleteImportMutation.isPending || dialogLoading}
+                                onClick={(event) => {
+                                    event.currentTarget.focus()
+                                    askToDeleteImport(protocolLog)
+                                }}
+                            >
+                                <FontAwesomeIcon icon={faTrash} fixedWidth aria-hidden="true" />
+                                {t('pages.imports.actions.deleteImport')}
+                            </button>
+                        )}
+                    />
+                )}
+            </div>
 
             <BulkDeleteModal
                 open={showBulkDeleteModal}
@@ -1043,13 +1068,6 @@ export function ImportsContent() {
                 onReview={submitBulkDelete}
                 onBack={() => setBulkDeleteArmed(false)}
                 onConfirm={confirmBulkDelete}
-            />
-
-            <ImportProtocolModal
-                log={protocolLog}
-                onClose={closeProtocol}
-                focusCorrections={linkedProtocol}
-                correctionPeriod={correctionPeriod ?? undefined}
             />
 
             {dialog && (

@@ -26,7 +26,7 @@ const changes: SdatReadingChange[] = Array.from({ length: 51 }, (_, index) => ({
   source_document_id: `DOC-${'x'.repeat(31)}`,
 }))
 
-for (const width of [1440, 400]) {
+for (const width of [1600, 400]) {
   test(`correction deep link, bounded history and keyboard scrolling at ${width}px`, async ({ page }, testInfo) => {
     const errors = await mockApi(page, { role: 'viewer', populated: true })
     await page.route('**/metering/live/enabled/', route => route.fulfill({ json: { enabled: false } }))
@@ -44,7 +44,7 @@ for (const width of [1440, 400]) {
     await expect(section).toBeFocused()
     await expect.poll(async () => {
       const heading = await section.getByRole('heading', { name: 'Reading changes' }).boundingBox()
-      const header = await page.locator('.form-modal-header').boundingBox()
+      const header = await page.locator('.detail-pane-header').boundingBox()
       return !!heading && !!header && heading.y >= header.y + header.height
     }).toBe(true)
     await expect(section).toContainText('Affected period: 25.10.2026–26.10.2026.')
@@ -60,8 +60,9 @@ for (const width of [1440, 400]) {
     expect(detailReads).toBe(1)
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.screenshot({ path: testInfo.outputPath(`corrections-${width}.png`) })
-    await page.keyboard.press('Escape')
-    await expect(page.getByRole('dialog')).toHaveCount(0)
+    await section.press('Escape')
+    await expect(page.getByRole('region', { name: log.filename })).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Open protocol' })).toBeFocused()
     expect(new URL(page.url()).searchParams.has('import')).toBe(false)
     expect(new URL(page.url()).searchParams.has('change_from')).toBe(false)
     expect(new URL(page.url()).searchParams.has('change_to')).toBe(false)

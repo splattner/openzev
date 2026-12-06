@@ -23,6 +23,7 @@ const translate = vi.fn((key: string) => key)
 vi.mock('@tanstack/react-query', () => ({
     useQueryClient: () => ({
         invalidateQueries,
+        removeQueries: vi.fn(),
         setQueryData: (_key: unknown, update: (logs: typeof importLogsData) => typeof importLogsData) => {
             importLogsData = update(importLogsData)
         },
@@ -243,14 +244,31 @@ afterEach(() => {
 })
 
 describe('ImportsPage wizard gating', () => {
+    it('keeps one history step when switching records and restores the selected opener on Back', async () => {
+        importLogsData = [logRow(), logRow({ id: 'log-8', filename: 'another.xml' })]
+        renderPage('/metering/imports?keep=yes')
+        const first = container.querySelector<HTMLButtonElement>('[data-record-open="log-7"]')!
+        act(() => first.click())
+        act(() => container.querySelector<HTMLButtonElement>('[data-record-open="log-8"]')!.click())
+        expect(document.activeElement?.textContent).toBe('another.xml')
+
+        await act(async () => navigate(-1))
+        expect(location.search).toBe('?keep=yes')
+        expect(container.querySelector('.detail-pane')).toBeNull()
+        expect(document.activeElement).toBe(container.querySelector('[data-record-open="log-8"]'))
+
+        await act(async () => navigate(1))
+        expect(container.querySelector('.detail-pane h2')?.textContent).toBe('another.xml')
+    })
+
     it('follows same-mounted URL changes after opening a row and closes without reopening it', async () => {
         importLogsData = [logRow(), logRow({ id: 'log-8', filename: 'another.xml' })]
         renderPage('/metering/imports?keep=yes')
         act(() => buttons('pages.imports.actions.openProtocol')[0].click())
         await act(async () => navigate('/metering/imports?import=log-8&change_from=2026-02-03&change_to=2026-02-04&keep=yes'))
-        expect(container.querySelector('[role="dialog"]')?.textContent).toContain('another.xml')
-        act(() => container.querySelector<HTMLButtonElement>('.form-modal-close')!.click())
-        expect(container.querySelector('[role="dialog"]')).toBeNull()
+        expect(container.querySelector('.detail-pane')?.textContent).toContain('another.xml')
+        act(() => container.querySelector<HTMLButtonElement>('.detail-pane-header button')!.click())
+        expect(container.querySelector('.detail-pane')).toBeNull()
         expect(new URLSearchParams(location.search).toString()).toBe('keep=yes')
     })
 
@@ -259,7 +277,7 @@ describe('ImportsPage wizard gating', () => {
         renderPage(`/metering/imports?keep=yes${hash}`)
         act(() => buttons('pages.imports.actions.openProtocol')[0].click())
         expect(location.hash).toBe(hash === '#correction-history' ? '' : hash)
-        act(() => container.querySelector<HTMLButtonElement>('.form-modal-close')!.click())
+        act(() => container.querySelector<HTMLButtonElement>('.detail-pane-header button')!.click())
         expect(location.hash).toBe(hash === '#correction-history' ? '' : hash)
         expect(location.search).toBe('?keep=yes')
     })
@@ -272,10 +290,10 @@ describe('ImportsPage wizard gating', () => {
         act(() => startButton().click())
         await act(async () => navigate('/metering/imports?import=log-7&change_from=2026-02-03&change_to=2026-02-04&keep=yes'))
         succeedUpload(logRow({ id: 'new-upload', filename: 'uploaded.xml' }))
-        expect(container.querySelector('[role="dialog"]')?.textContent).toContain('uploaded.xml')
+        expect(container.querySelector('.detail-pane')?.textContent).toContain('uploaded.xml')
         expect(new URLSearchParams(location.search).get('import')).toBe('new-upload')
-        act(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
-        expect(container.querySelector('[role="dialog"]')).toBeNull()
+        act(() => container.querySelector('.detail-pane h2')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })))
+        expect(container.querySelector('.detail-pane')).toBeNull()
         expect(new URLSearchParams(location.search).toString()).toBe('keep=yes')
     })
 
@@ -288,10 +306,10 @@ describe('ImportsPage wizard gating', () => {
         scopeLoading = false
         selectedZevId = 'zev-1'
         renderPage(path)
-        expect(container.querySelector('[role="dialog"]')).not.toBeNull()
+        expect(container.querySelector('.detail-pane')).not.toBeNull()
         selectedZevId = 'zev-2'
         renderPage(path)
-        expect(container.querySelector('[role="dialog"]')).toBeNull()
+        expect(container.querySelector('.detail-pane')).toBeNull()
         expect(new URLSearchParams(location.search).has('import')).toBe(false)
     })
 
@@ -304,7 +322,7 @@ describe('ImportsPage wizard gating', () => {
         importLogsData = [logRow(), logRow({ id: 'log-8' })]
         logsFetching = false
         renderPage(path)
-        expect(container.querySelector('[role="dialog"]')).not.toBeNull()
+        expect(container.querySelector('.detail-pane')).not.toBeNull()
     })
 
     it('does not keep a row protocol after a refreshed list removes its import', () => {
@@ -313,7 +331,7 @@ describe('ImportsPage wizard gating', () => {
         act(() => buttons('pages.imports.actions.openProtocol')[0].click())
         importLogsData = []
         renderPage()
-        expect(container.querySelector('[role="dialog"]')).toBeNull()
+        expect(container.querySelector('.detail-pane')).toBeNull()
         expect(container.textContent).toContain('pages.imports.requestedImportMissing')
     })
 
@@ -333,7 +351,7 @@ describe('ImportsPage wizard gating', () => {
         await act(async () => navigate('/metering/imports?import=log-7&change_from=2026-02-03&change_to=2026-02-04&keep=yes'))
         const mutation = mutationOptions.at(mode === 'single' ? -3 : -2)
         await act(async () => mutation.onSuccess({ deleted_logs: 1, deleted_readings: 4 }, variables))
-        expect(container.querySelector('[role="dialog"]')).toBeNull()
+        expect(container.querySelector('.detail-pane')).toBeNull()
         expect(new URLSearchParams(location.search).toString()).toBe('keep=yes')
     })
 
@@ -343,7 +361,7 @@ describe('ImportsPage wizard gating', () => {
     ])('omits invalid affected-period context: %s to %s', (from, to) => {
         importLogsData = [logRow()]
         renderPage(`/metering/imports?import=log-7&change_from=${from}&change_to=${to}`)
-        expect(container.querySelector('[role="dialog"]')).not.toBeNull()
+        expect(container.querySelector('.detail-pane')).not.toBeNull()
         expect(container.textContent).not.toContain('pages.imports.protocol.correctionsPeriod')
     })
 
@@ -351,14 +369,14 @@ describe('ImportsPage wizard gating', () => {
         importLogsData = [logRow()]
         renderPage('/metering/imports?import=log-7&change_from=2026-02-03&change_to=2026-02-04#correction-history')
 
-        await vi.waitFor(() => expect(container.textContent).toContain('pages.imports.protocol.title'))
+        await vi.waitFor(() => expect(container.querySelector('.detail-pane h2')).not.toBeNull())
         expect(translate).toHaveBeenCalledWith('pages.imports.protocol.correctionsPeriod', {
             from: '2026-02-03', to: '2026-02-04',
         })
         await vi.waitFor(() => expect(document.activeElement?.id).toBe('correction-history'))
         expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ block: 'start' })
-        act(() => container.querySelector<HTMLButtonElement>('.form-modal-close')!.click())
-        expect(container.querySelector('[role="dialog"]')).toBeNull()
+        act(() => container.querySelector<HTMLButtonElement>('.detail-pane-header button')!.click())
+        expect(container.querySelector('.detail-pane')).toBeNull()
         expect(location.hash).toBe('')
     })
 
@@ -368,7 +386,7 @@ describe('ImportsPage wizard gating', () => {
         importLogsData = [logRow(), logRow({ id: 'log-8', zev: 'zev-2' })]
         renderPage('/metering/imports?import=log-8')
 
-        await vi.waitFor(() => expect(container.textContent).toContain('pages.imports.protocol.title'))
+        await vi.waitFor(() => expect(container.querySelector('.detail-pane h2')).not.toBeNull())
         expect(container.textContent).not.toContain('pages.imports.requestedImportMissing')
     })
 
@@ -380,7 +398,7 @@ describe('ImportsPage wizard gating', () => {
             () => (container.textContent ?? '').includes('pages.imports.requestedImportMissing'),
             'missing-import notice',
         )
-        expect(container.textContent).not.toContain('pages.imports.protocol.title')
+        expect(container.querySelector('.detail-pane')).toBeNull()
     })
 
     it('allows merge re-imports when existing days will be skipped', () => {
@@ -837,11 +855,12 @@ describe('ImportsPage wizard gating', () => {
         expect(container.textContent).toContain('pages.imports.wizard.title')
     })
 
-    it('renders a named trash icon per eligible log', () => {
+    it('offers eligible single deletion in the selected protocol', () => {
         twoLogs()
-        expect(buttons('pages.imports.actions.deleteImport: alpha.csv')[0].textContent).toBe('')
-        expect(buttons('pages.imports.actions.deleteImport: beta.xml')[0].textContent).toBe('')
+        expect(buttons('pages.imports.actions.deleteImport')).toHaveLength(0)
         expect(buttons('pages.imports.actions.openProtocol')).toHaveLength(2)
+        act(() => buttons('pages.imports.actions.openProtocol')[0].click())
+        expect(container.querySelector('.detail-pane')?.contains(buttons('pages.imports.actions.deleteImport')[0])).toBe(true)
     })
 
     it('offers the direction column for both row formats', () => {
@@ -923,7 +942,9 @@ function setInputValue(input: HTMLInputElement, value: string) {
 
 async function startDeletion(mode: string) {
     if (mode === 'single') {
-        await act(async () => container.querySelector<HTMLButtonElement>('tbody .button-destructive')!.click())
+        const row = container.querySelector<HTMLButtonElement>('[data-record-open="log-7"], [data-record-open="log-1"]')!
+        await act(async () => row.click())
+        await act(async () => buttons('pages.imports.actions.deleteImport')[0].click())
         act(() => buttons('pages.imports.delete.confirmAction')[0].click())
     } else {
         act(() => buttons('pages.imports.actions.deleteImports')[0].click())

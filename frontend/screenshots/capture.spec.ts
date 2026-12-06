@@ -603,9 +603,8 @@ test.describe('User Guide Screenshots', () => {
     await row.getByRole('button', {
       name: /open protocol|protokoll/i,
     }).click()
-    await page.waitForSelector('div[role="dialog"]', { timeout: 10_000 })
-    // At 900px the findings sit below the fold of the scrolling dialog.
-    await page.setViewportSize({ width: 1440, height: 1400 })
+    await page.setViewportSize({ width: 1600, height: 1200 })
+    await expect(page.getByRole('region', { name: /e66-correction/i })).toBeVisible()
     await expect(page.locator('#correction-history table')).toBeVisible()
     await page.waitForTimeout(400)
     await screenshotViewport(page, '09b-import-protocol')

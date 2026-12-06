@@ -407,9 +407,8 @@ type ModalProps = {
   tariff?: TariffValidityContext | null
 }
 
-/** The admin dynamic-sources table opens this out of context, from a row
- * action rather than an already-open detail view — so unlike the tariff
- * drawer, it still gets a modal around the same panel. */
+/** UI patterns §5 rule A: price history supplements the source's own form.
+ * The full chart and interval table use the wide dialog described in §6.1. */
 export function DynamicPriceHistoryModal({ source, onClose, tariff }: ModalProps) {
   const { t } = useTranslation()
   return (

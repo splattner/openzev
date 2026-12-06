@@ -126,7 +126,14 @@ alike. Delimiter may be any single character (for example `,`, `;`, `|`, or tab)
 
 ### Import Protocol
 
-Open **Import Protocol** from the history table to see totals
+Use **Open protocol** in the history table. The filename heads a pane beside
+the list on wide screens. On smaller screens the protocol takes the place of
+the list. Use **×** or Escape to close it, or use the browser's Back button
+after opening it from the list. The address can be bookmarked or shared with
+someone who can view the import. If the wizard stays open for a retry, dismiss
+it to read the selected protocol.
+
+The protocol shows totals
 (**Total rows / Imported rows / Skipped rows**), an informational
 **Notes** section (e.g. overwrite counts), and a **Skipped row reasons**
 table (row, meter, reason). Overwrites show a success toast; only true
@@ -438,7 +445,7 @@ If you find errors in imported data:
 
 ## Deleting imports
 
-Use the **Delete import** trash icon on an eligible row to delete a single import.
+Open an eligible import’s protocol and choose **Delete import** to remove it.
 Single and bulk deletion remove eligible import logs plus all readings still
 linked to their batches, including held SDAT-CH values, then refresh metering
 data. **Imports that replaced billable or held values cannot be deleted**,

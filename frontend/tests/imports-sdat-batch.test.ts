@@ -232,7 +232,7 @@ describe('ImportsPage SDAT-CH batch outcomes', () => {
         // …its protocol opens without treating that URL update as discarding the draft.
         expect(router.state.location.search).toBe('?import=log-bad')
         expect(container.textContent).not.toContain('common.unsavedChanges.title')
-        expect(container.textContent).toContain('pages.imports.protocol.title')
+        expect(container.querySelector('.detail-pane h2')).not.toBeNull()
         expect(container.textContent).toContain('pages.imports.protocol.outcome.rejected')
         startImport()
         expect(uploadFiles().map((file) => file.name)).toEqual(['bad.xml'])
@@ -256,7 +256,7 @@ describe('ImportsPage SDAT-CH batch outcomes', () => {
         expect(router.state.location.search).toBe('?import=log-1')
         expect(container.textContent).not.toContain('common.unsavedChanges.title')
         expect(pushToast).toHaveBeenCalledWith('pages.imports.messages.importSdatRejected', 'error')
-        expect(container.textContent).toContain('pages.imports.protocol.title')
+        expect(container.querySelector('.detail-pane h2')).not.toBeNull()
         // A rejected file wrote nothing: the wizard stays open for a retry.
         expect(container.textContent).toContain('pages.imports.wizard.title')
     })
@@ -287,19 +287,12 @@ describe('ImportsPage SDAT-CH batch outcomes', () => {
     })
 })
 
-it.each([false, true])('still protects a rejected-file draft with protocol closed=%s', async (closeProtocol) => {
+it('protects the retry draft while the rejected protocol is selected behind it', async () => {
     goToStep2WithFiles('bad.xml')
     startImport()
     resolveUpload([{ file: uploadFiles()[0], value: sdatLog({ result_status: 'rejected' }), error: null }])
     await act(async () => undefined)
     expect(router.state.location.search).toBe('?import=log-1')
-    if (closeProtocol) {
-        const protocol = Array.from(container.querySelectorAll('[role=dialog]')).find(dialog =>
-            dialog.querySelector('h2')?.textContent === 'pages.imports.protocol.title',
-        )!
-        await act(async () => (protocol.querySelector('.form-modal-close') as HTMLButtonElement).click())
-        expect(router.state.location.search).toBe('')
-    }
     await act(async () => { void router.navigate('/elsewhere') })
     expect(router.state.location.pathname).toBe('/metering/imports')
     expect(container.textContent).toContain('common.unsavedChanges.title')
@@ -355,17 +348,14 @@ describe('ImportsPage SDAT-CH deletion gating', () => {
         // The protected log has no deletion control; its protocol explains why.
         const rows = Array.from(container.querySelectorAll('tbody tr'))
         const heldRow = rows.find((row) => row.textContent?.includes('held.xml'))!
-        const actions = Array.from(heldRow.querySelectorAll('button')).find(
-            (button) => button.getAttribute('aria-label')?.startsWith('pages.imports.actions.deleteImport:'),
-        )!
-        expect(actions).toBeUndefined()
         const protocol = Array.from(heldRow.querySelectorAll('button')).find(
             (button) => button.getAttribute('aria-label') === 'pages.imports.actions.openProtocol',
         )!
         act(() => protocol.click())
         expect(container.textContent).toContain('pages.imports.delete.quarantineProtected')
+        expect(buttons('pages.imports.actions.deleteImport')).toHaveLength(0)
         act(() => {
-            (container.querySelector('.form-modal-close') as HTMLButtonElement).click()
+            (container.querySelector('.detail-pane-header button') as HTMLButtonElement).click()
         })
         // …and a bulk selection containing it is blocked all-or-nothing.
         openBulkDelete()

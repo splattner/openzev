@@ -58,12 +58,21 @@ export function CorrectionHistory({ log, focusOnLoad, period }: {
 
     useEffect(() => {
         if (focusOnLoad && !detailQuery.isPending) {
-            // Follow the link after the dialog's initial focus has settled.
+            // Follow the link unless the user has already focused a control.
             const frame = requestAnimationFrame(() => {
                 const section = sectionRef.current
-                if (!section || (document.activeElement !== document.body && document.activeElement !== section.closest('[role="dialog"]'))) return
-                section.focus()
+                const pane = section?.closest<HTMLElement>('.detail-pane')
+                const header = pane?.querySelector('.detail-pane-header')
+                const paneTitle = header?.querySelector('h2')
+                if (!section || (document.activeElement !== document.body && document.activeElement !== paneTitle)) return
+                section.focus({ preventScroll: true })
                 section.scrollIntoView({ block: 'start' })
+                if (!pane || !header) return
+                const overlap = Math.ceil(header.getBoundingClientRect().bottom - section.getBoundingClientRect().top)
+                if (overlap > 0) {
+                    const scroller = pane.closest('.detail-split[data-layout="wide"]') ? pane : window
+                    scroller.scrollBy({ top: -overlap, behavior: 'instant' })
+                }
             })
             return () => cancelAnimationFrame(frame)
         }

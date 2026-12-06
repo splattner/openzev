@@ -958,13 +958,19 @@ newest first on the first click, with undated sources last in either direction.
 | `BackupSettingsSection` | Composes the tab. An intro; the **encryption banner** — `error-banner` with the specific problem when `encryption_key_problem` is set (evaluated first), `error-banner` ("Backups cannot run" with a server-configuration remedy) when no key is configured while `encryption_required` is true, configuration guidance (`warning-text`, polite `status`) when no key is configured while plaintext is permitted, `info-banner` (with the key fingerprint) when one is; urgent stale-backup errors precede the optional encryption note; the note remains before destinations and schedules; server restore/verification guidance sits immediately before the restore section; `StatCard`s for last successful / last failed backup and enabled destinations |
 | `BackupDestinationsSection` | Destination table (name, type, target, credential mode, status) with **Edit**, **Test**, **Delete** (`ConfirmDialog`) in that order, and a `FormModal` form. The secret input is disabled, with the reason, when no encryption key is configured; blank on edit; a "remove the stored secret" switch appears only when one is stored; an info banner notes when environment credentials override the form. Kind is fixed on edit; Delete remains disabled while its operation is pending, including after confirmation dismissal |
 | `BackupJobsSection` | **Back up now** (scope, community, destination), disabled with a visible reason when the loaded status says creation is blocked (`isBackupCreationBlocked`: a rejected key, or no key while `encryption_required`); the API stays authoritative when the page is stale and its 409 `detail` is shown via `formatApiError`. The job table carries status and encryption badges, **Details** (completed) and **Download** (completed, local archives only); existing archive actions stay usable when creation is blocked. Polls every 3 s only while a job is queued or running, and refreshes the status query when work finishes. Delete-file actions remain disabled until their submitted operation settles |
-| `BackupJobDetailsModal` | Archive name, location, size, SHA-256, encryption, timestamps, record count, per-community table, a warning when invoice PDFs were missing from storage, and a note when the archive is in object storage |
+| `BackupJobPane` | In-flow `DetailPane` for a completed job, selected by `?job=<id>` on the Backup tab. Includes Check, Download and Delete file where available. Archive name, location, size, SHA-256, encryption, timestamps, record count, per-community table, a warning when invoice PDFs were missing from storage, and a note when the archive is in object storage |
 | `backupHelpers.ts` | Pure logic: `buildDestinationPayload`, `destinationTarget`, `readManifest`, `hasActiveJob`, `isBackupCreationBlocked`, `isDownloadable`, … |
 
 `buildDestinationPayload` follows the API's secret contract: absent leaves a stored
 secret alone, a typed value replaces it, `''` clears it (only on the explicit
 switch, or when an S3 destination is switched to local). Fields belonging to the
 other kind are sent empty.
+
+**Details** opens the selected backup beside its list from 72rem of content
+width. The split list shows date, scope, status and the Details control. Below
+72rem the pane replaces the list. X and Escape from the pane return to the list,
+as does Back after an in-app open. A reload or a shared link can reopen a
+completed job still present in the list.
 
 Phase 3 adds `BackupRestoreSection` and `RestorePlanView` (§7.6). Phase 4 adds the
 schedule editor and the health-panel card.

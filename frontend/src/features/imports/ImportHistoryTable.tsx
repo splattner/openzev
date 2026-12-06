@@ -9,11 +9,15 @@ interface ImportHistoryTableProps<T extends Record<string, any>> {
     getRowId: (row: T) => string
     filters: ColumnFiltersState
     onFiltersChange: (filters: ColumnFiltersState) => void
+    columnVisibility?: Record<string, boolean>
+    selectedId?: string
     /** Absent for a viewer (#761): no create action in the empty state. */
     onNewImport?: () => void
 }
 
-export function ImportHistoryTable<T extends Record<string, any>>({ rows, columns, getRowId, filters, onFiltersChange, onNewImport }: ImportHistoryTableProps<T>) {
+export function ImportHistoryTable<T extends Record<string, any>>({
+    rows, columns, getRowId, filters, onFiltersChange, onNewImport, columnVisibility, selectedId,
+}: ImportHistoryTableProps<T>) {
     const { t } = useTranslation()
     const filenameFilter = filters.find((filter) => filter.id === 'filename')?.value as string | undefined ?? ''
     const sourceFilter = filters.find((filter) => filter.id === 'source')?.value as string | undefined ?? ''
@@ -63,6 +67,8 @@ export function ImportHistoryTable<T extends Record<string, any>>({ rows, column
                 initialSorting={[{ id: 'created_at', desc: true }]}
                 columnFilters={filters}
                 onColumnFiltersChange={onFiltersChange}
+                columnVisibility={columnVisibility}
+                rowClassName={(row) => getRowId(row) === selectedId ? 'is-record-open' : undefined}
                 emptyMessage={t('pages.imports.noRows')}
             />
         </div>

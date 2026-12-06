@@ -152,8 +152,12 @@ there.
 
 **From the app:** choose *Whole instance* or *One community*, pick a destination and
 click **Back up now**. The backup runs in the background and the list updates as it
-progresses. **Details** shows what a finished backup contains, including any invoice
-PDFs that were referenced but missing from storage. **Download** is offered for
+progresses. **Details** opens a finished backup beside the list on wide screens.
+On smaller screens the details take the place of the list. The pane shows what
+the backup contains, including any invoice PDFs that were referenced but
+missing from storage. Use **×**, Escape or Back to return to the job list.
+Check, download or delete the file from the pane when those actions apply.
+**Download** is offered for
 archives in a local directory; archives in S3 are fetched from the bucket.
 
 **From the command line** — this needs no background worker, so it also works from

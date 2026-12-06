@@ -1004,14 +1004,12 @@ export const de = {
                 imported: 'Importiert',
                 skipped: 'Übersprungen',
                 protocol: 'Protokoll',
-                actions: 'Aktionen',
             },
             actions: {
                 openProtocol: 'Protokoll öffnen',
                 deleteImport: 'Import löschen',
                 deleteImports: 'Importe löschen',
                 newImport: 'Neuer Import',
-                rowActions: 'Zeilenaktionen',
             },
             messages: {
                 previewLoadedWithIssues_one: 'Vorschau mit {{count}} Problem geladen.',
@@ -1052,6 +1050,7 @@ export const de = {
                 deleteSuccessWithHeld_other: '{{count}} Importe, {{readings}} Messwerte und {{held}} zurückgehaltene Werte gelöscht.',
             },
             history: {
+                title: 'Importverlauf',
                 searchFilename: 'Dateiname suchen',
                 filterSource: 'Nach Quelle filtern',
                 allSources: 'Alle Quellen',

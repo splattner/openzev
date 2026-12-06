@@ -68,6 +68,8 @@ interface DataTableProps<T extends Record<string, any>> {
     /** External filter controls (search boxes, selects) set this state. */
     columnFilters?: ColumnFiltersState
     onColumnFiltersChange?: (updater: ColumnFiltersState) => void
+    /** Hide columns without dropping their sort or filter state. */
+    columnVisibility?: Record<string, boolean>
     enableSorting?: boolean
     loading?: boolean
     emptyMessage?: ReactNode
@@ -88,6 +90,7 @@ export function DataTable<T extends Record<string, any>>({
     initialSorting = [],
     columnFilters,
     onColumnFiltersChange,
+    columnVisibility,
     enableSorting = true,
     loading,
     emptyMessage,
@@ -111,6 +114,7 @@ export function DataTable<T extends Record<string, any>>({
             sorting,
             pagination,
             columnFilters: columnFilters ?? internalFilters,
+            columnVisibility: columnVisibility ?? {},
         },
         onSortingChange: setSorting,
         onPaginationChange: setPagination,
@@ -154,9 +158,9 @@ export function DataTable<T extends Record<string, any>>({
                     </thead>
                     <tbody>
                         {loading ? (
-                            <tr><td colSpan={columns.length}>{t('common.loading')}</td></tr>
+                            <tr><td colSpan={table.getVisibleLeafColumns().length}>{t('common.loading')}</td></tr>
                         ) : rows.length === 0 ? (
-                            <tr><td colSpan={columns.length}>{emptyMessage ?? t('common.empty')}</td></tr>
+                            <tr><td colSpan={table.getVisibleLeafColumns().length}>{emptyMessage ?? t('common.empty')}</td></tr>
                         ) : (
                             rows.map((row) => (
                                 <tr

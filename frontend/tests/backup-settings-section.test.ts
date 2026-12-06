@@ -567,7 +567,12 @@ describe('job list', () => {
         const container = await render()
         await click(button(container, 'pages.backups.jobs.details'))
         expect(container.textContent).toContain('pages.backups.details.title')
-        expect(container.textContent).toContain('deadbeef')
+        const pane = container.querySelector('.detail-pane')!
+        expect(pane.textContent).toContain('deadbeef')
+        expect(document.activeElement).toBe(pane.querySelector('h2'))
+        await click(button(pane, 'common.close'))
+        expect(container.querySelector('.detail-pane')).toBeNull()
+        expect(document.activeElement).toBe(button(container, 'pages.backups.jobs.details'))
     })
 
     it('shows an empty state before the first backup', async () => {

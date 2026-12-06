@@ -22,6 +22,14 @@
   display: none;
 }
 
+.detail-split-list tbody tr.is-record-open > td {
+  background: var(--surface);
+}
+
+.detail-split-list tbody tr.is-record-open > td:first-child {
+  box-shadow: inset 3px 0 0 var(--brand-mid);
+}
+
 /* ── Detail pane ─────────────────────────────────────────────────────────
    Shared by the tariff and audit-log panes (SPEC-2026-10-ui-patterns §7.2).
    In flow beside the list: it takes its own column, no scrim, no scroll
@@ -61,6 +69,10 @@
 
 .detail-split[data-layout='narrow'] .detail-pane-header {
   top: var(--shell-sticky-clearance, 0px);
+}
+
+.detail-split[data-layout='narrow'] .detail-pane {
+  scroll-margin-top: var(--shell-sticky-clearance, 0px);
 }
 
 /* The brand's dark green, as the list's group bands, with the title, the

@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCircleInfo, faDownload, faPlay, faShieldHalved, faTrash } from '@fortawesome/free-solid-svg-icons'
@@ -22,7 +23,8 @@ import { Badge } from '../../components/Badge'
 import { ConfirmDialog, consumeReportedError, useConfirmDialog } from '../../components/ConfirmDialog'
 import { DataTable, type CellContext, type ColumnDef } from '../../components/DataTable'
 import type { BackupJob, BackupJobScope, BackupStatus } from '../../types/api'
-import { BackupJobDetailsModal } from './BackupJobDetailsModal'
+import { useListPane } from '../../components/useListPane'
+import { BackupJobPane } from './BackupJobPane'
 import {
     BACKUP_JOB_STATUS_RANK,
     fileGone,
@@ -35,11 +37,13 @@ import {
 
 const POLL_MS = 3000
 const VERIFICATION_RANK = { failed: 0, checking: 1, never: 2, ok: 3 }
+const SPLIT_COLUMNS = { destination: false, size: false, encryption: false, integrity: false, actions: false }
 
 const JobActionsContext = createContext<{
     verifying: boolean
     downloading: boolean
     deleting: boolean
+    selectedId: string | null
     showDetails: (job: BackupJob) => void
     verify: (job: BackupJob) => void
     download: (job: BackupJob) => void
@@ -47,33 +51,44 @@ const JobActionsContext = createContext<{
 } | null>(null)
 
 function JobActionsCell({ row }: CellContext<BackupJob, unknown>) {
+    return <JobFileActions job={row.original} />
+}
+
+function JobDetailsCell({ row }: CellContext<BackupJob, unknown>) {
     const { t } = useTranslation()
     const actions = useContext(JobActionsContext)
-    if (!actions) throw new Error('JobActionsCell requires JobActionsContext')
+    if (!actions || row.original.status !== 'completed') return null
     const job = row.original
     return (
-        <div className="actions-cell-content">
-            {job.status === 'completed' && (
-                <button
-                    type="button"
-                    className="button button-secondary button-compact"
-                    onClick={() => actions.showDetails(job)}
-                >
-                    <FontAwesomeIcon icon={faCircleInfo} fixedWidth />
-                    {t('pages.backups.jobs.details')}
-                </button>
-            )}
-            {hasFile(job) && (
-                <button
-                    type="button"
-                    className="button button-secondary button-compact"
-                    disabled={job.verifying || actions.verifying}
-                    onClick={() => actions.verify(job)}
-                >
-                    <FontAwesomeIcon icon={faShieldHalved} fixedWidth />
-                    {t('pages.backups.jobs.check')}
-                </button>
-            )}
+        <button
+            type="button"
+            className="button button-secondary button-compact"
+            data-record-open={job.id}
+            aria-expanded={actions.selectedId === job.id}
+            onClick={() => actions.showDetails(job)}
+        >
+            <FontAwesomeIcon icon={faCircleInfo} fixedWidth />
+            {t('pages.backups.jobs.details')}
+        </button>
+    )
+}
+
+function JobFileActions({ job, pane = false }: { job: BackupJob; pane?: boolean }) {
+    const { t } = useTranslation()
+    const actions = useContext(JobActionsContext)
+    if (!actions) throw new Error('JobFileActions requires JobActionsContext')
+    if (!hasFile(job)) return null
+    return (
+        <div className={pane ? 'actions-row actions-row-wrap' : 'actions-cell-content'}>
+            <button
+                type="button"
+                className="button button-secondary button-compact"
+                disabled={job.verifying || actions.verifying}
+                onClick={() => actions.verify(job)}
+            >
+                <FontAwesomeIcon icon={faShieldHalved} fixedWidth />
+                {t('pages.backups.jobs.check')}
+            </button>
             {isDownloadable(job) && (
                 <button
                     type="button"
@@ -85,17 +100,18 @@ function JobActionsCell({ row }: CellContext<BackupJob, unknown>) {
                     {t('pages.backups.jobs.download')}
                 </button>
             )}
-            {hasFile(job) && (
-                <button
-                    type="button"
-                    className="button button-danger button-compact"
-                    disabled={actions.deleting}
-                    onClick={() => actions.deleteFile(job)}
-                >
-                    <FontAwesomeIcon icon={faTrash} fixedWidth />
-                    {t('pages.backups.jobs.deleteFile')}
-                </button>
-            )}
+            <button
+                type="button"
+                className="button button-danger button-compact"
+                disabled={actions.deleting}
+                onClick={(event) => {
+                    event.currentTarget.focus()
+                    actions.deleteFile(job)
+                }}
+            >
+                <FontAwesomeIcon icon={faTrash} fixedWidth />
+                {t('pages.backups.jobs.deleteFile')}
+            </button>
         </div>
     )
 }
@@ -110,7 +126,6 @@ export function BackupJobsSection({ status }: { status: BackupStatus | undefined
     const [scope, setScope] = useState<BackupJobScope>('instance')
     const [zevId, setZevId] = useState('')
     const [destinationId, setDestinationId] = useState('')
-    const [detailJob, setDetailJob] = useState<BackupJob | null>(null)
 
     const destinationsQuery = useQuery({
         queryKey: queryKeys.backups.destinations(),
@@ -127,6 +142,12 @@ export function BackupJobsSection({ status }: { status: BackupStatus | undefined
     const enabledDestinations = (destinationsQuery.data ?? []).filter((destination) => destination.enabled)
     const zevs = zevsQuery.data ?? []
     const jobs = jobsQuery.data ?? []
+    const [searchParams] = useSearchParams()
+    const selectedJobId = searchParams.get('job')
+    const selectedJob = jobs.find((job) => job.id === selectedJobId && job.status === 'completed')
+    const {
+        measure: splitRef, wide, hidden, list: listRef, listHeading, title: paneTitle, open, close,
+    } = useListPane({ param: 'job', visibleId: selectedJob?.id ?? null, minWidth: 72 })
 
     // The status card (last backup, encryption) reads different data than the
     // list, so refresh it once running work has finished.
@@ -306,6 +327,12 @@ export function BackupJobsSection({ status }: { status: BackupStatus | undefined
             },
         },
         {
+            id: 'details',
+            header: () => <span className="visually-hidden">{t('pages.backups.jobs.details')}</span>,
+            enableSorting: false,
+            cell: JobDetailsCell,
+        },
+        {
             id: 'actions',
             header: () => <span className="visually-hidden">{t('common.actions')}</span>,
             enableSorting: false,
@@ -314,113 +341,123 @@ export function BackupJobsSection({ status }: { status: BackupStatus | undefined
     ]
 
     return (
-        <section className="card page-stack">
-            <div>
-                <h3 className="m-0">{t('pages.backups.jobs.title')}</h3>
-                <p className="muted" style={{ margin: '0.25rem 0 0' }}>
-                    {t('pages.backups.jobs.description', { command: 'python manage.py openzev_backup' })}
-                </p>
-            </div>
+        <JobActionsContext.Provider value={{
+            verifying: verifyMutation.isPending,
+            downloading: downloadMutation.isPending,
+            deleting: deleteFileMutation.isPending,
+            selectedId: selectedJob?.id ?? null,
+            showDetails: (job) => open(job.id),
+            verify: (job) => verifyMutation.mutate(job),
+            download: (job) => downloadMutation.mutate(job),
+            deleteFile: (job) => { void askToDeleteFile(job) },
+        }}>
+            <div ref={splitRef} className="detail-split" data-layout={wide ? 'wide' : 'narrow'} data-pane={selectedJob ? 'open' : 'closed'}>
+                <div ref={listRef} className="detail-split-list" hidden={hidden}>
+                    <section className="card page-stack">
+                        <div>
+                            <h3 ref={listHeading} tabIndex={-1} className="m-0">{t('pages.backups.jobs.title')}</h3>
+                            <p className="muted" style={{ margin: '0.25rem 0 0' }}>
+                                {t('pages.backups.jobs.description', { command: 'python manage.py openzev_backup' })}
+                            </p>
+                        </div>
 
-            <form
-                className="page-stack"
-                onSubmit={(event) => {
-                    event.preventDefault()
-                    if (canStart) startMutation.mutate()
-                }}
-            >
-                <div className="form-grid form-grid--fit">
-                    <label>
-                        <span>{t('pages.backups.jobs.scope')}</span>
-                        <select value={scope} onChange={(event) => setScope(event.target.value as BackupJobScope)}>
-                            <option value="instance">{t('pages.backups.jobs.scopeInstance')}</option>
-                            <option value="zev">{t('pages.backups.jobs.scopeZev')}</option>
-                        </select>
-                    </label>
-
-                    {scope === 'zev' && (
-                        <label>
-                            <span>{t('pages.backups.jobs.zev')}</span>
-                            <select value={zevId} onChange={(event) => setZevId(event.target.value)}>
-                                <option value="">{t('pages.backups.jobs.selectZev')}</option>
-                                {zevs.map((zev) => (
-                                    <option key={zev.id} value={zev.id}>{zev.name}</option>
-                                ))}
-                            </select>
-                        </label>
-                    )}
-
-                    <label>
-                        <span>{t('pages.backups.jobs.destination')}</span>
-                        <select
-                            value={selectedDestination}
-                            onChange={(event) => setDestinationId(event.target.value)}
-                            disabled={enabledDestinations.length === 0}
+                        <form
+                            className="page-stack"
+                            onSubmit={(event) => {
+                                event.preventDefault()
+                                if (canStart) startMutation.mutate()
+                            }}
                         >
-                            {enabledDestinations.length === 0 && (
-                                <option value="">{t('pages.backups.jobs.noDestination')}</option>
+                            <div className="form-grid form-grid--fit">
+                                <label>
+                                    <span>{t('pages.backups.jobs.scope')}</span>
+                                    <select value={scope} onChange={(event) => setScope(event.target.value as BackupJobScope)}>
+                                        <option value="instance">{t('pages.backups.jobs.scopeInstance')}</option>
+                                        <option value="zev">{t('pages.backups.jobs.scopeZev')}</option>
+                                    </select>
+                                </label>
+
+                                {scope === 'zev' && (
+                                    <label>
+                                        <span>{t('pages.backups.jobs.zev')}</span>
+                                        <select value={zevId} onChange={(event) => setZevId(event.target.value)}>
+                                            <option value="">{t('pages.backups.jobs.selectZev')}</option>
+                                            {zevs.map((zev) => (
+                                                <option key={zev.id} value={zev.id}>{zev.name}</option>
+                                            ))}
+                                        </select>
+                                    </label>
+                                )}
+
+                                <label>
+                                    <span>{t('pages.backups.jobs.destination')}</span>
+                                    <select
+                                        value={selectedDestination}
+                                        onChange={(event) => setDestinationId(event.target.value)}
+                                        disabled={enabledDestinations.length === 0}
+                                    >
+                                        {enabledDestinations.length === 0 && (
+                                            <option value="">{t('pages.backups.jobs.noDestination')}</option>
+                                        )}
+                                        {enabledDestinations.map((destination) => (
+                                            <option key={destination.id} value={destination.id}>{destination.name}</option>
+                                        ))}
+                                    </select>
+                                </label>
+                            </div>
+
+                            <div className="actions-row">
+                                <button type="submit" className="button button-primary" disabled={!canStart}>
+                                    <FontAwesomeIcon icon={faPlay} fixedWidth />
+                                    {t('pages.backups.jobs.backUpNow')}
+                                </button>
+                            </div>
+                            {blocked && status && (
+                                <div className="error-banner">
+                                    {status.encryption_key_problem
+                                        ? t('pages.backups.jobs.blockedKeyProblem', { problem: status.encryption_key_problem })
+                                        : t('pages.backups.jobs.blocked')}
+                                </div>
                             )}
-                            {enabledDestinations.map((destination) => (
-                                <option key={destination.id} value={destination.id}>{destination.name}</option>
-                            ))}
-                        </select>
-                    </label>
-                </div>
+                        </form>
 
-                <div className="actions-row">
-                    <button type="submit" className="button button-primary" disabled={!canStart}>
-                        <FontAwesomeIcon icon={faPlay} fixedWidth />
-                        {t('pages.backups.jobs.backUpNow')}
-                    </button>
+                        {jobsQuery.isLoading ? (
+                            <div className="muted">{t('common.loading')}</div>
+                        ) : jobs.length === 0 ? (
+                            <div className="muted">{t('pages.backups.jobs.empty')}</div>
+                        ) : (
+                            <div className="table-card">
+                                <DataTable
+                                    data={jobs}
+                                    columns={columns}
+                                    getRowId={(job) => job.id}
+                                    initialSorting={[{ id: 'created', desc: true }]}
+                                    columnVisibility={selectedJob && wide ? SPLIT_COLUMNS : undefined}
+                                    rowClassName={(job) => job.id === selectedJob?.id ? 'is-record-open' : undefined}
+                                />
+                            </div>
+                        )}
+
+                    </section>
                 </div>
-                {blocked && status && (
-                    <div className="error-banner">
-                        {status.encryption_key_problem
-                            ? t('pages.backups.jobs.blockedKeyProblem', { problem: status.encryption_key_problem })
-                            : t('pages.backups.jobs.blocked')}
-                    </div>
+                {selectedJob && (
+                    <BackupJobPane key={selectedJob.id} job={selectedJob} actions={<JobFileActions job={selectedJob} pane />}
+                        onClose={close} titleRef={paneTitle} />
                 )}
-            </form>
 
-            {jobsQuery.isLoading ? (
-                <div className="muted">{t('common.loading')}</div>
-            ) : jobs.length === 0 ? (
-                <div className="muted">{t('pages.backups.jobs.empty')}</div>
-            ) : (
-                <div className="table-card">
-                    <JobActionsContext.Provider value={{
-                        verifying: verifyMutation.isPending,
-                        downloading: downloadMutation.isPending,
-                        deleting: deleteFileMutation.isPending,
-                        showDetails: setDetailJob,
-                        verify: (job) => verifyMutation.mutate(job),
-                        download: (job) => downloadMutation.mutate(job),
-                        deleteFile: (job) => { void askToDeleteFile(job) },
-                    }}>
-                        <DataTable
-                            data={jobs}
-                            columns={columns}
-                            getRowId={(job) => job.id}
-                            initialSorting={[{ id: 'created', desc: true }]}
-                        />
-                    </JobActionsContext.Provider>
-                </div>
-            )}
-
-            <BackupJobDetailsModal job={detailJob} onClose={() => setDetailJob(null)} />
-
-            {dialog && (
-                <ConfirmDialog
-                    title={dialog.title}
-                    message={dialog.message}
-                    confirmText={dialog.confirmText}
-                    isDangerous={dialog.isDangerous}
-                    isLoading={dialogLoading}
-                    onConfirm={handleConfirm}
-                    onCancel={handleCancel}
-                />
-            )}
-        </section>
+                {dialog && (
+                    <ConfirmDialog
+                        title={dialog.title}
+                        message={dialog.message}
+                        confirmText={dialog.confirmText}
+                        isDangerous={dialog.isDangerous}
+                        isLoading={dialogLoading}
+                        onConfirm={handleConfirm}
+                        onCancel={handleCancel}
+                    />
+                )}
+            </div>
+        </JobActionsContext.Provider>
     )
 }
 
