@@ -780,7 +780,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                         </div>
                     )}
 
-                    {createError && <div className="error-banner grid-span-full">{createError}</div>}
+                    {createError && <div className="grid-span-full"><Notice tone="error">{createError}</Notice></div>}
 
                     <div className="actions-row actions-row-end actions-row-gap-lg grid-span-full mt-1">
                         {wizardStep < 5 && (
@@ -837,7 +837,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                         />
                     </section>
 
-                    {editError && <div className="error-banner">{editError}</div>}
+                    {editError && <Notice tone="error">{editError}</Notice>}
 
                     <div className="actions-row actions-row-end actions-row-gap-lg">
                         <FormModalCancelButton onCancel={closeEditModal} icon={<FontAwesomeIcon icon={faXmark} fixedWidth />} />

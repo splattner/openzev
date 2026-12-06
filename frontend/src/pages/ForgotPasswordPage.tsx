@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { requestPasswordReset } from '../lib/api/auth'
 import { formatApiError } from '../lib/api/errors'
+import { Notice } from '../components/Notice'
 
 /**
  * Ask for a password-reset link. Public. The server answers the same for every
@@ -53,7 +54,7 @@ export function ForgotPasswordPage() {
                                 required
                             />
                         </label>
-                        {error ? <div className="error-banner">{error}</div> : null}
+                        {error ? <Notice tone="error">{error}</Notice> : null}
                         <button className="button button-primary" type="submit" disabled={loading}>
                             {loading ? t('common.loading') : t('auth.forgot.submit')}
                         </button>

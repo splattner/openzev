@@ -32,6 +32,7 @@ import type {
     VseTariffImportResult,
 } from '../../types/api'
 import { FormModalCancelButton } from '../../components/FormModalFooter'
+import { Notice } from '../../components/Notice'
 
 type VseTariffImportModalProps = {
     isOpen: boolean
@@ -170,9 +171,9 @@ export function VseTariffImportModal({ isOpen, onClose, zevId, initialUrl }: Vse
             onClose={handleClose}
             size="xl"
         >
-            {requestError !== null && <div className="error-banner" role="alert">
+            {requestError !== null && <Notice tone="error">
                 <ImportDiagnostic {...importRequestFailure(requestError, t, settings)} fallback={t(`pages.tariffs.import.errors.${step === 'url' ? 'previewFailed' : 'applyFailed'}`)} />
-            </div>}
+            </Notice>}
             {step === 'url' && (
                 <form onSubmit={submitUrl} className="page-stack">
                     <p className="muted">{t('pages.tariffs.import.intro')}</p>

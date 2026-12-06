@@ -7,6 +7,7 @@ import { queryKeys } from '../../lib/api/queryKeys'
 import { CSV_COLUMNS } from '../../lib/supplementary'
 import { useToast } from '../../lib/toast'
 import type { SupplementaryIngestResult } from '../../types/api'
+import { Notice } from '../../components/Notice'
 
 const MAX_ERRORS_SHOWN = 5
 
@@ -88,7 +89,7 @@ export function CsvImport({ sourceId }: { sourceId: string }) {
                 </p>
             )}
             {error && (
-                <div className="error-banner" role="alert">
+                <Notice tone="error">
                     <p className="m-0">{error.message}</p>
                     {error.rejected.length > 0 && (
                         <ul role="list" className="response-list mt-05">
@@ -100,7 +101,7 @@ export function CsvImport({ sourceId }: { sourceId: string }) {
                             )}
                         </ul>
                     )}
-                </div>
+                </Notice>
             )}
         </div>
     )

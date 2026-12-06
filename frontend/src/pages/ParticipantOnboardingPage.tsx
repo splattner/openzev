@@ -7,6 +7,7 @@ import { useAuth } from '../lib/auth'
 import { consumeOnboardingLink } from '../lib/api/public'
 import { submitMfaChallenge } from '../lib/api/auth'
 import { challengeInput } from '../lib/mfaChallenge'
+import { Notice } from '../components/Notice'
 
 type Step = 'signing-in' | 'mfa-required' | 'welcome' | 'error'
 
@@ -119,7 +120,7 @@ export function ParticipantOnboardingPage() {
                             required
                         />
                     </label>
-                    {mfaError && <div className="error-banner">{mfaError}</div>}
+                    {mfaError && <Notice tone="error">{mfaError}</Notice>}
                     <button className="button button-primary" type="submit" disabled={mfaLoading}>
                         {mfaLoading ? t('common.loading') : t('auth.submit')}
                     </button>

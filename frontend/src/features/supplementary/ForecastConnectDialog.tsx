@@ -12,6 +12,7 @@ import { invalidateSourceQueries } from '../../lib/supplementary'
 import { useToast } from '../../lib/toast'
 import type { ConnectHolder } from './SupplementarySourceModal'
 import type { EligibleMeteringPoint, SupplementarySource } from '../../types/api'
+import { Notice } from '../../components/Notice'
 
 interface Props {
     holder: Extract<ConnectHolder, 'participant' | 'zev'>
@@ -138,7 +139,7 @@ export function ForecastConnectDialog({ holder, point, sources, onClose, onConne
                     {holder === 'participant' && !existing && <p className="muted m-0">{t('supplementary.forecast.solarManagerHint')}</p>}
                 </>
             )}
-            {error && <div className="error-banner" role="alert">{error}</div>}
+            {error && <Notice tone="error">{error}</Notice>}
             <div className="actions-row actions-row-wrap">
                 <FormModalCancelButton onCancel={onClose} disabled={connect.isPending} />
                 <button type="button" className="button button-primary" disabled={connect.isPending || (useExisting && !consent)} onClick={() => connect.mutate()}>

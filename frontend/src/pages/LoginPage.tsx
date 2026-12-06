@@ -242,7 +242,7 @@ export function LoginPage() {
                             )}
                         </label>
 
-                        {error ? <div className="error-banner">{error}</div> : null}
+                        {error ? <Notice tone="error">{error}</Notice> : null}
 
                         <button className="button button-primary" type="submit" disabled={loading}>
                             {loading ? t('common.loading') : t('auth.submit')}
@@ -313,7 +313,7 @@ export function LoginPage() {
                             />
                         </label>
 
-                        {error ? <div className="error-banner">{error}</div> : null}
+                        {error ? <Notice tone="error">{error}</Notice> : null}
 
                         <button className="button button-primary" type="submit" disabled={loading}>
                             {loading ? t('common.loading') : t('auth.submit')}

@@ -16,6 +16,7 @@ import { MAX_UPLOAD_BYTES, type CsvColumnMap, type CsvFormatProfile, type Detect
 import { SDAT_UPLOAD_ACCEPT } from './sdatOutcome'
 import { formatBytes } from '../../lib/numbers'
 import type { ImportTimestampTimezone } from '../../types/api'
+import { Notice } from '../../components/Notice'
 
 /**
  * Where a previewed row's readings will land. A row can carry both directions
@@ -161,7 +162,7 @@ function FilePreviewBlock({ entry, heading }: { entry: FilePreview; heading: boo
         <div className="page-stack import-file-preview">
             {heading && <strong>{entry.fileName}</strong>}
             {entry.error && (
-                <div className="error-banner">{entry.error}</div>
+                <Notice tone="error">{entry.error}</Notice>
             )}
             {preview && (
                 <>
@@ -177,7 +178,7 @@ function FilePreviewBlock({ entry, heading }: { entry: FilePreview; heading: boo
                     )}
 
                     {preview.errors.length > 0 && (
-                        <div className="error-banner">
+                        <Notice tone="error">
                             <div>
                                 {preview.errors.slice(0, 8).map((error, index) => (
                                     <p className="m-0" key={`${error.row ?? 'general'}-${index}`}>
@@ -185,7 +186,7 @@ function FilePreviewBlock({ entry, heading }: { entry: FilePreview; heading: boo
                                     </p>
                                 ))}
                             </div>
-                        </div>
+                        </Notice>
                     )}
 
                     {rows.length > 0 && (

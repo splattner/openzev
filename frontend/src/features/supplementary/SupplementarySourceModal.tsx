@@ -11,6 +11,7 @@ import { invalidateSourceQueries } from '../../lib/supplementary'
 import { useToast } from '../../lib/toast'
 import type { EligibleMeteringPoint, SupplementarySource, SupplementarySourceInput, SupplementarySourceUpdate } from '../../types/api'
 import { PushEndpoints, PushTokenPanel } from './PushTokenPanel'
+import { Notice } from '../../components/Notice'
 
 /** What a source can be connected for. Forecast is not offered yet. */
 export type ConnectCapability = 'history' | 'live'
@@ -354,8 +355,8 @@ export function SupplementarySourceModal({ holder = 'participant', point, zevId,
             </div>
 
             {formError && (
-                <div className="error-banner grid-span-full" role="alert">
-                    {formError}
+                <div className="grid-span-full">
+                    <Notice tone="error">{formError}</Notice>
                 </div>
             )}
 
