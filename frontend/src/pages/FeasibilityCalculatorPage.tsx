@@ -226,7 +226,7 @@ function FeasibilityCalculator() {
                                 <input type="number" step="any" min="0" {...form.register('internal_energy_price_pct_of_retail')} />
                                 <span className="muted feasibility-hint">
                                     {t('pages.feasibility.form.internalEnergyPriceComputed', {
-                                        value: formatNumber(resolveInternalEnergyPriceChf(watchedValues), { minDecimals: 3, maxDecimals: 3 }),
+                                        value: formatChf(resolveInternalEnergyPriceChf(watchedValues), { minDecimals: 3 }),
                                     })}
                                 </span>
                             </>

@@ -308,7 +308,6 @@ td.tariff-table-valid {
   }
 
   .tariff-table-band-price {
-    font-weight: 600;
     color: var(--ink);
     white-space: nowrap;
     font-variant-numeric: tabular-nums;

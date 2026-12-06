@@ -6,7 +6,7 @@ import { Badge } from '../../components/Badge'
 import { IssueText } from '../../components/IssueText'
 import { InvoicePaymentState, InvoiceTotal } from '../../components/InvoicePresentation'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
-import { formatChf } from '../../lib/numbers'
+import { formatChf, formatChfAmount } from '../../lib/numbers'
 import { downloadInboxDocument } from '../../lib/api/inbox'
 import { downloadBlob } from '../../lib/downloadBlob'
 import { useToast } from '../../lib/toast'
@@ -36,15 +36,16 @@ export function useDownloadDocument() {
 }
 
 /** The amount of an invoice (with what is due after credit) or of a credit note (with what is left). */
-function AmountCell({ document }: { document: DeliveredDocument }) {
+function AmountCell({ document, currency = true }: { document: DeliveredDocument; currency?: boolean }) {
   const { t } = useTranslation()
-  if (document.invoice_figures) return <InvoiceTotal invoice={document.invoice_figures} />
+  if (document.invoice_figures) return <InvoiceTotal invoice={document.invoice_figures} currency={currency} />
   const credit = document.credit_figures
   if (!credit) return null
+  const format = currency ? formatChf : formatChfAmount
   return (
     <>
-      {formatChf(Number(credit.amount_chf))}
-      <small className="muted doc-note">{t('inbox.credit.remaining', { amount: formatChf(Number(credit.remaining_chf)) })}</small>
+      {format(Number(credit.amount_chf))}
+      <small className="muted doc-note">{t('inbox.credit.remaining', { amount: format(Number(credit.remaining_chf)) })}</small>
     </>
   )
 }
@@ -161,7 +162,7 @@ export function DocumentsList({ documents, showCommunity }: { documents: readonl
                 </td>
                 {showCommunity && <td>{document.zev_name}</td>}
                 <td>{formatShortDate(document.delivered_at.slice(0, 10), settings)}</td>
-                {showAmount && <td className="numeric"><AmountCell document={document} /></td>}
+                {showAmount && <td className="numeric"><AmountCell document={document} currency={false} /></td>}
                 {showStatus && <td><StatusCell document={document} /></td>}
                 <td>{downloadButton(document, true)}</td>
               </tr>

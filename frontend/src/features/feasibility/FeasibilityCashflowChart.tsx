@@ -11,7 +11,7 @@ import {
 } from 'recharts'
 import { ANNOTATION_COLOR, AXIS_COLOR, CHART_GRIDLINE, DIVERGING_POSITIVE, NEGATIVE_COLOR } from '../../lib/chartTokens'
 import { CHART_AXIS_TICK, CHART_TOOLTIP_STYLE, CHF_Y_AXIS_LABEL, ChartLegendSwatch, chartAxisLabel } from '../../lib/chartTheme'
-import { formatChf, formatNumber } from '../../lib/numbers'
+import { formatChf, formatChfAmount, formatNumber } from '../../lib/numbers'
 
 type BarShapeProps = {
     x?: number
@@ -88,7 +88,7 @@ export function FeasibilityCashflowChart({ cashflowByYear, paybackYears }: Props
                         label={chartAxisLabel(t('pages.feasibility.chart.yearAxis'))}
                     />
                     <YAxis
-                        tickFormatter={(v: number) => formatNumber(v, { maxDecimals: 0 })}
+                        tickFormatter={(v: number) => formatChfAmount(v, { minDecimals: 0 })}
                         stroke={AXIS_COLOR}
                         tick={CHART_AXIS_TICK}
                         label={CHF_Y_AXIS_LABEL}

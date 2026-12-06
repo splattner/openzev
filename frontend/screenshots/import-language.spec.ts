@@ -54,9 +54,7 @@ for (const [language, locale] of [['de', de], ['fr', fr]] as const) {
     const errors = await mockApi(page, { language })
     await page.route('**/api/v1/notifications/unread-count/', route => route.fulfill({ json: { count: 0 } }))
     await page.route('**/api/v1/metering/live/enabled/', route => route.fulfill({ json: { enabled: false } }))
-    await page.route('**/api/v1/tariffs/imports/vse/preview/', route => route.fulfill({ json: {
-      dso_name: 'Operator', dso_number: 1, source_url: 'https://operator.example/tariffs.json', document_digest: 'digest',
-      errors: [], candidates: [{
+    const energy = {
         key: 'demo', name: 'Published tariff', category: 'grid_fees', billing_mode: 'energy', billing_mode_options: [],
         energy_type: 'grid', fixed_price_chf: null, valid_from: '2027-01-01', valid_to: '2027-12-31', notes: '',
         periods: [{ period_type: 'flat', price_chf_per_kwh: '0.1', time_from: null, time_to: null, weekdays: '', months: '' }],
@@ -65,7 +63,19 @@ for (const [language, locale] of [['de', de], ['fr', fr]] as const) {
         detail: 'Creates a new tariff.', detail_diagnostic: { code: 'tariff_new', params: {} },
         warnings: ['Technical English: omitted demand charge'], warning_diagnostics: [{ code: 'demand_omitted', params: {} }],
         recommended: true, effective_valid_to: '2027-12-31',
-      }],
+    }
+    const fees = [
+      { key: 'fixed', price: '12.50', display: '12.50' },
+      { key: 'zero', price: '0', display: '0.00' },
+      { key: 'missing', price: null, display: '—' },
+      { key: 'malformed', price: 'N/A', display: '—' },
+    ]
+    await page.route('**/api/v1/tariffs/imports/vse/preview/', route => route.fulfill({ json: {
+      dso_name: 'Operator', dso_number: 1, source_url: 'https://operator.example/tariffs.json', document_digest: 'digest',
+      errors: [], candidates: [energy, ...fees.map(({ key, price }) => ({
+        ...energy, key, name: `${key} fee`, series_name: `${key} fee`, billing_mode: 'shared_monthly_fee',
+        fixed_price_chf: price, status: price === null ? 'unsupported' : 'new', periods: [],
+      }))],
     } }))
     await page.goto('/tariffs')
     await page.getByRole('button', { name: locale.pages.tariffs.import.action, exact: true }).click()
@@ -77,6 +87,22 @@ for (const [language, locale] of [['de', de], ['fr', fr]] as const) {
       await expect(modal).toContainText(locale.importDiagnostics.demand_omitted)
       await expect(modal).toContainText(locale.importDiagnostics.tariff_new)
       await expect(modal).not.toContainText('Technical English')
+      const priceHeader = modal.getByRole('columnheader', { name: locale.pages.tariffs.import.columns.price })
+      await priceHeader.scrollIntoViewIfNeeded()
+      await expect(priceHeader).toBeInViewport({ ratio: 0.99 })
+      const energyPrice = modal.getByRole('row').filter({ hasText: 'Published tariff' }).getByRole('cell').nth(2)
+      const energyAmount = energyPrice.locator('.vse-import-rate-amount')
+      await expect(energyPrice).toContainText(locale.pages.tariffs.rateCard.perKwh)
+      await expect(energyAmount).toHaveText('0.1')
+      for (const { key, display } of fees) {
+        const price = modal.getByRole('row').filter({ hasText: `${key} fee` }).getByRole('cell').nth(2)
+        const amount = price.locator('.vse-import-rate-amount')
+        await expect(amount).toHaveText(display)
+        if (display !== '—') await expect(price).toContainText(locale.pages.tariffs.rateCard.perMonth)
+        const edge = await amount.evaluate(element => element.getBoundingClientRect().right)
+        const energyEdge = await energyAmount.evaluate(element => element.getBoundingClientRect().right)
+        expect(edge).toBeCloseTo(energyEdge, 0)
+      }
       await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
       if (language === 'de') await page.screenshot({ path: testInfo.outputPath(`vse-preview-${width}.png`), fullPage: true })
     }

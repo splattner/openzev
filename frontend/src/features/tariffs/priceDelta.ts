@@ -1,5 +1,6 @@
 import type { TariffPeriod, TariffSeries, TariffVersion } from '../../types/api'
-import { kwhPrice } from './rateLines'
+import { formatChfAmount } from '../../lib/numbers'
+import { kwhPricePrecision } from './rateLines'
 
 /** How a price moves from one version to the next. */
 export type PriceDelta = {
@@ -64,7 +65,7 @@ export function formatDelta(value: PriceDelta, points: (diff: number) => string,
     const size = Math.abs(value.diff)
     const percent = value.percent != null ? `${sign}${Math.abs(value.percent)} %` : null
     if (short && percent) return percent
-    const amount = value.unit === 'points' ? points(size) : value.unit === 'chf' ? size.toFixed(2) : kwhPrice.format(size)
+    const amount = value.unit === 'points' ? points(size) : formatChfAmount(size, value.unit === 'price' ? kwhPricePrecision : undefined)
     return percent ? `${sign}${amount} (${percent})` : `${sign}${amount}`
 }
 

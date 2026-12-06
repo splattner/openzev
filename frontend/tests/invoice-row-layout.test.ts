@@ -85,10 +85,9 @@ describe('invoice period row layout', () => {
             'pages.invoices.col.actions',
         ])
         expect(rowsOf(container)[0].children).toHaveLength(4)
-        // The header names the currency, so amounts read as plain numbers;
-        // the card layout also shows it beside each amount.
-        expect(rowsOf(container)[0].children[2].querySelector('.invoice-row-currency')?.textContent).toBe('CHF ')
-        expect(rowsOf(container)[0].children[2].textContent).toBe('CHF 12.30')
+        const amount = rowsOf(container)[0].children[2]
+        expect(amount.textContent).toBe('CHF 12.30')
+        expect(amount.querySelector('.invoice-currency-prefix')?.textContent).toBe('CHF ')
         // The legend explains the step icons once, below the rows.
         expect(container.querySelector('.invoice-progress-legend')?.textContent).toContain('pages.invoices.progress.steps.metering')
         expect(container.querySelector('.invoice-rows .invoice-progress-legend')).toBeNull()

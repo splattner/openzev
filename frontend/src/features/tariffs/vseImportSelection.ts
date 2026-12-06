@@ -1,3 +1,4 @@
+import { formatChfAmount } from '../../lib/numbers'
 import type { VseTariffCandidate } from '../../types/api'
 
 /**
@@ -97,8 +98,8 @@ export function toggleKey(selected: Set<string>, key: string): Set<string> {
     return next
 }
 
-/** ``0.10600`` → ``0.106``: the stored precision is not news to the reader. */
+/** Show up to five decimals without trailing zeros. */
 export function trimPrice(value: string): string {
     const parsed = Number(value)
-    return Number.isFinite(parsed) ? String(parsed) : value
+    return Number.isFinite(parsed) ? formatChfAmount(parsed, { minDecimals: 0, maxDecimals: 5 }) : value
 }

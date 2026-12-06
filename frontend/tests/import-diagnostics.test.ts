@@ -48,6 +48,22 @@ it.each(['en', 'de', 'fr', 'it'])('translates normal import notices in %s withou
   }
 })
 
+it.each(['de', 'en', 'fr', 'it'])('formats band assignment prices in %s', language => {
+  const text = formatImportDiagnostic({ code: 'bands_assigned', params: {
+    high: '0.123452', low: '0.123451', months: '',
+  } }, translations.getFixedT(language))
+  expect(text).toContain('CHF 0.123452/kWh')
+  expect(text).toContain('CHF 0.123451/kWh')
+})
+
+it.each(['de', 'en', 'fr', 'it'])('shows the source and stored prices in rounding warnings in %s', language => {
+  const text = formatImportDiagnostic({ code: 'price_rounded', params: {
+    value: '0.1234567890123456789', rounded: '0.12346',
+  } }, translations.getFixedT(language))
+  expect(text).toContain('CHF 0.1234567890123456789')
+  expect(text).toContain('CHF 0.12346')
+})
+
 it('keeps version dates and matched billing modes in the preview explanation', () => {
   const t = translations.getFixedT('de')
   const text = formatImportDiagnostic({ code: 'tariff_new_version', params: {
@@ -60,6 +76,7 @@ it('keeps version dates and matched billing modes in the preview explanation', (
 })
 
 it.each([null, {}, { code: 'future_code', params: {} }, { code: 'price_rounded', params: {} },
+  { code: 'price_rounded', params: { value: 'N/A', rounded: '0.00' } },
   { code: 'sources_disconnected', params: { count: true } }, { code: 'archive_corrupt', params: [] },
 ])('leaves unclassified or malformed diagnostic metadata to the localized fallback: %j', value => {
   expect(formatImportDiagnostic(value, translations.getFixedT('de'))).toBe('')

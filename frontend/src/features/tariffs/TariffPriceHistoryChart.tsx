@@ -17,8 +17,8 @@ import type { AppSettings, TariffSeries } from '../../types/api'
 import { buildPriceHistory, type BandKey, type PriceUnit } from './priceHistory'
 import { AXIS_COLOR, CHART_CONSUMPTION, CHART_GRID, CHART_GRIDLINE, CHART_LOCAL, CONS_COLORS, NEGATIVE_COLOR } from '../../lib/chartTokens'
 import { CHART_AXIS_TICK, CHART_TOOLTIP_STYLE } from '../../lib/chartTheme'
-import { formatNumber } from '../../lib/numbers'
-import { kwhPrice } from './rateLines'
+import { formatChf, formatChfAmount, formatNumber } from '../../lib/numbers'
+import { kwhPricePrecision } from './rateLines'
 
 // Flat never shares a version with HT/NT in practice, so it reuses the
 // consumption green.
@@ -68,6 +68,7 @@ export function TariffPriceHistoryChart({ series, allSeries, settings, titled = 
 
     const decimals = decimalsFor(history.unit)
     const axisDecimals = decimals === 5 ? 3 : 2
+    const formatAxis = history.unit === 'percent' ? formatNumber : formatChfAmount
     const usesKwh = history.unit === 'chf_per_kwh'
     const unitLabel = usesKwh
         ? t('pages.tariffs.chfPerKwh')
@@ -118,7 +119,7 @@ export function TariffPriceHistoryChart({ series, allSeries, settings, titled = 
                     <YAxis
                         stroke={AXIS_COLOR}
                         tick={CHART_AXIS_TICK}
-                        tickFormatter={(value: number) => formatNumber(value, { minDecimals: axisDecimals, maxDecimals: axisDecimals })}
+                        tickFormatter={(value: number) => formatAxis(value, { minDecimals: axisDecimals, maxDecimals: axisDecimals })}
                         width={56}
                     />
                     <Tooltip
@@ -130,10 +131,13 @@ export function TariffPriceHistoryChart({ series, allSeries, settings, titled = 
                                 ?? t(`pages.tariffs.priceHistory.bands.${name}` as Parameters<typeof t>[0], { defaultValue: String(name) })
                             if (value == null) return [t('pages.tariffs.priceHistory.noPrice'), band]
 
-                            const price = usesKwh && !history.derived
-                                ? kwhPrice.format(Number(value))
-                                : formatNumber(Number(value), { minDecimals: decimals, maxDecimals: decimals })
-                            return [usesKwh ? t('pages.tariffs.pricePerKwh', { price }) : `${price} ${unitLabel}`, band]
+                            const amount = Number(value)
+                            if (usesKwh) {
+                                const precision = history.derived ? { minDecimals: decimals } : kwhPricePrecision
+                                return [t('pages.tariffs.pricePerKwh', { price: formatChf(amount, precision) }), band]
+                            }
+                            if (history.unit === 'chf') return [formatChf(amount), band]
+                            return [`${formatNumber(amount, { minDecimals: decimals, maxDecimals: decimals })} ${unitLabel}`, band]
                         }}
                         contentStyle={CHART_TOOLTIP_STYLE}
                     />

@@ -821,7 +821,8 @@ positive coverage and maintenance-link permissions.
   (§10.2), both covered by `dynamic-price-history-paging.test.ts`. The inline
   chart passes up to six Swiss-midnight tick candidates to the axis and grid.
   `ReferenceArea` shades elapsed gaps, and the chart's accessible label gives
-  the date window, price range and missing dates. The chart tooltip shows
+  the date window, the price range when both bounds are available, and missing
+  dates. The chart tooltip shows
   interval values at five decimals, for example `CHF 0.08450/kWh`. The pane
   passes the existing `source` and tariff version (`tariff`) objects from query
   data so the memoized panel can skip rerendering when the delete confirmation

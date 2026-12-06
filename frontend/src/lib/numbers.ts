@@ -37,24 +37,28 @@ export function formatPercentFigure(
     return formatNumber(value, { maxDecimals })
 }
 
-/**
- * Format a CHF amount (2 decimals, typographic minus U+2212).
- *
- * The absolute value is formatted and the sign prefixed manually, so Intl
- * never emits a sign and the output is deterministic across ICU versions.
- * Values rounding to zero (|value| < 0.005) clamp to CHF 0.00 — never CHF −0.00.
- */
-export function formatChf(value: number): string {
-    return `CHF ${formatChfAmount(value)}`
+type ChfPrecision = { minDecimals?: number; maxDecimals?: number }
+
+export const CHF_PREFIX = 'CHF '
+
+/** Pass a decimal string when quoting a source price at its original precision. */
+export function formatChf(value: string): string
+export function formatChf(value: number, precision?: ChfPrecision): string
+export function formatChf(value: number | string, precision?: ChfPrecision): string {
+    const figure = typeof value === 'string' ? value.replace(/^-/, '\u2212') : formatChfAmount(value, precision)
+    return CHF_PREFIX + figure
 }
 
-/** A CHF amount without the currency, for a column whose header names it. */
-export function formatChfAmount(value: number): string {
-    if (!Number.isFinite(value) || Math.abs(value) < 0.005) return '0.00'
-
-    const absFormatted = formatNumber(Math.abs(value), { minDecimals: 2, maxDecimals: 2 })
-
-    return value < 0 ? `\u2212${absFormatted}` : absFormatted
+/** A CHF figure with two decimals by default and a typographic minus on negative amounts. */
+export function formatChfAmount(
+    value: number,
+    precision: ChfPrecision = {},
+): string {
+    const minDecimals = precision.minDecimals ?? Math.min(2, precision.maxDecimals ?? 2)
+    const maxDecimals = precision.maxDecimals ?? minDecimals
+    const absolute = Number.isFinite(value) ? Math.abs(value) : 0
+    const figure = formatNumber(absolute, { minDecimals, maxDecimals })
+    return value < 0 && Number(figure) !== 0 ? `\u2212${figure}` : figure
 }
 
 /** Human-readable byte size for the admin system-health tab (phase 3):

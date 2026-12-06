@@ -1,6 +1,6 @@
 import { IconActionButton } from '../../components/IconActionButton'
 import { formatDynamicFetchError } from './errors'
-import { useState, type ReactNode, type Ref } from 'react'
+import { Fragment, useState, type ReactNode, type Ref } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
     faChevronDown,
@@ -12,13 +12,14 @@ import {
     faTrash,
     faTriangleExclamation,
 } from '@fortawesome/free-solid-svg-icons'
-import { useTranslation } from 'react-i18next'
+import { Trans, useTranslation } from 'react-i18next'
 import { formatShortDate } from '../../lib/appSettings'
 import { todayBusinessIso } from '../../lib/dates'
 import type { AppSettings, TariffPeriod, TariffSeries, TariffVersion } from '../../types/api'
 import { bandName } from './bands'
 import { MONTH_KEYS, WEEKDAY_KEYS } from './recurrence'
-import { formatBandSchedule, kwhPriceLabel } from './rateLines'
+import { bandPriceFigures, formatBandSchedule } from './rateLines'
+import { CHF_PREFIX, formatChf } from '../../lib/numbers'
 import { useTariffDisplay } from './useTariffDisplay'
 import { listedVersion, validityState } from './validity'
 import { deltaSummary, formatDelta, versionDeltas, type PriceDelta } from './priceDelta'
@@ -56,6 +57,20 @@ type TariffDetailPaneProps = {
     titleRef?: Ref<HTMLHeadingElement>
     /** A form that replaces the body while the tariff is edited, with what it is for. */
     editor?: { label: string, content: ReactNode, version?: Pick<TariffVersion, 'valid_from' | 'valid_to'> }
+}
+
+function TariffBandPrices({ periods }: { periods: readonly Pick<TariffPeriod, 'price_chf_per_kwh'>[] }) {
+    const { t } = useTranslation()
+    const figures = bandPriceFigures(periods)
+    const firstPricedBand = figures.findIndex(figure => figure !== '—')
+    if (firstPricedBand === -1) return figures.join(' / ')
+    const amounts = figures.map((figure, index) => (
+        <Fragment key={index}>
+            {index > 0 && ' / '}{index === firstPricedBand && CHF_PREFIX}
+            {figure === '—' ? figure : <strong>{figure}</strong>}
+        </Fragment>
+    ))
+    return <Trans t={t} i18nKey="pages.tariffs.bandPricePerKwh" components={{ amount: <span>{amounts}</span> }} />
 }
 
 /**
@@ -147,6 +162,13 @@ export function TariffDetailPane({
         )
     }
 
+    function versionPrice(version: TariffVersion) {
+        if (series.billing_mode === 'energy' && !version.dynamic_source && version.periods.length > 0) {
+            return <TariffBandPrices periods={version.periods} />
+        }
+        return priceSummary(series, version)
+    }
+
     function versionRow(version: TariffVersion) {
         const isShown = version.id === shown.id
         return (
@@ -158,7 +180,7 @@ export function TariffDetailPane({
                     onClick={() => onShowVersion(version.id)}
                 >
                     <span className="tariff-version-window">{dateWindow(version)}</span>
-                    <strong>{priceSummary(series, version)}</strong>
+                    <span className="tariff-version-row-price">{versionPrice(version)}</span>
                 </button>
             </li>
         )
@@ -248,7 +270,7 @@ export function TariffDetailPane({
                 </div>
                 {!open && (
                     <p className="tariff-version-card-summary">
-                        <span>{priceSummary(series, version)}</span>
+                        <span>{versionPrice(version)}</span>
                         {comparison && <span className="tariff-change">({comparison})</span>}
                         {uncovered && (
                             <IssueText title={t('pages.tariffs.coverage.badgeTooltip')}>
@@ -301,13 +323,15 @@ export function TariffDetailPane({
                                                                 <span className="muted">
                                                                     {' '}
                                                                     {t('pages.tariffs.approxPrice', {
-                                                                        price: (base * Number(period.percentage) / 100).toFixed(3),
+                                                                        price: formatChf(base * Number(period.percentage) / 100, { minDecimals: 3 }),
                                                                     })}
                                                                 </span>
                                                             )}
                                                         </span>
                                                     ) : (
-                                                        <strong>{kwhPriceLabel(period.price_chf_per_kwh, t)}</strong>
+                                                        <span className="tariff-period-price">
+                                                            <TariffBandPrices periods={[period]} />
+                                                        </span>
                                                     )}
                                                     {periodChange && change(periodChange)}
                                                 </div>

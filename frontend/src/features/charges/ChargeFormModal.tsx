@@ -13,7 +13,7 @@ import { formatApiError } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { todayBusinessIso } from '../../lib/dates'
-import { formatChf } from '../../lib/numbers'
+import { formatChf, formatChfAmount } from '../../lib/numbers'
 import type { Charge, Participant } from '../../types/api'
 import {
     chargeFieldErrors,
@@ -234,7 +234,7 @@ function ChargeForm({ isPending, zevId, charge, participants, minDate, maxDate, 
                                         {sorting.rows.map((bearer) => (
                                             <tr key={bearer.participant}>
                                                 <td>{labels.get(bearer.participant) ?? bearer.name}</td>
-                                                <td className="numeric">{formatChf(Number(bearer.share_chf))}</td>
+                                                <td className="numeric">{formatChfAmount(Number(bearer.share_chf))}</td>
                                             </tr>
                                         ))}
                                     </tbody>

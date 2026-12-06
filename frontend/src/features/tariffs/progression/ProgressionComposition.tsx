@@ -1,7 +1,8 @@
 import { useTranslation } from 'react-i18next'
 import { formatShortDate } from '../../../lib/appSettings'
-import { formatNumber } from '../../../lib/numbers'
+import { formatChf, formatChfAmount, formatNumber } from '../../../lib/numbers'
 import type { AppSettings, TariffProgression } from '../../../types/api'
+import { kwhPricePrecision } from '../rateLines'
 import { compositionOn, valueOf, type PriceBasis } from './progression'
 
 type Props = {
@@ -14,9 +15,8 @@ type Props = {
     onPickLine: (lineKey: string) => void
 }
 
-/** CHF per kWh at the precision the API carries, never fewer than three decimals. */
 function price(value: string): string {
-    return formatNumber(Number(value), { minDecimals: 3, maxDecimals: 5 })
+    return formatChfAmount(Number(value), kwhPricePrecision)
 }
 
 /**
@@ -81,7 +81,7 @@ export function ProgressionComposition({ progression, day, lineKey, lineNames, b
                                                 <span className="muted">
                                                     {t('pages.tariffs.progression.composition.percentageOf', {
                                                         percentage: formatNumber(Number(component.percentage), { maxDecimals: 2 }),
-                                                        base: price(component.base_net),
+                                                        base: formatChf(Number(component.base_net), kwhPricePrecision),
                                                     })}
                                                 </span>
                                             )}

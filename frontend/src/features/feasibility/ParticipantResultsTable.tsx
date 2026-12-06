@@ -1,7 +1,7 @@
 import { SortableHeader, useTableSorting } from '../../components/tableSorting'
 import { useTranslation } from 'react-i18next'
 import type { FeasibilityParticipantResult } from '../../types/api'
-import { formatChf, formatKwh } from '../../lib/numbers'
+import { formatChfAmount, formatKwh } from '../../lib/numbers'
 
 type Props = {
     participants: FeasibilityParticipantResult[]
@@ -27,9 +27,9 @@ export function ParticipantResultsTable({ participants }: Props) {
                         <SortableHeader {...sorting.header('participantName')}>{t('pages.feasibility.results.participantName')}</SortableHeader>
                         <SortableHeader {...sorting.header('participantProduction')}>{t('pages.feasibility.results.participantProduction')}</SortableHeader>
                         <SortableHeader {...sorting.header('participantConsumption')}>{t('pages.feasibility.results.participantConsumption')}</SortableHeader>
-                        <SortableHeader {...sorting.header('producerGain')}>{t('pages.feasibility.chart.producerGain')}</SortableHeader>
-                        <SortableHeader {...sorting.header('consumerSavingsShort')}>{t('pages.feasibility.chart.consumerSavingsShort')}</SortableHeader>
-                        <SortableHeader {...sorting.header('netBenefit')}>{t('pages.feasibility.results.netBenefit')}</SortableHeader>
+                        <SortableHeader {...sorting.header('producerGain')} className="numeric">{t('pages.feasibility.results.participantProducerGain')}</SortableHeader>
+                        <SortableHeader {...sorting.header('consumerSavingsShort')} className="numeric">{t('pages.feasibility.results.participantConsumerSavings')}</SortableHeader>
+                        <SortableHeader {...sorting.header('netBenefit')} className="numeric">{t('pages.feasibility.results.netBenefit')}</SortableHeader>
                     </tr>
                 </thead>
                 <tbody>
@@ -38,9 +38,9 @@ export function ParticipantResultsTable({ participants }: Props) {
                             <td>{p.name}</td>
                             <td>{formatKwh(Number(p.annual_production_kwh), { maxDecimals: 0 })} kWh</td>
                             <td>{formatKwh(Number(p.annual_consumption_kwh), { maxDecimals: 0 })} kWh</td>
-                            <td>{formatChf(Number(p.producer_gain_chf))}</td>
-                            <td>{formatChf(Number(p.consumer_savings_chf))}</td>
-                            <td>{formatChf(Number(p.net_benefit_chf))}</td>
+                            <td className="numeric">{formatChfAmount(Number(p.producer_gain_chf))}</td>
+                            <td className="numeric">{formatChfAmount(Number(p.consumer_savings_chf))}</td>
+                            <td className="numeric">{formatChfAmount(Number(p.net_benefit_chf))}</td>
                         </tr>
                     ))}
                 </tbody>

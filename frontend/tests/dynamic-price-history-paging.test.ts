@@ -88,6 +88,12 @@ afterEach(() => {
 })
 
 describe('the fetched-price table in the tariff pane', () => {
+    it('keeps the accessible chart label when price bounds are unavailable', async () => {
+        await mount(1, false)
+        expect(container.querySelector('section[role="img"]')?.getAttribute('aria-label'))
+            .toMatch(/^pages\.dynamicSources\.history\.sectionTitle \d{2}\.\d{2}\.\d{4} – \d{2}\.\d{2}\.\d{4}$/)
+    })
+
     it('sorts decimal prices numerically in both directions', async () => {
         const data = history(3)
         data.points.forEach((point, index) => { point.price_chf_per_kwh = ['0.2', '0.10', '-0.3'][index] })
@@ -95,9 +101,9 @@ describe('the fetched-price table in the tariff pane', () => {
         const header = container.querySelectorAll<HTMLButtonElement>('th button')[1]
         const prices = () => [...bodyRows()].map(row => row.querySelectorAll('td')[1].textContent)
         await act(async () => header.click())
-        expect(prices()).toEqual(['0.20000', '0.10000', '-0.30000'])
+        expect(prices()).toEqual(['0.20000', '0.10000', '−0.30000'])
         await act(async () => header.click())
-        expect(prices()).toEqual(['-0.30000', '0.10000', '0.20000'])
+        expect(prices()).toEqual(['−0.30000', '0.10000', '0.20000'])
     })
 
     it('shows 12 rows at a time and pages through the range', async () => {

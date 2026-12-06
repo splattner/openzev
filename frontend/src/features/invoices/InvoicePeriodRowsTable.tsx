@@ -136,8 +136,7 @@ export function InvoicePeriodRowsTable({
                     <InvoiceRowProgress row={row} period={period} work={work} />
                   </td>
                   <td role="cell" className="numeric invoice-row-total">
-                    {live && <span className="invoice-row-currency">CHF </span>}
-                    {live ? <InvoiceTotal invoice={live} currency={false} /> : <InvoiceAmount value={null} currency={false} />}
+                    {live ? <InvoiceTotal invoice={live} /> : <InvoiceAmount value={null} />}
                   </td>
                   <td role="cell" className="invoice-actions-cell">
                     <InvoiceRowActions primary={getPrimaryRowAction(row)} menuItems={getRowMenuItems(row)} variant="secondary" />

@@ -289,7 +289,8 @@ aborts/disposes old document state and generates only the active document.
   link. `ParticipantSavingsCard` receives the permission as `canImport` from
   `AnnualReportSection` rather than reading it again.
 - kWh is shown whole (`formatKwh(v, {maxDecimals: 0})` + ` kWh`), percentages
-  with `formatPercent`, money with `formatChf`.
+  with `formatPercent`. Money columns name CHF in the header and use
+  `formatChfAmount` for the figures.
 
 CSS (`styles/components/table.css`): `.participant-table--static tbody tr { cursor: default }`
 and `.participant-table tfoot td` (bold, top border).

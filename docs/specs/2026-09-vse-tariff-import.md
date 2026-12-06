@@ -542,7 +542,8 @@ Three steps in one `FormModal` (`size="xl"`):
    document itself got wrong; then one `.data-table` per tariff category with a
    checkbox, the proposed name (plus the operator's customer-group text, a
    `Standard` badge for `standard_basegroup`, and every warning inline), the
-   price (fee, or one line per band with its window), the validity window, and
+   price (right-aligned figures under **Price (CHF)**, with the billing unit
+   and any band schedule alongside), the validity window, and
    a status badge with its explanation. Non-applicable rows are disabled.
    "Select standard tariffs" / "Clear selection", and a "remember this address"
    checkbox. When the candidates span more than one calendar year, a year

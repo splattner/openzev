@@ -2,9 +2,9 @@ import type { TariffPeriod, TariffSeries, TariffVersion } from '../../types/api'
 import { bandName, bandWindow } from './bands'
 import { formatSeason, formatWeekdays } from './recurrence'
 import type { Translate } from '../../lib/translate'
-import { formatChfAmount } from '../../lib/numbers'
+import { formatChf, formatChfAmount } from '../../lib/numbers'
 
-export type RateLine = { applies: string, price: string, unit: string }
+export type RateLine = { applies: string, price: string, unit: string, approximate?: boolean }
 
 /** Minimal translate signature used by the pure formatter (subset of i18next). */
 export type RateLineTranslate = Translate
@@ -19,16 +19,23 @@ export function tariffRateUnit(series: Pick<TariffSeries, 'billing_mode'>, versi
 
 // At least three decimals, so 0.18 lines up with 0.085; the API's five would
 // read 0.29500.
-export const kwhPrice = new Intl.NumberFormat('en-US', { minimumFractionDigits: 3, maximumFractionDigits: 5, useGrouping: false })
+export const kwhPricePrecision = { minDecimals: 3, maxDecimals: 5 }
 
 /** A stored price as `CHF 0.295/kWh`, or a dash when the band has none. */
 export function kwhPriceLabel(price: string | null | undefined, t: RateLineTranslate): string {
-    return price ? t('pages.tariffs.pricePerKwh', { price: kwhPrice.format(Number(price)) }) : '—'
+    return price ? t('pages.tariffs.pricePerKwh', { price: formatChf(Number(price), kwhPricePrecision) }) : '—'
+}
+
+export function bandPriceFigures(periods: readonly Pick<TariffPeriod, 'price_chf_per_kwh'>[]): string[] {
+    return periods.map(({ price_chf_per_kwh: price }) => price ? formatChfAmount(Number(price), kwhPricePrecision) : '—')
 }
 
 export function formatBandPrices(periods: readonly Pick<TariffPeriod, 'price_chf_per_kwh'>[], t: RateLineTranslate): string {
     if (!periods.length) return t('pages.tariffs.noPeriods')
-    const prices = periods.map(({ price_chf_per_kwh: price }) => price ? kwhPrice.format(Number(price)) : '—')
+    const prices = bandPriceFigures(periods)
+    const firstPricedBand = prices.findIndex(price => price !== '—')
+    if (firstPricedBand === -1) return prices.join(' / ')
+    prices[firstPricedBand] = formatChf(prices[firstPricedBand])
     return t('pages.tariffs.pricePerKwh', { price: prices.join(' / ') })
 }
 
@@ -99,7 +106,7 @@ export function buildRateLines(
                 from: summary.reference_from ? formatDate(summary.reference_from) : '',
                 to: summary.reference_to ? formatDate(summary.reference_to) : '',
             }),
-            price: Number(summary.average_chf_per_kwh).toFixed(3),
+            price: formatChfAmount(Number(summary.average_chf_per_kwh), { minDecimals: 3 }),
             unit: perKwh,
         }]
     }
@@ -109,16 +116,21 @@ export function buildRateLines(
         return version.periods.map((period) => {
             const applies = formatBandApplies(period, t, dayNames, monthNames)
             if (series.billing_mode === 'energy') {
-                return { applies, price: period.price_chf_per_kwh ? kwhPrice.format(Number(period.price_chf_per_kwh)) : '—', unit: perKwh }
+                return {
+                    applies,
+                    price: period.price_chf_per_kwh ? formatChfAmount(Number(period.price_chf_per_kwh), kwhPricePrecision) : '—',
+                    unit: perKwh,
+                }
             }
             const percentage = Number(period.percentage)
             const share = base != null
-                ? t('pages.tariffs.rateCard.percentOfBase', { percentage, base: Number(base).toFixed(3) })
+                ? t('pages.tariffs.rateCard.percentOfBase', { percentage, base: formatChf(Number(base), { minDecimals: 3 }) })
                 : t('pages.tariffs.rateCard.percentOf', { percentage })
             return {
                 applies: [applies, share, version.percentage_base_summary?.dynamic_status === 'partial'
                     && t('pages.tariffs.rateCard.incompleteBaseAverage')].filter(Boolean).join(' · '),
-                price: base != null ? `≈ ${(Number(base) * percentage / 100).toFixed(3)}` : '—',
+                price: base != null ? formatChfAmount(Number(base) * percentage / 100, { minDecimals: 3 }) : '—',
+                approximate: base != null,
                 unit: perKwh,
             }
         })
@@ -149,11 +161,16 @@ const hasPrice = (line: RateLine) => Boolean(line.price) && line.price !== '—'
  * date.
  */
 export function nextChange(current: RateLine[], planned: RateLine[]): NextChange {
-    if (!planned.some(hasPrice)) return { kind: 'version' }
+    const firstPricedBand = planned.findIndex(hasPrice)
+    if (firstPricedBand === -1) return { kind: 'version' }
     const comparable = current.length === planned.length
         && current.every((line, index) => line.applies === planned[index].applies && line.unit === planned[index].unit)
     if (!comparable) return { kind: 'schedule' }
-    return { kind: 'prices', prices: planned.map((line) => line.price || '—').join(' / '), unit: planned[0].unit }
+    const prices = planned.map((line, index) => {
+        const price = line.price || '—'
+        return `${line.approximate ? '≈ ' : ''}${index === firstPricedBand ? formatChf(price) : price}`
+    })
+    return { kind: 'prices', prices: prices.join(' / '), unit: planned[0].unit }
 }
 
 /** A multi-band row sorts by its lowest CHF rate; unknown prices stay last. */

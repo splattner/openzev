@@ -15,7 +15,8 @@ import { formatShortDate } from '../../../lib/appSettings'
 import { AXIS_COLOR, CHART_GRID, CHART_GRIDLINE, CHART_INK, CHART_LOCAL, CHART_MUTED, FLOW_GRID_EXP, FLOW_LOCAL_CONS, NEGATIVE_COLOR } from '../../../lib/chartTokens'
 import { CHART_AXIS_TICK, CHART_TOOLTIP_STYLE } from '../../../lib/chartTheme'
 import { formatUtcIsoDate } from '../../../lib/dates'
-import { formatNumber } from '../../../lib/numbers'
+import { formatChf, formatChfAmount } from '../../../lib/numbers'
+import { kwhPricePrecision } from '../rateLines'
 import type { AppSettings, TariffProgression } from '../../../types/api'
 import { dayMs, type ProgressionChartData } from './progression'
 
@@ -35,7 +36,6 @@ type Props = {
 
 export function TariffProgressionChart({ progression, data, lineNames, settings, day, onPickDay }: Props) {
     const { t } = useTranslation()
-    const unit = t('pages.tariffs.chfPerKwh')
 
     return (
         <div className="tariff-progression-chart">
@@ -77,7 +77,7 @@ export function TariffProgressionChart({ progression, data, lineNames, settings,
                     <YAxis
                         stroke={AXIS_COLOR}
                         tick={CHART_AXIS_TICK}
-                        tickFormatter={(value: number) => formatNumber(value, { minDecimals: 3, maxDecimals: 3 })}
+                        tickFormatter={(value: number) => formatChfAmount(value, { minDecimals: 3 })}
                         width={56}
                     />
                     <Tooltip
@@ -85,7 +85,7 @@ export function TariffProgressionChart({ progression, data, lineNames, settings,
                         formatter={(value, name) => [
                             value === null || value === undefined
                                 ? t('pages.tariffs.priceHistory.noPrice')
-                                : `${formatNumber(Number(value), { minDecimals: 3, maxDecimals: 5 })} ${unit}`,
+                                : t('pages.tariffs.pricePerKwh', { price: formatChf(Number(value), kwhPricePrecision) }),
                             lineNames[String(name)] ?? String(name),
                         ]}
                         contentStyle={CHART_TOOLTIP_STYLE}
