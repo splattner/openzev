@@ -16,7 +16,7 @@ import { useTariffVersions } from '../features/tariffs/useTariffVersions'
 import { useDraftGuard, allowNavigation } from '../components/useDraftGuard'
 import { setZevUnsavedDraftGuard } from '../lib/zevUnsavedGuard'
 import { listedVersion, tariffOverview } from '../features/tariffs/validity'
-import { seriesKeyOf } from '../features/tariffs/useTariffDisplay'
+import { seriesKeyOf, useTariffDisplay } from '../features/tariffs/useTariffDisplay'
 import { tariffOverviewFilename, tariffOverviewParams, type TariffValidityFilter } from '../features/tariffs/tariffOverview'
 import { fetchTariffSeries } from '../lib/api/tariffs'
 import { downloadTariffOverview } from '../lib/api/invoices'
@@ -77,6 +77,9 @@ export function TariffsPage() {
         queryFn: () => fetchTariffSeries(isManagedScope ? selectedZevId || undefined : undefined),
         enabled: !!selectedZevId && selectedZev?.id === selectedZevId,
     })
+
+    // Starts the list's dynamic-source lookup now, beside the series, not after the series has loaded.
+    useTariffDisplay(settings, today)
 
     const allSeries = useMemo(
         () => (seriesQuery.data ?? []).filter(

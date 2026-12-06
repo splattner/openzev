@@ -53,7 +53,17 @@ headers have no effect. The shared file also holds access-log settings and
 `GUNICORN_FORWARDED_ALLOW_IPS` (default `127.0.0.1`). This allowlist controls
 Gunicorn's forwarded WSGI headers, not Django's acceptance of forwarded HTTPS.
 Its control socket is `/tmp/gunicorn.ctl`, keeping runtime writes outside
-root-owned `/app`.
+root-owned `/app`. It starts `GUNICORN_WORKERS` sync workers (default `3`), so the
+split backend image, the fullstack image and the Helm chart serve a page's
+parallel API calls side by side instead of queueing them behind one worker.
+It sets `preload_app = True`: the master imports `config.wsgi`, which runs
+`django.setup()` and imports the URLconf and with it every view module, then
+forks the workers. No worker pays that ~2 s on its first request after a
+deploy or a worker restart, and the workers share the loaded code
+copy-on-write. Loading the app opens no cache or broker connection and starts
+no thread, and `config/wsgi.py` closes any database connection before the fork
+(`config/test_worker_warmup.py`), so nothing is shared across it. Gunicorn's own master log lines now use Django's `TIME_ZONE`,
+as the workers' lines already did.
 
 ### Logging
 
@@ -129,6 +139,9 @@ Regression coverage:
   and enabled forwarded HTTPS trust.
 - `config/test_transport_behavior.py`: redirects, HSTS, spoofed headers, and
   real Gunicorn parsing into Django middleware, including legacy conflicts.
+- `config/test_worker_warmup.py`: Gunicorn preloads the app, and importing
+  `config.wsgi` loads the views and leaves no database connection open and no
+  thread running.
 - `config/test_proxy_trust_boundary.py`: Compose publication, proxy headers,
   CORS precedence, and Helm proxy defaults/schema.
 - `scripts/check-helm-render.py`: structured routing/transport assertions,

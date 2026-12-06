@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import { useEffect } from 'react'
+import { useEffect, useRef } from 'react'
 import { useForm, useWatch } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
 import { EnergyFlowChart } from '../components/EnergyFlowChart'
@@ -84,13 +84,16 @@ function FeasibilityCalculator() {
     // to the full form type (matching the previous `form.watch()` return type) is safe.
     const watchedValues = useWatch<FeasibilityFormValues>({ control: form.control }) as FeasibilityFormValues
 
+    // The first calculation runs on the defaults, not on typing, so it skips the debounce.
+    const hasCalculatedRef = useRef(false)
     useEffect(() => {
         const timer = window.setTimeout(async () => {
+            hasCalculatedRef.current = true
             const isValid = await form.trigger()
             if (isValid) {
                 mutate(mapFormValuesToPayload(form.getValues()))
             }
-        }, DEBOUNCE_MS)
+        }, hasCalculatedRef.current ? DEBOUNCE_MS : 0)
         return () => window.clearTimeout(timer)
     }, [watchedValues, form, mutate])
 

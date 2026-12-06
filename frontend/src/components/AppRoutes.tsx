@@ -1,5 +1,5 @@
-import { Suspense, lazy } from 'react'
-import { Route, Routes } from 'react-router-dom'
+import { Children, Suspense, isValidElement, lazy as reactLazy, type ComponentType, type ReactNode } from 'react'
+import { Route, Routes, createRoutesFromChildren, matchRoutes } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Layout } from './Layout'
 import { MfaEnrolmentGate } from './MfaEnrolmentGate'
@@ -12,6 +12,12 @@ import type { ShellRole } from '../lib/communityAccess'
 /** Management views of the selected community: readable by admins, managers and viewers (#761). */
 const ZEV_SCOPE: ShellRole[] = ['admin', 'manager', 'viewer']
 const ACTIVE_SCOPE: ShellRole[] = [...ZEV_SCOPE, 'participant']
+
+/** React's `lazy`, plus `preload()` to fetch the page chunk before the page first renders. */
+function lazy<T extends ComponentType<any>>(load: () => Promise<{ default: T }>) {
+  // A failed preload changes nothing: rendering the page loads it again and reports the error.
+  return Object.assign(reactLazy(load), { preload: () => void load().catch(() => undefined) })
+}
 
 const AccountProfilePage = lazy(async () => ({ default: (await import('../pages/AccountProfilePage')).AccountProfilePage }))
 const AdminOverviewHubPage = lazy(async () => ({ default: (await import('../pages/AdminOverviewHubPage')).AdminOverviewHubPage }))
@@ -49,10 +55,8 @@ function AuthRouteFallback() {
   return <div className="app-route-loading">{t('common.loading')}</div>
 }
 
-export function AppRoutes() {
-  return (
-    <Suspense fallback={<AuthRouteFallback />}>
-      <Routes>
+const appRoutes = (
+      <>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/verify-email" element={<VerifyEmailPage />} />
         {/* Link emailed to a new address: public, the token is the authority. */}
@@ -337,7 +341,27 @@ export function AppRoutes() {
           />
         </Route>
         <Route path="*" element={<NotFoundPage />} />
-      </Routes>
+      </>
+)
+
+export function AppRoutes() {
+  return (
+    <Suspense fallback={<AuthRouteFallback />}>
+      <Routes>{appRoutes}</Routes>
     </Suspense>
   )
+}
+
+function preloadPages(node: ReactNode) {
+  if (!isValidElement<{ children?: ReactNode }>(node)) return
+  ;(node.type as { preload?: () => void }).preload?.()
+  Children.forEach(node.props.children, preloadPages)
+}
+
+/**
+ * Starts fetching the page chunk(s) `pathname` routes to, while `/auth/me/` is in flight rather
+ * than after the auth gate opens. The gates still decide what renders.
+ */
+export function preloadRoute(pathname: string) {
+  matchRoutes(createRoutesFromChildren(appRoutes), pathname)?.forEach((match) => preloadPages(match.route.element))
 }

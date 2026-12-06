@@ -1,9 +1,6 @@
-import i18n from 'i18next'
+import i18n, { type BackendModule, type ResourceKey } from 'i18next'
 import { initReactI18next } from 'react-i18next'
 import { en } from './locales/en'
-import { de } from './locales/de'
-import { fr } from './locales/fr'
-import { it } from './locales/it'
 
 const langs = ['en', 'de', 'fr', 'it'] as const
 type Lang = (typeof langs)[number]
@@ -15,13 +12,25 @@ const initial = normalize(
     localStorage.getItem('openzev.language') ?? navigator.language?.split('-')[0],
 )
 
-void i18n.use(initReactI18next).init({
-    resources: {
-        en: { translation: en },
-        de: { translation: de },
-        fr: { translation: fr },
-        it: { translation: it },
-    },
+// English is the fallback and ships in the entry; each other dictionary is a
+// chunk of its own, loaded the first time its language is used.
+const otherLocales: Record<string, () => Promise<ResourceKey>> = {
+    de: () => import('./locales/de').then((m) => m.de),
+    fr: () => import('./locales/fr').then((m) => m.fr),
+    it: () => import('./locales/it').then((m) => m.it),
+}
+
+const localeChunks: BackendModule = {
+    type: 'backend',
+    callbackApi: false,
+    init() {},
+    read: (language) => otherLocales[language]?.() ?? {},
+}
+
+/** Resolves once the initial language's dictionary is loaded (English if it fails to). */
+export const i18nReady = i18n.use(localeChunks).use(initReactI18next).init({
+    resources: { en: { translation: en } },
+    partialBundledLanguages: true,
     lng: initial,
     fallbackLng: 'en',
     supportedLngs: [...langs],
@@ -34,10 +43,13 @@ const setHtmlLang = (lang: string) => {
 
 setHtmlLang(initial)
 
-i18n.on('languageChanged', (lang) => {
-    const next = normalize(lang)
-    localStorage.setItem('openzev.language', next)
-    setHtmlLang(next)
+// Registered after the initial load: booting must not persist a language the user never chose.
+void i18nReady.then(() => {
+    i18n.on('languageChanged', (lang) => {
+        const next = normalize(lang)
+        localStorage.setItem('openzev.language', next)
+        setHtmlLang(next)
+    })
 })
 
 export default i18n

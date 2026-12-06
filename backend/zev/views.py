@@ -5,7 +5,7 @@ from django.conf import settings as django_settings
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Exists, IntegerField, Max, Min, OuterRef, Prefetch, Q, Subquery, Value
+from django.db.models import Count, Exists, OuterRef, Prefetch, Q, Subquery
 from django.db.models.functions import Coalesce
 from django.http import FileResponse, Http404, HttpResponse
 from config.http import content_disposition, sanitize_filename
@@ -554,6 +554,29 @@ class ZevViewSet(ZevScopedQuerySetMixin, viewsets.ModelViewSet):
         return names or None
 
 
+def metering_points_with_stats():
+    """Metering points with what ``MeteringPointSerializer`` reports per meter, each figure on an index."""
+    def rows(model):
+        return model.objects.filter(metering_point_id=OuterRef("pk")).order_by()
+
+    def count(model):
+        return Coalesce(Subquery(rows(model).values("metering_point_id").annotate(n=Count("*")).values("n")), 0)
+
+    timestamps = rows(MeterReading).values("timestamp")
+    return MeteringPoint.objects.select_related("zev", "building").prefetch_related(
+        "supplementary_sources__participant"
+    ).annotate(
+        reading_count=count(MeterReading),
+        assignment_count=count(MeteringPointAssignment),
+        first_reading_at=Subquery(timestamps.order_by("timestamp")[:1]),
+        last_reading_at=Subquery(timestamps.order_by("-timestamp")[:1]),
+    ).annotate(
+        # A first reading stands in for EXISTS on readings, which Postgres plans as a sequential scan.
+        history_protected=Q(first_reading_at__isnull=False) | Exists(rows(QuarantinedReading))
+        | Exists(rows(SupplementaryReading)) | Exists(rows(SupplementarySource)),
+    )
+
+
 class ParticipantViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScopedQuerySetMixin, viewsets.ModelViewSet):
     serializer_class = ParticipantSerializer
     permission_classes = [IsAuthenticated, BaseZevScopedPermission]
@@ -570,9 +593,16 @@ class ParticipantViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScope
         return instance.full_name
 
     def get_queryset(self):
-        return self.scope_queryset(
-            Participant.objects.prefetch_related("metering_point_assignments", "onboarding_tokens", "party__roles")
-        )
+        prefetches = [
+            # Ordered by meter so the serializer lists each participant's meters without a query.
+            Prefetch("metering_point_assignments", MeteringPointAssignment.objects.order_by("metering_point__meter_id")),
+            Prefetch("metering_point_assignments__metering_point", queryset=metering_points_with_stats()),
+            "party__roles",
+        ]
+        if self.action == "list":
+            # Not on detail actions: they mint or revoke a link, then serialize, and must read it afresh.
+            prefetches.append("onboarding_tokens")
+        return self.scope_queryset(Participant.objects.select_related("user").prefetch_related(*prefetches))
 
     def get_audit_create_summary(self, instance):
         return f"Created participant {instance.full_name}."
@@ -1004,48 +1034,11 @@ class MeteringPointViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevSco
             raise serializers.ValidationError(exc.messages) from exc
 
     def get_queryset(self):
-        # Aggregate readings and assignment history separately to avoid join
-        # fan-out; clear ordering within each aggregate subquery.
-        qs = self.scope_queryset(
-            MeteringPoint.objects.select_related("zev", "building").prefetch_related(
-                "supplementary_sources__participant"
-            )
-        )
+        qs = self.scope_queryset(metering_points_with_stats())
         building = self.request.query_params.get("building")
         if building:
             qs = qs.filter(building_id=building)
-        reading_stats = (
-            MeterReading.objects.filter(metering_point_id=OuterRef("pk"))
-            .order_by()
-            .values("metering_point_id")
-            .annotate(
-                total=Count("pk"),
-                first_timestamp=Min("timestamp"),
-                last_timestamp=Max("timestamp"),
-            )
-        )
-        assignment_stats = (
-            MeteringPointAssignment.objects.filter(metering_point_id=OuterRef("pk"))
-            .order_by()
-            .values("metering_point_id")
-            .annotate(total=Count("pk"))
-        )
-        return qs.annotate(
-            reading_count=Coalesce(
-                Subquery(reading_stats.values("total"), output_field=IntegerField()),
-                Value(0),
-            ),
-            history_protected=Exists(MeterReading.objects.filter(metering_point_id=OuterRef("pk")))
-            | Exists(QuarantinedReading.objects.filter(metering_point_id=OuterRef("pk")))
-            | Exists(SupplementaryReading.objects.filter(metering_point_id=OuterRef("pk")))
-            | Exists(SupplementarySource.objects.filter(metering_point_id=OuterRef("pk"))),
-            assignment_count=Coalesce(
-                Subquery(assignment_stats.values("total"), output_field=IntegerField()),
-                Value(0),
-            ),
-            first_reading_at=Subquery(reading_stats.values("first_timestamp")),
-            last_reading_at=Subquery(reading_stats.values("last_timestamp")),
-        ).order_by("meter_id")
+        return qs.order_by("meter_id")
 
     def get_audit_create_summary(self, instance):
         return f"Created metering point {instance.meter_id}."

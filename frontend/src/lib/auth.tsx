@@ -43,7 +43,8 @@ interface AuthContextValue {
 
 const AuthContext = createContext<AuthContextValue | undefined>(undefined)
 
-export function AuthProvider({ children }: { children: ReactNode }) {
+/** `bootUser`: the `fetchMe()` boot started, used for the first identity load instead of a second request. */
+export function AuthProvider({ children, bootUser }: { children: ReactNode; bootUser?: Promise<User> }) {
     const [user, setUser] = useState<User | null>(null)
     const [isLoading, setIsLoading] = useState(true)
     const queryClient = useQueryClient()
@@ -74,21 +75,21 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         queryClient.clear()
     }, [queryClient])
 
-    async function loadCurrentUser() {
+    async function loadCurrentUser(request?: Promise<User>) {
         const version = sessionVersion.current
-        const me = await fetchMe()
+        const me = await (request ?? fetchMe())
         if (version === sessionVersion.current) setUser(me)
         return me
     }
 
     useEffect(() => {
         const version = sessionVersion.current
-        void loadCurrentUser()
+        void loadCurrentUser(bootUser)
             .catch(() => {
                 if (version === sessionVersion.current) setUser(null)
             })
             .finally(() => setIsLoading(false))
-    }, [])
+    }, [bootUser])
 
     const value = useMemo<AuthContextValue>(
         () => ({

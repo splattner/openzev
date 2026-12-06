@@ -235,34 +235,52 @@ class _DynamicMeans:
     def _load(self, tariffs) -> None:
         if not tariffs or not self._bounds:
             return
+        starts = [start for start, _end in self._bounds]
+        # Per source, each tariff with its stats per interval (None while it is not in force).
         by_source: dict = defaultdict(list)
         for tariff in tariffs:
-            by_source[tariff.dynamic_source_id].append(tariff)
-        starts = [start for start, _end in self._bounds]
-        active = {
-            (tariff.pk, index): is_active(tariff, start)
-            for tariff in tariffs
-            for index, start in enumerate(starts)
-        }
+            by_source[tariff.dynamic_source_id].append((tariff, [
+                self._stats[tariff.pk, index] if is_active(tariff, start) else None
+                for index, start in enumerate(starts)
+            ]))
         first_day, last_day = starts[0], self._bounds[-1][1]
         window_start, window_end = period_window(first_day, last_day)
-        # By overlap, not by start: a quarterly price began before the range it still covers.
-        rows = DynamicPricePoint.objects.filter(
-            source_id__in=list(by_source), valid_from__lt=window_end, valid_to__gt=window_start,
-        ).values_list("source_id", "valid_from", "valid_to", "price_chf_per_kwh").iterator(chunk_size=5000)
-        for source_id, valid_from, valid_to, price in rows:
-            begin = wall_clock(valid_from).replace(tzinfo=None)
-            finish = wall_clock(valid_to).replace(tzinfo=None)
-            for day, part, seconds in self._spread(begin, finish, first_day, last_day):
-                index = bisect_right(starts, day) - 1
-                cell = self._cells.index(day.month, day.weekday(), part)
-                for tariff in by_source[source_id]:
-                    if not active[tariff.pk, index]:
-                        continue
-                    value = floored(tariff, Decimal(price))
-                    entry = self._stats[tariff.pk, index].setdefault(cell, [Decimal("0"), 0])
-                    entry[0] += value * seconds
-                    entry[1] += seconds
+        # (interval, first cell of the day) per day: the same for every price of that day.
+        days: dict[date, tuple[int, int]] = {}
+        cells = self._cells
+        for source_id, priced in by_source.items():
+            # By overlap, not by start: a quarterly price began before the range it still covers.
+            # One query per source, so no row carries (and parses) the source's UUID.
+            rows = DynamicPricePoint.objects.filter(
+                source_id=source_id, valid_from__lt=window_end, valid_to__gt=window_start,
+            ).values_list("valid_from", "valid_to", "price_chf_per_kwh").iterator(chunk_size=5000)
+            for valid_from, valid_to, price in rows:
+                begin = wall_clock(valid_from).replace(tzinfo=None)
+                finish = wall_clock(valid_to).replace(tzinfo=None)
+                day = begin.date()
+                part = cells.part_of(begin.time())
+                if (
+                    begin < finish and day == finish.date() and first_day <= day <= last_day
+                    and (part + 1 == len(cells.starts) or finish.time() <= cells.starts[part + 1])
+                ):
+                    # Within one part of one day, the common case: what ``_spread`` yields, without the walk.
+                    pieces = ((day, part, int((finish - begin).total_seconds())),)
+                else:
+                    pieces = self._spread(begin, finish, first_day, last_day)
+                price = Decimal(price)
+                for day, part, seconds in pieces:
+                    if day not in days:
+                        days[day] = (bisect_right(starts, day) - 1, cells.index(day.month, day.weekday(), 0))
+                    index, first_cell = days[day]
+                    for tariff, stats in priced:
+                        cell_stats = stats[index]
+                        if cell_stats is None:
+                            continue
+                        entry = cell_stats.get(first_cell + part)
+                        if entry is None:
+                            entry = cell_stats[first_cell + part] = [Decimal("0"), 0]
+                        entry[0] += floored(tariff, price) * seconds
+                        entry[1] += seconds
 
     def _spread(self, begin: datetime, finish: datetime, first_day: date, last_day: date):
         """(day, part of the day, seconds) of the wall-clock span, within the days of the request."""

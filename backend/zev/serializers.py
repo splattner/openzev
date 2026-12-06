@@ -276,9 +276,8 @@ class ParticipantSerializer(serializers.ModelSerializer):
 
     def _latest_token(self, obj):
         if "_onboarding_token_cache" not in obj.__dict__:
-            obj._onboarding_token_cache = (
-                obj.onboarding_tokens.order_by("-created_at", "id").first()
-            )
+            # Newest first by the model's ordering, so the list's prefetch answers without a query.
+            obj._onboarding_token_cache = obj.onboarding_tokens.first()
         return obj._onboarding_token_cache
 
     def get_onboarding_status(self, obj):
@@ -310,12 +309,15 @@ class ParticipantSerializer(serializers.ModelSerializer):
         return obj.metering_point_assignments.exists()
 
     def get_metering_points(self, obj):
-        metering_points = (
-            MeteringPoint.objects.filter(assignments__participant=obj)
-            .distinct()
-            .order_by("meter_id")
-        )
-        return MeteringPointSerializer(metering_points, many=True, context=self.context).data
+        if "metering_point_assignments" in getattr(obj, "_prefetched_objects_cache", {}):
+            # ParticipantViewSet prefetches the assignments ordered by meter, each with its annotated meter.
+            metering_points = list(dict.fromkeys(row.metering_point for row in obj.metering_point_assignments.all()))
+        else:
+            metering_points = MeteringPoint.objects.filter(assignments__participant=obj).distinct().order_by("meter_id")
+        # One list serializer for every row, so it reads its feature flags once per response.
+        if not hasattr(self, "_metering_point_list"):
+            self._metering_point_list = MeteringPointSerializer(many=True, context=self.context)
+        return self._metering_point_list.to_representation(metering_points)
 
     def validate(self, attrs):
         if "user" in attrs:

@@ -5,13 +5,15 @@ These functions receive pre-filtered querysets / parameters and return plain
 dicts that views can hand straight to Response().  No HTTP or permission logic
 lives here, which makes the calculations independently unit-testable.
 """
+import uuid
 from collections import defaultdict
 from datetime import date as date_type, datetime, timedelta, timezone as dt_timezone
 from decimal import Decimal, ROUND_HALF_UP
 from itertools import groupby
+from operator import itemgetter
 
-from django.db.models import Count, Max, Min, Q, Sum
-from django.db.models.functions import TruncDate, TruncDay, TruncHour, TruncMonth
+from django.db.models import CharField, Count, Max, Min, Q, Sum
+from django.db.models.functions import Cast, TruncDate, TruncDay, TruncHour, TruncMonth
 from django.utils.timezone import get_current_timezone
 
 from allocation.errors import OverlappingAssignmentWindowsError
@@ -44,28 +46,13 @@ from .models import MeterReading
 # Internal helpers
 # ---------------------------------------------------------------------------
 
-def _qs_bounds(qs, today: date_type) -> tuple[date_type, date_type]:
-    """The civil-date window covered by a readings queryset.
-
-    Assignment validity is date-granular in civil time, so the bounds must be
-    civil dates too: ``timestamp.date()`` reads the UTC date, which is the
-    previous day for every reading after local 22:00/23:00 and would drop the
-    assignment holding a reading in that window.
-    """
-    bounds = qs.aggregate(first=Min("timestamp"), last=Max("timestamp"))
-    start = civil_date(bounds["first"]) if bounds["first"] else today
-    end = civil_date(bounds["last"]) if bounds["last"] else today
-    return start, end
-
-
-def _assignment_windows_for_readings(qs, start: date_type, end: date_type) -> AssignmentWindows:
-    """AssignmentWindows for every metering point in ``qs``, overlapping ``start``..``end``.
+def _assignment_windows_for_readings(metering_point_ids, start: date_type, end: date_type) -> AssignmentWindows:
+    """AssignmentWindows for ``metering_point_ids``, overlapping ``start``..``end``.
 
     Readings are attributed to the participant whose assignment is active at
     the reading's timestamp (ADR 0013); period-level overlap would attribute
     pre-assignment readings to the current holder.
     """
-    metering_point_ids = qs.values_list("metering_point_id", flat=True).distinct()
     rows = active_during(
         MeteringPointAssignment.objects.filter(metering_point_id__in=metering_point_ids),
         start,
@@ -118,11 +105,11 @@ def _distribute_reading(windows, mp_to_zev, shares_by_zev, metering_point_id, ts
     return [(resolution.holder_id, Decimal("1"))]
 
 
-def _flagged_metering_point_ids(readings_qs) -> set:
-    """Metering point ids among ``readings_qs`` that have generation behind the meter."""
+def _flagged_metering_point_ids(metering_point_ids) -> set:
+    """Those of ``metering_point_ids`` that have generation behind the meter."""
     return set(
         MeteringPoint.objects.filter(
-            id__in=readings_qs.values_list("metering_point_id", flat=True).distinct(),
+            id__in=metering_point_ids,
             has_behind_meter_generation=True,
         ).values_list("id", flat=True)
     )
@@ -142,7 +129,7 @@ def net_metered_participant_ids(windows, readings_qs, flagged_mp_ids=None) -> se
     looked up ``flagged_mp_ids`` pass them to save the query.
     """
     if flagged_mp_ids is None:
-        flagged_mp_ids = _flagged_metering_point_ids(readings_qs)
+        flagged_mp_ids = _flagged_metering_point_ids(readings_qs.values_list("metering_point_id", flat=True).distinct())
     if not flagged_mp_ids:
         return set()
 
@@ -193,6 +180,27 @@ def _bucket_bounds(ts, trunc_fn) -> tuple[str, datetime]:
     else:
         raise ValueError("Unsupported dashboard truncation.")
     return bucket.isoformat(), next_bucket.astimezone(dt_timezone.utc)
+
+
+def _dashboard_readings(qs, *order_by):
+    """The readings of ``qs`` as ``(meter_key, timestamp, direction, energy_kwh)``
+    rows (a queryset, so the owner dashboard can stream them), the civil dates of
+    the first and last (today when there are none) and a
+    ``{meter_key: metering point id}`` map.
+
+    The meter comes back as text and is parsed once per meter, not per row. The
+    bounds are civil dates because assignments are valid per civil day. One row
+    per reading, not per meter and timestamp: each direction has its own accumulator.
+    """
+    qs = qs.annotate(meter_key=Cast("metering_point_id", CharField())).order_by()
+    spans = list(qs.values_list("meter_key").annotate(first=Min("timestamp"), last=Max("timestamp")))
+    meter_ids = {key: uuid.UUID(key) for key, _, _ in spans}
+    if spans:
+        bounds = (civil_date(min(map(itemgetter(1), spans))), civil_date(max(map(itemgetter(2), spans))))
+    else:
+        bounds = (date_type.today(), date_type.today())
+    rows = qs.values_list("meter_key", "timestamp", "direction", "energy_kwh").order_by(*order_by, "direction")
+    return rows, bounds, meter_ids
 
 
 # ---------------------------------------------------------------------------
@@ -310,46 +318,32 @@ def owner_dashboard_summary(qs, trunc_fn, selected_participant_id):
     Returns a dict matching the existing API response shape.  The caller
     should add the ``"bucket"`` key before returning to the client.
     """
-    today = date_type.today()
-
     # --- Per-participant breakdown ---
     # Readings are attributed to the participant whose assignment is active at
     # the reading's timestamp (ADR 0013), not to whoever holds it today.
-    window_start, window_end = _qs_bounds(qs, today)
-    windows = _assignment_windows_for_readings(qs, window_start, window_end)
-    mp_to_zev, shares_by_zev = _community_shares_by_zev(
-        qs.values_list("metering_point_id", flat=True).distinct(), window_start, window_end,
+    readings, (window_start, window_end), meter_ids = _dashboard_readings(
+        qs, "timestamp", "metering_point_id",  # groupby needs consecutive timestamps.
     )
-    flagged_mp_ids = _flagged_metering_point_ids(qs)
+    mp_ids = list(meter_ids.values())
+    windows = _assignment_windows_for_readings(mp_ids, window_start, window_end)
+    mp_to_zev, shares_by_zev = _community_shares_by_zev(mp_ids, window_start, window_end)
+    flagged_mp_ids = _flagged_metering_point_ids(mp_ids)
     zev_has_behind_meter_generation = bool(flagged_mp_ids)
     net_metered_ids = net_metered_participant_ids(windows, qs, flagged_mp_ids)
 
-    participant_rows = (
-        qs.values_list(
-            "metering_point_id",
-            "timestamp",
-        )
-        .annotate(
-            consumed_kwh=Sum("energy_kwh", filter=Q(direction="in")),
-            produced_kwh=Sum("energy_kwh", filter=Q(direction="out")),
-        )
-        .order_by("timestamp", "metering_point_id")  # groupby needs consecutive timestamps.
-    )
-
-    # Stream the whole physical pool one timestamp at a time, including
+    # Walk the whole physical pool one timestamp at a time, including
     # unassigned meters; retain timestamp totals for the global timeline.
     ts_pivot = {}
     participant_map = {}
     selected_timeline = {}
-    pid_cache = {}
     day_end = None
-    distributions_by_mp = {}
+    targets_by_mp = {}
     bucket_key = None
     bucket_end = None
-    for ts, rows in groupby(participant_rows.iterator(chunk_size=2000), key=lambda row: row[1]):
+    for ts, rows in groupby(readings.iterator(chunk_size=2000), key=itemgetter(1)):
         rows = list(rows)
-        total_consumed = sum((row[2] for row in rows if row[2] is not None), Decimal("0"))
-        total_produced = sum((row[3] for row in rows if row[3] is not None), Decimal("0"))
+        total_consumed = sum((row[3] for row in rows if row[2] == "in"), Decimal("0"))
+        total_produced = sum((row[3] for row in rows if row[2] == "out"), Decimal("0"))
         if bucket_key is None or ts >= bucket_end:
             bucket_key, bucket_end = _bucket_bounds(ts, trunc_fn)
         ts_pivot[ts] = {
@@ -359,19 +353,33 @@ def owner_dashboard_summary(qs, trunc_fn, selected_participant_id):
         }
         if day_end is None or ts >= day_end:
             day_end = period_end_exclusive_dt(civil_date(ts))
-            distributions_by_mp = {}
+            targets_by_mp = {}
 
-        for metering_point_id, _, consumed_kwh, produced_kwh in rows:
-            if metering_point_id not in distributions_by_mp:
-                distributions_by_mp[metering_point_id] = tuple(_distribute_reading(
-                    windows, mp_to_zev, shares_by_zev, metering_point_id, ts,
-                ))
-            distributions = distributions_by_mp[metering_point_id]
+        for meter_key, _, direction, energy_kwh in rows:
+            targets = targets_by_mp.get(meter_key)
+            if targets is None:
+                # Resolved once per meter and day: (accumulator, share, is selected).
+                targets = []
+                for raw_pid, share in _distribute_reading(
+                    windows, mp_to_zev, shares_by_zev, meter_ids[meter_key], ts,
+                ):
+                    pid = str(raw_pid)
+                    item = participant_map.get(pid)
+                    if item is None:
+                        item = participant_map[pid] = {
+                            "participant_id": pid,
+                            "total_consumed_kwh": Decimal("0"),
+                            "total_produced_kwh": Decimal("0"),
+                            "from_zev_kwh": Decimal("0"),
+                            "from_grid_kwh": Decimal("0"),
+                            "total_exported_kwh": Decimal("0"),
+                        }
+                    targets.append((item, share, pid == selected_participant_id))
+                targets_by_mp[meter_key] = targets
 
-            has_consumption = consumed_kwh is not None
-            has_production = produced_kwh is not None
-            consumed = consumed_kwh or Decimal("0")
-            produced = produced_kwh or Decimal("0")
+            has_consumption = direction == "in"
+            has_production = direction == "out"
+            consumed = produced = energy_kwh
 
             from_zev = from_grid = exported = Decimal("0")
             if has_consumption:
@@ -382,21 +390,7 @@ def owner_dashboard_summary(qs, trunc_fn, selected_participant_id):
                 # feed-in (ADR 0013), so the chart reconciles with the invoice.
                 _, exported = split_production(produced, total_produced, total_consumed)
 
-            for raw_pid, share in distributions:
-                try:
-                    pid = pid_cache[raw_pid]
-                except KeyError:
-                    pid = pid_cache[raw_pid] = str(raw_pid)
-                if pid not in participant_map:
-                    participant_map[pid] = {
-                        "participant_id": pid,
-                        "total_consumed_kwh": Decimal("0"),
-                        "total_produced_kwh": Decimal("0"),
-                        "from_zev_kwh": Decimal("0"),
-                        "from_grid_kwh": Decimal("0"),
-                        "total_exported_kwh": Decimal("0"),
-                    }
-                item = participant_map[pid]
+            for item, share, selected in targets:
                 if has_consumption:
                     item["total_consumed_kwh"] += consumed * share
                     item["from_zev_kwh"] += from_zev * share
@@ -406,7 +400,7 @@ def owner_dashboard_summary(qs, trunc_fn, selected_participant_id):
                     item["total_exported_kwh"] += exported * share
 
                 # Only the selected participant's timeline is returned.
-                if pid == selected_participant_id:
+                if selected:
                     if bucket_key not in selected_timeline:
                         selected_timeline[bucket_key] = {
                             "bucket": bucket_key,
@@ -499,45 +493,36 @@ def participant_dashboard_summary(zev_qs, trunc_fn, user, zev_ids):
     Returns a dict matching the existing API response shape.  The caller
     should add the ``"bucket"`` key before returning to the client.
     """
-    today = date_type.today()
-
     # Cards, timeline and flow use the same readings and attribution windows.
     # A community share belongs to an eligible member even when they hold no
     # assignment on that meter; raw-reading visibility cannot define this set.
-    window_start, window_end = _qs_bounds(zev_qs, today)
-    windows = _assignment_windows_for_readings(zev_qs, window_start, window_end)
+    reading_rows, (window_start, window_end), meter_ids = _dashboard_readings(
+        zev_qs, "metering_point_id", "timestamp",
+    )
+    mp_ids = list(meter_ids.values())
+    windows = _assignment_windows_for_readings(mp_ids, window_start, window_end)
     current_participant_ids = set(
         Participant.objects.filter(access.live_participant_q(), user=user, zev_id__in=zev_ids)
         .values_list("id", flat=True)
     )
-    mp_to_zev, shares_by_zev = _community_shares_by_zev(
-        zev_qs.values_list("metering_point_id", flat=True).distinct(), window_start, window_end,
-    )
-
-    reading_rows = list(
-        zev_qs.values_list("metering_point_id", "timestamp")
-        .annotate(
-            consumed_kwh=Sum("energy_kwh", filter=Q(direction="in")),
-            produced_kwh=Sum("energy_kwh", filter=Q(direction="out")),
-        )
-        .order_by("metering_point_id", "timestamp")
-    )
+    mp_to_zev, shares_by_zev = _community_shares_by_zev(mp_ids, window_start, window_end)
 
     # Build the per-ZEV/timestamp pool from the same rows the attribution
     # loop consumes, instead of scanning the readings a second time.
-    zev_pivot = {}
-    for metering_point_id, ts, consumed_kwh, produced_kwh in reading_rows:
-        key = (mp_to_zev[metering_point_id], ts)
-        data = zev_pivot.get(key)
+    # ``{zev_id: {timestamp: [consumed, produced]}}``
+    pools = {}
+    current_meter_key = None
+    for meter_key, ts, direction, energy_kwh in reading_rows:
+        if meter_key != current_meter_key:
+            current_meter_key = meter_key
+            pool = pools.setdefault(mp_to_zev[meter_ids[meter_key]], {})
+        data = pool.get(ts)
         if data is None:
-            data = zev_pivot[key] = {
-                "consumed": Decimal("0"),
-                "produced": Decimal("0"),
-            }
-        if consumed_kwh is not None:
-            data["consumed"] += consumed_kwh
-        if produced_kwh is not None:
-            data["produced"] += produced_kwh
+            data = pool[ts] = [Decimal("0"), Decimal("0")]
+        if direction == "in":
+            data[0] += energy_kwh
+        elif direction == "out":
+            data[1] += energy_kwh
 
     timeline_map = {}
     totals = {
@@ -553,16 +538,15 @@ def participant_dashboard_summary(zev_qs, trunc_fn, user, zev_ids):
         "imported_kwh": Decimal("0"),
         "exported_kwh": Decimal("0"),
     }
-    for _, data in zev_pivot.items():
-        consumed = data["consumed"]
-        produced = data["produced"]
-        zev_totals["produced_kwh"] += produced
-        zev_totals["consumed_kwh"] += consumed
-        zev_totals["imported_kwh"] += max(consumed - produced, Decimal("0"))
-        zev_totals["exported_kwh"] += max(produced - consumed, Decimal("0"))
+    for pool in pools.values():
+        for consumed, produced in pool.values():
+            zev_totals["produced_kwh"] += produced
+            zev_totals["consumed_kwh"] += consumed
+            zev_totals["imported_kwh"] += max(consumed - produced, Decimal("0"))
+            zev_totals["exported_kwh"] += max(produced - consumed, Decimal("0"))
 
     # ZEV-wide per-participant stats (Sankey data), attributed per timestamp.
-    zev_flagged_mp_ids = _flagged_metering_point_ids(zev_qs)
+    zev_flagged_mp_ids = _flagged_metering_point_ids(mp_ids)
     zev_has_behind_meter_generation = bool(zev_flagged_mp_ids)
     zev_net_metered_ids = net_metered_participant_ids(windows, zev_qs, zev_flagged_mp_ids)
     has_behind_meter_generation = bool(
@@ -570,60 +554,54 @@ def participant_dashboard_summary(zev_qs, trunc_fn, user, zev_ids):
     )
 
     participant_map = {}
-    pid_cache = {}
-    current_metering_point_id = None
-    day = None
+    current_meter_key = None
     day_end = None
-    distributions = ()
+    targets = ()
     bucket_key = None
     bucket_end = None
-    for metering_point_id, ts, consumed_kwh, produced_kwh in reading_rows:
-        if metering_point_id != current_metering_point_id:
-            current_metering_point_id = metering_point_id
-            day = None
+    for meter_key, ts, direction, energy_kwh in reading_rows:
+        if meter_key != current_meter_key:
+            current_meter_key = meter_key
+            metering_point_id = meter_ids[meter_key]
+            pool = pools[mp_to_zev[metering_point_id]]
+            day_end = None
             bucket_key = None
-        if day is None or ts >= day_end:
-            day = civil_date(ts)
-            day_end = period_end_exclusive_dt(day)
-            distributions = tuple(_distribute_reading(
+        if day_end is None or ts >= day_end:
+            day_end = period_end_exclusive_dt(civil_date(ts))
+            # Resolved once per meter and day: (accumulator, share, is the user's own).
+            targets = []
+            for raw_pid, share in _distribute_reading(
                 windows, mp_to_zev, shares_by_zev, metering_point_id, ts,
-            ))
+            ):
+                pid = str(raw_pid)
+                item = participant_map.get(pid)
+                if item is None:
+                    item = participant_map[pid] = {
+                        "participant_id": pid,
+                        "total_consumed_kwh": Decimal("0"),
+                        "total_produced_kwh": Decimal("0"),
+                        "from_zev_kwh": Decimal("0"),
+                        "from_grid_kwh": Decimal("0"),
+                    }
+                targets.append((item, share, raw_pid in current_participant_ids))
         if bucket_key is None or ts >= bucket_end:
             bucket_key, bucket_end = _bucket_bounds(ts, trunc_fn)
 
-        has_consumption = consumed_kwh is not None
-        has_production = produced_kwh is not None
-        consumed = consumed_kwh or Decimal("0")
-        produced = produced_kwh or Decimal("0")
+        has_consumption = direction == "in"
+        has_production = direction == "out"
+        consumed = produced = energy_kwh
 
-        zev_at_ts = zev_pivot[(mp_to_zev[metering_point_id], ts)]
-        total_consumed = zev_at_ts["consumed"]
-        total_produced = zev_at_ts["produced"]
-        from_zev = from_grid = Decimal("0")
         if has_consumption:
+            total_consumed, total_produced = pool[ts]
             from_zev, from_grid = split_consumption(consumed, total_consumed, total_produced)
 
-        for raw_pid, share in distributions:
-            try:
-                pid = pid_cache[raw_pid]
-            except KeyError:
-                pid = pid_cache[raw_pid] = str(raw_pid)
-            if pid not in participant_map:
-                participant_map[pid] = {
-                    "participant_id": pid,
-                    "total_consumed_kwh": Decimal("0"),
-                    "total_produced_kwh": Decimal("0"),
-                    "from_zev_kwh": Decimal("0"),
-                    "from_grid_kwh": Decimal("0"),
-                }
-
-            item = participant_map[pid]
+        for item, share, own in targets:
             if has_consumption:
                 item["total_consumed_kwh"] += consumed * share
                 item["from_zev_kwh"] += from_zev * share
                 item["from_grid_kwh"] += from_grid * share
 
-                if raw_pid in current_participant_ids:
+                if own:
                     if bucket_key not in timeline_map:
                         timeline_map[bucket_key] = {
                             "bucket": bucket_key, **dict.fromkeys(totals, Decimal("0")),
@@ -724,22 +702,26 @@ def compute_hourly_profile(selected_zev_id, participant_ids, start_dt, end_dt, p
         ps,
         pe,
     ).values_list("metering_point_id", flat=True)
-    consumption_mps = MeteringPoint.objects.filter(
-        id__in=set(personal_mp_ids) | set(community_mp_ids)
-    )
+    # Literal ids, not a subquery: the planner then uses the (meter, timestamp) index.
+    consumption_mp_ids = set(personal_mp_ids) | set(community_mp_ids)
 
     participant_readings_qs = MeterReading.objects.filter(
-        metering_point__in=consumption_mps,
+        metering_point_id__in=consumption_mp_ids,
         timestamp__gte=start_dt,
         timestamp__lt=end_dt,
         direction="in",
     )
-    participant_readings = list(participant_readings_qs.order_by("timestamp"))
+    # Plain tuples: building a model instance per reading dominated the request.
+    participant_readings = list(
+        participant_readings_qs.order_by("timestamp").values_list(
+            "metering_point_id", "timestamp", "energy_kwh", "resolution",
+        )
+    )
 
     if not participant_readings:
         return {"hourly_profile": None, "has_behind_meter_generation": False}
 
-    resolutions = {r.resolution for r in participant_readings}
+    resolutions = {row[3] for row in participant_readings}
     if resolutions == {"daily"}:
         return {"hourly_profile": None, "has_behind_meter_generation": False}
 
@@ -747,13 +729,10 @@ def compute_hourly_profile(selected_zev_id, participant_ids, start_dt, end_dt, p
     # selected participants held the metering point at its timestamp (ADR 0013)
     # — personally, or by a weighted community share.
     participant_ids_set = {str(pid) for pid in participant_ids}
-    windows = _assignment_windows_for_readings(
-        participant_readings_qs, ps, pe
-    )
-    mp_to_zev, shares_by_zev = _community_shares_by_zev(
-        participant_readings_qs.values_list("metering_point_id", flat=True).distinct(), ps, pe,
-    )
-    net_metered_ids = net_metered_participant_ids(windows, participant_readings_qs)
+    mp_ids = {row[0] for row in participant_readings}
+    windows = _assignment_windows_for_readings(mp_ids, ps, pe)
+    mp_to_zev, shares_by_zev = _community_shares_by_zev(mp_ids, ps, pe)
+    net_metered_ids = net_metered_participant_ids(windows, participant_readings_qs, _flagged_metering_point_ids(mp_ids))
     has_behind_meter_generation = bool(participant_ids_set & net_metered_ids)
 
     # The pool covers every metering point of the ZEV regardless of assignment
@@ -768,22 +747,27 @@ def compute_hourly_profile(selected_zev_id, participant_ids, start_dt, end_dt, p
     hourly_local = [Decimal("0")] * 24
     hourly_grid = [Decimal("0")] * 24
 
-    for reading in participant_readings:
-        ts = reading.timestamp
-        # The selected participants' combined share: 1 if one of them
-        # personally holds the meter, their normalized weight share for a
-        # community assignment, 0 for a gap or somebody else's meter — it
-        # must not shape their profile.
-        my_share = sum(
-            share for raw_pid, share in _distribute_reading(
-                windows, mp_to_zev, shares_by_zev, reading.metering_point_id, ts,
+    # Shares are constant within a civil day (see _distribute_reading): resolve once per meter and day.
+    share_by_mp_day = {}
+    for mp_id, ts, energy_kwh, _resolution in participant_readings:
+        local_ts = wall_clock(ts)
+        mp_day = (mp_id, local_ts.date())
+        my_share = share_by_mp_day.get(mp_day)
+        if my_share is None:
+            # The selected participants' combined share: 1 if one of them
+            # personally holds the meter, their normalized weight share for a
+            # community assignment, 0 for a gap or somebody else's meter — it
+            # must not shape their profile.
+            my_share = share_by_mp_day[mp_day] = sum(
+                share for raw_pid, share in _distribute_reading(
+                    windows, mp_to_zev, shares_by_zev, mp_id, ts,
+                )
+                if str(raw_pid) in participant_ids_set
             )
-            if str(raw_pid) in participant_ids_set
-        )
         if my_share == 0:
             continue
-        hour = wall_clock(ts).hour
-        p_kwh = reading.energy_kwh * my_share
+        hour = local_ts.hour
+        p_kwh = energy_kwh * my_share
         zev_cons = zev_cons_by_ts.get(ts, Decimal("0"))
         zev_prod = zev_prod_by_ts.get(ts, Decimal("0"))
         r_local, r_grid = split_consumption(p_kwh, zev_cons, zev_prod)

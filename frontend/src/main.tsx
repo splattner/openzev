@@ -6,19 +6,26 @@ import { MantineProvider } from '@mantine/core'
 import '@fontsource-variable/inter/opsz.css'
 import './styles/index.css'
 import App from './App.tsx'
-import './i18n'
+import { i18nReady } from './i18n'
 import { DateLocaleProvider } from './components/DateLocaleProvider'
+import { preloadRoute } from './components/AppRoutes'
 import { AuthProvider } from './lib/auth'
+import { fetchMe } from './lib/api/auth'
 import { AppSettingsProvider } from './lib/appSettings'
 import { ToastProvider } from './lib/toast'
 import { mantineTheme } from './lib/mantineTheme'
 
 const queryClient = new QueryClient()
 
-createRoot(document.getElementById('root')!).render(
+// Who is signed in, and the chunk of the page the URL names: fetched now, in parallel, not after rendering.
+const bootUser = fetchMe()
+bootUser.catch(() => undefined) // AuthProvider handles the failure (signed out).
+preloadRoute(window.location.pathname)
+
+void i18nReady.then(() => createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>
-      <AuthProvider>
+      <AuthProvider bootUser={bootUser}>
         <AppSettingsProvider>
           <ToastProvider>
             <MantineProvider theme={mantineTheme}>
@@ -31,4 +38,4 @@ createRoot(document.getElementById('root')!).render(
       </AuthProvider>
     </QueryClientProvider>
   </StrictMode>,
-)
+))

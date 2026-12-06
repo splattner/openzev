@@ -23,7 +23,7 @@ installing, [create the first admin account](#creating-the-first-admin-account).
 - For Docker Compose: Docker with the Compose plugin (or Podman with
   `podman compose`). Building from source also needs a copy of this repository
   (`git clone https://github.com/splattner/openzev.git`)
-- For Kubernetes: a cluster, `helm`, `kubectl`, and a PostgreSQL database and
+- For Kubernetes: a cluster, `helm`, `kubectl`, and a PostgreSQL (14 or newer) database and
   Valkey (or Redis) instance the cluster can reach
 - For a public instance: a domain name, TLS termination (a reverse proxy or
   ingress with a certificate), and an SMTP account for outgoing mail

@@ -10,13 +10,12 @@ from datetime import date as date_type
 from uuid import UUID
 
 from django.db.models import Count, OuterRef, Prefetch, Subquery
-from django.db.models.functions import TruncDate
 
-from allocation.validity import active_during, business_tz, period_window
+from allocation.validity import active_during
 from zev.models import Participant, MeteringPointAssignment
-from metering.models import MeterReading
 from .models import Credit, EmailLog, Invoice, InvoiceReadingImpact, InvoiceStatus
 from .overlap import InvoiceOverlap, covering_invoice, first_replacement_blocker, load_overlaps
+from .readiness import reading_days
 from .serializers import InvoiceSerializer
 
 READING_IMPACT_PREVIEW_LIMIT = 20
@@ -35,8 +34,6 @@ def compute_period_overview(*, zev, period_start: date_type, period_end: date_ty
     who still holds an invoice for the period keeps its row, so attention
     links (retry email / mark paid) never land on an empty table.
     """
-    period_start_dt, period_end_exclusive_dt = period_window(period_start, period_end)
-
     participants = list(
         active_during(
             Participant.objects.filter(zev=zev), period_start, period_end
@@ -113,20 +110,10 @@ def compute_period_overview(*, zev, period_start: date_type, period_end: date_ty
         for assignments in assignments_by_participant.values()
         for a in assignments
     }
-    readings_by_metering_point: dict[int, set] = {}
-    reading_days = (
-        MeterReading.objects.filter(
-            metering_point_id__in=all_mp_ids,
-            timestamp__gte=period_start_dt,
-            timestamp__lt=period_end_exclusive_dt,
-        )
-        .annotate(day=TruncDate("timestamp", tzinfo=business_tz()))
-        .values_list("metering_point_id", "day")
-        .distinct()
-        .order_by()
-    )
-    for metering_point_id, day in reading_days:
-        readings_by_metering_point.setdefault(metering_point_id, set()).add(day)
+    readings_by_metering_point = reading_days(all_mp_ids, period_start, period_end)
+    # One serializer for every row's invoice: building its fields once, not per row.
+    serialized = InvoiceSerializer(list(invoice_map.values()), many=True, context={"request": request}).data
+    serialized_invoices = dict(zip(invoice_map, serialized))
 
     for participant in participants:
         assignments = assignments_by_participant[participant.id]
@@ -164,9 +151,9 @@ def compute_period_overview(*, zev, period_start: date_type, period_end: date_ty
             if effective_start > effective_end:
                 continue
 
-            reading_days = readings_by_metering_point.get(mp.id, set())
+            mp_days = readings_by_metering_point.get(mp.id, set())
             expected_days = (effective_end - effective_start).days + 1
-            covered_days = sum(1 for d in reading_days if effective_start <= d <= effective_end)
+            covered_days = sum(1 for d in mp_days if effective_start <= d <= effective_end)
             missing_days = expected_days - covered_days
 
             if missing_days > 0:
@@ -197,7 +184,7 @@ def compute_period_overview(*, zev, period_start: date_type, period_end: date_ty
                     or assignment.metering_point.meter_id
                     for assignment in assignments
                 }),
-                "invoice": InvoiceSerializer(invoice, context={"request": request}).data if invoice else None,
+                "invoice": serialized_invoices.get(participant.id),
                 "generation_eligibility": eligibility,
                 "metering_data_complete": metering_data_complete,
                 "metering_points_total": total_metering_points,

@@ -35,6 +35,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     default-libmysqlclient-dev \
     libpango-1.0-0 \
     libpangoft2-1.0-0 \
+    libharfbuzz-subset0 \
     libcairo2 \
     libffi-dev \
     shared-mime-info \
@@ -47,6 +48,12 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 # silently, so fail the build instead.
 RUN test "$(fc-match -f '%{family[0]}' Inter)" = Inter \
     || { echo "fonts-inter is not installed: the PDFs would not render in Inter" >&2; exit 1; }
+
+# WeasyPrint subsets embedded fonts with HarfBuzz when it finds this library
+# and otherwise falls back to a fontTools pass that is an order of magnitude
+# slower, so fail the build instead of rendering every PDF slowly.
+RUN ldconfig -p | grep -q 'libharfbuzz-subset\.so\.0' \
+    || { echo "libharfbuzz-subset0 is not installed: PDF rendering would be very slow" >&2; exit 1; }
 
 COPY backend/requirements.txt /tmp/requirements.txt
 RUN pip install --no-cache-dir -r /tmp/requirements.txt && \
