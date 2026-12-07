@@ -25,8 +25,10 @@ from invoices.models import Charge, Credit, CreditApplication, Invoice, InvoiceI
 from metering.models import ImportLog, MeterReading, QuarantinedReading, ReadingResolution, SupplementarySource
 from metering.importers.sdatch_importer import import_sdatch
 from testing.sdat import build_block, build_e66
+from tariffs.dynamic.adapters import DynamicApiVersion
+from tariffs.dynamic.bfe_rmp import QUARTERLY_URL
 from tariffs.dynamic.models import DynamicTariffSource
-from tariffs.models import BillingMode, EnergyType, PeriodType, Tariff, TariffCategory, TariffPeriod
+from tariffs.models import BillingMode, EnergyType, FeedInPricingMode, PeriodType, Tariff, TariffCategory, TariffPeriod
 from testing.helpers import authenticate as auth, make_user, create_managed_zev
 from zev.models import (
     Building,
@@ -1104,6 +1106,75 @@ class DynamicTariffTransferTests(TestCase):
         # The very same shared row, because this instance already had it.
         self.assertEqual(dynamic.dynamic_source_id, source.pk)
 
+    def _premium_archive(self):
+        """An exported premium tariff, with an invoice that retains both sources."""
+        from tariffs.dynamic.evidence import record_invoice_evidence
+
+        zev = build_populated_zev(self.owner, meter_prefix="PREMIUM")
+        market = DynamicTariffSource(
+            label="Synthetic BFE day-ahead prices", url="https://example.invalid/market-prices",
+            api_version=DynamicApiVersion.BFE_MARKET_PRICE, tariff_type=EnergyType.FEED_IN, enabled=False,
+        )
+        # Only the BFE importer (Phase C) may create this source; tests bypass the gate.
+        DynamicTariffSource.objects.bulk_create([market])
+        reference = DynamicTariffSource.objects.create(
+            label="Quarterly PV reference", url=QUARTERLY_URL, tariff_name="pv",
+            api_version=DynamicApiVersion.BFE_RMP, tariff_type=EnergyType.FEED_IN, enabled=False,
+        )
+        invoice = zev.invoices.first()
+        tariff = Tariff.objects.create(
+            zev=zev, name="Statutory feed-in", category=TariffCategory.ENERGY,
+            billing_mode=BillingMode.ENERGY, energy_type=EnergyType.FEED_IN,
+            valid_from=invoice.period_start, dynamic_source=market, rmp_source=reference,
+            feed_in_pricing_mode=FeedInPricingMode.STATUTORY_PREMIUM,
+            minimum_price_chf_per_kwh=Decimal("0.06000"),
+        )
+        record_invoice_evidence(invoice, [tariff])
+        return export_and_clear(zev), tariff, market, reference, invoice
+
+    def test_premium_tariff_and_invoice_evidence_round_trip_both_sources(self):
+        raw, tariff, market, reference, invoice = self._premium_archive()
+
+        result = import_archive(io.BytesIO(raw), owner=self.importer)
+
+        imported = Zev.objects.get(pk=result["zev_id"])
+        restored = imported.tariffs.get(name=tariff.name)
+        self.assertEqual(restored.feed_in_pricing_mode, FeedInPricingMode.STATUTORY_PREMIUM)
+        self.assertEqual(restored.minimum_price_chf_per_kwh, Decimal("0.06000"))
+        self.assertEqual((restored.dynamic_source_id, restored.rmp_source_id), (market.pk, reference.pk))
+        evidence = imported.invoices.get(invoice_number=invoice.invoice_number).dynamic_evidence
+        self.assertCountEqual(evidence.values_list("source_id", flat=True), [market.pk, reference.pk])
+
+    def test_premium_tariff_with_a_monthly_reference_is_rejected(self):
+        raw, tariff, *_ = self._premium_archive()
+        monthly_url = "https://www.bfe-ogd.ch/ogd60_rmp_monatspreise.csv"
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            tariffs = json.loads(archive.read("tariffs.json"))
+        next(entry for entry in tariffs if entry["name"] == tariff.name)["rmp_source"]["url"] = monthly_url
+        raw = rewrite_archive(raw, replace={"tariffs.json": tariffs})
+
+        with self.assertRaises(ImportFailed) as ctx:
+            import_archive(io.BytesIO(raw), owner=self.importer)
+
+        failed = next(entry for entry in ctx.exception.errors if entry["label"] == tariff.name)
+        self.assertIn("rmp_source", failed["errors"])
+        self.assertFalse(DynamicTariffSource.objects.filter(url=monthly_url).exists())
+
+    def test_format_11_tariffs_default_to_floor_pricing(self):
+        zev, source = self._zev_with_dynamic_tariff()
+        raw = export_and_clear(zev)
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            tariffs = json.loads(archive.read("tariffs.json"))
+        for tariff in tariffs:
+            del tariff["feed_in_pricing_mode"], tariff["rmp_source"]
+        raw = as_format_version(raw, 11, replace={"tariffs.json": tariffs})
+
+        result = import_archive(io.BytesIO(raw), owner=self.importer)
+
+        restored = Tariff.objects.get(zev_id=result["zev_id"], dynamic_source=source)
+        self.assertEqual(restored.feed_in_pricing_mode, FeedInPricingMode.FLOOR)
+        self.assertIsNone(restored.rmp_source_id)
+
     def test_invoice_provenance_survives_without_the_tariff_section(self):
         from tariffs.dynamic.evidence import record_invoice_evidence
 
@@ -1310,9 +1381,9 @@ class SchemaParityTests(TestCase):
         "PARTICIPANT_FIELDS": {"id", "zev", "user", "party", "created_at", "updated_at"},
         "METERING_POINT_FIELDS": {"id", "zev", "building", "created_at", "updated_at"},
         "ASSIGNMENT_FIELDS": {"id", "metering_point", "participant", "created_at", "updated_at"},
-        # dynamic_source travels as a nested natural key, not as its FK id,
+        # Source links travel as nested natural keys, not as their FK ids,
         # because the source row is shared across communities and instances.
-        "TARIFF_FIELDS": {"id", "zev", "created_at", "updated_at", "dynamic_source"},
+        "TARIFF_FIELDS": {"id", "zev", "created_at", "updated_at", "dynamic_source", "rmp_source"},
         "TARIFF_PERIOD_FIELDS": {"id", "tariff"},
         # ``pdf_status`` rides with ``pdf_file``: the document does not travel, so
         # an imported invoice has none, and carrying the exporter's "ready"

@@ -28,11 +28,13 @@ def record_invoice_evidence(invoice, tariffs):
         end = min(invoice.period_end, tariff.valid_to or invoice.period_end)
         if start <= end:
             evidence_from, evidence_to = period_window(start, end)
-            rows.append(InvoiceDynamicSourceEvidence(
-                invoice=invoice, source_id=tariff.dynamic_source_id,
-                tariff_id_snapshot=tariff.pk,
-                evidence_from=evidence_from, evidence_to=evidence_to,
-            ))
+            for source_id in (tariff.dynamic_source_id, tariff.rmp_source_id):
+                if source_id is not None:
+                    rows.append(InvoiceDynamicSourceEvidence(
+                        invoice=invoice, source_id=source_id,
+                        tariff_id_snapshot=tariff.pk,
+                        evidence_from=evidence_from, evidence_to=evidence_to,
+                    ))
     InvoiceDynamicSourceEvidence.objects.bulk_create(rows)
 
 

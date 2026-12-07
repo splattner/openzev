@@ -32,10 +32,22 @@ from zoneinfo import ZoneInfo
 from .vse_v1 import DynamicTariffResponseError, PricePoint, _reject_overlaps
 
 TARIFF_TYPES = ("feed_in",)
+QUARTERLY_URL = "https://www.bfe-ogd.ch/ogd60_rmp_quartalspreise.csv"
 
 #: The technology columns BFE publishes. Used as the dynamic source's
 #: ``tariff_name`` — the same slot v2 uses for a product identity.
 TECHNOLOGIES = ("pv", "wasserkraft", "windenergie", "biomasse")
+#: Technologies with a statutory minimum feed-in remuneration (EnV Art. 12a).
+PREMIUM_TECHNOLOGIES = ("pv", "wasserkraft")
+
+
+def is_quarterly_publication(url: str) -> bool:
+    """Whether ``url`` is BFE's quarterly file.
+
+    The monthly file shares every other identity field of a source, so the URL
+    is what tells the two series apart.
+    """
+    return url == QUARTERLY_URL
 
 # BFE publishes 2 decimals of CHF/MWh, which divides exactly into 5 decimals
 # of CHF/kWh — the precision ``DynamicPricePoint.price_chf_per_kwh`` stores.

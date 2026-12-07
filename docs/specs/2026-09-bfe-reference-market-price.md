@@ -188,7 +188,9 @@ has not published yet is still a refusal, not a fall back to the minimum.
 Under-crediting a producer for a quarter whose reference later turns out to
 be *above* the floor would be the worse error, and readiness already reports
 the uncovered days. In practice this means a ZEV can close a quarter once BFE
-publishes it — roughly ten working days after it ends.
+publishes it — roughly ten working days after it ends. For the separate statutory premium
+path, the reference series supplies the quarterly adjustment to the
+market price. See the [feed-in premium spec](2026-11-feed-in-spot-premium.md).
 
 ## 9. Display
 

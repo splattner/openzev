@@ -627,7 +627,7 @@ def _import_assignment(point, raw, participants_by_archive_id, collector, *, lab
     return True
 
 
-def _dynamic_source_for(raw, collector):
+def _dynamic_source_for(raw, collector, *, field="dynamic_source"):
     """Find or create the shared price source a dynamic tariff names.
 
     Matched on the endpoint, API version, component and product rather than on an id: the
@@ -638,9 +638,11 @@ def _dynamic_source_for(raw, collector):
     series. Enabled new sources queue a backfill after commit, except for an operator
     that serves no history, where only time can fill it.
     """
-    descriptor = raw.get("dynamic_source")
+    descriptor = raw.get(field)
     if not descriptor:
         return None
+    if not isinstance(descriptor, dict):
+        raise ValueError(f"{field} must be a source object.")
     fields = {key: descriptor.get(key) for key in DYNAMIC_SOURCE_FIELDS if key in descriptor}
     # Archives written before protocol discovery stored a provider adapter.
     # Preserve import compatibility while all newly exported archives remain
@@ -712,7 +714,8 @@ def _import_tariffs(archive, zev, collector, *, format_version):
                 # Tariff.save() calls full_clean() itself, so the overlap and
                 # series-coherence rules run without asking for them.
                 tariff = Tariff.objects.create(
-                    zev=zev, dynamic_source=dynamic_source, **fields
+                    zev=zev, dynamic_source=dynamic_source,
+                    rmp_source=_dynamic_source_for(raw, collector, field="rmp_source"), **fields,
                 )
                 # Before v4, the percentage lived on the tariff itself, not on
                 # a period. ``_pick`` only ever reads the fields listed in
@@ -865,7 +868,11 @@ def _import_invoices(archive, zev, participants_by_archive_id, collector, *, for
                 else:
                     # Legacy archives have no frozen provenance; infer it once.
                     tariffs = list(Tariff.objects.filter(zev=zev).exclude(dynamic_source=None))
-                    lock_sources({tariff.dynamic_source_id for tariff in tariffs})
+                    lock_sources({
+                        source_id for tariff in tariffs
+                        for source_id in (tariff.dynamic_source_id, tariff.rmp_source_id)
+                        if source_id is not None
+                    })
                     record_invoice_evidence(invoice, tariffs)
         except (DjangoValidationError, ValueError, TypeError, OverflowError, IntegrityError) as exc:
             collector.add(SECTION_INVOICES, position, label, exc)

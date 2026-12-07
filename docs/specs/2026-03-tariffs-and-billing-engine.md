@@ -172,6 +172,12 @@ Only what this spec's own algorithm needs to know:
 - `dynamic_source` is **not** one of the series-coherence fields above, so a
   tariff series may go static → dynamic at a version boundary — exactly what
   happens when an operator switches on 1 January.
+- Tariff create, update, and response fields include `feed_in_pricing_mode`
+  (`floor` by default or `statutory_premium`) and nullable `rmp_source` (source
+  UUID). Premium mode requires a positive minimum, a reserved BFE day-ahead
+  source and the quarterly PV or hydropower reference series. Tariff version
+  and duplication carry the mode, reference source and minimum in both modes. Public market-price
+  source configuration awaits the official importer (#804).
 - A dynamic tariff carries **no** `TariffPeriod` rows. §4.4's period-matching
   (§3.2) does not apply to it at all; §4.4.3 below is the whole of its pricing
   rule.
@@ -748,9 +754,9 @@ feasibility prefill):
 | `bears_input_vat(tariff)` | §4.8 classifier |
 | `with_input_vat(tariff, net, rate)` | `net × (1 + rate)` if the tariff bears input VAT, else `net` |
 | `percentage_base(tariff, net_base, gross_base)` | net base if the percentage tariff bears input VAT, else gross (§4.8) |
-| `DynamicSeries` | a source's stored points; `price_at(ts)` by bisection, `None` for a gap |
+| `DynamicSeries` | a source's stored points; `point_at(ts)` returns the interval and price by bisection, `price_at(ts)` returns the price, and both return `None` for a gap |
 | `floored(tariff, price)` | `max(price, minimum_price_chf_per_kwh)` when a minimum is set |
-| `price_at(tariff, ts, *, series=None, band=…)` | `(price, band)`: dynamic from `series`, floored, no band, `None` price for a gap; static by its band at `ts` (or the `band` the caller passed, `None` included), `0` without one |
+| `price_at(tariff, ts, *, series=None, rmp_series=None, band=…)` | `(price, band)`: dynamic from `series`, with either a contractual floor or the statutory premium from `rmp_series`, no band, `None` for a missing market price. Static by its band at `ts` (or the passed `band`), `0` without one |
 
 After computing `r_local` and `r_grid` for a reading at timestamp `ts`:
 
@@ -784,8 +790,20 @@ A dynamic tariff still bills `billing_mode = energy`, so §4.4.1's loop reaches
 it exactly like a static tariff — the branch is entirely inside price
 resolution, not in which tariffs are selected.
 
-Generation records `InvoiceDynamicSourceEvidence` for every applicable dynamic
-tariff before committing. Each row freezes the source, tariff UUID and the
+For statutory premium pricing, the resolver adds `max(0, minimum − RMP)` to
+the signed market price. The reference point must span the full Zurich
+calendar quarter. A missing or partial reference point raises
+`QuarterlyRmpMissingError` (`quarterly_rmp_missing`); a missing market price
+raises `DynamicPriceGapError` (`dynamic_price_gap`), including when no one
+market-price interval covers the whole quarter-hour reading. Single generation and
+batch preflight reject non-quarter-hour readings in the community totals
+during the premium tariff’s validity: consumption-meter imports and
+production-meter exports of every ZEV meter, assigned or not (ADR 0013). A
+batch checks each validity window once.
+
+Generation records `InvoiceDynamicSourceEvidence` for each price source of
+every applicable dynamic tariff before committing. Premium tariffs retain
+both sources. Each row freezes the source, tariff UUID and the
 intersection of invoice and tariff validity as a `period_window` (Swiss
 midnights, stored as UTC instants; rows written before ADR 0026 keep their
 UTC-midnight windows and stay valid protected ranges). These rows survive tariff edits
@@ -794,7 +812,7 @@ locks before checking retained evidence. Drafts protect prices; cancelled
 invoices no longer protect points but still retain the source row. Applicable
 windows are conservative, including tariffs that produced no line items.
 Invalid dynamic configurations reuse `Tariff._dynamic_source_errors()` and
-raise `DynamicTariffError` (`code=invalid_dynamic_tariff`), including legacy
+`Tariff._feed_in_premium_errors()` and raise `DynamicTariffError` (`code=invalid_dynamic_tariff`), including legacy
 refund links. Bulk queueing checks known coverage/configuration failures
 synchronously at the reading timestamps and energy types the engine can actually
 price; workers still validate under locks. See ADR 0019 and the dynamic tariff spec §4.4.

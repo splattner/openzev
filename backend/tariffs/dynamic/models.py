@@ -143,6 +143,11 @@ class DynamicTariffSource(models.Model):
 
     def clean(self):
         errors = {}
+        if self.api_version == DynamicApiVersion.BFE_MARKET_PRICE:
+            errors["api_version"] = model_error(
+                "BFE day-ahead price import is not supported yet.",
+                "bfe_market_price_unavailable",
+            )
         # An older unnamed v2 source may be disabled, but cannot be created or
         # re-enabled. Fetching also refuses it, including manual refreshes.
         if (self.api_version == DynamicApiVersion.V2_0_0 and not self.tariff_name.strip()

@@ -385,7 +385,7 @@ class InvoiceDynamicSourceEvidence(models.Model):
         ordering = ["invoice_id", "source_id", "id"]
         constraints = [
             models.UniqueConstraint(
-                fields=["invoice", "tariff_id_snapshot"], name="unique_invoice_dynamic_tariff_evidence"
+                fields=["invoice", "tariff_id_snapshot", "source"], name="unique_invoice_dynamic_tariff_evidence"
             ),
             models.CheckConstraint(
                 condition=models.Q(evidence_to__gt=models.F("evidence_from")),
