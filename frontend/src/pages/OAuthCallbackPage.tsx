@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { useAuth } from '../lib/auth'
 import { oauthTokenExchange } from '../lib/api/auth'
+import { Notice } from '../components/Notice'
 
 /**
  * Handles the redirect back from the OAuth provider callback.
@@ -60,7 +61,7 @@ export function OAuthCallbackPage() {
                 <div className="login-split login-split-single">
                     <div className="card login-card">
                         <h1>{t('auth.oauth.errors.title')}</h1>
-                        <div className="error-banner">{error}</div>
+                        <Notice tone="error">{error}</Notice>
                         <button
                             className="button button-primary"
                             type="button"

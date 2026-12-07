@@ -24,10 +24,6 @@ small.feature-flag-note {
   margin-bottom: var(--space-16);
 }
 
-.oauth-loading {
-  gap: var(--space-8);
-}
-
 code.oauth-code {
   font-size: 0.8em;
 }

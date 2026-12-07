@@ -17,6 +17,7 @@ import { formatTariffError } from './errors'
 import type { AppSettings, DynamicPriceHistory, DynamicPricePoint, DynamicTariffSource, Tariff } from '../../types/api'
 import { dynamicChartData, elapsedPriceGaps, missingPriceDates, missingRangeLabel, windowBounds } from './dynamicPriceGaps'
 import { kwhPrice } from './rateLines'
+import { Notice } from '../../components/Notice'
 
 /** Interval rows per page in the compact (pane) table: it is for checking a value, the chart is the overview. */
 const COMPACT_PAGE_SIZE = 12
@@ -254,7 +255,8 @@ export const DynamicPriceHistoryPanel = memo(function DynamicPriceHistoryPanel({
       />
     </div>
   )
-  const records = (
+  // Without loaded prices (a failed load, or no range yet) an empty table would claim there are none.
+  const records = (historyQuery.data || historyQuery.isLoading) && (
     <DataTable
       data={points}
       columns={columns}
@@ -310,7 +312,16 @@ export const DynamicPriceHistoryPanel = memo(function DynamicPriceHistoryPanel({
         </p>
       )}
 
-      {historyQuery.isError && <div className="error-banner">{formatTariffError(historyQuery.error, t('pages.dynamicSources.history.loadError'), t, settings)}</div>}
+      {historyQuery.isError && historyQuery.data && (
+        <Notice tone="warning" onRetry={() => void historyQuery.refetch()} isRetrying={historyQuery.isFetching}>
+          {t('common.refreshError')}
+        </Notice>
+      )}
+      {historyQuery.isError && !historyQuery.data && (
+        <Notice tone="error" onRetry={() => void historyQuery.refetch()} isRetrying={historyQuery.isFetching}>
+          {formatTariffError(historyQuery.error, t('pages.dynamicSources.history.loadError'), t, settings)}
+        </Notice>
+      )}
 
       {!compact && statCards}
 

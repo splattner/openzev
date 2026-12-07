@@ -903,7 +903,7 @@ Shipped in PR 3b; Solar Manager live arrived with PR 4 and the forecast with PR 
   **Open** button that asks the page to open the source in its pane (§ pane below). There is no
   Connect here, that stays on the meter cards. It is a view only: a source still feeds exactly one metering
   point. The classes are `connection-*` (`styles/components/connections.css`). Tests:
-  `tests/my-connections.test.ts` (7) and the cases of `tests/my-metering-points-page.test.ts` (25, with the pane in
+  `tests/my-connections.test.ts` (7) and the cases of `tests/my-metering-points-page.test.ts` (26, with the pane in
   `describe('the source pane')`). The page's hint
   about asking a manager to flag a meter shows only while no held point is history-eligible and no own source is
   connected.

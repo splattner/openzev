@@ -137,4 +137,38 @@ describe('AdminCredentialsPage', () => {
 
         expect(credentialsApi.fetchAllCredentials).toHaveBeenLastCalledWith({ user: '', kind: 'energy_push', status: '' })
     })
+
+    it('says the list could not be loaded, shows no counts, and retries', async () => {
+        credentialsApi.fetchAllCredentials.mockRejectedValueOnce(new Error('offline'))
+        const { container } = await renderWithProviders(createElement(AdminCredentialsPage, { embedded: true }), cleanups)
+        await waitForCondition(() => container.querySelector('[role="alert"]') !== null, 'the load error')
+
+        const alert = container.querySelector<HTMLElement>('[role="alert"]')!
+        expect(alert.textContent).toContain('pages.adminCredentials.loadError')
+        expect(container.textContent).not.toContain('pages.adminCredentials.statActive')
+        expect(container.textContent).not.toContain('pages.adminCredentials.emptyTitle')
+
+        await click(alert.querySelector('button')!)
+        await waitForCondition(() => container.querySelector('table') !== null, 'the table after retry')
+        expect(container.textContent).toContain('pages.adminCredentials.statActive')
+    })
+
+    it('tells an empty inventory apart from a filter that matches nothing', async () => {
+        credentialsApi.fetchAllCredentials.mockResolvedValue([])
+        const { container } = await renderWithProviders(createElement(AdminCredentialsPage, { embedded: true }), cleanups)
+        await waitForCondition(() => container.querySelector('.empty-state') !== null, 'the empty state')
+        expect(container.querySelector('.empty-state')!.textContent).toContain('pages.adminCredentials.emptyTitle')
+        expect(container.querySelector('.empty-state button')).toBeNull()
+
+        const kind = Array.from(container.querySelectorAll<HTMLSelectElement>('select'))
+            .find((s) => Array.from(s.options).some((o) => o.value === 'energy_push'))!
+        await act(async () => {
+            kind.value = 'energy_push'
+            kind.dispatchEvent(new Event('change', { bubbles: true }))
+        })
+        await waitForCondition(() => container.textContent!.includes('pages.adminCredentials.noMatchesTitle'), 'the no-matches state')
+        await click(container.querySelector<HTMLButtonElement>('.empty-state button')!)
+        await waitForCondition(() => container.textContent!.includes('pages.adminCredentials.emptyTitle'), 'filters cleared')
+        expect(kind.value).toBe('')
+    })
 })

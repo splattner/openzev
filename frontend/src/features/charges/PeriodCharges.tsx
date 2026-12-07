@@ -7,6 +7,7 @@ import { ActionMenu } from '../../components/ActionMenu'
 import { ConfirmDialog, consumeReportedError, useConfirmDialog } from '../../components/ConfirmDialog'
 import { DataTable, type ColumnDef } from '../../components/DataTable'
 import { Notice } from '../../components/Notice'
+import { PageSkeleton } from '../../components/PageSkeleton'
 import { createCharge, deleteCharge, fetchCharges, updateCharge } from '../../lib/api/charges'
 import { formatApiError } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
@@ -240,12 +241,17 @@ export function PeriodCharges({ zevId, periodStart, periodEnd, periodLocked }: P
                 <Notice tone="warning">{t('pages.charges.periodLocked')}</Notice>
             ) : null}
 
-            {chargesQuery.isError ? (
+            {chargesQuery.isError && chargesQuery.data && (
+                <Notice tone="warning" onRetry={() => void chargesQuery.refetch()} isRetrying={chargesQuery.isFetching}>
+                    {t('common.refreshError')}
+                </Notice>
+            )}
+            {chargesQuery.isError && !chargesQuery.data ? (
                 <Notice tone="error" onRetry={() => void chargesQuery.refetch()} isRetrying={chargesQuery.isFetching}>
                     {t('common.error')}
                 </Notice>
             ) : chargesQuery.isLoading ? (
-                <p className="muted">{t('common.loading')}</p>
+                <PageSkeleton variant="table" />
             ) : (
                 <div className="table-card">
                     <DataTable

@@ -1021,7 +1021,10 @@ delivery purpose, source delivery/document IDs with source creation, and local
 record creation. Values have four decimal places; timestamps use Swiss time
 with UTC offsets. The source region supports keyboard scrolling. Open sections
 retain loading, empty and error states; errors offer Retry, and failed/empty
-later pages offer a return to page 1. Protocol presentation is specified in §8.4.
+later pages offer a return to page 1. A failed refresh of rows already shown
+(here, in the raw summary and in an open raw day) keeps them under the
+catalogue's refresh warning with Retry (SPEC-2026-ui-patterns-and-component-catalog
+§10.2) instead of replacing them with the error. Protocol presentation is specified in §8.4.
 
 ### 5.4 Dashboard summary
 

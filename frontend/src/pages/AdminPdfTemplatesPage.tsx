@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { PageSkeleton } from '../components/PageSkeleton'
+import { Notice } from '../components/Notice'
 import { FieldReference, fieldDescription, tokenMatchKey, useTemplateTokenInsertionAtElement } from '../components/FieldReference'
 import { useTranslation } from 'react-i18next'
 import {
@@ -224,6 +225,8 @@ function TemplateEditor({
     data,
     isLoading,
     isError,
+    onRetry,
+    isRetrying,
     onSave,
     onReset,
     isSaving,
@@ -233,6 +236,8 @@ function TemplateEditor({
     data: PdfTemplateResponse | undefined
     isLoading: boolean
     isError: boolean
+    onRetry: () => void
+    isRetrying: boolean
     onSave: (content: string) => Promise<PdfTemplateMutationResponse>
     onReset: () => Promise<PdfTemplateMutationResponse>
     isSaving: boolean
@@ -365,7 +370,16 @@ function TemplateEditor({
         <div className="content-with-aside">
             <section className="card page-stack">
                 {isLoading && <PageSkeleton variant="card" />}
-                {isError && <p className="error-banner">{t('common.error')}</p>}
+                {isError && !data && (
+                    <Notice tone="error" onRetry={onRetry} isRetrying={isRetrying}>
+                        {t('admin.templateLoadError')}
+                    </Notice>
+                )}
+                {isError && data && (
+                    <Notice tone="warning" onRetry={onRetry} isRetrying={isRetrying}>
+                        {t('common.refreshError')}
+                    </Notice>
+                )}
                 {data && (
                     <>
                         <TemplateSourceStatus
@@ -373,7 +387,7 @@ function TemplateEditor({
                             changed={savedContent !== null && content !== savedContent}
                             description={t('admin.platformPdfScope')}
                         />
-                        {mutationError && <p className="error-banner" role="alert">{mutationError}</p>}
+                        {mutationError && <Notice tone="error">{mutationError}</Notice>}
                         {data.is_stale && (
                             <div className="warning-banner" role="alert">
                                 {t('admin.staleTemplate')}
@@ -450,7 +464,7 @@ function TemplateEditor({
                                 )}
                             </div>
                         )}
-                        {previewError && <p className="error-banner">{previewError}</p>}
+                        {previewError && <Notice tone="error">{previewError}</Notice>}
                         <div className="actions-row actions-row-wrap">
                             <button
                                 className="button button-primary"
@@ -487,11 +501,9 @@ function TemplateEditor({
                     content={content}
                     onInsert={showPreview || busy ? undefined : handleInsert}
                 />
-            ) : isError ? (
-                <p className="error-banner" role="alert">{t('common.error')}</p>
-            ) : (
-                <p className="muted" role="status">{t('common.loading')}</p>
-            )}
+            ) : isLoading ? (
+                <PageSkeleton variant="card" />
+            ) : null}
         </div>
         {dialog && <ConfirmDialog {...dialog} isLoading={dialogLoading} onConfirm={handleConfirm} onCancel={handleCancel} />}
         </>
@@ -574,6 +586,8 @@ export function AdminPdfTemplatesPage({ embedded = false, template }: {
                 data={templateQuery.data}
                 isLoading={templateQuery.isLoading}
                 isError={templateQuery.isError}
+                onRetry={() => void templateQuery.refetch()}
+                isRetrying={templateQuery.isFetching}
                 onSave={(content) => saveMutation.mutateAsync({ templateType: activeTab, content })}
                 onReset={() => resetMutation.mutateAsync(activeTab)}
                 isSaving={saveMutation.isPending && saveMutation.variables?.templateType === activeTab}

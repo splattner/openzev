@@ -663,7 +663,9 @@ community's, so there the page shows only the meters the user holds with generat
   `flagHintLive` ("you can already connect live data above without this mark"), so it never reads as a prerequisite of the Live
   **Connect** buttons shown above it (UI patterns §10.3 rules 1 and 9).
 - While the feature is off (`eligible` answers `404`) the page is a plain meter list: no energy data
-  card, no hint, no "ask your admin" text, and the sources are not requested.
+  card, no hint, no "ask your admin" text, and the sources are not requested. A source-list failure
+  cached from before the feature was switched off is not reported either, so no **Retry** can request
+  the sources of a switched-off feature.
 
 **Visibility of the feature.** The frontend asks `GET /metering/supplementary/sources/eligible/`
 (`useEnergyDataEligibility` in `lib/supplementary.ts`): `404` means the feature is off, an empty
@@ -1043,7 +1045,7 @@ CI runs `npm run lint`, `npm run lint:style`, `node ../scripts/check-frontend-he
   not hold; the hint on who flags a meter; nothing about energy data while the feature is off; only
   the selected community's meters; a manager sees only their own flagged meters and no community
   list; the empty state per audience.
-- **`tests/metering-point-data-card.test.ts`** (was `metering-point-energy-data.test.ts`): impersonation disables source connection and token rotation while preserving CSV import; the metering data link; a push source's one-time token surviving the refreshed source list; a meter whose source details are loading or failed offering a retry, not Connect. The page test also covers the link on plain meters, a manager not seeing the community list or its error left in the shared cache, and a failed eligibility check with retry.
+- **`tests/metering-point-data-card.test.ts`** (was `metering-point-energy-data.test.ts`): impersonation disables source connection and token rotation while preserving CSV import; the metering data link; a push source's one-time token surviving the refreshed source list; a meter whose source details are loading or failed offering a retry, not Connect. The page test also covers the link on plain meters, a manager not seeing the community list or its error left in the shared cache, a failed eligibility check with retry, and a failed source list whose error and Retry go once the feature is switched off.
 - **`tests/layout-nav.test.ts`** (+2) and **`tests/supplementary-owner-status.test.ts`** (+2): the sidebar entry for a
   manager or viewer who holds a flagged meter, and not otherwise; the marker link and panel link on one's own meter.
 - **`tests/system-settings-tabs.test.ts`** (+3): the Functions hint that a flag follows the default, the environment-controlled note with a disabled switch, and the cache invalidation after a toggle. **`tests/route-guard-matrix.test.ts`**: `/me/metering-points` for every role.

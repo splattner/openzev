@@ -380,7 +380,7 @@ describe('destinations', () => {
 
     it('shows an empty state when there are none', async () => {
         setup({ destinations: [] })
-        expect((await render()).textContent).toContain('pages.backups.destinations.empty')
+        expect((await render()).textContent).toContain('pages.backups.destinations.emptyTitle')
     })
 
     it('disables the secret field, and says why, when no encryption key is configured', async () => {
@@ -572,6 +572,50 @@ describe('job list', () => {
 
     it('shows an empty state before the first backup', async () => {
         setup()
-        expect((await render()).textContent).toContain('pages.backups.jobs.empty')
+        expect((await render()).textContent).toContain('pages.backups.jobs.emptyTitle')
+    })
+})
+
+describe('failed section loads', () => {
+    const alertWith = (container: Element, key: string) =>
+        Array.from(container.querySelectorAll<HTMLElement>('[role="alert"]')).find((alert) => alert.textContent?.includes(key))
+
+    it('says backups and destinations could not be loaded instead of showing empty lists, and retries', async () => {
+        setup({ jobs: [completed()] })
+        api.fetchBackupJobs.mockRejectedValueOnce(new Error('offline'))
+        api.fetchBackupDestinations.mockRejectedValueOnce(new Error('offline'))
+        const container = await render()
+
+        expect(alertWith(container, 'pages.backups.jobs.loadError')).toBeDefined()
+        expect(alertWith(container, 'pages.backups.destinations.loadError')).toBeDefined()
+        for (const empty of ['pages.backups.jobs.emptyTitle', 'pages.backups.destinations.emptyTitle', 'pages.backups.restore.noBackupsTitle']) {
+            expect(container.textContent).not.toContain(empty)
+        }
+
+        await click(alertWith(container, 'pages.backups.jobs.loadError')!.querySelector('button'))
+        await click(alertWith(container, 'pages.backups.destinations.loadError')!.querySelector('button'))
+        await waitForCondition(() => button(container, 'pages.backups.jobs.details') !== undefined
+            && alertWith(container, 'pages.backups.jobs.loadError') === undefined
+            && alertWith(container, 'pages.backups.destinations.loadError') === undefined, 'backups and destinations after retry')
+        expect(container.textContent).toContain('nightly-disk')
+    })
+
+    it('says the schedule could not be loaded instead of loading forever, and retries', async () => {
+        setup()
+        api.fetchBackupSchedule.mockRejectedValueOnce(new Error('offline'))
+        const container = await render()
+
+        const alert = alertWith(container, 'pages.backups.schedule.loadError')
+        expect(alert).toBeDefined()
+        await click(alert!.querySelector('button'))
+        await waitForCondition(() => alertWith(container, 'pages.backups.schedule.loadError') === undefined
+            && container.textContent!.includes('pages.backups.schedule.description'), 'schedule after retry')
+    })
+
+    it('says past restores could not be loaded', async () => {
+        setup()
+        api.fetchRestoreJobs.mockRejectedValueOnce(new Error('offline'))
+        const container = await render()
+        expect(alertWith(container, 'pages.backups.restore.historyLoadError')?.querySelector('button')?.textContent).toBe('common.retry')
     })
 })

@@ -1,4 +1,5 @@
 import { act, createElement, useState } from 'react'
+import { MantineProvider } from '@mantine/core'
 import { createRoot } from 'react-dom/client'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -29,7 +30,11 @@ import { ZevEmailTemplateFields } from '../src/components/ZevEmailTemplateFields
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
-function Harness({ initialSubject = 'Subject', initialBody = 'Body', savedSubject, savedBody, readOnly = false }: {
+function Harness(props: Parameters<typeof HarnessFields>[0] = {}) {
+    return createElement(MantineProvider, null, createElement(HarnessFields, props))
+}
+
+function HarnessFields({ initialSubject = 'Subject', initialBody = 'Body', savedSubject, savedBody, readOnly = false }: {
     initialSubject?: string
     initialBody?: string
     savedSubject?: string
@@ -167,7 +172,7 @@ describe('ZEV email template field insertion', () => {
         try {
             act(() => root.render(createElement(Harness)))
             expect(container.querySelector('aside')).toBeNull()
-            expect(container.textContent).toContain('common.loading')
+            expect(container.querySelector('.skeleton-block')).not.toBeNull()
         } finally {
             act(() => root.unmount())
             container.remove()
@@ -198,8 +203,8 @@ describe('ZEV email template field insertion', () => {
         queryState.current = { isError: true }
         const { container, root } = renderHarness({ initialSubject: '', initialBody: '' })
         try {
-            expect(container.querySelectorAll('.error-banner')).toHaveLength(1)
-            expect(container.textContent?.match(/common.error/g)).toHaveLength(1)
+            expect(container.querySelectorAll('.error-banner[role="alert"]')).toHaveLength(1)
+            expect(container.textContent?.match(/pages\.zevSettings\.emailTemplateLoadError/g)).toHaveLength(1)
             const customize = container.querySelector<HTMLButtonElement>(
                 'button[aria-label="pages.zevSettings.emailCustomizeSubject"]',
             )!

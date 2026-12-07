@@ -257,7 +257,7 @@ function FeasibilityCalculator() {
 
                 <div className="page-stack">
                     {mutation.isError && (
-                        <div className="error-banner">{formatApiError(mutation.error, t('pages.feasibility.results.error'))}</div>
+                        <Notice tone="error">{formatApiError(mutation.error, t('pages.feasibility.results.error'))}</Notice>
                     )}
 
                     {!result && !mutation.isError && (

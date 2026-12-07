@@ -17,7 +17,8 @@ export type EmptyStateProps = {
     titleKey: string
     /** i18next interpolation values for `titleKey`. */
     titleOptions?: Record<string, unknown>
-    descriptionKey: string
+    /** Omit when the title and the actions already say everything. */
+    descriptionKey?: string
     /** i18next interpolation values for `descriptionKey`, e.g. a date range known only at render time. */
     descriptionOptions?: Record<string, unknown>
     /** A further line under the description, for text that holds a link. */
@@ -31,9 +32,11 @@ export function EmptyState({ titleKey, titleOptions, descriptionKey, description
     const descId = useId()
 
     return (
-        <section className="card empty-state" aria-labelledby={titleId} aria-describedby={descId}>
+        <section className="card empty-state" aria-labelledby={titleId} aria-describedby={descriptionKey ? descId : undefined}>
             <h3 id={titleId}>{titleOptions ? t(titleKey, titleOptions) : t(titleKey)}</h3>
-            <p id={descId} className="muted">{descriptionOptions ? t(descriptionKey, descriptionOptions) : t(descriptionKey)}</p>
+            {descriptionKey && (
+                <p id={descId} className="muted">{descriptionOptions ? t(descriptionKey, descriptionOptions) : t(descriptionKey)}</p>
+            )}
             {note && <p className="muted">{note}</p>}
             {actions?.length ? (
                 <div className="actions-row actions-row-wrap">

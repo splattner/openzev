@@ -5,6 +5,7 @@ import { useTranslation } from 'react-i18next'
 import { FormModal } from '../../components/FormModal'
 import type { AdminUser } from '../../types/api'
 import { FormModalCancelButton } from '../../components/FormModalFooter'
+import { Notice } from '../../components/Notice'
 
 type LinkAccountModalProps = {
     participantName: string
@@ -48,7 +49,7 @@ export function LinkAccountModal({ participantName, accounts, error, pending, on
                     </select>
                 </label>
 
-                {(validation ?? error) && <div className="error-banner">{validation ?? error}</div>}
+                {(validation ?? error) && <Notice tone="error">{validation ?? error}</Notice>}
 
                 <div className="actions-row actions-row-end actions-row-wrap">
                     <FormModalCancelButton onCancel={onClose} icon={<FontAwesomeIcon icon={faXmark} fixedWidth />} />

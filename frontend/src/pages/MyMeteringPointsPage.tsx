@@ -117,7 +117,9 @@ function MyMeteringPointsView() {
     const hasConnection = (sourcesQuery.data ?? []).some(
         (source) => source.held_by === 'participant' && source.metering_point !== null && eligibleByPoint.has(source.metering_point),
     )
-    const sourcesUnavailable = sourcesQuery.isLoading ? 'loading' : sourcesQuery.isError ? 'error' : undefined
+    // Sources are only fetched with the energy data feature on; a cached failure from before it was switched off stays quiet.
+    const sourcesFailed = energyData.featureOn && sourcesQuery.isError && !sourcesQuery.data
+    const sourcesUnavailable = sourcesQuery.isLoading ? 'loading' : sourcesFailed ? 'error' : undefined
 
     return (
         <>
@@ -128,7 +130,16 @@ function MyMeteringPointsView() {
                 data-pane={selectedSource ? 'open' : 'closed'}
             >
                 <div className="detail-split-list page-stack" hidden={listHidden}>
-                    {sourcesQuery.isError && <div className="error-banner" role="alert">{t('supplementary.section.loadError')}</div>}
+                    {energyData.featureOn && sourcesQuery.isError && sourcesQuery.data && (
+                        <Notice tone="warning" onRetry={() => void sourcesQuery.refetch()} isRetrying={sourcesQuery.isFetching}>
+                            {t('common.refreshError')}
+                        </Notice>
+                    )}
+                    {sourcesFailed && (
+                        <Notice tone="error" onRetry={() => void sourcesQuery.refetch()} isRetrying={sourcesQuery.isFetching}>
+                            {t('supplementary.section.loadError')}
+                        </Notice>
+                    )}
 
                     {isEmpty && (
                         <div className="card">
@@ -156,6 +167,7 @@ function MyMeteringPointsView() {
                             sources={sourcesQuery.data}
                             sourcesUnavailable={sourcesUnavailable}
                             onRetrySources={() => void sourcesQuery.refetch()}
+                            retryingSources={sourcesQuery.isFetching}
                             onOpenSource={openSource}
                             selectedSourceId={selectedSourceId}
                             onConnected={openSource}

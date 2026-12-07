@@ -1,7 +1,7 @@
 import { Skeleton } from '@mantine/core'
 import { useReducedMotion } from '@mantine/hooks'
 
-export type PageSkeletonVariant = 'page' | 'card' | 'cardList' | 'table' | 'tableRows' | 'kpiRow'
+export type PageSkeletonVariant = 'page' | 'card' | 'cardList' | 'table' | 'tableRows' | 'kpiRow' | 'lines'
 
 type PageSkeletonProps = {
     variant: PageSkeletonVariant
@@ -68,6 +68,17 @@ export function PageSkeleton({ variant }: PageSkeletonProps) {
 
     if (variant === 'tableRows') {
         return <TableRows animate={animate} withTitle={false} />
+    }
+
+    if (variant === 'lines') {
+        // A few lines of text without a sheet: a form, a detail or a status line inside a card.
+        return (
+            <div className="skeleton-lines">
+                <Block animate={animate} height={14} width="100%" />
+                <Block animate={animate} height={14} width="85%" />
+                <Block animate={animate} height={14} width="60%" />
+            </div>
+        )
     }
 
     if (variant === 'cardList') {

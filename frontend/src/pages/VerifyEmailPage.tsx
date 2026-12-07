@@ -11,6 +11,7 @@ import { isValidIban, normalizeIban } from '../lib/iban'
 import type { SelfSetupZevInput } from '../types/api'
 import { GridOperatorField } from '../features/zev/GridOperatorField'
 import { GridOperatorSuggestion } from '../features/zev/GridOperatorSuggestion'
+import { Notice } from '../components/Notice'
 
 type Step = 'verifying' | 'error' | 'set-password' | 'create-zev' | 'done'
 
@@ -156,7 +157,7 @@ export function VerifyEmailPage() {
             <div className="center-screen">
                 <div className="card verify-card">
                     <h2>{t('auth.verify.errorTitle')}</h2>
-                    <div className="error-banner">{errorMsg}</div>
+                    <Notice tone="error">{errorMsg}</Notice>
                     <a href="/login" className="button button-outline" style={{ textAlign: 'center' }}>
                         {t('auth.submit')}
                     </a>
@@ -195,7 +196,7 @@ export function VerifyEmailPage() {
                         />
                     </label>
 
-                    {pwError ? <div className="error-banner">{pwError}</div> : null}
+                    {pwError ? <Notice tone="error">{pwError}</Notice> : null}
 
                     <button className="button button-primary" type="submit" disabled={pwLoading}>
                         {pwLoading ? t('common.loading') : t('auth.verify.passwordSubmit')}
@@ -356,7 +357,7 @@ export function VerifyEmailPage() {
                         <small className="muted">{t('auth.verify.zevIbanHint')}</small>
                     </div>
 
-                    {zevError ? <div className="error-banner">{zevError}</div> : null}
+                    {zevError ? <Notice tone="error">{zevError}</Notice> : null}
 
                     <button className="button button-primary" type="submit" disabled={zevLoading}>
                         {zevLoading ? t('common.loading') : t('auth.verify.zevSubmit')}

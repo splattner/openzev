@@ -5,6 +5,7 @@ import { useAuth } from '../../lib/auth'
 import { requestEmailChange } from '../../lib/api/auth'
 import { apiErrorPayload, formatApiError } from '../../lib/api/errors'
 import { useToast } from '../../lib/toast'
+import { Notice } from '../../components/Notice'
 
 /**
  * Changing the address the account signs in with.
@@ -88,7 +89,7 @@ export function EmailChangeForm() {
                             required
                         />
                     </label>
-                    {error && <div className="error-banner">{error}</div>}
+                    {error && <Notice tone="error">{error}</Notice>}
                     <div className="actions-row actions-row-end actions-row-wrap">
                         <button type="button" className="button button-secondary" onClick={() => setOpen(false)}>
                             {t('common.cancel')}

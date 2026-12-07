@@ -253,6 +253,18 @@ describe('MyMeteringPointsPage', () => {
         await waitForCondition(() => container.querySelector('[data-testid="energy-data"]')?.getAttribute('data-unavailable') === expected, `the ${expected} state`)
     })
 
+    it('drops a failed source list and its Retry once the feature is switched off', async () => {
+        api.listSupplementarySources.mockRejectedValue(new Error('boom'))
+        const { container, client } = await mount()
+        await waitForCondition(() => (container.textContent ?? '').includes('supplementary.section.loadError'), 'the source list error')
+
+        api.fetchEligibleOrNull.mockResolvedValue(null)
+        await act(async () => { await client.refetchQueries({ queryKey: queryKeys.metering.supplementaryEligible() }) })
+        await waitForCondition(() => !(container.textContent ?? '').includes('supplementary.section.loadError'), 'the error to go')
+        expect(Array.from(container.querySelectorAll('button')).some((b) => b.textContent?.includes('common.retry'))).toBe(false)
+        expect(api.listSupplementarySources).toHaveBeenCalledTimes(1)
+    })
+
     it('has a sensible empty state for each audience', async () => {
         api.fetchMeteringPoints.mockResolvedValue([])
         api.fetchEligibleOrNull.mockResolvedValue([])

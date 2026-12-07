@@ -8,6 +8,7 @@ import { formatApiError } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { coordinateInput } from '../../lib/pvPlanes'
 import type { Building, BuildingInput, Party } from '../../types/api'
+import { Notice } from '../../components/Notice'
 
 interface Props {
     isOpen: boolean
@@ -202,7 +203,7 @@ export function BuildingFormModal({ isOpen, zevId, building, isPending, onClose,
                     <span>{t('pages.participants.form.notes')}</span>
                     <textarea rows={3} value={values.notes} onChange={(event) => set('notes', event.target.value)} />
                 </label>
-                {error && <div className="error-banner grid-span-full">{error}</div>}
+                {error && <div className="grid-span-full"><Notice tone="error">{error}</Notice></div>}
                 <FormModalFooter onCancel={onClose} isPending={isPending} submitLabel={t(building ? 'common.save' : 'common.create')} />
             </form>
         </FormModal>

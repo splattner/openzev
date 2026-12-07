@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { confirmPasswordReset } from '../lib/api/auth'
 import { formatApiError } from '../lib/api/errors'
+import { Notice } from '../components/Notice'
 
 /**
  * Landing page of the emailed reset link. Public: the token is the authority and
@@ -46,7 +47,7 @@ export function ResetPasswordPage() {
             <div className="center-screen">
                 <div className="card verify-card">
                     <h2>{t('auth.reset.errorTitle')}</h2>
-                    <div className="error-banner">{t('auth.reset.missingToken')}</div>
+                    <Notice tone="error" role="status">{t('auth.reset.missingToken')}</Notice>
                     <Link to="/forgot-password" className="button button-outline" style={{ textAlign: 'center' }}>
                         {t('auth.reset.requestNew')}
                     </Link>
@@ -100,7 +101,7 @@ export function ResetPasswordPage() {
                     />
                 </label>
 
-                {error ? <div className="error-banner">{error}</div> : null}
+                {error ? <Notice tone="error">{error}</Notice> : null}
 
                 <button className="button button-primary" type="submit" disabled={loading}>
                     {loading ? t('common.loading') : t('auth.reset.submit')}

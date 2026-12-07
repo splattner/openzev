@@ -461,13 +461,57 @@ describe('ReportsPage annual report', () => {
         unmount()
     })
 
-    it('shows an error when the report cannot be loaded', async () => {
-        vi.mocked(invoicesApi.fetchAnnualReport).mockRejectedValue(new Error('boom'))
+    it('shows an error when the report cannot be loaded, and the report after a retry', async () => {
+        vi.mocked(invoicesApi.fetchAnnualReport).mockRejectedValueOnce(new Error('boom')).mockResolvedValue(makeReport())
 
         const { container, unmount } = renderReportsPage()
         await flush()
         await flush()
-        expect(container.querySelector('[role="alert"]')?.textContent).toBe('pages.reports.annualReport.error')
+        const alert = container.querySelector('[role="alert"]')
+        expect(alert?.textContent).toContain('pages.reports.annualReport.error')
+        const retry = alert?.querySelector('button')
+        expect(retry?.textContent).toBe('common.retry')
+
+        await act(async () => retry?.click())
+        await flush()
+        expect(container.querySelector('[role="alert"]')).toBeNull()
+        expect(container.querySelector('.kpi-row')).not.toBeNull()
+        unmount()
+    })
+
+    it('offers the owner the import link when no participant has readings', async () => {
+        vi.mocked(invoicesApi.fetchAnnualReport).mockResolvedValue(makeReport({ participants: [] }))
+
+        const { container, unmount } = renderReportsPage()
+        await flush()
+        await flush()
+        const empty = container.querySelector('.empty-state')!
+        expect(empty.textContent).toContain('pages.reports.annualReport.participants.emptyTitle')
+        // The import link says what to do; a description would repeat it.
+        expect(empty.textContent).not.toContain('pages.reports.annualReport.participants.emptyDescription')
+        expect(empty.querySelector('a[href="/metering/imports"]')).not.toBeNull()
+        unmount()
+    })
+
+    it('tells a viewer why no participant is listed, without an import link', async () => {
+        vi.mocked(invoicesApi.fetchAnnualReport).mockResolvedValue(makeReport({ participants: [] }))
+        mockManagedZev.mockReturnValue({
+            selectedZevId: 'zev-1',
+            selectedZev: { id: 'zev-1', name: 'Demo' },
+            managedZevs: [{ id: 'zev-1' }],
+            relation: 'viewer',
+            isLoading: false,
+            isError: false,
+            refetch: vi.fn(),
+        })
+        mockAuth.mockReturnValue({ user: { id: 2, role: 'user' } })
+
+        const { container, unmount } = renderReportsPage()
+        await flush()
+        await flush()
+        const empty = container.querySelector('.empty-state')!
+        expect(empty.textContent).toContain('pages.reports.annualReport.participants.emptyDescription')
+        expect(empty.querySelector('a[href="/metering/imports"]')).toBeNull()
         unmount()
     })
 })

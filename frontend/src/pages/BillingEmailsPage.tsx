@@ -18,6 +18,7 @@ import { useAuth } from '../lib/auth'
 import { useToast } from '../lib/toast'
 import type { EmailLog, Invoice } from '../types/api'
 import { IssueText } from '../components/IssueText'
+import { EmptyState } from '../components/EmptyState'
 
 /** Cross-period email delivery state and its canonical delivery history. */
 
@@ -143,7 +144,10 @@ function BillingEmailsContent() {
         }
     }
 
-    const content = (
+    // Nothing emailed yet: no filter or table to offer.
+    const content = deliveryInvoices.length === 0 ? (
+        <EmptyState titleKey="pages.billingEmails.emptyTitle" descriptionKey="pages.billingEmails.emptyDescription" />
+    ) : (
         <div className="page-stack">
             {failedCount > 0 && (
                 <Notice tone="error" role="status">{t('pages.billingEmails.failedBanner', { count: failedCount })}</Notice>
@@ -162,7 +166,14 @@ function BillingEmailsContent() {
                 </label>
             </div>
 
-            <section className="table-card">
+            {invoices.length === 0 && (
+                <EmptyState
+                    titleKey="pages.billingEmails.noMatchesTitle"
+                    actions={[{ labelKey: 'pages.billingEmails.showAll', variant: 'secondary', onClick: () => setFilter('all') }]}
+                />
+            )}
+
+            <section className="table-card" hidden={invoices.length === 0}>
                 <div className="table-scroll">
                     <table className="billing-workflow-table">
                         <thead>
@@ -175,11 +186,7 @@ function BillingEmailsContent() {
                             </tr>
                         </thead>
                         <tbody>
-                            {invoices.length === 0 ? (
-                                <tr>
-                                    <td colSpan={5} className="muted">{t('pages.billingEmails.empty')}</td>
-                                </tr>
-                            ) : sorting.rows.map((invoice) => (
+                            {sorting.rows.map((invoice) => (
                                 <tr key={invoice.id}>
                                     <td>{invoice.invoice_number}</td>
                                     <td className="billing-period-cell">

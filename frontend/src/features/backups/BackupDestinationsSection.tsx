@@ -28,6 +28,9 @@ import {
     type DestinationFormState,
 } from './backupHelpers'
 import { FormModalCancelButton } from '../../components/FormModalFooter'
+import { EmptyState } from '../../components/EmptyState'
+import { Notice } from '../../components/Notice'
+import { PageSkeleton } from '../../components/PageSkeleton'
 
 const DestinationActionsContext = createContext<{
     testingId: string | null
@@ -251,16 +254,31 @@ export function BackupDestinationsSection({ status }: { status: BackupStatus | u
                     <h3 className="m-0">{t('pages.backups.destinations.title')}</h3>
                     <p className="muted" style={{ margin: '0.25rem 0 0' }}>{t('pages.backups.destinations.description')}</p>
                 </div>
-                <button type="button" className="button button-primary" onClick={openCreate}>
-                    <FontAwesomeIcon icon={faPlus} fixedWidth />
-                    {t('pages.backups.destinations.add')}
-                </button>
+                {destinationsQuery.data && destinations.length === 0 ? null : (
+                    <button type="button" className="button button-primary" onClick={openCreate}>
+                        <FontAwesomeIcon icon={faPlus} fixedWidth />
+                        {t('pages.backups.destinations.add')}
+                    </button>
+                )}
             </div>
 
+            {destinationsQuery.isError && destinationsQuery.data && (
+                <Notice tone="warning" onRetry={() => void destinationsQuery.refetch()} isRetrying={destinationsQuery.isFetching}>
+                    {t('common.refreshError')}
+                </Notice>
+            )}
             {destinationsQuery.isLoading ? (
-                <div className="muted">{t('common.loading')}</div>
+                <PageSkeleton variant="tableRows" />
+            ) : destinationsQuery.isError && !destinationsQuery.data ? (
+                <Notice tone="error" onRetry={() => void destinationsQuery.refetch()} isRetrying={destinationsQuery.isFetching}>
+                    {t('pages.backups.destinations.loadError')}
+                </Notice>
             ) : destinations.length === 0 ? (
-                <div className="muted">{t('pages.backups.destinations.empty')}</div>
+                <EmptyState
+                    titleKey="pages.backups.destinations.emptyTitle"
+                    descriptionKey="pages.backups.destinations.emptyDescription"
+                    actions={[{ labelKey: 'pages.backups.destinations.add', variant: 'primary', icon: faPlus, onClick: openCreate }]}
+                />
             ) : (
                 <div className="table-card">
                     <DestinationActionsContext.Provider value={{
@@ -442,7 +460,7 @@ export function BackupDestinationsSection({ status }: { status: BackupStatus | u
                         label={t('pages.backups.form.enabled')}
                     />
 
-                    {formError && <div className="error-banner">{formError}</div>}
+                    {formError && <Notice tone="error">{formError}</Notice>}
 
                     <div className="actions-row actions-row-end actions-row-wrap">
                         <FormModalCancelButton onCancel={closeModal} disabled={saveMutation.isPending} icon={<FontAwesomeIcon icon={faXmark} fixedWidth />} />

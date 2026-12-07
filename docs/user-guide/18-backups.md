@@ -16,7 +16,9 @@ The activity link opens the platform Audit tab filtered to system events;
 these include other system operations as well as backup and restore events.
 If backup status cannot load, use **Retry**. Destinations, Schedule, Jobs and
 Restore load independently and remain available. A failed status refresh
-keeps the last loaded status visible with a warning.
+keeps the last loaded status visible with a warning. If one of those sections
+cannot load, it says so in its own card with a **Retry** button rather than
+showing an empty list.
 
 The Destinations, Jobs and restore History tables offer sorting when there are
 at least two rows. Click a column header to sort; the first click on Status

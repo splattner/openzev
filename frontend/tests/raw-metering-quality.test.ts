@@ -215,7 +215,8 @@ describe('raw metering reading quality', () => {
         const toggle = Array.from(container.querySelectorAll('button')).find(button => button.textContent === 'Show held observations')
         expect(toggle).toBeDefined()
         await act(async () => toggle?.click())
-        expect(container.textContent).toContain('Failed to load held observations')
+        // A failed refresh keeps the cached list and says it may be stale; either way Retry is offered.
+        expect(container.textContent).toContain(cachedEmpty ? 'Could not refresh' : 'Failed to load held observations')
         api.fetchHeldMeteringReadings.mockResolvedValue({ count: 1, page_size: 50, results: [heldReading()] })
         await act(async () => Array.from(container.querySelectorAll('button')).find(button => button.textContent === 'Retry')?.click())
         await vi.waitFor(() => expect(container.textContent).toContain('9.0000'))

@@ -31,6 +31,9 @@ import {
     restorableBackups,
 } from './backupHelpers'
 import { RestorePlanView } from './RestorePlanView'
+import { EmptyState } from '../../components/EmptyState'
+import { Notice } from '../../components/Notice'
+import { PageSkeleton } from '../../components/PageSkeleton'
 
 const POLL_MS = 3000
 
@@ -144,9 +147,13 @@ export function BackupRestoreSection({ status }: { status?: BackupStatus } = {})
             </div>
 
             {backupsQuery.isLoading ? (
-                <div className="muted">{t('common.loading')}</div>
+                <PageSkeleton variant="lines" />
+            ) : backupsQuery.isError && !backupsQuery.data ? (
+                <Notice tone="error" onRetry={() => void backupsQuery.refetch()} isRetrying={backupsQuery.isFetching}>
+                    {t('pages.backups.jobs.loadError')}
+                </Notice>
             ) : backups.length === 0 ? (
-                <div className="muted">{t('pages.backups.restore.noBackups')}</div>
+                <EmptyState titleKey="pages.backups.restore.noBackupsTitle" descriptionKey="pages.backups.restore.noBackupsDescription" />
             ) : (
                 <form
                     className="page-stack"
@@ -199,7 +206,7 @@ export function BackupRestoreSection({ status }: { status?: BackupStatus } = {})
             )}
 
             {job?.status === 'failed' && (
-                <div className="error-banner">
+                <Notice tone="error">
                     <strong>{t('pages.backups.restore.failed')}</strong>
                     <div>{job.error_message}</div>
                     {'verification_failures' in job.plan_json && (job.plan_json.verification_failures ?? []).length > 0 && (
@@ -209,7 +216,7 @@ export function BackupRestoreSection({ status }: { status?: BackupStatus } = {})
                             ))}
                         </ul>
                     )}
-                </div>
+                </Notice>
             )}
 
             {plan && job && job.status !== 'queued' && job.status !== 'running' && (
@@ -233,11 +240,11 @@ export function BackupRestoreSection({ status }: { status?: BackupStatus } = {})
             {previewReady && plan && (
                 <div className="page-stack" style={{ borderTop: '1px solid var(--border-default)', paddingTop: '1rem' }}>
                     {hardConflicts(plan).length > 0 ? (
-                        <div className="error-banner">{t('pages.backups.restore.blocked')}</div>
+                        <Notice tone="error">{t('pages.backups.restore.blocked')}</Notice>
                     ) : (
                         <>
                             {restoreBlockedByEncryption && (
-                                <div className="error-banner">{t('pages.backups.restore.blockedByEncryption')}</div>
+                                <Notice tone="error">{t('pages.backups.restore.blockedByEncryption')}</Notice>
                             )}
                             <div className="warning-banner">
                                 {plan.zev.exists_now
@@ -294,7 +301,13 @@ export function BackupRestoreSection({ status }: { status?: BackupStatus } = {})
                 </div>
             )}
 
-            <RestoreHistory jobs={historyQuery.data ?? []} loading={historyQuery.isLoading} />
+            {historyQuery.isError && !historyQuery.data ? (
+                <Notice tone="error" onRetry={() => void historyQuery.refetch()} isRetrying={historyQuery.isFetching}>
+                    {t('pages.backups.restore.historyLoadError')}
+                </Notice>
+            ) : (
+                <RestoreHistory jobs={historyQuery.data ?? []} loading={historyQuery.isLoading} />
+            )}
         </section>
     )
 }

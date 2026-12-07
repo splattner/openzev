@@ -7,6 +7,8 @@ import { queryKeys } from '../../lib/api/queryKeys'
 import { formatDateTime, useAppSettings } from '../../lib/appSettings'
 import { useToast } from '../../lib/toast'
 import type { Passkey } from '../../types/api'
+import { Notice } from '../../components/Notice'
+import { PageSkeleton } from '../../components/PageSkeleton'
 import { PasskeysBlock } from './PasskeysBlock'
 import { RecoveryCodesNotice } from './RecoveryCodesNotice'
 import { TotpBlock } from './TotpBlock'
@@ -41,11 +43,17 @@ export function TwoFactorSection({ onRemoveTotp, onRemovePasskey, onRegenerateCo
         onError: (error) => pushToast(formatApiError(error, t('common.error')), 'error'),
     })
 
-    if (statusQuery.isLoading || !statusQuery.data) {
+    if (!statusQuery.data) {
         return (
             <div className="card">
                 <h2>{t('account.mfa.section')}</h2>
-                <p className="muted">{t('common.loading')}</p>
+                {statusQuery.isError ? (
+                    <Notice tone="error" onRetry={() => void statusQuery.refetch()} isRetrying={statusQuery.isFetching}>
+                        {t('account.mfa.loadError')}
+                    </Notice>
+                ) : (
+                    <PageSkeleton variant="lines" />
+                )}
             </div>
         )
     }

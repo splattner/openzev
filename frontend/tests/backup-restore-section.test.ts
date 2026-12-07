@@ -149,7 +149,7 @@ describe('choosing what to restore', () => {
     it('says so when there is no finished backup, and offers no form', async () => {
         setup({ backups: [backup({ status: 'failed', artifact_available: false })] })
         const container = await render()
-        expect(container.textContent).toContain('pages.backups.restore.noBackups')
+        expect(container.textContent).toContain('pages.backups.restore.noBackupsTitle')
         expect(button(container, 'pages.backups.restore.preview')).toBeUndefined()
     })
 

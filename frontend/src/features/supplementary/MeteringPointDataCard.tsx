@@ -7,6 +7,8 @@ import { CapabilityRows } from './CapabilityRows'
 import { ForecastConnectDialog } from './ForecastConnectDialog'
 import { MeterDataBand } from './MeterDataBand'
 import { SupplementarySourceModal, type ConnectCapability } from './SupplementarySourceModal'
+import { Notice } from '../../components/Notice'
+import { PageSkeleton } from '../../components/PageSkeleton'
 
 interface Props {
     point: EligibleMeteringPoint
@@ -17,6 +19,8 @@ interface Props {
     /** The source list is still loading or failed: a source the point is known to have cannot be shown yet. */
     sourcesUnavailable?: 'loading' | 'error'
     onRetrySources?: () => void
+    /** The source list is being fetched again after a retry. */
+    retryingSources?: boolean
     /** Open a source's details: the host shows them beside the cards (SPEC-2026-10-ui-patterns rule A). */
     onOpenSource: (source: SupplementarySource) => void
     /** The source whose details are open, to mark its card and button. */
@@ -32,7 +36,7 @@ interface Props {
  * source is in its pane, which the page owns. The figures are only shown (live) or used for statistics (history), never
  * for billing.
  */
-export function MeteringPointDataCard({ point, description, sources, sourcesUnavailable, onRetrySources, onOpenSource, selectedSourceId, onConnected }: Props) {
+export function MeteringPointDataCard({ point, description, sources, sourcesUnavailable, onRetrySources, retryingSources, onOpenSource, selectedSourceId, onConnected }: Props) {
     const { t } = useTranslation()
     const { isImpersonating } = useAuth()
     const [connecting, setConnecting] = useState<ConnectCapability[] | null>(null)
@@ -80,16 +84,11 @@ export function MeteringPointDataCard({ point, description, sources, sourcesUnav
                         </div>
                     )}
 
-                    {unavailable === 'loading' && <p className="muted m-0">{t('common.loading')}</p>}
+                    {unavailable === 'loading' && <PageSkeleton variant="lines" />}
                     {unavailable === 'error' && (
-                        <div className="error-banner" role="alert">
+                        <Notice tone="error" onRetry={onRetrySources} isRetrying={retryingSources}>
                             {t('supplementary.section.loadError')}
-                            {onRetrySources && (
-                                <button type="button" className="button button-secondary button-compact" onClick={onRetrySources} style={{ marginLeft: '0.75rem' }}>
-                                    {t('common.retry')}
-                                </button>
-                            )}
-                        </div>
+                        </Notice>
                     )}
                     {!unavailable && (
                         <>

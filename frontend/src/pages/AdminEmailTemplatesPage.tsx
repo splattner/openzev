@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useRef, useState } from 'react'
 import { PageSkeleton } from '../components/PageSkeleton'
+import { Notice } from '../components/Notice'
 import { useTranslation } from 'react-i18next'
 import { PageHeader } from '../components/PageHeader'
 import {
@@ -126,7 +127,16 @@ function EmailTemplateEditor({ templateKey }: { templateKey: EmailTemplateKey })
                     <p className="muted">{t('admin.emailTemplates.magicLinkLanguageNote')}</p>
                 )}
                 {query.isLoading && <PageSkeleton variant="card" />}
-                {query.isError && <p className="error-banner">{t('common.error')}</p>}
+                {query.isError && !query.data && (
+                    <Notice tone="error" onRetry={() => void query.refetch()} isRetrying={query.isFetching}>
+                        {t('admin.templateLoadError')}
+                    </Notice>
+                )}
+                {query.isError && query.data && (
+                    <Notice tone="warning" onRetry={() => void query.refetch()} isRetrying={query.isFetching}>
+                        {t('common.refreshError')}
+                    </Notice>
+                )}
                 {query.data && (
                     <>
                         <TemplateSourceStatus
@@ -134,7 +144,7 @@ function EmailTemplateEditor({ templateKey }: { templateKey: EmailTemplateKey })
                             changed={saved !== null && !equalEmailDraft({ subject, body }, saved)}
                             description={t(templateKey === 'invoice_email' ? 'admin.platformInvoiceEmailScope' : 'admin.platformTemplateScope')}
                         />
-                        {mutationError && <p className="error-banner" role="alert">{mutationError}</p>}
+                        {mutationError && <Notice tone="error">{mutationError}</Notice>}
                         <label>
                             <span>{t('admin.emailTemplates.subject')}</span>
                             <input
@@ -187,11 +197,9 @@ function EmailTemplateEditor({ templateKey }: { templateKey: EmailTemplateKey })
                     content={`${subject}\n${body}`}
                     onInsert={busy ? undefined : handleInsert}
                 />
-            ) : query.isError ? (
-                <p className="error-banner" role="alert">{t('common.error')}</p>
-            ) : (
-                <p className="muted" role="status">{t('common.loading')}</p>
-            )}
+            ) : query.isLoading ? (
+                <PageSkeleton variant="card" />
+            ) : null}
         </div>
         {dialog && <ConfirmDialog {...dialog} isLoading={dialogLoading} onConfirm={handleConfirm} onCancel={handleCancel} />}
         </>

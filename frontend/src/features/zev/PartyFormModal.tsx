@@ -4,6 +4,7 @@ import { FormModal } from '../../components/FormModal'
 import { FormModalFooter } from '../../components/FormModalFooter'
 import { TITLE_KEYS } from '../../lib/participantTitle'
 import type { Party, PartyInput } from '../../types/api'
+import { Notice } from '../../components/Notice'
 
 const EMPTY: PartyInput = {
     kind: 'person',
@@ -138,7 +139,7 @@ export function PartyFormModal({ isOpen, party, isPending, onClose, onSubmit }: 
                 {party && party.participations.length > 0 && (
                     <p className="muted grid-span-full m-0">{t('pages.participants.form.sharedPartyHint')}</p>
                 )}
-                {error && <div className="error-banner grid-span-full">{error}</div>}
+                {error && <div className="grid-span-full"><Notice tone="error">{error}</Notice></div>}
                 <FormModalFooter onCancel={onClose} isPending={isPending} submitLabel={t(party ? 'common.save' : 'common.create')} />
             </form>
         </FormModal>

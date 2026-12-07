@@ -32,6 +32,9 @@ import {
     isDownloadable,
     verificationState,
 } from './backupHelpers'
+import { EmptyState } from '../../components/EmptyState'
+import { Notice } from '../../components/Notice'
+import { PageSkeleton } from '../../components/PageSkeleton'
 
 const POLL_MS = 3000
 const VERIFICATION_RANK = { failed: 0, checking: 1, never: 2, ok: 3 }
@@ -374,18 +377,27 @@ export function BackupJobsSection({ status }: { status: BackupStatus | undefined
                     </button>
                 </div>
                 {blocked && status && (
-                    <div className="error-banner">
+                    <Notice tone="error" role="status">
                         {status.encryption_key_problem
                             ? t('pages.backups.jobs.blockedKeyProblem', { problem: status.encryption_key_problem })
                             : t('pages.backups.jobs.blocked')}
-                    </div>
+                    </Notice>
                 )}
             </form>
 
+            {jobsQuery.isError && jobsQuery.data && (
+                <Notice tone="warning" onRetry={() => void jobsQuery.refetch()} isRetrying={jobsQuery.isFetching}>
+                    {t('common.refreshError')}
+                </Notice>
+            )}
             {jobsQuery.isLoading ? (
-                <div className="muted">{t('common.loading')}</div>
+                <PageSkeleton variant="tableRows" />
+            ) : jobsQuery.isError && !jobsQuery.data ? (
+                <Notice tone="error" onRetry={() => void jobsQuery.refetch()} isRetrying={jobsQuery.isFetching}>
+                    {t('pages.backups.jobs.loadError')}
+                </Notice>
             ) : jobs.length === 0 ? (
-                <div className="muted">{t('pages.backups.jobs.empty')}</div>
+                <EmptyState titleKey="pages.backups.jobs.emptyTitle" />
             ) : (
                 <div className="table-card">
                     <JobActionsContext.Provider value={{

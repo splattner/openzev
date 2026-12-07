@@ -543,7 +543,7 @@ export function AdminAccountsPage({ embedded = false }: { embedded?: boolean }) 
                     <div className="muted grid-span-full">
                         {t('pages.accounts.createModal.passwordHint')}
                     </div>
-                    {createUserError && <div className="error-banner grid-span-full">{createUserError}</div>}
+                    {createUserError && <div className="grid-span-full"><Notice tone="error">{createUserError}</Notice></div>}
 
                     <div className="actions-row actions-row-end actions-row-wrap grid-span-full">
                         <FormModalCancelButton onCancel={() => setShowCreateUserModal(false)} icon={<FontAwesomeIcon icon={faXmark} fixedWidth />} />
@@ -589,7 +589,7 @@ export function AdminAccountsPage({ embedded = false }: { embedded?: boolean }) 
                     <div className="muted grid-span-full">
                         {editingSelf ? t('pages.accounts.editModal.selfRoleNotice') : t('pages.accounts.editModal.roleHint')}
                     </div>
-                    {editUserError && <div className="error-banner grid-span-full">{editUserError}</div>}
+                    {editUserError && <div className="grid-span-full"><Notice tone="error">{editUserError}</Notice></div>}
 
                     <div className="actions-row actions-row-end actions-row-wrap grid-span-full">
                         <FormModalCancelButton onCancel={() => setShowEditUserModal(false)} icon={<FontAwesomeIcon icon={faXmark} fixedWidth />} />

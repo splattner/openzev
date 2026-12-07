@@ -625,6 +625,9 @@ not exclusively backups).
 Initial event loading uses `PageSkeleton tableRows`; failure uses `Notice`
 with retry. Cached events remain visible on refetch failure, and a failed
 empty result is not also presented as an empty dataset.
+The detail pane follows the same rule: a `lines` skeleton while the event
+loads, and `Notice tone="error"` (`pages.auditLogs.detail.loadError`) with
+**Retry** when it cannot be loaded.
 Each event name is a keyboard-operable button opening its detail pane;
 clicking the row remains available.
 

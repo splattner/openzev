@@ -3,6 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { confirmEmailChange } from '../lib/api/auth'
+import { Notice } from '../components/Notice'
 
 type Step = 'confirming' | 'done' | 'error'
 
@@ -51,7 +52,7 @@ export function ConfirmEmailChangePage() {
                 {step === 'error' && (
                     <>
                         <h2>{t('auth.emailChange.errorTitle')}</h2>
-                        <div className="error-banner">{t('auth.emailChange.errorMessage')}</div>
+                        <Notice tone="error">{t('auth.emailChange.errorMessage')}</Notice>
                     </>
                 )}
                 {step !== 'confirming' && (

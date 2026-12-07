@@ -1,4 +1,5 @@
 import { describe, expect, it, beforeEach, afterEach, vi } from 'vitest'
+import { MantineProvider } from '@mantine/core'
 import { act, createElement, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -92,7 +93,8 @@ function render(log: ImportLog | null, focusCorrections = false) {
             createElement(
                 QueryClientProvider,
                 { client: queryClient },
-                createElement(ImportProtocolModal, { log, focusCorrections, onClose: () => undefined }),
+                createElement(MantineProvider, null,
+                    createElement(ImportProtocolModal, { log, focusCorrections, onClose: () => undefined })),
             ),
         )
     })
