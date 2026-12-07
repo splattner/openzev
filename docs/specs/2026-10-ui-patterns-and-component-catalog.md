@@ -468,7 +468,10 @@ SPEC-2026-04 §7.3 stays the reference: primary, secondary, overflow, destructiv
   Omit controls that cannot have an effect. An action that is temporarily
   unavailable but useful to discover may remain disabled with an explanation
   near the control; a tooltip may supplement but is never the only route
-  (§10.3 rule 8).
+  (§10.3 rule 8). In an `ActionMenu` that explanation is the item's `hint`,
+  shown under its label; the item stays reachable by keyboard and is announced
+  as unavailable (the participant row's *Send onboarding link* without an
+  email address).
 
 **Shipped (phase 7).** The invoice access-link revoke button and the
 confirm dialog's dangerous confirm use `button button-danger`; the metering-point

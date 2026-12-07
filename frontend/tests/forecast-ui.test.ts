@@ -268,7 +268,70 @@ describe('PvPlanesDialog', () => {
         await renderWithProviders(createElement(PvPlanesDialog, { point, canWrite: false, onClose: vi.fn() }), cleanups)
         await waitForCondition(() => dialog()!.textContent?.includes('South') === true, 'the planes')
         expect(buttonWith(dialog()!, 'pages.meteringPoints.planes.add')).toBeUndefined()
-        expect(buttonWith(dialog()!, 'common.edit')).toBeUndefined()
-        expect(buttonWith(dialog()!, 'common.delete')).toBeUndefined()
+        expect(dialog()!.querySelector('[aria-label^="common.editNamed"]')).toBeNull()
+        expect(dialog()!.querySelector('[aria-label^="common.deleteNamed"]')).toBeNull()
+    })
+
+    const deleteButton = () => dialog()!.querySelector<HTMLButtonElement>('[aria-label^="common.deleteNamed"]')!
+    const confirmation = () => document.querySelector<HTMLElement>('.confirm-dialog')
+
+    it('deletes a plane only once the confirmation naming it is accepted', async () => {
+        zev.fetchPvPlanes.mockResolvedValue([plane()])
+        zev.deletePvPlane.mockResolvedValue(undefined)
+        await renderWithProviders(createElement(PvPlanesDialog, { point, canWrite: true, onClose: vi.fn() }), cleanups)
+        await waitForCondition(() => dialog()!.textContent?.includes('South') === true, 'the planes')
+        // Icon-only row actions, each named with the plane.
+        expect(dialog()!.querySelector('[aria-label^="common.editNamed"]')!.getAttribute('aria-label')).toContain('South')
+        expect(deleteButton().getAttribute('aria-label')).toContain('South')
+
+        await act(async () => { deleteButton().focus(); deleteButton().click() })
+        expect(confirmation()!.textContent).toContain('pages.meteringPoints.planes.deleteMessage')
+        expect(confirmation()!.textContent).toContain('South')
+        await act(async () => confirmation()!.querySelector<HTMLButtonElement>('.button-secondary')!.click())
+        expect(confirmation()).toBeNull()
+        expect(zev.deletePvPlane).not.toHaveBeenCalled()
+        // Cancelling returns to the Delete button it came from.
+        expect(document.activeElement).toBe(deleteButton())
+
+        zev.fetchPvPlanes.mockResolvedValue([])
+        await act(async () => deleteButton().click())
+        await act(async () => confirmation()!.querySelector<HTMLButtonElement>('.button-danger')!.click())
+        await waitForCondition(() => confirmation() === null, 'the confirmation closes')
+        expect(zev.deletePvPlane).toHaveBeenCalledWith('mp-1', 'pl-1')
+        expect(pushToast).toHaveBeenCalledWith('pages.meteringPoints.planes.deleted', 'success')
+        await waitForCondition(() => dialog()!.textContent?.includes('pages.meteringPoints.planes.empty') === true, 'the row is gone')
+        // The row went with its button: focus stays inside the roof-plane dialog.
+        expect(dialog()!.contains(document.activeElement)).toBe(true)
+    })
+
+    it('closes the form of a plane that is deleted while it is being edited', async () => {
+        zev.fetchPvPlanes.mockResolvedValue([plane()])
+        zev.deletePvPlane.mockResolvedValue(undefined)
+        await renderWithProviders(createElement(PvPlanesDialog, { point, canWrite: true, onClose: vi.fn() }), cleanups)
+        await waitForCondition(() => dialog()!.textContent?.includes('South') === true, 'the planes')
+        await act(async () => dialog()!.querySelector<HTMLButtonElement>('[aria-label^="common.editNamed"]')!.click())
+        expect(dialog()!.querySelector('form')).not.toBeNull()
+
+        await act(async () => deleteButton().click())
+        await act(async () => confirmation()!.querySelector<HTMLButtonElement>('.button-danger')!.click())
+        await waitForCondition(() => dialog()!.querySelector('form') === null, 'the form closes')
+    })
+
+    it('says that a delete failed, not that a save did', async () => {
+        zev.fetchPvPlanes.mockResolvedValue([plane()])
+        zev.deletePvPlane.mockRejectedValue(apiError({}))
+        await renderWithProviders(createElement(PvPlanesDialog, { point, canWrite: true, onClose: vi.fn() }), cleanups)
+        await waitForCondition(() => dialog()!.textContent?.includes('South') === true, 'the planes')
+        await act(async () => deleteButton().click())
+        await act(async () => confirmation()!.querySelector<HTMLButtonElement>('.button-danger')!.click())
+        await waitForCondition(() => pushToast.mock.calls.length > 0, 'the failure')
+        expect(pushToast).toHaveBeenCalledWith('pages.meteringPoints.planes.deleteFailed', 'error')
+    })
+
+    it('offers no Add until the planes are known', async () => {
+        zev.fetchPvPlanes.mockReturnValue(new Promise(() => {}))
+        await renderWithProviders(createElement(PvPlanesDialog, { point, canWrite: true, onClose: vi.fn() }), cleanups)
+        expect(dialog()!.querySelector('.skeleton-table-rows')).not.toBeNull()
+        expect(buttonWith(dialog()!, 'pages.meteringPoints.planes.add')).toBeUndefined()
     })
 })

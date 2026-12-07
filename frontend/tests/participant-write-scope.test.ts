@@ -188,19 +188,44 @@ it('opens a deep link to an ended participation on the Ended tab', async () => {
 })
 
 const onboarding = [
-    { name: 'send', run: () => state.cards!.onSendOnboardingLink('pA') },
-    { name: 'copy', run: () => state.cards!.onCopyOnboardingLink('pA') },
-    { name: 'revoke', run: () => state.cards!.onRevokeOnboardingLink('pA') },
+    { name: 'send', run: () => state.cards!.onSendOnboardingLink('pA'), confirmed: false },
+    { name: 'copy', run: () => state.cards!.onCopyOnboardingLink('pA'), confirmed: false },
+    { name: 'revoke', run: () => state.cards!.onRevokeOnboardingLink('pA', 'Name A'), confirmed: true },
 ]
 const link = { onboarding_url: 'https://example.test/onboard/A', onboarding_expires_at: null }
+/** Start an onboarding action; revoke must ask first, send and copy must not. */
+async function start({ run, confirmed }: { run: () => void; confirmed: boolean }) {
+    act(() => run())
+    const accept = container.querySelector<HTMLButtonElement>('.confirm-dialog .button-danger')
+    expect(accept !== null).toBe(confirmed)
+    if (accept) await act(async () => accept.click())
+}
+
+it('asks before revoking an onboarding link, and revokes nothing when cancelled', async () => {
+    state.onboardingWrite.mockResolvedValue(link)
+    act(() => state.cards!.onRevokeOnboardingLink('pA', 'Name A'))
+    const confirmation = container.querySelector('.confirm-dialog')!
+    expect(confirmation.textContent).toContain('pages.participants.revokeOnboardingMessage')
+    expect(confirmation.querySelector('h3')!.textContent).toBe('pages.participants.revokeOnboardingTitle')
+    expect(confirmation.querySelector('.button-danger')!.textContent).toBe('pages.participants.revokeOnboardingConfirm')
+    expect(state.onboardingWrite).not.toHaveBeenCalled()
+    await act(async () => confirmation.querySelector<HTMLButtonElement>('.button-secondary')!.click())
+    expect(container.querySelector('.confirm-dialog')).toBeNull()
+    expect(state.onboardingWrite).not.toHaveBeenCalled()
+
+    await start({ run: () => state.cards!.onRevokeOnboardingLink('pA', 'Name A'), confirmed: true })
+    await waitForCondition(() => state.toast.mock.calls.length > 0, 'revoke toast')
+    expect(state.onboardingWrite).toHaveBeenCalledTimes(1)
+    expect(state.toast).toHaveBeenCalledWith('pages.participants.messages.onboardingLinkRevoked', 'success')
+})
 for (const change of ['community', 'permission', 'account'] as const) {
     for (const outcome of ['success', 'error'] as const) {
-        it.each(onboarding)(`ignores an old $name onboarding ${outcome} after changing ${change}`, async ({ run }) => {
+        it.each(onboarding)(`ignores an old $name onboarding ${outcome} after changing ${change}`, async (action) => {
             let resolve!: (value: typeof link) => void
             let reject!: (error: Error) => void
             state.onboardingWrite.mockReturnValue(new Promise((done, fail) => { resolve = done; reject = fail }))
             const invalidate = vi.spyOn(client, 'invalidateQueries')
-            act(() => run())
+            await start(action)
             await waitForCondition(() => state.onboardingWrite.mock.calls.length > 0, 'onboarding request sent')
             if (change === 'community') state.zevId = 'B'
             if (change === 'permission') state.relation = 'viewer'
@@ -217,6 +242,17 @@ for (const change of ['community', 'permission', 'account'] as const) {
             expect(invalidate).not.toHaveBeenCalledWith({ queryKey: queryKeys.zev.participants('B') })
         })
     }
+    it(`drops an open revoke confirmation after changing ${change}`, async () => {
+        state.onboardingWrite.mockResolvedValue(link)
+        act(() => state.cards!.onRevokeOnboardingLink('pA', 'Name A'))
+        expect(container.querySelector('.confirm-dialog')).not.toBeNull()
+        if (change === 'community') state.zevId = 'B'
+        if (change === 'permission') state.relation = 'viewer'
+        if (change === 'account') state.userId = 2
+        await render()
+        expect(container.querySelector('.confirm-dialog')).toBeNull()
+        expect(state.onboardingWrite).not.toHaveBeenCalled()
+    })
     it(`clears an existing onboarding URL after changing ${change}`, async () => {
         state.onboardingWrite.mockResolvedValue(link)
         act(() => state.cards!.onCopyOnboardingLink('pA'))
@@ -263,16 +299,16 @@ it('rejects a participant write queued before its scope changes', async () => {
 it.each(onboarding.filter(action => action.name !== 'revoke').flatMap(action => [
     { ...action, code: 'own_login_required', message: 'ownLoginRequired' },
     { ...action, code: 'login_setup_required', message: 'loginSetupRequired' },
-]))('localizes $code for $name', async ({ run, code, message }) => {
+]))('localizes $code for $name', async ({ code, message, ...action }) => {
     state.onboardingWrite.mockRejectedValue({ isAxiosError: true, response: { data: { code, error: 'Server fallback' } } })
-    act(() => run())
+    await start(action)
     await waitForCondition(() => state.toast.mock.calls.length > 0, 'refusal toast')
     expect(state.toast).toHaveBeenCalledWith(`pages.participants.messages.${message}`, 'error')
 })
 
-it.each(onboarding)('keeps ordinary $name error messages', async ({ run }) => {
+it.each(onboarding)('keeps ordinary $name error messages', async (action) => {
     state.onboardingWrite.mockRejectedValue({ isAxiosError: true, response: { data: { detail: 'Network failure' } } })
-    act(() => run())
+    await start(action)
     await waitForCondition(() => state.toast.mock.calls.length > 0, 'failure toast')
     expect(state.toast).toHaveBeenCalledWith('Network failure', 'error')
 })

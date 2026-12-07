@@ -838,7 +838,8 @@ positive coverage and maintenance-link permissions.
   `DataTable` with current fetch state, last error/time and reuse counts. Its
   icon-only ellipsis `ActionMenu` (named with the source label, with a hover/focus
   tooltip) opens history or source-filtered audit activity, queues refresh
-  or supported backfill, re-checks discovered capabilities (§10.3's
+  or backfill (the backfill item is absent, not disabled, while
+  `supports_backfill` is false), re-checks discovered capabilities (§10.3's
   `recheck`, for correcting a wrongly-negative `supports_backfill`), edits
   configuration (including enabling/disabling scheduled refreshes), and opens
   the guarded typed confirmation form for either

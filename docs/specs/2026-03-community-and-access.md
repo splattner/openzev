@@ -1256,7 +1256,9 @@ the account's role everywhere.
   everywhere*, *Deactivate*/*Activate* (toggles `is_active`; not offered on
   the admin's own row — the server refuses deactivating yourself, §6.3),
   *Delete*. *Delete* is disabled while the account belongs to any community
-  (`canDeleteAccount`, mirroring the server's guard) and is not offered for
+  (`canDeleteAccount`, mirroring the server's guard), saying why under its label
+  (`pages.accounts.deleteNeedsNoMemberships`; `tests/admin-accounts-delete.test.ts`),
+  and is not offered for
   the admin's own row.
 - **Activation:** follows the
   [dialog contract](2026-04-frontend-management-page-design.md#dialog-behavior)

@@ -214,6 +214,7 @@ export function MeteringPointRow({
       label: t('common.delete'),
       icon: <FontAwesomeIcon icon={faTrash} fixedWidth />,
       disabled: point.history_protected || deleteMeteringPointPending || dialogLoading,
+      hint: point.history_protected ? t('pages.meteringPoints.deleteNeedsNoHistory') : undefined,
       danger: true,
       onClick: () =>
         confirm({

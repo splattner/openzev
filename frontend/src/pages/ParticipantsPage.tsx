@@ -422,6 +422,18 @@ export function ParticipantsPage() {
         })
     }
 
+    function confirmRevokeOnboardingLink(participantId: string, displayName: string) {
+        confirm({
+            title: t('pages.participants.revokeOnboardingTitle'),
+            message: t('pages.participants.revokeOnboardingMessage', { name: displayName }),
+            confirmText: t('pages.participants.revokeOnboardingConfirm'),
+            isDangerous: true,
+            onConfirm: () => {
+                if (scope.canWrite && isCurrent(scope)) revokeLinkMutation.mutate({ participantId, scope })
+            },
+        })
+    }
+
     return (
         <div className="page-stack">
             {header}
@@ -476,7 +488,7 @@ export function ParticipantsPage() {
                 onDeliverContract={deliverContractToInbox}
                 onSendOnboardingLink={(participantId) => sendLinkMutation.mutate({ participantId, scope })}
                 onCopyOnboardingLink={(participantId) => copyLinkMutation.mutate({ participantId, scope })}
-                onRevokeOnboardingLink={(participantId) => revokeLinkMutation.mutate({ participantId, scope })}
+                onRevokeOnboardingLink={confirmRevokeOnboardingLink}
                 onConfirmDelete={confirmDeleteParticipant}
                 canLinkAccount={accountLinking.canLink}
                 canUnlinkAccount={accountLinking.canUnlink}
@@ -484,7 +496,7 @@ export function ParticipantsPage() {
                 onUnlinkAccount={(participant, name) =>
                     accountLinking.confirmUnlink(participant, name, participant.account_username ?? '')}
                 accountActionPending={accountLinking.pending || dialogLoading}
-                onboardingLinkPending={onboardingLinkPending}
+                onboardingLinkPending={onboardingLinkPending || dialogLoading}
                 deletePendingOrDialogLoading={deleteMutation.isPending || dialogLoading}
                 focusParticipantId={highlightedId}
                 readOnly={!canWriteSelectedCommunity}

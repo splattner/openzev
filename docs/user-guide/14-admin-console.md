@@ -110,13 +110,13 @@ Each row's menu offers:
 - **View fetch log** — audit events for this source only (fetch outcomes,
   edits, and destructive actions).
 - **Fetch now** / **Fetch available history** — queue an immediate refresh,
-  or a backfill of everything the endpoint still has. Backfill is disabled
-  when the endpoint does not support ranged history requests.
+  or a backfill of everything the endpoint still has. **Fetch available
+  history** only appears when the endpoint supports ranged history requests.
 - **Re-check capabilities** — re-probes the endpoint to correct how OpenZEV
   talks to it (in particular, whether it supports ranged/history requests)
   without changing the source's URL, protocol version, or billed component.
-  Useful if backfill looked unsupported at creation but the endpoint was
-  simply empty at that moment.
+  Useful if backfill looked unsupported at creation (so **Fetch available
+  history** is missing) but the endpoint was simply empty at that moment.
 - **Edit** — change the source's display label. The endpoint, protocol
   version, and billed component/product cannot be changed in place; create a
   new source instead so two price series are never mixed under one label.

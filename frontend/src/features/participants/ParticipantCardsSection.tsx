@@ -57,7 +57,7 @@ type ParticipantCardsSectionProps = {
     onDeliverContract: (participant: Participant) => void
     onSendOnboardingLink: (participantId: string) => void
     onCopyOnboardingLink: (participantId: string) => void
-    onRevokeOnboardingLink: (participantId: string) => void
+    onRevokeOnboardingLink: (participantId: string, displayName: string) => void
     onConfirmDelete: (participant: Participant, displayName: string) => void
     /** Admin-only: attach an existing account, or detach the linked one. */
     canLinkAccount: boolean
@@ -274,6 +274,7 @@ export function ParticipantCardsSection({
                                     label: t('pages.participants.sendOnboardingLink'),
                                     icon: <FontAwesomeIcon icon={faEnvelope} fixedWidth />,
                                     disabled: onboardingLinkPending || !participant.email,
+                                    hint: participant.email ? undefined : t('pages.participants.sendOnboardingLinkNeedsEmail'),
                                     onClick: () => onSendOnboardingLink(participant.id),
                                 })
                                 menuItems.push({
@@ -289,7 +290,8 @@ export function ParticipantCardsSection({
                                         label: t('pages.participants.revokeOnboardingLink'),
                                         icon: <FontAwesomeIcon icon={faBan} fixedWidth />,
                                         disabled: onboardingLinkPending,
-                                        onClick: () => onRevokeOnboardingLink(participant.id),
+                                        danger: true,
+                                        onClick: () => onRevokeOnboardingLink(participant.id, displayName),
                                     })
                                 }
 

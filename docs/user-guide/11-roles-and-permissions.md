@@ -345,7 +345,8 @@ Open **More** on an account row for:
   **Activate** it again later. Not offered on your own row: OpenZEV refuses to
   let you deactivate yourself, since it would sign you out with no way back in
   except another administrator.
-- **Delete** — only available for accounts that do not belong to a community.
+- **Delete** — only available for accounts that do not belong to a community; otherwise
+  the menu says to remove the account from all communities.
   Unlink the account from its participant first. An account that is a
   community's last manager cannot be deleted either: give someone else manager
   access first. If the account's relationships change while deletion is waiting,
@@ -444,6 +445,9 @@ Afterwards, signing in with your password asks for the 6-digit code as a second 
 **Use a recovery code instead** if you don't have your phone. The same code is asked when you sign in
 through an emailed invoice link or onboarding link. Signing in through an external identity provider
 is unaffected unless the administrator requires the provider to assert a second factor.
+
+**Regenerate codes** under **Recovery codes** asks you to confirm first: your current codes stop
+working immediately, and the new ones are shown only once.
 
 > **Note:** Adding a passkey protects your password too. Signing in with your password (or an
 > emailed link) then asks for a second step: a recovery code if you only have a passkey, or the

@@ -525,7 +525,9 @@ The **Security** tab's two-factor card contains:
   and an "Add a passkey" button calling `navigator.credentials.create()`.
 - **Authenticator app** — status, an "Set up" flow showing the QR (`qr_svg`) alongside the
   typed secret, and a confirm field.
-- **Recovery codes** — remaining count, a regenerate action, and a one-time display at the top of
+- **Recovery codes** — remaining count, a regenerate action that asks first, because the codes the
+  user saved stop working immediately (`ConfirmDialog`, `account.mfa.regenerateConfirmTitle` /
+  `regenerateConfirmMessage`; the page owns it through `TwoFactorSection`'s `onRegenerateCodes`), and a one-time display at the top of
   the section (`RecoveryCodesNotice`, the shared `SecretReveal`) with copy and download actions and a
   warning that the codes will not be shown again. **Saved, remove** clears them from the page.
 - Queries: `useQuery({ queryKey: queryKeys.auth.mfa(), queryFn: fetchMfaStatus })`. Every
@@ -856,6 +858,9 @@ an account with no factor must behave exactly as it does today.
 | `passkey button is hidden when PublicKeyCredential is absent` | Feature detection |
 | `recovery-code toggle swaps the input and its validation` | 6-digit vs 10-char |
 | `enrolment gate blocks after grace, is dismissible before` | Both branches |
+
+`frontend/tests/account-recovery-codes.test.ts`: on the account page, regenerating after a cancelled
+confirmation writes nothing; after an accepted one it writes once and shows the new codes.
 
 Plus `npm run lint`, `npm run lint:style`, the hex sweep, `npm run test:unit`, `npm run build`.
 

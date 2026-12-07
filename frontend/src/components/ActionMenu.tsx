@@ -11,6 +11,11 @@ export interface ActionMenuItem {
     iconButtonLabel?: string
     onClick: () => void
     disabled?: boolean
+    /**
+     * Why a disabled item cannot run yet, and how to make it possible; shown under the label.
+     * Such an item stays reachable by keyboard and is announced as unavailable (`aria-disabled`).
+     */
+    hint?: string
     danger?: boolean
     section?: string
 }
@@ -40,6 +45,8 @@ function ActionTrigger({ direct, ...props }: ComponentPropsWithRef<'button'> & {
 export function ActionMenu({ label, items, icon, iconOnly = false, compact = true, actionKey }: ActionMenuProps) {
     const triggerRef = useRef<HTMLButtonElement>(null)
     const availableItems = useMemo(() => items.filter((item) => !item.disabled), [items])
+    // An item that explains itself keeps the menu open-able even when nothing in it can run.
+    const explainedItems = useMemo(() => items.filter((item) => item.disabled && item.hint), [items])
     const renderedItems = useMemo(() => {
         return items.map((item, index) => {
             const previousSection = index > 0 ? items[index - 1]?.section : undefined
@@ -54,11 +61,12 @@ export function ActionMenu({ label, items, icon, iconOnly = false, compact = tru
     }, [items])
 
     // Keep the trigger mounted when a refresh turns a menu into a direct action.
-    const single = iconOnly && items.length === 1 ? items[0] : undefined
+    // A lone item with a reason stays a menu, so the reason can be read.
+    const single = iconOnly && items.length === 1 && explainedItems.length === 0 ? items[0] : undefined
     const iconLabel = single?.icon ? single.iconButtonLabel : undefined
     const onlyIcon = single ? !!iconLabel : iconOnly
     const buttonIcon = single ? single.icon : icon
-    const disabled = single ? single.disabled : availableItems.length === 0
+    const disabled = single ? single.disabled : availableItems.length === 0 && explainedItems.length === 0
     const [opened, setOpened] = useState(false)
     if (single && opened) setOpened(false)
     const tooltip = onlyIcon ? (single ? iconLabel : label) : undefined
@@ -97,25 +105,42 @@ export function ActionMenu({ label, items, icon, iconOnly = false, compact = tru
                 </Menu.Target>
             </ActionTooltip>
             {!single && <Menu.Dropdown className="action-menu-dropdown">
-                {renderedItems.map(({ item, showSection, showDivider }) => (
+                {renderedItems.map(({ item, showSection, showDivider }) => {
+                    // Mantine skips disabled items in arrow-key navigation; one with a reason must
+                    // stay focusable, so it is only marked unavailable and does nothing when chosen.
+                    const explained = !!(item.disabled && item.hint)
+                    const className = [
+                        item.danger ? 'action-menu-item-danger' : '',
+                        explained ? 'action-menu-item-unavailable' : '',
+                    ].filter(Boolean).join(' ') || undefined
+                    return (
                     <Fragment key={item.key}>
                         {showDivider && <Menu.Divider />}
                         {showSection && <Menu.Label>{item.section}</Menu.Label>}
                         <Menu.Item
-                            disabled={item.disabled}
+                            disabled={explained ? undefined : item.disabled}
+                            aria-disabled={explained || undefined}
+                            closeMenuOnClick={explained ? false : undefined}
                             leftSection={item.icon ? <span className="menu-item-icon" aria-hidden="true">{item.icon}</span> : undefined}
-                            className={item.danger ? 'action-menu-item-danger' : undefined}
+                            className={className}
                             onClick={() => {
+                                if (explained) return
                                 // The menu unmounts with the focused item, so a dialog opened from it
                                 // would remember nothing to return to; hand focus to the trigger first.
                                 triggerRef.current?.focus()
                                 item.onClick()
                             }}
                         >
-                            {item.label}
+                            {item.hint ? (
+                                <>
+                                    <span className="action-menu-item-label">{item.label}</span>
+                                    <span className="action-menu-item-hint">{item.hint}</span>
+                                </>
+                            ) : item.label}
                         </Menu.Item>
                     </Fragment>
-                ))}
+                    )
+                })}
             </Menu.Dropdown>}
         </Menu>
     )

@@ -14,6 +14,7 @@ import { TotpBlock } from './TotpBlock'
 interface Props {
     onRemoveTotp: (onConfirm: () => void) => void
     onRemovePasskey: (passkey: Passkey, onConfirm: () => void) => void
+    onRegenerateCodes: (onConfirm: () => void) => void
 }
 
 /**
@@ -21,7 +22,7 @@ interface Props {
  * recovery codes together, because recovery codes belong to the account, not
  * to one factor. Spec 2026-09-two-factor-authentication.md §7.2.
  */
-export function TwoFactorSection({ onRemoveTotp, onRemovePasskey }: Props) {
+export function TwoFactorSection({ onRemoveTotp, onRemovePasskey, onRegenerateCodes }: Props) {
     const { t } = useTranslation()
     const { pushToast } = useToast()
     const queryClient = useQueryClient()
@@ -79,7 +80,7 @@ export function TwoFactorSection({ onRemoveTotp, onRemovePasskey }: Props) {
                         type="button"
                         className="button button-secondary"
                         disabled={regenerateMutation.isPending}
-                        onClick={() => regenerateMutation.mutate()}
+                        onClick={() => onRegenerateCodes(() => regenerateMutation.mutate())}
                     >
                         {regenerateMutation.isPending ? t('common.saving') : t('account.mfa.regenerateCodes')}
                     </button>

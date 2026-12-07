@@ -7,6 +7,7 @@ import { MantineProvider } from '@mantine/core'
 import { MemoryRouter } from 'react-router-dom'
 import { AdminDynamicSourcesPanel } from '../src/pages/AdminDynamicSourcesPanel'
 import { queryKeys } from '../src/lib/api/queryKeys'
+import { waitForCondition } from './helpers/waitForCondition'
 import { api } from '../src/lib/api/client'
 import {
   clearDynamicSourcePrices,
@@ -121,6 +122,39 @@ it('sorts source reuse by total links and keeps equal totals tied', async () => 
     expect(labels()).toEqual(['Both', 'Tariffs', 'Communities'])
     await act(async () => button.click())
     expect(labels()).toEqual(['Tariffs', 'Communities', 'Both'])
+  } finally {
+    act(() => root.unmount())
+    container.remove()
+    client.clear()
+  }
+})
+
+it('offers a backfill only for a source that supports range queries', async () => {
+  const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } })
+  client.setQueryData(queryKeys.tariffs.dynamicSources(), [
+    source({ id: 'ranged', label: 'Ranged', supports_backfill: true }),
+    source({ id: 'today', label: 'Today only', supports_backfill: false }),
+  ])
+  const container = document.createElement('div')
+  document.body.append(container)
+  const root = createRoot(container)
+  const menuItems = async (label: string) => {
+    const trigger = container.querySelector<HTMLButtonElement>(`tbody button[aria-label="common.actions: ${label}"]`)!
+    await act(async () => trigger.click())
+    await waitForCondition(() => document.querySelector('[role="menuitem"]') !== null, 'menu items')
+    const items = Array.from(document.querySelectorAll('[role="menuitem"]')).map(item => item.textContent)
+    await act(async () => trigger.click())
+    await waitForCondition(() => document.querySelector('[role="menuitem"]') === null, 'menu closed')
+    return items
+  }
+  try {
+    await act(async () => root.render(createElement(MemoryRouter, {},
+      createElement(MantineProvider, {}, createElement(QueryClientProvider, { client }, createElement(AdminDynamicSourcesPanel))))))
+    expect(await menuItems('Ranged')).toContain('pages.dynamicSources.fetchBackfill')
+    const todayOnly = await menuItems('Today only')
+    expect(todayOnly).not.toContain('pages.dynamicSources.fetchBackfill')
+    // The way to correct a wrongly-negative detection stays.
+    expect(todayOnly).toContain('pages.dynamicSources.recheckAction')
   } finally {
     act(() => root.unmount())
     container.remove()

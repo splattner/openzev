@@ -1063,7 +1063,11 @@ Shipped in PR 3b; Solar Manager live arrived with PR 4 and the forecast with PR 
   any capability is offered while another remains.
 - **Roof planes** (`features/meteringPoints/PvPlanesDialog.tsx`): the metering-point menu of a producing or bidirectional point
   has **Roof planes** while the live view is on (managers; viewers read). One dialog lists the planes ("8.50 kWp, tilt 25°,
-  facing south") with Edit and Delete and a form for name, peak power (kWp), tilt and direction (degrees, 0 south, 90 west,
+  facing south"); a writer gets icon-only Edit (pencil) and Delete (bin) per plane (`IconActionButton`, named
+  `common.editNamed`/`common.deleteNamed` with the plane's name). Delete asks first through `ConfirmDialog` (`isDangerous`,
+  `planes.deleteTitle`, `planes.deleteMessage` naming the plane and its summary); deleting the plane whose form is open
+  closes the form, and a failed delete says so (`planes.deleteFailed`). While the planes load, the dialog shows the
+  `tableRows` `PageSkeleton`, and **Add roof plane** appears only once they are known. Below the list is a form for name, peak power (kWp), tilt and direction (degrees, 0 south, 90 west,
   -90 east, 180 north); `planeInput` checks the same ranges as the server before asking it (`lib/pvPlanes.ts`). The form is
   `noValidate`: after the first save a message by the field (`planeFieldProblems`, `planes.errors.kwp|tilt|azimuth`) names
   what is missing or out of range, so the browser's own tooltip never appears. Cancel comes before Save. The note that
@@ -1336,7 +1340,8 @@ pure tier rule), `SnapshotTierTests`, `SnapshotSplitTests`, `ManagerPointsTests`
 - PR 5 landed `tests/forecast-helpers.test.ts` (12 tests: rows and bands, `hasForecast`, the peak window that is next, today and
   tomorrow in Zurich time, the range in local clock times, `planeInput` ranges, `azimuthLabelKey` for the eight directions,
   `coordinateInput`, `sourceFor` and `forecastEligible`) and `tests/forecast-ui.test.ts` (the chart's text, a partial sum, `ForecastConnectDialog` for a manager, a holder, a refusal and the
-  existing Solar Manager connection, `PvPlanesDialog` lists, adds, refuses an impossible value and is read-only). `tests/my-energy.test.ts`
+  existing Solar Manager connection, `PvPlanesDialog` lists, adds, refuses an impossible value, deletes only after confirmation with focus kept in the dialog,
+  closes the form of a deleted plane, reports a failed delete, offers no Add while loading, and is read-only). `tests/my-energy.test.ts`
   gained the forecast rows of `todayRows`, the forecast in Today without live data, the Tomorrow tab (shown, absent without
   tomorrow hours or on a dark day) and no request while live data is off.
 - PR 3a landed `tests/live-energy-card.test.ts` (12 tests: the three tiers' texts, the single

@@ -439,7 +439,8 @@ A forecast needs three things, set up in three places:
 
 1. **Roof planes** of the plant: size (kWp), tilt and direction. In the metering point list, open the
    menu of the producing metering point and choose **Roof planes**; a plant on an east and a west roof has
-   two. Direction is 0 for south, 90 for west, -90 for east and 180 for north.
+   two. Direction is 0 for south, 90 for west, -90 for east and 180 for north. Each plane has an edit
+   (pencil) and a delete (bin) button; deleting asks you to confirm first.
 2. **The building's location**, in the building's settings (latitude and longitude; **Locate from
    address** fills them in, and sends the address to OpenStreetMap's Nominatim service to do so). The
    roof planes dialog tells you while the location is still missing, with a button to the building.

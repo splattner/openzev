@@ -1,8 +1,13 @@
 import { useState, type FormEvent } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { faPen, faTrash } from '@fortawesome/free-solid-svg-icons'
+import { ConfirmDialog, consumeReportedError, useConfirmDialog } from '../../components/ConfirmDialog'
 import { FormModal } from '../../components/FormModal'
+import { IconActionButton } from '../../components/IconActionButton'
 import { Notice } from '../../components/Notice'
+import { PageSkeleton } from '../../components/PageSkeleton'
 import { formatApiError } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { createPvPlane, deletePvPlane, fetchPvPlanes, updatePvPlane } from '../../lib/api/zev'
@@ -31,6 +36,7 @@ export function PvPlanesDialog({ point, canWrite, building, onEditBuilding, onCl
     const { t } = useTranslation()
     const { pushToast } = useToast()
     const queryClient = useQueryClient()
+    const { dialog, confirm, handleConfirm, handleCancel, isLoading: dialogLoading } = useConfirmDialog()
     const [editing, setEditing] = useState<string | 'new' | null>(null)
     const [draft, setDraft] = useState<PlaneDraft>(emptyDraft())
     const [error, setError] = useState<string | null>(null)
@@ -58,12 +64,28 @@ export function PvPlanesDialog({ point, canWrite, building, onEditBuilding, onCl
     })
     const remove = useMutation({
         mutationFn: (id: string) => deletePvPlane(point.id, id),
-        onSuccess: () => {
+        onSuccess: (_, id) => {
+            // An open form for the deleted plane would save to nothing.
+            setEditing((current) => (current === id ? null : current))
             pushToast(t('pages.meteringPoints.planes.deleted'), 'success')
             refresh()
         },
-        onError: (failure) => pushToast(formatApiError(failure, t('pages.meteringPoints.planes.saveFailed')), 'error'),
+        onError: (failure) => pushToast(formatApiError(failure, t('pages.meteringPoints.planes.deleteFailed')), 'error'),
     })
+
+    const planeName = (plane: PvPlane) => plane.label || t('pages.meteringPoints.planes.unnamed')
+    const planeSummary = (plane: PvPlane) => t('pages.meteringPoints.planes.summary', {
+        kwp: plane.peak_power_kwp, tilt: plane.tilt_deg, direction: t(azimuthLabelKey(plane.azimuth_deg)),
+    })
+    function confirmDelete(plane: PvPlane) {
+        confirm({
+            title: t('pages.meteringPoints.planes.deleteTitle'),
+            message: t('pages.meteringPoints.planes.deleteMessage', { name: planeName(plane), summary: planeSummary(plane) }),
+            confirmText: t('common.delete'),
+            isDangerous: true,
+            onConfirm: () => consumeReportedError(remove.mutateAsync(plane.id)),
+        })
+    }
 
     function open(id: string | 'new', values: PlaneDraft) {
         setEditing(id)
@@ -84,31 +106,39 @@ export function PvPlanesDialog({ point, canWrite, building, onEditBuilding, onCl
     const full = rows.length >= PLANE_LIMITS.maxPerPoint
 
     return (
+        <>
         <FormModal isOpen size="md" title={t('pages.meteringPoints.planes.title', { meter: point.meter_id })} onClose={onClose}>
             <div className="dialog-stack">
                 <p className="muted m-0">{t('pages.meteringPoints.planes.intro')}</p>
                 {planes.isError && <Notice tone="error" onRetry={() => void planes.refetch()}>{t('pages.meteringPoints.planes.loadFailed')}</Notice>}
-                {planes.isPending && <p className="muted m-0">{t('common.loading')}</p>}
+                {planes.isPending && <PageSkeleton variant="tableRows" />}
                 {planes.data && rows.length === 0 && editing !== 'new' && <p className="m-0">{t('pages.meteringPoints.planes.empty')}</p>}
                 {rows.length > 0 && (
                     <ul className="dialog-list">
                         {rows.map((plane) => (
                             <li key={plane.id} className="actions-row actions-row-wrap actions-row-between">
                                 <span>
-                                    <strong>{plane.label || t('pages.meteringPoints.planes.unnamed')}</strong>
+                                    <strong>{planeName(plane)}</strong>
                                     {' · '}
-                                    {t('pages.meteringPoints.planes.summary', {
-                                        kwp: plane.peak_power_kwp, tilt: plane.tilt_deg, direction: t(azimuthLabelKey(plane.azimuth_deg)),
-                                    })}
+                                    {planeSummary(plane)}
                                 </span>
                                 {canWrite && (
                                     <span className="actions-row">
-                                        <button type="button" className="button button-secondary button-compact" onClick={() => open(plane.id, draftOf(plane))}>
-                                            {t('common.edit')}
-                                        </button>
-                                        <button type="button" className="button button-danger button-compact" disabled={remove.isPending} onClick={() => remove.mutate(plane.id)}>
-                                            {t('common.delete')}
-                                        </button>
+                                        <IconActionButton
+                                            label={t('common.editNamed', { name: planeName(plane) })}
+                                            disabled={remove.isPending && remove.variables === plane.id}
+                                            onClick={() => open(plane.id, draftOf(plane))}
+                                        >
+                                            <FontAwesomeIcon icon={faPen} fixedWidth />
+                                        </IconActionButton>
+                                        <IconActionButton
+                                            label={t('common.deleteNamed', { name: planeName(plane) })}
+                                            danger
+                                            disabled={remove.isPending || dialogLoading}
+                                            onClick={() => confirmDelete(plane)}
+                                        >
+                                            <FontAwesomeIcon icon={faTrash} fixedWidth />
+                                        </IconActionButton>
                                     </span>
                                 )}
                             </li>
@@ -149,7 +179,7 @@ export function PvPlanesDialog({ point, canWrite, building, onEditBuilding, onCl
                         </div>
                     </form>
                 )}
-                {canWrite && !editing && (
+                {canWrite && !editing && planes.data && (
                     <div className="actions-row">
                         <button type="button" className="button button-primary" disabled={full} onClick={() => open('new', emptyDraft())}>
                             {t('pages.meteringPoints.planes.add')}
@@ -169,5 +199,7 @@ export function PvPlanesDialog({ point, canWrite, building, onEditBuilding, onCl
                 )}
             </div>
         </FormModal>
+        {dialog && <ConfirmDialog {...dialog} isLoading={dialogLoading} onConfirm={handleConfirm} onCancel={handleCancel} />}
+        </>
     )
 }

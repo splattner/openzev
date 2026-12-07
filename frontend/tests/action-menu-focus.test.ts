@@ -93,3 +93,54 @@ it('names a standalone icon and retains the action’s disabled state and focus 
     await waitForCondition(() => document.querySelector('[role="tooltip"]') === null, 'tooltip closes while disabled')
     expect(container.querySelector('button')).toBe(button)
 })
+
+async function openMenu() {
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!
+    await act(async () => trigger.click())
+    await waitForCondition(() => document.querySelector('[role="menuitem"]') !== null, 'open menu')
+    return document
+}
+const itemNamed = (menu: ParentNode, name: string) =>
+    Array.from(menu.querySelectorAll<HTMLButtonElement>('[role="menuitem"]')).find((item) => item.textContent?.startsWith(name))!
+
+it('keeps an unavailable item with a reason reachable by keyboard, but it does nothing', async () => {
+    const send = vi.fn()
+    await act(async () => root.render(createElement(MantineProvider, null,
+        createElement(ActionMenu, {
+            label: 'More',
+            items: [
+                { key: 'edit', label: 'Edit', onClick: () => {} },
+                { key: 'send', label: 'Send link', disabled: true, hint: 'Add an email address under Edit.', onClick: send },
+                { key: 'gone', label: 'Delete', disabled: true, onClick: () => {} },
+            ],
+        }))))
+    const menu = await openMenu()
+    const item = itemNamed(menu, 'Send link')
+    expect(item.disabled).toBe(false)
+    expect(item.getAttribute('aria-disabled')).toBe('true')
+    expect(item.querySelector('.action-menu-item-hint')?.textContent).toBe('Add an email address under Edit.')
+    // A disabled item without a reason keeps Mantine's disabled state.
+    expect(itemNamed(menu, 'Delete').disabled).toBe(true)
+
+    // Mantine's arrow keys move among `[data-menu-item]:not([data-disabled])` that are not `disabled`.
+    expect(item.matches('[data-menu-item]:not([data-disabled])')).toBe(true)
+    expect(itemNamed(menu, 'Delete').matches('[data-menu-item]:not([data-disabled])')).toBe(false)
+
+    await act(async () => item.click())
+    expect(send).not.toHaveBeenCalled()
+    expect(document.querySelector('[role="menu"]')).not.toBeNull()
+})
+
+it('lets a menu whose only items are unavailable open, to show why', async () => {
+    await act(async () => root.render(createElement(MantineProvider, null,
+        createElement(ActionMenu, {
+            label: 'More actions', iconOnly: true,
+            icon: createElement(FontAwesomeIcon, { icon: faEllipsis }),
+            items: [{ key: 'delete', label: 'Delete', disabled: true, hint: 'Remove this account from all communities.', onClick: () => {} }],
+        }))))
+    // A lone item with a reason does not collapse to a disabled button.
+    const trigger = container.querySelector<HTMLButtonElement>('button[aria-haspopup="menu"]')!
+    expect(trigger.disabled).toBe(false)
+    const menu = await openMenu()
+    expect(itemNamed(menu, 'Delete').textContent).toContain('Remove this account from all communities.')
+})
