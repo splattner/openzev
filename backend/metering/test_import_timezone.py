@@ -16,7 +16,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import UserRole
 from metering.importers.sdatch_importer import _parse_ts_strict
-from metering.models import ImportLog, MeterReading
+from metering.models import ImportLog, MeterReading, ReadingResolution
 from metering.testing import preview_csv, upload_csv
 from testing.helpers import authenticate as auth, make_user, create_managed_zev
 from zev.models import MeteringPoint, MeteringPointType
@@ -208,6 +208,38 @@ class ImportTimezoneTests(TestCase):
         self._daily([_daily_row("2026-07-01", ["1", "2"])], 2, timestamp_timezone="UTC")
 
         self.assertEqual(self._timestamps(), [_utc(2026, 7, 1), _utc(2026, 7, 1, 0, 15)])
+
+    def test_daily_totals_use_the_declared_midnight_and_reject_extra_values(self):
+        cases = (
+            ("2026-07-01", "Europe/Zurich", _utc(2026, 6, 30, 22)),
+            ("2026-03-29", "Europe/Zurich", _utc(2026, 3, 28, 23)),
+            ("2026-10-25", "Europe/Zurich", _utc(2026, 10, 24, 22)),
+            ("2026-03-29", "UTC", _utc(2026, 3, 29)),
+        )
+        for day, zone, midnight in cases:
+            with self.subTest(day=day, zone=zone):
+                fields = dict(
+                    zev_id=str(self.zev.id), format_profile="daily_15min", col_timestamp="date",
+                    col_energy_start="2", interval_minutes="1440", values_count="2", timestamp_timezone=zone,
+                )
+                for values in (["1", "0"], ["", "2"], ["1", ""]):
+                    content = ("meter_id,date,total,extra\n" + _daily_row(day, values)).encode()
+                    preview = preview_csv(self.client, "daily.csv", content, **fields)
+                    upload = upload_csv(self.client, "daily.csv", content, **fields)
+                    self.assertEqual(preview.status_code, 200)
+                    self.assertEqual(upload.status_code, 201)
+                    self.assertEqual(preview.data["errors"], upload.data["errors"])
+                    if values[1]:
+                        self.assertIn("first interval column", upload.data["errors"][0]["error"])
+                        self.assertEqual(upload.data["rows_imported"], 0)
+                        self.assertFalse(MeterReading.objects.exists())
+                    else:
+                        self.assertEqual(upload.data["errors"], [])
+                        self.assertEqual(upload.data["rows_imported"], 1)
+                        reading = MeterReading.objects.get()
+                        self.assertEqual(reading.timestamp, midnight)
+                        self.assertEqual(reading.resolution, ReadingResolution.DAILY)
+                        reading.delete()
 
     def test_daily_profile_dst_start_accepts_92_of_96_with_empty_missing_hour(self):
         values = ["1"] * 96

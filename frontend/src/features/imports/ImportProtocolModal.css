@@ -50,6 +50,10 @@
   white-space: nowrap;
 }
 
+.correction-history-resolution {
+  white-space: normal;
+}
+
 .correction-history-document {
   min-width: 12rem;
   max-width: 18rem;

@@ -224,6 +224,97 @@ class DetectCsvSettingsTests(TestCase):
         self.assertEqual(settings["values_count"], 96)
         self.assertEqual(settings["interval_minutes"], 15)
 
+    def test_half_hour_profile_keeps_column_mapping_without_suggesting_an_interval(self):
+        rows = _daily_rows(slots=48)
+        labels = ";".join(f"{minutes // 60:02d}:{minutes % 60:02d}" for minutes in range(0, 1440, 30))
+        for content in (rows, f"meter_id;date;{labels}\n{rows}"):
+            with self.subTest(has_header=content != rows):
+                result = self.detect(content)
+                self.assertTrue(result["detected"])
+                self.assertEqual(result["undetected"], ["interval_minutes"])
+                self.assertEqual(result["unsupported_interval_minutes"], 30)
+                self.assertEqual(result["settings"]["format_profile"], "daily_15min")
+                self.assertEqual(result["settings"]["values_count"], 48)
+                self.assertIsNone(result["settings"]["interval_minutes"])
+
+    def test_spring_day_without_clock_headings_requires_an_interval(self):
+        for slots in (23, 46, 92):
+            row = _daily_rows(days=("29.03.2026",), slots=slots)
+            header = "meter_id;date;" + ";".join(f"v{i}" for i in range(slots))
+            for content in (row, f"{header}\n{row}"):
+                with self.subTest(slots=slots, header=content != row):
+                    result = self.detect(content)
+                    self.assertTrue(result["detected"])
+                    self.assertEqual(result["undetected"], ["interval_minutes"])
+                    self.assertNotIn("unsupported_interval_minutes", result)
+                    self.assertEqual(result["settings"]["values_count"], slots)
+                    self.assertIsNone(result["settings"]["interval_minutes"])
+
+        content = _daily_rows(days=("29.03.2026",), slots=23)
+        settings = self.detect(content)["settings"]
+        fields = self.import_fields({**settings, "interval_minutes": 60})
+        response = upload_csv(self.client, "spring.csv", content.encode(), **fields)
+        self.assertEqual(response.data["rows_imported"], 23)
+        self.assertEqual(MeterReading.objects.filter(resolution="hourly").count(), 23)
+
+    def test_shared_hourly_settings_cannot_truncate_a_second_file(self):
+        def profile(step):
+            headings = ";".join(f"{m // 60:02d}:{m % 60:02d}" for m in range(0, 1440, step))
+            return f"meter_id;date;{headings}\n" + _daily_rows(slots=1440 // step)
+
+        fields = self.import_fields(self.detect(profile(60))["settings"])
+        for step in (15, 30):
+            with self.subTest(step=step):
+                self.assert_rejected_profile(profile(step), fields, "clock headings")
+
+    def assert_rejected_profile(self, content, fields, reason):
+        preview = preview_csv(self.client, "data.csv", content.encode(), **fields)
+        upload = upload_csv(self.client, "data.csv", content.encode(), **fields)
+        self.assertIn(reason, preview.data["errors"][0]["error"])
+        self.assertEqual(upload.data["errors"], preview.data["errors"])
+        self.assertEqual(upload.data["rows_imported"], 0)
+        self.assertFalse(MeterReading.objects.exists())
+
+    def test_headerless_second_file_cannot_discard_even_one_reading(self):
+        fields = self.import_fields(self.detect(_daily_rows(slots=24))["settings"])
+        row = _daily_rows(slots=24, days=("01.02.2026",))
+        for count, suffix in ((13, ""), (24, ";0"), (24, ";" * 72 + "1"), (24, ";1" * 72)):
+            with self.subTest(count=count, suffix=suffix):
+                self.assert_rejected_profile(row + suffix, {**fields, "values_count": count}, "Extra interval columns")
+
+    def test_ordinary_day_checks_each_clock_heading(self):
+        hours = [f"{h:02d}:00" for h in range(24)]
+        for case, labels in (
+            ("duplicate", hours[:3] + ["02:00"] + hours[4:]),
+            ("missing", hours[:3] + hours[4:]),
+            ("swapped", hours[:3] + ["04:00", "03:00"] + hours[5:]),
+        ):
+            with self.subTest(case=case):
+                content = "meter_id;date;" + ";".join(labels) + "\n" + _daily_rows(slots=len(labels))
+                fields = self.import_fields(self.detect(content)["settings"])
+                self.assert_rejected_profile(content, fields, "clock headings")
+
+    def test_hourly_clock_headings_use_the_selected_zone_and_spring_layout(self):
+        for zone, hours in (
+            ("UTC", range(1, 25)),
+            ("Europe/Zurich", [0, 1, *range(3, 24)]),
+            ("Europe/Zurich", range(24)),
+        ):
+            with self.subTest(zone=zone, hours=hours):
+                header = "meter_id;date;" + ";".join(f"{h:02d}:00" for h in hours)
+                values = ["1"] * len(hours)
+                if zone == "Europe/Zurich" and len(hours) == 24:
+                    values[2] = values[-1] = ""
+                content = header + "\nM1;29.03.2026;" + ";".join(values)
+                fields = self.import_fields(self.detect(content)["settings"])
+                fields["timestamp_timezone"] = zone
+                result = upload_csv(self.client, "spring.csv", content.encode(), **fields)
+                self.assertEqual(result.data["errors"], [])
+                self.assertEqual(result.data["rows_imported"], values.count("1"))
+                if zone == "Europe/Zurich":
+                    self.assertTrue(MeterReading.objects.filter(timestamp=datetime(2026, 3, 29, 1, tzinfo=timezone.utc)).exists())
+                MeterReading.objects.all().delete()
+
     def test_numeric_meter_ids_are_still_the_meter_column(self):
         settings = self.detect("meter;date;kwh\n12345;01.02.2026;1.5\n12345;02.02.2026;2.5\n")["settings"]
         self.assertEqual(settings["column_map"]["meter_id"], "meter")

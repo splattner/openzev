@@ -29,7 +29,7 @@ from .engine import (
     DynamicPriceGapError,
     DynamicTariffError,
     generate_invoice,
-    preflight_dynamic_prices,
+    preflight_invoice_generation,
 )
 
 
@@ -269,7 +269,7 @@ def test_bulk_preflight_checks_price_use_timestamps_not_the_full_tariff_window(o
 
 
 @pytest.mark.django_db
-def test_bulk_preflight_skips_reading_scan_without_dynamic_tariffs():
+def test_bulk_preflight_skips_price_requirements_without_dynamic_tariffs():
     participant = factories.ParticipantFactory(valid_from=date(2026, 1, 1))
     factories.TariffFactory(
         zev=participant.zev, energy_type=EnergyType.GRID,
@@ -277,7 +277,7 @@ def test_bulk_preflight_skips_reading_scan_without_dynamic_tariffs():
     )
 
     with patch("invoices.engine._billable_energy_types_by_reading") as requirements:
-        preflight_dynamic_prices(
+        preflight_invoice_generation(
             participant.zev, date(2026, 1, 1), date(2026, 1, 31),
         )
 
@@ -342,7 +342,7 @@ def test_bulk_preflight_checks_dynamic_grid_price_used_by_a_percentage_tariff():
     )
 
     with pytest.raises(DynamicPriceGapError) as error:
-        preflight_dynamic_prices(
+        preflight_invoice_generation(
             participant.zev, date(2026, 1, 1), date(2026, 1, 31),
         )
 
@@ -381,7 +381,7 @@ def test_bulk_preflight_ignores_dynamic_grid_base_for_zero_percentage_tariff():
         energy_kwh=Decimal("10"), direction="out",
     )
 
-    preflight_dynamic_prices(
+    preflight_invoice_generation(
         participant.zev, date(2026, 1, 1), date(2026, 1, 31),
     )
 
@@ -389,7 +389,7 @@ def test_bulk_preflight_ignores_dynamic_grid_base_for_zero_percentage_tariff():
 @pytest.mark.django_db
 def test_bulk_preflight_does_not_disclose_other_owners_sources(owner_client):
     participant, _tariff, _source, _point = setup_billing()
-    with patch("invoices.views.preflight_dynamic_prices") as preflight:
+    with patch("invoices.views.preflight_invoice_generation") as preflight:
         response = owner_client.post(
             "/api/v1/invoices/invoices/generate-all/",
             {

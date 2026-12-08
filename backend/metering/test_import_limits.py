@@ -166,6 +166,18 @@ class CsvLimitTests(TestCase):
             self.client, "iv.csv", csv_bytes, format_profile="daily_15min", interval_minutes="0", zev_id=str(self.zev.id))
         self.assertEqual(resp.status_code, 400)
 
+    def test_unrepresentable_daily_intervals_are_rejected(self):
+        csv_bytes = b"meter_id,date,00:00,00:30\nCH-X,2026-01-01,1,2\n"
+        for request in (preview_csv, upload_csv):
+            with self.subTest(request=request.__name__):
+                resp = request(
+                    self.client, "half-hour.csv", csv_bytes, format_profile="daily_15min",
+                    col_timestamp="date", col_energy_start="2", interval_minutes="30", values_count="2",
+                    zev_id=str(self.zev.id),
+                )
+                self.assertEqual(resp.status_code, 400, resp.data)
+                self.assertIn("15, 60 or 1440 minutes", resp.data["error"])
+
 
 class BackendUploadCapTests(TestCase):
     """Backend MAX_UPLOAD_BYTES; the frontend mirror is asserted in

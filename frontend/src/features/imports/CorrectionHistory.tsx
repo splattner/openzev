@@ -6,10 +6,16 @@ import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { fetchImportLog } from '../../lib/api/metering'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { formatMeteringTimestamp } from '../../lib/meteringLabels'
-import type { ImportLog } from '../../types/api'
+import type { ImportLog, SdatReadingChange } from '../../types/api'
+import { DAILY_PROFILE_INTERVALS } from './importUtils'
 
 // Client-side pagination bounds rendering, not storage or transfer.
 const CHANGE_PAGE_SIZE = 50
+
+function intervalOnly(change: SdatReadingChange) {
+    return change.old_resolution !== undefined && change.new_resolution !== undefined
+        && change.old_energy === change.new_energy
+}
 
 // List responses omit reading_changes; load retained events from detail.
 export function CorrectionHistory({ log, focusOnLoad, period }: {
@@ -55,6 +61,10 @@ export function CorrectionHistory({ log, focusOnLoad, period }: {
     const currentPage = Math.min(page, pageCount - 1)
     const visibleChanges = sorting.rows.slice(currentPage * CHANGE_PAGE_SIZE, (currentPage + 1) * CHANGE_PAGE_SIZE)
     const metadataOnly = changes.length > 0 && changes.every((change) => change.kind === 'metadata')
+    const resolutionLabel = (resolution: string) => {
+        const option = DAILY_PROFILE_INTERVALS.find((entry) => entry.resolution === resolution)
+        return option ? t(option.label) : resolution || '—'
+    }
 
     useEffect(() => {
         if (focusOnLoad && !detailQuery.isPending) {
@@ -142,7 +152,9 @@ export function CorrectionHistory({ log, focusOnLoad, period }: {
                                                         : t('pages.imports.preview.directionOut')}
                                                 </td>
                                                 <td>
-                                                    {t(`pages.imports.protocol.corrections.kinds.${change.kind}`)}
+                                                    {intervalOnly(change)
+                                                        ? t('pages.imports.protocol.corrections.resolutionOnly')
+                                                        : t(`pages.imports.protocol.corrections.kinds.${change.kind}`)}
                                                     {change.promoted && (
                                                         <div className="muted correction-history-promoted">
                                                             {t('pages.imports.protocol.corrections.promoted')}
@@ -150,11 +162,20 @@ export function CorrectionHistory({ log, focusOnLoad, period }: {
                                                     )}
                                                 </td>
                                                 <td className="correction-history-values">
-                                                    <span className="muted">{change.old_energy === null
-                                                        ? t('pages.imports.protocol.corrections.noPreviousValue')
-                                                        : `${change.old_energy} kWh`}</span>
-                                                    {' → '}
+                                                    {!intervalOnly(change) && (
+                                                        <>
+                                                            <span className="muted">{change.old_energy === null
+                                                                ? t('pages.imports.protocol.corrections.noPreviousValue')
+                                                                : `${change.old_energy} kWh`}</span>
+                                                            {' → '}
+                                                        </>
+                                                    )}
                                                     <strong>{`${change.new_energy} kWh`}</strong>
+                                                    {change.old_resolution !== undefined && change.new_resolution !== undefined && (
+                                                        <div className="correction-history-resolution">
+                                                            {resolutionLabel(change.old_resolution)} → {resolutionLabel(change.new_resolution)}
+                                                        </div>
+                                                    )}
                                                 </td>
                                                 <td className="correction-history-document">
                                                     {change.source_document_id || '—'}

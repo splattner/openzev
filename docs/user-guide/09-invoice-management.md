@@ -393,6 +393,16 @@ community stops watching the previous period.
 
 The system calculates energy allocation and applies tariffs, creating a **Draft** invoice.
 
+Consumption and production readings in a community must use the same interval
+for the whole billing period. Statutory feed-in premium billing requires
+quarter-hour readings. Daily totals match production and consumption across
+the whole day, even if they occurred at different times. Static tariffs use
+the rate at the reading start for the entire interval. Use finer readings
+to distinguish time bands or match simultaneous use.
+
+For older hourly imports, see
+[Repairing older hourly imports](05-metering-import.md#repairing-older-hourly-imports).
+
 Concurrent generation requests for the same participant run in sequence.
 The regeneration rules below apply to overlapping billing periods.
 
