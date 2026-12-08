@@ -33,6 +33,9 @@ per-kWh levies and per-metering-point fees. Shares are weighted by each
 participant's **allocation weight** (`allocation_weight`): equal split is the
 special case where all weights are equal, not a separate mode.
 
+A community share does not create a personal meter assignment. Only the
+assignment holder's row tracks that meter's expected readings.
+
 **Decision note.** Community-meter costs are allocated using a positive,
 unitless participant `allocation_weight`. The system derives each participant's
 allocation share by normalizing eligible participants' weights at the applicable
@@ -700,11 +703,11 @@ The feature and performance regression coverage is listed below:
 | `test_tiny_weight_bills_almost_nothing` | Negligible-weight member (0.0001 of 1.0001) |
 | `test_an_indivisible_weighted_share_leaves_the_rappen_shortfall` | Rounding convention |
 
-### Backend — `invoices/test_shared_metering.py` (6 classes, 25 tests)
+### Backend — `invoices/test_shared_metering.py` (6 classes, 27 tests)
 
 | Class | Tests |
 |---|---|
-| `SharedConsumptionSplitTests` (4) | `test_shared_consumption_is_billed_to_every_member_by_weight`, `test_the_holder_pays_their_share_like_everyone_else`, `test_sole_participant_carries_the_shared_meter_alone`, `test_shared_energy_conservation_within_rounding` |
+| `SharedConsumptionSplitTests` (6) | `test_shared_meter_worklist_and_readiness`, `test_shared_meter_batch_count_and_allocated_invoices`, `test_shared_consumption_is_billed_to_every_member_by_weight`, `test_the_holder_pays_their_share_like_everyone_else`, `test_sole_participant_carries_the_shared_meter_alone`, `test_shared_energy_conservation_within_rounding` |
 | `SharedProductionSplitTests` (2) | `test_shared_production_credits_every_member_symmetrically`, `test_community_production_uses_same_eligibility_rule` |
 | `MixedWindowAndTimingTests` (5) | `test_shared_meter_part_of_period_only_shares_that_window`, `test_mixed_window_meter_bills_personally_then_shares`, `test_community_readings_are_not_counted_as_skipped`, `test_joiner_does_not_pay_for_community_energy_before_join_date`, `test_leaver_does_not_pay_for_community_energy_after_leave_date` |
 | `PerMeteringPointCommunityFeeTests` (8) | `test_per_metering_point_fee_splits_shared_meters_and_excludes_holder`, `test_deactivating_a_shared_meter_does_not_change_the_fee`, `test_ending_the_assignment_is_what_stops_the_shared_fee`, `test_weighted_energy_and_fee_use_their_respective_time_granularity`, `test_mid_month_mode_switch_bills_the_month_once_on_the_last_side`, `test_mid_month_mode_switch_back_bills_the_month_once_personally`, `test_month_boundary_mode_switch_still_bills_both_months`, `test_holder_change_mid_month_bills_the_month_once` |

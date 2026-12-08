@@ -33,6 +33,11 @@ def active_during(queryset, start: date, end: date):
     )
 
 
+def is_active_during(item, start: date, end: date) -> bool:
+    """Apply the same inclusive validity window to an already-loaded row."""
+    return item.valid_from <= end and (item.valid_to is None or item.valid_to >= start)
+
+
 def active_on(queryset, day: date):
     """Rows active on exactly ``day``."""
     return active_during(queryset, day, day)

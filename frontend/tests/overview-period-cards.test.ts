@@ -296,6 +296,7 @@ describe('Overview period cards', () => {
         expect(primaryPeriodStep(entry)?.key).toBe('charges')
         const container = render(entry)
         expect(container.querySelector('.overview-period-card > a')?.getAttribute('href')).toBe('/billing/invoices')
+        expect(container.querySelector('.overview-period-card > a')?.textContent).toBe('pages.overview.cards.reviewInvoices')
         expect(container.querySelector('.overview-period-work')?.textContent).toContain('stepDetails.chargesTodo:1')
         expect(container.querySelector('.overview-period-verified')).toBeNull()
     })

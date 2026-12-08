@@ -37,7 +37,8 @@ import { downloadBlob } from '../../lib/downloadBlob'
 import { useAppSettings } from '../../lib/appSettings'
 import { useToast } from '../../lib/toast'
 import { useWriteScope } from '../../lib/useWriteScope'
-import { liveInvoice, type InvoiceRowWork } from './invoiceRowState'
+import type { GenerationTargets } from './pdfWatch'
+import { isHistoricalDraft, liveInvoice, type InvoiceRowWork } from './invoiceRowState'
 import { getLatestEmailLog } from './emailLogs'
 import { useEmailDelivery } from './useEmailDelivery'
 import { refreshAfterInvoiceDelete } from './refreshInvoiceViews'
@@ -47,11 +48,6 @@ import { isAllowed, isPartlyPaid, nextInvoiceWorkflowAction } from './invoiceSta
 import { useInvoicePayment } from './useInvoicePayment'
 import type { ActionMenuItem } from '../../components/ActionMenu'
 import type { InvoicePeriodParticipantRow } from '../../types/api'
-
-/** Rows without a live invoice that may be generated: what Generate all counts and watches. */
-function isGenerationCandidate(row: InvoicePeriodParticipantRow): boolean {
-    return !liveInvoice(row) && row.generation_eligibility?.state === 'eligible'
-}
 
 /** Send all queues approved invoices that have a recipient. */
 function isSendable(row: InvoicePeriodParticipantRow): boolean {
@@ -65,7 +61,7 @@ export function useInvoiceActions({
     onDeleteClick,
     onRecordPaymentClick,
     onPdfQueued,
-    generationParticipantIds = [],
+    pendingGeneration = new Set<string>(),
     canGenerate = true,
     canWrite = true,
     accountId,
@@ -73,14 +69,14 @@ export function useInvoiceActions({
     selectedZevId: string
     period: { period_start: string; period_end: string }
     rows: InvoicePeriodParticipantRow[]
-    generationParticipantIds?: string[]
+    pendingGeneration?: ReadonlySet<string>
     canGenerate?: boolean
     canWrite?: boolean
     accountId?: number
     onDeleteClick: (invoiceId: string) => void
     onRecordPaymentClick: (invoiceId: string) => void
     /** Called when an action queued PDF work the operator should see arrive. */
-    onPdfQueued: (generationParticipantIds?: string[]) => void
+    onPdfQueued: (targets?: GenerationTargets) => void
 }) {
     const { t } = useTranslation()
     const navigate = useNavigate()
@@ -165,7 +161,7 @@ export function useInvoiceActions({
             }) : t('pages.invoices.messages.generated'), 'success')
             invalidateInvoicesList()
             // The invoice is saved; its PDF is queued and arrives later.
-            onPdfQueued([variables.participant_id])
+            onPdfQueued(new Map([[variables.participant_id, previous?.id ?? null]]))
             invalidateCockpit()
         },
         onError: (error, _variables, submitted) => {
@@ -234,6 +230,9 @@ export function useInvoiceActions({
     // ── Batch mutations ──────────────────────────────────────────────
 
     const batchPayload = { zev_id: selectedZevId, period_start: period.period_start, period_end: period.period_end }
+    const generationCandidates = rows.filter(row => row.generation_eligibility?.state === 'eligible')
+    const replacements = generationCandidates.filter(row => liveInvoice(row)).length
+    const missing = generationCandidates.length - replacements
 
     const generateAllMutation = useMutation({
         mutationFn: () => generateInvoicesForZev(batchPayload),
@@ -242,7 +241,7 @@ export function useInvoiceActions({
             return {
                 scope,
                 queryKey: periodOverviewInvalidationKey,
-                participantIds: rows.filter(isGenerationCandidate).map(row => row.participant_id),
+                targets: new Map(generationCandidates.map(row => [row.participant_id, row.invoice?.id ?? null])),
             }
         },
         onSuccess: (_result, _variables, queuedWork) => {
@@ -250,7 +249,7 @@ export function useInvoiceActions({
             invalidateInvoicesList()
             if (queuedWork && !isCurrent(queuedWork.scope)) return
             setTariffProblem(null)
-            onPdfQueued(queuedWork?.participantIds)
+            onPdfQueued(queuedWork?.targets)
             invalidateCockpit()
         },
         onError: (error, _variables, queuedWork) => {
@@ -321,33 +320,36 @@ export function useInvoiceActions({
 
     const getRowWork = (row: InvoicePeriodParticipantRow): InvoiceRowWork => ({
         generating: (generateMutation.isPending && generateMutation.variables?.participant_id === row.participant_id)
-            || (generationParticipantIds.includes(row.participant_id) && !liveInvoice(row)),
+            || (generateAllMutation.isPending && row.generation_eligibility?.state === 'eligible')
+            || pendingGeneration.has(row.participant_id),
         pdfPending: !!row.invoice && pdfMutation.isPending && pdfMutation.variables === row.invoice.id,
         sending: !!row.invoice && isSending(row.invoice.id),
     })
     const rowCounts = invoiceRowCounts(rows, getRowWork)
     const { invoices: invoiceCount, drafts: draftCount } = rowCounts
     const sendableCount = rows.filter(isSendable).length
-    const generationCandidateCount = rows.filter(isGenerationCandidate).length
-    const generationPending = generateMutation.isPending || generationParticipantIds.some(id =>
-        !rows.some(row => row.participant_id === id && liveInvoice(row)))
+    const generationPending = generateMutation.isPending || pendingGeneration.size > 0
+    const generateLabel = t('pages.invoices.batch.generateAllCount', { count: missing })
+    const batchLabel = replacements
+        ? t('pages.invoices.batch.generateAndReplace', { generate: generateLabel, count: replacements })
+        : generateLabel
 
     const workflowActions: Array<ActionMenuItem & { recommendedLabel: string }> = [
-        ...(canGenerate && generationCandidateCount > 0 ? [{
+        ...(canGenerate && missing > 0 ? [{
             key: 'generate-all',
-            label: `${t('pages.invoices.batch.generateAll')} (${generationCandidateCount})`,
-            recommendedLabel: t('pages.invoices.batch.generateAllCount', { count: generationCandidateCount }),
+            label: batchLabel,
+            recommendedLabel: batchLabel,
             icon: <FontAwesomeIcon icon={faFileInvoice} fixedWidth />,
             onClick: () => generateAllMutation.mutate(),
             disabled: anyBatchPending || generationPending,
         }] : []),
-        ...(draftCount > 0 ? [{
+        ...(draftCount > 0 && !rows.some(isHistoricalDraft) ? [{
             key: 'approve-all',
             label: `${t('pages.invoices.batch.approveAll')} (${draftCount})`,
             recommendedLabel: t('pages.invoices.batch.approveAllCount', { count: draftCount }),
             icon: <FontAwesomeIcon icon={faCheckDouble} fixedWidth />,
             onClick: () => approveAllMutation.mutate(),
-            disabled: anyBatchPending,
+            disabled: anyBatchPending || generationPending,
         }] : []),
         ...(sendableCount > 0 ? [{
             key: 'send-all',
@@ -402,7 +404,7 @@ export function useInvoiceActions({
                 }
             }
             // A covered row names its invoice as a link in the progress column.
-            if (eligibility && eligibility.state !== 'eligible') {
+            if (eligibility?.state !== 'eligible') {
                 return null
             }
             return {
@@ -425,7 +427,7 @@ export function useInvoiceActions({
                 label: t('pages.invoices.approve'),
                 icon: <FontAwesomeIcon icon={faCheck} fixedWidth />,
                 onClick: () => approveMutation.mutate(invoice.id),
-                disabled: approveMutation.isPending,
+                disabled: approveMutation.isPending || !!getRowWork(row).generating,
             }
         }
 
@@ -455,11 +457,12 @@ export function useInvoiceActions({
     }
 
     function getPrimaryRowAction(row: InvoicePeriodParticipantRow): ActionMenuItem | null {
-        if (!row.invoice?.needs_data_review) return getWorkflowRowAction(row)
+        const correction = row.invoice?.needs_data_review
+        if (!row.invoice || (!correction && !isHistoricalDraft(row))) return getWorkflowRowAction(row)
         const destination = detailDestination(row.invoice.id)
         return {
-            key: 'review-corrections',
-            label: t('pages.invoices.dataReview.review'),
+            key: correction ? 'review-corrections' : 'review-draft',
+            label: t(correction ? 'pages.invoices.dataReview.review' : 'pages.invoices.reviewDraft'),
             onClick: () => navigate(destination.pathname, { state: destination.state }),
         }
     }
@@ -471,7 +474,7 @@ export function useInvoiceActions({
         }
 
         const items: ActionMenuItem[] = []
-        if (invoice.needs_data_review) {
+        if (invoice.needs_data_review && !isHistoricalDraft(row)) {
             const workflowAction = getWorkflowRowAction(row)
             if (workflowAction) items.push({ ...workflowAction, section: t('pages.invoices.menuSections.invoice') })
         }
@@ -494,7 +497,7 @@ export function useInvoiceActions({
                     section: t('pages.invoices.menuSections.invoice'),
                     onClick: () => navigate(detail.pathname, { state: detail.state }),
                 })
-            } else {
+            } else if (eligibility?.state === 'eligible') {
                 items.push({
                     key: 'generate-again',
                     label: t('pages.invoices.regenerateInvoice'),
@@ -540,7 +543,7 @@ export function useInvoiceActions({
                 icon: <FontAwesomeIcon icon={faTrash} fixedWidth />,
                 section: t('pages.invoices.menuSections.invoice'),
                 onClick: () => onDeleteClick(invoice.id),
-                disabled: deleteMutation.isPending,
+                disabled: deleteMutation.isPending || !!getRowWork(row).generating,
                 danger: true,
             })
         }

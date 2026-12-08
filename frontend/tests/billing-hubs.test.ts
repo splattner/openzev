@@ -9,6 +9,8 @@ const api = vi.hoisted(() => ({
     retry: vi.fn(),
     overview: vi.fn(),
     readiness: vi.fn(),
+    summary: vi.fn(),
+    attention: vi.fn(),
     history: vi.fn(),
 }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }))
@@ -32,7 +34,9 @@ vi.mock('../src/lib/api/invoices', () => ({
     fetchInvoicePeriodOverview: api.overview,
     fetchEmailLogs: api.history,
 }))
-vi.mock('../src/lib/api/readiness', () => ({ fetchReadinessList: api.readiness }))
+vi.mock('../src/lib/api/readiness', () => ({
+    fetchReadinessList: api.readiness, fetchReadiness: api.summary, fetchAttention: api.attention,
+}))
 vi.mock('../src/components/PageSkeleton', () => ({ PageSkeleton: () => null }))
 vi.mock('../src/features/invoices/useInvoiceActions', () => ({ useInvoiceActions: () => ({ rowCounts: { all: 0, invoices: 0, drafts: 0, approved: 0, sent: 0, issues: 0, pdfs: 0 }, getRowWork: () => ({}), deleteMutation: {}, paymentPending: false, batchMenuItems: [], recommendedBatchAction: null }) }))
 vi.mock('../src/features/invoices/InvoiceDeleteModal', () => ({ InvoiceDeleteModal: () => null }))
@@ -44,11 +48,15 @@ vi.mock('../src/components/PeriodSelector', () => ({ PeriodSelector: (props: { f
 import { BillingEmailsPage } from '../src/pages/BillingEmailsPage'
 import { BillingPeriodsPage } from '../src/pages/BillingPeriodsPage'
 import { InvoicesPage } from '../src/pages/InvoicesPage'
+import { OverviewPage } from '../src/pages/OverviewPage'
+import { waitForCondition } from './helpers/waitForCondition'
 
 const cleanups: (() => void)[] = []
 afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
 beforeEach(() => {
     vi.clearAllMocks()
+    api.readiness.mockResolvedValue([])
+    api.attention.mockResolvedValue([])
     api.overview.mockResolvedValue({ rows: [] })
     api.history.mockResolvedValue([{
         id: 'log-1', invoice: 'failed', recipient: 'anna@example.com', subject: 'Invoice',
@@ -76,12 +84,50 @@ async function mount(component: typeof BillingEmailsPage | typeof InvoicesPage |
         root.render(createElement(QueryClientProvider, { client },
             createElement(MemoryRouter, { initialEntries: [path] }, createElement(Host))))
     })
-    await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
     cleanups.push(() => { act(() => root.unmount()); client.clear(); container.remove() })
+    if (component === BillingEmailsPage) await waitForCondition(() => !!container.querySelector('tbody tr'), 'email rows')
+    if (component === BillingPeriodsPage) await waitForCondition(() => !!container.textContent, 'period list')
     return { container, client, navigate: async (to: string) => { await act(async () => navigate(to)) } }
 }
 
 describe('Billing hub interactions', () => {
+    it('keeps historical payment links and unbilled charges visible alongside setup', async () => {
+        api.summary.mockResolvedValueOnce({ period: null, setup: { reason: 'no_master_data', participants: 1, metering_points: 0 } })
+        const link = '/billing/invoices?period_start=2026-09-01&period_end=2026-09-30'
+        api.readiness.mockResolvedValueOnce([
+            {
+                period: { start: '2026-09-01', end: '2026-09-30', source: 'invoice', ended: true },
+                next_action: 'track_payments', steps: [{ key: 'paid', status: 'todo', count: 1, total: 1, detail_data: { unpaid: 1 }, link }],
+            },
+            {
+                period: { start: '2026-01-01', end: '2026-03-31', source: 'calendar', ended: true },
+                next_action: 'generate', steps: [{ key: 'charges', status: 'warn', count: 1, detail_data: { unbilled_charges: ['Postage'] } }],
+            },
+        ])
+        const { container } = await mount(OverviewPage, '/overview')
+        await waitForCondition(() => !!container.querySelector('.setup-guidance-list')
+            && container.querySelectorAll('.overview-period-card').length === 2, 'setup and both billing periods')
+        expect(container.querySelector(`a[href="${link}"]`)?.textContent).toContain('track_payments')
+        expect(container.textContent).toContain('stepDetails.chargesWarn')
+    })
+
+    it('links to meter setup alongside open invoice work', async () => {
+        api.summary.mockResolvedValueOnce({
+            period: { start: '2026-06-01', end: '2026-06-30' },
+            setup: { reason: 'no_master_data', metering_points: 0, assignment_link: '/metering/points' },
+        })
+        const { container } = await mount(OverviewPage, '/overview')
+        await waitForCondition(() => !!container.querySelector('a[href="/metering/points"]'), 'meter setup')
+    })
+
+    it('loads the period list and offers a retry if the initial summary fails', async () => {
+        api.summary.mockRejectedValueOnce(new Error('Summary unavailable'))
+        const { container } = await mount(OverviewPage, '/overview')
+        await waitForCondition(() => !!container.querySelector('.error-banner button'), 'summary retry')
+        expect(api.readiness).toHaveBeenCalledWith('z1')
+        expect(api.attention).toHaveBeenCalledWith('z1')
+    })
+
     it('says what is wrong as text and links to the blocking workflow, without a status pill', async () => {
         const destination = '/metering/quality?period_start=2025-02-01&period_end=2025-02-28'
         api.readiness.mockResolvedValue([{
@@ -105,6 +151,7 @@ describe('Billing hub interactions', () => {
                 link: '/billing/invoices?period_start=2026-06-01&period_end=2026-06-30',
             }] },
         }))
+        await waitForCondition(() => !!container.querySelector('.error-banner'), 'period error')
         expect(container.textContent).toContain('pages.billingPeriods.failed')
         expect(container.querySelector('.error-banner')?.getAttribute('role')).toBe('alert')
         expect(container.querySelectorAll('.overview-period-card')).toHaveLength(1)
@@ -113,7 +160,7 @@ describe('Billing hub interactions', () => {
         expect(container.textContent).not.toContain('pages.overview.cards.upToDate')
         api.readiness.mockResolvedValue([])
         await act(async () => container.querySelector<HTMLButtonElement>('.error-banner button')!.click())
-        await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)) })
+        await waitForCondition(() => !container.querySelector('.error-banner'), 'successful retry')
         expect(api.readiness).toHaveBeenCalledTimes(2)
         expect(container.querySelector('.error-banner')).toBeNull()
     })
@@ -165,7 +212,7 @@ describe('Billing hub interactions', () => {
         const { container } = await mount(() => createElement(BillingPeriodsPage, {
             attentionQuery: { refetch: vi.fn(), isLoading: false, isError: false, data: [] },
         }))
-        expect(container.querySelector('.overview-caught-up')).not.toBeNull()
+        await waitForCondition(() => !!container.querySelector('.overview-caught-up'), 'completed periods')
         expect(container.querySelector('details')?.open).toBe(false)
     })
 
@@ -187,7 +234,7 @@ describe('Billing hub interactions', () => {
         )
         expect(historyButton).toBeDefined()
         await act(async () => historyButton?.click())
-        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+        await waitForCondition(() => !!container.textContent?.includes('anna@example.com'), 'delivery history')
         expect(api.history).toHaveBeenCalledWith('failed')
         expect(container.textContent).toContain('pages.invoices.emailLogs.title')
         expect(container.textContent).toContain('anna@example.com')
@@ -201,11 +248,11 @@ describe('Billing hub interactions', () => {
             candidate.textContent?.includes('pages.billingEmails.retry'),
         )!
         await act(async () => button.click())
-        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+        await waitForCondition(() => button.disabled, 'retry in progress')
         expect(api.retry).toHaveBeenCalledWith('failed', 'log-1')
         expect(button.disabled).toBe(true)
         await act(async () => resolveRetry())
-        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+        await waitForCondition(() => !!container.querySelector('tbody')?.textContent?.includes('status.pending'), 'queued delivery')
         // A queued worker has not created the next log yet: stale failed
         // data must not re-enable Retry and enqueue duplicate deliveries.
         expect([...container.querySelectorAll('button')].some((candidate) =>
@@ -216,7 +263,7 @@ describe('Billing hub interactions', () => {
             { id: 'failed', invoice_number: 'FAILED', status: 'approved', last_email_status: 'failed', last_email_log_id: 'log-new' },
         ])
         await act(async () => { await client.invalidateQueries({ queryKey: ['invoices'] }) })
-        await act(async () => { await new Promise((resolve) => setTimeout(resolve, 20)) })
+        await waitForCondition(() => !!container.textContent?.includes('pages.billingEmails.retry'), 'new failed delivery')
         const refreshedRetry = [...container.querySelectorAll('button')].find((candidate) =>
             candidate.textContent?.includes('pages.billingEmails.retry'),
         )

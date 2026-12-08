@@ -19,6 +19,7 @@ const invoice: Invoice = {
     period_start: '2026-02-01', period_end: '2026-02-28', status: 'sent', total_chf: '12.30',
     pdf_url: '/stored.pdf', pdf_status: 'ready', last_email_status: 'sent',
 }
+const eligible = { state: 'eligible', invoice_id: null, invoice_number: null } as const
 const base: InvoicePeriodParticipantRow = {
     participant_id: 'p1', participant_name: 'Anna', participant_email: 'anna@example.com',
     participant_kind: 'person', participant_name_addition: '', participant_valid_from: '2026-01-01',
@@ -131,7 +132,7 @@ describe('invoice period row layout', () => {
     it('shows each workflow step and every problem without losing a state', () => {
         const { container } = mount([
             base,
-            { ...base, participant_id: 'p2', invoice: { ...invoice, id: 'i2', status: 'draft', pdf_url: null, pdf_status: 'failed', last_email_status: null } },
+            { ...base, generation_eligibility: eligible, participant_id: 'p2', invoice: { ...invoice, id: 'i2', status: 'draft', pdf_url: null, pdf_status: 'failed', last_email_status: null } },
             { ...base, participant_id: 'p3', invoice: { ...invoice, id: 'i3', status: 'approved', pdf_url: null, pdf_status: 'pending', last_email_status: 'failed' } },
             { ...base, participant_id: 'p4', invoice: null },
         ])
@@ -165,7 +166,7 @@ describe('invoice period row layout', () => {
     })
 
     it('reports a row\'s own render as pending rather than failed', () => {
-        const failed = { ...base, invoice: { ...invoice, status: 'draft', pdf_url: null, pdf_status: 'failed' as const } }
+        const failed = { ...base, generation_eligibility: eligible, invoice: { ...invoice, status: 'draft', pdf_url: null, pdf_status: 'failed' as const } }
         const { container } = mount([failed], { getRowWork: () => ({ pdfPending: true }) })
         const row = rowsOf(container)[0]
         expect(stepStates(row).invoice).toBe('active')
@@ -177,6 +178,7 @@ describe('invoice period row layout', () => {
         const row = rowsOf(container)[0]
         expect(row.children[0].querySelector('.invoice-row-pending')?.textContent).toBe('pages.invoices.progress.reasons.generating')
         expect(row.children[0].textContent).not.toContain('pages.invoices.notCreated')
+        expect(row.querySelector('.invoice-progress-next')).toBeNull()
         expect(stepStates(row).invoice).toBe('active')
     })
 

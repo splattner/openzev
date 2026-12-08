@@ -17,7 +17,6 @@ from accounts.permissions import HasZevAccess
 from config.http import content_disposition, sanitize_filename
 from config.query_params import parse_optional_uuid
 from allocation.errors import AllocationError
-from allocation.validity import active_during
 from zev.models import Zev, Participant
 from zev import access
 from zev.scoping import ZevScopedQuerySetMixin, assert_zev_not_disabled
@@ -390,7 +389,7 @@ class InvoiceViewSet(
     @action(detail=False, methods=["post"], url_path="generate",
             permission_classes=[IsAuthenticated, HasZevAccess])
     def generate(self, request):
-        """Generate a single invoice for a participant."""
+        """Generate for the named participant, including historical periods outside membership."""
         s = GenerateInvoiceSerializer(data=request.data)
         s.is_valid(raise_exception=True)
         try:
@@ -504,9 +503,7 @@ class InvoiceViewSet(
         except DynamicTariffError as exc:
             return Response(exc.as_dict(), status=status.HTTP_409_CONFLICT)
 
-        # The task bills whoever takes part during the period, not everyone the
-        # community ever had: count the same set.
-        participant_count = active_during(zev.participants, period_start, period_end).count()
+        participant_count = zev.participants.for_billing_period(period_start, period_end).count()
 
         generate_zev_invoices_task.delay(str(zev.id), str(period_start), str(period_end))
         _record_invoice_event(

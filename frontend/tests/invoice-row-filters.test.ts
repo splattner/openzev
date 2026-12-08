@@ -7,6 +7,7 @@ const invoice: Invoice = {
     id: 'i1', invoice_number: 'INV-1', zev: 'z1', zev_name: 'Community A', participant: 'p1', participant_name: 'Anna',
     period_start: '2026-02-01', period_end: '2026-02-28', status: 'sent', total_chf: '12.30', pdf_url: '/stored.pdf',
 }
+const eligible = { state: 'eligible', invoice_id: null, invoice_number: null } as const
 const base: InvoicePeriodParticipantRow = {
     participant_id: 'p1', participant_name: 'Anna', participant_email: 'anna@example.test', metering_data_complete: true,
     participant_kind: 'person', participant_name_addition: '', participant_valid_from: '2026-01-01',
@@ -19,7 +20,7 @@ const rows: InvoicePeriodParticipantRow[] = [
     // Sent invoice with a stored document.
     base,
     // Draft without a document yet.
-    { ...base, participant_id: 'p2', invoice: { ...invoice, id: 'i2', status: 'draft', pdf_url: null } },
+    { ...base, generation_eligibility: eligible, participant_id: 'p2', invoice: { ...invoice, id: 'i2', status: 'draft', pdf_url: null } },
     // Approved, document pending, last email failed: an issue.
     { ...base, participant_id: 'p3', invoice: { ...invoice, id: 'i3', status: 'approved', pdf_url: null, pdf_status: 'pending', last_email_status: 'failed' } },
     // No invoice at all: a candidate with missing data (an issue) and a covered period.
@@ -53,7 +54,7 @@ describe('invoice row filters', () => {
     })
 
     it('removes a retried PDF failure from both Issues membership and its count', () => {
-        const failed = { ...base, invoice: { ...invoice, status: 'draft', pdf_url: null, pdf_status: 'failed' as const } }
+        const failed = { ...base, generation_eligibility: eligible, invoice: { ...invoice, status: 'draft', pdf_url: null, pdf_status: 'failed' as const } }
         const work = () => ({ pdfPending: true })
         expect(invoiceRowCounts([failed]).issues).toBe(1)
         expect(invoiceRowCounts([failed], work).issues).toBe(0)
@@ -70,7 +71,7 @@ describe('invoice row filters', () => {
 
 describe('invoice row state', () => {
     it('walks a row through the workflow steps in order', () => {
-        const draft = { ...base, invoice: { ...invoice, status: 'draft' } }
+        const draft = { ...base, generation_eligibility: eligible, invoice: { ...invoice, status: 'draft' } }
         expect(invoiceRowProgress(draft)?.map(({ step }) => step)).toEqual(['metering', 'invoice', 'approved', 'sent', 'paid'])
         expect(states(draft)).toEqual({ metering: 'done', invoice: 'done', approved: 'open', sent: 'open', paid: 'open' })
         expect(states({ ...base, invoice: { ...invoice, status: 'paid' } }))
@@ -95,17 +96,21 @@ describe('invoice row state', () => {
         expect(invoiceRowIssues(paid)).toEqual([])
     })
 
-    it('does not flag settled invoices whose meters have been removed', () => {
-        const historical = { ...base, metering_points_total: 0, metering_points_with_data: 0, metering_data_complete: false }
-        for (const status of ['sent', 'paid']) {
-            const row = { ...historical, invoice: { ...invoice, status } }
+    it('shows zero assigned meters without flagging a data gap at any invoice stage', () => {
+        const unassigned = { ...base, metering_points_total: 0, metering_points_with_data: 0, metering_data_complete: false }
+        for (const status of [null, 'draft', 'approved', 'sent', 'paid']) {
+            const generation_eligibility = !status || status === 'draft' ? eligible : null
+            const row = { ...unassigned, generation_eligibility, invoice: status ? { ...invoice, status } : null }
             expect(invoiceRowIssues(row)).toEqual([])
             expect(invoiceRowCounts([row]).issues).toBe(0)
+            expect(invoiceRowProgress(row)![0]).toEqual({ step: 'metering', state: 'done', reason: 'noMeters' })
         }
-        expect(invoiceRowIssues({ ...historical, invoice: { ...invoice, status: 'draft' } })).toEqual(['metering'])
-        // Not "complete": the step says why nothing is missing.
-        const metering = invoiceRowProgress({ ...historical, invoice: { ...invoice, status: 'paid' } })![0]
-        expect(metering).toEqual({ step: 'metering', state: 'done', reason: 'noMeters' })
+    })
+
+    it('flags drafts outside membership for review before approval', () => {
+        const historical = { ...base, participant_valid_from: '2026-03-01', invoice: { ...invoice, status: 'draft' } }
+        expect(invoiceRowIssues(historical)).toEqual(['outsideMembership'])
+        expect(states(historical).approved).toBe('issue')
     })
 
     it('flags an approved invoice nobody can be emailed', () => {
@@ -166,7 +171,7 @@ describe('invoice step reasons', () => {
     it('names the work under way, which outranks an older failure', () => {
         const noInvoice = { ...base, invoice: null, generation_eligibility: { state: 'eligible' as const, invoice_id: null, invoice_number: null } }
         expect(invoiceRowProgress(noInvoice, { generating: true })?.[1]).toEqual({ step: 'invoice', state: 'active', reason: 'generating' })
-        const failed = { ...base, invoice: { ...invoice, status: 'draft', pdf_url: null, pdf_status: 'failed' as const } }
+        const failed = { ...base, generation_eligibility: eligible, invoice: { ...invoice, status: 'draft', pdf_url: null, pdf_status: 'failed' as const } }
         expect(reasons(failed, { pdfPending: true })).toEqual({ invoice: 'pdfPending' })
         expect(invoiceRowIssues(failed, { pdfPending: true })).toEqual([])
         expect(reasons({ ...base, invoice: { ...invoice, status: 'approved', last_email_status: 'pending' } })).toEqual({ sent: 'sending' })

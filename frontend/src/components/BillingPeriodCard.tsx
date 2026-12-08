@@ -35,7 +35,7 @@ export function BillingPeriodCard({ entry }: { entry: PeriodCardEntry }) {
     const invoicesUrl = `/billing/invoices?period_start=${period.start}&period_end=${period.end}`
     const destination = primary?.link || alerts[0]?.link || invoicesUrl
     const actionLabel = primary?.link && readiness
-        ? readiness.next_action === 'approve' ? t('pages.overview.cards.reviewInvoices')
+        ? primary.key === 'approved' || primary.key === 'charges' ? t('pages.overview.cards.reviewInvoices')
             : t(`pages.dashboard.cockpit.nextActionLabels.${readiness.next_action}`)
         : alerts.length ? overdue ? t('pages.overview.cards.viewPayments') : t('pages.overview.cards.reviewDelivery')
             : t('pages.billingPeriods.openInvoices')

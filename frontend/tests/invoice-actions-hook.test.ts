@@ -10,8 +10,8 @@ const removeQueries = vi.fn()
 const onPdfQueued = vi.fn()
 // Appends the interpolated count so tests can assert the scope a label claims,
 // not just which label was chosen.
-const t = (key: string, opts?: { count?: number }) =>
-  opts?.count === undefined ? key : `${key}:${opts.count}`
+const t = (key: string, opts?: { count?: number; generate?: string }) =>
+  opts?.count === undefined ? key : opts.generate ? `${opts.generate} + replace ${opts.count}` : `${key}:${opts.count}`
 
 const mutationInstances: Array<{
   mutate: ReturnType<typeof vi.fn>
@@ -117,7 +117,7 @@ function createHarness(
             email_logs: [],
             invoice_number: 'INV-001',
           }),
-          generation_eligibility: null,
+          generation_eligibility: ELIGIBLE,
         },
         {
           participant_id: 'participant-3',
@@ -260,7 +260,7 @@ describe('useInvoiceActions hook', () => {
     const result = getResult()
     expect(result).not.toBeNull()
 
-    const noInvoiceAction = result!.getPrimaryRowAction({ participant_id: 'participant-1', invoice: null } as any)
+    const noInvoiceAction = result!.getPrimaryRowAction({ participant_id: 'participant-1', invoice: null, generation_eligibility: ELIGIBLE } as any)
     const draftAction = result!.getPrimaryRowAction({ participant_id: 'participant-2', invoice: managed({ status: 'draft' }) } as any)
     const approvedAction = result!.getPrimaryRowAction({ participant_id: 'participant-3', invoice: managed({ id: 'invoice-approved', status: 'approved' }) } as any)
     const sentAction = result!.getPrimaryRowAction({ participant_id: 'participant-4', invoice: managed({ id: 'invoice-sent', status: 'sent' }) } as any)
@@ -270,7 +270,7 @@ describe('useInvoiceActions hook', () => {
     expect(approvedAction?.label).toBe('pages.invoices.sendEmail')
     expect(sentAction?.label).toBe('pages.invoices.markPaid')
     // participant-1 has no invoice yet, so generation outranks approval.
-    expect(result!.recommendedBatchAction?.label).toBe('pages.invoices.batch.generateAllCount:1')
+    expect(result!.recommendedBatchAction?.label).toBe('pages.invoices.batch.generateAllCount:1 + replace 1')
     expect(result!.getRowMenuItems({ participant_id: 'participant-4', invoice: managed({ id: 'invoice-sent', status: 'sent', pdf_url: '/pdf/invoice-sent.pdf', email_logs: [], invoice_number: 'INV-003' }) } as any)).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ key: 'open-pdf', label: 'common.openPdf' }),
@@ -432,9 +432,9 @@ describe('recommendedBatchAction ordering', () => {
     generation_eligibility: ['draft', 'cancelled'].includes(status) ? ELIGIBLE : null,
   })
 
-  it('recommends generation before approval when a participant has no invoice', () => {
+  it('counts missing invoices and draft replacements separately', () => {
     expect(recommend([noInvoice('p1'), withStatus('p2', 'draft'), withStatus('p3', 'draft')])?.label).toBe(
-      'pages.invoices.batch.generateAllCount:1',
+      'pages.invoices.batch.generateAllCount:1 + replace 2',
     )
   })
 
@@ -467,6 +467,22 @@ describe('recommendedBatchAction ordering', () => {
     expect(result.getRowMenuItems(row as any).map(item => item.key)).toEqual(['delete', 'generate-pdf'])
   })
 
+  it('keeps invoice actions on historical rows without offering generation', () => {
+    const cancelled = { ...withStatus('p1', 'cancelled'), generation_eligibility: null }
+    const draft = { ...withStatus('p2', 'draft'), generation_eligibility: null }
+    const result = mountRows([cancelled, draft])
+    expect(result.getPrimaryRowAction(cancelled as any)).toBeNull()
+    expect(result.getRowMenuItems(cancelled as any).map(item => item.key)).toEqual(['delete', 'generate-pdf'])
+    const review = result.getPrimaryRowAction(draft as any)
+    expect(review?.key).toBe('review-draft')
+    review!.onClick()
+    expect(mockNavigate).toHaveBeenCalledWith('/billing/invoices/invoice-p2', expect.anything())
+    expect(result.getRowMenuItems(draft as any).map(item => item.key)).toContain('delete')
+    expect(result.batchMenuItems.map(item => item.key)).not.toContain('approve-all')
+    expect(result.getRowMenuItems(draft as any).map(item => item.key)).not.toContain('generate-again')
+    expect(result.batchMenuItems.map(item => item.key)).not.toContain('generate-all')
+  })
+
   it('no longer recommends a PDF pass — PDFs arrive with the invoice', () => {
     expect(recommend([withStatus('p1', 'sent'), withStatus('p2', 'sent')])).toBeNull()
   })
@@ -478,10 +494,7 @@ describe('recommendedBatchAction ordering', () => {
     )
   })
 
-  it('does not count an eligible draft row as a generation candidate', () => {
-    expect(recommend([noInvoice('p1'), withStatus('p2', 'draft')])?.label).toBe(
-      'pages.invoices.batch.generateAllCount:1',
-    )
+  it('does not offer bulk replacement when no invoices are missing', () => {
     expect(mountRows([withStatus('p1', 'draft')]).batchMenuItems.map(item => item.key)).not.toContain('generate-all')
   })
 
@@ -552,11 +565,13 @@ describe('recommendedBatchAction ordering', () => {
   })
 
   it('snapshots generation targets and starts watching them on acceptance', () => {
-    const hook = mountInstance([noInvoice('p1'), blocked('p2', 'locked'), withStatus('p3', 'draft')])
-    const queued = hook.submit('generateAllMutation', { participant_count: 1 })
-    expect((queued.context as { participantIds: string[] }).participantIds).toEqual(['p1'])
-    queued.accept()
-    expect(onPdfQueued).toHaveBeenCalledWith(['p1'])
+    const member = { ...noInvoice('p1'), metering_points_total: 0, participant_valid_from: '2026-05-31' }
+    const historical = { ...withStatus('p4', 'cancelled'), generation_eligibility: null }
+    const hook = mountInstance([member, blocked('p2', 'locked'), withStatus('p3', 'draft'), historical])
+    expect(hook.getResult()!.recommendedBatchAction?.label).toBe('pages.invoices.batch.generateAllCount:1 + replace 1')
+    expect(hook.getResult()!.getPrimaryRowAction(member as any)?.key).toBe('generate')
+    hook.submit('generateAllMutation', { participant_count: 3 }).accept()
+    expect(onPdfQueued).toHaveBeenCalledWith(new Map([['p1', null], ['p3', 'invoice-p3']]))
     expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['invoices', 'mine'] })
     // The busy rows report a queued batch; no toast repeats it.
     expect(pushToast).not.toHaveBeenCalled()
@@ -610,7 +625,7 @@ describe('recommendedBatchAction ordering', () => {
   })
 
   it('keeps generation disabled for accepted targets until their invoices arrive', () => {
-    const { Harness, getResult } = createHarness(undefined, undefined, { generationParticipantIds: ['p1'] })
+    const { Harness, getResult } = createHarness(undefined, undefined, { pendingGeneration: new Set(['p1']) })
     const rows = [noInvoice('p1'), noInvoice('p2')]
     act(() => root.render(createElement(Harness, { rows })))
     const queued = getResult()!
@@ -620,7 +635,12 @@ describe('recommendedBatchAction ordering', () => {
     expect(queued.getPrimaryRowAction(rows[0] as any)?.disabled).toBe(true)
     expect(queued.getPrimaryRowAction(rows[1] as any)?.disabled).toBe(false)
 
-    act(() => root.render(createElement(Harness, { rows: [withStatus('p1', 'draft'), noInvoice('p2')] })))
+    const draft = withStatus('p1', 'draft')
+    act(() => root.render(createElement(Harness, { rows: [draft, noInvoice('p2')] })))
+    expect(getResult()!.getPrimaryRowAction(draft as any)?.disabled).toBe(true)
+    expect(getResult()!.batchMenuItems.find(item => item.key === 'approve-all')?.disabled).toBe(true)
+    act(() => root.render(createElement(Harness, { rows: [draft, noInvoice('p2')], options: { pendingGeneration: new Set<string>() } })))
+    expect(getResult()!.getPrimaryRowAction(draft as any)?.disabled).toBe(false)
     expect(getResult()!.batchMenuItems.find(item => item.key === 'generate-all')?.disabled).toBe(false)
   })
 

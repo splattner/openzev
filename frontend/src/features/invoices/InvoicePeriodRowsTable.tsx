@@ -105,7 +105,7 @@ export function InvoicePeriodRowsTable({
                           {invoice.replaces.length > 1 && ` ${t('pages.invoices.row.moreReplaced', { count: invoice.replaces.length - 1 })}`}
                         </span>
                       ) : null}
-                      {!live && work.generating ? (
+                      {work.generating ? (
                         <span className="invoice-row-pending">
                           <FontAwesomeIcon icon={faSpinner} spin fixedWidth aria-hidden="true" />
                           {t('pages.invoices.progress.reasons.generating')}

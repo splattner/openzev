@@ -11,7 +11,7 @@ import { RecordPaymentModal, type RecordPaymentValues } from '../features/invoic
 import { InvoicesEmptyState } from '../features/invoices/InvoicesEmptyState'
 import { useInvoiceActions } from '../features/invoices/useInvoiceActions'
 import {
-    countPendingInvoiceWork,
+    pendingInvoiceWork,
     pdfWatchIsFinished,
     pdfWatchRefetchInterval,
     usePdfWatch,
@@ -37,7 +37,7 @@ import { Notice } from '../components/Notice'
 import { PageSkeleton } from '../components/PageSkeleton'
 import { ScopeGuard } from '../components/ScopeGuard'
 
-const READ_ONLY_ROW_ITEMS = new Set(['review-conflict', 'review-corrections', 'open-pdf'])
+const READ_ONLY_ROW_ITEMS = new Set(['review-conflict', 'review-corrections', 'review-draft', 'open-pdf'])
 /** Actions that create invoices: offered for whole billing periods only. */
 const GENERATING_ITEMS = new Set(['generate', 'generate-again', 'generate-all'])
 
@@ -128,7 +128,7 @@ export function InvoicesContent() {
     const periodHasIssuedInvoice = rows.some(
         (row) => row.invoice !== null && row.invoice.status !== 'draft' && row.invoice.status !== 'cancelled',
     )
-    const pendingWorkCount = countPendingInvoiceWork(rows, pdfWatch)
+    const { pendingGeneration, count: pendingWorkCount } = pendingInvoiceWork(rows, pdfWatch)
     const isWaitingForPdfs = pdfWatch !== null && pendingWorkCount > 0
 
     const pendingWorkRef = useRef(pendingWorkCount)
@@ -169,7 +169,7 @@ export function InvoicesContent() {
         accountId: user?.id,
         canWrite: canWriteSelectedCommunity,
         canGenerate: wholePeriod,
-        generationParticipantIds: pdfWatch?.generationParticipantIds,
+        pendingGeneration,
         onDeleteClick: (invoiceId) => setDeleteModalInvoiceId(invoiceId),
         onRecordPaymentClick: setRecordPaymentInvoiceId,
         onPdfQueued: startPdfWatch,
@@ -186,7 +186,7 @@ export function InvoicesContent() {
         return () => cancelAnimationFrame(frame)
     }, [tariffProblemMessage])
 
-    // Read-only accounts keep conflict review and the PDF.
+    // Read-only accounts can review invoices and open PDFs.
     const offered = (item: { key: string }) =>
         (canWriteSelectedCommunity || READ_ONLY_ROW_ITEMS.has(item.key)) && (wholePeriod || !GENERATING_ITEMS.has(item.key))
     const primaryRowAction = (row: typeof rows[number]) => {

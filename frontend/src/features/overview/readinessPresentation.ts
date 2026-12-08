@@ -6,7 +6,6 @@ export const NEXT_ACTION_STEP_KEYS: Record<string, string[]> = {
     fix_metering: ['metering'],
     fix_assignments: ['assignments'],
     fix_tariffs: ['tariffs'],
-    // Stale charges are regenerated like a missing invoice, so either step can carry it.
     review_data_corrections: ['data_corrections'],
     generate: ['generated', 'charges'],
     review_generation_conflicts: ['generation_conflicts'],
