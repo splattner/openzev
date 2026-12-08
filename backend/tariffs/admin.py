@@ -1,12 +1,50 @@
 from django.contrib import admin
+from django.core.exceptions import ValidationError
 from django.db import transaction
+from django.forms import BaseInlineFormSet, ModelForm
 
 from .dynamic.models import DynamicPricePoint, DynamicTariffSource
 from .models import Tariff, TariffPeriod
 
 
+class TariffPeriodInlineForm(ModelForm):
+    def _post_clean(self):
+        # Django validates each inline before the full submitted set is available.
+        self.instance._defer_flat_timed_validation = True
+        try:
+            super()._post_clean()
+        finally:
+            del self.instance._defer_flat_timed_validation
+
+
+class TariffPeriodInlineFormSet(BaseInlineFormSet):
+    def clean(self):
+        super().clean()
+        if any(self.errors):
+            return
+
+        forms = [form for form in self.forms if form.cleaned_data]
+        siblings = []
+        if not self.instance._state.adding:
+            submitted_ids = [form.instance.pk for form in forms if not form.instance._state.adding]
+            # Bands added after the page loaded can be absent from the POST.
+            siblings = list(self.instance.periods.exclude(pk__in=submitted_ids))
+
+        for form in forms:
+            if self.can_delete and self._should_delete_form(form):
+                continue
+            try:
+                form.instance.validate_flat_timed_conflict(siblings)
+            except ValidationError as exc:
+                form.add_error(None, exc)
+            else:
+                siblings.append(form.instance)
+
+
 class TariffPeriodInline(admin.TabularInline):
     model = TariffPeriod
+    form = TariffPeriodInlineForm
+    formset = TariffPeriodInlineFormSet
     extra = 1
 
 

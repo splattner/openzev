@@ -9,7 +9,7 @@ from .dynamic.adapters import DynamicApiVersion
 from .dynamic.diagnostics import normalize_fetch_diagnostics
 from .dynamic.models import DynamicTariffSource
 from .dynamic.services import tariff_has_dynamic_billing_evidence
-from .models import BillingMode, EnergyType, PeriodType, Tariff, TariffPeriod
+from .models import BillingMode, EnergyType, PeriodType, Tariff, TariffPeriod, validate_month_list
 from .periods import has_window, is_catch_all, months_of, weekdays_of
 from .errors import TariffValidationMixin, error_detail, model_validation_error
 from .dynamic.protocol import V2_PRODUCT_REQUIRED
@@ -22,64 +22,13 @@ SUPPORTED_SOURCE_VERSIONS = [
 
 
 class TariffPeriodSerializer(TariffValidationMixin, serializers.ModelSerializer):
-    def _reject_flat_beside_timed_bands(self, tariff, attrs, siblings=None):
-        """A flat band and a timed band may not price the same months.
-
-        The engine returns a flat band's price without looking at any window,
-        so in a month where both apply the flat one always wins and the timed
-        bands are dead weight that still show up on the contract. Checked per
-        season rather than per tariff, because winter-flat with summer-HT/NT is
-        a perfectly ordinary shape.
-        """
-        candidate = TariffPeriod(
-            period_type=attrs.get(
-                "period_type", getattr(self.instance, "period_type", PeriodType.FLAT)
-            ),
-            months=attrs.get("months", getattr(self.instance, "months", "")),
-        )
-        if siblings is None:
-            siblings = tariff.periods.all()
-            if self.instance is not None:
-                siblings = siblings.exclude(pk=self.instance.pk)
-
-        candidate_is_flat = candidate.period_type == PeriodType.FLAT
-        for sibling in siblings:
-            if (sibling.period_type == PeriodType.FLAT) == candidate_is_flat:
-                continue
-            shared = months_of(candidate) & months_of(sibling)
-            if shared:
-                raise serializers.ValidationError(
-                    {
-                        "period_type": (
-                            error_detail(
-                                "A flat band and a timed band cannot both apply in months "
-                                f"{','.join(str(month) for month in sorted(shared))}: the flat "
-                                "price is used for every hour, so the timed bands would never "
-                                "apply. Give them different months, or make them all timed.",
-                                "flat_timed_conflict",
-                                months=sorted(shared),
-                            )
-                        )
-                    }
-                )
-
-    def _reject_ambiguous_catch_all(self, tariff, attrs, siblings=None):
+    def _reject_ambiguous_catch_all(self, candidate, siblings):
         """A band takes both times or neither, and only one may take neither.
 
         A band without a window prices every hour the windowed bands of its
         months leave open (``periods.resolve_band``), so two of them on the
         same month and weekday would be ambiguous.
         """
-        def current(name, default=None):
-            return attrs.get(name, getattr(self.instance, name, default))
-
-        candidate = TariffPeriod(
-            period_type=current("period_type", PeriodType.FLAT),
-            months=current("months", ""),
-            weekdays=current("weekdays", ""),
-            time_from=current("time_from"),
-            time_to=current("time_to"),
-        )
         if candidate.period_type == PeriodType.FLAT:
             return
         if (candidate.time_from is None) != (candidate.time_to is None):
@@ -93,10 +42,6 @@ class TariffPeriodSerializer(TariffValidationMixin, serializers.ModelSerializer)
         if has_window(candidate) or not is_catch_all(candidate):
             return
 
-        if siblings is None:
-            siblings = tariff.periods.all()
-            if self.instance is not None:
-                siblings = siblings.exclude(pk=self.instance.pk)
         for sibling in siblings:
             if not is_catch_all(sibling):
                 continue
@@ -137,22 +82,32 @@ class TariffPeriodSerializer(TariffValidationMixin, serializers.ModelSerializer)
                 )
             )
         if tariff:
-            self._reject_flat_beside_timed_bands(tariff, attrs, siblings)
-            self._reject_ambiguous_catch_all(tariff, attrs, siblings)
-            # The §4.1 per-mode rules (a price band needs a price and no
-            # percentage, a percentage band the reverse) live on
-            # TariffPeriod.clean(); running it here turns them into field
-            # errors the form can point at, instead of a DB constraint error.
+            def current(name, default=None):
+                return attrs.get(name, getattr(self.instance, name, default))
+
             candidate = TariffPeriod(
                 tariff=tariff,
-                price_chf_per_kwh=attrs.get(
-                    "price_chf_per_kwh", getattr(self.instance, "price_chf_per_kwh", None)
-                ),
-                percentage=attrs.get("percentage", getattr(self.instance, "percentage", None)),
-                months=attrs.get("months", getattr(self.instance, "months", "")),
+                period_type=current("period_type", PeriodType.FLAT),
+                months=current("months", ""),
+                weekdays=current("weekdays", ""),
+                time_from=current("time_from"),
+                time_to=current("time_to"),
+                price_chf_per_kwh=current("price_chf_per_kwh"),
+                percentage=current("percentage"),
             )
+            if siblings is None:
+                siblings = tariff.periods.all()
+                if self.instance is not None:
+                    siblings = siblings.exclude(pk=self.instance.pk)
+            if "months" not in attrs:
+                try:
+                    validate_month_list(candidate.months)
+                except DjangoValidationError as exc:
+                    raise model_validation_error(DjangoValidationError({"months": exc})) from exc
             try:
-                candidate.clean()
+                candidate.validate_flat_timed_conflict(siblings)
+                self._reject_ambiguous_catch_all(candidate, siblings)
+                candidate.validate_band_fields()
             except DjangoValidationError as exc:
                 raise model_validation_error(exc) from exc
 

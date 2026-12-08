@@ -13,7 +13,7 @@ from .dynamic.models import DynamicTariffSource
 from .dynamic.adapters import DynamicApiVersion
 from .dynamic.bfe_rmp import PREMIUM_TECHNOLOGIES, is_quarterly_publication
 from .dynamic.protocol import V2_PRODUCT_REQUIRED
-from .periods import hhmm, parse_number_list
+from .periods import ALL_MONTHS, format_number_list, hhmm, parse_number_list
 from .series import SERIES_FIELDS
 from .model_errors import model_error
 
@@ -90,7 +90,7 @@ def _validate_number_list(value: str, *, low: int, high: int, label: str) -> Non
         return
     for part in value.split(","):
         part = part.strip()
-        if not part.isdigit() or not (low <= int(part) <= high):
+        if not part.isdecimal() or not (low <= int(part) <= high):
             raise ValidationError(
                 f"{label} must be comma-separated numbers between {low} and {high}, "
                 f"or blank for all of them. Got {value!r}.",
@@ -456,6 +456,16 @@ class TariffPeriod(models.Model):
         ]
 
     def clean(self):
+        self.validate_band_fields()
+        # Admin inlines defer the sibling rule until the formset has all edits.
+        if (
+            not getattr(self, "_defer_flat_timed_validation", False)
+            and self.tariff_id
+            and not self.tariff._state.adding
+        ):
+            self.validate_flat_timed_conflict(self.tariff.periods.exclude(pk=self.pk))
+
+    def validate_band_fields(self):
         # Enforce this at model level because admin writes bypass the serializer.
         if self.tariff_id and self.tariff.dynamic_source_id:
             raise ValidationError(
@@ -467,7 +477,7 @@ class TariffPeriod(models.Model):
                 }
             )
         # A band that prices no month at all is simply unreachable.
-        if self.months and not parse_number_list(self.months):
+        if self.months and not self.months.replace(",", "").strip():
             raise ValidationError(
                 {
                     "months": model_error(
@@ -502,6 +512,38 @@ class TariffPeriod(models.Model):
                     )
                 if errors:
                     raise ValidationError(errors)
+
+    def validate_flat_timed_conflict(self, siblings):
+        """Reject overlap between flat and timed bands against saved or unsaved siblings."""
+        try:
+            validate_month_list(self.months)
+        except ValidationError:
+            # Field validation reports the malformed mask.
+            return
+        # Parse current masks without the resolver's cache.
+        months = parse_number_list(self.months) or ALL_MONTHS
+        is_flat = self.period_type == PeriodType.FLAT
+        for sibling in siblings:
+            if (sibling.period_type == PeriodType.FLAT) == is_flat:
+                continue
+            try:
+                sibling_months = parse_number_list(sibling.months) or ALL_MONTHS
+            except ValueError:
+                continue
+            shared = months & sibling_months
+            if shared:
+                raise ValidationError(
+                    {
+                        "period_type": model_error(
+                            "A flat band and a timed band cannot both apply in months "
+                            f"{format_number_list(shared)}: the flat price is used for every hour, "
+                            "so the timed bands would never apply. Give them different months, "
+                            "or make them all timed.",
+                            "flat_timed_conflict",
+                            months=sorted(shared),
+                        )
+                    }
+                )
 
     @property
     def display_name(self) -> str:

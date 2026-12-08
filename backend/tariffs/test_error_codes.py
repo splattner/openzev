@@ -145,6 +145,52 @@ def test_shared_months_contract(world):
     assert not TariffPeriod.objects.filter(tariff__zev=zev).exists()
 
 
+def test_period_patch_flat_timed_conflict(world):
+    client, zev, _ = world
+    tariff = factories.TariffFactory(zev=zev)
+    factories.TariffPeriodFactory(tariff=tariff, months="3,1")
+    high = factories.TariffPeriodFactory(
+        tariff=tariff, period_type="high", months="7", time_from="07:00", time_to="22:00",
+    )
+    url = BASE + f"periods/{high.pk}/"
+
+    response = client.patch(url, {"months": "3,1,2"}, format="json")
+    error, = errors(response)
+    assert error["path"] == ["period_type"]
+    assert error["code"] == "flat_timed_conflict"
+    assert error["params"] == {"months": [1, 3]}
+
+    high.refresh_from_db()
+    assert high.months == "7"
+    response = client.patch(url, {"period_type": "flat"}, format="json")
+    assert response.status_code == 200, response.data
+    assert response.data["period_type"] == "flat"
+
+
+@pytest.mark.parametrize(
+    ("patch", "field", "code"),
+    [
+        ({"months": ", ,"}, "months", "invalid_months"),
+        ({"price_chf_per_kwh": "0.25"}, "months", "invalid_months"),
+        ({"months": ""}, "period_type", "flat_timed_conflict"),
+    ],
+)
+def test_period_patch_distinguishes_blank_and_malformed_months(world, patch, field, code):
+    client, zev, _ = world
+    tariff = factories.TariffFactory(zev=zev)
+    factories.TariffPeriodFactory(tariff=tariff, months="1")
+    # A legacy malformed mask on the band being edited arrives outside PATCH data.
+    high = factories.TariffPeriodFactory(
+        tariff=tariff, period_type="high", months=", ,", time_from="07:00", time_to="22:00",
+    )
+
+    response = client.patch(BASE + f"periods/{high.pk}/", patch, format="json")
+
+    error, = errors(response)
+    assert error["path"] == [field]
+    assert error["code"] == code
+
+
 def test_shared_duplicate_date_contract(world):
     client, _, payload = world
     created = client.post(BASE + "tariffs/", payload, format="json")

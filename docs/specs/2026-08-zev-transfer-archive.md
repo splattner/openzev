@@ -475,6 +475,9 @@ way readings require.
   raises `ArchiveError` rather than crashing on `raw.get(...)`.
 - Duplicate participant source ids are rejected (reported per entry) instead of
   silently rewiring every assignment and invoice to the last match.
+- For a [flat/timed overlap](2026-03-tariffs-and-billing-engine.md#32c-tariffs-with-more-than-two-bands),
+  the importer names the tariff, reports the shared months on `period_type`,
+  and rolls back the import. Correct the source tariff and export the ZEV again.
 - Format 5 (`_import_parties`, `_import_party_roles`, before the participants):
   a party without an `id` or with a duplicate one is rejected; each party is
   `full_clean()`ed; a role or participant naming an unknown `party_id` →
@@ -663,7 +666,8 @@ capabilities.
 **`RejectedArchiveTests`**: non-zip refused; missing manifest refused;
 unknown format version fails loudly; manifest promising a missing file refused;
 absent sections cannot be selected; colliding meter id reported by name; nothing
-created when any entry fails; every bad entry reported in one response;
+created when any entry fails, including a flat band sharing a month with a timed
+band in a structure-only archive; every bad entry reported in one response;
 assignment pointing at nothing reported; bad reading row names its line;
 duplicated reading named rather than crashing the batch; readings file missing a
 column reported once per file; corrupt manifest refused cleanly; corrupt
