@@ -104,19 +104,6 @@ export function apiErrorPayload(error: unknown): Record<string, unknown> | null 
     : null
 }
 
-export interface DynamicPriceGapPayload {
-  code: 'dynamic_price_gap'
-  tariff_name: string
-  missing_at: string
-}
-
-export function dynamicPriceGapPayload(error: unknown): DynamicPriceGapPayload | null {
-  const payload = apiErrorPayload(error)
-  if (payload?.code !== 'dynamic_price_gap') return null
-  if (typeof payload.tariff_name !== 'string' || typeof payload.missing_at !== 'string') return null
-  return { code: 'dynamic_price_gap', tariff_name: payload.tariff_name, missing_at: payload.missing_at }
-}
-
 export interface InvoiceNotReplaceablePayload {
   code: 'invoice_not_replaceable'
   reason: 'issued' | 'partial_overlap'

@@ -5,6 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MantineProvider } from '@mantine/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { InvoiceDataReviewActions } from '../src/features/invoices/InvoiceDataReviewActions'
+import { formatDateTime } from '../src/lib/appSettings'
 import { ToastProvider } from '../src/lib/toast'
 import type { Invoice } from '../src/types/api'
 
@@ -134,12 +135,39 @@ describe('invoice correction resolution', () => {
     })
 
     it('opens tariff recovery in the invoice community instead of the header community', async () => {
-        api.preview.mockRejectedValue({ isAxiosError: true, response: { data: { code: 'invalid_dynamic_tariff' } } })
+        api.preview.mockRejectedValue({ isAxiosError: true, response: { data: { code: 'invalid_dynamic_tariff', tariff_name: 'Grid' } } })
         const { container } = await mount()
         await click(button('pages.invoices.emptyState.tariffsAction', container))
         expect(setSelectedZevId).toHaveBeenCalledExactlyOnceWith(base.zev)
         expect(JSON.parse(container.querySelector('output')!.textContent!).pathname).toBe('/tariffs')
         expect(api.replace).not.toHaveBeenCalled()
+    })
+
+    it('shows the first price change in the preview and links to reading imports for the invoice community', async () => {
+        const readingAt = '2026-02-01T11:00:00Z'
+        const changedAt = '2026-02-01T11:15:00Z'
+        api.preview.mockRejectedValue({ isAxiosError: true, response: { data: {
+            code: 'dynamic_reading_price_change', tariff_name: 'Grid', reading_at: readingAt, price_changed_at: changedAt,
+        } } })
+        const { container } = await mount()
+        expect(container.textContent).toContain(`pages.invoices.messages.dynamicReadingPriceChange ${JSON.stringify({
+            tariff: 'Grid', timestamp: formatDateTime(readingAt), changed: formatDateTime(changedAt),
+        })}`)
+        expect(button('pages.invoices.emptyState.tariffsAction', container)).toBeUndefined()
+        await click(button('pages.invoices.messages.importReadings', container))
+        expect(setSelectedZevId).toHaveBeenCalledExactlyOnceWith(base.zev)
+        expect(JSON.parse(container.querySelector('output')!.textContent!).pathname).toBe('/metering/imports')
+    })
+
+    it('explains an out-of-window reading without a recovery link', async () => {
+        api.preview.mockRejectedValue({ isAxiosError: true, response: { data: {
+            code: 'dynamic_reading_interval_invalid', tariff_name: 'Grid',
+            reading_at: '2026-02-28T22:45:00Z', reason: 'outside_billing_window',
+        } } })
+        const { container } = await mount()
+        expect(container.textContent).toContain('pages.invoices.messages.dynamicReadingOutsideWindow')
+        expect(button('pages.invoices.emptyState.tariffsAction', container)).toBeUndefined()
+        expect(button('pages.invoices.messages.importReadings', container)).toBeUndefined()
     })
 
     it('also blocks an already open confirmation while its preview refresh fails', async () => {

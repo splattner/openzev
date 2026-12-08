@@ -396,8 +396,9 @@ The system calculates energy allocation and applies tariffs, creating a **Draft*
 Concurrent generation requests for the same participant run in sequence.
 The regeneration rules below apply to overlapping billing periods.
 
-Tariff-generation errors stay visible with **Check tariffs**, which opens the
-tariff configuration. Processing timeouts offer a status refresh.
+Price-source errors offer **Review tariffs**. Processing timeouts offer a status
+refresh. A batch with a known [dynamic pricing problem](07-tariff-configuration.md#reading-a-dynamic-tariffs-price)
+is stopped before it is queued.
 
 ### Regenerating an Existing Invoice
 
@@ -442,7 +443,7 @@ expected amount and signed difference are plain text; an unchanged amount is
 shown only once. A shift between local and grid energy
 is shown in one line; other energy changes show old and new quantities. The source
 import link remains below the action. Loading or failed calculation prevents
-submission; a failed preview offers **Retry**, with **Check tariffs** for tariff
+submission; a failed preview offers **Retry**, with **Review tariffs** for price-source
 errors. This preview changes no invoice or invoice number. Confirmation calculates
 again, so changes made in the meantime can affect the final result.
 

@@ -8,6 +8,8 @@ from decimal import Decimal
 
 import pytest
 
+from metering.models import ReadingResolution
+
 from accounts.models import VatRate
 from allocation.validity import period_window, wall_clock
 from invoices import tariff_progression
@@ -362,7 +364,7 @@ class TestPricing:
             for moment in (datetime(2025, 1, 6, 10, 0), datetime(2025, 1, 6, 6, 30),
                            datetime(2025, 1, 6, 22, 0), datetime(2025, 1, 5, 11, 0)):
                 accumulator = ItemAccumulator()
-                _price_energy(accumulator, engine, energy_type, D("1"), moment, moment.date(), sign=1)
+                _price_energy(accumulator, engine, energy_type, D("1"), moment, moment.date(), sign=1, reading_resolution=ReadingResolution.FIFTEEN_MIN)
                 net = sum((entry["total"] for entry in accumulator), D("0"))
                 if mode == VatMode.INCLUSIVE:
                     billed = sum(

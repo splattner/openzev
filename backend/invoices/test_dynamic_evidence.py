@@ -276,7 +276,7 @@ def test_bulk_preflight_skips_reading_scan_without_dynamic_tariffs():
         valid_from=date(2026, 1, 1),
     )
 
-    with patch("invoices.engine._billable_energy_types_by_timestamp") as requirements:
+    with patch("invoices.engine._billable_energy_types_by_reading") as requirements:
         preflight_dynamic_prices(
             participant.zev, date(2026, 1, 1), date(2026, 1, 31),
         )

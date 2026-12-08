@@ -830,33 +830,14 @@ windows are conservative, including tariffs that produced no line items.
 Invalid dynamic configurations reuse `Tariff._dynamic_source_errors()` and
 `Tariff._feed_in_premium_errors()` and raise `DynamicTariffError` (`code=invalid_dynamic_tariff`), including legacy
 refund links. Bulk queueing checks known coverage/configuration failures
-synchronously at the reading timestamps and energy types the engine can actually
+synchronously for the reading intervals and energy types the engine can actually
 price; workers still validate under locks. See ADR 0019 and the dynamic tariff spec §4.4.
 
-1. Resolve the price for `(tariff, ts)` from the tariff's `DynamicTariffSource`
-   series (`engine.TariffResolver.price_at`, through `tariffs.pricing.price_at`) instead of from `TariffPeriod`
-   period matching. The lookup is a bisect over the source's stored
-   `(valid_from, valid_to, price)` intervals overlapping the invoice period,
-   loaded once per source per invoice transaction. `generate_invoice` first
-   locks all applicable source rows in primary-key order, then clears the
-   context's price cache; a separately committed participant never reuses
-   previously unlocked prices.
-2. **If no stored interval covers `ts`, raise rather than bill zero.** This is
-   the one place `generate_invoice` refuses to produce an invoice instead of
-   degrading: a static tariff's unpriced hour is a configuration choice, a gap
-   in a fetched series is missing information. The whole invoice — inside its
-   `@transaction.atomic` — rolls back; a batch run (§6, ADR 0011) reports it as
-   one participant's failure rather than aborting the run. The exception and
-   API response carry stable `code=dynamic_price_gap`, tariff/source ids, and
-   the first missing timestamp so the client can offer a source refresh.
-3. §4.4.2's grid base price sum includes a dynamic `grid` tariff's resolved
-   price like any other — the percentage tariff needs no special case.
-4. §4.7 (item accumulation) always sees `period=None` for a dynamic line: it
-   never itemises by band, because a quarter-hourly series has no bands to
-   itemise by.
-
-Full detail, including the readiness-side completeness check that surfaces a
-gap before generation is attempted: `docs/specs/2026-09-dynamic-tariffs.md` §9.
+Resolve the tariff's `DynamicTariffSource` series through
+`engine.TariffResolver.price_at(tariff, ts, reading_resolution=…)`.
+Personal and community energy, export credits, and the dynamic grid base in
+§4.4.2 use the [same reading-interval rule](2026-09-dynamic-tariffs.md#92-the-refusal).
+Dynamic lines have `period=None` and never itemise by band (§4.7).
 
 ### 4.5 Producer credit allocation (per timestamp)
 

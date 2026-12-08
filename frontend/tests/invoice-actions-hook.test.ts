@@ -188,20 +188,32 @@ describe('useInvoiceActions hook', () => {
     container.remove()
   })
 
-  it.each(['dynamic_price_gap', 'invalid_dynamic_tariff'])(
-    'shows structured %s failures for single and bulk generation', (code) => {
+  it.each([
+    ['dynamic_price_gap', 'dynamicPriceGap'],
+    ['invalid_dynamic_tariff', 'invalidDynamicTariff'],
+    ['dynamic_reading_price_change', 'dynamicReadingPriceChange'],
+    ['dynamic_reading_interval_invalid', 'dynamicReadingOutsideWindow'],
+    ['dynamic_price_overlap', 'dynamicPriceOverlap'],
+  ])(
+    'shows structured %s failures for single and bulk generation', (code, message) => {
       const { Harness, getResult } = createHarness()
       act(() => root.render(createElement(Harness)))
-      const error = { isAxiosError: true, response: { data: {
-        code, tariff_name: 'Grid', missing_at: '2026-05-01T00:00:00Z',
-      } } }
+      const fields: Record<string, Record<string, string>> = {
+        dynamic_price_gap: { missing_at: '2026-05-01T00:15:00Z' },
+        invalid_dynamic_tariff: {},
+        dynamic_reading_price_change: { reading_at: '2026-05-01T00:00:00Z', price_changed_at: '2026-05-01T00:15:00Z' },
+        dynamic_reading_interval_invalid: { reading_at: '2026-05-01T00:00:00Z', reason: 'outside_billing_window' },
+        dynamic_price_overlap: { overlap_at: '2026-05-01T00:15:00Z' },
+      }
+      const error = { isAxiosError: true, response: { data: { code, tariff_name: 'Grid', ...fields[code] } } }
       for (const mutation of [getResult()!.generateMutation, getResult()!.generateAllMutation]) {
         const instance = mutationInstances.find((item) => item.mutate === mutation.mutate)!
         const onError = instance.options.onError as (error: unknown) => void
         act(() => onError(error))
-        expect(getResult()!.tariffProblem).toBe(
-          `pages.invoices.messages.${code === 'dynamic_price_gap' ? 'dynamicPriceGap' : 'invalidDynamicTariff'}`,
-        )
+        expect(getResult()!.tariffProblem?.message).toBe(`pages.invoices.messages.${message}`)
+        const destination = code === 'dynamic_reading_price_change' ? '/metering/imports'
+          : code === 'dynamic_reading_interval_invalid' ? undefined : '/tariffs'
+        expect(getResult()!.tariffProblem?.action?.to).toBe(destination)
         expect(pushToast).not.toHaveBeenCalled()
       }
     },
@@ -216,7 +228,7 @@ describe('useInvoiceActions hook', () => {
     const error = { isAxiosError: true, response: { data: { code: 'invalid_dynamic_tariff', tariff_name: 'Grid' } } }
     const onError = mutation.options.onError as (error: unknown, variables: unknown, context: unknown) => void
     act(() => onError(error, variables, context))
-    expect(getResult()!.tariffProblem).toBe('pages.invoices.messages.invalidDynamicTariff')
+    expect(getResult()!.tariffProblem?.message).toBe('pages.invoices.messages.invalidDynamicTariff')
     act(() => root.render(createElement(Harness, { options: { selectedZevId: 'zev-2' } })))
     expect(getResult()!.tariffProblem).toBeNull()
     act(() => onError(error, variables, context))

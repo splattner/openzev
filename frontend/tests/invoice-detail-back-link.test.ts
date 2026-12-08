@@ -23,7 +23,8 @@ vi.mock('../src/lib/auth', () => ({
     useAuth: () => mockAuth(),
 }))
 
-vi.mock('../src/lib/appSettings', () => ({
+vi.mock(import('../src/lib/appSettings'), async (importOriginal) => ({
+    ...await importOriginal(),
     useAppSettings: () => ({ settings: {}, isLoading: false }),
     formatShortDate: (v: string | null | undefined) => v ?? '',
 }))

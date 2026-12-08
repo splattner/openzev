@@ -176,14 +176,15 @@ export function InvoicesContent() {
     })
 
     const tariffProblemRef = useRef<HTMLDivElement>(null)
+    const tariffProblemMessage = tariffProblem?.message
     useEffect(() => {
-        if (!tariffProblem) return
+        if (!tariffProblemMessage) return
         const frame = requestAnimationFrame(() => {
             if (document.activeElement?.matches('input, textarea, select, [contenteditable="true"]')) return
             tariffProblemRef.current?.scrollIntoView({ block: 'center' })
         })
         return () => cancelAnimationFrame(frame)
-    }, [tariffProblem])
+    }, [tariffProblemMessage])
 
     // Read-only accounts keep conflict review and the PDF.
     const offered = (item: { key: string }) =>
@@ -257,8 +258,12 @@ export function InvoicesContent() {
             {tariffProblem && (
                 <div ref={tariffProblemRef}>
                     <Notice tone="error">
-                        <p className="m-0">{tariffProblem}</p>
-                        <Link to="/tariffs" className="button button-secondary mt-05">{t('pages.invoices.emptyState.tariffsAction')}</Link>
+                        <p className="m-0">{tariffProblem.message}</p>
+                        {tariffProblem.action && (
+                            <Link to={tariffProblem.action.to} className="button button-secondary mt-05">
+                                {t(tariffProblem.action.label)}
+                            </Link>
+                        )}
                     </Notice>
                 </div>
             )}

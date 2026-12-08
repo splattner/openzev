@@ -22,15 +22,24 @@ from django.utils import timezone
 
 from billiard.exceptions import SoftTimeLimitExceeded
 
+from allocation.errors import AllocationError
 from allocation.read_model import (
     CONSUMPTION,
     CONSUMPTION_METER_TYPES,
     PRODUCTION,
     PRODUCTION_METER_TYPES,
+    community_allocation_readings,
     community_totals_by_timestamp,
     iter_allocated_readings,
 )
-from allocation.validity import active_during, civil_date, period_end_exclusive_dt, period_window, wall_clock
+from allocation.validity import (
+    active_during,
+    civil_date,
+    period_end_exclusive_dt,
+    period_start_dt,
+    period_window,
+    wall_clock,
+)
 from allocation.split import split_consumption, split_production
 from allocation.windows import AssignmentWindows
 from zev.models import AllocationMode, Zev, Participant, MeteringPoint, MeteringPointAssignment, VatMode
@@ -39,8 +48,10 @@ from tariffs.models import BillingMode, EnergyType, FeedInPricingMode, SplitKey,
 from tariffs.periods import resolve_band
 from tariffs.pricing import (
     DynamicSeries,
+    OverlappingPriceIntervals,
     QuarterlyRmpMissing,
     bears_input_vat,
+    floored,
     invoice_vat_rate,
     is_active,
     is_active_during,
@@ -217,32 +228,25 @@ def _readings_in_period(metering_points, start_dt, end_dt, direction):
 
 
 def _reading_rows(readings: models.QuerySet, assignment_windows: AssignmentWindows):
-    """Stream ``readings`` oldest first as ``(id, timestamp, day, resolution, energy_kwh)``.
+    """Stream billing fields without instantiating readings.
 
-    The pricing loops read these values and nothing else, and a period
-    holds tens of thousands of readings per invoice: building a model
-    instance for each costs more than pricing it.
-
-    ``resolution`` is ``assignment_windows.assignment_at`` for the reading,
-    memoised per metering point and day, since assignment windows are
-    date-granular. Both UUIDs travel as text: the driver parses each UUID
-    column in Python, which cost more than the query. The id is only
-    compared with other ids from here.
+    Cache assignments by meter and Swiss date. Cast UUIDs to text to avoid
+    driver conversion on each row.
     """
-    resolutions: dict[tuple[str, date], object] = {}
+    assignments: dict[tuple[str, date], object] = {}
     day_end = None
-    for reading_id, ts, point, energy_kwh in readings.order_by("timestamp").values_list(
+    for reading_id, ts, point, energy_kwh, reading_resolution in readings.order_by("timestamp").values_list(
         Cast("id", models.TextField()), "timestamp",
-        Cast("metering_point_id", models.TextField()), "energy_kwh",
+        Cast("metering_point_id", models.TextField()), "energy_kwh", "resolution",
     ).iterator():
         if day_end is None or ts >= day_end:  # oldest first: a new civil day starts here
             day = civil_date(ts)
             day_end = period_end_exclusive_dt(day)
         try:
-            resolution = resolutions[point, day]
+            assignment = assignments[point, day]
         except KeyError:
-            resolution = resolutions[point, day] = assignment_windows.assignment_at(UUID(point), ts)
-        yield reading_id, ts, day, resolution, energy_kwh
+            assignment = assignments[point, day] = assignment_windows.assignment_at(UUID(point), ts)
+        yield reading_id, ts, day, assignment, energy_kwh, reading_resolution
 
 
 def _gather_period_readings(
@@ -366,6 +370,71 @@ class DynamicPriceGapError(DynamicTariffError):
         return {**super().as_dict(), "missing_at": self.missing_at.isoformat()}
 
 
+class DynamicReadingIntervalError(DynamicTariffError):
+    code = "dynamic_reading_interval_invalid"
+
+    def __init__(self, *, tariff: Tariff, reading_at: datetime, reason: str):
+        self.reading_at = reading_at
+        self.reason = reason
+        detail = {
+            "unsupported_resolution": "Use a supported reading resolution.",
+            "daily_start": "Daily readings must start at midnight Swiss time.",
+            "outside_billing_window": "The reading extends past the invoice period or tariff validity.",
+        }[reason]
+        super().__init__(tariff=tariff, message=(
+            f'"{tariff.name}" cannot price the reading starting at {reading_at.isoformat()}. {detail}'
+        ))
+
+    def as_dict(self) -> dict:
+        return {**super().as_dict(), "reading_at": self.reading_at.isoformat(), "reason": self.reason}
+
+
+class DynamicReadingPriceChangeError(DynamicTariffError):
+    code = "dynamic_reading_price_change"
+
+    def __init__(self, *, tariff: Tariff, reading_at: datetime, price_changed_at: datetime):
+        self.reading_at = reading_at
+        self.price_changed_at = price_changed_at
+        super().__init__(tariff=tariff, message=(
+            f'"{tariff.name}" changes price at {price_changed_at.isoformat()} within the reading '
+            f"starting at {reading_at.isoformat()}. Import shorter readings aligned with price changes "
+            "if available, or use a tariff compatible with the available readings."
+        ))
+
+    def as_dict(self) -> dict:
+        return {
+            **super().as_dict(), "reading_at": self.reading_at.isoformat(),
+            "price_changed_at": self.price_changed_at.isoformat(),
+        }
+
+
+class DynamicPriceOverlapError(DynamicTariffError):
+    code = "dynamic_price_overlap"
+
+    def __init__(self, *, tariff: Tariff, source_id: UUID, overlap_at: datetime):
+        self.overlap_at = overlap_at
+        super().__init__(tariff=tariff, message=(
+            f'"{tariff.name}" has overlapping prices at {overlap_at.isoformat()}. '
+            "Ask an administrator to review the price source."
+        ))
+        self.source_id = source_id
+
+    def as_dict(self) -> dict:
+        return {**super().as_dict(), "overlap_at": self.overlap_at.isoformat()}
+
+
+def _load_tariff_series(tariff, load_series):
+    def load(source_id):
+        try:
+            return load_series(source_id)
+        except OverlappingPriceIntervals as exc:
+            raise DynamicPriceOverlapError(
+                tariff=tariff, source_id=source_id, overlap_at=exc.start,
+            ) from exc
+
+    return load(tariff.dynamic_source_id), load(tariff.rmp_source_id) if tariff.rmp_source_id else None
+
+
 class QuarterlyRmpMissingError(DynamicTariffError):
     """A premium needs BFE's reference price for the whole quarter; never assume none."""
 
@@ -393,16 +462,18 @@ def _validate_dynamic_tariff(tariff):
 
 
 def _coarse_allocation_readings_exist(zev_id, start: datetime, end: datetime) -> bool:
-    """Whether a reading in the community totals is coarser than 15 minutes.
+    return community_allocation_readings(zev_id, start, end).exclude(resolution=ReadingResolution.FIFTEEN_MIN).exists()
 
-    Same readings as ``community_totals_by_timestamp``: every meter of the ZEV,
-    assigned or not (ADR 0013), since each one feeds the export split.
-    """
-    return MeterReading.objects.filter(
-        models.Q(direction=ReadingDirection.IN, metering_point__meter_type__in=CONSUMPTION_METER_TYPES)
-        | models.Q(direction=ReadingDirection.OUT, metering_point__meter_type__in=PRODUCTION_METER_TYPES),
-        metering_point__zev_id=zev_id, timestamp__gte=start, timestamp__lt=end,
-    ).exclude(resolution=ReadingResolution.FIFTEEN_MIN).exists()
+
+def _validate_dynamic_allocation_resolutions(tariffs, zev_id, start, end):
+    if any(tariff.feed_in_pricing_mode != FeedInPricingMode.STATUTORY_PREMIUM for tariff in tariffs):
+        readings = community_allocation_readings(zev_id, start, end)
+        resolutions = readings.order_by().values_list("resolution", flat=True).distinct()[:2]
+        if len(resolutions) > 1:
+            raise AllocationError(
+                "Mixed reading resolutions in the billing period. "
+                "All consumption and production readings must use the same interval."
+            )
 
 
 def _validate_premium_meter_resolution(tariff, period_start, period_end, generation_context=None):
@@ -429,8 +500,54 @@ def _dynamic_price_at(tariff, ts, series, rmp_series=None) -> Decimal:
     return price
 
 
-def _billable_energy_types_by_timestamp(zev, period_start, period_end):
-    """Energy types the batch engine can price at each reading timestamp."""
+_READING_DURATIONS = {
+    ReadingResolution.FIFTEEN_MIN: timedelta(minutes=15),
+    ReadingResolution.HOURLY: timedelta(hours=1),
+}
+
+
+def _dynamic_price_for_reading(
+    tariff: Tariff, ts: datetime, reading_resolution: str, series: DynamicSeries,
+    rmp_series: DynamicSeries | None, billing_end: datetime,
+) -> Decimal:
+    if tariff.feed_in_pricing_mode == FeedInPricingMode.STATUTORY_PREMIUM:
+        return _dynamic_price_at(tariff, ts, series, rmp_series)
+
+    duration = _READING_DURATIONS.get(reading_resolution)
+    if duration is not None:
+        end = ts + duration  # UTC instants, including across a DST transition
+    elif reading_resolution == ReadingResolution.DAILY:
+        day = civil_date(ts)
+        if ts != period_start_dt(day):
+            raise DynamicReadingIntervalError(tariff=tariff, reading_at=ts, reason="daily_start")
+        end = period_end_exclusive_dt(day)
+    else:
+        raise DynamicReadingIntervalError(tariff=tariff, reading_at=ts, reason="unsupported_resolution")
+    # The retained price evidence ends at the invoice or tariff boundary.
+    if end > billing_end or (tariff.valid_to and end > period_end_exclusive_dt(tariff.valid_to)):
+        raise DynamicReadingIntervalError(tariff=tariff, reading_at=ts, reason="outside_billing_window")
+
+    covered_until = ts
+    rate = None
+    changed_at = None
+    for start, stop, fetched_price in series.overlapping(ts, end):
+        if start > covered_until:
+            break
+        effective_price = floored(tariff, fetched_price)
+        if rate is None:
+            rate = effective_price
+        elif effective_price != rate and changed_at is None:
+            changed_at = start
+        covered_until = stop
+        if covered_until >= end:
+            if changed_at is not None:
+                raise DynamicReadingPriceChangeError(tariff=tariff, reading_at=ts, price_changed_at=changed_at)
+            return rate
+    raise DynamicPriceGapError(tariff=tariff, missing_at=covered_until)
+
+
+def _billable_energy_types_by_reading(zev, period_start, period_end):
+    """Energy types the batch engine can price for each (timestamp, reading resolution)."""
     start, end = period_window(period_start, period_end)
     participant_rows = list(
         active_during(zev.participants, period_start, period_end)
@@ -445,7 +562,7 @@ def _billable_energy_types_by_timestamp(zev, period_start, period_end):
     )
     windows = AssignmentWindows.for_zev(zev, period_start, period_end)
     consumption, production = community_totals_by_timestamp(zev, start, end)
-    requirements: dict[datetime, set[str]] = {}
+    requirements: dict[tuple[datetime, str], set[str]] = {}
 
     for kind in (CONSUMPTION, PRODUCTION):
         readings = iter_allocated_readings(
@@ -471,7 +588,7 @@ def _billable_energy_types_by_timestamp(zev, period_start, period_end):
             if reading.energy_kwh <= 0:
                 continue
 
-            required = requirements.setdefault(reading.timestamp, set())
+            required = requirements.setdefault((reading.timestamp, reading.reading_resolution), set())
             local_pool = min(reading.zev_consumption_kwh, reading.zev_production_kwh)
             if local_pool > 0:
                 required.add(EnergyType.LOCAL)
@@ -486,7 +603,7 @@ def _billable_energy_types_by_timestamp(zev, period_start, period_end):
 def preflight_dynamic_prices(zev, period_start, period_end):
     """Refuse known configuration/price-use failures before queueing a batch.
 
-    Coverage is checked at the timestamps the batch engine can actually price,
+    Coverage is checked for the reading intervals the batch engine can actually price,
     matching single-invoice generation. Readiness remains the conservative
     full-window signal. The worker still validates under source locks because
     preflight cannot reserve prices while it waits in the queue.
@@ -501,7 +618,9 @@ def preflight_dynamic_prices(zev, period_start, period_end):
     if not dynamic_tariffs:
         return
 
-    requirements = _billable_energy_types_by_timestamp(zev, period_start, period_end)
+    start, end = period_window(period_start, period_end)
+    _validate_dynamic_allocation_resolutions(dynamic_tariffs, zev.pk, start, end)
+    requirements = sorted(_billable_energy_types_by_reading(zev, period_start, period_end).items())
     percentage_tariffs = [
         tariff for tariff in tariffs
         if tariff.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY
@@ -513,7 +632,7 @@ def preflight_dynamic_prices(zev, period_start, period_end):
         return band is not None and bool(band.percentage)
 
     grid_base_required = {
-        timestamp for timestamp, energy_types in requirements.items()
+        (timestamp, reading_resolution) for (timestamp, reading_resolution), energy_types in requirements
         if any(
             tariff.energy_type in energy_types
             and is_active(tariff, civil_date(timestamp))
@@ -521,24 +640,25 @@ def preflight_dynamic_prices(zev, period_start, period_end):
             for tariff in percentage_tariffs
         )
     }
-    start, end = period_window(period_start, period_end)
-    series_by_source = {}
+    @lru_cache(maxsize=None)
+    def load_series(source_id):
+        return DynamicSeries.load(source_id, start=start, end=end)
+
     for tariff in dynamic_tariffs:
-        for source_id in (tariff.dynamic_source_id, tariff.rmp_source_id):
-            if source_id is not None and source_id not in series_by_source:
-                series_by_source[source_id] = DynamicSeries.load(source_id, start=start, end=end)
-        series = series_by_source[tariff.dynamic_source_id]
-        rmp_series = series_by_source.get(tariff.rmp_source_id)
-        for timestamp, energy_types in sorted(requirements.items()):
+        series_pair = None
+        for (timestamp, reading_resolution), energy_types in requirements:
             if not is_active(tariff, civil_date(timestamp)):
                 continue
             directly_priced = tariff.energy_type in energy_types
             needed_for_base = (
                 tariff.energy_type == EnergyType.GRID
-                and timestamp in grid_base_required
+                and (timestamp, reading_resolution) in grid_base_required
             )
             if directly_priced or needed_for_base:
-                _dynamic_price_at(tariff, timestamp, series, rmp_series)
+                if series_pair is None:
+                    series_pair = _load_tariff_series(tariff, load_series)
+                series, rmp_series = series_pair
+                _dynamic_price_for_reading(tariff, timestamp, reading_resolution, series, rmp_series, end)
 
 
 class TariffResolver:
@@ -575,6 +695,7 @@ class TariffResolver:
         self._rates_by_day: dict[tuple[str, date], tuple[dict, bool]] = {}
         self._rates_by_set: dict[tuple, dict] = {}
         self._context = generation_context
+        self._billing_end = period_end_exclusive_dt(generation_context.scope[2]) if generation_context else None
 
     def _active(self, bucket: str, buckets: dict, energy_type: str, day: date) -> list[Tariff]:
         key = (bucket, energy_type, day)
@@ -607,39 +728,36 @@ class TariffResolver:
         """Tariffs charging a percentage of the grid rate, valid on ``day``."""
         return self._active("pct", self._percentage, energy_type, day)
 
-    def price_at(self, tariff: Tariff, ts: datetime) -> tuple[Decimal, "TariffPeriod | None"]:
+    def price_at(
+        self, tariff: Tariff, ts: datetime, *, reading_resolution: str,
+    ) -> tuple[Decimal, "TariffPeriod | None"]:
         """The price at ``ts``, and the band that set it for a static tariff.
 
-        Priced by ``tariffs.pricing.price_at``. A dynamic tariff never has a
-        period to report: a 15-minute series would
-        turn one line into thousands if it itemised per reading.
-
-        A static tariff with no matching band bills ``Decimal("0")``, the
-        existing (silent) behaviour. A dynamic tariff with no price for ``ts``
-        raises instead: unlike a static tariff, whose bands are configured by
-        an operator and always cover every hour once any band exists, a gap in
-        a fetched series is real missing information, not an edge the config
-        left unpriced on purpose.
+        Dynamic prices cover the whole reading. Dynamic tariffs have no band to itemise.
         """
         if tariff.dynamic_source_id:
-            if self._context is None:
+            if self._context is None or self._billing_end is None:
                 raise ValueError(
                     "TariffResolver needs a generation_context to price a dynamic tariff."
                 )
-            series = self._context.dynamic_series(tariff.dynamic_source_id)
-            rmp_series = self._context.dynamic_series(tariff.rmp_source_id) if tariff.rmp_source_id else None
-            return _dynamic_price_at(tariff, ts, series, rmp_series), None
+            series, rmp_series = _load_tariff_series(tariff, self._context.dynamic_series)
+            price = _dynamic_price_for_reading(
+                tariff, ts, reading_resolution, series, rmp_series, self._billing_end,
+            )
+            return price, None
         return price_at(tariff, ts, band=self._band(tariff, ts))
 
-    def rates(self, energy_type: str, ts: datetime, day: date) -> tuple[tuple, tuple]:
+    def rates(
+        self, energy_type: str, ts: datetime, day: date, *, reading_resolution: str,
+    ) -> tuple[tuple, tuple]:
         """Every per-kWh rate that prices ``energy_type`` at ``ts``, memoised.
 
         Returns ``(energy, percentage)``: ``(tariff, price, band)`` for each
         energy tariff and ``(tariff, effective_price, grid_base, band)`` for
         each percentage tariff that charges something at ``ts``. A rate does
-        not depend on the quantity, so it is computed once: per instant when
-        a dynamic tariff takes part, otherwise per set of tariffs in force
-        and band key, since static bands read nothing else (see ``_band``).
+        not depend on the quantity, so it is computed once per instant and
+        reading resolution when a dynamic tariff takes part, otherwise per set
+        of tariffs in force and band key (see ``_band``).
         """
         try:
             cache, dynamic = self._rates_by_day[energy_type, day]
@@ -652,10 +770,13 @@ class TariffResolver:
             dynamic = any(tariff.dynamic_source_id for group in in_force for tariff in group)
             cache = {} if dynamic else self._rates_by_set.setdefault(in_force, {})
             self._rates_by_day[energy_type, day] = cache, dynamic
-        key = ts if dynamic else _band_key(ts)
+        key = (ts, reading_resolution) if dynamic else _band_key(ts)
         if key in cache:
             return cache[key]
-        energy = tuple((tariff, *self.price_at(tariff, ts)) for tariff in self.energy(energy_type, day))
+        energy = tuple(
+            (tariff, *self.price_at(tariff, ts, reading_resolution=reading_resolution))
+            for tariff in self.energy(energy_type, day)
+        )
         # A 0% band at ts produces nothing and does not resolve the grid base, so the
         # base is only computed once at least one band charges something at ts.
         pct_prices = []
@@ -671,7 +792,7 @@ class TariffResolver:
             net_base = Decimal("0")
             gross_base = Decimal("0")
             for t in self.energy(EnergyType.GRID, day):
-                price = self.price_at(t, ts)[0]
+                price = self.price_at(t, ts, reading_resolution=reading_resolution)[0]
                 net_base += price
                 # The same classifier the engine grosses lines with, so the base is
                 # exactly what a participant would otherwise be billed.
@@ -1649,9 +1770,9 @@ def _is_zero_chf(total: Decimal) -> bool:
     return total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) == 0
 
 
-def _price_energy(acc, tariffs, energy_type, quantity, ts, day, *, sign, bucket="default"):
+def _price_energy(acc, tariffs, energy_type, quantity, ts, day, *, sign, reading_resolution, bucket="default"):
     """Price one (energy_type, quantity) at a timestamp. sign=-1 for credits."""
-    energy, percentage = tariffs.rates(energy_type, ts, day)
+    energy, percentage = tariffs.rates(energy_type, ts, day, reading_resolution=reading_resolution)
     for tariff, price, period in energy:
         acc.add(
             tariff=tariff,
@@ -1674,12 +1795,12 @@ def _price_energy(acc, tariffs, energy_type, quantity, ts, day, *, sign, bucket=
         )
 
 
-def _feed_in_value(tariffs, quantity, ts, day) -> Decimal | None:
+def _feed_in_value(tariffs, quantity, ts, day, reading_resolution) -> Decimal | None:
     """What ``quantity`` kWh would have earned as feed-in at ``ts``.
 
     Priced through the same funnel as the real feed-in credit, so a fetched
     series and its minimum apply. None when it cannot be priced: no feed-in
-    tariff covers ``day``, or a fetched series has no price for ``ts``. The
+    tariff covers ``day``, or a fetched series cannot price the reading. The
     caller treats that as "unknown" rather than failing the invoice, since
     this figure is informational and the sale itself is billed at the local
     price.
@@ -1688,8 +1809,11 @@ def _feed_in_value(tariffs, quantity, ts, day) -> Decimal | None:
     if not active:
         return None
     try:
-        return sum((quantity * tariffs.price_at(tariff, ts)[0] for tariff in active), Decimal("0"))
-    except (DynamicPriceGapError, QuarterlyRmpMissingError):
+        return sum(
+            (quantity * tariffs.price_at(tariff, ts, reading_resolution=reading_resolution)[0] for tariff in active),
+            Decimal("0"),
+        )
+    except DynamicTariffError:
         return None
 
 
@@ -1763,6 +1887,7 @@ def generate_invoice(
             tariff.rmp_source = sources_by_id[tariff.rmp_source_id]
         _validate_dynamic_tariff(tariff)
         _validate_premium_meter_resolution(tariff, period_start, period_end, generation_context)
+    _validate_dynamic_allocation_resolutions(dynamic_tariffs, zev.pk, *period_window(period_start, period_end))
     # A previous participant may have rolled back, or maintenance may have run
     # between invoices. Never reuse prices after releasing their source locks.
     generation_context._dynamic_series_cache.clear()
@@ -1788,15 +1913,17 @@ def generate_invoice(
     items_accumulator = ItemAccumulator(itemize_bands=zev.itemize_tariff_bands)
     windows = readings.assignment_windows
 
-    for reading_id, ts, day, resolution, energy_kwh in _reading_rows(readings.participant_consumption, windows):
-        if resolution is None:
+    for reading_id, ts, day, assignment, energy_kwh, reading_resolution in _reading_rows(
+        readings.participant_consumption, windows,
+    ):
+        if assignment is None:
             # A true gap: no assignment covers this timestamp. Belongs to
             # nobody in this billing run.
             personal_gap_reading_ids.add(reading_id)
             skipped_consumption_readings += 1
             skipped_consumption_kwh += energy_kwh
             continue
-        if resolution.allocation_mode != AllocationMode.PERSONAL or resolution.holder_id != participant.id:
+        if assignment.allocation_mode != AllocationMode.PERSONAL or assignment.holder_id != participant.id:
             # Community energy (billed in the community loop below) or
             # somebody else's meter (billed on their own invoice) — neither
             # is a gap, so the skip counters must not count it (§7.3).
@@ -1815,7 +1942,10 @@ def generate_invoice(
         for energy_type, quantity in ((EnergyType.LOCAL, r_local), (EnergyType.GRID, r_grid)):
             if quantity <= 0:
                 continue
-            _price_energy(items_accumulator, tariffs, energy_type, quantity, ts, day, sign=1)
+            _price_energy(
+                items_accumulator, tariffs, energy_type, quantity, ts, day,
+                sign=1, reading_resolution=reading_resolution,
+            )
 
     exported_kwh_acc = Decimal("0")
     # Locally sold kWh and what they would have earned as feed-in; the latter
@@ -1826,13 +1956,15 @@ def generate_invoice(
     skipped_production_readings = 0
     skipped_production_kwh = Decimal("0")
 
-    for reading_id, ts, day, resolution, energy_kwh in _reading_rows(readings.participant_production, windows):
-        if resolution is None:
+    for reading_id, ts, day, assignment, energy_kwh, reading_resolution in _reading_rows(
+        readings.participant_production, windows,
+    ):
+        if assignment is None:
             personal_gap_reading_ids.add(reading_id)
             skipped_production_readings += 1
             skipped_production_kwh += energy_kwh
             continue
-        if resolution.allocation_mode != AllocationMode.PERSONAL or resolution.holder_id != participant.id:
+        if assignment.allocation_mode != AllocationMode.PERSONAL or assignment.holder_id != participant.id:
             continue
         produced_kwh = energy_kwh
 
@@ -1848,16 +1980,16 @@ def generate_invoice(
         if local_sold_kwh > 0:
             _price_energy(
                 items_accumulator, tariffs, EnergyType.LOCAL, local_sold_kwh, ts, day,
-                sign=-1, bucket="producer_credit",
+                sign=-1, bucket="producer_credit", reading_resolution=reading_resolution,
             )
             local_sold_kwh_acc += local_sold_kwh
             if local_sale_feed_in_acc is not None:
-                value = _feed_in_value(tariffs, local_sold_kwh, ts, day)
+                value = _feed_in_value(tariffs, local_sold_kwh, ts, day, reading_resolution)
                 local_sale_feed_in_acc = None if value is None else local_sale_feed_in_acc + value
 
         if exported_kwh > 0:
             for tariff in tariffs.energy(EnergyType.FEED_IN, day):
-                price, period = tariffs.price_at(tariff, ts)
+                price, period = tariffs.price_at(tariff, ts, reading_resolution=reading_resolution)
                 items_accumulator.add(
                     tariff=tariff,
                     quantity=exported_kwh,
@@ -1876,8 +2008,10 @@ def generate_invoice(
     # shared energy.
     skipped_community_consumption_readings = 0
     skipped_community_consumption_kwh = Decimal("0")
-    for reading_id, ts, day, resolution, energy_kwh in _reading_rows(readings.community_consumption, windows):
-        if resolution is None:
+    for reading_id, ts, day, assignment, energy_kwh, reading_resolution in _reading_rows(
+        readings.community_consumption, windows,
+    ):
+        if assignment is None:
             # A true gap: no assignment covers this timestamp — belongs to
             # nobody. Counted here only if the personal loops did not already
             # count it (a mixed-mode meter appears in both querysets).
@@ -1885,7 +2019,7 @@ def generate_invoice(
                 skipped_community_consumption_readings += 1
                 skipped_community_consumption_kwh += energy_kwh
             continue
-        if resolution.allocation_mode != AllocationMode.COMMUNITY:
+        if assignment.allocation_mode != AllocationMode.COMMUNITY:
             continue  # personal window — billed in the personal loop above
         if not _overlaps(participant.valid_from, participant.valid_to, day, day):
             continue  # a mid-period joiner/leaver pays no share outside their own membership
@@ -1910,18 +2044,20 @@ def generate_invoice(
                 continue
             _price_energy(
                 items_accumulator, tariffs, energy_type, quantity, ts, day,
-                sign=1, bucket="shared",
+                sign=1, bucket="shared", reading_resolution=reading_resolution,
             )
 
     skipped_community_production_readings = 0
     skipped_community_production_kwh = Decimal("0")
-    for reading_id, ts, day, resolution, energy_kwh in _reading_rows(readings.community_production, windows):
-        if resolution is None:
+    for reading_id, ts, day, assignment, energy_kwh, reading_resolution in _reading_rows(
+        readings.community_production, windows,
+    ):
+        if assignment is None:
             if reading_id not in personal_gap_reading_ids:
                 skipped_community_production_readings += 1
                 skipped_community_production_kwh += energy_kwh
             continue
-        if resolution.allocation_mode != AllocationMode.COMMUNITY:
+        if assignment.allocation_mode != AllocationMode.COMMUNITY:
             continue
         if not _overlaps(participant.valid_from, participant.valid_to, day, day):
             continue
@@ -1943,16 +2079,16 @@ def generate_invoice(
         if shared_local_sold > 0:
             _price_energy(
                 items_accumulator, tariffs, EnergyType.LOCAL, shared_local_sold, ts, day,
-                sign=-1, bucket="shared_producer_credit",
+                sign=-1, bucket="shared_producer_credit", reading_resolution=reading_resolution,
             )
             local_sold_kwh_acc += shared_local_sold
             if local_sale_feed_in_acc is not None:
-                value = _feed_in_value(tariffs, shared_local_sold, ts, day)
+                value = _feed_in_value(tariffs, shared_local_sold, ts, day, reading_resolution)
                 local_sale_feed_in_acc = None if value is None else local_sale_feed_in_acc + value
 
         if shared_exported > 0:
             for tariff in tariffs.energy(EnergyType.FEED_IN, day):
-                price, period = tariffs.price_at(tariff, ts)
+                price, period = tariffs.price_at(tariff, ts, reading_resolution=reading_resolution)
                 items_accumulator.add(
                     tariff=tariff,
                     quantity=shared_exported,

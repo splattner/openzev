@@ -7,6 +7,8 @@ from unittest import mock
 
 import pytest
 
+from metering.models import ReadingResolution
+
 from allocation.validity import civil_date
 from tariffs.dynamic.models import DynamicPricePoint, DynamicTariffSource
 from tariffs.models import BillingMode, EnergyType, PeriodType, Tariff, TariffCategory
@@ -56,7 +58,7 @@ def test_cached_rates_match_a_fresh_resolver_and_are_reused(dynamic):
         for ts in instants:
             for energy_type in (EnergyType.LOCAL, EnergyType.GRID, EnergyType.FEED_IN):
                 fresh = TariffResolver(tariffs, context, input_vat_rate=Decimal("0.0810"))
-                assert shared.rates(energy_type, ts, civil_date(ts)) == fresh.rates(energy_type, ts, civil_date(ts))
+                assert shared.rates(energy_type, ts, civil_date(ts), reading_resolution=ReadingResolution.FIFTEEN_MIN) == fresh.rates(energy_type, ts, civil_date(ts), reading_resolution=ReadingResolution.FIFTEEN_MIN)
 
     check(_instants(9, 9))
     # A week later every static band key repeats, so no static rate is computed again.

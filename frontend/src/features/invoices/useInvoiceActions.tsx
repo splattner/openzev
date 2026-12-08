@@ -31,10 +31,10 @@ import {
     sendAllInvoices,
     sendInvoiceEmail,
 } from '../../lib/api/invoices'
-import { apiErrorPayload, dynamicPriceGapPayload, formatApiError, invoiceNotReplaceablePayload } from '../../lib/api/errors'
+import { formatApiError, invoiceNotReplaceablePayload } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { downloadBlob } from '../../lib/downloadBlob'
-import { formatDateTime, useAppSettings } from '../../lib/appSettings'
+import { useAppSettings } from '../../lib/appSettings'
 import { useToast } from '../../lib/toast'
 import { useWriteScope } from '../../lib/useWriteScope'
 import { liveInvoice, type InvoiceRowWork } from './invoiceRowState'
@@ -42,6 +42,7 @@ import { getLatestEmailLog } from './emailLogs'
 import { useEmailDelivery } from './useEmailDelivery'
 import { refreshAfterInvoiceDelete } from './refreshInvoiceViews'
 import { invoiceRowCounts } from './invoiceRowFilters'
+import { formatInvoiceTariffProblem, invoiceTariffProblem, type InvoiceTariffProblem } from './invoiceTariffProblem'
 import { isAllowed, isPartlyPaid, nextInvoiceWorkflowAction } from './invoiceStatus'
 import { useInvoicePayment } from './useInvoicePayment'
 import type { ActionMenuItem } from '../../components/ActionMenu'
@@ -95,7 +96,7 @@ export function useInvoiceActions({
     }, t('common.error'))
     const { scope, isCurrent } = writeScope
 
-    const [tariffProblem, setTariffProblem] = useState<{ key: 'dynamicPriceGap' | 'invalidDynamicTariff'; tariff: unknown; missingAt?: string; scope: typeof scope } | null>(null)
+    const [tariffProblem, setTariffProblem] = useState<(InvoiceTariffProblem & { scope: typeof scope }) | null>(null)
 
     const periodOverviewInvalidationKey = useMemo(
         () => (
@@ -134,14 +135,9 @@ export function useInvoiceActions({
     const delivery = useEmailDelivery({ rows, scope, refreshOverview: invalidatePeriodOverview, refreshRelated })
 
     const showGenerationError = (error: unknown, fallback: string) => {
-        const gap = dynamicPriceGapPayload(error)
-        const payload = apiErrorPayload(error)
-        if (gap || payload?.code === 'invalid_dynamic_tariff') {
-            setTariffProblem({
-                scope, key: gap ? 'dynamicPriceGap' : 'invalidDynamicTariff',
-                tariff: gap ? gap.tariff_name : payload?.tariff_name,
-                missingAt: gap?.missing_at,
-            })
+        const problem = invoiceTariffProblem(error)
+        if (problem) {
+            setTariffProblem({ ...problem, scope })
         } else {
             setTariffProblem(null)
             const blocker = invoiceNotReplaceablePayload(error)
@@ -583,10 +579,7 @@ export function useInvoiceActions({
     }
 
     return {
-        tariffProblem: tariffProblem?.scope === scope ? t(`pages.invoices.messages.${tariffProblem.key}`, {
-            tariff: tariffProblem.tariff,
-            timestamp: tariffProblem.missingAt ? formatDateTime(tariffProblem.missingAt, settings) : undefined,
-        }) : null,
+        tariffProblem: tariffProblem?.scope === scope ? formatInvoiceTariffProblem(tariffProblem, t, settings) : null,
         generateMutation,
         pdfMutation,
         approveMutation,

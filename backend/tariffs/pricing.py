@@ -7,7 +7,7 @@ from __future__ import annotations
 import bisect
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
-from typing import Iterable
+from typing import Iterable, Iterator
 from uuid import UUID
 
 from accounts.models import VatRate
@@ -100,12 +100,25 @@ class QuarterlyRmpMissing(ValueError):
     """The reference series has no point for exactly the reading’s quarter."""
 
 
+class OverlappingPriceIntervals(ValueError):
+    def __init__(self, start: datetime):
+        self.start = start
+        super().__init__(f"Overlapping price intervals at {start.isoformat()}.")
+
+
 class DynamicSeries:
-    """A dynamic tariff source's stored prices, sorted and ready to bisect."""
+    """Sorted, non-overlapping half-open price intervals for one source."""
 
     def __init__(self, points: list[tuple[datetime, datetime, Decimal]]):
-        self.points = points  # (valid_from, valid_to, price), sorted by valid_from
-        self._starts = [valid_from for valid_from, _valid_to, _price in points]
+        self.points = points
+        self._starts = []
+        previous_end = None
+        # Normal fetches enforce this in store_points. Restore can load rows directly.
+        for start, end, _price in points:
+            if previous_end is not None and start < previous_end:
+                raise OverlappingPriceIntervals(start)
+            self._starts.append(start)
+            previous_end = end
 
     @classmethod
     def load(
@@ -137,6 +150,14 @@ class DynamicSeries:
         if index >= 0 and ts < self.points[index][1]:
             return self.points[index]
         return None
+
+    def overlapping(self, start: datetime, end: datetime) -> Iterator[tuple[datetime, datetime, Decimal]]:
+        """Yield price intervals that overlap [start, end)."""
+        first = max(0, bisect.bisect_right(self._starts, start) - 1)
+        for index in range(first, bisect.bisect_left(self._starts, end)):
+            point = self.points[index]
+            if point[1] > start:
+                yield point
 
 
 def floored(tariff: Tariff, price: Decimal) -> Decimal:
