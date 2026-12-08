@@ -1,4 +1,6 @@
 """API-level tests for the stateless feasibility calculator endpoint."""
+from decimal import Decimal
+
 import pytest
 
 from accounts.models import FeatureFlag
@@ -69,7 +71,7 @@ class TestFeasibilityCalculateHappyPath:
         assert body["equal_split_price_chf_per_kwh"] == "0.20500"
         assert body["fair_price_range"] == {"low_chf_per_kwh": "0.15000", "high_chf_per_kwh": "0.32000"}
 
-    def test_participants_breakdown_sums_to_aggregate(self, owner_client):
+    def test_complete_list_with_exact_shares_sums_to_aggregate(self, owner_client):
         payload = dict(
             TYPICAL_PAYLOAD,
             participants=[
@@ -90,13 +92,33 @@ class TestFeasibilityCalculateHappyPath:
         assert by_name["Consumer C"]["consumer_savings_chf"] == "375.00"
         assert by_name["Consumer D"]["consumer_savings_chf"] == "225.00"
 
-        total_gain = sum(float(p["producer_gain_chf"]) for p in body["participants"])
-        total_savings = sum(float(p["consumer_savings_chf"]) for p in body["participants"])
-        assert total_gain == float(body["producer_gain_chf"])
-        assert total_savings == float(body["consumer_savings_chf"])
+        total_gain = sum(Decimal(p["producer_gain_chf"]) for p in body["participants"])
+        total_savings = sum(Decimal(p["consumer_savings_chf"]) for p in body["participants"])
+        assert total_gain == Decimal(body["producer_gain_chf"])
+        assert total_savings == Decimal(body["consumer_savings_chf"])
 
-    def test_participants_omitted_defaults_to_empty_list(self, owner_client):
-        response = owner_client.post(URL, TYPICAL_PAYLOAD, format="json")
+    def test_partial_participant_list_gets_only_its_share_of_the_pool(self, owner_client):
+        payload = dict(
+            TYPICAL_PAYLOAD,
+            annual_production_kwh="1000",
+            annual_consumption_kwh="1000",
+            self_consumption_rate="1",
+            participants=[{"name": "Prosumer", "annual_production_kwh": "100", "annual_consumption_kwh": "100"}],
+        )
+        response = owner_client.post(URL, payload, format="json")
+        assert response.status_code == 200
+
+        body = response.json()
+        assert body["self_consumed_kwh"] == "1000.00"
+        (participant,) = body["participants"]
+        assert participant["self_consumed_from_own_production_kwh"] == "100.00"
+        assert participant["exported_kwh"] == "0.00"
+        assert participant["from_local_pool_kwh"] == "100.00"
+        assert participant["from_grid_kwh"] == "0.00"
+
+    @pytest.mark.parametrize("extra_fields", [{}, {"participants": []}])
+    def test_missing_or_empty_participants_returns_aggregate_only(self, owner_client, extra_fields):
+        response = owner_client.post(URL, dict(TYPICAL_PAYLOAD, **extra_fields), format="json")
         assert response.status_code == 200
         assert response.json()["participants"] == []
 
@@ -121,6 +143,29 @@ class TestFeasibilityCalculateHappyPath:
 
 
 class TestFeasibilityCalculateValidation:
+    @pytest.mark.parametrize(
+        ("production", "consumption", "error_fields"),
+        [
+            ("100", "200", ("annual_production_kwh",)),
+            ("200", "100", ("annual_consumption_kwh",)),
+            ("100", "100", ("annual_production_kwh", "annual_consumption_kwh")),
+        ],
+    )
+    def test_listed_totals_above_community_return_400(self, owner_client, production, consumption, error_fields):
+        payload = dict(
+            TYPICAL_PAYLOAD,
+            annual_production_kwh=production,
+            annual_consumption_kwh=consumption,
+            self_consumption_rate="0",
+            participants=[
+                {"name": "A", "annual_production_kwh": "50.0001", "annual_consumption_kwh": "50.0001"},
+                {"name": "B", "annual_production_kwh": "50.0000", "annual_consumption_kwh": "50.0000"},
+            ],
+        )
+        response = owner_client.post(URL, payload, format="json")
+        assert response.status_code == 400
+        assert response.json() == {field: ["Participant rows exceed the community total."] for field in error_fields}
+
     def test_missing_required_field_returns_400(self, owner_client):
         payload = dict(TYPICAL_PAYLOAD)
         del payload["annual_production_kwh"]

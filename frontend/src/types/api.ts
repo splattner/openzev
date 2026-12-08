@@ -2510,6 +2510,7 @@ export interface FeasibilityInput {
     capex_chf?: string
     horizon_years?: number
     discount_rate?: string
+    /** Listed production and consumption must each fit within the community totals. */
     participants?: FeasibilityParticipantInput[]
 }
 
