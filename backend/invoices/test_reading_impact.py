@@ -1020,7 +1020,7 @@ class GenerationCorrectionRaceTests(TransactionTestCase):
                 break
         self.fail(f"Concurrent writer did not wait for generation: {outcome}")
 
-    def _race(self, bulk):
+    def _race(self, bulk=False, *, preview=False):
         from invoices import engine
         from metering.importers.sdatch_importer import import_sdatch
         pid_ready = threading.Event()
@@ -1057,14 +1057,20 @@ class GenerationCorrectionRaceTests(TransactionTestCase):
                     self.assertEqual(result.failures, [])
                     invoice = result.invoices[0]
                 else:
-                    invoice = generate_invoice(self.participant, *JUNE)
+                    invoice = generate_invoice(self.participant, *JUNE, preview=preview)
         finally:
             if worker.ident is not None:
                 worker.join(15)
         self.assertFalse(worker.is_alive())
         self.assertNotIn("error", outcome)
         self.assertEqual(outcome["log"].result_status, "accepted")
+        if preview:
+            self.assertEqual(invoice.total_grid_kwh, Decimal("410"))
+            invoice = Invoice.objects.get(zev=self.zev)
         self.assertTrue(InvoiceReadingImpact.objects.filter(invoice=invoice, import_log=outcome["log"]).exists())
+
+    def test_calculation_preview_serializes_correction(self):
+        self._race(preview=True)
 
     def test_single_generation_serializes_correction(self):
         self._race(False)

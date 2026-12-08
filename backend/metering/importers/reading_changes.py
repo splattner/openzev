@@ -2,7 +2,7 @@
 
 Both importers record their committed billable-slot changes in one shape: a
 capped ``reading_changes`` evidence list plus an uncapped counter of
-availability/value changes per meter, Swiss civil day and direction, so
+availability and billing-value changes per meter, Swiss civil day and direction, so
 invoice attribution stays complete when the list truncates.
 """
 
@@ -37,6 +37,8 @@ class ReadingChangeRecorder:
         kind,
         old=None,
         new,
+        old_resolution=None,
+        new_resolution=None,
         promoted=False,
         source_document_id="",
     ):
@@ -47,16 +49,17 @@ class ReadingChangeRecorder:
         if len(self.changes) >= self.cap:
             self.truncated = True
             return
-        self.changes.append(
-            {
-                "metering_point": str(metering_point.pk),
-                "meter_id": metering_point.meter_id,
-                "timestamp": timestamp.isoformat(),
-                "direction": direction,
-                "kind": kind,
-                "old_energy": str(old) if old is not None else None,
-                "new_energy": str(new),
-                "promoted": bool(promoted),
-                "source_document_id": source_document_id,
-            }
-        )
+        change = {
+            "metering_point": str(metering_point.pk),
+            "meter_id": metering_point.meter_id,
+            "timestamp": timestamp.isoformat(),
+            "direction": direction,
+            "kind": kind,
+            "old_energy": str(old) if old is not None else None,
+            "new_energy": str(new),
+            "promoted": bool(promoted),
+            "source_document_id": source_document_id,
+        }
+        if old_resolution is not None and new_resolution is not None and old_resolution != new_resolution:
+            change.update(old_resolution=old_resolution, new_resolution=new_resolution)
+        self.changes.append(change)

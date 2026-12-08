@@ -371,8 +371,9 @@ transaction, querying the billable readings scoped to each affected ZEV
 before deleting them.
 
 CSV imports use the same helper inside the import transaction, supplying
-complete quantity-change scope alongside capped `reading_changes` evidence
-(`availability` for creates and `value` for changed overwrites; identical values are no-ops — metering import spec §4.1). CSV flags carry
+the complete scope alongside capped `reading_changes` evidence
+(`availability` for creates and `value` for changes to energy or a declared
+resolution — metering import spec §4.1). CSV flags carry
 `evidence.source: csv-import` with the `filename` instead of SDAT delivery
 identity; attribution, matching and resolution are identical to SDAT flags.
 
@@ -420,8 +421,8 @@ refresh and appears above history; list failures retain their separate retry.
 
 PostgreSQL serializes the writes that move billing inputs with a per-ZEV
 advisory lock (`pg_advisory_xact_lock`, class 1641412 keyed by ZEV —
-ADR 0041): SDAT/CSV imports, import-log and metering-point deletions, and
-single-invoice generation all take it inside their transaction. Bulk
+ADR 0041): SDAT/CSV imports, import-log and metering-point deletions,
+single-invoice generation and calculation previews all take it inside their transaction. Bulk
 generation retains independent participant transactions; cached participant
 weights are reused while each invoice reloads readings under the lock. This prevents
 a correction from being acknowledged against stale pricing inputs or a deleted
@@ -465,6 +466,7 @@ It uses `generate_invoice(preview=True)`: the same allocation, tariffs, VAT and
 rounding, returning an unsaved invoice before numbering, items, evidence,
 impact settlement or credit application. Existing invoices, PDFs, impacts,
 credits and the counter remain unchanged; no audit event or PDF task is created.
+The billing-input lock prevents an import between resolution validation and pricing.
 Preview bypasses overlap replacement guards because it does not replace anything;
 the real generation/replacement still checks eligibility and recalculates.
 
@@ -535,8 +537,19 @@ All invoice endpoints are routed under `/api/v1/invoices/invoices/` via a DRF `G
 | Method | URL | Permission | Payload | Response |
 |---|---|---|---|---|
 | `POST` | `/invoices/generate/` | `HasZevAccess` | `{participant_id, period_start, period_end}` | `201` with invoice JSON; `400` with the underlying error if allocation fails (`AllocationError`, e.g. overlapping assignment windows), or if the participant's ZEV is disabled — non-admin only, ZEV lifecycle phase 2 (§4.5 of `2026-03-community-and-access.md`; this view resolves the participant directly rather than through `ZevScopedQuerySetMixin`, so it carries its own copy of that rule); `409` with `{code: "invoice_not_replaceable", reason, invoice_number, error}` when an overlapping invoice blocks regeneration (§4.4), or a [structured dynamic tariff error](2026-09-dynamic-tariffs.md#92-the-refusal) when a reading or source configuration prevents pricing |
-| `POST` | `/invoices/generate-all/` | `HasZevAccess` | `{zev_id, period_start, period_end}` | Same disabled-ZEV `400` as `generate/` above, non-admin only. Allocation errors also return `400`. `409` with the same structured dynamic tariff error as single generation when the synchronous preflight fails; otherwise `202` with `{detail, queued: true, participant_count}`, where `participant_count` counts the participants active during the period (`active_during`, the set the task bills) — generation runs asynchronously via Celery (`generate_zev_invoices_task`); per-participant failures (e.g. locked invoices) are isolated — the batch continues, and the audit event (`source = celery`) reports generated/failed counts plus per-participant errors |
+| `POST` | `/invoices/generate-all/` | `HasZevAccess` | `{zev_id, period_start, period_end}` | `400` with `{error}` for preflight allocation errors or a disabled ZEV (non-admins). `409` with a structured dynamic-pricing error. `202` with `{detail, queued: true, participant_count}` when queued. |
 | `POST` | `/invoices/generate-pdfs-all/` | `HasZevAccess` | `{zev_id, period_start, period_end}` | Same disabled-ZEV `400` as the others (via `_get_period_invoices(require_active=True)`, non-admin only); `202` with `{detail, queued: true, invoice_count}` — PDF rendering runs asynchronously via Celery (`generate_zev_pdfs_task`) |
+
+Single generation, batch preflight, calculation preview and replacement
+return 400 for mixed or unsupported resolutions. An applicable premium
+tariff failure takes precedence and returns the structured tariff error
+with 409 (billing engine spec §4.2). A failed replacement rolls back the
+source invoice cancellation.
+
+The batch queues `generate_zev_invoices_task`. Its `participant_count`
+counts participants active during the period. The worker isolates failures
+per participant and records generated and failed counts and errors in its
+audit event.
 
 **Disabled-ZEV coverage on the remaining actions** (ZEV lifecycle phase 2
 follow-up — `invoices.views._deny_if_zev_disabled`, an audited `400` for the
@@ -558,8 +571,8 @@ since their generic `PATCH`/`DELETE` actually go through
 
 Bulk preflight runs after ZEV authorization. It shares the
 [dynamic pricing guard and HTTP 409 errors](2026-09-dynamic-tariffs.md#92-the-refusal)
-with single generation. Mixed resolutions in a period with ordinary dynamic
-pricing return HTTP 400. The tariff readiness step checks source coverage.
+with single generation, including the premium exception above.
+The tariff readiness step checks source coverage.
 
 Validation: `period_start` must be before `period_end`. On creation the engine also sets `due_date = generation date + Zev.payment_term_days` (per-ZEV, default 30, min 1; see the admin-governance spec §4.3).
 
@@ -1631,8 +1644,8 @@ visibility, restored access, and strict selection with a second membership.
 | `test_period_overview_unit.py` | `ComputePeriodOverviewTests` (10 tests) | §5.5 unit level: complete/incomplete participants, single missing day, exclusion without assignment, partial-assignment required-day windows and gaps, invoice period matching, row ordering, multiple-metering-point counts |
 | `test_readiness.py` | 23 test classes (118 tests) | §5.6a: cockpit period resolution, bulk parity and stable query count, exact historical periods, single-day settlement gaps and conflict invoice order, running-versus-ended lifecycle metadata, first-run/awaiting/caught-up states, structured step details including static, dynamic and statutory premium tariff coverage, attention and RBAC |
 | `test_readiness_perf.py` | `ReadingDaysTests` (2) | §5.5/§5.6a: the per-day reading probe (`readiness.reading_days`, PostgreSQL index probe or portable `TruncDate` fallback) returns Swiss civil days across DST and month edges; readings on days inside an assigned meter's gap are counted (not days) and bulk equals single-period readiness |
-| `test_reading_impact.py` | `AttributionTests` (9), `CorrectionImportTests` (7), `DraftRegenerationTests` (5), `FinalInvoiceResolutionTests` (3), `VisibilityTests` (6), `ReadinessImpactTests` (1), `BackupRoundTripTests` (1), `DeletionImpactTests` (4), `GenerationCorrectionRaceTests` (8) | §4.6/§5.6a: physical-consumption and production shared-pool attribution, historical (not current) holder flagged, Swiss civil-day period routing, unrelated periods/ZEVs and cancelled invoices unflagged, metadata-only/empty changes flag nothing, per-import idempotency, end-to-end SDAT-CH correction flagging with snapshots/items/PDF/delivery records untouched, rollback of billable/held/invoice/impact history after promotion deletion and impact creation, held/duplicate/stale/rejected files flag nothing, repeated header-only cancellations preserve invoice rows/items, review flags and period readiness (`test_rejected_cancellation_preserves_invoice_and_readiness`), regeneration resolving incorporated revisions under the billing lock (failed run keeps the flag), paid keeping the flag with cancel refused, cancel/full-reversal API responses immediately clearing resolved flags, separate deletions from shared or absent batches retaining their evidence, completed deletion retries adding no impact, cancel resolving as `cancelled`, participant flag/count without evidence, manager/viewer/admin evidence access, missing-request redaction and other-ZEV isolation, readiness `data_corrections` warn step, backup/restore round trip, complete import/deletion attribution past evidence caps, and PostgreSQL generation/correction/cancellation locking |
-| `metering/test_import_csv.py` | `CsvOverwriteImpactTests` (11) | §4.6: CSV overwrites flag billed invoices with `csv-import` filename evidence; past holders and Swiss civil days match correctly; skip-mode duplicates and identical replays flag nothing; attribution survives capped evidence; late collisions and daily-row rollback leave only committed evidence; CSV clears SDAT provenance; failure after flag creation rolls back readings, batch provenance and flags |
+| `test_reading_impact.py` | `AttributionTests` (9), `CorrectionImportTests` (7), `DraftRegenerationTests` (5), `FinalInvoiceResolutionTests` (3), `VisibilityTests` (6), `ReadinessImpactTests` (1), `BackupRoundTripTests` (1), `DeletionImpactTests` (4), `GenerationCorrectionRaceTests` (9) | §4.6/§5.6a: physical-consumption and production shared-pool attribution, historical (not current) holder flagged, Swiss civil-day period routing, unrelated periods/ZEVs and cancelled invoices unflagged, metadata-only/empty changes flag nothing, per-import idempotency, end-to-end SDAT-CH correction flagging with snapshots/items/PDF/delivery records untouched, rollback of billable/held/invoice/impact history after promotion deletion and impact creation, held/duplicate/stale/rejected files flag nothing, repeated header-only cancellations preserve invoice rows/items, review flags and period readiness (`test_rejected_cancellation_preserves_invoice_and_readiness`), regeneration resolving incorporated revisions under the billing lock (failed run keeps the flag), paid keeping the flag with cancel refused, cancel/full-reversal API responses immediately clearing resolved flags, separate deletions from shared or absent batches retaining their evidence, completed deletion retries adding no impact, cancel resolving as `cancelled`, participant flag/count without evidence, manager/viewer/admin evidence access, missing-request redaction and other-ZEV isolation, readiness `data_corrections` warn step, backup/restore round trip, complete import/deletion attribution past evidence caps, and PostgreSQL locking for generation, calculation preview, correction and cancellation |
+| `metering/test_import_csv.py` | `CsvOverwriteImpactTests` (14) | CSV corrections and invoice attribution (metering import spec §4.1 and test plan) |
 | `test_engine_edge_cases.py` | `InvoiceMathEdgeCaseTests` | Edge cases: monthly fee month-boundary counting, tariff validity windows, zero/negative fees, rounding |
 | `test_engine_edge_cases.py` | `InvoiceVatRateSelectionTests` | VAT rate active at period_end, zero VAT when no vat_number |
 | `test_email_formatting.py` | `InvoiceEmailFormattingTests` | §7.1–7.2: date format in email body, custom ZEV templates, auto-transition to sent |

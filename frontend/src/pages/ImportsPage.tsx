@@ -47,6 +47,7 @@ import {
     sdatOutcomeKind,
 } from '../features/imports/sdatOutcome'
 import {
+    DAILY_PROFILE_INTERVALS,
     MAX_UPLOAD_BYTES,
     aggregateMissingMeters,
     csvConfigFor,
@@ -219,10 +220,10 @@ export function ImportsContent() {
     )
     const hasFileError = fileErrors.some((entry) => entry !== null)
 
-    const parsedIntervalMinutes = parsePositiveInt(intervalMinutes)
+    const parsedIntervalMinutes = formatProfile === 'standard' ? 15 : parsePositiveInt(intervalMinutes)
     const parsedValuesCount = parsePositiveInt(valuesCount)
     // Bounds mirror the backend coercion in csv_importer.py.
-    const intervalMinutesError = parsedIntervalMinutes === null || parsedIntervalMinutes < 1
+    const intervalMinutesError = !DAILY_PROFILE_INTERVALS.some(({ minutes }) => minutes === parsedIntervalMinutes)
         ? t('pages.imports.wizard.intervalMinutesInvalid')
         : null
     const valuesCountError = parsedValuesCount === null || parsedValuesCount < 1 || parsedValuesCount > 1440
@@ -578,7 +579,7 @@ export function ImportsContent() {
         detectMutation.mutate(files[0], {
             onSuccess: (result) => {
                 if (reqId !== detectReqId.current) return
-                if (result.detected) {
+                if (result.detected || result.settings.interval_minutes === null) {
                     const next = settingsFromDetection(result)
                     setHasHeader(next.hasHeader)
                     setDelimiter(next.delimiter)
@@ -591,7 +592,10 @@ export function ImportsContent() {
                     setPreviews([])
                     setPreviewStamp(null)
                 }
-                setDetection({ status: 'done', fileName: files[0].name, fileCount: files.length, undetected: result.undetected })
+                setDetection({
+                    status: 'done', fileName: files[0].name, fileCount: files.length, undetected: result.undetected,
+                    unsupportedIntervalMinutes: result.unsupported_interval_minutes,
+                })
             },
             onError: () => {
                 if (reqId !== detectReqId.current) return

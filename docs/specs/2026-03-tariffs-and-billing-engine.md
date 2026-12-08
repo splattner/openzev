@@ -673,6 +673,16 @@ assignment gap belong to nobody.
 
 The time window uses **exclusive upper bound**: readings at midnight on the day after `period_end` are excluded.
 
+Exact-timestamp allocation requires one supported reading resolution across
+the physical ZEV pool for the requested period. The check includes unassigned
+meters and uses the pool-totals filters. An empty pool or a single supported
+resolution (`15min`, `hourly` or `daily`) passes. Mixed or unsupported labels
+raise `AllocationError` with the labels found. The check uses stored labels.
+Completeness and timestamp alignment are separate. Static tariffs price a
+daily total at its stored timestamp; dynamic tariffs apply the reading-interval
+rule (§4.4.3). The premium tariff error takes precedence if a
+coarser reading falls inside its applicable window (§4.4.3).
+
 ### 4.3 Timestamp-level energy allocation (consumers)
 
 For **each** consumption reading (ordered by timestamp):
@@ -822,8 +832,9 @@ raises `DynamicPriceGapError` (`dynamic_price_gap`), including when no one
 market-price interval covers the whole quarter-hour reading. Single generation and
 batch preflight reject non-quarter-hour readings in the community totals
 during the premium tariff’s validity: consumption-meter imports and
-production-meter exports of every ZEV meter, assigned or not (ADR 0013). A
-batch checks each validity window once.
+production-meter exports of every ZEV meter, assigned or not (ADR 0013).
+The period's resolution set answers this check for a full-period tariff or
+when all readings are quarter-hourly. Otherwise the tariff window is checked.
 
 Generation records `InvoiceDynamicSourceEvidence` for each price source of
 every applicable dynamic tariff before committing. Premium tariffs retain
@@ -1761,6 +1772,9 @@ The description renders as: `"Surcharge 50% (50% von CHF 0.32/kWh)"` (German).
 ## 9. Async and integration behavior
 
 - Invoice generation may be triggered asynchronously for heavy periods (via Celery).
+- Batch requests check the pool before queueing. The engine repeats the check
+  under the billing-input lock for each invoice, including the premium check
+  for its applicable tariff windows, because imports can commit between invoices.
 - The engine runs inside `@transaction.atomic`; partial failures roll back cleanly.
 - `Zev.next_invoice_number()` allocates transactionally; a failed invoice returns
   its number (see the [numbering contract](2026-03-admin-governance-and-settings.md#43-zev-governance-fields)).
@@ -1851,6 +1865,12 @@ The description renders as: `"Surcharge 50% (50% von CHF 0.32/kWh)"` (German).
 | Swiss civil-date matching at 23:30/00:30 boundaries, the same instant expressed in UTC and CEST (`test_matching_uses_the_swiss_civil_date_of_the_timestamp`) | §4.3 civil-date assignment matching |
 | Conservation invariants (Σ local == pool; producer sold == consumer local) | §4.3 pool conservation |
 | Exact Decimal arithmetic where floats would drift | §4.3/5 Decimal end-to-end billing contract |
+
+### Backend (`invoices/test_meter_resolution.py`)
+
+Mixed and unknown intervals block billing, including preview and replacement.
+The pool includes unassigned producers. Readings outside the pool do not block
+billing at any of the three supported intervals.
 
 ### Backend (`invoices/test_charges.py`, `invoices/test_charges_api.py`)
 

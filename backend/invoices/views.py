@@ -28,7 +28,7 @@ from .serializers import (
     RecordPaymentSerializer, RefundCreditSerializer,
 )
 from . import access_tokens
-from .engine import DynamicTariffError, InvoiceNotReplaceableError, generate_invoice, preflight_dynamic_prices
+from .engine import DynamicTariffError, InvoiceNotReplaceableError, generate_invoice, preflight_invoice_generation
 from .pdf import InvoicePdfSupersededError, save_invoice_pdf
 from .replacement import replace_invoice
 from .tasks import (
@@ -498,7 +498,7 @@ class InvoiceViewSet(
         period_start = s.validated_data["period_start"]
         period_end = s.validated_data["period_end"]
         try:
-            preflight_dynamic_prices(zev, period_start, period_end)
+            preflight_invoice_generation(zev, period_start, period_end)
         except AllocationError as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         except DynamicTariffError as exc:

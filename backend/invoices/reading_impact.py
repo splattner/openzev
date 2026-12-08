@@ -119,7 +119,7 @@ def flag_import_impacts(
     delivery,
     affected_slots,
 ) -> int:
-    """Flag from complete per-meter/day/direction quantity-change counters.
+    """Flag from complete per-meter/day/direction billing-input change counters.
 
     The persisted evidence list may be capped; this scope always covers all
     committed availability/value changes, with no metadata-only entries.

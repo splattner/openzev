@@ -21,7 +21,7 @@ from .engine import (
     InvoiceGenerationContext,
     TariffResolver,
     generate_invoice,
-    preflight_dynamic_prices,
+    preflight_invoice_generation,
 )
 from .models import Invoice
 from .test_dynamic_pricing import dynamic_tariff, make_source, store
@@ -151,7 +151,7 @@ def test_fully_covered_reading_bills_at_its_effective_price(resolution, points):
     last_offset, last_minutes = points[-1]
     store(source, NOON + timedelta(minutes=last_offset + last_minutes), "0.40")
 
-    preflight_dynamic_prices(participant.zev, DAY, DAY)
+    preflight_invoice_generation(participant.zev, DAY, DAY)
     invoice = generate_invoice(participant, DAY, DAY)
 
     assert invoice.total_grid_kwh == Decimal("4")
@@ -173,13 +173,13 @@ def test_feed_in_uses_the_effective_price_after_the_floor(allocation_mode):
     for offset, price in enumerate(["-0.05", "0.06", "0.08", "0.10"]):
         store(source, NOON + timedelta(minutes=15 * offset), price)
 
-    preflight_dynamic_prices(participant.zev, DAY, DAY)
+    preflight_invoice_generation(participant.zev, DAY, DAY)
     assert generate_invoice(participant, DAY, DAY).subtotal_chf == Decimal("-0.40")
 
     tariff.minimum_price_chf_per_kwh = Decimal("0.08")
     tariff.save(update_fields=["minimum_price_chf_per_kwh"])
     with pytest.raises(DynamicReadingPriceChangeError):
-        preflight_dynamic_prices(participant.zev, DAY, DAY)
+        preflight_invoice_generation(participant.zev, DAY, DAY)
     with pytest.raises(DynamicReadingPriceChangeError):
         generate_invoice(participant, DAY, DAY)
 
@@ -202,7 +202,7 @@ def test_local_percentage_tariff_checks_the_ordinary_dynamic_grid_base(allocatio
     store(source, NOON + timedelta(minutes=30), "0.30", minutes=30)
 
     with pytest.raises(DynamicReadingPriceChangeError):
-        preflight_dynamic_prices(participant.zev, DAY, DAY)
+        preflight_invoice_generation(participant.zev, DAY, DAY)
     with pytest.raises(DynamicReadingPriceChangeError):
         generate_invoice(participant, DAY, DAY)
 
@@ -220,7 +220,7 @@ def test_unpriceable_feed_in_comparison_does_not_block_a_local_sale():
     store(source, NOON, "0.20", minutes=30)
     store(source, NOON + timedelta(minutes=30), "0.30", minutes=30)
 
-    preflight_dynamic_prices(participant.zev, DAY, DAY)
+    preflight_invoice_generation(participant.zev, DAY, DAY)
     invoice = generate_invoice(participant, DAY, DAY)
 
     assert invoice.total_feed_in_kwh == 0
@@ -252,11 +252,11 @@ def test_daily_reading_requires_its_full_swiss_civil_day(day, hours):
     store(source, start, "0.20", minutes=60 * (hours - 1))
 
     with pytest.raises(DynamicPriceGapError) as gap:
-        preflight_dynamic_prices(participant.zev, day, day)
+        preflight_invoice_generation(participant.zev, day, day)
     assert gap.value.missing_at == start + timedelta(hours=hours - 1)
     store(source, gap.value.missing_at, "0.20", minutes=60)
 
-    preflight_dynamic_prices(participant.zev, day, day)
+    preflight_invoice_generation(participant.zev, day, day)
     assert generate_invoice(participant, day, day).subtotal_chf == Decimal("0.80")
 
 
@@ -272,32 +272,42 @@ def test_reading_must_fit_the_billing_window(boundary, minutes_before_end):
     invoice_end = DAY if boundary == "invoice" else DAY + timedelta(days=1)
 
     if minutes_before_end == 60:
-        preflight_dynamic_prices(participant.zev, DAY, invoice_end)
+        preflight_invoice_generation(participant.zev, DAY, invoice_end)
         assert generate_invoice(participant, DAY, invoice_end).subtotal_chf == Decimal("0.80")
     else:
         with pytest.raises(DynamicReadingIntervalError) as preflight:
-            preflight_dynamic_prices(participant.zev, DAY, invoice_end)
+            preflight_invoice_generation(participant.zev, DAY, invoice_end)
         with pytest.raises(DynamicReadingIntervalError) as generation:
             generate_invoice(participant, DAY, invoice_end)
         assert preflight.value.reason == generation.value.reason == "outside_billing_window"
 
 
-@pytest.mark.parametrize(
-    ("resolution", "reason"),
-    [(ReadingResolution.DAILY, "daily_start"), ("unknown", "unsupported_resolution")],
-)
-def test_malformed_reading_reports_its_reason(resolution, reason):
+def _malformed_reading_setup(resolution):
     participant = factories.ParticipantFactory()
     source = make_source()
     dynamic_tariff(participant.zev, source)
     store(source, NOON, "0.20", minutes=60)
     add_reading(factories.assignment_for(participant), resolution=resolution)
+    return participant
+
+
+def test_misaligned_daily_reading_reports_its_reason():
+    participant = _malformed_reading_setup(ReadingResolution.DAILY)
 
     with pytest.raises(DynamicReadingIntervalError) as preflight:
-        preflight_dynamic_prices(participant.zev, DAY, DAY)
+        preflight_invoice_generation(participant.zev, DAY, DAY)
     with pytest.raises(DynamicReadingIntervalError) as generation:
         generate_invoice(participant, DAY, DAY)
-    assert preflight.value.as_dict()["reason"] == generation.value.as_dict()["reason"] == reason
+    assert preflight.value.as_dict()["reason"] == generation.value.as_dict()["reason"] == "daily_start"
+
+
+def test_unrecognized_resolution_is_refused_before_dynamic_pricing():
+    participant = _malformed_reading_setup("unknown")
+
+    with pytest.raises(AllocationError, match="Unsupported reading resolutions"):
+        preflight_invoice_generation(participant.zev, DAY, DAY)
+    with pytest.raises(AllocationError, match="Unsupported reading resolutions"):
+        generate_invoice(participant, DAY, DAY)
 
 
 def test_hourly_reading_uses_elapsed_time_during_the_repeated_swiss_hour():
@@ -313,5 +323,5 @@ def test_hourly_reading_uses_elapsed_time_during_the_repeated_swiss_hour():
     store(source, first_hour, "0.20", minutes=60)
     store(source, second_hour, "0.30", minutes=60)
 
-    preflight_dynamic_prices(participant.zev, day, day)
+    preflight_invoice_generation(participant.zev, day, day)
     assert generate_invoice(participant, day, day).subtotal_chf == Decimal("2.00")

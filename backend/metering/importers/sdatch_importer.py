@@ -894,7 +894,7 @@ def _apply_plan(*, batch_id, blocks, reason, creation, delivery_id, is_replace, 
     drop_quarantine = []
     change_log = ReadingChangeRecorder(cap=READING_CHANGE_CAP)
 
-    def record_change(obs, *, kind, old, new, promoted=False):
+    def record_change(obs, *, kind, old, new, old_resolution=None, promoted=False):
         change_log.record(
             metering_point=obs.metering_point,
             timestamp=obs.timestamp,
@@ -902,6 +902,8 @@ def _apply_plan(*, batch_id, blocks, reason, creation, delivery_id, is_replace, 
             kind=kind,
             old=old,
             new=new,
+            old_resolution=old_resolution,
+            new_resolution=RESOLUTION_LABEL,
             promoted=promoted,
             source_document_id=obs.block_id,
         )
@@ -961,14 +963,15 @@ def _apply_plan(*, batch_id, blocks, reason, creation, delivery_id, is_replace, 
                 record_change(obs, kind=ReadingChangeKind.AVAILABILITY, old=None, new=obs.energy,
                               promoted=promote(obs, quarantined))
             elif action == "overwrite-billable":
-                old_energy = existing.energy_kwh
-                input_changed = old_energy != obs.energy or existing.resolution != RESOLUTION_LABEL
+                old_energy, old_resolution = existing.energy_kwh, existing.resolution
+                input_changed = old_energy != obs.energy or old_resolution != RESOLUTION_LABEL
                 for field, value in values.items():
                     setattr(existing, field, value)
                 update_billable.append(existing)
                 run.counts["overwritten"] += 1
                 record_change(obs, kind=ReadingChangeKind.VALUE if input_changed else ReadingChangeKind.METADATA,
-                              old=old_energy, new=obs.energy, promoted=promote(obs, quarantined))
+                              old=old_energy, new=obs.energy, old_resolution=old_resolution,
+                              promoted=promote(obs, quarantined))
             elif payload == "create":
                 new_quarantine.append(QuarantinedReading(
                     metering_point=obs.metering_point, timestamp=obs.timestamp,

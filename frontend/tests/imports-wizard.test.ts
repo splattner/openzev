@@ -1165,6 +1165,42 @@ describe('ImportsPage settings detection', () => {
         expect(container.textContent).not.toContain('pages.imports.wizard.delimiterInvalid')
     })
 
+    it('leaves an ambiguous spring-day interval blank until the user confirms it', () => {
+        detectResult = detected({
+            format_profile: 'daily_15min', interval_minutes: null, values_count: 23,
+            column_map: { meter_id: '0', timestamp: '1', energy_kwh: null, direction: null, energy_start: '2' },
+        }, ['interval_minutes'])
+        pickAndNext('spring.csv')
+        expect(buttons('pages.imports.loadPreview')[0].disabled).toBe(true)
+        expect(container.textContent).not.toContain('pages.imports.detection.unsupportedInterval')
+        const select = container.querySelector('option[value="1440"]')!.closest('select')!
+        expect(select.value).toBe('')
+        act(() => {
+            select.value = '60'
+            select.dispatchEvent(new Event('change', { bubbles: true }))
+        })
+        loadPreview()
+        expect(mutateCalls[0].vars).toMatchObject({ intervalMinutes: 60, valuesCount: 23 })
+    })
+
+    it('requires an explicit supported interval after detecting a half-hour profile', () => {
+        detectResult = {
+            ...detected({
+                format_profile: 'daily_15min', interval_minutes: null, values_count: 48,
+                column_map: { meter_id: '0', timestamp: '1', energy_kwh: null, direction: null, energy_start: '2' },
+            }, ['interval_minutes']),
+            unsupported_interval_minutes: 30,
+        }
+        pickAndNext('half-hour.csv')
+        const select = Array.from(container.querySelectorAll('select')).find((element) =>
+            element.closest('label')?.textContent?.includes('pages.imports.wizard.minutesPerInterval'))!
+        expect(Array.from(select.options).map((option) => option.value)).toEqual(['', '15', '60', '1440'])
+        expect(select.value).toBe('')
+        expect(translate).toHaveBeenCalledWith('pages.imports.detection.unsupportedInterval', { minutes: 30 })
+        expect(buttons('pages.imports.loadPreview')[0].disabled).toBe(true)
+        expect(mutateCalls).toHaveLength(0)
+    })
+
     it('names what could not be detected and keeps defaults for it', () => {
         detectResult = detected({ column_map: { meter_id: null, timestamp: '1', energy_kwh: '2', direction: null, energy_start: null } }, ['meter_id'])
         pickAndNext('readings.csv')

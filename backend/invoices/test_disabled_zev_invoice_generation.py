@@ -91,7 +91,7 @@ class GenerateAllInvoicesTests(TestCase):
         task.delay.assert_not_called()
 
     def test_admin_is_not_blocked_by_the_disabled_check(self):
-        with mock.patch("invoices.views.preflight_dynamic_prices"), \
+        with mock.patch("invoices.views.preflight_invoice_generation"), \
              mock.patch("invoices.views.generate_zev_invoices_task") as task:
             response = self._generate_all(self.admin_client)
         self.assertNotEqual(response.status_code, 400)
