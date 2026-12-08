@@ -22,16 +22,13 @@ new quarterly rhythm), the card shows a generation conflict with a link to the
 blocking invoices instead of offering generation. A draft that reaches past the
 period also blocks it: regenerate the draft's full period, or delete it.
 
-Period resolution and step completion are separate: a period counts as open
-when it holds a draft or
-approved invoice, or a billable participant (active with a meter assignment)
-with no invoice — a partial batch generation therefore keeps the period open
-even after those invoices are sent. The later steps are trailing states, not
-gates: approve/send/pay track the period's active invoices, so an older
-period can be fully sent yet still show an unpaid payments step or an
-unresolved failed delivery. Cancelled invoices are withdrawn and count neither for nor against any
-step — but one still counts as an existing invoice, so it suppresses the
-missing-invoice prompt for its participant until the operator regenerates it.
+A period stays open while it has draft or approved invoices, or while a
+participant who was a member for even one day still needs an invoice.
+For example, sending the meter holder's invoice leaves generation open for
+another member who receives a share of that meter. A cancelled invoice can
+also leave its participant needing a replacement. Approval, sending and payment
+track the period's existing invoices, so a fully sent period can still show an
+outstanding payment or a failed delivery.
 
 A community created mid-period has no partial first period: billing periods
 align to the calendar, so the first billable one starts at the next aligned
@@ -39,8 +36,11 @@ boundary after the community's start date.
 
 Three "nothing to do right now" states look similar but behave differently:
 
-- **First run** — a brand-new ZEV with no participants **or** no metering
-  points yet shows a setup checklist.
+- **First run** — a ZEV with no participants or no metering points shows a
+  setup checklist when there is no open invoice work. If members already need
+  invoices for an ended period, Overview shows the period alongside setup guidance.
+  After sending, you can find the invoice under **Billing** by selecting its period.
+  Failed deliveries and overdue payments also link to it from Overview.
 - **Awaiting first period** — participants and meters exist, but the first
   billing period has not ended yet. Missing meter assignments, a blank
   IBAN and a missing issuer (or an issuer without a full address) still show
@@ -49,9 +49,9 @@ Three "nothing to do right now" states look similar but behave differently:
   draft/approved, every eligible participant invoiced); Overview shows a quiet
   **No billing work needs attention** message and keeps completed periods collapsed below it.
 
-An unfinished setup never hides behind a green status: with active
-participants but no current meter assignment Overview says nothing is
-billable yet and links to meter assignment. A missing IBAN, and a missing
+If the community has meters but no active participant holds a current meter
+assignment, Overview links to meter assignment. Without meters, it links to
+adding one. You can still generate invoices. A missing IBAN, and a missing
 issuer or an issuer without a full address, stay visible beside normal period
 work without blocking generation: either way invoices are created without a
 QR bill. The issuer warning links to
@@ -296,7 +296,10 @@ community's start falls back to the default. A failed refresh retains the loaded
 
 ### Period Overview Table
 
-Each row in the table represents one **participant** who had active metering-point assignments during the period. A participant whose assignment has since ended keeps their row while they still hold an invoice for the period, so email/payment actions on that invoice stay reachable. Columns:
+The table shows everyone who was a member during the period. Members without
+meters can receive shared energy or fees, or a zero-amount draft if no charges apply.
+If membership dates later move outside the period, you can still open the existing
+invoice and manage delivery or payment. Generation is available to period members.
 
 | Column | Description |
 |---|---|
@@ -317,8 +320,9 @@ Each row in the table represents one **participant** who had active metering-poi
 - Problems name missing meters and days, an overlapping invoice that blocks
   generation (an issued one, or a draft reaching past the period),
   a failed PDF, a failed email, or an approved invoice whose participant has no
-  email address (deliver it yourself, then **Mark as Sent**). A settled invoice
-  whose meters were removed shows no missing-data warning.
+  email address (deliver it yourself, then **Mark as Sent**). The metering step
+  shows when a participant has no assigned meters in the period. Only the holder's
+  row lists a shared meter and any days missing from it.
 - **Already billed** means one or more sent/paid invoices cover the period,
   for example monthly invoices collectively covering a quarter. No new invoice
   is needed. The link opens one related invoice.
@@ -328,7 +332,7 @@ first, then the progress and the actions.
 
 ### Empty State
 
-If no participants with active assignments exist for the period, the page shows links to:
+When the period has neither active participants nor existing invoices, the page links to:
 
 - **Participants** — to add or check participant records.
 - **Metering Points** — to check metering-point assignments.
@@ -828,12 +832,12 @@ appears above the page title.
 ### No participants appear in the period overview
 
 **Causes:**
-- No active participants with metering-point assignments overlapping the selected period.
+- No participant's membership dates overlap the selected period and there are no invoices for those exact dates.
 - The wrong ZEV is selected (check the community name above the page title).
 
 **Fix:**
 1. Check the community name above the page title (click it to choose another).
-2. Verify that [Participants](03-participant-management.md) exist and have [metering-point assignments](04-metering-points.md) covering the period.
+2. Check that the participant's start and end dates include at least one day in the period. See [Participant Management](03-participant-management.md).
 
 ### Invoice totals look wrong
 

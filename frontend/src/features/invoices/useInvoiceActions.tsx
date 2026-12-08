@@ -48,11 +48,6 @@ import { useInvoicePayment } from './useInvoicePayment'
 import type { ActionMenuItem } from '../../components/ActionMenu'
 import type { InvoicePeriodParticipantRow } from '../../types/api'
 
-/** Rows without a live invoice that may be generated: what Generate all counts and watches. */
-function isGenerationCandidate(row: InvoicePeriodParticipantRow): boolean {
-    return !liveInvoice(row) && row.generation_eligibility?.state === 'eligible'
-}
-
 /** Send all queues approved invoices that have a recipient. */
 function isSendable(row: InvoicePeriodParticipantRow): boolean {
     return row.invoice?.status === 'approved' && !!row.participant_email
@@ -234,6 +229,7 @@ export function useInvoiceActions({
     // ── Batch mutations ──────────────────────────────────────────────
 
     const batchPayload = { zev_id: selectedZevId, period_start: period.period_start, period_end: period.period_end }
+    const generationCandidates = rows.filter(row => !liveInvoice(row) && row.generation_eligibility?.state === 'eligible')
 
     const generateAllMutation = useMutation({
         mutationFn: () => generateInvoicesForZev(batchPayload),
@@ -242,7 +238,7 @@ export function useInvoiceActions({
             return {
                 scope,
                 queryKey: periodOverviewInvalidationKey,
-                participantIds: rows.filter(isGenerationCandidate).map(row => row.participant_id),
+                participantIds: generationCandidates.map(row => row.participant_id),
             }
         },
         onSuccess: (_result, _variables, queuedWork) => {
@@ -328,7 +324,7 @@ export function useInvoiceActions({
     const rowCounts = invoiceRowCounts(rows, getRowWork)
     const { invoices: invoiceCount, drafts: draftCount } = rowCounts
     const sendableCount = rows.filter(isSendable).length
-    const generationCandidateCount = rows.filter(isGenerationCandidate).length
+    const generationCandidateCount = generationCandidates.length
     const generationPending = generateMutation.isPending || generationParticipantIds.some(id =>
         !rows.some(row => row.participant_id === id && liveInvoice(row)))
 
@@ -402,7 +398,7 @@ export function useInvoiceActions({
                 }
             }
             // A covered row names its invoice as a link in the progress column.
-            if (eligibility && eligibility.state !== 'eligible') {
+            if (eligibility?.state !== 'eligible') {
                 return null
             }
             return {
@@ -494,7 +490,7 @@ export function useInvoiceActions({
                     section: t('pages.invoices.menuSections.invoice'),
                     onClick: () => navigate(detail.pathname, { state: detail.state }),
                 })
-            } else {
+            } else if (eligibility?.state === 'eligible') {
                 items.push({
                     key: 'generate-again',
                     label: t('pages.invoices.regenerateInvoice'),

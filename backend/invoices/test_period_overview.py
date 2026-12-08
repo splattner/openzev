@@ -166,34 +166,31 @@ class InvoicePeriodOverviewTests(TestCase):
         with_data_row = rows_by_participant[self.p_with_data.full_name]
         self.assertTrue(with_data_row["metering_data_complete"])
 
-    def test_no_assignment_means_participant_excluded_from_overview(self):
-        """A participant with no assignment in the period is excluded from the
-        overview unless they hold an invoice for it — an invoice keeps its row
-        so attention links (retry / mark paid) never land on an empty table."""
-        # Remove the assignment for p_with_data so they have no assignment this period.
+    def test_exact_invoice_keeps_its_row_outside_participation_dates(self):
+        last_member = make_participant(self.zev, last="Zimmer")
         MeteringPointAssignment.objects.filter(metering_point=self.mp_with_data).delete()
+        self.p_with_data.valid_from = date(2026, 2, 1)
+        self.p_with_data.save(update_fields=["valid_from"])
 
         auth(self.client, self.owner)
-        resp = self.client.get(
-            "/api/v1/invoices/invoices/period-overview/",
-            {"zev_id": str(self.zev.id), "period_start": "2026-01-01", "period_end": "2026-01-31"},
-        )
-        self.assertEqual(resp.status_code, 200)
-        rows_by_participant = {row["participant_name"]: row for row in resp.data["rows"]}
-        # p_with_data still holds an invoice for the period → the row stays,
-        # but with no metering data behind it.
-        row = rows_by_participant[self.p_with_data.full_name]
-        self.assertIsNotNone(row["invoice"])
-        self.assertFalse(row["metering_data_complete"])
-        # p_missing_data still has an assignment → included
-        self.assertIn(self.p_missing_data.full_name, rows_by_participant)
-        # Drop the invoice too: with neither assignment nor invoice the
-        # participant is excluded from the overview entirely.
+        url = "/api/v1/invoices/invoices/period-overview/"
+        params = {"zev_id": str(self.zev.id), "period_start": "2026-01-01", "period_end": "2026-01-31"}
+        for status in (InvoiceStatus.DRAFT, InvoiceStatus.CANCELLED):
+            with self.subTest(status=status):
+                self.invoice.status = status
+                self.invoice.save(update_fields=["status"])
+                response = self.client.get(url, params)
+                self.assertEqual(response.status_code, 200)
+                rows = response.data["rows"]
+                self.assertEqual([row["participant_name"] for row in rows], [
+                    self.p_missing_data.full_name, self.p_with_data.full_name, last_member.full_name,
+                ])
+                historical = rows[1]
+                self.assertEqual(historical["invoice"]["id"], str(self.invoice.pk))
+                self.assertIsNone(historical["generation_eligibility"])
+                self.assertFalse(historical["metering_data_complete"])
         self.invoice.delete()
-        resp = self.client.get(
-            "/api/v1/invoices/invoices/period-overview/",
-            {"zev_id": str(self.zev.id), "period_start": "2026-01-01", "period_end": "2026-01-31"},
-        )
+        resp = self.client.get(url, params)
         participant_names = [row["participant_name"] for row in resp.data["rows"]]
         self.assertNotIn(self.p_with_data.full_name, participant_names)
 
@@ -251,13 +248,6 @@ class GenerationEligibilityTests(TestCase):
         self.zev.billing_interval = "quarterly"
         self.zev.save()
         self.participant = make_participant(self.zev, first="Eligible")
-        self.mp = MeteringPoint.objects.create(
-            zev=self.zev, meter_id="CH-ELIG", meter_type=MeteringPointType.CONSUMPTION
-        )
-        MeteringPointAssignment.objects.create(
-            metering_point=self.mp, participant=self.participant,
-            valid_from=date(2026, 1, 1),
-        )
 
     def _rows(self, start="2026-01-01", end="2026-03-31"):
         auth(self.client, self.owner)

@@ -17,10 +17,10 @@ function SetupWarnings({ setup }: { setup: ReadinessSetupBlock | null | undefine
     return (
         <div className="setup-guidance-warnings" role="status">
             {showSetupWarning ? (
-                <p className="error-banner">
-                    {t('pages.dashboard.cockpit.setupIncomplete')}{' '}
+                <p className="warning-banner">
+                    {t(setup.metering_points ? 'pages.dashboard.cockpit.setupIncomplete' : 'common.noMeteringPoints')}{' '}
                     <Link to={setup.assignment_link as string}>
-                        {t('pages.dashboard.cockpit.setupAssignLink')}
+                        {t(setup.metering_points ? 'pages.dashboard.cockpit.setupAssignLink' : 'pages.dashboard.cockpit.setupMeteringPoints')}
                     </Link>
                 </p>
             ) : null}
@@ -99,7 +99,6 @@ export function SetupGuidance({
     return (
         <section className="card">
             <h3 className="mt-0">{t('pages.dashboard.cockpit.firstRunTitle')}</h3>
-            <p className="muted">{t('pages.dashboard.cockpit.firstRunDescription')}</p>
             <SetupChecklist setup={readiness.setup} />
         </section>
     )

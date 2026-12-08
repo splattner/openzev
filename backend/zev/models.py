@@ -292,6 +292,10 @@ class ParticipantManager(models.Manager):
     def get_queryset(self):
         return super().get_queryset().select_related("party")
 
+    def for_billing_period(self, start: date, end: date):
+        """Return memberships overlapping the inclusive billing period."""
+        return active_during(self, start, end)
+
 
 class PartyKind(models.TextChoices):
     PERSON = "person", "Person"

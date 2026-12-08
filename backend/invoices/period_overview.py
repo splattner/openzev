@@ -11,8 +11,8 @@ from uuid import UUID
 
 from django.db.models import Count, OuterRef, Prefetch, Subquery
 
-from allocation.validity import active_during
-from zev.models import Participant, MeteringPointAssignment
+from allocation.validity import active_during, is_active_during
+from zev.models import MeteringPointAssignment
 from .models import Credit, EmailLog, Invoice, InvoiceReadingImpact, InvoiceStatus
 from .overlap import InvoiceOverlap, covering_invoice, first_replacement_blocker, load_overlaps
 from .readiness import reading_days
@@ -29,17 +29,9 @@ def compute_period_overview(*, zev, period_start: date_type, period_end: date_ty
     - the participant's invoice for the period (or None)
     - metering completeness flags and gap details
 
-    Participants with at least one metering point assignment active during the
-    period are included; a participant whose assignment was later removed but
-    who still holds an invoice for the period keeps its row, so attention
-    links (retry email / mark paid) never land on an empty table.
+    Include every member of the generation batch. An exact-period invoice
+    keeps its row even if participation dates have since changed.
     """
-    participants = list(
-        active_during(
-            Participant.objects.filter(zev=zev), period_start, period_end
-        ).order_by("party__sort_name", "party__first_name", "id")
-    )
-
     # Newest invoice wins per participant (deterministic across readiness and
     # overview), and the queryset carries the prefetch + annotation the list
     # view uses so full serialization of every row stays at one query each.
@@ -66,7 +58,7 @@ def compute_period_overview(*, zev, period_start: date_type, period_end: date_ty
             EmailLog.objects.filter(invoice=OuterRef("pk")).order_by("-created_at", "-id").values("status")[:1]
         )
     )
-    invoice_map: dict[int, Invoice] = {}
+    invoice_map: dict[UUID, Invoice] = {}
     for invoice in invoice_rows:
         current = invoice_map.setdefault(invoice.participant_id, invoice)
         # The older ones (cancelled, replaced) feed the row invoice's
@@ -85,14 +77,10 @@ def compute_period_overview(*, zev, period_start: date_type, period_end: date_ty
     ):
         overlap_by_pid.setdefault(overlap.participant_id, []).append(overlap)
 
-    invoice_participant_ids = set(invoice_map)
-    participant_ids = {p.id for p in participants}
-    if invoice_participant_ids - participant_ids:
-        participants += list(
-            Participant.objects.filter(
-                zev=zev, id__in=invoice_participant_ids - participant_ids
-            ).order_by("party__sort_name", "party__first_name", "id")
-        )
+    participants = list(
+        zev.participants.for_billing_period(period_start, period_end)
+        | zev.participants.filter(pk__in=invoice_map)
+    )
 
     rows = []
     assignments_by_participant: dict = {p.id: [] for p in participants}
@@ -119,11 +107,10 @@ def compute_period_overview(*, zev, period_start: date_type, period_end: date_ty
         assignments = assignments_by_participant[participant.id]
         invoice = invoice_map.get(participant.id)
 
-        if not assignments and not invoice:
-            continue
-
         eligibility = None
-        if invoice is None or invoice.status in (InvoiceStatus.DRAFT, InvoiceStatus.CANCELLED):
+        if is_active_during(participant, period_start, period_end) and (
+            invoice is None or invoice.status in (InvoiceStatus.DRAFT, InvoiceStatus.CANCELLED)
+        ):
             overlaps = overlap_by_pid.get(participant.id, ())
             destination = covering_invoice(overlaps, period_start, period_end)
             if destination is not None:

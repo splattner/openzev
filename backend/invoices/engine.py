@@ -550,7 +550,7 @@ def _billable_energy_types_by_reading(zev, period_start, period_end):
     """Energy types the batch engine can price for each (timestamp, reading resolution)."""
     start, end = period_window(period_start, period_end)
     participant_rows = list(
-        active_during(zev.participants, period_start, period_end)
+        zev.participants.for_billing_period(period_start, period_end)
         .values_list("id", "valid_from", "valid_to", "allocation_weight")
     )
     participant_ids = {participant_id for participant_id, *_rest in participant_rows}
@@ -1170,9 +1170,8 @@ def _participant_weight_windows(
 ) -> list[ParticipantWeightWindow]:
     """Weight windows for participants overlapping the inclusive period."""
     return list(
-        active_during(
-            Participant.objects.filter(zev=zev), period_start, period_end,
-        ).values_list("valid_from", "valid_to", "allocation_weight")
+        zev.participants.for_billing_period(period_start, period_end)
+        .values_list("valid_from", "valid_to", "allocation_weight")
     )
 
 
@@ -2244,18 +2243,14 @@ class BulkGenerationResult(NamedTuple):
 
 
 def generate_invoices_for_zev(zev: Zev, period_start: date, period_end: date) -> BulkGenerationResult:
-    """Generate invoices for ALL active participants in a ZEV.
+    """Generate an invoice for each member of the ZEV during the billing period.
 
     Failures are isolated per participant (see ADR 0011) and returned in
     ``failures`` as ``{"participant_id": ..., "participant_name": ..., "error": ...}``.
     A failure in the once-per-batch shared setup is reported as one such
     entry per participant, so the task's FAILED audit event is still written.
     """
-    participants = list(active_during(
-        zev.participants,
-        period_start,
-        period_end,
-    ))
+    participants = list(zev.participants.for_billing_period(period_start, period_end))
     if not participants:
         return BulkGenerationResult([], [])
     weight_windows = [

@@ -14,21 +14,24 @@ engine gates each *reading* individually via ``assignment_at``.
 
 from datetime import date, datetime, timezone as dt_timezone
 from decimal import Decimal
+from unittest.mock import patch
 
 import pytest
 
 from django.contrib.auth import get_user_model
 from django.test import TestCase
+from rest_framework.test import APIClient
 
 from accounts.models import UserRole
 from invoices.models import InvoiceItem
+from invoices.readiness import compute_readiness, compute_readiness_many
 from metering.models import MeterReading, ReadingDirection
 from tariffs.models import BillingMode, EnergyType, SplitKey, TariffCategory
 from testing import factories
 from zev.models import AllocationMode, MeteringPoint, MeteringPointAssignment, MeteringPointType
 
 from .engine import InvoiceGenerationContext, generate_invoice, generate_invoices_for_zev
-from testing.helpers import create_managed_zev
+from testing.helpers import authenticate, create_managed_zev
 
 pytestmark = pytest.mark.django_db
 
@@ -113,6 +116,64 @@ class _SharedMeteringBase:
 
 
 class SharedConsumptionSplitTests(_SharedMeteringBase, TestCase):
+    def _shared_meter_with_alice_draft(self):
+        alice = self._participant("Alice Muster", weight="1")
+        bob = self._participant("Bob Beispiel", weight="3", valid_to=JAN_END)
+        self._participant("Future Member", valid_from=date(2026, 2, 1))
+        meter = self._mp(MeteringPointType.CONSUMPTION, "CH-SM-BATCH")
+        self._assign(meter, alice, JAN, mode=AllocationMode.COMMUNITY)
+        self._consumption(meter, date(2026, 1, 5), "10")
+        self._grid_tariff()
+        return alice, bob, generate_invoice(alice, JAN, JAN_END)
+
+    def test_shared_meter_worklist_and_readiness(self):
+        alice, bob, alice_draft = self._shared_meter_with_alice_draft()
+        client = APIClient()
+        authenticate(client, self.owner)
+        period = {"zev_id": str(self.zev.pk), "period_start": JAN.isoformat(), "period_end": JAN_END.isoformat()}
+        overview_url = "/api/v1/invoices/invoices/period-overview/"
+        rows = {r["participant_id"]: r for r in client.get(overview_url, period).data["rows"]}
+        self.assertEqual(set(rows), {str(alice.pk), str(bob.pk)})
+        self.assertEqual(rows[str(alice.pk)]["invoice"]["id"], str(alice_draft.pk))
+        self.assertEqual(rows[str(alice.pk)]["metering_points_total"], 1)
+        missing = rows[str(bob.pk)]
+        self.assertIsNone(missing["invoice"])
+        self.assertEqual(missing["generation_eligibility"]["state"], "eligible")
+        self.assertEqual(missing["metering_points_total"], 0)
+        self.assertFalse(missing["metering_data_complete"])
+        self.assertEqual(missing["metering_point_labels"], [])
+        self.assertEqual(missing["missing_meter_details"], [])
+
+        readiness = compute_readiness(self.zev, JAN, JAN_END)
+        january, february = compute_readiness_many(self.zev, [JAN, date(2026, 2, 1)])
+        self.assertEqual(january, readiness)
+        generated = next(s for s in january["steps"] if s["key"] == "generated")
+        self.assertEqual((generated["status"], generated["count"], generated["total"]), ("todo", 1, 2))
+        self.assertEqual(generated["detail_data"]["missing_participants"], [bob.full_name])
+        feb_generated = next(s for s in february["steps"] if s["key"] == "generated")
+        self.assertCountEqual(feb_generated["detail_data"]["missing_participants"], [alice.full_name, "Future Member"])
+        metering = next(s for s in january["steps"] if s["key"] == "metering")
+        self.assertEqual((metering["count"], metering["total"], metering["detail_data"]["missing_days"]), (1, 1, 30))
+
+    def test_shared_meter_batch_count_and_allocated_invoices(self):
+        alice, bob, _ = self._shared_meter_with_alice_draft()
+        client = APIClient()
+        authenticate(client, self.owner)
+        period = {"zev_id": str(self.zev.pk), "period_start": JAN.isoformat(), "period_end": JAN_END.isoformat()}
+        # Celery runs eagerly in tests; only the PDF render is outside this workflow.
+        with patch("invoices.tasks._render_pdfs", return_value=0):
+            queued = client.post("/api/v1/invoices/invoices/generate-all/", period, format="json")
+        self.assertEqual(queued.status_code, 202)
+        self.assertEqual(queued.data["participant_count"], 2)
+        rows = client.get("/api/v1/invoices/invoices/period-overview/", period).data["rows"]
+        self.assertEqual(
+            {r["participant_id"]: Decimal(r["invoice"]["total_grid_kwh"]) for r in rows},
+            {str(alice.pk): Decimal("2.5"), str(bob.pk): Decimal("7.5")},
+        )
+        steps = compute_readiness(self.zev, JAN, JAN_END)["steps"]
+        self.assertEqual(next(s for s in steps if s["key"] == "generated"),
+                         {"key": "generated", "status": "done", "count": 2, "total": 2})
+
     def test_shared_consumption_is_billed_to_every_member_by_weight(self):
         alice = self._participant("Alice Muster", weight="1")
         bob = self._participant("Bob Beispiel", weight="3")

@@ -95,17 +95,14 @@ describe('invoice row state', () => {
         expect(invoiceRowIssues(paid)).toEqual([])
     })
 
-    it('does not flag settled invoices whose meters have been removed', () => {
-        const historical = { ...base, metering_points_total: 0, metering_points_with_data: 0, metering_data_complete: false }
-        for (const status of ['sent', 'paid']) {
-            const row = { ...historical, invoice: { ...invoice, status } }
+    it('shows zero assigned meters without flagging a data gap at any invoice stage', () => {
+        const unassigned = { ...base, metering_points_total: 0, metering_points_with_data: 0, metering_data_complete: false }
+        for (const status of [null, 'draft', 'approved', 'sent', 'paid']) {
+            const row = { ...unassigned, invoice: status ? { ...invoice, status } : null }
             expect(invoiceRowIssues(row)).toEqual([])
             expect(invoiceRowCounts([row]).issues).toBe(0)
+            expect(invoiceRowProgress(row)![0]).toEqual({ step: 'metering', state: 'done', reason: 'noMeters' })
         }
-        expect(invoiceRowIssues({ ...historical, invoice: { ...invoice, status: 'draft' } })).toEqual(['metering'])
-        // Not "complete": the step says why nothing is missing.
-        const metering = invoiceRowProgress({ ...historical, invoice: { ...invoice, status: 'paid' } })![0]
-        expect(metering).toEqual({ step: 'metering', state: 'done', reason: 'noMeters' })
     })
 
     it('flags an approved invoice nobody can be emailed', () => {

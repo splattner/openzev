@@ -538,6 +538,11 @@ All invoice endpoints are routed under `/api/v1/invoices/invoices/` via a DRF `G
 | `POST` | `/invoices/generate-all/` | `HasZevAccess` | `{zev_id, period_start, period_end}` | Same disabled-ZEV `400` as `generate/` above, non-admin only. Allocation errors also return `400`. `409` with the same structured dynamic tariff error as single generation when the synchronous preflight fails; otherwise `202` with `{detail, queued: true, participant_count}`, where `participant_count` counts the participants active during the period (`active_during`, the set the task bills) — generation runs asynchronously via Celery (`generate_zev_invoices_task`); per-participant failures (e.g. locked invoices) are isolated — the batch continues, and the audit event (`source = celery`) reports generated/failed counts plus per-participant errors |
 | `POST` | `/invoices/generate-pdfs-all/` | `HasZevAccess` | `{zev_id, period_start, period_end}` | Same disabled-ZEV `400` as the others (via `_get_period_invoices(require_active=True)`, non-admin only); `202` with `{detail, queued: true, invoice_count}` — PDF rendering runs asynchronously via Celery (`generate_zev_pdfs_task`) |
 
+The single-invoice endpoint accepts a named participant outside their current
+membership dates, including for historical corrections. The usual ZEV permissions
+and replacement checks apply. The period worklist only offers generation to
+members of the batch (§5.5).
+
 **Disabled-ZEV coverage on the remaining actions** (ZEV lifecycle phase 2
 follow-up — `invoices.views._deny_if_zev_disabled`, an audited `400` for the
 owner, admin exempt): `DELETE /invoices/{id}/`, `generate-pdf`, `send-email`,
@@ -721,27 +726,29 @@ of each meter assigned to the participant during the period. The participant man
 loads the related party. These are the participant's current data, not the
 recipient copy frozen on an issued invoice; the PDF keeps the billed copy.
 
-**Generation eligibility:** `generation_eligibility` is `null` while the row's
-newest exact-period invoice is issued (approved, sent or paid). Otherwise (none,
-draft or cancelled), from the participant's invoices of other periods
-overlapping this one: `covered` when sent/paid ones cover every day (linking to the first sent or paid invoice), else `blocked` when
-`replacement_blocker` refuses one (§4.4; naming an issued blocker before a
-partial one). The overview orders covering invoices and blockers of the same
-kind by start, end, then ID. Otherwise the row is `eligible`. On a draft row it
-chooses between **Regenerate** (`eligible`), **Review conflict** (`blocked`) and
-**View covering invoice** (`covered`). The Generate all count, and the rows the
-page watches for new invoices, are the rows without a live invoice whose
-eligibility is `eligible`; the task itself regenerates every participant active
-in the period (`generate-all`, §5.2), so it also replaces their drafts.
+The overview lists the [batch members](2026-03-tariffs-and-billing-engine.md#43a-community-allocated-energy-shared-metering-points)
+and anyone with an exact-period invoice. Membership edits preserve existing
+invoice rows. All rows sort by party sort name, first name, then participation ID.
+
+**Generation eligibility.** Only batch members with a missing, draft or cancelled
+exact-period invoice receive `generation_eligibility`. Other rows return `null`
+and keep the actions available on their invoice. Overlapping invoices from other
+periods determine the result:
+
+- `covered` when sent or paid invoices cover every day. Link to the first such invoice.
+- `blocked` when `replacement_blocker` refuses an overlap (§4.4). Issued blockers take priority over partial drafts. Ties and covering invoices sort by start, end, then ID.
+- `eligible` otherwise. The worklist offers **Generate** or **Regenerate**.
+
+The **Generate all** count and pending indicators include eligible members without
+a live invoice. The worker processes the whole batch, including existing drafts.
 
 **Metering completeness logic:**
 
 1. For each participant, resolve all `MeteringPointAssignment`s that overlap the period.
-2. Participants with **no active assignment** in the period are **excluded** from the overview.
-3. For each assignment, compute the **effective required window**: `[max(period_start, assignment.valid_from), min(period_end, assignment.valid_to or period_end)]`.
-4. Check that every calendar day within the effective window has at least one `MeterReading` for that metering point.
-5. Missing days per meter are aggregated into `missing_meter_ids` and `missing_meter_details`.
-6. `metering_data_complete = true` iff all metering points have zero missing days.
+2. For each assignment, compute the **effective required window**: `[max(period_start, assignment.valid_from), min(period_end, assignment.valid_to or period_end)]`.
+3. Check that every calendar day within the effective window has at least one `MeterReading` for that metering point.
+4. Missing days per meter are aggregated into `missing_meter_ids` and `missing_meter_details`.
+5. `metering_data_complete` is true when the row has at least one assignment and all its windows have zero missing days. A row with no assignments has zero metering counts, empty meter labels and empty gap lists. A shared meter appears only on its holder's row.
 
 ### 5.6 Dashboard
 
@@ -757,9 +764,15 @@ required → 400, unknown ZEV → 404, non-owner → 403 via `HasZevAccess`).
 
 | Method | URL | Permission | Query params | Description |
 |---|---|---|---|---|
-| `GET` | `/invoices/invoices/readiness/` | `HasZevAccess` | `zev_id`; or `zev_id` + `period_start` + `period_end`; or `zev_id` + `periods=all` | Period readiness for the billing cockpit. Parameterless form resolves the **cockpit period** server-side: the most recent ENDED period with open work — a draft/approved invoice, or a billable participant (active with an assignment) who has no invoice (partial batch generation); sent/paid/cancelled are trailing/withdrawn states; an invoice covers only its exact `(start, end)`, and aligned periods begin on/after the community start (a mid-period start has no partial first period; a period whose every day is covered by sent/paid invoices from an earlier interval counts as settled — paid monthly periods do not reopen as regeneration work, while periods with blocking overlaps are an explicit `generation_conflicts` warn step (`next_action: review_generation_conflicts`) instead of ordinary generation). No work at all → one of three flagged states: `setup` (readiness-state block — `complete`/`reason`/`assignment_link` plus advisory `billing_settings_complete`/`billing_settings_link` and `issuer_complete`/`issuer_missing` (`"issuer"` when nobody is issuer today, `"address"` when its `address_line1`, `postal_code` or `city` is blank, else `null`)/`issuer_link` (`/zev-settings/people`) — without them the QR bill is left off; `period: null` only when master data is empty), `awaiting_first_period` (nothing has ended yet; `period: null`, but the
-`setup` block is still present), or `caught_up` (the most recent ended period is returned with `caught_up: true` plus a completed `setup` block — only setup/awaiting are `period: null`, and the caught-up steps may still show trailing items such as unpaid invoices; parameterless cockpit responses always carry `setup`, explicit-period ones never do). A pending invoice from an earlier billing interval stays visible even when its period no longer aligns with the current interval; duplicate invoices for one participant/period resolve to the newest one everywhere, and attention/readiness links land on the period overview, whose rows persist for participants holding an invoice even after their assignment ends (so retry/mark-paid actions stay reachable). `periods=all` returns the union of current-calendar and exact invoice periods (deduplicated by both dates, newest-first by end/start, with `source` ∈ calendar | invoice, `ended: boolean`, and a configured `interval` only when the exact dates align) with `history_from`/`total_periods`/`truncated` metadata, computed from one shared dataset (constant query count, not a per-period walk); `ended` is true only when `period.end < today`, so the running period can be displayed as data collection rather than actionable readiness; explicit ranges are bounded to five years. |
+| `GET` | `/invoices/invoices/readiness/` | `HasZevAccess` | `zev_id` with optional `period_start` + `period_end` or `periods=all` | Return the selected cockpit period, readiness for an explicit range, or billing history. See the response states below. |
 | `GET` | `/invoices/invoices/attention/` | `HasZevAccess` | `zev_id` | Cross-period attention items only (the types the readiness cockpit cannot show as steps): `email_failed`, `invoice_overdue`, `participant_validity` — tariff coverage, cockpit data gaps and setup state are readiness-step concerns and are not repeated here. Each item carries a `link`, its own period ref where item-scoped, structured fields for frontend localization, and a stable type-prefixed `id` (record identity, never list position). Failed-email items appear only while the **newest** attempt failed (a later success clears them); one per invoice. On Overview, grouped into the matching period card or a community notice when not period-scoped. |
+
+**Readiness response states**
+
+- With only `zev_id`, select the most recent ended period with a draft, an approved invoice or a batch member who still needs an invoice. Include pending invoices from earlier billing intervals. Calendar periods start on or after the community start date. Use the newest exact-period invoice per participant. Sent or paid invoices from other periods settle a member only when they cover every day. Other blocking overlaps produce `generation_conflicts` and `next_action: review_generation_conflicts`.
+- This form always includes `setup`. Open work remains visible alongside setup guidance. With no open work, missing participants or meters yield `period: null`. Otherwise return `awaiting_first_period` with a null period if none has ended, or the newest ended period with `caught_up` equal to `setup.complete`. An unpaid invoice can still appear in its steps.
+- `setup` supplies participant, meter and tariff counts, `complete`, `reason` and `assignment_link`. The IBAN advisory uses `billing_settings_complete` and `billing_settings_link`. The QR issuer advisory uses `issuer_complete`, `issuer_link` and `issuer_missing` (`issuer`, `address` or null). A complete issuer address has a street, postal code and city. The advisories link to billing settings and people settings respectively.
+- An explicit range spans at most five years and omits `setup`. History (`periods=all`) combines calendar and exact invoice periods in one bulk read, keyed by both dates and ordered newest end/start first. Entries carry `source` (`calendar` or `invoice`), `ended` (end before today), and `interval` for aligned periods. The envelope reports `history_from`, `total_periods` and `truncated`.
 
 `Readiness` payload: `{period: {start, end, interval} | null, steps: [{key,
 status, count, [total], [failed], [detail], [link], [detail_data]}],
@@ -768,7 +781,7 @@ metering | assignments | tariffs | data_corrections | generated | charges | gene
 approved | sent | paid;
 statuses ∈ ok | warn | todo | done (never `blocked` — data quality is
 soft-gated). `count`/`total` are real: `generated` compares invoices present
-against billable participants; approve/send/paid run over the period's active
+against the batch members (§5.5). Approve/send/paid run over the period's active
 (non-cancelled) invoices. The `charges` step (#924, between `generated` and `approved`, `next_action: generate`) is `todo` while a draft was created before a charge dated in the period was last changed or no longer holds the charge lines that apply to it (a charge deleted, re-dated or taken off the participant), `warn` for a charge nobody bears, and otherwise `ok`/hidden when the period has no charges; `detail_data` carries `stale_drafts`, `unbilled_charges`, `more_unbilled`. The `generation_conflicts` step is `warn` for uncovered billable participants with an overlapping invoice `replacement_blocker` refuses (§4.4); they leave the `generated` step's missing set, and `detail_data` carries `conflict_count`, `conflicts` (first three, by name: `participant_id`, `participant_name`, `invoices: [{id, number, status, start, end}]`) and `more_conflicts`. The `tariffs` step counts the days an energy type has no priced tariff or an unpriced dynamic one: a dynamic tariff is priced on a day its series has no gap, and a statutory premium feed-in tariff also needs a reference point spanning that day's Zurich quarter (dynamic tariff spec §9.3). `detail` is an English API fallback never rendered;
 the UI localizes from `detail_data`. Both single-period and bulk readiness
 ignore failed email attempts for paid/cancelled invoices, and count the newest
@@ -1427,7 +1440,12 @@ Period cards carry billing work and cross-period attention. Energy balance
 remains a separate `/dashboard` page.
 
 `BillingPeriodsPage` requests `fetchReadinessList(selectedZevId)` and receives
-the independently queried attention response from Overview. `groupPeriodCards`
+the independently queried attention response from Overview. The first readiness
+response enables the list unless it selects setup only (`period: null`,
+`setup.reason: no_master_data`). Alerts load immediately. A cold summary error
+leaves the list available and offers a retry. A failed refresh preserves the
+last list decision. With open work and zero meters the cards appear alongside a
+link to add a meter. `groupPeriodCards`
 merges readiness and invoice alerts by both period dates, oldest start/end
 first. Alerts for historical periods absent from readiness create their own
 cards; participant-validity and periodless alerts remain in a community notice
@@ -1625,11 +1643,11 @@ visibility, restored access, and strict selection with a second membership.
 | `test_disabled_zev_invoice_generation.py` | `GenerateSingleInvoiceTests`, `GenerateAllInvoicesTests` | §5.2: ZEV lifecycle phase 2 — `generate`/`generate-all` refuse a disabled ZEV for its owner (400, no invoice created / no task queued) but not for an admin |
 | `test_workflow.py` | `StaleInstanceConcurrencyTests` | §5.3 concurrency (#572): a stale-in-memory `cancel_invoice`/`approve_invoice`/`mark_invoice_sent` cannot undo a transition another already-loaded instance committed first (a `paid` invoice survives a stale cancel, a `cancelled` one survives a stale mark-sent/approve); a stale `record_email_delivery` never raises and never resurrects a status past cancellation, but still records `sent_at` and reports the row's real prior status; a second stale cancel is reported as "already cancelled", not the original status |
 | `test_workflow.py` | `test_concurrent_cancel_and_mark_paid_serialize_on_the_row_lock` (PostgreSQL only — CI's PostgreSQL leg) | §5.3 concurrency (#572): two genuinely overlapping transactions — one holding the invoice row lock, the other running real `mark_invoice_paid` — serialize on that lock (verified via `pg_blocking_pids`) rather than racing; the second sees the first's committed `cancelled` status and correctly refuses |
-| `test_period_overview.py` | `InvoicePeriodOverviewTests` | §5.5: metering completeness, missing-day detection, partial-assignment windows, no-assignment exclusion, query validation and ZEV permissions, whom a row bills (`test_row_names_who_it_bills`: kind, name addition, participation dates and party; `test_meter_labels_use_location_or_meter_id`: location/ID fallback) |
+| `test_period_overview.py` | `InvoicePeriodOverviewTests` | §5.5: metering completeness, missing-day detection, partial-assignment windows, historical invoices in name order with generation unavailable outside membership, query validation and ZEV permissions, whom a row bills (`test_row_names_who_it_bills`: kind, name addition, participation dates and party; `test_meter_labels_use_location_or_meter_id`: location/ID fallback) |
 | `test_period_overview.py` | `GenerationEligibilityTests` | §5.5 generation eligibility: `eligible` without an invoice, an exact-period draft `eligible`, `blocked` by an overlapping paid invoice (while readiness counts it as generated, no conflict) or `covered` by sent/paid invoices of other periods, none for an issued exact-period invoice, `blocked` naming its destination (an issued blocker before a partial draft), `covered` naming the first covering invoice, draft overlaps the period covers stay eligible, a draft reaching past the period blocks, blocked rows protected past the cockpit truncation |
 | `test_invoice_replacement.py` | `InvoiceReplacementTests` | `replaces` newest first and `replaced_by` pointing to the newest invoice, no `replaced_by` before a replacement exists, other periods and participants unrelated, the period-overview row invoice carrying `replaces`, and no extra query per replaced invoice in the overview (6 tests) |
-| `test_period_overview_unit.py` | `ComputePeriodOverviewTests` (10 tests) | §5.5 unit level: complete/incomplete participants, single missing day, exclusion without assignment, partial-assignment required-day windows and gaps, invoice period matching, row ordering, multiple-metering-point counts |
-| `test_readiness.py` | 23 test classes (118 tests) | §5.6a: cockpit period resolution, bulk parity and stable query count, exact historical periods, single-day settlement gaps and conflict invoice order, running-versus-ended lifecycle metadata, first-run/awaiting/caught-up states, structured step details including static, dynamic and statutory premium tariff coverage, attention and RBAC |
+| `test_period_overview_unit.py` | `ComputePeriodOverviewTests` (10 tests) | §5.5 unit level: complete/incomplete participants, single missing day, membership after an assignment ends, partial-assignment required-day windows and gaps, invoice period matching, row ordering, multiple-metering-point counts |
+| `test_readiness.py` | 23 test classes (121 tests) | §5.6a: inclusive membership boundaries, zero-amount approval through payment, setup-only delivery and overdue links, cockpit period resolution, bulk parity and stable query count, exact historical periods, single-day settlement gaps and conflict invoice order, running-versus-ended lifecycle metadata, first-run/awaiting/caught-up states, a zero-charge batch in a ZEV without meters, structured step details including static, dynamic and statutory premium tariff coverage, attention and RBAC |
 | `test_readiness_perf.py` | `ReadingDaysTests` (2) | §5.5/§5.6a: the per-day reading probe (`readiness.reading_days`, PostgreSQL index probe or portable `TruncDate` fallback) returns Swiss civil days across DST and month edges; readings on days inside an assigned meter's gap are counted (not days) and bulk equals single-period readiness |
 | `test_reading_impact.py` | `AttributionTests` (9), `CorrectionImportTests` (7), `DraftRegenerationTests` (5), `FinalInvoiceResolutionTests` (3), `VisibilityTests` (6), `ReadinessImpactTests` (1), `BackupRoundTripTests` (1), `DeletionImpactTests` (4), `GenerationCorrectionRaceTests` (8) | §4.6/§5.6a: physical-consumption and production shared-pool attribution, historical (not current) holder flagged, Swiss civil-day period routing, unrelated periods/ZEVs and cancelled invoices unflagged, metadata-only/empty changes flag nothing, per-import idempotency, end-to-end SDAT-CH correction flagging with snapshots/items/PDF/delivery records untouched, rollback of billable/held/invoice/impact history after promotion deletion and impact creation, held/duplicate/stale/rejected files flag nothing, repeated header-only cancellations preserve invoice rows/items, review flags and period readiness (`test_rejected_cancellation_preserves_invoice_and_readiness`), regeneration resolving incorporated revisions under the billing lock (failed run keeps the flag), paid keeping the flag with cancel refused, cancel/full-reversal API responses immediately clearing resolved flags, separate deletions from shared or absent batches retaining their evidence, completed deletion retries adding no impact, cancel resolving as `cancelled`, participant flag/count without evidence, manager/viewer/admin evidence access, missing-request redaction and other-ZEV isolation, readiness `data_corrections` warn step, backup/restore round trip, complete import/deletion attribution past evidence caps, and PostgreSQL generation/correction/cancellation locking |
 | `metering/test_import_csv.py` | `CsvOverwriteImpactTests` (11) | §4.6: CSV overwrites flag billed invoices with `csv-import` filename evidence; past holders and Swiss civil days match correctly; skip-mode duplicates and identical replays flag nothing; attribution survives capped evidence; late collisions and daily-row rollback leave only committed evidence; CSV clears SDAT provenance; failure after flag creation rolls back readings, batch provenance and flags |
@@ -1693,9 +1711,9 @@ visibility, restored access, and strict selection with a second membership.
 - `invoiceRowState.ts` derives five steps (metering, invoice, approved, sent,
   paid), each done, open, active or in trouble. Reasons identify invoice/PDF
   generation, email delivery, metering gaps, locked overlaps and failures.
-  Missing assignments do not raise a metering issue on a sent/paid historical
-  invoice (its metering step is done with reason `noMeters`, not "complete");
-  an unsettled zero-meter row reports that no meters are assigned. The metering
+  A row with zero assigned meters has its metering step done with reason
+  `noMeters` at every invoice stage. Only an actual assigned-meter gap raises
+  a metering issue. Reading corrections keep their own warning. The metering
   issue names how many of the assigned points lack data. An approved invoice
   without a participant email raises `noEmail`. The issue line, progress and
   Issues filtering use the same local work state (`generating`, `pdfPending`,
@@ -1861,7 +1879,7 @@ visibility, restored access, and strict selection with a second membership.
 - [x] PDF includes localized content, QR-Rechnung (when data is complete), and charts (§8)
 - [x] PDF uses an inline QR payment layout for short invoices and a dedicated payment page as fallback (§8.2, §8.4)
 - [x] Period overview correctly computes metering completeness per assignment window (§5.5)
-- [x] Participants with no active assignment are excluded from period overview (§5.5)
+- [x] Period overview includes every active participation and retains exact-period invoices outside membership (§5.5)
 - [x] Role-scoped queryset filtering is enforced server-side (§6.1)
 - [x] PDF template is hot-updatable by admin only; changes persist to DB and survive restarts (§5.7)
 - [x] Contract PDF template is hot-updatable by admin only via the same mechanism (§5.7)

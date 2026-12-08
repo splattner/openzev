@@ -491,7 +491,8 @@ rather than a provenance-dependent "active" helper.
 ### 8.2 Period overview
 
 The invoice period-overview endpoint (see `SPEC-2026-invoice-lifecycle-comms`)
-uses assignment windows to compute metering completeness per participant.
+uses assignment windows to compute metering completeness per participant. A
+row without assigned meters has zero expected meter-days and an empty gap list.
 
 MeteringPointsPage mounts its management queries only after ScopeGuard resolves
 usable community scope; they are also disabled without a selection. Initial
@@ -640,7 +641,7 @@ Tests are distributed across `metering/tests.py` and the invoice test suite.
 | Reading deletion | `MeteringPointReadingsDeletionTests` (11 methods): admin whole-meter and inclusive-range deletion; false JSON/form values and omission remain bounded; invalid booleans and invalid/incomplete/reversed ranges return 400 without writes; owners are denied; held-only/mixed deletion response and audit counts match both streams |
 | Soft deactivation | `is_active = False` preserves history; meter remains queryable |
 | Billing integration | Engine resolves assignments for period; only overlapping assignments contribute readings |
-| Period overview | Assignment-aware gap detection, no-assignment exclusion |
+| Period overview | Assignment-aware gap detection and period-active members with no assigned meters |
 
 Test commands:
 ```

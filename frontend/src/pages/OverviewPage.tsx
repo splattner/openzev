@@ -25,6 +25,11 @@ export function OverviewPage() {
         queryFn: () => fetchAttention(selectedZevId!),
         enabled: !!selectedZevId,
     })
+    const readiness = readinessQuery.data
+    // A cold error leaves history available. A failed refresh keeps the last decision.
+    const showPeriods = readiness
+        ? readiness.period !== null || readiness.setup?.reason !== 'no_master_data'
+        : readinessQuery.isError
 
     return (
         <div className="page-stack">
@@ -38,7 +43,7 @@ export function OverviewPage() {
 
             <ScopeGuard skeleton="card">
                 <SetupGuidance readinessQuery={readinessQuery} />
-                <BillingPeriodsPage attentionQuery={attentionQuery} />
+                <BillingPeriodsPage attentionQuery={attentionQuery} showPeriods={showPeriods} />
             </ScopeGuard>
         </div>
     )

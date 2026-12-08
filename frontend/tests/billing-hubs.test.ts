@@ -9,6 +9,8 @@ const api = vi.hoisted(() => ({
     retry: vi.fn(),
     overview: vi.fn(),
     readiness: vi.fn(),
+    summary: vi.fn(),
+    attention: vi.fn(),
     history: vi.fn(),
 }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }))
@@ -32,7 +34,9 @@ vi.mock('../src/lib/api/invoices', () => ({
     fetchInvoicePeriodOverview: api.overview,
     fetchEmailLogs: api.history,
 }))
-vi.mock('../src/lib/api/readiness', () => ({ fetchReadinessList: api.readiness }))
+vi.mock('../src/lib/api/readiness', () => ({
+    fetchReadinessList: api.readiness, fetchReadiness: api.summary, fetchAttention: api.attention,
+}))
 vi.mock('../src/components/PageSkeleton', () => ({ PageSkeleton: () => null }))
 vi.mock('../src/features/invoices/useInvoiceActions', () => ({ useInvoiceActions: () => ({ rowCounts: { all: 0, invoices: 0, drafts: 0, approved: 0, sent: 0, issues: 0, pdfs: 0 }, getRowWork: () => ({}), deleteMutation: {}, paymentPending: false, batchMenuItems: [], recommendedBatchAction: null }) }))
 vi.mock('../src/features/invoices/InvoiceDeleteModal', () => ({ InvoiceDeleteModal: () => null }))
@@ -44,11 +48,15 @@ vi.mock('../src/components/PeriodSelector', () => ({ PeriodSelector: (props: { f
 import { BillingEmailsPage } from '../src/pages/BillingEmailsPage'
 import { BillingPeriodsPage } from '../src/pages/BillingPeriodsPage'
 import { InvoicesPage } from '../src/pages/InvoicesPage'
+import { OverviewPage } from '../src/pages/OverviewPage'
+import { queryKeys } from '../src/lib/api/queryKeys'
 
 const cleanups: (() => void)[] = []
 afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
 beforeEach(() => {
     vi.clearAllMocks()
+    api.readiness.mockResolvedValue([])
+    api.attention.mockResolvedValue([])
     api.overview.mockResolvedValue({ rows: [] })
     api.history.mockResolvedValue([{
         id: 'log-1', invoice: 'failed', recipient: 'anna@example.com', subject: 'Invoice',
@@ -82,6 +90,48 @@ async function mount(component: typeof BillingEmailsPage | typeof InvoicesPage |
 }
 
 describe('Billing hub interactions', () => {
+    it('loads alerts immediately and skips the period list throughout first-run setup', async () => {
+        let resolveSummary!: (summary: unknown) => void
+        api.summary.mockReturnValueOnce(new Promise(resolve => { resolveSummary = resolve }))
+        const period = { start: '2026-06-01', end: '2026-06-30' }
+        const link = '/billing/invoices?period_start=2026-06-01&period_end=2026-06-30'
+        api.attention.mockResolvedValue([{ id: 'email_failed:1', type: 'email_failed', invoice_id: '1', label: 'Failed', link, period }])
+        const { container, client } = await mount(OverviewPage, '/overview')
+        expect(api.summary).toHaveBeenCalledWith('z1')
+        expect(api.attention).toHaveBeenCalledWith('z1')
+        expect(api.readiness).not.toHaveBeenCalled()
+        expect(container.querySelector(`a[href="${link}"]`)).not.toBeNull()
+        await act(async () => {
+            resolveSummary({ period: null, setup: { reason: 'no_master_data', participants: 1, metering_points: 0, tariffs: 0 } })
+            await new Promise(resolve => setTimeout(resolve, 20))
+        })
+        expect(container.querySelector('.setup-guidance-list')).not.toBeNull()
+        expect(api.readiness).not.toHaveBeenCalled()
+        api.summary.mockRejectedValueOnce(new Error('Refresh unavailable'))
+        await act(async () => { await client.invalidateQueries({ queryKey: queryKeys.invoices.readiness('z1') }) })
+        expect(api.readiness).not.toHaveBeenCalled()
+        expect(container.querySelector(`a[href="${link}"]`)).not.toBeNull()
+        expect(container.querySelector('.billing-current-period, .overview-period-history')).toBeNull()
+    })
+
+    it('loads the period list alongside setup when the summary selects a period', async () => {
+        api.summary.mockResolvedValueOnce({
+            period: { start: '2026-06-01', end: '2026-06-30' },
+            setup: { reason: 'no_master_data', metering_points: 0, assignment_link: '/metering/points' },
+        })
+        const { container } = await mount(OverviewPage, '/overview')
+        expect(api.readiness).toHaveBeenCalledWith('z1')
+        expect(container.querySelector('a[href="/metering/points"]')).not.toBeNull()
+    })
+
+    it('loads the period list and offers a retry if the initial summary fails', async () => {
+        api.summary.mockRejectedValueOnce(new Error('Summary unavailable'))
+        const { container } = await mount(OverviewPage, '/overview')
+        expect(api.readiness).toHaveBeenCalledWith('z1')
+        expect(api.attention).toHaveBeenCalledWith('z1')
+        expect(container.querySelector('.error-banner button')).not.toBeNull()
+    })
+
     it('says what is wrong as text and links to the blocking workflow, without a status pill', async () => {
         const destination = '/metering/quality?period_start=2025-02-01&period_end=2025-02-28'
         api.readiness.mockResolvedValue([{
