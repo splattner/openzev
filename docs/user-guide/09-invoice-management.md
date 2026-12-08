@@ -654,8 +654,12 @@ and click **Correct invoice** in the **Credit notes** card, then choose:
   the replacement says **Replaces …** under its title, the cancelled one
   **Replaced by …**.
 - **Credit part of it** - credits an amount you enter (at most what was
-  received and not yet credited) and leaves the invoice as it is. Use it for an
-  overcharge.
+  received and not yet credited) and leaves the invoice as it is. Use it for a
+  reduction that applies to the whole invoice.
+
+Partial credits allocate VAT across the whole invoice. A pass-through-only
+invoice yields a credit with no VAT. To correct particular charges on a mixed
+invoice, reverse it, correct the billing inputs and generate a replacement.
 
 ![Correct invoice dialog](screenshots/08i-correct-invoice-dialog.png)
 
@@ -673,6 +677,12 @@ Once a credit note exists, the invoice's payments can no longer be removed and
 the invoice can no longer be deleted. Invoices with nothing to collect (a
 producer payout) can't be corrected this way. An adjustment credit also shows
 as a negative row in the participant's annual statement.
+
+To review VAT on earlier corrections, open the original invoice and its credit
+notes. Compare the VAT on those notes with the share of the original VAT
+represented by their combined credit amounts before rounding. If you find a
+discrepancy, give your bookkeeper the invoice number, credit note numbers and
+VAT amounts for reconciliation. The issued notes retain their recorded figures.
 
 ### Credit on the next invoice
 

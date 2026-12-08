@@ -145,23 +145,11 @@
 
         <div class="credit-totals summary-box">
             <table>
-                {% if show_vat %}
-                <tr>
-                    <td>{{ tr.net }}</td>
-                    <td class="numeric">CHF {{ net_chf|floatformat:2 }}</td>
-                </tr>
-                <tr>
-                    <td>{{ tr.vat }} ({{ vat_rate_percent|floatformat:1 }}%)</td>
-                    <td class="numeric">CHF {{ credit.vat_chf|floatformat:2 }}</td>
-                </tr>
-                {% endif %}
                 {% if credit.rounding_chf %}
-                {% if not show_vat %}
                 <tr>
                     <td>{{ tr.amount }}</td>
                     <td class="numeric">CHF {{ exact_chf|floatformat:2 }}</td>
                 </tr>
-                {% endif %}
                 <tr>
                     <td>{{ tr.rounding }}</td>
                     <td class="numeric">CHF {{ credit.rounding_chf|floatformat:2 }}</td>
@@ -171,6 +159,18 @@
                     <td>{{ tr.total }}</td>
                     <td class="numeric">CHF {{ credit.amount_chf|floatformat:2 }}</td>
                 </tr>
+                {% if show_vat and credit.vat_chf %}
+                <tr>
+                    <td>{{ tr.vat_included }}</td>
+                    <td class="numeric">CHF {{ credit.vat_chf|floatformat:2 }}</td>
+                </tr>
+                {% if source_invoice and vat_rate_percent %}
+                <tr>
+                    <td>{{ tr.source_vat_rate }}</td>
+                    <td class="numeric">{{ vat_rate_percent|floatformat:"-2" }}%</td>
+                </tr>
+                {% endif %}
+                {% endif %}
             </table>
         </div>
 

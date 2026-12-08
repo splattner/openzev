@@ -19,7 +19,7 @@ from accounts.models import UserRole, VatRate
 from audit.models import AuditEvent, AuditEventStatus
 from invoices.engine import generate_invoice
 from invoices.models import (
-    Credit, CreditApplication, CreditKind, CreditStatus, Invoice, InvoiceStatus, Payment,
+    Credit, CreditApplication, CreditKind, CreditStatus, Invoice, InvoiceStatus, Payment, billed_invoices,
 )
 from invoices.pdf import _build_qr_svg
 from invoices.tasks import send_invoice_email_task
@@ -212,6 +212,31 @@ class EngineCreditTests(TestCase):
         replacement = self._generate()
         self.assertEqual(replacement.credit_applied_chf, credit.amount_chf)
         self.assertEqual(replacement.amount_due_chf, Decimal("0.00"))
+
+    def test_registered_reversal_allocates_vat_to_cash_and_releases_applied_credit(self):
+        earlier = _credit(self.zev, self.participant, "54.05")
+        invoice = self._generate()
+        approve_invoice(invoice)
+        mark_invoice_sent(invoice)
+        mark_invoice_paid(invoice)
+        self.assertEqual(invoice.payments.get().amount_chf, Decimal("54.05"))
+
+        client = APIClient()
+        auth(client, self.owner)
+        response = client.post(
+            f"{INVOICES}/{invoice.pk}/correct/", {"kind": "reversal", "reason": "Wrong readings"}, format="json",
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        credit = invoice.credits.get()
+        self.assertEqual((credit.amount_chf, credit.vat_chf), (Decimal("54.05"), Decimal("4.05")))
+        application = invoice.credit_applications.get()
+        self.assertEqual(application.credit, earlier)
+        self.assertIsNotNone(application.released_at)
+        self.assertEqual(credit_remaining(earlier.pk), Decimal("54.05"))
+        invoice.refresh_from_db()
+        self.assertEqual((invoice.status, invoice.vat_chf), (InvoiceStatus.CANCELLED, Decimal("8.10")))
+        self.assertFalse(billed_invoices(self.zev, *JAN, self.participant).exists())
 
 
 class CorrectionWithAppliedCreditTests(TestCase):

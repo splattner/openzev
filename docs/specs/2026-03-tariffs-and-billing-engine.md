@@ -1332,9 +1332,9 @@ x.x6 and x.x7 down, x.x8 and x.x9 up.
   and frozen as issued. Changing the setting never alters an issued document. Invoices from before
   the setting have `0`.
 - A credit note's VAT split and the creditable cap work on the exact amount (`amount_chf −
-  rounding_chf`): `credited_chf` sums the exact amounts, so rounding never eats into what can still
-  be credited. An adjustment that rounds to CHF 0.00 is refused; a reversal of less than that issues
-  no credit note.
+  rounding_chf`). Earlier credits are also summed before rounding. See
+  [Payments and credits §4.4](2026-10-payments-and-credits.md#44-credit-phase-2) for the VAT split.
+  An adjustment that rounds to zero is refused. A reversal issues no note if its credit rounds to zero.
 - The payment limit, `outstanding_chf`, the QR-bill amount and the "paid" comparison all use the
   rounded `amount_due_chf`.
 - Reports show `total_chf` as billed, so on a rounding ZEV `subtotal + VAT` and `total` differ by

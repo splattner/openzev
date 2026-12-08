@@ -234,11 +234,21 @@ settings serializer and the transfer archive (the counter is pushed past the imp
 same way `invoice_counter` is in `zev/transfer/importer.py`).
 
 **VAT split:**
-- *Reversal* where `amount_chf == source.total_chf`: `vat_chf = source.vat_chf` and
-  `embedded_vat_chf = source.embedded_vat_chf`, copied exactly.
-- *Reversal of an underpaid invoice*, or an *adjustment*: `registered` takes
-  `vat_chf = round(amount_chf × vat_rate / (1 + vat_rate), 2)`. `inclusive` takes the same formula
-  into `embedded_vat_chf`, with `vat_chf = 0`. `not_registered` takes `0`.
+
+The correction accepts a gross amount, so it treats a partial credit as an invoice-wide reduction.
+On a mixed invoice, the operator can reverse and regenerate the invoice to correct specific lines.
+
+- Under the invoice lock, sum exact credit amounts (`amount_chf − rounding_chf`) before and after
+  the new note. For each sum, divide by the source's issued payable `total_chf`, cap the share at 1,
+  multiply by the magnitude of its stored VAT, and round half up to cents. These are the previous
+  and current targets.
+- Subtract the greater of the previous target and the VAT already issued in the source VAT's
+  direction from the current target. Floor the result at zero and give it the source VAT's sign.
+  Earlier excess reduces later allocations. Earlier shortfalls stay on the historical record for
+  manual reconciliation. A single full credit or a sequence of credits issued under this rule
+  allocates exactly the source VAT when the full payable amount is credited.
+- Registered credits use `vat_chf`. Inclusive credits allocate `embedded_vat_chf` and carry zero
+  charged VAT. Nonregistered credits carry zero charged VAT and a null embedded amount.
 
 **Derived balance:** `remaining_chf = amount_chf - Σ active applications - refunded_chf`, exposed as
 a queryset annotation (`Credit.objects.with_balance()`, a correlated `Subquery`/`Coalesce`, not a join) and a serializer field (computed from the prefetched applications). `with_status()` filters by it. A derived status is shown in the UI: `open`
@@ -248,10 +258,12 @@ remaining = 0).
 **`correct_invoice(invoice, *, kind, reason, amount_chf=None, user) -> Credit`** in
 `invoices/workflow.py`. It locks the invoice row and, in one transaction:
 
-**Phase 3 rules (decision 8).** The creditable amount stays *cash only*: `paid_chf - credited_chf`. A
+**Phase 3 rules (decision 8).** The creditable amount stays *cash only*: payments less earlier exact credits. A
 reversal creates a credit note for that cash **and** releases the invoice's active applications, so the
-participant gets back cash plus the old credit, which equals what they paid. If the cash is 0 but active
-applications exist (a `paid` invoice settled by credit alone), the reversal cancels the invoice and
+participant gets back cash plus the old credit, which equals what they paid. The new note allocates VAT
+only to the cash credited, using the issued invoice total as the denominator. Releasing an application
+restores the earlier note's balance. Billed totals exclude the cancelled invoice's entire VAT.
+If the cash is 0 but active applications exist, the reversal cancels the invoice and
 releases the applications **without** a credit note: `correct_invoice` returns `credit: None` and
 `released_chf`, and the endpoint answers `201 {"invoice": …, "credit": null}`. With neither cash nor
 applications the "already been credited" refusal stays. An adjustment is capped by cash, so an invoice
@@ -431,8 +443,11 @@ Denied attempts are recorded with `AuditEventStatus.DENIED`, the same way
   conditional update when the file is stored). Template `templates/invoices/credit_note_pdf.html`
   on the shared PDF design base (SPEC-2026-08-contract-pdf-redesign), admin-editable like the other
   `PdfTemplate`s. The content: issuer, recipient, credit number and date, "Credit note for invoice
-  INV-… dated …", the reason, the amount with the VAT breakdown for the source's VAT mode, and a
+  INV-… dated …", the reason, the credit total and any rounding, and a
   note that the amount is set against the next invoice or refunded. There is no QR bill.
+  The default template labels any charged VAT as included in the credit total. It labels the nominal
+  rate as the original invoice's rate. The template context still exposes `net_chf` and
+  `vat_rate_percent` for custom templates.
   After a successful render `generate_credit_pdf_task` hands the bytes to the participant inbox once, under the
   credit number (`inbox.producers.deliver_credit_note`, SPEC-2026-11-participant-document-inbox §6.2); a later
   re-render does not change the delivered copy.
@@ -616,23 +631,26 @@ close, with the invoice named in the dialog; cross-row and mutual mark-paid/reco
 including an open dialog; original-period invalidation
 and suppressed success/error feedback after changing period).
 
-### Phase 2 — `invoices/test_credits.py` (48 tests)
+### Phase 2 — `invoices/test_credits.py` (53 tests)
 
-**`CreditWorkflowTests`** (21): `test_reversal_of_paid_invoice_cancels_it_and_credits_what_was_paid`,
+**`CreditWorkflowTests`** (24): `test_reversal_of_paid_invoice_cancels_it_and_credits_what_was_paid`,
 `test_credit_numbers_use_their_own_sequence`, `test_credit_note_prefix_is_configurable`,
 `test_reversal_of_underpaid_sent_invoice_credits_the_payments_and_scales_vat`,
 `test_full_reversal_copies_the_vat_exactly`, `test_full_reversal_copies_the_embedded_vat_of_an_inclusive_invoice`,
-`test_vat_split_per_mode_for_a_partial_amount`, `test_the_vat_mode_comes_from_the_invoice_not_from_the_zev`,
+`test_the_vat_mode_comes_from_the_invoice_not_from_the_zev`,
 `test_adjustment_within_the_cap_keeps_the_invoice`,
 `test_adjustments_are_capped_by_what_was_paid_less_earlier_credits`,
 `test_adjustment_needs_a_positive_amount`, `test_reversal_after_an_adjustment_credits_the_rest`,
+`test_inclusive_adjustments_and_reversal_allocate_embedded_vat_once`,
 `test_nothing_left_to_reverse_is_refused`, `test_payout_invoices_are_refused`,
 `test_sent_invoice_without_payments_is_refused`, `test_other_statuses_are_refused`,
 `test_a_reason_is_required`, `test_a_correction_is_not_repeatable_after_a_reversal`,
 `test_delete_payment_is_refused_once_a_credit_exists`, `test_cancel_points_to_the_correction`,
-`test_the_credit_amount_must_be_positive_in_the_database`.
+`test_the_credit_amount_must_be_positive_in_the_database`, plus legacy overage, shortfall and
+negative-VAT coverage.
 
-**`CreditApiTests`** (16): `test_correct_returns_the_invoice_and_the_credit` (`201`),
+**`CreditApiTests`** (18): `test_correct_returns_the_invoice_and_the_credit` (`201`),
+generated pass-through-only and mixed invoice adjustments with PDF assertions,
 `test_correct_validates_the_body`, `test_guard_failure_returns_400_and_audits_the_denial`,
 `test_audit_event_carries_the_credit`, `test_viewer_cannot_correct` (`404`),
 `test_participant_cannot_correct`, `test_disabled_zev_refuses_non_admins_but_not_admins`,
@@ -668,16 +686,17 @@ manager; not for a viewer, an unpaid, cancelled, payout or fully credited invoic
 do, and issues a partial credit through the dialog (reason trimmed, amount capped, `correctInvoice`
 called); `InvoicePaymentsCard` offers removing a payment only while no credit note exists.
 
-### Phase 3 — `invoices/test_credit_application.py` (48 tests, 1 PostgreSQL-only)
+### Phase 3 — `invoices/test_credit_application.py` (51 tests, 1 PostgreSQL-only)
 
-**`EngineCreditTests`** (9): `test_credit_is_applied_after_vat_and_the_lines_stay_unchanged`,
+**`EngineCreditTests`** (10): `test_credit_is_applied_after_vat_and_the_lines_stay_unchanged`,
 `test_the_amount_due_floors_at_zero_and_the_remainder_carries_forward`,
 `test_several_credits_are_used_oldest_first`, `test_only_the_participants_own_credit_is_used`,
 `test_regeneration_releases_the_credit_and_the_replacement_reuses_it`,
 `test_cancellation_releases_the_credit_and_the_next_invoice_reuses_it`,
 `test_a_draft_holds_its_credit_until_it_is_cancelled`,
 `test_nothing_is_applied_to_an_invoice_with_nothing_to_collect`,
-`test_the_participant_with_a_reversed_invoice_gets_the_cash_back_on_the_replacement`.
+`test_the_participant_with_a_reversed_invoice_gets_the_cash_back_on_the_replacement`, plus a
+registered reversal settled with both cash and applied credit.
 
 **`CorrectionWithAppliedCreditTests`** (6): `test_a_reversal_releases_the_applications_and_credits_the_cash_only`,
 `test_the_reversal_of_a_credit_only_invoice_issues_no_credit_note`,
@@ -701,10 +720,11 @@ called); `InvoicePaymentsCard` offers removing a payment only while no credit no
 `test_a_disabled_zev_refuses_non_admins_but_not_admins`, `test_the_credit_list_filters_by_status`,
 `test_the_credit_shows_where_it_was_applied`.
 
-**`InvoiceSerializerTests`** (5): `test_list_and_detail_carry_the_amount_due`,
+**`InvoiceSerializerTests`** (7): `test_list_and_detail_carry_the_amount_due`,
 `test_the_participant_sees_the_credit_applied_to_their_invoice`,
 `test_a_released_application_stays_visible_as_released`,
-`test_the_list_query_count_does_not_grow_with_invoices`, `test_the_public_payload_carries_the_amount_due`.
+`test_the_list_query_count_does_not_grow_with_invoices`, `test_the_public_payload_carries_the_amount_due`,
+and application references with and without source invoices.
 
 **`AmountDueDocumentTests`** (7): `test_the_qr_amount_is_the_amount_due`,
 `test_there_is_no_qr_slip_when_the_credit_covers_the_invoice`, `test_the_pdf_lists_the_credit_and_the_amount_due`,
