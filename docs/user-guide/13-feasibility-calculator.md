@@ -86,7 +86,7 @@ A Sankey diagram showing where the energy goes: producers → total local produc
 
 ### Charts
 
-- **Self-consumption sensitivity** — how the annual net benefit changes if the self-consumption rate turns out higher or lower than assumed, with your scenario and the break-even point marked. Because self-consumption is the hardest input to know in advance, this shows how sensitive the whole case is to it.
+- **Self-consumption sensitivity** — see how annual net benefit changes when self-consumption differs from your estimate. The chart marks your scenario and, when reachable, the estimated rate needed to cover annual operating costs, excluding setup costs.
 - **Internal price fairness** — how the value splits between producer and consumers as the internal energy price moves, with a recommended range and an "equal split" marker. The equal split is not necessarily fair: the producer alone carries the setup cost and operating responsibility, so the recommended range ensures the producer's gain also covers their share of the running costs.
 - **Cumulative cashflow** — the running balance over the horizon, starting negative from the setup cost and crossing zero at payback.
 

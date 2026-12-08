@@ -224,22 +224,21 @@ def _build_sensitivity(inputs: FeasibilityInput) -> list[SensitivityPoint]:
     return points
 
 
-def _break_even_rate(sensitivity: list[SensitivityPoint]) -> Decimal | None:
-    """Linearly interpolate the self-consumption rate where net benefit
-    crosses zero. The underlying function is piecewise-linear with at most
-    one kink (where self-consumption saturates at total consumption), so
-    interpolation between sampled points is exact except within a single
-    sampling step around that kink.
-    """
-    for prev, curr in zip(sensitivity, sensitivity[1:]):
-        v0, v1 = prev.annual_net_benefit_chf, curr.annual_net_benefit_chf
-        if v0 <= 0 <= v1:
-            if v1 == v0:
-                return prev.self_consumption_rate
-            fraction = (Decimal("0") - v0) / (v1 - v0)
-            span = curr.self_consumption_rate - prev.self_consumption_rate
-            return prev.self_consumption_rate + fraction * span
-    return None
+def _break_even_rate(inputs: FeasibilityInput) -> Decimal | None:
+    """Find the first rate where unrounded annual net benefit is zero."""
+    opex = inputs.annual_opex_chf
+    if opex == 0:
+        return Decimal("0")
+
+    production = inputs.annual_production_kwh
+    margin = _net_unit_benefit(inputs)
+    max_self_consumed = min(production, inputs.annual_consumption_kwh)
+    if max_self_consumed * margin < opex:
+        return None
+
+    # The reachability check ensures positive production and margin here.
+    # The first zero is on the rising segment or at the start of the plateau.
+    return opex / (production * margin)
 
 
 def _build_price_sensitivity(inputs: FeasibilityInput, self_consumed: Decimal) -> list[PriceSensitivityPoint]:
@@ -404,8 +403,6 @@ def compute_feasibility(inputs: FeasibilityInput) -> FeasibilityResult:
     annual_gross_benefit = consumer_savings + producer_gain
     annual_net_benefit = annual_gross_benefit - inputs.annual_opex_chf
 
-    sensitivity = _build_sensitivity(inputs)
-
     return FeasibilityResult(
         self_consumed_kwh=_money(self_consumed),
         grid_import_kwh=_money(grid_import),
@@ -425,8 +422,8 @@ def compute_feasibility(inputs: FeasibilityInput) -> FeasibilityResult:
         cashflow_by_year=[
             _money(v) for v in _cashflow_by_year(annual_net_benefit, inputs.capex_chf, inputs.horizon_years)
         ],
-        sensitivity=sensitivity,
-        break_even_self_consumption_rate=_break_even_rate(sensitivity),
+        sensitivity=_build_sensitivity(inputs),
+        break_even_self_consumption_rate=_break_even_rate(inputs),
         price_sensitivity=_build_price_sensitivity(inputs, self_consumed),
         equal_split_price_chf_per_kwh=_equal_split_price(inputs),
         fair_price_range=_fair_price_range(inputs, self_consumed),

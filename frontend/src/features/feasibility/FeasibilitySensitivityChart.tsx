@@ -81,7 +81,7 @@ export function FeasibilitySensitivityChart({ sensitivity, currentRatePct, curre
                             x={breakEvenRatePct}
                             stroke={ANNOTATION_COLOR}
                             strokeDasharray="4 3"
-                            label={{ value: t('pages.feasibility.chart.breakEvenLabel', { rate: formatNumber(breakEvenRatePct, { maxDecimals: 0 }) }), position: 'top', fontSize: 11, fill: ANNOTATION_COLOR }}
+                            label={{ value: t('pages.feasibility.chart.breakEvenLabel', { rate: formatNumber(breakEvenRatePct, { maxDecimals: 2 }) }), position: 'top', fontSize: 11, fill: ANNOTATION_COLOR }}
                         />
                     )}
                     <Line type="monotone" dataKey="value" stroke={LINE_COLOR} strokeWidth={2} dot={false} isAnimationActive={false} />

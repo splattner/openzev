@@ -1883,7 +1883,7 @@ export const en = {
             chart: {
                 selfConsumptionShort: 'self-consumption',
                 sensitivityTitle: 'Self-consumption sensitivity',
-                sensitivityDescription: 'How the annual net benefit changes if the self-consumption rate turns out higher or lower than assumed.',
+                sensitivityDescription: 'The curve connects annual net benefits sampled every 5 percentage points. The break-even marker is calculated separately, so it may differ from where the curve crosses zero.',
                 selfConsumptionAxis: 'Self-consumption rate',
                 breakEvenLabel: 'Break-even: {{rate}}%',
                 yourScenario: 'Your scenario',

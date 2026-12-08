@@ -1874,7 +1874,7 @@ export const de = {
             chart: {
                 selfConsumptionShort: 'Eigenverbrauch',
                 sensitivityTitle: 'Sensitivität Eigenverbrauchsquote',
-                sensitivityDescription: 'Wie sich der jährliche Nettonutzen ändert, wenn die Eigenverbrauchsquote höher oder niedriger ausfällt als angenommen.',
+                sensitivityDescription: 'Die Kurve verbindet Werte für den jährlichen Nettonutzen in Schritten von 5 Prozentpunkten. Der Break-even-Punkt wird separat berechnet und kann deshalb vom Nulldurchgang der Kurve abweichen.',
                 selfConsumptionAxis: 'Eigenverbrauchsquote',
                 breakEvenLabel: 'Break-even: {{rate}}%',
                 yourScenario: 'Ihr Szenario',
