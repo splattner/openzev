@@ -1514,6 +1514,8 @@ export type InvoiceAction =
 
 export interface Invoice {
     id: string
+    /** Server modification time, including payment changes, at microsecond precision. */
+    updated_at?: string
     invoice_number: string
     zev: string
     zev_name: string

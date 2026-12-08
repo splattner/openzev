@@ -5,6 +5,8 @@ import { QueryClient, QueryClientProvider, notifyManager } from '@tanstack/react
 import { useInvoiceActions } from '../src/features/invoices/useInvoiceActions'
 import type { InvoicePeriodParticipantRow } from '../src/types/api'
 
+vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ isCurrentSession: () => true }) }))
+
 // Real TanStack mutations against held-open requests: the row and batch send
 // paths must not both queue the same invoice.
 

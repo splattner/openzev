@@ -152,7 +152,7 @@ export function InvoicesContent() {
     const {
         deleteMutation,
         paymentPending,
-        recordRowPayment,
+        recordPayment,
         downloadAllPdfsMutation,
         anyBatchPending,
         rowCounts,
@@ -206,7 +206,7 @@ export function InvoicesContent() {
     const handleRecordPaymentSubmit = (values: RecordPaymentValues) => {
         if (!recordPaymentInvoice) return
         const submittedInvoiceId = recordPaymentInvoice.id
-        recordRowPayment(
+        recordPayment(
             submittedInvoiceId,
             values,
             () => setRecordPaymentInvoiceId((current) => current === submittedInvoiceId ? null : current),

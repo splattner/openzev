@@ -132,10 +132,10 @@ export function InvoiceDetailPage() {
         ? t('common.back')
         : t('pages.invoiceDetail.backToInvoices')
 
-    // A payment changes the status and totals every invoice list shows.
+    const refreshBillingViews = () => refreshInvoiceViews(queryClient)
     const handleInvoiceChanged = (updated: Invoice) => {
         queryClient.setQueryData(queryKeys.invoices.detail(updated.id), updated)
-        refreshInvoiceViews(queryClient)
+        refreshBillingViews()
     }
 
     // A refund leaves the invoice's own payload alone but changes what its credit notes show.
@@ -252,7 +252,13 @@ export function InvoiceDetailPage() {
 
             {/* `payments` is null for a participant, who sees the totals only. */}
             {!isParticipant && inv.payments != null && (
-                <InvoicePaymentsCard invoice={inv} canManage={canWriteInvoice} onChanged={handleInvoiceChanged} />
+                <InvoicePaymentsCard
+                    key={`payments-${inv.id}`}
+                    invoice={inv}
+                    accountId={user?.id}
+                    canManage={canWriteInvoice}
+                    onChanged={refreshBillingViews}
+                />
             )}
 
             {/* A credit note exists for the participant from the moment it is issued. */}

@@ -1045,7 +1045,8 @@ fires the reset without awaiting it, matching its existing fire-and-forget
 
 `loadCurrentUser()` captures `sessionVersion`; session transitions increment it
 in `invalidateSessionRequests()`, so late identity responses cannot overwrite
-the incoming account or restore cleared local authentication.
+the incoming account or restore cleared local authentication. The user snapshot exposes
+`isCurrentSession()` so a pending write can check that its session still owns the shared cache.
 `refreshUser()` updates the same-account user snapshot without clearing the
 query cache. Account link/unlink changes in another session are picked up
 on page reload or an explicit `refreshUser()` call; the client has no polling

@@ -1677,11 +1677,12 @@ visibility, restored access, and strict selection with a second membership.
   invoices retain their link but have no billed amount. When the row's invoice
   `replaces` earlier ones, a "Replaces INV-x (Cancelled)" line links the newest
   of them, with "+n more" for the rest.
-- A sent row's primary action is **Mark Paid**; once it has payments
-  (`paid_chf ≠ 0`) it reads **Mark rest as paid** and books only the outstanding
-  amount. Its overflow menu carries **Record payment** for a sent invoice that
-  still collects money (`amount_due_chf > 0` and `outstanding_chf > 0`), opening
-  the same dialog as the detail page.
+- A sent row's primary action is **Mark Paid**. Once it has payments
+  (`paid_chf ≠ 0`), **Mark rest as paid** books the outstanding amount.
+  The overflow menu offers **Record payment** when `allowed_actions` includes
+  `record_payment` and opens the same dialog as invoice detail. Recording a payment
+  or marking an invoice paid updates detail and refreshes related billing views.
+  See [Payments and Credits §7.1](2026-10-payments-and-credits.md#71-phase-1) for refresh and navigation rules.
 - `InvoiceDetailPage` header meta adds "Replaced by INV-x" on a cancelled
   invoice with a `replaced_by`, and "Replaces INV-x, INV-y" when `replaces` is
   not empty; both links keep the page's return state.

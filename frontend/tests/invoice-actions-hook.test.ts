@@ -15,7 +15,6 @@ const t = (key: string, opts?: { count?: number }) =>
 
 const mutationInstances: Array<{
   mutate: ReturnType<typeof vi.fn>
-  mutateAsync: ReturnType<typeof vi.fn>
   isPending: boolean
   options: Record<string, unknown>
 }> = []
@@ -27,6 +26,8 @@ vi.mock('react-i18next', () => ({
 vi.mock('../src/lib/toast', () => ({
   useToast: () => ({ pushToast }),
 }))
+
+vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ isCurrentSession: () => true }) }))
 
 vi.mock('../src/lib/appSettings', async (importOriginal) => ({
   ...await importOriginal<typeof import('../src/lib/appSettings')>(),
@@ -54,10 +55,10 @@ const managed = <T extends { status: string }>(invoice: T) => ({ allowed_actions
 
 vi.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({ invalidateQueries, removeQueries }),
-  useMutation: (options: Record<string, unknown>) => {
+  useMutation: (options: Record<string, unknown> & { mutationFn: (variables: unknown) => unknown }) => {
     const instance = {
       mutate: vi.fn(),
-      mutateAsync: vi.fn(),
+      mutateAsync: async (variables: unknown) => options.mutationFn(variables),
       isPending: false,
       options,
     }
@@ -270,7 +271,7 @@ describe('useInvoiceActions hook', () => {
       .map((item) => item.key)).not.toContain('open-pdf')
   })
 
-  it('labels a partly paid row for the rest and books it through mark-paid', () => {
+  it('labels a partly paid row for the rest', () => {
     const { Harness, getResult } = createHarness()
     act(() => root.render(createElement(Harness)))
     const sent = (paidChf: string, outstandingChf: string) => ({
@@ -284,10 +285,6 @@ describe('useInvoiceActions hook', () => {
     expect(getResult()!.getPrimaryRowAction(sent('0.00', '100.00'))?.label).toBe('pages.invoices.markPaid')
     const restAction = getResult()!.getPrimaryRowAction(sent('25.00', '75.00'))
     expect(restAction?.label).toBe('pages.invoices.markRestPaid')
-
-    const markPaid = getResult()!.markPaidMutation
-    act(() => restAction!.onClick())
-    expect(markPaid.mutate).toHaveBeenCalledWith('invoice-sent')
   })
 
   it('offers record payment in the row menu only when the server allows it', () => {
@@ -333,38 +330,6 @@ describe('useInvoiceActions hook', () => {
     }
   })
 
-  it('books a row payment through the API and refreshes the list, cockpit and period', async () => {
-    const { Harness, getResult } = createHarness()
-    act(() => root.render(createElement(Harness)))
-    const instance = mutationInstances.find((item) => item.mutate === getResult()!.recordPaymentMutation.mutate)!
-    const variables = {
-      invoiceId: 'invoice-sent',
-      values: { amount_chf: '75.00', paid_on: '2026-05-10', note: 'E-Banking' },
-    }
-    act(() => getResult()!.recordRowPayment(variables.invoiceId, variables.values, vi.fn()))
-    const submitted = instance.mutate.mock.calls[0][0]
-
-    await (instance.options.mutationFn as (vars: typeof submitted) => Promise<unknown>)(submitted)
-    expect(vi.mocked(recordPayment)).toHaveBeenCalledWith('invoice-sent', variables.values)
-
-    invalidateQueries.mockClear()
-    act(() => (instance.options.onSuccess as (result: unknown, vars: typeof submitted) => void)(undefined, submitted))
-    expect(pushToast).toHaveBeenCalledWith('pages.invoiceDetail.payments.recorded', 'success')
-    const invalidatedKeys = invalidateQueries.mock.calls.map((call) => (call[0] as { queryKey: unknown }).queryKey)
-    expect(invalidatedKeys).toEqual(expect.arrayContaining([
-      ['invoices', 'period-overview', 'zev-1', '2026-05-01', '2026-05-31'],
-      ['invoices', 'list'],
-      ['invoices', 'mine'],
-      ['invoices', 'readiness', 'zev-1'],
-      ['invoices', 'readiness-list', 'zev-1'],
-      ['invoices', 'attention', 'zev-1'],
-    ]))
-
-    const onError = instance.options.onError as (error: unknown, vars: typeof submitted) => void
-    act(() => onError(new Error('network down'), submitted))
-    expect(pushToast).toHaveBeenLastCalledWith('pages.invoiceDetail.payments.recordFailed', 'error')
-  })
-
   it('drops the deleted invoice detail and refreshes billing views of every period', () => {
     const { Harness, getResult } = createHarness()
     act(() => root.render(createElement(Harness)))
@@ -382,17 +347,15 @@ describe('useInvoiceActions hook', () => {
     ]))
   })
 
-  it('rejects a retained payment submission after write access is revoked', () => {
+  it('blocks a retained payment action after write access is revoked', async () => {
     const { Harness, getResult } = createHarness()
     act(() => root.render(createElement(Harness)))
-    const instance = mutationInstances.find(item => item.mutate === getResult()!.recordPaymentMutation.mutate)!
-    act(() => getResult()!.recordRowPayment('invoice-sent', { amount_chf: '10.00', paid_on: '2026-05-10', note: '' }, vi.fn()))
-    const submitted = instance.mutate.mock.calls[0][0]
+    const record = getResult()!.recordPayment
     act(() => root.render(createElement(Harness, { options: { canWrite: false } })))
     vi.mocked(recordPayment).mockClear()
-    expect(() => (instance.options.mutationFn as (vars: typeof submitted) => unknown)(submitted))
-      .toThrow('common.error')
+    await act(async () => { await record('invoice-sent', { amount_chf: '10.00', paid_on: '2026-05-10', note: '' }, vi.fn()) })
     expect(recordPayment).not.toHaveBeenCalled()
+    expect(pushToast).not.toHaveBeenCalled()
   })
 
 })

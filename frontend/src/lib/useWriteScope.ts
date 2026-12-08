@@ -8,9 +8,15 @@ type WriteScope<ZevId> = {
     scopeKey?: string
 }
 
+export interface WriteScopeGuard<ZevId> {
+    scope: WriteScope<ZevId>
+    isCurrent: (submitted: WriteScope<ZevId>) => boolean
+    assertWritable: (submitted: WriteScope<ZevId>, requireCommunity?: boolean) => void
+}
+
 /** Identity represents one uninterrupted account/community/capability lifetime. */
-export function useWriteScope<ZevId extends string | null | undefined>({ selectedZevId, canWrite, accountId, scopeKey }: WriteScope<ZevId>, errorMessage: string) {
-    const scope = useMemo(() => ({ selectedZevId, canWrite, accountId, scopeKey }), [selectedZevId, canWrite, accountId, scopeKey])
+export function useWriteScope<ZevId extends string | null | undefined>({ selectedZevId, canWrite, accountId, scopeKey }: WriteScope<ZevId>, errorMessage: string): WriteScopeGuard<ZevId> {
+    const scope = useMemo<WriteScope<ZevId>>(() => ({ selectedZevId, canWrite, accountId, scopeKey }), [selectedZevId, canWrite, accountId, scopeKey])
     const currentScope = useRef<typeof scope | null>(scope)
     useLayoutEffect(() => {
         currentScope.current = scope

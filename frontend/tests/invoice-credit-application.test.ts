@@ -16,6 +16,7 @@ import { InvoiceCreditsCard } from '../src/features/invoices/InvoiceCreditsCard'
 import { InvoicePaymentsCard } from '../src/features/invoices/InvoicePaymentsCard'
 import { ToastProvider } from '../src/lib/toast'
 
+vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ isCurrentSession: () => true }) }))
 vi.mock('react-i18next', () => ({
     useTranslation: () => ({
         t: (k: string, options?: Record<string, unknown>) => (options ? `${k} ${JSON.stringify(options)}` : k),

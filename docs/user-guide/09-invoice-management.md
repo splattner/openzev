@@ -619,8 +619,9 @@ To record an amount or a payment date, choose **Record payment** from the row's
    bank reference.
 2. Click **Record payment**.
 
-In the period table, **Record payment** and **Mark Paid** (or **Mark rest as paid**)
-stay unavailable while either action is saving, even if you close the payment dialog.
+While a payment saves, payment actions are disabled in the table or card you used,
+even if you close the dialog. After saving, invoice detail shows the updated payments,
+balance and status.
 
 ![Record payment dialog](screenshots/08h-record-payment-dialog.png)
 
