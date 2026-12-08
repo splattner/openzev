@@ -626,7 +626,7 @@ coverage runs against PostgreSQL only (§13, `test_workflow.py`).
 | `POST` | `/invoices/{id}/retry-email/{email_log_id}/` | `HasZevAccess` | Re-queue a failed email; `400` if already sent or its recipient was swept, or (audited `DENIED` `invoice.retry_email`) for a `draft` or `cancelled` invoice |
 | `POST` | `/invoices/approve-all/` | `HasZevAccess` | Approve all draft invoices for a ZEV period (`zev_id`, `period_start`, `period_end`); returns `{approved}`; audit-logged (`invoice.approve_all`) |
 | `POST` | `/invoices/send-all/` | `HasZevAccess` | Queue emails for all approved invoices in a ZEV period; returns `{queued, skipped}`; audit-logged (`invoice.send_all`, status `queued`) |
-| `POST` | `/invoices/download-pdfs/` | `HasZevAccess` | Download all period invoice PDFs as a single ZIP (`{invoice_number}.pdf` entries); `404` when the period has no PDFs |
+| `POST` | `/invoices/download-pdfs/` | `HasZevAccess` | Download period invoice PDFs as a ZIP (`{invoice_number}.pdf` entries). Skip and log storage I/O failures. Return `404` when no invoice references a PDF, or `200` with an empty ZIP when all referenced files fail to read. |
 
 #### Annual statement / financial summary downloads (frontend location)
 
