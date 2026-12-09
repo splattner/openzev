@@ -2,18 +2,16 @@ import { IconActionButton } from '../../components/IconActionButton'
 import { SortableHeader, useTableSorting } from '../../components/tableSorting'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faMoneyBillWave, faPlus, faTrash } from '@fortawesome/free-solid-svg-icons'
-import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { ConfirmDialog, consumeReportedError, useConfirmDialog } from '../../components/ConfirmDialog'
-import { formatApiError } from '../../lib/api/errors'
-import { deletePayment, markInvoicePaid, recordPayment } from '../../lib/api/invoices'
+import { ConfirmDialog, useConfirmDialog } from '../../components/ConfirmDialog'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { formatChf, formatChfAmount } from '../../lib/numbers'
-import { useToast } from '../../lib/toast'
-import type { Invoice, Payment } from '../../types/api'
+import { useWriteScope } from '../../lib/useWriteScope'
+import type { Invoice } from '../../types/api'
 import { isAllowed, isPartlyPaid } from './invoiceStatus'
 import { RecordPaymentModal } from './RecordPaymentModal'
+import { useInvoicePayment } from './useInvoicePayment'
 
 /**
  * What was received for an invoice (#388): the payments, the amount still
@@ -23,16 +21,17 @@ import { RecordPaymentModal } from './RecordPaymentModal'
 export function InvoicePaymentsCard({
     invoice,
     canManage,
+    accountId,
     onChanged,
 }: {
     invoice: Invoice
     canManage: boolean
-    /** Called with the invoice the server returned after a change. */
+    accountId?: number
+    /** Called with the server's invoice after updating the detail cache. */
     onChanged: (invoice: Invoice) => void
 }) {
     const { t } = useTranslation()
     const { settings } = useAppSettings()
-    const { pushToast } = useToast()
     const { dialog, confirm, handleConfirm, handleCancel, isLoading } = useConfirmDialog()
     const [recording, setRecording] = useState(false)
 
@@ -48,31 +47,10 @@ export function InvoicePaymentsCard({
     // Once credit notes exist the payments they were issued against are fixed.
     const hasCredits = (invoice.credits ?? []).length > 0
 
-    const recordMutation = useMutation({
-        mutationFn: (values: { amount_chf: string; paid_on: string; note: string }) => recordPayment(invoice.id, values),
-        onSuccess: (updated) => {
-            setRecording(false)
-            pushToast(t('pages.invoiceDetail.payments.recorded'), 'success')
-            onChanged(updated)
-        },
-        onError: (error) => pushToast(formatApiError(error, t('pages.invoiceDetail.payments.recordFailed')), 'error'),
-    })
-    const markPaidMutation = useMutation({
-        mutationFn: () => markInvoicePaid(invoice.id),
-        onSuccess: (updated) => {
-            pushToast(t('pages.invoices.messages.markedPaid'), 'success')
-            onChanged(updated)
-        },
-        onError: (error) => pushToast(formatApiError(error, t('pages.invoices.messages.markPaidFailed')), 'error'),
-    })
-    const deleteMutation = useMutation({
-        mutationFn: (payment: Payment) => deletePayment(invoice.id, payment.id),
-        onSuccess: (updated) => {
-            pushToast(t('pages.invoiceDetail.payments.removed'), 'success')
-            onChanged(updated)
-        },
-        onError: (error) => pushToast(formatApiError(error, t('pages.invoiceDetail.payments.removeFailed')), 'error'),
-    })
+    const writeScope = useWriteScope({
+        selectedZevId: invoice.zev, accountId, canWrite: canManage, scopeKey: invoice.id,
+    }, t('common.error'))
+    const { recordPayment, markPaid, removePayment, paymentPending } = useInvoicePayment(writeScope, onChanged)
 
     if (payments.length === 0 && !canSettle) return null
 
@@ -83,7 +61,7 @@ export function InvoicePaymentsCard({
                 {canSettle ? (
                     <div className="actions-row actions-row-wrap">
                         {isAllowed(invoice, 'record_payment') ? (
-                            <button type="button" className="button button-secondary" onClick={() => setRecording(true)}>
+                            <button type="button" className="button button-secondary" disabled={paymentPending} onClick={() => setRecording(true)}>
                                 <FontAwesomeIcon icon={faPlus} fixedWidth />
                                 {t('pages.invoiceDetail.payments.record')}
                             </button>
@@ -91,8 +69,8 @@ export function InvoicePaymentsCard({
                         <button
                             type="button"
                             className={invoice.needs_data_review ? 'button button-secondary' : 'button button-primary'}
-                            disabled={markPaidMutation.isPending}
-                            onClick={() => markPaidMutation.mutate()}
+                            disabled={paymentPending}
+                            onClick={() => markPaid(invoice.id)}
                         >
                             <FontAwesomeIcon icon={faMoneyBillWave} fixedWidth />
                             {isPartlyPaid(invoice) ? t('pages.invoices.markRestPaid') : t('pages.invoices.markPaid')}
@@ -136,6 +114,7 @@ export function InvoicePaymentsCard({
                                             {invoice.status !== 'cancelled' && !hasCredits ? (
                                                 <IconActionButton
                                                     danger
+                                                    disabled={paymentPending}
                                                     label={t('pages.invoiceDetail.payments.remove')}
                                                     onClick={() => confirm({
                                                         title: t('pages.invoiceDetail.payments.removeTitle'),
@@ -145,7 +124,7 @@ export function InvoicePaymentsCard({
                                                         }),
                                                         confirmText: t('pages.invoiceDetail.payments.remove'),
                                                         isDangerous: true,
-                                                        onConfirm: () => consumeReportedError(deleteMutation.mutateAsync(payment)),
+                                                        onConfirm: () => removePayment(invoice.id, payment.id),
                                                     })}
                                                 >
                                                     <FontAwesomeIcon icon={faTrash} fixedWidth />
@@ -162,12 +141,12 @@ export function InvoicePaymentsCard({
 
             <RecordPaymentModal
                 isOpen={recording}
-                isPending={recordMutation.isPending}
+                isPending={paymentPending}
                 outstandingChf={outstanding.toFixed(2)}
                 onClose={() => setRecording(false)}
-                onSubmit={(values) => recordMutation.mutate(values)}
+                onSubmit={(values) => recordPayment(invoice.id, values, () => setRecording(false))}
             />
-            {dialog && <ConfirmDialog {...dialog} isLoading={isLoading} onConfirm={handleConfirm} onCancel={handleCancel} />}
+            {dialog && <ConfirmDialog {...dialog} confirmDisabled={paymentPending} isLoading={isLoading} onConfirm={handleConfirm} onCancel={handleCancel} />}
         </section>
     )
 }

@@ -475,30 +475,25 @@ SPEC-2026-04. All text goes through i18n (de, fr, it, en).
 
 ### 7.1 Phase 1
 
-- **Billing period table** (`useInvoiceActions.tsx`): the sent row's primary action is "Mark paid"
-  and books the full outstanding amount; once `paid_chf ≠ 0` it reads "Mark rest as paid" and books
-  only what is still open. The overflow menu offers "Record payment" while `canRecordPayment`
-  (`invoiceCredits.ts`) holds: status is `sent`, amount due (falling back to the total) is positive,
-  and `outstanding_chf` is positive. A missing outstanding amount is treated as zero; the detail
-  and period-overview invoice serializer supplies it. This opens the same `RecordPaymentModal`
-  as the detail page.
-  While either mark-paid or record-payment is pending, both actions are disabled across the
-  table and payment dialog, including after dismissing the dialog. The record-payment mutation
-  carries its submitting write scope and period query key; dispatch rejects an obsolete/read-only
-  scope, success refreshes the submitted period and
-  community's cockpit, and completion feedback/dialog closure requires the same scope lifetime.
-- **`frontend/src/features/invoices/InvoicePaymentsCard.tsx`** (new), on `InvoiceDetailPage.tsx`
-  for non-participants whenever the invoice carries `payments`. A `card` with a `card-header`:
-  "Payments" plus, for managers on a `sent` invoice, "Record payment" (only while
-  `canRecordPayment` holds) and "Mark paid" (labelled "Mark rest as paid" for a partly paid
-  invoice). Below: the
-  summary "Received {paid} · outstanding {outstanding}" (or "· the invoice is cancelled"), and a
-  `data-table` of payments (paid on, amount, note or the source label, recorded by) with a
-  `ConfirmDialog`-guarded remove action per row for managers while the invoice isn't cancelled.
-  Hidden when there are no payments and nothing can be recorded. After any change the page writes
-  the returned invoice into `queryKeys.invoices.detail(id)` and invalidates the invoice lists,
-  `mine`, period overviews, readiness, readiness list and attention.
-- **`frontend/src/features/invoices/RecordPaymentModal.tsx`** (new): `FormModal` (480px) with amount
+- **Billing period table.** A sent row offers "Mark paid", labelled "Mark rest as paid" once
+  `paid_chf ≠ 0`. It books the outstanding amount. The overflow menu offers "Record payment"
+  when `allowed_actions` includes `record_payment` and opens the same dialog as invoice detail.
+  A booking refreshes the submitting period, the invoice lists (including mine), and that
+  community's readiness, readiness list and attention views.
+- **Payments card.** Managers can record and settle payments from detail when allowed.
+  A partly paid invoice uses the label "Mark rest as paid". The card shows the received and
+  outstanding amounts (or the cancelled status) and each payment's date, amount, note or
+  source, and recorder. Managers can confirm removal on a sent or paid invoice without
+  credit notes. The card is hidden for participants and when there are no payments or
+  settlement actions. A change refreshes the invoice lists (including mine), credits,
+  period overviews, readiness, readiness list and attention views.
+- **Payment updates.** Recording, settling or removing a payment applies the full returned invoice
+  to detail immediately. Earlier reads or payment responses cannot overwrite a newer balance.
+  Payment actions in the submitting table or card stay disabled while saving, even if its dialog
+  closes. The server checks the live balance under the invoice lock. After navigation, success
+  still refreshes the original billing views. Feedback stays in the submitting view, and results
+  from an ended session are ignored.
+- **Record payment dialog** (`RecordPaymentModal.tsx`). A `FormModal` (480px) with amount
   (defaults to `outstanding_chf`, validated `> 0` and `≤ outstanding` inline), paid on
   (`CivilDateInput`, defaults to today, `maxDate` today) and an optional note, submitted through
   `FormModalFooter`. Mounted by the detail Payments card and by `InvoicesPage` for the row menu,
@@ -621,15 +616,9 @@ Also changed: `test_participant_invoice_visibility.py::ParticipantAnnualStatemen
 
 ### Phase 1 — frontend, `frontend/tests/invoice-payments.test.ts` (6 tests)
 
-`isPartlyPaid`; the paid progress step (`open` → `active`/`partlyPaid` → `done`); the payments card
-lists payments with the summary and "Mark rest as paid"; recording a payment through the dialog
-(defaults to the outstanding amount, calls `recordPayment`, reports the new invoice); a payout
-offers only mark-paid; a viewer with no payments sees no card. The period-row entry point is
-covered by `frontend/tests/invoice-actions-hook.test.ts` (menu eligibility, invalidation keys,
-error toast) and `frontend/tests/invoices-page-record-payment.test.ts` (menu → dialog → booking →
-close, with the invoice named in the dialog; cross-row and mutual mark-paid/record-payment locks,
-including an open dialog; original-period invalidation
-and suppressed success/error feedback after changing period).
+The card tests cover payment progress, action visibility, the dialog and the saved balance.
+`invoice-actions-hook.test.ts` covers row eligibility and write access.
+`invoices-page-record-payment.test.ts` covers both entry points, response ordering, navigation and session changes.
 
 ### Phase 2 — `invoices/test_credits.py` (53 tests)
 

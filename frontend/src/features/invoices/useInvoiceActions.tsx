@@ -26,10 +26,8 @@ import {
     generateInvoice,
     generateInvoicePdf,
     generateInvoicesForZev,
-    markInvoicePaid,
     markInvoiceSent,
     openInvoicePdf,
-    recordPayment,
     sendAllInvoices,
     sendInvoiceEmail,
 } from '../../lib/api/invoices'
@@ -45,7 +43,7 @@ import { useEmailDelivery } from './useEmailDelivery'
 import { refreshAfterInvoiceDelete } from './refreshInvoiceViews'
 import { invoiceRowCounts } from './invoiceRowFilters'
 import { isAllowed, isPartlyPaid, nextInvoiceWorkflowAction } from './invoiceStatus'
-import type { RecordPaymentValues } from './RecordPaymentModal'
+import { useInvoicePayment } from './useInvoicePayment'
 import type { ActionMenuItem } from '../../components/ActionMenu'
 import type { InvoicePeriodParticipantRow } from '../../types/api'
 
@@ -89,12 +87,13 @@ export function useInvoiceActions({
     const { pushToast } = useToast()
     const { settings } = useAppSettings()
 
-    const { scope, isCurrent, assertWritable } = useWriteScope({
+    const writeScope = useWriteScope({
         selectedZevId,
         scopeKey: `${period.period_start}|${period.period_end}`,
         accountId,
         canWrite,
     }, t('common.error'))
+    const { scope, isCurrent } = writeScope
 
     const [tariffProblem, setTariffProblem] = useState<{ key: 'dynamicPriceGap' | 'invalidDynamicTariff'; tariff: unknown; missingAt?: string; scope: typeof scope } | null>(null)
 
@@ -118,20 +117,20 @@ export function useInvoiceActions({
 
     // Billing mutations also move Overview's period cards: readiness steps
     // and cross-period attention derive from the same invoice states.
-    const invalidateCockpit = useCallback((zevId = selectedZevId) => {
-        void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.readiness(zevId) })
-        void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.readinessList(zevId) })
-        void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.attention(zevId) })
+    const invalidateCockpit = useCallback(() => {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.readiness(selectedZevId) })
+        void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.readinessList(selectedZevId) })
+        void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.attention(selectedZevId) })
     }, [queryClient, selectedZevId])
 
     const refreshRelated = useCallback(() => {
         invalidateInvoicesList()
         invalidateCockpit()
     }, [invalidateInvoicesList, invalidateCockpit])
-    const invalidateAfterPaymentChange = useCallback(() => {
+    const { recordPayment, markPaid, paymentPending } = useInvoicePayment(writeScope, () => {
         invalidatePeriodOverview()
         refreshRelated()
-    }, [invalidatePeriodOverview, refreshRelated])
+    })
     const delivery = useEmailDelivery({ rows, scope, refreshOverview: invalidatePeriodOverview, refreshRelated })
 
     const showGenerationError = (error: unknown, fallback: string) => {
@@ -235,48 +234,6 @@ export function useInvoiceActions({
         },
         onError: (error) => pushToast(formatApiError(error, t('pages.invoices.messages.markSentFailed')), 'error'),
     })
-
-    const markPaidMutation = useMutation({
-        mutationFn: (invoiceId: string) => markInvoicePaid(invoiceId),
-        onSuccess: () => {
-            pushToast(t('pages.invoices.messages.markedPaid'), 'success')
-            invalidateAfterPaymentChange()
-        },
-        onError: (error) => pushToast(formatApiError(error, t('pages.invoices.messages.markPaidFailed')), 'error'),
-    })
-
-    const recordPaymentMutation = useMutation({
-        mutationFn: ({ invoiceId, values, submittedScope }: {
-            invoiceId: string
-            values: RecordPaymentValues
-            submittedScope: typeof scope
-            queryKey: typeof periodOverviewInvalidationKey
-        }) => {
-            assertWritable(submittedScope)
-            return recordPayment(invoiceId, values)
-        },
-        onSuccess: (_updated, { submittedScope, queryKey }) => {
-            void queryClient.invalidateQueries({ queryKey })
-            invalidateInvoicesList()
-            invalidateCockpit(submittedScope.selectedZevId)
-            if (!isCurrent(submittedScope)) return
-            pushToast(t('pages.invoiceDetail.payments.recorded'), 'success')
-        },
-        onError: (error, { submittedScope }) => {
-            if (isCurrent(submittedScope)) {
-                pushToast(formatApiError(error, t('pages.invoiceDetail.payments.recordFailed')), 'error')
-            }
-        },
-    })
-
-    const paymentPending = markPaidMutation.isPending || recordPaymentMutation.isPending
-    const recordRowPayment = (invoiceId: string, values: RecordPaymentValues, onSuccess: () => void) => {
-        if (paymentPending) return
-        recordPaymentMutation.mutate(
-            { invoiceId, values, submittedScope: scope, queryKey: periodOverviewInvalidationKey },
-            { onSuccess: () => { if (isCurrent(scope)) onSuccess() } },
-        )
-    }
 
     // ── Batch mutations ──────────────────────────────────────────────
 
@@ -493,7 +450,7 @@ export function useInvoiceActions({
                     ? t('pages.invoices.markRestPaid')
                     : t('pages.invoices.markPaid'),
                 icon: <FontAwesomeIcon icon={faMoneyBillWave} fixedWidth />,
-                onClick: () => markPaidMutation.mutate(invoice.id),
+                onClick: () => markPaid(invoice.id),
                 disabled: paymentPending,
             }
         }
@@ -636,9 +593,7 @@ export function useInvoiceActions({
         deleteMutation,
         emailMutation,
         markSentMutation,
-        markPaidMutation,
-        recordPaymentMutation,
-        recordRowPayment,
+        recordPayment,
         paymentPending,
         generateAllMutation,
         approveAllMutation,

@@ -8,6 +8,9 @@ import { isPartlyPaid } from '../src/features/invoices/invoiceStatus'
 import { invoiceRowProgress } from '../src/features/invoices/invoiceRowState'
 import { InvoicePaymentsCard } from '../src/features/invoices/InvoicePaymentsCard'
 import { ToastProvider } from '../src/lib/toast'
+import { queryKeys } from '../src/lib/api/queryKeys'
+
+vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ isCurrentSession: () => true }) }))
 
 vi.mock('react-i18next', () => ({
     useTranslation: () => ({
@@ -67,16 +70,17 @@ async function renderCard(inv: Invoice, canManage = true) {
     const container = document.createElement('div')
     document.body.appendChild(container)
     const onChanged = vi.fn()
+    const client = new QueryClient()
     const root = createRoot(container)
     await act(async () => {
         root.render(
-            createElement(QueryClientProvider, { client: new QueryClient() },
+            createElement(QueryClientProvider, { client },
                 createElement(MantineProvider, null,
                     createElement(ToastProvider, null,
                         createElement(InvoicePaymentsCard, { invoice: inv, canManage, onChanged })))),
         )
     })
-    return { container, onChanged, root }
+    return { container, client, onChanged, root }
 }
 
 const buttons = (container: HTMLElement) => Array.from(container.querySelectorAll('button'))
@@ -99,17 +103,18 @@ describe('InvoicePaymentsCard', () => {
         container.remove()
     })
 
-    it('records a partial payment through the dialog', async () => {
-        recordPayment.mockResolvedValue({ ...invoice, paid_chf: '100.00', outstanding_chf: '0.00' })
-        const { container, onChanged, root } = await renderCard(invoice)
+    it('records the outstanding amount through the dialog', async () => {
+        const settled = { ...invoice, status: 'paid', paid_chf: '100.00', outstanding_chf: '0.00' }
+        recordPayment.mockResolvedValue(settled)
+        const { container, client, onChanged, root } = await renderCard(invoice)
         await act(async () => { byText(container, 'pages.invoiceDetail.payments.record')?.click() })
         const form = document.querySelector('form') as HTMLFormElement
         expect(form).toBeTruthy()
         expect((form.querySelector('input[type="number"]') as HTMLInputElement).value).toBe('100.00')
-        await act(async () => { form.requestSubmit() })
-        await act(async () => { await new Promise((r) => setTimeout(r, 0)) })
+        await act(async () => { form.querySelector<HTMLButtonElement>('button[type="submit"]')!.click() })
         expect(recordPayment).toHaveBeenCalledWith('i1', expect.objectContaining({ amount_chf: '100.00', note: '' }))
-        expect(onChanged).toHaveBeenCalled()
+        expect(client.getQueryData(queryKeys.invoices.detail(invoice.id))).toEqual(settled)
+        expect(onChanged).toHaveBeenCalledWith(settled)
         act(() => root.unmount())
         container.remove()
     })

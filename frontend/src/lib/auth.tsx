@@ -24,6 +24,8 @@ export type LoginOutcome =
 
 interface AuthContextValue {
     user: User | null
+    /** Remains valid for the session that supplied this user, including after navigation. */
+    isCurrentSession: () => boolean
     isAuthenticated: boolean
     isLoading: boolean
     isImpersonating: boolean
@@ -49,6 +51,7 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
     const [isLoading, setIsLoading] = useState(true)
     const queryClient = useQueryClient()
     const sessionVersion = useRef(0)
+    const [userSessionVersion, setUserSessionVersion] = useState(0)
 
     // Serializes preference saves per user: each PATCH waits for the previous
     // one, and only the latest save for the current user merges its response.
@@ -78,7 +81,10 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
     async function loadCurrentUser(request?: Promise<User>) {
         const version = sessionVersion.current
         const me = await (request ?? fetchMe())
-        if (version === sessionVersion.current) setUser(me)
+        if (version === sessionVersion.current) {
+            setUser(me)
+            setUserSessionVersion(version)
+        }
         return me
     }
 
@@ -94,6 +100,7 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
     const value = useMemo<AuthContextValue>(
         () => ({
             user,
+            isCurrentSession: () => user !== null && userSessionVersion === sessionVersion.current,
             isAuthenticated: Boolean(user),
             isLoading,
             isImpersonating: Boolean(user?.impersonated_by),
@@ -191,7 +198,7 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
                 void logoutRequest().catch(() => undefined)
             },
         }),
-        [isLoading, resetQueryCache, user],
+        [isLoading, resetQueryCache, user, userSessionVersion],
     )
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
