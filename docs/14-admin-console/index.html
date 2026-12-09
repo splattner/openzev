@@ -2841,11 +2841,12 @@ like passwords, and revoke unused or exposed keys promptly.</p>
 <h2 id="vat-settings">VAT Settings<a class="headerlink" href="#vat-settings" title="Permanent link">&para;</a></h2>
 <p>Admins configure VAT rates in <strong>Platform → Settings → VAT</strong>.</p>
 <p><img alt="VAT settings" src="../screenshots/13-admin-vat-settings.png" /></p>
-<p>The rate, <strong>Valid from</strong>, and optional <strong>Valid to</strong> fields appear together with
-guidance beneath each field. Select either date field to open its calendar;
-leave <strong>Valid to</strong> empty for an open-ended rate. On narrow screens the form wraps
-the fields onto separate rows.</p>
-<p>VAT rates are validity-window based — you can set rates for specific time periods. The system automatically applies the correct rate based on the invoice period end date.</p>
+<p>Choose <strong>Add VAT rate</strong> or the pencil on an existing row to open the VAT rate
+dialog. Enter the rate, <strong>Valid from</strong>, and optional <strong>Valid to</strong>. Select either
+date field to open its calendar. Leave <strong>Valid to</strong> empty for an open-ended rate.</p>
+<p>The table marks today's rate <strong>Valid today</strong>. If rates are configured but none
+applies today, a note appears above the table. Invoices use the rate valid on
+the invoice period's end date.</p>
 <h3 id="how-vat-works">How VAT Works<a class="headerlink" href="#how-vat-works" title="Permanent link">&para;</a></h3>
 <ol>
 <li>A manager chooses the ZEV's <strong>VAT treatment</strong> in <a href="../02-zev-setup/#vat-configuration">ZEV Settings</a>
