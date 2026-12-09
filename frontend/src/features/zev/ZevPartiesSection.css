@@ -226,14 +226,6 @@
   gap: 0.4rem;
 }
 
-.people-rows > .zev-access-form {
-  margin-bottom: 1rem;
-}
-
-.people-rows .people-form-row td {
-  padding-inline: var(--sheet-pad-inline);
-}
-
 @container (max-width: 46rem) {
   .people-rows table,
   .people-rows tbody,
@@ -298,10 +290,6 @@
     padding: 0;
     border: 0;
     background: transparent;
-  }
-
-  .people-rows tbody .people-form-row td {
-    padding-inline: var(--sheet-pad-inline);
   }
 
   .people-row-who {

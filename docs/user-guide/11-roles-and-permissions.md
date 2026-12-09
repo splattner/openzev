@@ -427,7 +427,7 @@ up under **My Account → Security → Two-Factor Authentication**.
 A passkey lets you sign in with your fingerprint, face or device PIN — no password. It is
 phishing-resistant: it only works on the real OpenZEV address.
 
-1. Click **Add a passkey**, give it a name (for example "MacBook Touch ID"), and confirm on your device
+1. Click **Add a passkey**, give it a name (for example "MacBook Touch ID"), choose **Continue**, and confirm on your device
 2. Add a second one on another device, so a lost phone does not lock you out
 3. Save the **recovery codes** shown once when you add your first factor
 
@@ -494,7 +494,7 @@ Security settings explain this above the disabled policy controls. See `backend/
 Your email address is what you sign in with and where sign-in links are sent, so changing
 it takes a few extra steps. Under **My Account → Profile → Email address**:
 
-1. Click **Change email**, enter the new address and your **current password**
+1. Click **Change email** and enter the new address and your **current password**
 2. Open the confirmation link OpenZEV sends to the **new** address (valid for 24 hours)
 3. Sign in again with the new address — the change signs you out everywhere
 

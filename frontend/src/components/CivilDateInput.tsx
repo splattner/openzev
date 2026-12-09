@@ -18,6 +18,8 @@ interface CivilDateInputProps {
     /** Validation message and stable id for the focusable date trigger. */
     error?: string
     errorId?: string
+    /** A form that focuses the invalid date can silence the inline live alert. */
+    announceError?: boolean
     /** Names the field for assistive technology when no visible label is bound to it. */
     ariaLabel?: string
     /** Shown while empty, so an optional bound reads as open rather than missing. */
@@ -32,7 +34,7 @@ interface CivilDateInputProps {
  * no `Date` round-trip, no timezone shift in either direction. Only the
  * visible label is formatted to the user's short date format.
  */
-export function CivilDateInput({ value, onChange, minDate, maxDate, clearable = true, inputRef, disabled = false, error, errorId, ariaLabel, placeholder }: CivilDateInputProps) {
+export function CivilDateInput({ value, onChange, minDate, maxDate, clearable = true, inputRef, disabled = false, error, errorId, announceError = true, ariaLabel, placeholder }: CivilDateInputProps) {
     const { settings } = useAppSettings()
     return (
         <DatePickerInput
@@ -47,7 +49,7 @@ export function CivilDateInput({ value, onChange, minDate, maxDate, clearable = 
             aria-label={ariaLabel}
             placeholder={placeholder}
             error={error}
-            errorProps={errorId ? { id: errorId, className: 'field-error', role: 'alert' } : undefined}
+            errorProps={errorId ? { id: errorId, className: 'field-error', role: announceError ? 'alert' : undefined } : undefined}
         />
     )
 }

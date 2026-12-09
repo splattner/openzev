@@ -903,7 +903,7 @@ read-only for everyone but an admin).
   badge, "Invitation pending" badge, "Ended" badge (`valid_to` before today),
   since / until, granted by. Rows stack on a phone and turn two-column from
   48rem. Ended grants behind a "Show ended access" checkbox (`include_ended`).
-- Primary action "Give access" (managers/admins): inline form with email, role
+- Primary action "Give access" (managers/admins): the dialog on People & access accepts email or a contact, role
   (`manager` / `viewer`, default viewer) and optional end date →
   `createZevAccess`. Toast: "Invitation sent" when the account is new
   (`user.pending_invitation`), "Access granted" otherwise, an error toast when
@@ -912,8 +912,8 @@ read-only for everyone but an admin).
   manager" (immediate), "Make viewer" (through `ConfirmDialog`), "Resend
   invitation" (pending accounts, `resendZevInvitation`), "Remove access"
   (`ConfirmDialog`, danger). Changing an end date is API-only for now.
-- Every refusal (the last manager, an admin email, …) shows the backend message
-  through `formatApiError` in an error toast.
+- Grant failures stay in the dialog beside the relevant field or in a notice.
+  Row actions such as revoking or changing access still report failures by toast.
 - Viewers see the list without actions.
 - On mutation success: invalidate `['zev', 'access', zevId]` and, when the
   grant is the signed-in account's, `refreshUser()` (memberships change).

@@ -535,6 +535,7 @@ class EmailChangeTests(TestCase):
     def test_wrong_password_is_refused_and_audited(self):
         response = self._request(password="not-it")
         self.assertEqual(response.status_code, 400)
+        self.assertEqual(response.data["code"], "bad_password")
         self.assertEqual(len(mail.outbox), 0)
         event = AuditEvent.objects.get(action_type="auth.email_change.failed")
         self.assertEqual(event.status, AuditEventStatus.FAILED)
@@ -590,9 +591,15 @@ class EmailChangeTests(TestCase):
         self.assertEqual(event.metadata_json["reason"], "address_in_use")
 
     def test_the_current_address_and_malformed_ones_are_rejected(self):
-        self.assertEqual(self._request(new="EC_USER@example.com").status_code, 400)
-        self.assertEqual(self._request(new="not-an-email").status_code, 400)
-        self.assertEqual(self._request(new="").status_code, 400)
+        for address, code in (
+            ("EC_USER@example.com", "unchanged_email"),
+            ("not-an-email", "invalid_email"),
+            ("", "invalid_email"),
+        ):
+            with self.subTest(address=address):
+                response = self._request(new=address)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.data["code"], code)
         self.assertEqual(len(mail.outbox), 0)
 
     def test_a_link_works_once(self):

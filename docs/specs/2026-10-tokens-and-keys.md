@@ -210,8 +210,10 @@ the old `?tab=api-keys` to `tokens`, so existing links keep working. `AccountPro
   expiry"); "expired" / "expires soon" badge as `apiKeyStatus` does today (reused for any row with `expires_at`).
 - Row actions by `actions`: **Revoke** (confirmation dialog, danger) calling the endpoint of §5.3; **Rotate** for
   energy tokens (confirmation, opens the secret panel with the new token); a "Manage source" link for energy tokens.
-- "New" buttons: **API key** (shown when `can_create.api_key`; name, expiry, read-only), **Analytics token** (shown when
-  `can_create.analytics`), and **Connect energy data**, a link to the energy data page (`/me/metering-points`) with a hint that an
+- The **New API key** (shown when `can_create.api_key`; name, expiry, read-only) and
+  **New analytics token** (shown when `can_create.analytics`) buttons open `FormModal` forms.
+  On success the form closes and the credential appears in the one-time secret panel.
+  **Connect energy data** is a link to the energy data page (`/me/metering-points`) with a hint that an
   energy token is created with a source.
 - During impersonation, both "New" buttons and energy-token **Rotate** remain visible but disabled
   with the `account.impersonationRestrictions` tooltip, matching connect/rotate on the energy-data

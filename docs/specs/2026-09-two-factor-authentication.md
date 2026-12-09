@@ -526,8 +526,10 @@ of loading forever.
 The **Security** tab's two-factor card contains:
 
 - **Passkeys** — list with nickname, created and last-used dates, a rename and a remove action,
-  and an "Add a passkey" button calling `navigator.credentials.create()`.
-- **Authenticator app** — status, an "Set up" flow showing the QR (`qr_svg`) alongside the
+  and an "Add a passkey" action. Add and Rename open a name dialog. Continuing
+  from Add starts `navigator.credentials.create()`, and any new recovery codes
+  appear in the existing one-time panel after the dialog closes.
+- **Authenticator app** — status, a "Set up" flow showing the QR (`qr_svg`) alongside the
   typed secret, and a confirm field.
 - **Recovery codes** — remaining count, a regenerate action that asks first, because the codes the
   user saved stop working immediately (`ConfirmDialog`, `account.mfa.regenerateConfirmTitle` /

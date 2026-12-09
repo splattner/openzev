@@ -754,7 +754,9 @@ a session holder).
 | Impersonation session | `403` |
 | Participant-only account with a manager-maintained participant identity, including one with a chosen password | `403` `{code: "managed_email"}` |
 | Other account has no usable password or its password is participant-derived | `403` `{code: "no_password"}` |
-| Malformed address / same as current / missing or wrong password | `400` (wrong password audited `auth.email_change.failed`, reason `bad_password`) |
+| Malformed address | `400` with `detail` and `code: "invalid_email"` |
+| Same as current address | `400` with `detail` and `code: "unchanged_email"` |
+| Missing or wrong password | `400` with `detail` and `code: "bad_password"`. Audited `auth.email_change.failed`. |
 | Address held by another account (case-insensitive) | `202`, **same body as success**, no mail sent — cannot be used to find which addresses have accounts; audited `auth.email_change.failed` (`DENIED`, reason `address_in_use`) |
 | Otherwise | `202`; a confirmation link is emailed to the **new** address; audited `auth.email_change.requested`. A mail failure returns the same `202` body, is logged and audited as `auth.email_change.failed` (`FAILED`, reason `mail_failed`), and is not recorded as requested. |
 
@@ -784,9 +786,10 @@ including a token issued before credential provenance was recorded on upgrade.
 Confirmation repeats the active-account, password/hash, provenance and email checks
 under the user lock before applying the new address.
 
-Frontend: `EmailChangeForm` (Profile tab; read-only guidance to contact the administrator
-when `can_change_email` is false). `no_password` and `managed_email` submission failures
-show that guidance too (`email-change-capability.test.ts`, 4 cases). Public route
+Frontend: `EmailChangeForm` opens a dialog from the Profile tab with the new email
+and current password. Address and password refusals focus the affected field.
+Users whose email is managed see guidance to contact the administrator.
+`no_password` and `managed_email` refusals show the same guidance in the form. Public route
 `/confirm-email-change` renders `ConfirmEmailChangePage`, which spends the single-use
 link exactly once even under React StrictMode. The mails are fixed system messages
 (`accounts/emails.py`), deliberately not `EMAIL_TEMPLATE_DEFAULTS` entries: a

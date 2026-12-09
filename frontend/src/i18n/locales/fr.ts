@@ -586,6 +586,9 @@ export const fr = {
             submit: 'Envoyer le lien de confirmation',
             sent: 'Si {{email}} peut être utilisée, nous lui avons envoyé un lien de confirmation.',
             failed: 'Impossible de demander le changement d\'e-mail.',
+            invalidEmail: 'Saisissez une adresse e-mail valide.',
+            unchangedEmail: 'Saisissez une autre adresse e-mail.',
+            invalidPassword: 'Le mot de passe est incorrect.',
             managed: 'Votre adresse e-mail ne peut pas être modifiée ici. Contactez votre administrateur si elle doit changer.',
         },
         sessions: {
@@ -3758,6 +3761,7 @@ export const fr = {
             saveBarLabel: 'Actions d\'enregistrement',
             unsavedGuardSwitchMessage: 'Changer de communauté abandonne les modifications non enregistrées.',
             unsavedGuardLeaveMessage: 'Quitter les paramètres abandonne les modifications non enregistrées.',
+            unsavedGuardAdditionalDraft: 'Quitter cette page efface aussi les modifications non enregistrées dans les paramètres.',
             emailInheritanceOnSave: 'Le modèle de plateforme sera utilisé après l’enregistrement des paramètres.',
             emailCustomize: 'Personnaliser',
             emailCustomizeSubject: 'Personnaliser l\'objet',
@@ -5204,12 +5208,9 @@ export const fr = {
         actions: {
             create: 'Créer le taux TVA',
             update: 'Mettre à jour le taux TVA',
-            cancelEdit: 'Annuler la modification',
         },
-        stats: {
-            active: 'Actif aujourd\'hui',
-            none: 'Aucun',
-        },
+        validToday: 'En vigueur aujourd\'hui',
+        noRateToday: 'Aucun taux de TVA n\'est en vigueur aujourd\'hui.',
         table: {
             rate: 'Taux',
             validFrom: 'Valable à partir du',
@@ -5223,6 +5224,7 @@ export const fr = {
             saveFailed: 'Impossible d\'enregistrer le taux TVA.',
             deleteFailed: 'Impossible de supprimer le taux TVA.',
             invalidRate: 'Le taux doit être un pourcentage valide entre 0 et 100.',
+            ratePrecision: 'Saisissez un taux avec quatre décimales au maximum.',
             missingValidFrom: 'La date de début de validité est requise.',
         },
     },

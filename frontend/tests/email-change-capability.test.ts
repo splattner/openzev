@@ -78,4 +78,32 @@ describe('email-change capability', () => {
         expect(container.querySelector('.error-banner')?.textContent).toBe('account.emailChange.managed')
         expect(container.textContent).not.toContain('Raw server detail')
     })
+
+    it.each([
+        ['bad_password', 'password', 'invalidPassword'],
+        ['invalid_email', 'email', 'invalidEmail'],
+        ['unchanged_email', 'email', 'unchangedEmail'],
+    ])('focuses the field indicated by %s and clears its error on edit', async (code, field, message) => {
+        vi.mocked(requestEmailChange).mockRejectedValue({
+            isAxiosError: true, response: { data: { code, detail: 'Raw server detail' } },
+        })
+        await render(true)
+        await act(async () => container.querySelector('button')!.click())
+        await fill('form input[type="email"]', 'new@example.com')
+        await fill('form input[type="password"]', 'CurrentPassword42!')
+        await act(async () => {
+            container.querySelector('form')!.requestSubmit()
+            await new Promise(resolve => setTimeout(resolve, 0))
+        })
+
+        const selector = `form input[type="${field}"]`
+        const input = container.querySelector(selector)!
+        expect(document.activeElement).toBe(input)
+        expect(input.getAttribute('aria-invalid')).toBe('true')
+        const error = document.getElementById(input.getAttribute('aria-describedby')!)
+        expect(error?.textContent).toBe(`account.emailChange.${message}`)
+        expect(error?.hasAttribute('role')).toBe(false)
+        await fill(selector, field === 'email' ? 'other@example.com' : 'DifferentPassword42!')
+        expect(input.hasAttribute('aria-invalid')).toBe(false)
+    })
 })

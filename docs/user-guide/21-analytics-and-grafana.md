@@ -98,7 +98,7 @@ one participant of it) and nothing else, expires, and can be revoked on its own.
 An administrator first switches on **Platform → Settings → Functions → analytics
 tokens**, because a token lets data leave OpenZEV for wherever the tool runs.
 
-Create one under **Account → Tokens & keys → New analytics token**: give it a name,
+Open **Account → Tokens & keys → New analytics token**, give it a name,
 choose what it may read (a whole community you can view, or only your own data in it)
 and an expiry. Administrators can choose any community. The token is shown **once**:
 

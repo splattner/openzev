@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent, type ReactNode } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import type { TFunction } from 'i18next'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
@@ -6,6 +6,11 @@ import { Badge } from '../../components/Badge'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faEnvelope, faUserMinus } from '@fortawesome/free-solid-svg-icons'
 import { CivilDateInput } from '../../components/CivilDateInput'
+import { FormFieldError } from '../../components/FormFieldError'
+import { FormModal } from '../../components/FormModal'
+import { FormModalFooter } from '../../components/FormModalFooter'
+import { Notice } from '../../components/Notice'
+import { useFormErrors } from '../../components/useFormErrors'
 import { IssueText } from '../../components/IssueText'
 import type { ActionMenuItem } from '../../components/ActionMenu'
 import { ConfirmDialog, consumeReportedError, useConfirmDialog } from '../../components/ConfirmDialog'
@@ -15,6 +20,7 @@ import { formatShortDate } from '../../lib/appSettings'
 import { useAuth } from '../../lib/auth'
 import { todayBusinessIso } from '../../lib/dates'
 import { useToast } from '../../lib/toast'
+import { useWriteScope } from '../../lib/useWriteScope'
 import type { Party, ZevAccessGrant, ZevAccessGrantInput, ZevAccessRole } from '../../types/api'
 
 const ROLES: ZevAccessRole[] = ['manager', 'viewer']
@@ -28,29 +34,37 @@ function accountName(entry: ZevAccessGrant): string {
  * of the People & access tab shares, with their toasts and confirmations.
  * ``dialog`` must be rendered once by the caller.
  */
-export function useAccessActions(zevId: string) {
+export function useAccessActions(zevId: string, canManage: boolean) {
     const { t } = useTranslation()
     const { pushToast } = useToast()
     const { user, refreshUser } = useAuth()
     const queryClient = useQueryClient()
     const { dialog, confirm, handleConfirm, handleCancel, isLoading } = useConfirmDialog()
     const failed = (error: unknown) => pushToast(formatApiError(error, t('pages.zevSettings.access.saveFailed')), 'error')
+    const { scope, isCurrent, assertWritable } = useWriteScope(
+        { selectedZevId: zevId, canWrite: canManage, accountId: user?.id },
+        t('pages.zevSettings.access.saveFailed'),
+    )
 
     /** After a change: reload access and parties, and the account itself when it was about us. */
-    function afterChange(entry?: Pick<ZevAccessGrant, 'user'>) {
-        void queryClient.invalidateQueries({ queryKey: ['zev', 'access', zevId] })
-        void queryClient.invalidateQueries({ queryKey: ['zev', 'parties', zevId] })
+    function afterChange(entry?: Pick<ZevAccessGrant, 'user'>, origin = zevId) {
+        void queryClient.invalidateQueries({ queryKey: ['zev', 'access', origin] })
+        void queryClient.invalidateQueries({ queryKey: ['zev', 'parties', origin] })
         if (entry && entry.user.id === user?.id) void refreshUser()
     }
 
     const give = useMutation({
-        mutationFn: (input: ZevAccessGrantInput) => createZevAccess(zevId, input),
-        onSuccess: (created) => {
-            afterChange(created)
+        mutationFn: ({ input, submittingScope }: { input: ZevAccessGrantInput; submittingScope: typeof scope }) => {
+            assertWritable(submittingScope)
+            return createZevAccess(submittingScope.selectedZevId, input)
+        },
+        onSuccess: (created, { submittingScope }) => {
+            const current = isCurrent(submittingScope)
+            afterChange(current ? created : undefined, submittingScope.selectedZevId)
+            if (!current) return
             if (!created.email_sent) pushToast(t('pages.zevSettings.access.emailFailed'), 'error')
             else pushToast(t(created.user.pending_invitation ? 'pages.zevSettings.access.invited' : 'pages.zevSettings.access.granted'), 'success')
         },
-        onError: failed,
     })
     const changeRole = useMutation({
         mutationFn: ({ grant, next }: { grant: ZevAccessGrant; next: ZevAccessRole }) => updateZevAccess(zevId, grant.id, { role: next }),
@@ -106,7 +120,15 @@ export function useAccessActions(zevId: string) {
         : null
 
     return {
-        give,
+        grantPending: give.isPending,
+        grantAccess: (input: ZevAccessGrantInput, options: Parameters<typeof give.mutate>[1]) => {
+            give.mutate({ input, submittingScope: scope }, options)
+        },
+        inviteManagingParty: (party: string) => {
+            give.mutate({ input: { party, role: 'manager' }, submittingScope: scope }, {
+                onError: (error) => { if (isCurrent(scope)) failed(error) },
+            })
+        },
         toggleRole,
         resend,
         confirmRevoke,
@@ -232,7 +254,7 @@ export function describeAccess({
                 type="button"
                 className="button button-secondary button-compact"
                 disabled={actions.busy}
-                onClick={() => (managingRole ? actions.give.mutate({ party: party.id, role: 'manager' }) : onGive(party.id))}
+                onClick={() => (managingRole ? actions.inviteManagingParty(party.id) : onGive(party.id))}
             >
                 {t(managingRole || party.accounts.length === 0 ? 'pages.zevSettings.access.invite' : 'pages.zevSettings.access.add')}
             </button>
@@ -242,7 +264,7 @@ export function describeAccess({
     return { status, primary, menuItems }
 }
 
-interface GiveAccessFormProps {
+interface GiveAccessModalProps {
     parties: Party[]
     actions: AccessActions
     onDone: () => void
@@ -251,105 +273,123 @@ interface GiveAccessFormProps {
 }
 
 /** Access for someone not on the page yet: a party of the ZEV or any email address. */
-export function GiveAccessForm({ parties, actions, onDone, initialPartyId }: GiveAccessFormProps) {
+export function GiveAccessModal({ parties, actions, onDone, initialPartyId }: GiveAccessModalProps) {
     const { t } = useTranslation()
     const [target, setTarget] = useState<'party' | 'email'>(initialPartyId ? 'party' : 'email')
     const [partyId, setPartyId] = useState(initialPartyId ?? '')
     const [email, setEmail] = useState('')
     const [role, setRole] = useState<ZevAccessRole>('viewer')
     const [validTo, setValidTo] = useState('')
-    const [errors, setErrors] = useState<{ email?: string; party?: string }>({})
-    const emailRef = useRef<HTMLInputElement>(null)
-    const partyRef = useRef<HTMLSelectElement>(null)
+    const pending = actions.grantPending
+    const errors = useFormErrors()
+    const partyField = errors.field('party')
+    const emailField = errors.field('email')
+    const roleField = errors.field('role')
+    const untilField = errors.field('valid_to')
 
     function submit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
+        if (pending) return
+        errors.reset()
         if (target === 'email' && !email.trim()) {
-            setErrors({ email: t('pages.zevSettings.access.emailRequired') })
-            emailRef.current?.focus()
+            errors.setFieldErrors({ email: t('pages.zevSettings.access.emailRequired') })
             return
         }
         if (target === 'party' && !partyId) {
-            setErrors({ party: t('pages.zevSettings.access.partyRequired') })
-            partyRef.current?.focus()
+            errors.setFieldErrors({ party: t('pages.zevSettings.access.partyRequired') })
             return
         }
-        setErrors({})
-        actions.give.mutate(
+        actions.grantAccess(
             { ...(target === 'party' ? { party: partyId } : { email: email.trim() }), role, valid_to: validTo || null },
-            { onSuccess: onDone },
+            {
+                onSuccess: onDone,
+                onError: (error) => errors.showApiError(error, t('pages.zevSettings.access.saveFailed'), [target, 'role', 'valid_to']),
+            },
         )
     }
 
     return (
-        <form className="form-grid zev-access-form" noValidate onSubmit={submit}>
-            <h4 className="zev-access-form-title grid-span-full">{t('pages.zevSettings.access.formTitle')}</h4>
-            <label>
-                <span>{t('pages.zevSettings.access.targetLabel')}</span>
-                <select value={target} onChange={(event) => { setTarget(event.target.value as 'party' | 'email'); setErrors({}) }}>
-                    <option value="email">{t('pages.zevSettings.access.targetEmail')}</option>
-                    <option value="party">{t('pages.zevSettings.access.targetParty')}</option>
-                </select>
-            </label>
-            {target === 'party' ? (
-                <label>
-                    <span>{t('pages.zevSettings.access.partyLabel')}</span>
-                    <select
-                        ref={partyRef}
-                        value={partyId}
-                        onChange={(event) => { setPartyId(event.target.value); setErrors({}) }}
-                        aria-invalid={Boolean(errors.party)}
-                        aria-describedby={errors.party ? 'zev-access-party-error' : undefined}
-                    >
-                        <option value="">{t('pages.zevSettings.parties.selectParty')}</option>
-                        {parties.map((party) => (
-                            <option key={party.id} value={party.id} disabled={party.accounts.length === 0 && !party.email}>
-                                {party.display_name}
-                                {' — '}
-                                {party.accounts[0]?.email
-                                    ?? (party.email
-                                        ? t('pages.zevSettings.access.partyInvite', { email: party.email })
-                                        : t('pages.zevSettings.access.partyNoEmail'))}
-                            </option>
-                        ))}
-                    </select>
-                    {errors.party && <small className="field-error" id="zev-access-party-error" role="alert">{errors.party}</small>}
-                </label>
-            ) : (
-                <label>
-                    <span>{t('pages.zevSettings.access.emailLabel')}</span>
-                    <input
-                        ref={emailRef}
-                        type="email"
-                        value={email}
-                        onChange={(event) => { setEmail(event.target.value); setErrors({}) }}
-                        autoComplete="off"
-                        aria-invalid={Boolean(errors.email)}
-                        aria-describedby={errors.email ? 'zev-access-email-error' : undefined}
-                    />
-                    {errors.email && <small className="field-error" id="zev-access-email-error" role="alert">{errors.email}</small>}
-                </label>
-            )}
-            <label>
-                <span>{t('pages.zevSettings.access.roleLabel')}</span>
-                <select value={role} onChange={(event) => setRole(event.target.value as ZevAccessRole)}>
-                    {ROLES.map((value) => (
-                        <option key={value} value={value}>{t(`pages.zevSettings.access.level.${value}`)}</option>
-                    ))}
-                </select>
-            </label>
-            <label>
-                <span>{t('pages.zevSettings.access.validToLabel')}</span>
-                <CivilDateInput value={validTo || null} onChange={(iso) => setValidTo(iso ?? '')} minDate={todayBusinessIso()} />
-                <small className="muted">{t('pages.zevSettings.access.validToHint')}</small>
-            </label>
-            <p className="muted zev-access-form-hint grid-span-full">{t('pages.zevSettings.access.inviteHint')}</p>
-            <div className="actions-row actions-row-wrap grid-span-full">
-                <button type="submit" className="button button-primary" disabled={actions.give.isPending}>
-                    {actions.give.isPending ? t('common.saving') : t('pages.zevSettings.access.give')}
-                </button>
-                <button type="button" className="button button-secondary" onClick={onDone}>{t('common.cancel')}</button>
-            </div>
-        </form>
+        <FormModal isOpen title={t('pages.zevSettings.access.formTitle')} onClose={onDone} saving={pending}>
+            <form id={errors.formId} className="page-stack" noValidate onSubmit={submit}>
+                <fieldset className="form-grid" disabled={pending}>
+                    <label>
+                        <span>{t('pages.zevSettings.access.targetLabel')}</span>
+                        <select value={target} onChange={(event) => { setTarget(event.target.value as 'party' | 'email'); errors.clearField(target) }}>
+                            <option value="email">{t('pages.zevSettings.access.targetEmail')}</option>
+                            <option value="party">{t('pages.zevSettings.access.targetParty')}</option>
+                        </select>
+                    </label>
+                    {target === 'party' ? (
+                        <label>
+                            <span>{t('pages.zevSettings.access.partyLabel')}</span>
+                            <select
+                                value={partyId}
+                                onChange={(event) => { setPartyId(event.target.value); errors.clearField('party') }}
+                                {...partyField.controlProps}
+                            >
+                                <option value="">{t('pages.zevSettings.parties.selectParty')}</option>
+                                {parties.map((party) => (
+                                    <option key={party.id} value={party.id} disabled={party.accounts.length === 0 && !party.email}>
+                                        {party.display_name}
+                                        {' — '}
+                                        {party.accounts[0]?.email
+                                            ?? (party.email
+                                                ? t('pages.zevSettings.access.partyInvite', { email: party.email })
+                                                : t('pages.zevSettings.access.partyNoEmail'))}
+                                    </option>
+                                ))}
+                            </select>
+                            <FormFieldError {...partyField} />
+                        </label>
+                    ) : (
+                        <label>
+                            <span>{t('pages.zevSettings.access.emailLabel')}</span>
+                            <input
+                                type="email"
+                                value={email}
+                                onChange={(event) => { setEmail(event.target.value); errors.clearField('email') }}
+                                autoComplete="off"
+                                {...emailField.controlProps}
+                            />
+                            <FormFieldError {...emailField} />
+                        </label>
+                    )}
+                    <label>
+                        <span>{t('pages.zevSettings.access.roleLabel')}</span>
+                        <select
+                            value={role}
+                            onChange={(event) => { setRole(event.target.value as ZevAccessRole); errors.clearField('role') }}
+                            {...roleField.controlProps}
+                        >
+                            {ROLES.map((value) => (
+                                <option key={value} value={value}>{t(`pages.zevSettings.access.level.${value}`)}</option>
+                            ))}
+                        </select>
+                        <FormFieldError {...roleField} />
+                    </label>
+                    <label>
+                        <span>{t('pages.zevSettings.access.validToLabel')}</span>
+                        <CivilDateInput
+                            ariaLabel={t('pages.zevSettings.access.validToLabel')}
+                            value={validTo || null}
+                            onChange={(iso) => { setValidTo(iso ?? ''); errors.clearField('valid_to') }}
+                            minDate={todayBusinessIso()}
+                            disabled={pending}
+                            error={untilField.error}
+                            errorId={untilField.errorId}
+                            announceError={false}
+                        />
+                        <small className="muted">{t('pages.zevSettings.access.validToHint')}</small>
+                    </label>
+                </fieldset>
+                <p className="muted m-0">{t('pages.zevSettings.access.inviteHint')}</p>
+                {errors.message && <Notice tone="error">{errors.message}</Notice>}
+                <FormModalFooter
+                    onCancel={onDone}
+                    isPending={pending}
+                    submitLabel={t('pages.zevSettings.access.give')}
+                />
+            </form>
+        </FormModal>
     )
 }

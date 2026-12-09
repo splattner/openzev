@@ -4,10 +4,11 @@ import { useTranslation } from 'react-i18next'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faBan, faDownload, faPlay } from '@fortawesome/free-solid-svg-icons'
 import { AppTabs } from '../components/AppTabs'
-import { Link, useBlocker, useParams } from 'react-router-dom'
+import { Link, useParams } from 'react-router-dom'
 import { ConfirmDialog, useConfirmDialog } from '../components/ConfirmDialog'
 import { Notice } from '../components/Notice'
 import { PageSkeleton } from '../components/PageSkeleton'
+import { DraftNavigationContext, useDraftNavigationScope } from '../components/useDraftGuard'
 import { ZevEmailTemplateFields } from '../components/ZevEmailTemplateFields'
 import { ZevGeneralSettingsFields } from '../components/ZevGeneralSettingsFields'
 import { ZevExportModal } from '../features/zev/ZevExportModal'
@@ -152,9 +153,19 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
     const isDirty = draftIsSelected && isZevFormDirty(draft.form, draft.baseline)
     // Where the unsaved edits are: the draft is shared, so the bar and the tabs say which tabs hold them.
     const dirtyTabs = draftIsSelected ? dirtyZevTabs(draft.form, draft.baseline) : []
-    const leaveBlocker = useBlocker(({ nextLocation }) =>
-        isDirty && !/^\/zev-settings(?:\/|$)/.test(nextLocation.pathname),
-    )
+    const registerPeopleDraft = useDraftNavigationScope({
+        additionalMessage: t('pages.zevSettings.unsavedGuardAdditionalDraft'),
+        shouldBlock: ({ nextLocation }) => isDirty && !/^\/zev-settings(?:\/|$)/.test(nextLocation.pathname),
+        ask: (proceed, reset) => confirm({
+            title: t('common.unsavedChanges.title'),
+            message: t('pages.zevSettings.unsavedGuardLeaveMessage'),
+            confirmText: t('common.unsavedChanges.discard'),
+            cancelText: t('common.unsavedChanges.keepEditing'),
+            isDangerous: true,
+            onConfirm: proceed,
+            onCancel: reset,
+        }),
+    })
 
     useEffect(() => {
         if (!selectedZev || selectedZev.id !== selectedZevId) {
@@ -484,7 +495,13 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
                 </AppTabs.Panel>
 
                 <AppTabs.Panel value="people">
-                    <ZevPeopleSection zevId={selectedZevId} canManage={canWriteSelectedCommunity} />
+                    <DraftNavigationContext.Provider value={registerPeopleDraft}>
+                        <ZevPeopleSection
+                            key={`${user?.id}:${selectedZevId}:${canWriteSelectedCommunity}`}
+                            zevId={selectedZevId}
+                            canManage={canWriteSelectedCommunity}
+                        />
+                    </DraftNavigationContext.Provider>
                 </AppTabs.Panel>
 
 
@@ -594,18 +611,6 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
                     isLoading={dialogLoading}
                     onConfirm={handleConfirm}
                     onCancel={handleCancel}
-                />
-            )}
-
-            {leaveBlocker.state === 'blocked' && (
-                <ConfirmDialog
-                    title={t('common.unsavedChanges.title')}
-                    message={t('pages.zevSettings.unsavedGuardLeaveMessage')}
-                    confirmText={t('common.unsavedChanges.discard')}
-                    cancelText={t('common.unsavedChanges.keepEditing')}
-                    isDangerous
-                    onConfirm={() => leaveBlocker.proceed()}
-                    onCancel={() => leaveBlocker.reset()}
                 />
             )}
 

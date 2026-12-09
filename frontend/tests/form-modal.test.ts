@@ -1,9 +1,10 @@
-import { act, createElement, StrictMode } from 'react'
+import { act, createElement, StrictMode, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider, createMemoryRouter } from 'react-router-dom'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FormModal } from '../src/components/FormModal'
 import { FormModalFooter } from '../src/components/FormModalFooter'
+import { DraftNavigationContext, useDraftNavigationScope } from '../src/components/useDraftGuard'
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true
 
@@ -284,4 +285,70 @@ describe('FormModal dirty guard', () => {
         await act(async () => undefined)
         expect(router.state.location.pathname).toBe('/other')
     })
+
+    it('keeps the dialog open during saving and warns before navigation', async () => {
+        const router = createMemoryRouter([
+            { path: '/', element: createElement(FormModal, { isOpen: true, title: 'Title', onClose, saving: true }, createElement(Form, { cancel: true })) },
+            { path: '/other', element: null },
+        ])
+        await act(async () => root.render(createElement(RouterProvider, { router })))
+        expect(container.querySelector<HTMLButtonElement>('.form-modal-close')?.disabled).toBe(true)
+        const cancel = Array.from(container.querySelectorAll('button')).find((button) => button.textContent === 'common.cancel')
+        expect(cancel?.disabled).toBe(true)
+        escape()
+        act(() => container.querySelector<HTMLElement>('.dialog-scrim')?.click())
+        expect(onClose).not.toHaveBeenCalled()
+        await act(async () => { void router.navigate('/other') })
+        expect(asked()?.textContent).toContain('common.unsavedChanges.messageSaving')
+        choose('common.unsavedChanges.keepEditing')
+        expect(router.state.location.pathname).toBe('/')
+    })
+
+    it('shares the page blocker with a child dialog and keeps both drafts protected', async () => {
+        const askPage = vi.fn((_proceed, reset) => reset?.())
+        function Page() {
+            const register = useDraftNavigationScope({
+                shouldBlock: () => true, ask: askPage, additionalMessage: 'The Settings draft is also affected.',
+            })
+            return createElement(DraftNavigationContext.Provider, { value: register },
+                createElement(FormModal, { isOpen: true, title: 'Title', onClose }, createElement(Form)),
+            )
+        }
+        const router = createMemoryRouter([{ path: '/', element: createElement(Page) }, { path: '/other', element: null }])
+        await act(async () => root.render(createElement(RouterProvider, { router })))
+        await act(async () => { void router.navigate('/other') })
+        expect(askPage).toHaveBeenCalledOnce()
+        expect(router.state.location.pathname).toBe('/')
+
+        type('changed')
+        await act(async () => { void router.navigate('/other') })
+        expect(askPage).toHaveBeenCalledOnce()
+        expect(asked()?.textContent).toContain('The Settings draft is also affected.')
+        choose('common.unsavedChanges.discard')
+        await act(async () => undefined)
+        expect(router.state.location.pathname).toBe('/other')
+    })
+    it('lets a page draft block navigation again after the saving dialog closes', async () => {
+        const askPage = vi.fn()
+        let finish!: () => void
+        function Page() {
+            const [saving, setSaving] = useState(true)
+            finish = () => setSaving(false)
+            const register = useDraftNavigationScope({ shouldBlock: () => true, ask: askPage })
+            return createElement(DraftNavigationContext.Provider, { value: register },
+                createElement(FormModal, { isOpen: saving, title: 'Saving', onClose: finish, saving }),
+            )
+        }
+        const router = createMemoryRouter([{ path: '/', element: createElement(Page) }, { path: '/other', element: null }])
+        await act(async () => root.render(createElement(RouterProvider, { router })))
+        await act(async () => { void router.navigate('/other') })
+        expect(asked()).not.toBeNull()
+
+        await act(async () => finish())
+        expect(asked()).toBeNull()
+        await act(async () => { void router.navigate('/other') })
+        expect(askPage).toHaveBeenCalledOnce()
+        expect(router.state.location.pathname).toBe('/')
+    })
+
 })

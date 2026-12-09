@@ -586,6 +586,9 @@ export const it = {
             submit: 'Invia link di conferma',
             sent: 'Se {{email}} può essere usato, vi abbiamo inviato un link di conferma.',
             failed: 'Impossibile richiedere la modifica dell\'e-mail.',
+            invalidEmail: 'Inserisci un indirizzo e-mail valido.',
+            unchangedEmail: 'Inserisci un altro indirizzo e-mail.',
+            invalidPassword: 'La password non è corretta.',
             managed: 'Il tuo indirizzo e-mail non può essere modificato qui. Contatta il tuo amministratore se deve essere cambiato.',
         },
         sessions: {
@@ -3758,6 +3761,7 @@ export const it = {
             saveBarLabel: 'Azioni di salvataggio',
             unsavedGuardSwitchMessage: 'Cambiare comunità elimina le modifiche non salvate.',
             unsavedGuardLeaveMessage: 'Uscendo dalle impostazioni si perdono le modifiche non salvate.',
+            unsavedGuardAdditionalDraft: 'Uscendo si perdono anche le modifiche non salvate nelle impostazioni.',
             emailInheritanceOnSave: 'Il predefinito della piattaforma verrà applicato dopo il salvataggio delle impostazioni.',
             emailCustomize: 'Personalizza',
             emailCustomizeSubject: 'Personalizza l\'oggetto',
@@ -5204,12 +5208,9 @@ export const it = {
         actions: {
             create: 'Crea aliquota IVA',
             update: 'Aggiorna aliquota IVA',
-            cancelEdit: 'Annulla modifica',
         },
-        stats: {
-            active: 'Attiva oggi',
-            none: 'Nessuna',
-        },
+        validToday: 'In vigore oggi',
+        noRateToday: 'Oggi non è in vigore alcuna aliquota IVA.',
         table: {
             rate: 'Aliquota',
             validFrom: 'Valido dal',
@@ -5223,6 +5224,7 @@ export const it = {
             saveFailed: 'Impossibile salvare l\'aliquota IVA.',
             deleteFailed: 'Impossibile eliminare l\'aliquota IVA.',
             invalidRate: 'L\'aliquota deve essere una percentuale valida tra 0 e 100.',
+            ratePrecision: 'Inserisci un’aliquota con al massimo quattro decimali.',
             missingValidFrom: 'La data di inizio validità è obbligatoria.',
         },
     },

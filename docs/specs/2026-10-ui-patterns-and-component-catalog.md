@@ -185,6 +185,10 @@ Rules that cut across the table:
   steps of its own (what, how, consent, a secret shown once): connecting an
   energy source is a dialog, and the new record then opens in its pane.
 
+A settings section can host its editor when viewing and editing the settings
+are the section's main task. Use `FormModal` for short actions launched from
+a section. The backup restore tab keeps job status and the restore plan together.
+
 ## 6. Interaction standards
 
 ### 6.1 Dialog (`FormModal`)
@@ -208,6 +212,7 @@ Rules that cut across the table:
   close immediately when it has none or is read-only. Browser reload or tab
   close uses `beforeunload`. The guard is implemented once in `FormModal` (a
   `dirty` signal from the form) and reused by the pane, not written per form.
+  A hub with its own draft can share one router blocker with its child forms.
   Explicit discard resets the draft; reopening starts from saved data. A reload
   warning does not imply recovery after reload.
   A page-owned navigation that saves or preserves the draft can share a
@@ -555,10 +560,11 @@ history disclosure), invoices (no green "PDF ready", a failed or missing PDF as
 text, only a failed or running email send marked, the data-review badge
 repeating the notice removed), the ZEV list IBAN warning, the MFA compliance
 mark, the period selector's "not a billing period", and the decorative stat
-tiles on VAT rates and dynamic sources (only failed sources remain, only when
-there are any). Billing rows in the card layout name the next step in words
-beside the icons. Kept as state, because the state is the information: job and
-delivery statuses (backups, restore, imports, audit log), current/upcoming/
+tiles on VAT rates (the applicable row says "Valid today") and dynamic sources
+(only failed sources remain, only when there are any). Billing rows in the card
+layout name the next step in words beside the icons. Kept as state, because the
+state is the information: job and delivery statuses (backups, restore, imports,
+audit log), current/upcoming/
 ended versions and assignments, and counts that describe a filtered population
 (list filter tabs). The admin invoice Data review flag is shown separately from
 the workflow status.

@@ -444,23 +444,33 @@ describe('destinations', () => {
 })
 
 describe('starting a backup', () => {
+    async function openStart(container: HTMLElement) {
+        await click(button(container, 'pages.backups.jobs.backUpNow'))
+        const form = container.querySelector('.form-modal form')
+        expect(form).not.toBeNull()
+        return form!
+    }
+
     it('cannot start without an enabled destination', async () => {
         setup({ destinations: [] })
         const container = await render()
-        expect(button(container, 'pages.backups.jobs.backUpNow')!.disabled).toBe(true)
-        expect(container.textContent).toContain('pages.backups.jobs.noDestination')
+        const form = await openStart(container)
+        expect(button(form, 'pages.backups.jobs.backUpNow')!.disabled).toBe(true)
+        expect(form.textContent).toContain('pages.backups.jobs.noDestination')
     })
 
     it('a disabled destination does not count', async () => {
         setup({ destinations: [{ ...disk, enabled: false }] })
-        expect(button(await render(), 'pages.backups.jobs.backUpNow')!.disabled).toBe(true)
+        const form = await openStart(await render())
+        expect(button(form, 'pages.backups.jobs.backUpNow')!.disabled).toBe(true)
     })
 
     it('queues a whole-instance backup to the first enabled destination', async () => {
         setup()
         api.createBackupJob.mockResolvedValue(completed({ status: 'queued' }))
         const container = await render()
-        await click(button(container, 'pages.backups.jobs.backUpNow'))
+        const form = await openStart(container)
+        await click(button(form, 'pages.backups.jobs.backUpNow'))
         expect(api.createBackupJob).toHaveBeenCalledWith({ scope: 'instance', destination_id: 'd-disk' })
     })
 
@@ -509,9 +519,10 @@ describe('starting a backup', () => {
         vi.spyOn(axios, 'isAxiosError').mockReturnValue(true)
         api.createBackupJob.mockRejectedValue(axiosError)
         const container = await render()
-        await click(button(container, 'pages.backups.jobs.backUpNow'))
+        const form = await openStart(container)
+        await click(button(form, 'pages.backups.jobs.backUpNow'))
         await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })
-        expect(pushToast).toHaveBeenCalledWith('Backups require encryption on this instance.', 'error')
+        expect(form.querySelector('[role="alert"]')?.textContent).toBe('Backups require encryption on this instance.')
         vi.restoreAllMocks()
     })
 
@@ -519,14 +530,15 @@ describe('starting a backup', () => {
         setup()
         api.createBackupJob.mockResolvedValue(completed({ status: 'queued' }))
         const container = await render()
-        const scope = labelled(container, 'pages.backups.jobs.scope')!.querySelector('select')!
+        const form = await openStart(container)
+        const scope = labelled(form, 'pages.backups.jobs.scope')!.querySelector('select')!
         setValue(scope, 'zev')
         await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
-        expect(button(container, 'pages.backups.jobs.backUpNow')!.disabled).toBe(true)
+        expect(button(form, 'pages.backups.jobs.backUpNow')!.disabled).toBe(true)
 
-        setValue(labelled(container, 'pages.backups.jobs.zev')!.querySelector('select')!, 'zev-2')
+        setValue(labelled(form, 'pages.backups.jobs.zev')!.querySelector('select')!, 'zev-2')
         await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)) })
-        await click(button(container, 'pages.backups.jobs.backUpNow'))
+        await click(button(form, 'pages.backups.jobs.backUpNow'))
         expect(api.createBackupJob).toHaveBeenCalledWith({ scope: 'zev', destination_id: 'd-disk', zev_id: 'zev-2' })
     })
 })

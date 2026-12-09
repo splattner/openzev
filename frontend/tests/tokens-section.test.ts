@@ -15,18 +15,18 @@ vi.mock('../src/lib/appSettings', async (importOriginal) => {
     return { ...actual, useAppSettings: () => ({ settings: actual.DEFAULT_APP_SETTINGS, isLoading: false }) }
 })
 vi.mock('../src/lib/clipboard', () => ({ copyToClipboard: vi.fn().mockResolvedValue(true) }))
-const auth = vi.hoisted(() => ({ role: 'user', isImpersonating: false }))
+const auth = vi.hoisted(() => ({ role: 'user', isImpersonating: false, hasMemberships: true }))
 vi.mock('../src/lib/auth', () => ({
     useAuth: () => ({
         isImpersonating: auth.isImpersonating,
         user: {
             role: auth.role,
-            memberships: [
+            memberships: auth.hasMemberships ? [
                 {
                     zev: 'z1', zev_name: 'Sonnenhof', zev_disabled: false, zev_billing_interval: 'monthly', access: 'viewer',
                     participants: [{ id: 'p1', valid_from: '2025-01-01', valid_to: null, live: true }],
                 },
-            ],
+            ] : [],
         },
     }),
 }))
@@ -83,6 +83,7 @@ beforeEach(() => {
     vi.clearAllMocks()
     auth.role = 'user'
     auth.isImpersonating = false
+    auth.hasMemberships = true
     zevApi.fetchZevs.mockResolvedValue([
         { id: 'z1', name: 'Sonnenhof', disabled_at: null },
         { id: 'z2', name: 'Hölzliackerweg', disabled_at: null },
@@ -297,6 +298,25 @@ describe('TokensSection creating', () => {
         await click(buttonWith(container, 'account.tokens.newAnalytics'))
 
         expect(zevApi.fetchZevs).not.toHaveBeenCalled()
+    })
+
+    it('treats an administrator scope loaded after opening the form as a clean default', async () => {
+        auth.role = 'admin'
+        auth.hasMemberships = false
+        let resolveOptions!: (zevs: Array<{ id: string; name: string; disabled_at: null }>) => void
+        zevApi.fetchZevs.mockReturnValue(new Promise(resolve => { resolveOptions = resolve }))
+        const { container } = await mount()
+        await click(buttonWith(container, 'account.tokens.newAnalytics'))
+        const dialog = container.querySelector('.form-modal')!
+        const scope = dialog.querySelector('select')!
+        await act(async () => {
+            scope.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true }))
+            resolveOptions([{ id: 'z2', name: 'Hölzliackerweg', disabled_at: null }])
+        })
+        await waitForCondition(() => scope.value === 'zev:z2', 'the default scope')
+
+        await click(buttonWith(dialog, 'common.cancel'))
+        expect(container.querySelector('[role="dialog"]')).toBeNull()
     })
 
     it('hides the analytics entry when the account cannot create one', async () => {

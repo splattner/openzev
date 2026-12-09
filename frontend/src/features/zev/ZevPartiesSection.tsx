@@ -5,6 +5,11 @@ import { useTranslation } from 'react-i18next'
 import { Badge } from '../../components/Badge'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faEllipsis, faPen, faPlus, faTrash } from '@fortawesome/free-solid-svg-icons'
+import { FormFieldError } from '../../components/FormFieldError'
+import { FormModal } from '../../components/FormModal'
+import { FormModalFooter } from '../../components/FormModalFooter'
+import { Notice } from '../../components/Notice'
+import { useFormErrors } from '../../components/useFormErrors'
 import { CivilDateInput } from '../../components/CivilDateInput'
 import { ActionMenu, type ActionMenuItem } from '../../components/ActionMenu'
 import { ConfirmDialog, consumeReportedError, useConfirmDialog } from '../../components/ConfirmDialog'
@@ -27,10 +32,12 @@ import {
 import { formatApiError } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
+import { useAuth } from '../../lib/auth'
 import { todayBusinessIso } from '../../lib/dates'
 import { useToast } from '../../lib/toast'
+import { useWriteScope } from '../../lib/useWriteScope'
 import type { Building, Party, PartyInput, PartyRoleName, ZevPartyRole } from '../../types/api'
-import { describeAccess, GiveAccessForm, useAccessActions, type AccessDescription } from './PartyAccess'
+import { describeAccess, GiveAccessModal, useAccessActions, type AccessDescription } from './PartyAccess'
 import { PartyFormModal } from './PartyFormModal'
 
 interface Props {
@@ -40,11 +47,8 @@ interface Props {
 }
 
 const NEW_CONTACT = '__new__'
-/** The give-access form opened from the header, for someone who is not on the page yet. */
-const FREE_ACCESS_FORM = '__free__'
 
-/** `context` names the row (a person can be issuer and landowner), so the give-access form opens under that row only. */
-type AccessFor = (partyId: string, context: string, managingRole?: boolean) => AccessDescription
+type AccessFor = (partyId: string, managingRole?: boolean) => AccessDescription
 
 /** A role row is current on ``day`` when its window covers it. */
 function activeOn(row: ZevPartyRole, day: string): boolean {
@@ -63,6 +67,7 @@ export function ZevPartiesSection({ zevId, canManage }: Props) {
     const { t } = useTranslation()
     const { pushToast } = useToast()
     const queryClient = useQueryClient()
+    const { user } = useAuth()
     const { settings } = useAppSettings()
     const { dialog, confirm, handleConfirm, handleCancel, isLoading: dialogLoading } = useConfirmDialog()
 
@@ -70,9 +75,13 @@ export function ZevPartiesSection({ zevId, canManage }: Props) {
     const [partyModalOpen, setPartyModalOpen] = useState(false)
     // Where a contact created from a role picker should be selected afterwards.
     const [pickAfterCreate, setPickAfterCreate] = useState<((id: string) => void) | null>(null)
-    // Where the give-access form is open: the header's, or under one person's row.
-    const [givingAccessTo, setGivingAccessTo] = useState<string | null>(null)
-    const accessActions = useAccessActions(zevId)
+    // A party ID for a row action, null for the general action, undefined when closed.
+    const [givingAccessTo, setGivingAccessTo] = useState<string | null | undefined>(undefined)
+    const accessActions = useAccessActions(zevId, canManage)
+    const { scope, isCurrent, assertWritable } = useWriteScope(
+        { selectedZevId: zevId, canWrite: canManage, accountId: user?.id },
+        t('pages.zevSettings.parties.saveFailed'),
+    )
 
     const partiesQuery = useQuery({
         queryKey: queryKeys.zev.parties(zevId),
@@ -98,10 +107,10 @@ export function ZevPartiesSection({ zevId, canManage }: Props) {
         enabled: Boolean(zevId),
     })
 
-    function afterChange() {
-        void queryClient.invalidateQueries({ queryKey: ['zev', 'parties', zevId] })
-        void queryClient.invalidateQueries({ queryKey: ['zev', 'partyRoles', zevId] })
-        void queryClient.invalidateQueries({ queryKey: ['zev', 'access', zevId] })
+    function afterChange(origin = zevId) {
+        void queryClient.invalidateQueries({ queryKey: ['zev', 'parties', origin] })
+        void queryClient.invalidateQueries({ queryKey: ['zev', 'partyRoles', origin] })
+        void queryClient.invalidateQueries({ queryKey: ['zev', 'access', origin] })
         void queryClient.invalidateQueries({ queryKey: queryKeys.zev.list() })
         void queryClient.invalidateQueries({ queryKey: ['zev', 'participants'] })
     }
@@ -138,13 +147,15 @@ export function ZevPartiesSection({ zevId, canManage }: Props) {
     })
 
     const setBuilding = useMutation({
-        mutationFn: ({ row, building }: { row: ZevPartyRole; building: string | null }) => setPartyRoleBuilding(row.id, building),
-        onSuccess: () => {
-            afterChange()
-            void queryClient.invalidateQueries({ queryKey: queryKeys.zev.buildings(zevId) })
-            pushToast(t('pages.zevSettings.parties.landownerBuildingSaved'), 'success')
+        mutationFn: ({ row, building, submittingScope }: { row: ZevPartyRole; building: string | null; submittingScope: typeof scope }) => {
+            assertWritable(submittingScope)
+            return setPartyRoleBuilding(row.id, building)
         },
-        onError: (error) => pushToast(formatApiError(error, t('pages.zevSettings.parties.saveFailed')), 'error'),
+        onSuccess: (_, { submittingScope }) => {
+            afterChange(submittingScope.selectedZevId)
+            void queryClient.invalidateQueries({ queryKey: queryKeys.zev.buildings(submittingScope.selectedZevId) })
+            if (isCurrent(submittingScope)) pushToast(t('pages.zevSettings.parties.landownerBuildingSaved'), 'success')
+        },
     })
 
     const end = useMutation({
@@ -221,7 +232,7 @@ export function ZevPartiesSection({ zevId, canManage }: Props) {
     }
     const partyById = new Map(parties.map((party) => [party.id, party]))
     /** Access, split for the row of the party it belongs to (#761: one place for a person and its login). */
-    const accessFor: AccessFor = (partyId, context, managingRole = false) => describeAccess({
+    const accessFor: AccessFor = (partyId, managingRole = false) => describeAccess({
         t,
         settings,
         entries: entriesOf(partyById.get(partyId)),
@@ -229,17 +240,8 @@ export function ZevPartiesSection({ zevId, canManage }: Props) {
         canManage,
         actions: accessActions,
         managingRole,
-        onGive: (id) => setGivingAccessTo(`${context}:${id}`),
+        onGive: setGivingAccessTo,
     })
-    const renderGiveForm = (where: string) => givingAccessTo === where && (
-        <GiveAccessForm
-            key={where}
-            parties={parties}
-            actions={accessActions}
-            initialPartyId={where === FREE_ACCESS_FORM ? undefined : where.slice(where.indexOf(':') + 1)}
-            onDone={() => setGivingAccessTo(null)}
-        />
-    )
     // Everyone with access who is not on the page yet: participants given
     // access, and logins given access by email (a bookkeeper, staff).
     const shownPartyIds = new Set([
@@ -284,7 +286,6 @@ export function ZevPartiesSection({ zevId, canManage }: Props) {
                     onAssign={(party, validFrom) => assignManagingRole(role, party, validFrom)}
                     onNewContact={openNewContact}
                     accessFor={accessFor}
-                    renderGiveForm={renderGiveForm}
                 />
             ))}
 
@@ -295,23 +296,22 @@ export function ZevPartiesSection({ zevId, canManage }: Props) {
                 busy={busy}
                 buildings={buildingsQuery.data ?? []}
                 onAssign={(party, validFrom, building) => assign.mutateAsync({ party, role: 'landowner', valid_from: validFrom, building })}
-                onSetBuilding={(row, building) => setBuilding.mutateAsync({ row, building })}
+                onSetBuilding={(row, building) => setBuilding.mutateAsync({ row, building, submittingScope: scope })}
+                savingBuilding={setBuilding.isPending}
                 onEnd={confirmEnd}
                 onNewContact={openNewContact}
                 accessFor={accessFor}
-                renderGiveForm={renderGiveForm}
             />
         </section>
 
         {nobodyElse ? (
             <>
-                {renderGiveForm(FREE_ACCESS_FORM) && <section className="card">{renderGiveForm(FREE_ACCESS_FORM)}</section>}
                 <EmptyState
                     titleKey="pages.zevSettings.parties.noContacts"
                     descriptionKey="pages.zevSettings.parties.contactsHint"
                     actions={canManage ? [
                         { labelKey: 'pages.zevSettings.parties.addContact', variant: 'primary', icon: faPlus, onClick: () => openNewContact() },
-                        { labelKey: 'pages.zevSettings.access.add', variant: 'secondary', onClick: () => setGivingAccessTo(FREE_ACCESS_FORM) },
+                        { labelKey: 'pages.zevSettings.access.add', variant: 'secondary', onClick: () => setGivingAccessTo(null) },
                     ] : undefined}
                 />
             </>
@@ -324,7 +324,7 @@ export function ZevPartiesSection({ zevId, canManage }: Props) {
                     </div>
                     {canManage && (
                         <div className="actions-row actions-row-wrap">
-                            <button type="button" className="button button-secondary" onClick={() => setGivingAccessTo(FREE_ACCESS_FORM)}>
+                            <button type="button" className="button button-secondary" onClick={() => setGivingAccessTo(null)}>
                                 {t('pages.zevSettings.access.add')}
                             </button>
                             <button type="button" className="button button-primary" onClick={() => openNewContact()}>
@@ -334,7 +334,6 @@ export function ZevPartiesSection({ zevId, canManage }: Props) {
                         </div>
                     )}
                 </div>
-                {renderGiveForm(FREE_ACCESS_FORM)}
                 <table role="table">
                     <thead role="rowgroup">
                         <tr role="row">
@@ -369,7 +368,7 @@ export function ZevPartiesSection({ zevId, canManage }: Props) {
                             const editable = canManage && party.participations.length === 0
                             const described = describeAccess({
                                 t, settings, entries: entriesOf(party), party, canManage, actions: accessActions,
-                                shownEmail: party.email, onGive: (id) => setGivingAccessTo(`contact:${id}`),
+                                shownEmail: party.email, onGive: setGivingAccessTo,
                             })
                             const menuItems = [...described.menuItems]
                             if (editable && party.roles.length === 0 && entriesOf(party).length === 0) {
@@ -428,7 +427,6 @@ export function ZevPartiesSection({ zevId, canManage }: Props) {
                                             </>
                                         ),
                                     }}
-                                    form={renderGiveForm(`contact:${party.id}`)}
                                 />
                             )
                         })}
@@ -438,6 +436,14 @@ export function ZevPartiesSection({ zevId, canManage }: Props) {
             </section>
         )}
 
+        {canManage && givingAccessTo !== undefined && (
+            <GiveAccessModal
+                parties={parties}
+                actions={accessActions}
+                initialPartyId={givingAccessTo ?? undefined}
+                onDone={() => setGivingAccessTo(undefined)}
+            />
+        )}
         <PartyFormModal
             isOpen={partyModalOpen}
             party={editingParty}
@@ -467,23 +473,16 @@ function RowMenu({ items }: { items: ActionMenuItem[] }) {
     )
 }
 
-/** One person of the contacts table (and the form that opened under it). */
-function PersonRows({ cells, form }: { cells: { who: ReactNode; access: ReactNode; actions: ReactNode }; form?: ReactNode }) {
+/** One person of the contacts table. */
+function PersonRows({ cells }: { cells: { who: ReactNode; access: ReactNode; actions: ReactNode } }) {
     return (
-        <>
-            <tr role="row" className="people-row">
-                <td role="cell" className="people-row-who">{cells.who}</td>
-                <td role="cell" className="people-row-access">{cells.access}</td>
-                <td role="cell" className="people-actions-cell">
-                    <div className="people-row-actions">{cells.actions}</div>
-                </td>
-            </tr>
-            {form ? (
-                <tr role="row" className="people-form-row">
-                    <td role="cell" colSpan={3}>{form}</td>
-                </tr>
-            ) : null}
-        </>
+        <tr role="row" className="people-row">
+            <td role="cell" className="people-row-who">{cells.who}</td>
+            <td role="cell" className="people-row-access">{cells.access}</td>
+            <td role="cell" className="people-actions-cell">
+                <div className="people-row-actions">{cells.actions}</div>
+            </td>
+        </tr>
     )
 }
 
@@ -596,11 +595,10 @@ interface SingleHolderRoleProps {
     onNewContact: (onCreated: (id: string) => void) => void
     /** The holder's access in OpenZEV, shown on its row. */
     accessFor: AccessFor
-    renderGiveForm: (where: string) => ReactNode
 }
 
 /** The issuer or the representative: today's holder, what is scheduled, the history, and the change action. */
-function SingleHolderRole({ role, rows, parties, canManage, busy, onAssign, onNewContact, accessFor, renderGiveForm }: SingleHolderRoleProps) {
+function SingleHolderRole({ role, rows, parties, canManage, busy, onAssign, onNewContact, accessFor }: SingleHolderRoleProps) {
     const { t } = useTranslation()
     const { settings } = useAppSettings()
     const [changing, setChanging] = useState(false)
@@ -613,7 +611,7 @@ function SingleHolderRole({ role, rows, parties, canManage, busy, onAssign, onNe
         row.valid_to ? t('pages.zevSettings.access.until', { date: formatShortDate(row.valid_to, settings) }) : null,
     ].filter(Boolean).join(' · ')
     const changeKey = `pages.zevSettings.parties.${current || upcoming.length ? 'change' : 'set'}.${role}`
-    const access = current ? accessFor(current.party, role, true) : null
+    const access = current ? accessFor(current.party, true) : null
 
     return (
         <div className="zev-parties-block">
@@ -636,7 +634,6 @@ function SingleHolderRole({ role, rows, parties, canManage, busy, onAssign, onNe
                         status={access.status}
                         actions={<>{access.primary}<RowMenu items={access.menuItems} /></>}
                     />
-                    {renderGiveForm(`${role}:${current.party}`)}
                 </>
             ) : role === 'issuer' ? (
                 // Documents carry only the community's name until someone issues them: a problem with its fix beside it.
@@ -710,20 +707,19 @@ interface LandownersProps {
     buildings: Building[]
     onAssign: (party: string, validFrom: string, building?: string | null) => Promise<unknown>
     onSetBuilding: (row: ZevPartyRole, building: string | null) => Promise<unknown>
+    savingBuilding: boolean
     onEnd: (row: ZevPartyRole, lastDay: string) => Promise<unknown>
     onNewContact: (onCreated: (id: string) => void) => void
     /** The landowner's access in OpenZEV, shown on its row (a landowner gets none by its role). */
     accessFor: AccessFor
-    renderGiveForm: (where: string) => ReactNode
 }
 
-function Landowners({ rows, parties, canManage, busy, buildings, onAssign, onSetBuilding, onEnd, onNewContact, accessFor, renderGiveForm }: LandownersProps) {
+function Landowners({ rows, parties, canManage, busy, buildings, onAssign, onSetBuilding, savingBuilding, onEnd, onNewContact, accessFor }: LandownersProps) {
     const { t } = useTranslation()
     const { settings } = useAppSettings()
     const [adding, setAdding] = useState(false)
     const [ending, setEnding] = useState<string | null>(null)
-    const [settingBuilding, setSettingBuilding] = useState<string | null>(null)
-    const [pickedBuilding, setPickedBuilding] = useState('')
+    const [settingBuilding, setSettingBuilding] = useState<ZevPartyRole | null>(null)
     const [lastDay, setLastDay] = useState(todayBusinessIso())
     const today = todayBusinessIso()
     const listed = rows
@@ -760,7 +756,7 @@ function Landowners({ rows, parties, canManage, busy, buildings, onAssign, onSet
             {listed.length > 0 && (
                 <ul className="zev-role-list">
                     {listed.map((row) => {
-                        const access = accessFor(row.party, 'landowner')
+                        const access = accessFor(row.party)
                         const open = canManage && row.valid_to === null
                         const menuItems: ActionMenuItem[] = [...access.menuItems]
                         if (open) {
@@ -782,11 +778,11 @@ function Landowners({ rows, parties, canManage, busy, buildings, onAssign, onSet
                                     status={access.status}
                                     actions={
                                         <>
-                                            {open && buildings.length > 0 && settingBuilding !== row.id && (
+                                            {open && buildings.length > 0 && (
                                                 <button
                                                     type="button"
                                                     className="button button-secondary button-compact"
-                                                    onClick={() => { setPickedBuilding(row.building ?? ''); setSettingBuilding(row.id) }}
+                                                    onClick={() => setSettingBuilding(row)}
                                                 >
                                                     {t(row.building ? 'pages.zevSettings.parties.changeBuilding' : 'pages.zevSettings.parties.setBuilding')}
                                                 </button>
@@ -796,34 +792,6 @@ function Landowners({ rows, parties, canManage, busy, buildings, onAssign, onSet
                                         </>
                                     }
                                 />
-                                {open && settingBuilding === row.id && (
-                                    <form
-                                        className="zev-role-inline-form"
-                                        onSubmit={(event) => {
-                                            event.preventDefault()
-                                            void onSetBuilding(row, pickedBuilding || null).then(
-                                                () => setSettingBuilding(null),
-                                                () => undefined,
-                                            )
-                                        }}
-                                    >
-                                        <label className="zev-parties-inline-date">
-                                            <span>{t('pages.zevSettings.parties.landownerBuilding')}</span>
-                                            <select className="select-compact" value={pickedBuilding} disabled={busy} onChange={(event) => setPickedBuilding(event.target.value)}>
-                                                <option value="">{t('pages.zevSettings.parties.buildingNotSpecified')}</option>
-                                                {buildings.map((candidate) => (
-                                                    <option key={candidate.id} value={candidate.id}>{candidate.name}</option>
-                                                ))}
-                                            </select>
-                                        </label>
-                                        <button type="submit" className="button button-primary button-compact" disabled={busy}>
-                                            {t('common.save')}
-                                        </button>
-                                        <button type="button" className="button button-secondary button-compact" onClick={() => setSettingBuilding(null)}>
-                                            {t('common.cancel')}
-                                        </button>
-                                    </form>
-                                )}
                                 {open && ending === row.id && (
                                     <form
                                         className="zev-role-inline-form"
@@ -844,12 +812,71 @@ function Landowners({ rows, parties, canManage, busy, buildings, onAssign, onSet
                                         </button>
                                     </form>
                                 )}
-                                {renderGiveForm(`landowner:${row.party}`)}
                             </li>
                         )
                     })}
                 </ul>
             )}
+            {canManage && settingBuilding && (
+                <LandownerBuildingModal
+                    row={settingBuilding}
+                    buildings={buildings}
+                    pending={savingBuilding}
+                    onSave={(building) => onSetBuilding(settingBuilding, building)}
+                    onClose={() => setSettingBuilding(null)}
+                />
+            )}
         </div>
+    )
+}
+
+function LandownerBuildingModal({ row, buildings, pending, onSave, onClose }: {
+    row: ZevPartyRole
+    buildings: Building[]
+    pending: boolean
+    onSave: (building: string | null) => Promise<unknown>
+    onClose: () => void
+}) {
+    const { t } = useTranslation()
+    const [building, setBuilding] = useState(row.building ?? '')
+    const errors = useFormErrors()
+    const buildingField = errors.field('building')
+
+    return (
+        <FormModal
+            isOpen
+            title={t(row.building ? 'pages.zevSettings.parties.changeBuilding' : 'pages.zevSettings.parties.setBuilding')}
+            onClose={onClose}
+            size="xs"
+            saving={pending}
+        >
+            <form id={errors.formId} className="page-stack" onSubmit={(event) => {
+                event.preventDefault()
+                if (pending) return
+                errors.reset()
+                void onSave(building || null).then(
+                    onClose,
+                    (error) => errors.showApiError(error, t('pages.zevSettings.parties.saveFailed'), ['building']),
+                )
+            }}>
+                <label>
+                    <span>{t('pages.zevSettings.parties.landownerBuilding')}</span>
+                    <select
+                        value={building}
+                        disabled={pending}
+                        onChange={(event) => { setBuilding(event.target.value); errors.clearField('building') }}
+                        {...buildingField.controlProps}
+                    >
+                        <option value="">{t('pages.zevSettings.parties.buildingNotSpecified')}</option>
+                        {buildings.map((candidate) => (
+                            <option key={candidate.id} value={candidate.id}>{candidate.name}</option>
+                        ))}
+                    </select>
+                    <FormFieldError {...buildingField} />
+                </label>
+                {errors.message && <Notice tone="error">{errors.message}</Notice>}
+                <FormModalFooter onCancel={onClose} isPending={pending} submitLabel={t('common.save')} />
+            </form>
+        </FormModal>
     )
 }

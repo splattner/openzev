@@ -20,52 +20,59 @@ test.afterEach(async ({ page }) => {
     expect(apiErrors.get(page)).toEqual([])
 })
 
-test('French VAT fields stay aligned when help wraps and stack on a narrow form', async ({ page }) => {
-    await page.setViewportSize({ width: 900, height: 900 })
-    await page.route('**/api/v1/auth/vat-rates/', route => route.fulfill({ json: pageOf([
-        { id: 1, rate: '0.0810', valid_from: '2026-01-01', valid_to: null },
-    ]) }))
+test('VAT create and edit use the same compact form and guard the draft', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-07T12:00:00Z'))
+    const rate = { id: 1, rate: '0.0770', valid_from: '2026-01-01', valid_to: null }
+    await page.route('**/api/v1/auth/vat-rates/', route => route.fulfill({ json: pageOf([rate]) }))
     await page.goto('/admin/system-settings?tab=vat')
-    await expect(page.getByRole('cell', { name: '8.10%', exact: true })).toBeVisible()
+    await expect(page.getByRole('cell', { name: "7.70% En vigueur aujourd'hui", exact: true })).toBeVisible()
 
-    const form = page.locator('main form')
-    const controls = form.getByRole('spinbutton').or(form.locator('button[data-dates-input]'))
+    const add = page.getByRole('button', { name: 'Ajouter un taux TVA' })
+    await expect(page.getByRole('spinbutton')).toHaveCount(0)
+    await add.click()
+    const modal = page.locator('.form-modal')
+    const form = modal.locator('form')
+    const rateField = form.getByRole('spinbutton')
+    const controls = rateField.or(form.locator('button[data-dates-input]'))
+    await expect(modal).toHaveAccessibleName('Ajouter un taux TVA')
+    await expect(rateField).toHaveValue('8.1')
     await expect(controls).toHaveCount(3)
-    await page.evaluate(() => document.fonts.ready)
 
-    // Keep the wrap case reproducible when the production translations change.
-    const [rateLines, startLines] = await form.locator('label > small').evaluateAll(([rateHelp, startHelp]) => {
-        rateHelp.textContent = 'Saisissez directement le pourcentage (exemple : 8.1).'
-        startHelp.textContent = 'Premier jour d’application.'
-        return [rateHelp, startHelp].map(help => {
-            const range = document.createRange()
-            range.selectNodeContents(help)
-            return new Set(Array.from(range.getClientRects(), rect => rect.top)).size
-        })
-    })
-    expect(rateLines).toBeGreaterThan(startLines)
-    const [rate, startDate] = await positions(controls)
-    expect(rate.x).toBeLessThan(startDate.x)
-    expect(Math.abs(rate.y - startDate.y), 'VAT control top difference in pixels').toBeLessThanOrEqual(1)
+    for (const width of [1440, 400]) {
+        await page.setViewportSize({ width, height: 900 })
+        const [first, second, third] = await positions(controls)
+        expect(Math.max(first.x, second.x, third.x) - Math.min(first.x, second.x, third.x)).toBeLessThanOrEqual(1)
+        expect(first.y).toBeLessThan(second.y)
+        expect(second.y).toBeLessThan(third.y)
+        expect(await horizontalOverflow(modal), `VAT dialog at ${width}px`).toBeLessThanOrEqual(0)
+    }
 
-    await page.setViewportSize({ width: 1440, height: 900 })
-    const [left, middle, right] = await positions(controls)
-    expect(Math.max(left.y, middle.y, right.y) - Math.min(left.y, middle.y, right.y)).toBeLessThanOrEqual(1)
-    expect(left.x).toBeLessThan(middle.x)
-    expect(middle.x).toBeLessThan(right.x)
+    await rateField.click()
+    await rateField.fill('8.10001')
+    await modal.getByRole('button', { name: 'Créer le taux TVA' }).click()
+    await expect(rateField).toHaveAccessibleDescription(/quatre décimales/)
+    await expect(rateField).toBeFocused()
 
-    await page.setViewportSize({ width: 400, height: 900 })
-    const [first, second, third] = await positions(controls)
-    expect(Math.max(first.x, second.x, third.x) - Math.min(first.x, second.x, third.x)).toBeLessThanOrEqual(1)
-    expect(first.y).toBeLessThan(second.y)
-    expect(second.y).toBeLessThan(third.y)
-    expect(await horizontalOverflow(form), 'VAT at a 400px viewport').toBeLessThanOrEqual(0)
+    await rateField.fill('101')
+    await modal.getByRole('button', { name: 'Créer le taux TVA' }).click()
+    await expect(rateField).toHaveAttribute('aria-invalid', 'true')
+    await expect(rateField).toBeFocused()
+    await modal.getByRole('button', { name: 'Annuler', exact: true }).click()
+    const discard = page.locator('.confirm-dialog')
+    await discard.getByRole('button', { name: 'Continuer la modification' }).click()
+    await expect(rateField).toHaveValue('101')
+    await modal.getByRole('button', { name: 'Annuler', exact: true }).click()
+    await discard.getByRole('button', { name: 'Abandonner' }).click()
+    await expect(add).toBeFocused()
 
-    await form.evaluate(element => { element.style.maxWidth = '180px' })
-    expect(await horizontalOverflow(form), 'VAT in a 180px form').toBeLessThanOrEqual(0)
+    await page.getByRole('button', { name: /^Modifier.*7\.70%/ }).click()
+    await expect(modal).toHaveAccessibleName('Modifier le taux TVA')
+    await expect(rateField).toHaveValue('7.7')
+    await modal.getByRole('button', { name: 'Annuler', exact: true }).click()
+    await expect(modal).toHaveCount(0)
 })
 
-test('the backup schedule fits two columns sooner than jobs and restore', async ({ page }) => {
+test('the backup schedule and restore reflow and Back up now opens a compact dialog', async ({ page }) => {
     const destination = 'Sauvegarde hebdomadaire hors site'
     const completedAt = '2026-10-01T04:01:00Z'
     const responses = {
@@ -87,29 +94,32 @@ test('the backup schedule fits two columns sooner than jobs and restore', async 
     await page.goto('/admin/system-settings?tab=backup')
     const select = (name: string) => page.getByRole('combobox', { name, exact: true })
     const formOf = (control: Locator) => page.locator('main form').filter({ has: control })
-    const scope = select('Ce qui est sauvegardé')
     const frequency = select('Répétition')
     const backup = select('Sauvegarde')
-    await scope.selectOption('zev')
     await expect(backup.getByRole('option', { name: destination })).toHaveCount(1)
     await page.evaluate(() => document.fonts.ready)
 
-    // Two compact tracks fit at 390px of form width. Two default or wide tracks need more room.
-    const forms = { Schedule: formOf(frequency), Jobs: formOf(scope), Restore: formOf(backup) }
+    const forms = { Schedule: formOf(frequency), Restore: formOf(backup) }
     for (const form of Object.values(forms)) {
         await form.evaluate(element => { element.style.maxWidth = '390px' })
     }
-    await expect(forms.Jobs.getByRole('combobox')).toHaveCount(3)
     const [frequencyPosition, weekday] = await positions(frequency.or(select('Le')))
-    const [scopePosition, jobCommunity] = await positions(forms.Jobs.getByRole('combobox'))
     const [backupPosition, restoreCommunity] = await positions(forms.Restore.getByRole('combobox'))
     expect(Math.abs(frequencyPosition.y - weekday.y)).toBeLessThanOrEqual(1)
     expect(weekday.x).toBeGreaterThan(frequencyPosition.x)
-    expect(jobCommunity.y).toBeGreaterThan(scopePosition.y)
     expect(restoreCommunity.y).toBeGreaterThan(backupPosition.y)
 
     await page.setViewportSize({ width: 400, height: 900 })
     for (const [name, form] of Object.entries(forms)) {
         expect(await horizontalOverflow(form), `${name} at a 400px viewport`).toBeLessThanOrEqual(0)
     }
+
+    await page.getByRole('button', { name: 'Sauvegarder maintenant' }).click()
+    const modal = page.getByRole('dialog', { name: 'Sauvegarder maintenant' })
+    await modal.getByRole('combobox', { name: 'Ce qui est sauvegardé' }).selectOption('zev')
+    const controls = modal.getByRole('combobox')
+    await expect(controls).toHaveCount(3)
+    const [scopePosition, jobCommunity] = await positions(controls)
+    expect(jobCommunity.y).toBeGreaterThan(scopePosition.y)
+    expect(await horizontalOverflow(modal), 'Backup job dialog at a 400px viewport').toBeLessThanOrEqual(0)
 })

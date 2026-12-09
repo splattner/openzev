@@ -176,7 +176,7 @@ always name whoever held a role on their own date:
   so until one is set.
 - **Add landowner** adds a party from a date, optionally with the building it
   owns; **Set building** / **Change building** on a landowner's row links or
-  re-links it (choose the building, then **Save**), and **End** asks for the
+  re-links it (choose the building in the dialog, then **Save**), and **End** asks for the
   landowner's last day and a confirmation. **End** appears as a button or under
   **⋯** when the row also has access actions. A party that owns two
   buildings has two landowner rows. Ending a role before it started removes
@@ -197,8 +197,8 @@ Every person on the tab shows its access to OpenZEV on its own row:
 - **Landowners and other people** — **Manages in OpenZEV** (through a role),
   **Manage** or **Read only** with the login, or **No access to OpenZEV**.
   Without access, press **Give access** (or **Invite**, when the person has no
-  login yet — the invitation goes to the email address on the person): a form
-  opens under the person and asks for the level (**Manage** or **Read only**)
+  login yet — the invitation goes to the email address on the person): a dialog
+  opens with the person selected and asks for the level (**Manage** or **Read only**)
   and, optionally, an end date. With access, the **⋯** menu on the row has
   **Make manager** / **Make viewer** (making a manager a viewer asks for
   confirmation), **Resend invitation** for an invitation that has not been
@@ -223,7 +223,7 @@ who has access: a participant given read-only access, or a login added by email
 with a contact person); the pencil on a contact's row edits it, and a contact that holds no role
 and has no access can be removed with the **Delete** trash icon on its row. In a role's party picker, **New contact…** creates one on the spot.
 
-**Give access** in the header adds someone who is not listed yet: pick a
+**Give access** in the header opens the same dialog. To add someone, pick a
 **party of the community** or enter an **email address**, choose **Manage** or
 **Read only** and, if the access should end, a last day. Someone with an
 OpenZEV login gets access straight away and a notice by email; anyone else
