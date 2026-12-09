@@ -295,9 +295,17 @@ time**. What matters on import is how a timestamp in your file is read:
 - A daily-profile row has 92 quarter-hours on the March day, 96 on ordinary
   days and 100 on the October day. On the March day, a 96-column row may leave
   the missing 02:00 hour empty (or 0), or leave the last four columns empty.
-  For a full October day, supply 100 interval columns and leave individual
-  cells blank where values are unavailable. The importer reads all 100 when
-  the October row supplies them, even if **Intervals per row** is set to 96.
+  A full October day needs 100 quarter-hour columns or 25 hourly columns
+  in chronological order, including both occurrences of the 02:00 hour.
+  Keep a blank cell for each missing reading. A daily total such as
+  `Summe` cannot fill a missing interval.
+- If the October row has time headings in order, such as `02:00 CEST`
+  followed by `02:00 CET` in an hourly file, you can keep the ordinary-day
+  setting for **Intervals per row**. For a file without time headings,
+  check that the October row contains all the intervals, then import it
+  separately with **Intervals per row** set to 100 or 25. Keep any declared
+  total column in its own field, even if its value is blank.
+
 
 The import protocol shows which zone each CSV import used.
 

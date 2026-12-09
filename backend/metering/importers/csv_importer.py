@@ -51,6 +51,18 @@ MAX_XLSX_MEMBERS = 200
 MAX_XLSX_RATIO = 500
 _DUPLICATE_READING = "Duplicate reading for metering_point + timestamp + direction."
 FORMAT_PROFILES = ("standard", "daily_15min")
+_TIME_LABEL_RE = re.compile(
+    r"(?!24:(?!00))([01]?\d|2[0-4]):([0-5]\d)(?::00)?"
+    r"(?:\s*(CEST|CET|MESZ|MEZ|\+(?:[01]\d|2[0-3]):?[0-5]\d)|"
+    r"\s+(-(?:[01]\d|2[0-3]):?[0-5]\d))?",
+    re.IGNORECASE,
+)
+_TOTAL_LABEL_RE = re.compile(
+    r"(?:sum|somme|summe|tagessumme|tagestotal|gesamtsumme|total|daily total|day total|totale)"
+    r"(?:\s*(?:kwh|\(kwh\)|\[kwh\]))?",
+    re.IGNORECASE,
+)
+_NORMAL_DAY = timedelta(hours=24)
 
 DEFAULT_COLUMN_MAP = {
     "meter_id": "meter_id",
@@ -194,13 +206,14 @@ def _coerce_timestamp_timezone(value):
 def _day_length_error(window, slots, provided):
     length = window.end - window.start
     kind = ""
-    if length < timedelta(hours=24):
+    if length < _NORMAL_DAY:
         kind = " (DST start)"
-    elif length > timedelta(hours=24):
+    elif length > _NORMAL_DAY:
         kind = " (DST end)"
+    unit = "interval columns" if length > _NORMAL_DAY else "values"
     return (
         f"{window.day.isoformat()} has {slots} intervals in Swiss time{kind}, "
-        f"but the row has {provided} values."
+        f"but the row has {provided} {unit}."
     )
 
 
@@ -208,9 +221,7 @@ def _fit_daily_values(values, window, interval_minutes, local):
     """Fit (direction, energy) pairs and blank slots to the local day.
 
     Trim surplus trailing blanks before dropping a blank or zero-filled
-    spring DST gap. On a 25-hour day, reject counts from an ordinary day's
-    slot count up to the full day's count, excluding the full count. UTC rows,
-    intervals that do not tile the day, and partial days pass through unchanged.
+    spring DST gap. UTC rows and intervals that do not tile the day skip fitting.
     """
     if all(value is None for value in values):
         return None, "Row contains no interval values."
@@ -227,7 +238,7 @@ def _fit_daily_values(values, window, interval_minutes, local):
         while len(fitted) > slots and fitted[-1] is None:
             fitted.pop()
         hour = timedelta(hours=1)
-        if len(fitted) > slots and length < timedelta(hours=24) and not hour % interval:
+        if len(fitted) > slots and length < _NORMAL_DAY and not hour % interval:
             per_hour = hour // interval
             first = 2 * per_hour
             gap_values = (value for value in fitted[first:first + per_hour] if value is not None)
@@ -236,8 +247,6 @@ def _fit_daily_values(values, window, interval_minutes, local):
         if len(fitted) > slots:
             return None, _day_length_error(window, slots, provided)
         return fitted, None
-    if slots > provided >= timedelta(hours=24) // interval:
-        return None, _day_length_error(window, slots, provided)
     return values, None
 
 
@@ -246,11 +255,14 @@ class Table:
     """A parsed spreadsheet: column labels plus rows of raw cell values.
 
     Rows are padded to ``width`` so positional access is always safe. Labels are
-    kept as read — strings for a headered file, integers for a headerless one.
+    kept as read — strings for CSV headers, native cells for Excel headers and
+    integers for headerless files. ``row_widths`` records CSV record widths or
+    the rectangular row widths returned by the Excel reader.
     """
 
     columns: list = field(default_factory=list)
     rows: list = field(default_factory=list)
+    row_widths: list[int] = field(default_factory=list)
 
     @property
     def width(self):
@@ -291,7 +303,7 @@ def _build_table(raw_rows, *, has_header):
         list(row) + [None] * (width - len(row)) if len(row) < width else list(row)
         for row in data
     ]
-    return Table(columns=columns, rows=rows)
+    return Table(columns=columns, rows=rows, row_widths=[len(row) for row in data])
 
 
 def _read_csv_table(file, *, has_header, delimiter, limit=None):
@@ -795,16 +807,80 @@ def _contiguous_day_ranges(windows):
     return ranges
 
 
-def _daily_read_count(values_count, window, interval_minutes, local, available_columns):
-    """Read the configured count unless the row has room for a longer civil day."""
-    if local:
-        interval = timedelta(minutes=interval_minutes)
-        length = window.end - window.start
-        if not length % interval:
-            slots = length // interval
-            if slots > values_count and available_columns >= slots:
-                return slots
-    return values_count
+@dataclass(frozen=True)
+class DailyLayout:
+    """Clock headings and the first known non-interval column, relative to energy_start."""
+
+    clock_labels: tuple[re.Match[str] | None, ...]
+    stop: int | None
+
+
+def _daily_layout(table, resolved_cols, has_header):
+    start = resolved_cols["energy_start"]
+    stop = min(
+        (pos - start for key, pos in resolved_cols.items() if key != "energy_start" and pos is not None and pos >= start),
+        default=None,
+    )
+    labels = []
+    if has_header:
+        end = start + stop if stop is not None else table.width
+        for offset, cell in enumerate(table.columns[start:end]):
+            label = "" if _is_missing(cell) else str(cell).strip()
+            if _TOTAL_LABEL_RE.fullmatch(label):
+                stop = offset
+                break
+            labels.append(_TIME_LABEL_RE.fullmatch(label))
+    return DailyLayout(tuple(labels), stop)
+
+
+def _matches_clock_sequence(labels, window, interval, *, end_labels):
+    """Check the clock headings for intervals in chronological UTC order."""
+    for index, label in enumerate(labels, start=int(end_labels)):
+        if label is None:
+            return False
+        instant = window.start + index * interval
+        local = instant.astimezone(TIMESTAMP_TIMEZONES[DEFAULT_TIMESTAMP_TIMEZONE])
+        hour, minute, zone, negative_offset = label.groups()
+        expected_hour = 24 if int(hour) == 24 and instant == window.end else local.hour
+        if (int(hour), int(minute)) != (expected_hour, local.minute):
+            return False
+        zone = (zone or negative_offset or "").upper()
+        if zone:
+            zone = {"MEZ": "CET", "MESZ": "CEST"}.get(zone, zone)
+            if zone.replace(":", "") not in (local.tzname(), local.strftime("%z")):
+                return False
+    return True
+
+
+def _daily_read_count(layout, window, interval, values_count, available, fall_back_slots):
+    """Select the interval count and report any conflicting layout."""
+    stop = layout.stop
+    if stop is not None and (stop < values_count or (fall_back_slots and stop < fall_back_slots)):
+        if fall_back_slots and stop < fall_back_slots:
+            return stop, _day_length_error(window, fall_back_slots, stop)
+        return stop, f"Non-interval column at slot {stop + 1} overlaps the configured interval columns."
+
+    if not fall_back_slots:
+        return values_count, None
+
+    labels = layout.clock_labels[:fall_back_slots]
+    if any(labels):
+        if len(labels) < fall_back_slots:
+            return values_count, _day_length_error(window, fall_back_slots, len(labels))
+        if not any(_matches_clock_sequence(labels, window, interval, end_labels=end) for end in (False, True)):
+            return values_count, (
+                f"{window.day.isoformat()} needs {fall_back_slots} interval columns in Swiss time (DST end), "
+                "with both occurrences of the repeated hour in chronological order."
+            )
+    elif values_count < fall_back_slots:
+        error = _day_length_error(window, fall_back_slots, values_count)
+        if available >= fall_back_slots:
+            error += " Set Intervals per row to the full count after verifying the extra columns are intervals."
+        return values_count, error
+
+    if stop == fall_back_slots == available:
+        return available, "Missing trailing column on the fall-back row. Keep empty fields in their declared positions."
+    return max(values_count, fall_back_slots), None
 
 
 def _parse_daily_values(row, start_pos, values_count, meter_type, explicit_direction):
@@ -815,7 +891,7 @@ def _parse_daily_values(row, start_pos, values_count, meter_type, explicit_direc
     if required_end > width:
         error = (
             f"Missing interval column at position {width} "
-            f"(slot {width - start_pos + 1}/{values_count})."
+            f"(slot {max(1, width - start_pos + 1)}/{values_count})."
         )
     values: list = []
     for raw_energy in row[start_pos:required_end]:
@@ -833,13 +909,23 @@ def _parse_daily_values(row, start_pos, values_count, meter_type, explicit_direc
     return values, error
 
 
-def _interpret_daily_row(row, *, resolved_cols, window, local, interval_minutes, values_count, meter_type):
+def _interpret_daily_row(
+    row, *, row_width, resolved_cols, window, local, interval_minutes, values_count, layout, meter_type,
+):
     """Return validated UTC slots, source directions, and the row error, if any."""
     start_pos = resolved_cols["energy_start"]
-    count = _daily_read_count(values_count, window, interval_minutes, local, len(row) - start_pos)
+    interval = timedelta(minutes=interval_minutes)
+    length = window.end - window.start
+    long_day = local and length > _NORMAL_DAY and not length % interval
+    fall_back_slots = length // interval if long_day and values_count * interval >= _NORMAL_DAY else None
+    count, layout_error = _daily_read_count(
+        layout, window, interval, values_count, max(0, row_width - start_pos), fall_back_slots,
+    )
     explicit_direction, direction_error = _row_direction(row, resolved_cols)
     inference_type = meter_type if meter_type is not None else "consumption"
-    values, error = _parse_daily_values(row, start_pos, count, inference_type, explicit_direction)
+    interval_row = row[:row_width] if long_day and row_width < len(row) else row
+    values, error = _parse_daily_values(interval_row, start_pos, count, inference_type, explicit_direction)
+    error = error or layout_error
     # Day-level hints include parseable cells even when validation or DST fitting drops them.
     directions = set()
     if direction_error is None:
@@ -998,6 +1084,7 @@ def preview_csv(
     is_daily = format_profile == "daily_15min"
     reader = TimestampReader(timestamp_format, timestamp_timezone)
     if is_daily:
+        layout = _daily_layout(table, resolved_cols, has_header)
         known = _prefetch_daily_existing(
             table, resolved_cols, meter_lookup, reader,
         )
@@ -1053,11 +1140,13 @@ def preview_csv(
             if deep and window is not None:
                 daily = _interpret_daily_row(
                     row,
+                    row_width=table.row_widths[idx],
                     resolved_cols=resolved_cols,
                     window=window,
                     local=reader.is_local,
                     interval_minutes=interval_minutes,
                     values_count=values_count,
+                    layout=layout,
                     meter_type=mp.meter_type if mp is not None else None,
                 )
                 source_directions = daily.source_directions
@@ -1279,13 +1368,15 @@ def _import_table_rows(
     errors: list[dict] = []
     is_daily = format_profile == "daily_15min"
     gap_fill = is_daily and not overwrite_existing
+    reader = TimestampReader(timestamp_format, timestamp_timezone)
+    if is_daily:
+        layout = _daily_layout(table, resolved_cols, has_header)
     # Gap-fill skips reading keys in the database or written earlier in this file.
     known: set = set()
     if gap_fill:
         known = _prefetch_daily_existing(
-            table, resolved_cols, meter_lookup, TimestampReader(timestamp_format, timestamp_timezone),
+            table, resolved_cols, meter_lookup, reader,
         )
-    reader = TimestampReader(timestamp_format, timestamp_timezone)
     # Zero-energy rows inside the spring DST gap, per civil day.
     dst_gap_skipped: dict = {}
     # Committed billable-slot changes in SDAT reading_changes shape, consumed
@@ -1319,11 +1410,13 @@ def _import_table_rows(
                 window = reader.day_window(row[resolved_cols["timestamp"]])
                 daily = _interpret_daily_row(
                     row,
+                    row_width=table.row_widths[idx],
                     resolved_cols=resolved_cols,
                     window=window,
                     local=reader.is_local,
                     interval_minutes=interval_minutes,
                     values_count=values_count,
+                    layout=layout,
                     meter_type=mp.meter_type,
                 )
                 if daily.error is not None:

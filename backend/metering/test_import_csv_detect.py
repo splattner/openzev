@@ -1,7 +1,8 @@
 """Import-settings detection: what the wizard pre-fills from the file itself."""
 
 import io
-from datetime import datetime
+from datetime import datetime, timezone
+from decimal import Decimal
 
 import openpyxl
 from django.core.files.uploadedfile import SimpleUploadedFile
@@ -10,7 +11,8 @@ from rest_framework.test import APIClient
 
 from accounts.models import UserRole
 from metering.importers.csv_importer import _read_table
-from metering.testing import detect_csv, preview_csv
+from metering.models import MeterReading
+from metering.testing import detect_csv, preview_csv, upload_csv
 from testing.helpers import authenticate as auth, make_user, create_managed_zev
 from zev.models import MeteringPoint, MeteringPointType
 
@@ -36,23 +38,19 @@ class DetectCsvSettingsTests(TestCase):
         self.assertEqual(resp.status_code, 200, resp.data)
         return resp.data
 
+    def import_fields(self, settings):
+        columns = settings["column_map"]
+        return {
+            "zev_id": str(self.zev.id),
+            **{key: settings[key] for key in (
+                "has_header", "delimiter", "format_profile", "timestamp_format", "interval_minutes", "values_count",
+            )},
+            **{f"col_{key}": value for key, value in columns.items() if value},
+        }
+
     def assert_preview_is_clean(self, content, settings):
         """The detected settings must actually parse the file they came from."""
-        columns = settings["column_map"]
-        fields = {f"col_{key}": value for key, value in columns.items() if value}
-        resp = preview_csv(
-            self.client,
-            "data.csv",
-            content.encode(),
-            zev_id=str(self.zev.id),
-            has_header=str(settings["has_header"]).lower(),
-            delimiter=settings["delimiter"],
-            format_profile=settings["format_profile"],
-            timestamp_format=settings["timestamp_format"],
-            interval_minutes=settings["interval_minutes"],
-            values_count=settings["values_count"],
-            **fields,
-        )
+        resp = preview_csv(self.client, "data.csv", content.encode(), **self.import_fields(settings))
         self.assertEqual(resp.status_code, 200, resp.data)
         self.assertEqual(resp.data["errors"], [])
         self.assertEqual(resp.data["summary"]["missing_metering_points"], 0)
@@ -89,7 +87,7 @@ class DetectCsvSettingsTests(TestCase):
         self.assertEqual(settings["column_map"]["energy_kwh"], "2")
         self.assert_preview_is_clean(content, settings)
 
-    def test_daily_file_with_a_100_value_dst_end_day_previews_clean(self):
+    def test_mixed_headerless_daily_file_requires_confirmation_for_the_fall_back_day(self):
         # A headerless export: 96 values a day, 100 on the 25-hour autumn day.
         def row(day, slots):
             return ";".join(["M1", "1-1:1.29.0*255", "KWH", day, *["0.25"] * slots])
@@ -98,7 +96,29 @@ class DetectCsvSettingsTests(TestCase):
         settings = self.detect(content)["settings"]
         self.assertEqual(settings["format_profile"], "daily_15min")
         self.assertEqual(settings["values_count"], 96)
+        response = preview_csv(self.client, "data.csv", content.encode(), **self.import_fields(settings))
+        self.assertEqual([error["row"] for error in response.data["errors"]], [25])
+        self.assertIn("Set Intervals per row to the full count", response.data["errors"][0]["error"])
+
+    def test_detector_does_not_guess_a_full_unlabelled_fall_back_count(self):
+        content = _daily_rows(days=("25.10.2026", "25.10.2026"), slots=100, sep=",", decimal=".")
+        settings = self.detect(content)["settings"]
+        self.assertFalse(settings["has_header"])
+        self.assertEqual(settings["values_count"], 96)
+        self.assertEqual(settings["interval_minutes"], 15)
+
+    def test_unfamiliar_mid_profile_heading_does_not_shift_the_detected_start(self):
+        labels = [f"{m // 60:02d}:{m % 60:02d}" for m in range(0, 1440, 15)]
+        labels[8] = "02:00*"
+        content = ",".join(["meter_id", "date", *labels]) + "\n" + _daily_rows(sep=",", decimal=".")
+        settings = self.detect(content)["settings"]
+        self.assertEqual(settings["column_map"]["energy_start"], "00:00")
+        self.assertEqual(settings["values_count"], 96)
+        self.assertEqual(settings["interval_minutes"], 15)
         self.assert_preview_is_clean(content, settings)
+        response = upload_csv(self.client, "data.csv", content.encode(), **self.import_fields(settings))
+        self.assertEqual(response.data["errors"], [])
+        self.assertEqual(response.data["rows_imported"], 192)
 
     def test_obis_direction_column_and_iso_timestamps(self):
         content = (
@@ -144,6 +164,59 @@ class DetectCsvSettingsTests(TestCase):
         self.assertEqual(settings["interval_minutes"], 60)
         self.assertEqual(settings["column_map"]["meter_id"], "Zählpunkt")
         self.assert_preview_is_clean(content, settings)
+
+    def test_hourly_fall_back_day_rejects_24_intervals_even_with_a_total(self):
+        header = "Zählpunkt;Datum;" + ";".join(f"{h:02d}:00" for h in range(24)) + ";Summe"
+        rows = "\n".join(";".join(["M1", day, *(["1"] * 24), "24"]) for day in ("24.10.2026", "25.10.2026"))
+        content = f"{header}\n{rows}"
+        settings = self.detect(content)["settings"]
+        self.assertEqual(settings["format_profile"], "daily_15min")
+        self.assertEqual(settings["values_count"], 24)
+        self.assertEqual(settings["interval_minutes"], 60)
+        fields = self.import_fields(settings)
+
+        preview = preview_csv(self.client, "data.csv", content.encode(), **fields)
+        imported = upload_csv(self.client, "data.csv", content.encode(), **fields)
+        expected_errors = [{
+            "row": 3, "meter_id": "M1",
+            "error": "2026-10-25 has 25 intervals in Swiss time (DST end), but the row has 24 interval columns.",
+        }]
+        with self.subTest("preview"):
+            self.assertEqual(preview.status_code, 200, preview.data)
+            self.assertEqual(preview.data["errors"], expected_errors)
+        with self.subTest("import"):
+            self.assertEqual(imported.status_code, 201, imported.data)
+            self.assertEqual(imported.data["errors"], expected_errors)
+            self.assertEqual(imported.data["rows_imported"], 24)
+        with self.subTest("stored readings"):
+            readings = list(MeterReading.objects.order_by("timestamp"))
+            self.assertEqual(len(readings), 24)
+            self.assertEqual(sum(r.energy_kwh for r in readings), Decimal("24"))
+            self.assertEqual(readings[-1].timestamp, datetime(2026, 10, 24, 21, tzinfo=timezone.utc))
+
+    def test_hourly_fall_back_day_imports_labelled_intervals_before_the_total(self):
+        times = ["00:00", "01:00", "02:00 CEST", "02:00 CET", *(f"{hour:02d}:00" for hour in range(3, 24))]
+        header = ";".join(["meter_id", "date", *times, "Summe"])
+        row = ";".join(["M1", "25.10.2026", "1", "1", "2", "3", *(["1"] * 20), "27", "54"])
+        content = f"{header}\n{row}"
+        settings = self.detect(content)["settings"]
+        self.assertEqual(settings["values_count"], 25)
+        self.assertEqual(settings["interval_minutes"], 60)
+        # Verified headers let a long day extend beyond the ordinary-day setting.
+        settings["values_count"] = 24
+        self.assert_preview_is_clean(content, settings)
+        imported = upload_csv(self.client, "data.csv", content.encode(), **self.import_fields(settings))
+
+        self.assertEqual(imported.data["errors"], [])
+        self.assertEqual(imported.data["rows_imported"], 25)
+        readings = list(MeterReading.objects.order_by("timestamp"))
+        self.assertEqual([(r.timestamp, r.energy_kwh) for r in readings[2:4]], [
+            (datetime(2026, 10, 25, 0, tzinfo=timezone.utc), Decimal("2")),
+            (datetime(2026, 10, 25, 1, tzinfo=timezone.utc), Decimal("3")),
+        ])
+        # The last interval equals the sum of earlier intervals.
+        self.assertEqual(readings[-1].energy_kwh, Decimal("27"))
+        self.assertEqual(sum(r.energy_kwh for r in readings), Decimal("54"))
 
     def test_headerless_daily_profile_with_a_trailing_total_column(self):
         rows = "\n".join(f"M1;0{d}.02.2026;" + ";".join(["1"] * 96) + ";96" for d in (1, 2))

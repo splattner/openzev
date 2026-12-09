@@ -240,7 +240,7 @@ positional `daily_15min` interval slots are read the same way.
 | Blank lines | CSV blank lines are skipped and do **not** consume a row number |
 | Excel blank rows | Trailing all-empty rows are dropped; mid-file blank rows are kept and reported as rows with a missing `meter_id` |
 | Excel sheet | The first sheet is read, regardless of which sheet was active when the workbook was saved |
-| Ragged rows | Short rows are padded; extra trailing fields are ignored |
+| Ragged rows | Short rows are padded for positional access. Fall-back CSV records must supply their own interval fields (§4.1.1). Excel uses the columns of the worksheet. |
 | Direction cells | The mapped `direction` column accepts the literals `in`/`out` (case-insensitive) and OBIS identifiers of the form `[A-B:]C.D.E[*F]` — e.g. `1-1:1.29.0*255`, `1.29.0`, `1-0:2.8.0`. The C group decides the flow for active energy: `1` → `in` (grid import), `2` → `out` (feed-in). Any other C group (reactive energy `3`/`4` included) is rejected rather than guessed. An empty cell falls back to meter-type inference. The column applies to both format profiles |
 | Missing values | An absent cell reports "Missing …"; a whitespace-only cell reports "Empty …" |
 | Numbers | Comma decimal separators are accepted. Non-finite values (`nan`, `inf`) are rejected. Unparseable numbers report `Invalid numeric value '<input>'` rather than leaking `decimal` conversion codes. Magnitudes above `99999999.9999` kWh (the `DecimalField(max_digits=12, decimal_places=4)` bound) are rejected with an actionable error in both preview and import, so no `DataError` can escape the import transaction on PostgreSQL |
@@ -333,12 +333,12 @@ importer uses `_parse_datetime_utc` for timestamps carrying offsets.
   report a row error; so does a slot timestamp beyond that range. With Swiss
   quarter-hour data, a day has 92, 96 or 100 slots. Fitting removes surplus
   trailing blanks first. On the spring day, if one extra hour remains, it drops the 02:00 hour when those cells are
-  blank or zero. On the autumn day, a full set of 100 columns is read even
-  when `values_count` is 96. When fitting reads only 96–99 columns, it reports
-  a day-length error. Fewer than 96 can represent a partial day. Individual
-  cells may stay blank. `UTC` rows skip civil-day fitting.
+  blank or zero. A full autumn day requires 100 quarter-hour or 25 hourly
+  columns. Automatic extension requires clock headings in chronological
+  order. Unlabelled profiles use the configured count. Individual cells may
+  stay blank. `UTC` rows skip civil-day fitting.
 
-Details and every message: `2026-09-swiss-civil-time.md` §6.1.
+See §6.1 of the [Swiss civil time spec](2026-09-swiss-civil-time.md) for import details.
 
 **Write modes:**
 
@@ -1911,9 +1911,9 @@ and participant versus grant-based quality visibility.
 | `metering/test_import_limits.py::CsvLimitTests` / `XlsxZipLimitTests` / `BackendUploadCapTests` | §4.4/§8.3: size/row/col caps, `values_count`/`interval_minutes` bounds on both import and preview (with `zev_id`), error truncation with sentinel; overwrite note lives in `warnings`, XLSX ZIP limits; characterization also exercises preview with `zev_id` |
 | `metering/test_import_csv.py::CsvImportTests::test_preview_standard_parses_each_row_once` | §4.3. Standard preview interprets each fixture row once and preserves duplicate and validation counts |
 | `metering/testing.py` | Shared `upload_csv`/`preview_csv`/`detect_csv` helpers used by the import modules (the upload/preview helpers always exercise the required-`zev_id` path) |
-| `metering/test_import_csv_detect.py` | §4.3.1: delimiter, header, column, layout, interval and timestamp-format detection across standard/headerless/OBIS/daily/hourly-with-total/Excel files, each detected configuration round-tripped through the real preview endpoint (no errors, no missing meters); undetected reporting; bounded sample; 400 for missing/legacy files; role gating |
+| `metering/test_import_csv_detect.py` | §4.3.1 detection and preview round-trips across CSV/Excel layouts, hourly fall-back totals and clock headings, bounded sampling, undetected settings and role gating |
 | `metering/test_import_logs.py::ImportLogDeletionTests` | §3.3/§5.7/§8.2: deletion/rollback plus list-payload identity (`zev_name`, `imported_by_display`, `batch_id` alongside the raw IDs); bulk delete without `zev_id` covers all visible ZEVs but never foreign ones; delete/bulk-delete audit events are ZEV-scoped (one per ZEV for bulk), hidden from other owners, and never scoped from an unowned `zev_id` |
-| `metering/test_import_timezone.py::ImportTimezoneTests` (21) / `SdatTimestampTests` (2) | §4.1.1/§5.6: default Swiss zone, `UTC` option, offsets win, autumn hour per meter and direction (plus standard-profile preview distinguishing both occurrences), spring-gap skip and error, preview `rows_skipped_dst_gap`, invalid zone 400, daily rows at Swiss midnight and fitted to 92/96/100 slots, civil-day existing check, a 100-value row in a 96-value file read whole and a short row beside it still rejected; SDAT offset-less timestamps read as Zurich whatever the process `TZ` |
+| `metering/test_import_timezone.py::ImportTimezoneTests` (30) / `SdatTimestampTests` (2) | §4.1.1/§5.6: default Swiss zone, `UTC` option, offsets win, autumn hour per meter and direction (plus standard-profile preview distinguishing both occurrences), spring-gap skip and error, preview `rows_skipped_dst_gap`, invalid zone 400, daily rows at Swiss midnight and fitted to 92/96/100 slots, civil-day existing check, fall-back clock order, ambiguous widths, missing fields and Excel blanks; SDAT offset-less timestamps read as Zurich whatever the process `TZ` |
 | `metering/test_reanchor_readings.py` (12) | §7 legacy data: `reanchor_readings` list, dry run, apply, idempotency, refusals (SDAT, collisions outside the selection, spring-gap readings with energy, invoiced periods without `--allow-invoiced`), adjacent batches planned together, audit event |
 
 ### Backend (`metering/test_reading_visibility.py`)

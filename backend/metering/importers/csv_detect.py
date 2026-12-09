@@ -17,6 +17,7 @@ from decimal import InvalidOperation
 from .csv_importer import (
     DEFAULT_TIMESTAMP_TIMEZONE,
     _OBIS_RE,
+    _TIME_LABEL_RE,
     _check_timestamp_format,
     _is_missing,
     _parse_decimal,
@@ -30,12 +31,13 @@ DELIMITER_CANDIDATES = (";", ",", "\t", "|")
 MIN_DAILY_VALUES = 12
 # Slot counts of a full day at the usual resolutions (60, 30, 15, 10, 5, 1 min).
 _DAY_SLOT_COUNTS = {24, 48, 96, 144, 288, 1440}
+# Numeric widths alone cannot establish which extra fall-back columns are intervals.
+_FALL_BACK_COUNTS = {count + count // 24: count for count in _DAY_SLOT_COUNTS}
 
 _DATE_RE = re.compile(
     r"^\d{1,4}[-./]\d{1,2}[-./]\d{1,4}"
     r"(?:[T ]\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?)?$"
 )
-_TIME_RE = re.compile(r"^(\d{1,2}):(\d{2})(?::\d{2})?$")
 _ISO_RE = re.compile(r"^\d{4}-\d{2}-\d{2}")
 
 # Header labels, matched case-insensitively. Hints only rank candidates that
@@ -83,7 +85,7 @@ def _kind(cell):
         return "empty"
     if _DATE_RE.match(text):
         return "date"
-    if _TIME_RE.match(text):
+    if _TIME_LABEL_RE.fullmatch(text):
         return "time"
     lowered = text.lower()
     if lowered in {"in", "out"}:
@@ -253,26 +255,33 @@ def detect_csv_settings(file):
     taken = {date_position, direction_position, meter_position}
     number_positions = [i for i, k in enumerate(kinds) if k == "number" and i not in taken]
     time_labels = [
-        i for i, label in enumerate(labels) if _TIME_RE.match(label) and i not in taken
+        i for i, label in enumerate(labels) if _TIME_LABEL_RE.fullmatch(label) and i not in taken
     ]
 
     profile, energy_position, energy_start_position = "standard", None, None
     values_count, interval_minutes = 96, 15
     daily_block = None
     if len(time_labels) >= MIN_DAILY_VALUES:
-        daily_block = max(_runs(time_labels), key=len)
+        # An unfamiliar heading inside a clock-labelled profile must not
+        # turn its suffix into a separately importable partial day.
+        daily_block = range(time_labels[0], time_labels[-1] + 1)
     else:
         long_runs = [run for run in _runs(number_positions) if len(run) >= MIN_DAILY_VALUES]
         if long_runs:
             daily_block = max(long_runs, key=len)
-            if len(daily_block) not in _DAY_SLOT_COUNTS and len(daily_block) - 1 in _DAY_SLOT_COUNTS:
-                daily_block = daily_block[:-1]  # trailing day-total column
+            width = len(daily_block)
+            if width not in _DAY_SLOT_COUNTS:
+                ordinary = _FALL_BACK_COUNTS.get(width) or _FALL_BACK_COUNTS.get(width - 1)
+                if ordinary is None and width - 1 in _DAY_SLOT_COUNTS:
+                    ordinary = width - 1  # trailing day-total column
+                if ordinary is not None:
+                    daily_block = daily_block[:ordinary]
 
     if daily_block:
         profile = "daily_15min"
         energy_start_position = daily_block[0]
         values_count = len(daily_block)
-        interval_minutes = _interval_minutes(labels, daily_block, values_count)
+        interval_minutes = _interval_minutes(labels, time_labels, values_count)
     else:
         energy_position = _pick(number_positions, _ENERGY_HINT, lowered_labels)
 
@@ -310,14 +319,15 @@ def detect_csv_settings(file):
     )
 
 
-def _interval_minutes(labels, block, values_count):
+def _interval_minutes(labels, time_labels, values_count):
     """Minutes per slot: from the time labels when present, else from a full day."""
-    if labels and len(block) >= 2:
-        first, second = _TIME_RE.match(labels[block[0]]), _TIME_RE.match(labels[block[1]])
-        if first and second:
-            step = (int(second.group(1)) * 60 + int(second.group(2))) - (int(first.group(1)) * 60 + int(first.group(2)))
-            if step > 0:
-                return step
+    if len(time_labels) >= MIN_DAILY_VALUES:
+        first_pos, second_pos = time_labels[:2]
+        first, second = _TIME_LABEL_RE.fullmatch(labels[first_pos]), _TIME_LABEL_RE.fullmatch(labels[second_pos])
+        minutes = int(second.group(1)) * 60 + int(second.group(2)) - int(first.group(1)) * 60 - int(first.group(2))
+        step, remainder = divmod(minutes, second_pos - first_pos)
+        if step > 0 and not remainder:
+            return step
     if 1440 % values_count == 0:
         return 1440 // values_count
     return 15

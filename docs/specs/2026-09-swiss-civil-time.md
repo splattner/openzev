@@ -282,20 +282,27 @@ Rules 3–4 only arise when `timestamp_timezone = Europe/Zurich`.
 2. A row with all blank interval values is rejected. `UTC` rows and intervals
    that do not tile the day skip fitting. For Zurich, `L` is the day's slot
    count (92, 96 or 100 for 15-minute data), and `n` is the number of interval
-   columns read. The importer reads `values_count` columns by default. If
-   `L > values_count` and the row contains at least `L` interval columns,
-   the importer reads `L` columns.
-   - `n > L`: trailing empty values are dropped down to `L`. If still too many
-     on a DST-start day and the surplus is exactly one hour, the slots of the
-     missing hour (positions `2h/interval` to `3h/interval`, the 9th–12th value
-     for 15-minute data) are dropped when all empty or `0`. Still too many →
-     row error `"{date} has {L} intervals in Swiss time (DST start), but the row has {n} values."`
-     (`(DST end)` or no suffix depending on the day's length).
-   - `L > n ≥ floor(24 h / interval)` (96–99 quarter-hour columns on a 25-hour day):
-     row error `"{date} has {L} intervals in Swiss time (DST end), but the row has {n} values."`
-   - `n < floor(24 h / interval)`: kept as is on any day. Partial days stay allowed.
-   Individual intervals may be blank. In a 100-column file with
-   `values_count=100`, the four trailing blanks on ordinary days are dropped.
+   columns read.
+   - Read `values_count` columns from `energy_start`. A recognized total
+     heading or mapped metadata column inside that selection reports an error.
+   - A Swiss fall-back profile configured for at least 24 hours needs `L`
+     interval columns. Clock headings must match the Swiss interval-start
+     or interval-end sequence, including any CET/CEST, MEZ/MESZ or numeric
+     offsets. Verified headings allow the ordinary-day count to extend to
+     `L`. Without clock headings, set `values_count` to the full count.
+     Detection proposes the ordinary-day count for unlabelled fall-back widths
+     at the standard resolutions. Shorter configured profiles can still
+     import partial days.
+   - Fall-back CSV records must supply their interval fields, including blank
+     placeholders. If a known total or mapped metadata column immediately
+     follows the full interval block, the record must include that field.
+     Excel uses worksheet column positions, where a blank cell is an
+     interval with no reading.
+   - When `n > L`, drop trailing empty values down to `L`. On a DST-start
+     day, if one surplus hour remains, drop the slots of the missing 02:00 hour
+     when all are empty or zero. Excess columns with readings report a
+     day-length error. Ordinary days with 100 configured columns can therefore
+     leave the last four empty.
 3. The existing-data prefetch (`_prefetch_daily_existing(..., reader)`) collects
    the rows' `DayWindow`s and merges adjacent ones (`_contiguous_day_ranges`,
    which now takes windows and merges `start <= previous end`), then runs one
@@ -576,7 +583,7 @@ The bulk-delete response type's `timezone` becomes `'Europe/Zurich'`.
 `test_daily_profile_dst_start_rejects_96_filled_values`,
 `test_daily_profile_dst_end_requires_100`,
 `test_daily_profile_dst_end_imports_100_values`,
-`test_daily_profile_dst_end_row_longer_than_the_declared_96_is_read_whole`,
+`test_daily_profile_dst_end_requires_explicit_count_for_an_october_only_export`,
 `test_daily_profile_dst_end_short_row_still_fails_beside_a_long_one`,
 `test_daily_profile_100_columns_on_an_ordinary_day_drops_trailing_empties`,
 `test_daily_profile_existing_check_uses_the_civil_day` — the rules of §5.4 and §6.1.

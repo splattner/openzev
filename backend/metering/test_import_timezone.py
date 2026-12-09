@@ -3,12 +3,14 @@
 Spec: docs/specs/2026-09-swiss-civil-time.md §6.1–6.2.
 """
 
+import io
 import os
 import time
 from datetime import date, datetime, timezone
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
+import openpyxl
 from django.test import SimpleTestCase, TestCase
 from rest_framework.test import APIClient
 
@@ -31,6 +33,12 @@ def _daily_row(day, values):
     return f"CH-TZ-1,{day},{','.join(values)}\n"
 
 
+def _fall_back_headings(interval):
+    times = [f"{minutes // 60:02}:{minutes % 60:02}" for minutes in range(0, 1440, interval)]
+    first, end = 120 // interval, 180 // interval
+    return times[:end] + times[first:]
+
+
 class ImportTimezoneTests(TestCase):
     def setUp(self):
         self.client = APIClient()
@@ -47,11 +55,12 @@ class ImportTimezoneTests(TestCase):
     def _timestamps(self):
         return list(MeterReading.objects.order_by("timestamp").values_list("timestamp", flat=True))
 
-    def _daily(self, rows, values_count, **fields):
-        header = "meter_id,date," + ",".join(f"v{i}" for i in range(values_count)) + "\n"
+    def _daily(self, rows, values_count, *, labels=None, energy_start="2", **fields):
+        labels = labels if labels is not None else (f"v{i}" for i in range(values_count))
+        header = "meter_id,date," + ",".join(labels) + "\n"
         return self._upload(
             header + "".join(rows),
-            format_profile="daily_15min", col_timestamp="date", col_energy_start="2",
+            format_profile="daily_15min", col_timestamp="date", col_energy_start=energy_start,
             values_count=str(values_count), **fields,
         )
 
@@ -233,7 +242,7 @@ class ImportTimezoneTests(TestCase):
         self.assertEqual(resp.data["rows_imported"], 0)
         self.assertEqual(
             resp.data["errors"][0]["error"],
-            "2026-10-25 has 100 intervals in Swiss time (DST end), but the row has 96 values.",
+            "2026-10-25 has 100 intervals in Swiss time (DST end), but the row has 96 interval columns.",
         )
 
     def test_daily_profile_dst_end_imports_100_values(self):
@@ -243,38 +252,141 @@ class ImportTimezoneTests(TestCase):
         self.assertEqual(resp.data["rows_imported"], 100)
         self.assertEqual(self._timestamps()[-1], _utc(2026, 10, 25, 22, 45))
 
-    def test_daily_profile_dst_end_row_longer_than_the_declared_96_is_read_whole(self):
-        # Meter exports write 96 values a day and 100 on the 25-hour day, so the
-        # file's width (and values_count) stays 96 while that one row is longer.
-        rows = [
-            _daily_row("2026-10-24", ["1"] * 96),
-            _daily_row("2026-10-25", [str(i + 1) for i in range(100)]),
-            _daily_row("2026-10-26", ["1"] * 96),
-        ]
-        resp = self._daily(rows, 96)
-
-        self.assertEqual(resp.data["errors"], [])
-        self.assertEqual(resp.data["rows_imported"], 96 + 100 + 96)
-        dst_day = MeterReading.objects.filter(
-            timestamp__gte=_utc(2026, 10, 24, 22), timestamp__lt=_utc(2026, 10, 25, 23),
-        ).order_by("timestamp")
-        self.assertEqual(dst_day.count(), 100)
-        self.assertEqual(dst_day.last().timestamp, _utc(2026, 10, 25, 22, 45))
-        self.assertEqual(float(dst_day.last().energy_kwh), 100.0)
-
-    def test_daily_profile_dst_end_short_row_still_fails_beside_a_long_one(self):
-        # Another meter's long row must not make a 96-value row on that day pass.
+    def test_daily_profile_dst_end_requires_explicit_count_for_an_october_only_export(self):
         rows = [
             _daily_row("2026-10-25", ["1"] * 100),
             _daily_row("2026-10-25", ["1"] * 96),
         ]
-        resp = self._daily(rows, 96, overwrite_existing="true")
+        response = self._daily(rows, 96)
 
-        self.assertEqual(resp.data["rows_imported"], 100)
-        self.assertEqual(
-            resp.data["errors"][0]["error"],
-            "2026-10-25 has 100 intervals in Swiss time (DST end), but the row has 96 values.",
+        self.assertEqual(response.data["rows_imported"], 0)
+        self.assertEqual([error["row"] for error in response.data["errors"]], [2, 3])
+        self.assertIn("Set Intervals per row to the full count", response.data["errors"][0]["error"])
+
+    def test_daily_profile_dst_end_short_row_still_fails_beside_a_long_one(self):
+        # Padding must not turn a 96-slot row into a 100-slot row.
+        labels = _fall_back_headings(15)
+        rows = [
+            _daily_row("2026-10-25", [str(i) for i in range(1, 101)] + ["comment"]),
+            _daily_row("2026-10-25", ["1"] * 96),
+        ]
+        response = self._daily(rows, 96, labels=[*labels, "Bemerkung"])
+
+        self.assertEqual(response.data["rows_imported"], 100)
+        self.assertEqual([error["row"] for error in response.data["errors"]], [3])
+        self.assertIn("Missing interval column", response.data["errors"][0]["error"])
+        last = MeterReading.objects.latest("timestamp")
+        self.assertEqual(last.timestamp, _utc(2026, 10, 25, 22, 45))
+        self.assertEqual(last.energy_kwh, Decimal("100"))
+
+    def test_headerless_fall_back_total_is_ambiguous_even_with_an_ordinary_row(self):
+        content = (
+            _daily_row("2026-10-24", ["1"] * 24)
+            + _daily_row("2026-10-25", ["1"] * 24 + ["24"])
         )
+        fields = dict(
+            zev_id=str(self.zev.id), has_header=False, format_profile="daily_15min",
+            col_meter_id="0", col_timestamp="1", col_energy_start="2", interval_minutes=60, values_count=24,
+        )
+        preview = preview_csv(self.client, "tz.csv", content.encode(), **fields)
+        response = upload_csv(self.client, "tz.csv", content.encode(), **fields)
+
+        self.assertEqual(response.data["errors"], preview.data["errors"])
+        self.assertEqual(response.data["rows_imported"], 24)
+        self.assertIn("Set Intervals per row to the full count", preview.data["errors"][0]["error"])
+        self.assertEqual(MeterReading.objects.count(), 24)
+
+    def test_headerless_fall_back_accepts_an_explicit_full_count(self):
+        response = self._upload(
+            _daily_row("2026-10-25", ["1"] * 25), has_header=False, format_profile="daily_15min",
+            col_meter_id="0", col_timestamp="1", col_energy_start="2", interval_minutes=60, values_count=25,
+        )
+        self.assertEqual(response.data["errors"], [])
+        self.assertEqual(response.data["rows_imported"], 25)
+
+    def test_fall_back_rejects_invalid_clock_sequences_with_either_count(self):
+        hours = [f"{h:02}:00" for h in range(24)]
+        wrong_orders = {
+            "late duplicate": hours + ["23:00"],
+            "reversed zones": hours[:2] + ["02:00 MEZ", "02:00 MESZ"] + hours[3:],
+            "reversed offsets": hours[:2] + ["02:00+01:00", "02:00+02:00"] + hours[3:],
+        }
+        for case, labels in wrong_orders.items():
+            for count in (24, 25):
+                with self.subTest(case=case, count=count):
+                    response = self._daily(
+                        [_daily_row("2026-10-25", ["1"] * 25)], count, labels=labels, interval_minutes=60,
+                    )
+                    self.assertEqual(response.data["rows_imported"], 0)
+                    self.assertIn("chronological order", response.data["errors"][0]["error"])
+
+    def test_fall_back_accepts_interval_end_headings(self):
+        labels = ["01:00", "02:00 MESZ", "02:00 MEZ", *(f"{h:02}:00" for h in range(3, 25))]
+        response = self._daily(
+            [_daily_row("2026-10-25", ["1"] * 25)], 24, labels=labels, interval_minutes=60,
+        )
+        self.assertEqual(response.data["errors"], [])
+        self.assertEqual(response.data["rows_imported"], 25)
+
+    def test_fall_back_rejects_short_full_count_when_total_names_the_next_column(self):
+        labels = [*(f"v{i}" for i in range(24)), "Tagestotal [kWh]"]
+        response = self._daily(
+            [_daily_row("2026-10-25", ["1"] * 24 + ["24"])], 25, labels=labels, interval_minutes=60,
+        )
+        self.assertEqual(response.data["rows_imported"], 0)
+        self.assertIn("the row has 24 interval columns", response.data["errors"][0]["error"])
+
+    def test_fall_back_requires_declared_total_field_to_keep_its_position(self):
+        response = self._daily([
+            _daily_row("2026-10-25", ["1"] * 24 + ["24"]),
+            _daily_row("2026-10-25", ["1"] * 25 + [""]),
+        ], 24, labels=[*_fall_back_headings(60), "Summe"], interval_minutes=60)
+        self.assertEqual(response.data["rows_imported"], 25)
+        self.assertEqual([error["row"] for error in response.data["errors"]], [2])
+        self.assertIn("Missing trailing column", response.data["errors"][0]["error"])
+
+    def test_ordinary_day_rejects_configured_block_overlapping_metadata(self):
+        for label, fields in (("Total (kWh)", {}), ("flow", {"col_direction": "flow"})):
+            with self.subTest(label=label):
+                labels = ["00:00", label, "02:00"]
+                response = self._daily([_daily_row("2026-10-24", ["1", "2", "3"])], 3, labels=labels,
+                                       interval_minutes=60, **fields)
+                self.assertEqual(response.data["rows_imported"], 0)
+                self.assertIn("overlaps the configured interval columns", response.data["errors"][0]["error"])
+
+    def test_fall_back_row_truncated_before_energy_reports_first_slot(self):
+        response = self._daily(
+            [_daily_row("2026-10-25", [""])], 24, labels=["unit", "note", "name", *_fall_back_headings(60)],
+            interval_minutes=60, energy_start="5",
+        )
+        self.assertIn("(slot 1/25)", response.data["errors"][0]["error"])
+
+    def test_xlsx_fall_back_requires_clock_headings_or_explicit_full_count(self):
+        fields = dict(
+            zev_id=str(self.zev.id), format_profile="daily_15min", col_timestamp="date", col_energy_start="2",
+            values_count=96,
+        )
+        measurements = ["CH-TZ-1", date(2026, 10, 25), *([1] * 99), None, 99]
+
+        for labels in ([f"v{i}" for i in range(100)], _fall_back_headings(15)):
+            workbook = openpyxl.Workbook()
+            workbook.active.append(["meter_id", "date", *labels, "Summe"])
+            workbook.active.append(measurements)
+            content = io.BytesIO()
+            workbook.save(content)
+            with self.subTest(first_label=labels[0]):
+                preview = preview_csv(self.client, "tz.xlsx", content.getvalue(), **fields)
+                if labels[0] == "v0":
+                    self.assertIn("Set Intervals per row", preview.data["errors"][0]["error"])
+                    response = upload_csv(self.client, "tz.xlsx", content.getvalue(), **{**fields, "values_count": 100})
+                else:
+                    self.assertEqual(preview.data["errors"], [])
+                    response = upload_csv(self.client, "tz.xlsx", content.getvalue(), **fields)
+                # A declared empty worksheet cell is a missing reading.
+                self.assertEqual(response.data["errors"], [])
+                self.assertEqual(response.data["rows_imported"], 99)
+                self.assertEqual(self._timestamps()[-1], _utc(2026, 10, 25, 22, 30))
+                MeterReading.objects.all().delete()
 
     def test_daily_profile_100_columns_on_an_ordinary_day_drops_trailing_empties(self):
         resp = self._daily([_daily_row("2026-06-01", ["1"] * 96 + [""] * 4)], 100)
