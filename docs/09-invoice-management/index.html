@@ -2949,9 +2949,12 @@ and click <strong>Correct invoice</strong> in the <strong>Credit notes</strong> 
   the replacement says <strong>Replaces …</strong> under its title, the cancelled one
   <strong>Replaced by …</strong>.</li>
 <li><strong>Credit part of it</strong> - credits an amount you enter (at most what was
-  received and not yet credited) and leaves the invoice as it is. Use it for an
-  overcharge.</li>
+  received and not yet credited) and leaves the invoice as it is. Use it for a
+  reduction that applies to the whole invoice.</li>
 </ul>
+<p>Partial credits allocate VAT across the whole invoice. A pass-through-only
+invoice yields a credit with no VAT. To correct particular charges on a mixed
+invoice, reverse it, correct the billing inputs and generate a replacement.</p>
 <p><img alt="Correct invoice dialog" src="../screenshots/08i-correct-invoice-dialog.png" /></p>
 <p>Enter a <strong>reason</strong>; it is printed on the credit note. Credit notes have their
 own numbers (prefix <strong>CN</strong> by default, changeable in the community settings
@@ -2965,6 +2968,11 @@ does not change what they were given.</p>
 the invoice can no longer be deleted. Invoices with nothing to collect (a
 producer payout) can't be corrected this way. An adjustment credit also shows
 as a negative row in the participant's annual statement.</p>
+<p>To review VAT on earlier corrections, open the original invoice and its credit
+notes. Compare the VAT on those notes with the share of the original VAT
+represented by their combined credit amounts before rounding. If you find a
+discrepancy, give your bookkeeper the invoice number, credit note numbers and
+VAT amounts for reconciliation. The issued notes retain their recorded figures.</p>
 <h3 id="credit-on-the-next-invoice">Credit on the next invoice<a class="headerlink" href="#credit-on-the-next-invoice" title="Permanent link">&para;</a></h3>
 <p>A credit note is not paid out by default: <strong>the next invoice the participant
 gets deducts it.</strong> When an invoice is generated, OpenZEV sets the participant's
