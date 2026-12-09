@@ -124,8 +124,8 @@ Percentage bands are resolved by the **same** function as energy bands,
   weekdays contain `ts.weekday()` and whose window contains `ts.time()` (`in_window`, which wraps windows past midnight since #837).
 - If nothing matched: the first in-season band (by `Meta.ordering`), else the
   first band.
-- A flat band may not share months with a timed band (existing
-  `_reject_flat_beside_timed_bands`, now also applied to percentage tariffs).
+- Flat and timed bands follow the same month-overlap rule for percentage and
+  energy tariffs. See [Tariffs and billing engine §3.2c](2026-03-tariffs-and-billing-engine.md#32c-tariffs-with-more-than-two-bands).
 
 ### 5.2 Engine (`invoices/engine.py`)
 
@@ -196,7 +196,12 @@ returns one dict per band of the tariff, in `Meta.ordering`:
 ### 5.5 API contracts
 
 **`TariffPeriodSerializer`** (`fields="__all__"`, so `percentage` appears automatically):
-- `validate`: rejects dynamic tariffs (unchanged). It rejects tariffs whose `billing_mode` is not in `{ENERGY, PERCENTAGE_OF_ENERGY}` with "Tariff periods are only supported for energy-based tariffs." It enforces the §4.1 mode rules as field errors (it may call `TariffPeriod.clean()`) and applies `_reject_flat_beside_timed_bands` to both modes.
+- `validate` delegates to `validate_parent`, which rejects dynamic tariffs and
+  billing modes outside `{ENERGY, PERCENTAGE_OF_ENERGY}`. The latter returns
+  "Tariff periods are only supported for energy-based tariffs." The serializer uses
+  `TariffPeriod.validate_band_fields()` for §4.1 field errors and
+  `TariffPeriod.validate_flat_timed_conflict()` for the month-overlap rule in
+  both modes.
 - Response: each period now carries `percentage: "60.00" | null` and `price_chf_per_kwh: "0.25000" | null`.
 
 **`TariffSerializer`**:

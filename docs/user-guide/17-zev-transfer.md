@@ -88,8 +88,7 @@ assignments**, because a source belongs to a participant's metering point.
 Some sections need others. Assignments point at participants, readings point at
 metering points, invoices point at participants, and invoice PDFs point at
 invoices — so the dialog greys out a section whose prerequisite is unticked and
-tells you what it needs. You cannot build an archive that could not be
-imported.
+tells you what it needs.
 
 **Participant invoice access does not travel.** An imported ZEV always arrives
 with **Participant QR code on the invoice** switched off, whatever the exporting
@@ -160,6 +159,13 @@ Nothing is created unless **everything** validates. If any entry fails, the whol
 import is rolled back and the dialog lists every problem it found at once — by
 section, entry and reason — so an archive with several issues takes one pass to
 diagnose rather than one per issue.
+
+### Overlapping tariff bands
+
+If a tariff has a flat rate and a timed rate for the same month, the import
+names the tariff and the overlapping months. Correct the bands in the source
+community so the two rates cover different months, or use timed bands for
+those months. Then export the community again and import the new archive.
 
 ### Meter IDs are unique across the whole instance
 

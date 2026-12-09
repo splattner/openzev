@@ -665,6 +665,30 @@ class RejectedArchiveTests(TestCase):
         self.assertFalse(MeteringPoint.objects.filter(meter_id="REJ-CONS-1").exists())
         self.assertFalse(MeterReading.objects.exists())
 
+    def test_structure_import_rejects_flat_timed_overlap(self):
+        tariff = self.source.tariffs.get()
+        TariffPeriod.objects.create(
+            tariff=tariff, period_type=PeriodType.FLAT, months="1",
+            price_chf_per_kwh=Decimal("0.10"),
+        )
+        # Imported first, so the rollback has a successful tariff to undo.
+        Tariff.objects.create(
+            zev=self.source, name="Earlier tariff", energy_type=EnergyType.LOCAL,
+            valid_from=date(2026, 1, 1),
+        )
+        raw = self._archive(["zev", "tariffs"])
+        with self.assertRaises(ImportFailed) as caught:
+            self._import(raw)
+
+        error, = caught.exception.errors
+        self.assertEqual(error["section"], "tariffs")
+        self.assertEqual(error["position"], 2)
+        self.assertEqual(error["label"], tariff.name)
+        self.assertIn("months 1:", error["errors"]["period_type"][0])
+        self.assertFalse(Zev.objects.filter(name=self.source.name).exists())
+        self.assertFalse(Tariff.objects.exists())
+        self.assertFalse(TariffPeriod.objects.exists())
+
     def test_every_bad_entry_is_reported_in_one_response(self):
         # A format-4 archive: participants carry their names flat.
         raw = as_format_version(

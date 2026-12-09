@@ -283,10 +283,10 @@ band takes **both times or neither** (a single time is a field error on the
 missing one; flat bands are left as they were), and **at most one catch-all may
 apply per month and weekday** — a second one sharing at least one month and one
 weekday with a sibling catch-all of the same tariff is rejected on `time_from`,
-naming the shared months. `_reject_flat_beside_timed_bands` is unchanged and
-counts a catch-all as timed. No model constraint is added; bands written by the
-VSE import and the transfer archive are not re-validated. Contracts, the tariff
-overview and band-itemised invoices name such a band "all other hours"
+naming the shared months. The catch-all checks run only in the API serializer.
+VSE import and transfer archives bypass them. The flat/timed rule in §3.2c counts
+a catch-all as timed. Contracts, the tariff overview and band-itemised invoices
+name such a band "all other hours"
 (`band_labels.band_window` / `band_recurrence`, key `tariff_other_hours` in
 `CONTRACT_TRANSLATIONS`); an unlabelled `band` catch-all is named that way once.
 `resolve_band` is shared with percentage bands and `average_percentage`, which
@@ -322,16 +322,20 @@ given, else its window (`07:00–17:00`), which is the thing that actually
 distinguishes it. The frontend mirrors this in `features/tariffs/bands.ts`
 (`bandName`), so a band is called the same thing on screen and on the contract.
 
-**A flat band may not share months with a timed band.** The engine returns a
-flat band's price without looking at any window (step 2 above), so where both
-apply the flat price wins every hour and the timed bands are dead weight that
-still print on the contract. `TariffPeriodSerializer._reject_flat_beside_timed_bands`
-refuses that combination in either direction. It is checked **per season**, not
-per tariff: winter-flat with summer-HT/NT is an ordinary shape, and the flat
-band never gets the chance to short-circuit a month it does not apply in. The
-check is serializer-level, so it governs the API; `bulk_create` paths (the
-version copy, the archive importer, the tariff importer) build their rows from
-already-valid data.
+**A flat band may not share months with a timed band.** Blank months mean all
+twelve months. Disjoint seasons are valid. Conflicts appear on `period_type`
+with code `flat_timed_conflict` and ascending shared month numbers in `months`.
+The band being edited is excluded from its siblings. Malformed masks on the
+band being validated report a `months` error before any overlap check.
+
+The API checks individual writes and supplied replacement bands. Nested
+`initial_periods` are checked against earlier submitted bands. The standalone
+admin form and transfer importer use model validation. Admin inlines check
+submitted bands against each other and retained siblings, applying edits and deletions
+together. VSE import checks its own seasonal groups. Verbatim duplicate or
+new-version copies, backup restores and unchecked ORM or SQL writes can carry
+forward legacy conflicts. The application check gives no guarantee for
+concurrent writes.
 
 Consumers:
 
@@ -374,9 +378,9 @@ response; the created bands come back in `periods`.
   `TariffPeriodSerializer.validate_parent(attrs, tariff, siblings)`, with the
   bands before it as `siblings` (in-memory `TariffPeriod`s). That applies the
   same rules as the band endpoint: the per-mode price/percentage rules of
-  `TariffPeriod.clean()`, a flat band beside a timed band on shared months, a
-  band taking both times or neither, and only one window-less band per month and
-  weekday (§3.2c). Field-level problems (a bad time format) are reported by the
+  `TariffPeriod.validate_band_fields()`, flat/timed month overlap, time pairs, and
+  at most one window-less band per month and weekday (§3.2b–c).
+  Field-level problems (a bad time format) are reported by the
   child serializer in the same shape.
 - **Error shape**: a list indexed like the request, `{}` for a good band:
   `{"initial_periods": [{}, {"price_chf_per_kwh": ["A price band needs a price."]}]}`.
@@ -474,6 +478,7 @@ start-time order; an uncovered hour billing at the day's first band; band naming
 by label, by window, and the named types keeping their own; the flat-beside-timed
 refusal in both directions, allowed across seasons, several timed bands together,
 and editing a band not colliding with itself; a new version carrying band labels.
+`backend/tariffs/test_flat_timed_validation.py` (12) covers the model and admin.
 `backend/invoices/test_contract_context.py::ContractPdfSeasonalTariffTests`
 covers a three-band contract printing every band.
 `backend/tariffs/test_midnight_bands.py` (8, #837): `in_window` for ordinary,
