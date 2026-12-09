@@ -58,10 +58,9 @@ def build_credit_context(credit) -> dict:
         "credit_number_prefix": prefix + "-" if prefix else number,
         "credit_number_suffix": suffix if prefix else "",
         "credit_for_invoice": credit_for_invoice,
-        # A non-registered issuer shows no VAT figure, so only a registered
-        # credit gets the net / VAT / total breakdown.
+        # Only registered issuers disclose charged VAT.
         "show_vat": registered,
-        # Before the 5-Rappen rounding, which is printed as its own line.
+        # Custom templates can still use the amount excluding VAT and rounding.
         "net_chf": credit.amount_chf - credit.rounding_chf - credit.vat_chf,
         "exact_chf": credit.amount_chf - credit.rounding_chf,
         "vat_rate_percent": Decimal(credit.vat_rate or 0) * 100,

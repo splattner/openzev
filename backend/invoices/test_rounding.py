@@ -15,7 +15,6 @@ from invoices.test_helpers import make_invoice, make_participant, make_user, mak
 from invoices.test_pdf import _render_invoice_markup
 from invoices.workflow import (
     InvoiceWorkflowError,
-    credited_chf,
     correct_invoice,
     mark_invoice_paid,
     record_payment,
@@ -181,11 +180,12 @@ class RoundingCreditNoteTests(TestCase):
         self.zev.save(update_fields=["vat_mode", "invoice_rounding"])
         self.participant = make_participant(self.zev)
 
-    def _paid(self, total="108.10"):
+    def _paid(self, *, subtotal="100.00", rounding="0.00"):
         invoice = make_invoice(self.zev, self.participant, InvoiceStatus.SENT)
         Invoice.objects.filter(pk=invoice.pk).update(
-            total_chf=D(total), subtotal_chf=D("100.00"), vat_chf=D("8.10"), vat_rate=D("0.0810"),
-            vat_base_chf=D("100.00"), approved_at=django_timezone.now(), sent_at=django_timezone.now(),
+            total_chf=D(subtotal) + D("8.10") + D(rounding), subtotal_chf=D(subtotal),
+            vat_chf=D("8.10"), vat_rate=D("0.0810"), vat_base_chf=D(subtotal), rounding_chf=D(rounding),
+            approved_at=django_timezone.now(), sent_at=django_timezone.now(),
         )
         invoice.refresh_from_db()
         mark_invoice_paid(invoice)
@@ -195,18 +195,33 @@ class RoundingCreditNoteTests(TestCase):
         invoice = self._paid()
         credit = correct_invoice(invoice, kind=CreditKind.ADJUSTMENT, reason="Overcharge", amount_chf=D("12.33"))["credit"]
         self.assertEqual((credit.amount_chf, credit.rounding_chf), (D("12.35"), D("0.02")))
-        self.assertEqual(credit.vat_chf, D("0.92"))  # 12.33 * 0.081 / 1.081
+        self.assertEqual(credit.vat_chf, D("0.92"))  # 8.10 × 12.33 / 108.10
         context = build_credit_context(credit)
         self.assertEqual(context["net_chf"], D("11.41"))
 
     def test_the_rounding_does_not_eat_into_what_is_still_creditable(self):
         invoice = self._paid()
         correct_invoice(invoice, kind=CreditKind.ADJUSTMENT, reason="One", amount_chf=D("12.33"))
-        self.assertEqual(credited_chf(invoice.pk), D("12.33"))
         # 108.10 - 12.33 = 95.77 is still creditable, to the Rappen.
         correct_invoice(invoice, kind=CreditKind.ADJUSTMENT, reason="Two", amount_chf=D("95.77"))
         with self.assertRaises(InvoiceWorkflowError):
             correct_invoice(invoice, kind=CreditKind.ADJUSTMENT, reason="Three", amount_chf=D("0.05"))
+
+    def test_reversal_reconciles_vat_after_rounded_adjustments(self):
+        invoice = self._paid(subtotal="100.02", rounding="-0.02")
+        self.assertEqual(invoice.total_chf, D("108.10"))
+        for expected in (D("0.25"), D("0.24")):
+            with self.subTest(vat=expected):
+                credit = correct_invoice(
+                    invoice, kind=CreditKind.ADJUSTMENT, reason="Overcharge", amount_chf=D("3.27"),
+                )["credit"]
+                self.assertEqual((credit.amount_chf, credit.rounding_chf, credit.vat_chf),
+                                 (D("3.25"), D("-0.02"), expected))
+
+        credit = correct_invoice(invoice, kind=CreditKind.REVERSAL, reason="Wrong tenant")["credit"]
+        self.assertEqual((credit.amount_chf, credit.rounding_chf, credit.vat_chf),
+                         (D("101.55"), D("-0.01"), D("7.61")))
+        self.assertEqual(sum(invoice.credits.values_list("vat_chf", flat=True)), invoice.vat_chf)
 
     def test_a_credit_that_rounds_to_nothing_is_refused(self):
         invoice = self._paid()

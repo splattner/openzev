@@ -969,7 +969,7 @@ keep the actions the invoice's state allows. Otherwise:
 | `send_email` | `approved` or `sent` (send, resend) |
 | `mark_paid` | `sent` |
 | `record_payment` | `sent`, `amount_due_chf > 0` and `amount_due_chf − paid > 0` |
-| `correct` | `paid`, or `sent` with money received; `total_chf > 0`; and something creditable (received − `credited_chf`) or an unreleased credit application |
+| `correct` | `paid`, or `sent` with money received; `total_chf > 0`; and something creditable (payments less earlier credits before rounding) or an unreleased credit application |
 | `adjust` | as `correct`, but only with something creditable (cash) |
 | `delete` | no credit notes, no payments, and for a non-admin `can_delete_invoice` (§4.5) |
 

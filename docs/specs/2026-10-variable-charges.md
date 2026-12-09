@@ -181,6 +181,9 @@ The `inclusive` rule differs from levies and grid fees on purpose: those are tar
 net, whereas the owner enters a charge from a receipt, so the figure is already what was paid.
 `embedded_vat_chf` is therefore not affected by charges.
 
+Credits allocate stored invoice VAT proportionally. See
+[Payments and credits §4.4](2026-10-payments-and-credits.md#44-credit-phase-2).
+
 **PDF totals.** `_build_template_context` derives `producer_credit_chf = subtotal − vat_base −
 pass_through_chf` (or `None` when zero) and exposes `pass_through_chf` (or `None`). The totals block
 shows the *Supplies subtotal* (`vat_base_chf`) whenever either is set, then the VAT, then an

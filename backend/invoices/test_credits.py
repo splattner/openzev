@@ -12,18 +12,20 @@ from rest_framework.test import APIClient
 from accounts.models import UserRole
 from audit.models import AuditEvent, AuditEventStatus
 from invoices.annual_statement import generate_annual_statement_pdf
-from invoices.credit_pdf import build_credit_context
-from invoices.models import Credit, CreditKind, Invoice, InvoicePdfStatus, InvoiceStatus
+from invoices.credit_pdf import CREDIT_NOTE_TEMPLATE, build_credit_context
+from invoices.engine import generate_invoice
+from invoices.models import Charge, ChargeVatTreatment, Credit, CreditKind, Invoice, InvoicePdfStatus, InvoiceStatus
+from invoices.pdf import _render_template
 from invoices.tasks import generate_credit_pdf_task
 from invoices.test_helpers import make_invoice, make_participant, make_user, make_zev
 from invoices.workflow import (
     InvoiceWorkflowError,
+    approve_invoice,
     cancel_invoice,
     correct_invoice,
-    credit_vat_split,
     delete_payment,
-    invoice_vat_mode,
     mark_invoice_paid,
+    mark_invoice_sent,
     record_payment,
 )
 from testing.helpers import authenticate as auth
@@ -109,7 +111,7 @@ class CreditWorkflowTests(TestCase):
         credit = correct_invoice(invoice, kind=CreditKind.REVERSAL, reason="Moved out")["credit"]
         self.assertEqual(invoice.status, InvoiceStatus.CANCELLED)
         self.assertEqual(credit.amount_chf, Decimal("54.05"))
-        # 54.05 * 0.081 / 1.081 = 4.05
+        # Half the payable total allocates half the issued VAT.
         self.assertEqual(credit.vat_chf, Decimal("4.05"))
         self.assertEqual(credit.vat_mode, VatMode.REGISTERED)
 
@@ -127,26 +129,13 @@ class CreditWorkflowTests(TestCase):
         self.assertEqual(credit.vat_chf, Decimal("0"))
         self.assertEqual(credit.embedded_vat_chf, Decimal("8.10"))
 
-    def test_vat_split_per_mode_for_a_partial_amount(self):
-        registered = _issued(self.zev, self.participant, InvoiceStatus.PAID)
-        inclusive = _issued(self.zev, self.participant, InvoiceStatus.PAID, vat_mode=VatMode.INCLUSIVE)
-        plain = _issued(self.zev, self.participant, InvoiceStatus.PAID, vat_mode=VatMode.NOT_REGISTERED)
-        amount = Decimal("54.05")
-        self.assertEqual(invoice_vat_mode(registered), VatMode.REGISTERED)
-        self.assertEqual(invoice_vat_mode(inclusive), VatMode.INCLUSIVE)
-        self.assertEqual(invoice_vat_mode(plain), VatMode.NOT_REGISTERED)
-        self.assertEqual(credit_vat_split(registered, amount)["vat_chf"], Decimal("4.05"))
-        split = credit_vat_split(inclusive, amount)
-        self.assertEqual((split["vat_chf"], split["embedded_vat_chf"]), (Decimal("0"), Decimal("4.05")))
-        split = credit_vat_split(plain, amount)
-        self.assertEqual((split["vat_chf"], split["embedded_vat_chf"]), (Decimal("0"), None))
-
     def test_the_vat_mode_comes_from_the_invoice_not_from_the_zev(self):
         invoice = _paid(self.zev, self.participant, vat_mode=VatMode.NOT_REGISTERED)
         self.zev.vat_mode = VatMode.INCLUSIVE
         self.zev.save(update_fields=["vat_mode"])
         credit = correct_invoice(invoice, kind=CreditKind.ADJUSTMENT, reason="x", amount_chf=Decimal("10.00"))["credit"]
         self.assertEqual(credit.vat_mode, VatMode.NOT_REGISTERED)
+        self.assertEqual(credit.vat_chf, Decimal("0.00"))
         self.assertIsNone(credit.embedded_vat_chf)
 
     def test_adjustment_within_the_cap_keeps_the_invoice(self):
@@ -158,14 +147,15 @@ class CreditWorkflowTests(TestCase):
         invoice.refresh_from_db()
         self.assertEqual((invoice.status, invoice.total_chf), (InvoiceStatus.PAID, Decimal("108.10")))
         self.assertEqual(credit.amount_chf, Decimal("20.00"))
-        self.assertEqual(credit.vat_chf, Decimal("1.50"))  # 20 * 0.081 / 1.081
+        self.assertEqual(credit.vat_chf, Decimal("1.50"))
 
     def test_adjustments_are_capped_by_what_was_paid_less_earlier_credits(self):
         invoice = _paid(self.zev, self.participant)
         correct_invoice(invoice, kind=CreditKind.ADJUSTMENT, reason="a", amount_chf=Decimal("100.00"))
         with self.assertRaisesMessage(InvoiceWorkflowError, "creditable amount of CHF 8.10"):
             correct_invoice(invoice, kind=CreditKind.ADJUSTMENT, reason="b", amount_chf=Decimal("8.11"))
-        correct_invoice(invoice, kind=CreditKind.ADJUSTMENT, reason="b", amount_chf=Decimal("8.10"))
+        final = correct_invoice(invoice, kind=CreditKind.ADJUSTMENT, reason="b", amount_chf=Decimal("8.10"))["credit"]
+        self.assertEqual(final.vat_chf, Decimal("0.61"))
         self.assertEqual(Credit.objects.filter(source_invoice=invoice).count(), 2)
 
     def test_adjustment_needs_a_positive_amount(self):
@@ -181,8 +171,73 @@ class CreditWorkflowTests(TestCase):
         credit = correct_invoice(invoice, kind=CreditKind.REVERSAL, reason="b")["credit"]
         self.assertEqual(credit.amount_chf, Decimal("78.10"))
         self.assertEqual(invoice.status, InvoiceStatus.CANCELLED)
-        # Not the invoice's full total: the VAT is scaled, not copied.
+        # The reversal allocates the rest of the issued VAT.
         self.assertEqual(credit.vat_chf, Decimal("5.85"))
+
+    def test_inclusive_adjustments_and_reversal_allocate_embedded_vat_once(self):
+        invoice = _paid(self.zev, self.participant, vat_mode=VatMode.INCLUSIVE)
+        for expected in (Decimal("0.01"), Decimal("0.00")):
+            with self.subTest(embedded_vat=expected):
+                credit = correct_invoice(
+                    invoice, kind=CreditKind.ADJUSTMENT, reason="Overcharged", amount_chf=Decimal("0.07"),
+                )["credit"]
+                self.assertEqual((credit.vat_chf, credit.embedded_vat_chf), (Decimal("0.00"), expected))
+
+        credit = correct_invoice(invoice, kind=CreditKind.REVERSAL, reason="Wrong readings")["credit"]
+        self.assertEqual((credit.vat_chf, credit.embedded_vat_chf), (Decimal("0.00"), Decimal("8.09")))
+
+    def _paid_with_vat(self, *, subtotal, vat_base, vat, pass_through="0.00"):
+        invoice = _issued(self.zev, self.participant, InvoiceStatus.SENT)
+        Invoice.objects.filter(pk=invoice.pk).update(
+            subtotal_chf=Decimal(subtotal), vat_chf=Decimal(vat), vat_base_chf=Decimal(vat_base),
+            total_chf=Decimal(subtotal) + Decimal(vat), pass_through_chf=Decimal(pass_through),
+        )
+        invoice.refresh_from_db()
+        mark_invoice_paid(invoice)
+        return invoice
+
+    def _legacy_credit(self, invoice, amount, vat):
+        # Fixtures use the VAT the old formula, amount × 0.081 / 1.081, issued.
+        return Credit.objects.create(
+            zev=self.zev, participant=self.participant, source_invoice=invoice,
+            credit_number=self.zev.next_credit_note_number(), kind=CreditKind.ADJUSTMENT,
+            reason="Earlier adjustment", amount_chf=Decimal(amount), vat_chf=Decimal(vat),
+            vat_mode=VatMode.REGISTERED, vat_rate=invoice.vat_rate,
+        )
+
+    def test_legacy_credit_vat_reduces_later_allocations(self):
+        for amount, vat, remainder in (("50.00", "3.75", "0.30"), ("60.00", "4.50", "0.00")):
+            with self.subTest(legacy_vat=vat):
+                invoice = self._paid_with_vat(subtotal="150.00", vat_base="50.00", vat="4.05", pass_through="100.00")
+                legacy = self._legacy_credit(invoice, amount, vat)
+                credit = correct_invoice(
+                    invoice, kind=CreditKind.ADJUSTMENT, reason="Another adjustment", amount_chf=Decimal("10.00"),
+                )["credit"]
+                self.assertEqual(credit.vat_chf, Decimal("0.00"))
+                reversal = correct_invoice(invoice, kind=CreditKind.REVERSAL, reason="Wrong period")["credit"]
+                self.assertEqual(reversal.vat_chf, Decimal(remainder))
+                legacy.refresh_from_db()
+                self.assertEqual(legacy.vat_chf, Decimal(vat))
+
+    def test_legacy_vat_shortfall_is_not_assigned_to_the_next_credit(self):
+        invoice = self._paid_with_vat(subtotal="11.90", vat_base="100.00", vat="8.10")
+        legacy = self._legacy_credit(invoice, "19.95", "1.49")
+        reversal = correct_invoice(invoice, kind=CreditKind.REVERSAL, reason="Wrong period")["credit"]
+        self.assertEqual((reversal.amount_chf, reversal.vat_chf), (Decimal("0.05"), Decimal("0.02")))
+        legacy.refresh_from_db()
+        self.assertEqual(legacy.vat_chf, Decimal("1.49"))
+
+    def test_negative_vat_is_allocated_without_making_up_a_legacy_sign_error(self):
+        invoice = self._paid_with_vat(subtotal="90.00", vat_base="-10.00", vat="-0.81", pass_through="100.00")
+        legacy = self._legacy_credit(invoice, "39.19", "2.94")
+        credit = correct_invoice(
+            invoice, kind=CreditKind.ADJUSTMENT, reason="Another adjustment", amount_chf=Decimal("25.00"),
+        )["credit"]
+        self.assertEqual(credit.vat_chf, Decimal("-0.22"))
+        reversal = correct_invoice(invoice, kind=CreditKind.REVERSAL, reason="Wrong period")["credit"]
+        self.assertEqual((reversal.amount_chf, reversal.vat_chf), (Decimal("25.00"), Decimal("-0.23")))
+        legacy.refresh_from_db()
+        self.assertEqual(legacy.vat_chf, Decimal("2.94"))
 
     def test_nothing_left_to_reverse_is_refused(self):
         invoice = _paid(self.zev, self.participant)
@@ -259,6 +314,68 @@ class CreditApiTests(TestCase):
 
     def _correct(self, invoice, **body):
         return self.client.post(f"{INVOICES}/{invoice.pk}/correct/", body, format="json")
+
+    def _paid_charge_invoice(self, *, taxable_amount=None):
+        self.zev.vat_mode = VatMode.REGISTERED
+        self.zev.vat_number = "CHE-123.456.789"
+        self.zev.save(update_fields=["vat_mode", "vat_number"])
+        Charge.objects.create(
+            zev=self.zev, description="Expenses paid on behalf of the participant",
+            amount_chf=Decimal("100.00"), charge_date=date(2026, 1, 15),
+            vat_treatment=ChargeVatTreatment.PASS_THROUGH,
+        )
+        if taxable_amount is not None:
+            Charge.objects.create(
+                zev=self.zev, description="Repair", amount_chf=Decimal(taxable_amount),
+                charge_date=date(2026, 1, 15), vat_treatment=ChargeVatTreatment.TAXABLE,
+            )
+        invoice = generate_invoice(self.participant, date(2026, 1, 1), date(2026, 1, 31))
+        approve_invoice(invoice)
+        mark_invoice_sent(invoice)
+        mark_invoice_paid(invoice)
+        invoice.refresh_from_db()
+        return invoice
+
+    def test_adjustment_of_a_pass_through_only_invoice_has_no_vat(self):
+        invoice = self._paid_charge_invoice()
+        self.assertEqual((invoice.total_chf, invoice.vat_base_chf, invoice.vat_chf),
+                         (Decimal("100.00"), Decimal("0.00"), Decimal("0.00")))
+        self.assertEqual(invoice.vat_rate, Decimal("0.0810"))
+
+        response = self._correct(invoice, kind="adjustment", reason="Reimburse expenses", amount_chf="50.00")
+
+        self.assertEqual(response.status_code, 201, response.data)
+        credit = invoice.credits.get()
+        self.assertEqual(credit.amount_chf, Decimal("50.00"))
+        self.assertEqual(credit.vat_chf, Decimal("0.00"))
+        self.assertEqual(credit.vat_mode, VatMode.REGISTERED)
+        self.assertEqual(credit.vat_rate, invoice.vat_rate)
+        self.assertIsNone(credit.embedded_vat_chf)
+        context = build_credit_context(credit)
+        html = _render_template(CREDIT_NOTE_TEMPLATE, context)
+        self.assertNotIn(context["tr"]["vat_included"], html)
+        self.assertNotIn(context["tr"]["source_vat_rate"], html)
+        self.assertNotIn(context["tr"]["net"], html)
+
+    def test_invoice_wide_adjustment_of_a_mixed_invoice_allocates_vat_proportionally(self):
+        invoice = self._paid_charge_invoice(taxable_amount="50.00")
+        self.assertEqual((invoice.total_chf, invoice.pass_through_chf, invoice.vat_chf),
+                         (Decimal("154.05"), Decimal("100.00"), Decimal("4.05")))
+
+        response = self._correct(invoice, kind="adjustment", reason="Invoice-wide discount", amount_chf="50.00")
+
+        self.assertEqual(response.status_code, 201, response.data)
+        credit = invoice.credits.get()
+        self.assertEqual(credit.amount_chf, Decimal("50.00"))
+        self.assertEqual(credit.vat_chf, Decimal("1.31"))
+        context = build_credit_context(credit)
+        html = _render_template(CREDIT_NOTE_TEMPLATE, context)
+        self.assertIn("CHF 1.31", html)
+        self.assertIn(context["tr"]["vat_included"], html)
+        self.assertIn(context["tr"]["source_vat_rate"], html)
+        self.assertIn("8.10%", html)
+        self.assertNotIn("(8.1%)", html)
+        self.assertNotIn(context["tr"]["net"], html)
 
     def test_correct_returns_the_invoice_and_the_credit(self):
         invoice = _paid(self.zev, self.participant)
@@ -497,6 +614,9 @@ class CreditPdfTests(TestCase):
         )
         self.assertEqual(preview.status_code, 200, preview.data)
         self.assertIn("CN-", preview.data["html"])
+        self.assertIn("VAT included", preview.data["html"])
+        self.assertIn("CHF 1.31", preview.data["html"])
+        self.assertIn("Original invoice VAT rate", preview.data["html"])
         patched = client.patch(url, {"content": response.data["content"]}, format="json")
         self.assertEqual(patched.status_code, 200, patched.data)
         self.assertTrue(client.get(url).data["is_customized"])

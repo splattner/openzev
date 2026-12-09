@@ -629,14 +629,14 @@ _CREDIT_NOTE_TRANSLATION_KEYS = (
     "credit_date",
     "credit_label",
     "kind",
-    "net",
     "notes_question",
     "reason_label",
     "rounding",
     "settlement_note",
+    "source_vat_rate",
     "to",
     "total",
-    "vat",
+    "vat_included",
 )
 
 _CREDIT_NOTE_FIELDS = [

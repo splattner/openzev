@@ -63,6 +63,9 @@ from .models import (
 )
 from .rounding import rounding_difference, rounding_step
 
+_CENT = Decimal("0.01")
+_ZERO = Decimal("0")
+
 
 class InvoiceWorkflowError(Exception):
     """Raised when an invoice status transition is not allowed.
@@ -182,9 +185,10 @@ def mark_invoice_sent(invoice: Invoice) -> dict:
 
 def paid_chf(invoice_pk) -> Decimal:
     """Sum of the payments recorded for an invoice."""
-    return Payment.objects.filter(invoice_id=invoice_pk).aggregate(
+    total = Payment.objects.filter(invoice_id=invoice_pk).aggregate(
         total=Sum("amount_chf")
-    )["total"] or Decimal("0")
+    )["total"]
+    return (total or _ZERO).quantize(_CENT)
 
 
 def amount_due(invoice: Invoice) -> Decimal:
@@ -389,9 +393,6 @@ def cancel_invoice(invoice: Invoice) -> dict:
     )
 
 
-_CENT = Decimal("0.01")
-
-
 def invoice_vat_mode(invoice: Invoice) -> str:
     """The VAT mode an invoice was issued under, worked out from its fields:
     ``Invoice`` does not store it and ``Zev.vat_mode`` may have changed since."""
@@ -402,36 +403,51 @@ def invoice_vat_mode(invoice: Invoice) -> str:
     return VatMode.NOT_REGISTERED
 
 
-def credit_vat_split(source: Invoice, amount: Decimal) -> dict:
-    """The VAT figures of a credit of ``amount`` (gross) against ``source``.
+def _remaining_vat_share(
+    source_vat: Decimal, source_total: Decimal, credited_amount: Decimal, amount: Decimal, credited_vat: Decimal,
+) -> Decimal:
+    """Allocate the rounded cumulative share less VAT on issued credits."""
+    # Imports can carry payments that exceed the invoice total.
+    before = min(credited_amount, source_total)
+    after = min(credited_amount + amount, source_total)
+    vat = abs(source_vat)
+    previous_target = (vat * before / source_total).quantize(_CENT, rounding=ROUND_HALF_UP)
+    target = (vat * after / source_total).quantize(_CENT, rounding=ROUND_HALF_UP)
+    sign = -1 if source_vat < 0 else 1
+    # Earlier excess reduces what is left. Earlier shortfalls are left for
+    # reconciliation instead of being assigned to the current note.
+    allocation = max(_ZERO, target - max(previous_target, sign * credited_vat))
+    return sign * allocation if allocation else _ZERO
 
-    A credit over the invoice's full total copies its VAT exactly. Any other
-    amount is scaled: a registered invoice takes ``amount × rate / (1 + rate)``;
-    an inclusive one takes the same share of its embedded VAT as ``amount`` is
-    of the total (the inclusive invoice stores no rate); a non-registered one
-    carries none.
+
+def _credit_vat_split(
+    source: Invoice, amount: Decimal, *, credited_amount: Decimal, credited_vat: Decimal,
+    credited_embedded_vat: Decimal,
+) -> dict:
+    """Allocate stored VAT cumulatively using credit amounts before rounding.
+
+    The source has a positive payable total. Registered and inclusive sources
+    use their charged and embedded VAT respectively.
     """
     mode = invoice_vat_mode(source)
-    if amount == source.total_chf:
-        return {
-            "vat_mode": mode, "vat_rate": source.vat_rate, "vat_chf": source.vat_chf,
-            "embedded_vat_chf": source.embedded_vat_chf,
-        }
-    vat_chf, embedded = Decimal("0"), None
+    vat_chf, embedded = _ZERO, None
     if mode == VatMode.REGISTERED:
-        vat_chf = (amount * source.vat_rate / (1 + source.vat_rate)).quantize(_CENT, rounding=ROUND_HALF_UP)
+        vat_chf = _remaining_vat_share(source.vat_chf, source.total_chf, credited_amount, amount, credited_vat)
     elif mode == VatMode.INCLUSIVE:
-        embedded = (source.embedded_vat_chf * amount / source.total_chf).quantize(_CENT, rounding=ROUND_HALF_UP)
+        embedded = _remaining_vat_share(
+            source.embedded_vat_chf, source.total_chf, credited_amount, amount, credited_embedded_vat,
+        )
     return {"vat_mode": mode, "vat_rate": source.vat_rate, "vat_chf": vat_chf, "embedded_vat_chf": embedded}
 
 
-def credited_chf(invoice_pk) -> Decimal:
-    """Sum of the credit notes issued for an invoice, before their rounding:
-    what was corrected, so the 5-Rappen rounding of a credit note never eats
-    into what is still creditable."""
-    return Credit.objects.filter(source_invoice_id=invoice_pk).aggregate(
-        total=Sum(F("amount_chf") - F("rounding_chf"))
-    )["total"] or Decimal("0")
+def _credited_totals(invoice_pk) -> dict[str, Decimal]:
+    totals = Credit.objects.filter(source_invoice_id=invoice_pk).aggregate(
+        credited_amount=Sum(F("amount_chf") - F("rounding_chf"), default=_ZERO),
+        credited_vat=Sum("vat_chf", default=_ZERO),
+        credited_embedded_vat=Sum("embedded_vat_chf", default=_ZERO),
+    )
+    # SQLite sums decimals as floats. Restore the precision of the cent values.
+    return {name: value.quantize(_CENT) for name, value in totals.items()}
 
 
 def correct_invoice(
@@ -479,7 +495,8 @@ def correct_invoice(
         if not reason:
             raise InvoiceWorkflowError("A reason is required.")
 
-        creditable = received - credited_chf(locked.pk)
+        credited = _credited_totals(locked.pk)
+        creditable = received - credited["credited_amount"]
         has_applications = CreditApplication.objects.filter(invoice_id=locked.pk, released_at__isnull=True).exists()
         if kind == CreditKind.REVERSAL:
             amount = creditable
@@ -499,7 +516,7 @@ def correct_invoice(
         if amount > 0 and amount + rounding <= 0:
             if kind == CreditKind.ADJUSTMENT:
                 raise InvoiceWorkflowError("The credit rounds to CHF 0.00. Enter at least CHF 0.03.")
-            # Less than the smallest coin was received: nothing worth paying back.
+            # The remaining credit rounds to zero.
             amount, rounding = Decimal("0"), Decimal("0")
 
         credit = None
@@ -510,7 +527,10 @@ def correct_invoice(
                 reason=reason, amount_chf=amount + rounding, rounding_chf=rounding,
                 issuer=locked.issuer, recipient=locked.recipient,
                 pdf_status=InvoicePdfStatus.PENDING, created_by=user,
-                **credit_vat_split(locked, amount),
+                **_credit_vat_split(
+                    locked, amount, credited_amount=credited["credited_amount"], credited_vat=credited["credited_vat"],
+                    credited_embedded_vat=credited["credited_embedded_vat"],
+                ),
             )
         before_status = locked.status
         released = Decimal("0")
@@ -610,26 +630,25 @@ def can_delete_invoice(invoice: Invoice) -> bool:
 def _received(invoice: Invoice) -> tuple[bool, Decimal]:
     """Whether payments exist, and their sum: annotation, else prefetch, else query."""
     if "paid_sum" in invoice.__dict__:
-        return invoice.paid_sum is not None, invoice.paid_sum or Decimal("0")
+        return invoice.paid_sum is not None, (invoice.paid_sum or _ZERO).quantize(_CENT)
     payments = getattr(invoice, "_prefetched_objects_cache", {}).get("payments")
     if payments is not None:
         return bool(payments), sum((p.amount_chf for p in payments), Decimal("0"))
     total = Payment.objects.filter(invoice_id=invoice.pk).aggregate(total=Sum("amount_chf"))["total"]
-    return total is not None, total or Decimal("0")
+    return total is not None, (total or _ZERO).quantize(_CENT)
 
 
 def _credited(invoice: Invoice) -> tuple[bool, Decimal]:
-    """Whether credit notes were issued for the invoice, and what they credit
-    (as :func:`credited_chf`): annotation, else prefetch, else query."""
+    """Whether credit notes exist, and their sum before rounding."""
     if "credited_sum" in invoice.__dict__:
-        return invoice.credited_sum is not None, invoice.credited_sum or Decimal("0")
+        return invoice.credited_sum is not None, (invoice.credited_sum or _ZERO).quantize(_CENT)
     credits = getattr(invoice, "_prefetched_objects_cache", {}).get("credits")
     if credits is not None:
         return bool(credits), sum((c.amount_chf - c.rounding_chf for c in credits), Decimal("0"))
     total = Credit.objects.filter(source_invoice_id=invoice.pk).aggregate(
         total=Sum(F("amount_chf") - F("rounding_chf"))
     )["total"]
-    return total is not None, total or Decimal("0")
+    return total is not None, (total or _ZERO).quantize(_CENT)
 
 
 def _uses_credit(invoice: Invoice) -> bool:
