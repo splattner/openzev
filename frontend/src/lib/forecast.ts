@@ -54,11 +54,11 @@ export function nextPeakWindow(windows: ForecastPeakWindow[], now: Date = new Da
     return windows.find((window) => Date.parse(window.to) > now.getTime())
 }
 
-/** `today`, `tomorrow` or an ISO civil day: the caller turns the first two into words. */
+/** Labels peak windows by Zurich civil date. */
 export function peakDayKind(window: ForecastPeakWindow, now: Date = new Date()): 'today' | 'tomorrow' | 'date' {
     const today = formatBusinessIsoDate(now)
     if (window.date === today) return 'today'
-    const tomorrow = formatBusinessIsoDate(new Date(now.getTime() + 24 * 3_600_000))
+    const tomorrow = shiftIsoDate(today, 1)
     return window.date === tomorrow ? 'tomorrow' : 'date'
 }
 

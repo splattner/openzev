@@ -96,6 +96,15 @@ describe('peak windows', () => {
         expect(peakDayKind(window('2026-06-05', '', ''), now)).toBe('date')
     })
 
+    it.each([
+        { scenario: 'spring, one day ahead', now: '2026-03-28T22:30:00Z', date: '2026-03-29', kind: 'tomorrow' },
+        { scenario: 'spring, two days ahead', now: '2026-03-28T22:30:00Z', date: '2026-03-30', kind: 'date' },
+        // It is already 00:30 on the autumn transition day in Zurich.
+        { scenario: 'autumn, one day ahead', now: '2026-10-24T22:30:00Z', date: '2026-10-26', kind: 'tomorrow' },
+    ])('labels the peak as $kind ($scenario)', ({ now, date, kind }) => {
+        expect(peakDayKind(window(date, '', ''), new Date(now))).toBe(kind)
+    })
+
     it('formats the range as local clock times', () => {
         // 08:00 to 12:00 UTC is 10:00 to 14:00 in Zurich in June.
         expect(peakRange(windows[0])).toBe('10:00–14:00')

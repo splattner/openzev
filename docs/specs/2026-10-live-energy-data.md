@@ -728,7 +728,7 @@ All samples and buckets are UTC instants; "today" and `peak_windows` days are Sw
   `coverage.live_sources > 0`), `liveCardState` (what the card may say per tier), `liveCurveRows`,
   `liveDayAxis`. `useProductionForecast(zevId, enabled)` (`lib/forecast.ts`, plus `forecastForDay`, `hoursOfDay`, `hasExpectedProduction`, `tomorrowBusinessIso`: `queryKeys.live.forecast(zevId)`, every 15 min, no
   focus refetch, `404` to `null` and no polling after it) with the pure helpers `forecastRows` (kW, band `[min, max]` or `null`),
-  `hasForecast` (a plant with hours), `nextPeakWindow` (the window that is running or next), `peakDayKind` (today, tomorrow, date) and `peakRange`.
+  `hasForecast` (a plant with hours), `nextPeakWindow` (the window that is running or next), `peakDayKind` (`today`, `tomorrow`, or `date` by Zurich civil date) and `peakRange`.
 - `frontend/src/lib/myEnergy.ts`: `MyEnergyRange` (`today`, `week`, `period`) with `parseMyEnergyRange`,
   `shiftIsoDate`/`lastDaysRange`, `showMyEnergyEntry` (the nav rule, §3), `useOwnSeries(params, enabled)`
   (`queryKeys.live.ownSeries(zevId, participantId, from, to, bucket)`, so a source change invalidates it

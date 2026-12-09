@@ -431,7 +431,7 @@ self-sufficiency. The energy sums are still shown.
 
 ## Production forecast
 
-OpenZEV can show **when your community's plants are expected to produce most**, today and tomorrow. It is
+OpenZEV can show **when your community's plants are expected to produce most**, today and tomorrow in Swiss local time. It is
 an estimate from the weather and the plants' setup, never a measurement, and it says when production is
 expected, not that power will be spare. It is never used for billing.
 
