@@ -1168,7 +1168,7 @@ class InvoiceViewSet(
     @action(detail=False, methods=["post"], url_path="download-pdfs",
             permission_classes=[IsAuthenticated, HasZevAccess])
     def download_pdfs(self, request):
-        """Download all period PDFs as a single ZIP file."""
+        """Download available period PDFs as a ZIP."""
         _zev, invoices, error = self._get_period_invoices(request, require_active=False)
         if error:
             return error
@@ -1181,12 +1181,19 @@ class InvoiceViewSet(
         with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
             for invoice in invoices_with_pdf:
                 try:
-                    pdf_content = invoice.pdf_file.read()
-                    filename = sanitize_filename(f"{invoice.invoice_number}.pdf")
-                    zf.writestr(filename, pdf_content)
-                except Exception:
+                    with invoice.pdf_file.open("rb") as pdf:
+                        pdf_content = pdf.read()
+                except OSError as exc:
+                    # Storage exception messages can contain private paths.
+                    logger.warning(
+                        "Period ZIP skipped PDF for invoice %s (ID %s, %s)",
+                        invoice.invoice_number,
+                        invoice.pk,
+                        type(exc).__name__,
+                    )
                     continue
-        buf.seek(0)
+                filename = sanitize_filename(f"{invoice.invoice_number}.pdf")
+                zf.writestr(filename, pdf_content)
 
         response = HttpResponse(buf.getvalue(), content_type="application/zip")
         period = invoices_with_pdf[0].period_start.isoformat()

@@ -5,8 +5,11 @@ This module focuses on the period-wide actions that can otherwise regress in
 production workflows: approve-all, send-all, download-pdfs, and retry-email.
 """
 
+import logging
 from datetime import date
+from io import BytesIO
 from unittest import mock
+from zipfile import ZipFile
 
 import pytest
 from django.core.files.base import ContentFile
@@ -129,6 +132,62 @@ class TestInvoiceBatchActions:
         assert response["Content-Type"] == "application/zip"
         assert "invoices-2026-01-01.zip" in response["Content-Disposition"]
         assert response.content
+
+    def test_download_pdfs_skips_and_logs_missing_file(self, caplog):
+        owner = OwnerFactory()
+        zev = ZevFactory(owner=owner)
+        available = _invoice(ParticipantFactory(zev=zev), status=InvoiceStatus.APPROVED)
+        missing = _invoice(ParticipantFactory(zev=zev), status=InvoiceStatus.APPROVED)
+        available.pdf_file.save("available.pdf", ContentFile(b"Available PDF"), save=True)
+        missing.pdf_file.save("missing.pdf", ContentFile(b"Missing PDF"), save=True)
+        storage_name = missing.pdf_file.name
+        missing.pdf_file.storage.delete(storage_name)
+        client = _owner_client(owner)
+
+        with caplog.at_level(logging.WARNING, logger="invoices.views"):
+            response = client.post(
+                "/api/v1/invoices/invoices/download-pdfs/", _period_payload(zev), format="json",
+            )
+
+        assert response.status_code == 200
+        filename = f"{available.invoice_number}.pdf"
+        with ZipFile(BytesIO(response.content)) as archive:
+            assert archive.namelist() == [filename]
+            assert archive.read(filename) == b"Available PDF"
+
+        [warning] = [
+            record for record in caplog.records
+            if record.name == "invoices.views" and record.levelno == logging.WARNING
+        ]
+        assert warning.args[:2] == (missing.invoice_number, missing.pk)
+        assert storage_name not in logging.Formatter().format(warning)
+
+    def test_download_pdfs_returns_empty_zip_when_all_files_are_missing(self):
+        owner = OwnerFactory()
+        zev = ZevFactory(owner=owner)
+        invoice = _invoice(ParticipantFactory(zev=zev), status=InvoiceStatus.APPROVED)
+        invoice.pdf_file = "invoices/pdf/all-missing.pdf"
+        invoice.save(update_fields=["pdf_file"])
+        client = _owner_client(owner)
+
+        response = client.post("/api/v1/invoices/invoices/download-pdfs/", _period_payload(zev), format="json")
+
+        assert response.status_code == 200
+        with ZipFile(BytesIO(response.content)) as archive:
+            assert archive.namelist() == []
+
+    def test_download_pdfs_propagates_zip_write_failure(self):
+        owner = OwnerFactory()
+        zev = ZevFactory(owner=owner)
+        invoice = _invoice(ParticipantFactory(zev=zev), status=InvoiceStatus.APPROVED)
+        invoice.pdf_file.save("zip-write-failure.pdf", ContentFile(b"PDF bytes"), save=True)
+        client = _owner_client(owner)
+
+        with (
+            mock.patch.object(ZipFile, "writestr", side_effect=OSError("ZIP write failed")),
+            pytest.raises(OSError, match="ZIP write failed"),
+        ):
+            client.post("/api/v1/invoices/invoices/download-pdfs/", _period_payload(zev), format="json")
 
     def test_generate_all_queues_background_task(self):
         owner = OwnerFactory()
