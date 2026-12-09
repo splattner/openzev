@@ -5,6 +5,8 @@ export type InternalEnergyPriceMode = 'absolute' | 'percentage_of_retail'
 type AnnualProductionMode = 'absolute' | 'from_kwp'
 type EnergyInputMode = 'aggregate' | 'participants'
 
+const PARTICIPANT_ENERGY_DECIMALS = 4
+
 type ParticipantFormRow = {
   name: string
   annual_production_kwh: string
@@ -159,38 +161,45 @@ export function convertedInternalPriceForMode(
   return { field: 'internal_energy_price_chf_per_kwh', value: trimNumber((retail * pct) / 100, 5) }
 }
 
-// Rows with no name yet (mid-edit) are dropped rather than blocking the live
-// recompute or being sent to an API that requires a name on every row.
-function namedParticipantRows(values: FeasibilityFormValues): ParticipantFormRow[] {
+function serializeParticipantRows(values: FeasibilityFormValues): ParticipantFormRow[] {
   if (values.energy_input_mode !== 'participants') return []
-  return values.participants.filter((row) => row.name.trim() !== '')
+  // Leave out unnamed rows so calculations can continue while the user names them.
+  return values.participants
+    .filter((row) => row.name.trim() !== '')
+    .map((row) => ({
+      name: row.name,
+      annual_production_kwh: toFixedString(Number(row.annual_production_kwh || '0'), PARTICIPANT_ENERGY_DECIMALS),
+      annual_consumption_kwh: toFixedString(Number(row.annual_consumption_kwh || '0'), PARTICIPANT_ENERGY_DECIMALS),
+    }))
 }
 
-// Total production/consumption across the named participant rows — this is
-// what actually drives the aggregate scenario math when energy_input_mode
-// is 'participants', exactly mirroring how the backend's FeasibilityInput
-// treats the participant list as additive: the caller (here) is responsible
-// for keeping the aggregate totals consistent with the row list's sum.
-export function resolveParticipantTotals(values: FeasibilityFormValues): { production: number; consumption: number } {
-  const rows = namedParticipantRows(values)
+function sumParticipantRows(rows: ParticipantFormRow[]): { production: number; consumption: number } {
+  // Sum in units of 0.0001 kWh so the API sees exact decimal row totals.
+  const scale = 10 ** PARTICIPANT_ENERGY_DECIMALS
+  const sumKwh = (field: 'annual_production_kwh' | 'annual_consumption_kwh') =>
+    rows.reduce((sum, row) => sum + Math.round(Number(row[field]) * scale), 0) / scale
   return {
-    production: rows.reduce((sum, row) => sum + Number(row.annual_production_kwh || '0'), 0),
-    consumption: rows.reduce((sum, row) => sum + Number(row.annual_consumption_kwh || '0'), 0),
+    production: sumKwh('annual_production_kwh'),
+    consumption: sumKwh('annual_consumption_kwh'),
   }
 }
 
+export function resolveParticipantTotals(values: FeasibilityFormValues): { production: number; consumption: number } {
+  return sumParticipantRows(serializeParticipantRows(values))
+}
+
 export function mapFormValuesToPayload(values: FeasibilityFormValues): FeasibilityInput {
-  const rows = namedParticipantRows(values)
-  const useParticipants = values.energy_input_mode === 'participants' && rows.length > 0
-  const participantTotals = resolveParticipantTotals(values)
+  const participants = serializeParticipantRows(values)
+  const useParticipants = participants.length > 0
+  const participantTotals = sumParticipantRows(participants)
 
   return {
     // decimal_places below mirror each field's DecimalField in feasibility/serializers.py.
     annual_production_kwh: useParticipants
-      ? toFixedString(participantTotals.production, 4)
+      ? toFixedString(participantTotals.production, PARTICIPANT_ENERGY_DECIMALS)
       : toFixedString(resolveAnnualProductionKwh(values), 4),
     annual_consumption_kwh: useParticipants
-      ? toFixedString(participantTotals.consumption, 4)
+      ? toFixedString(participantTotals.consumption, PARTICIPANT_ENERGY_DECIMALS)
       : values.annual_consumption_kwh,
     self_consumption_rate: toFixedString(Number(values.self_consumption_rate_pct) / 100, 4),
     retail_price_chf_per_kwh: values.retail_price_chf_per_kwh,
@@ -200,13 +209,7 @@ export function mapFormValuesToPayload(values: FeasibilityFormValues): Feasibili
     capex_chf: values.capex_chf,
     horizon_years: Number(values.horizon_years),
     discount_rate: toFixedString(Number(values.discount_rate_pct) / 100, 4),
-    participants: useParticipants
-      ? rows.map((row) => ({
-          name: row.name,
-          annual_production_kwh: toFixedString(Number(row.annual_production_kwh || '0'), 4),
-          annual_consumption_kwh: toFixedString(Number(row.annual_consumption_kwh || '0'), 4),
-        }))
-      : [],
+    participants,
   }
 }
 

@@ -153,6 +153,25 @@ describe('feasibility form mapping', () => {
       ])
     })
 
+    it('sums the same four-decimal row values that it sends to the API', () => {
+      const values: FeasibilityFormValues = {
+        ...participantValues,
+        participants: [
+          { name: 'A', annual_production_kwh: '1.23456', annual_consumption_kwh: '2.34564' },
+          { name: 'B', annual_production_kwh: '1.23456', annual_consumption_kwh: '2.34564' },
+        ],
+      }
+      const payload = mapFormValuesToPayload(values)
+
+      expect(payload.participants).toEqual([
+        { name: 'A', annual_production_kwh: '1.2346', annual_consumption_kwh: '2.3456' },
+        { name: 'B', annual_production_kwh: '1.2346', annual_consumption_kwh: '2.3456' },
+      ])
+      expect(payload.annual_production_kwh).toBe('2.4692')
+      expect(payload.annual_consumption_kwh).toBe('4.6912')
+      expect(resolveParticipantTotals(values)).toEqual({ production: 2.4692, consumption: 4.6912 })
+    })
+
     it('falls back to the aggregate fields when no rows are named yet', () => {
       const payload = mapFormValuesToPayload({
         ...defaultFeasibilityFormValues,

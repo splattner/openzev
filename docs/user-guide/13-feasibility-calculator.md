@@ -32,7 +32,7 @@ A toggle at the top switches between **Aggregate** and **Participants**.
 - **Aggregate** — one total for the whole community:
   - **Annual PV production** — enter kWh directly, or switch to **from kWp** and enter the system size and a specific yield (roughly 850–1050 kWh/kWp/year in Switzerland, depending on orientation and location).
   - **Annual consumption** — the total across all participants.
-- **Participants** — add each producer, consumer, or prosumer (a member with both) as a row. The totals are summed automatically, and a per-participant breakdown appears in the results.
+- **Participants** — add a named row for each producer, consumer, or prosumer (a member with both) you want to include. The scenario totals use only the named rows, and the results show a breakdown by member.
 - **Self-consumption rate** — the share of production consumed on-site at the same time it is produced. This is the single biggest driver of the result; a typical range is 30–70%. Prefill can measure it from real data — see below.
 
 ### Tariffs
@@ -78,7 +78,7 @@ Anything it cannot determine keeps the calculator's own default, so you can fill
 
 ### Who benefits
 
-Splits the annual value between **consumers** (what they save versus buying from the grid) and the **producer** (what they earn extra versus feeding surplus into the grid). In Participants mode, a per-participant table breaks this down by member.
+Splits the annual value between **consumers** (what they save versus buying from the grid) and **producers** (what they earn extra versus feeding surplus into the grid). Each member's local contribution follows their share of community production, and their draw from the pool follows their share of community consumption.
 
 ### Energy flow
 

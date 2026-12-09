@@ -144,6 +144,7 @@ when the capability changes; do not treat them as baselines.
 | Combined tariff progression | `2026-11-tariff-progression.md` |
 | Notification center | `2026-11-notification-center.md` |
 | Participant document inbox | `2026-11-participant-document-inbox.md` |
+| Feasibility participant allocation | `2026-12-feasibility-participant-allocation.md` |
 
 ## Drafts
 

@@ -357,10 +357,7 @@ class TestMultiParticipant:
         assert by_name["Producer A"].consumer_savings_chf == Decimal("0.00")
         assert by_name["Consumer C"].producer_gain_chf == Decimal("0.00")
 
-    def test_per_participant_sums_match_aggregate(self):
-        """The whole point of the allocation: it must be an exact decomposition
-        of the aggregate figures already verified in TestTypicalScenario, not
-        a separately-computed number that could silently drift."""
+    def test_complete_list_with_exact_shares_sums_to_aggregate(self):
         result = compute_feasibility(self._multi_participant_input())
 
         total_producer_gain = sum(p.producer_gain_chf for p in result.participants)
@@ -394,6 +391,46 @@ class TestMultiParticipant:
     def test_empty_participants_list_by_default(self):
         result = compute_feasibility(_typical_input())
         assert result.participants == []
+
+    def test_partial_list_shares_against_community_totals(self):
+        result = compute_feasibility(
+            _typical_input(
+                annual_production_kwh=Decimal("1000"),
+                annual_consumption_kwh=Decimal("2000"),
+                participants=(ParticipantInput("Prosumer", Decimal("300"), Decimal("400")),),
+            )
+        )
+
+        assert result.self_consumed_kwh == Decimal("500.00")
+        (participant,) = result.participants
+        assert participant.self_consumed_from_own_production_kwh == Decimal("150.00")
+        assert participant.exported_kwh == Decimal("150.00")
+        assert participant.from_local_pool_kwh == Decimal("100.00")
+        assert participant.from_grid_kwh == Decimal("300.00")
+
+    def test_full_local_coverage_reports_unsigned_zero_grid_flows(self):
+        result = compute_feasibility(
+            _typical_input(
+                annual_production_kwh=Decimal("14"),
+                annual_consumption_kwh=Decimal("14"),
+                self_consumption_rate=Decimal("1"),
+                participants=(ParticipantInput("Prosumer", Decimal("2"), Decimal("2")),),
+            )
+        )
+
+        (participant,) = result.participants
+        # Decimal equality treats -0.00 and 0.00 as equal.
+        assert str(participant.exported_kwh) == "0.00"
+        assert str(participant.from_grid_kwh) == "0.00"
+
+    @pytest.mark.parametrize("field", ["annual_production_kwh", "annual_consumption_kwh"])
+    def test_rejects_listed_totals_above_community(self, field):
+        participants = (
+            ParticipantInput("A", **{field: Decimal("50.0001")}),
+            ParticipantInput("B", **{field: Decimal("50.0000")}),
+        )
+        with pytest.raises(ValueError, match=field):
+            _typical_input(participants=participants, **{field: Decimal("100")})
 
     def test_no_producers_among_participants_does_not_divide_by_zero(self):
         result = compute_feasibility(

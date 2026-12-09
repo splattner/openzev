@@ -66,17 +66,8 @@ class FeasibilityInput:
     noted otherwise, matching how a participant actually reads their grid
     bill today.
 
-    ``annual_production_kwh``/``annual_consumption_kwh`` are always the
-    source of truth for the aggregate scenario math (payback, ROI, NPV,
-    sensitivity curves, ...) — nothing about the core model changes whether
-    or not ``participants`` is supplied. ``participants`` is purely additive:
-    when given, it drives a per-participant breakdown of who gains what,
-    proportional to each participant's share of the group's total production
-    and consumption. The caller (the API layer) is responsible for keeping
-    the participant list's sums consistent with the aggregate totals, the
-    same way it already resolves kWp-derived production or percentage-of-
-    retail pricing before this dataclass is built — this function does not
-    cross-validate the two.
+    Scenario results use the community totals. Optional participant rows
+    may cover part or all of each total.
     """
 
     annual_production_kwh: Decimal
@@ -118,6 +109,11 @@ def _validate(inputs: FeasibilityInput) -> None:
         if getattr(inputs, name) < 0:
             raise ValueError(f"{name} must not be negative")
 
+    for name in ("annual_production_kwh", "annual_consumption_kwh"):
+        listed_total = sum((getattr(participant, name) for participant in inputs.participants), Decimal("0"))
+        if listed_total > getattr(inputs, name):
+            raise ValueError(f"Participant rows exceed the community total for {name}")
+
     if inputs.horizon_years < 1:
         raise ValueError("horizon_years must be at least 1")
     if inputs.discount_rate < 0:
@@ -155,14 +151,10 @@ class FairPriceRange:
 
 @dataclass(frozen=True)
 class ParticipantResult:
-    """One participant's share of the group's energy flows and money.
+    """One participant's energy flows and financial results.
 
-    Each participant's own production/consumption is allocated a share of
-    the group's aggregate self-consumed pool proportional to their share of
-    total production (for what they contribute) and total consumption (for
-    what they draw), exactly mirroring the per-timestamp local-pool
-    allocation from ``allocation.split`` (via ``proportional_share``), just
-    collapsed to one annual split since there's no metering data yet.
+    Local contributions follow the participant's share of community production.
+    Local draws follow the participant's share of community consumption.
     """
 
     name: str
@@ -304,30 +296,25 @@ def _fair_price_range(inputs: FeasibilityInput, self_consumed: Decimal) -> FairP
     return FairPriceRange(low_chf_per_kwh=_price(lower), high_chf_per_kwh=_price(upper))
 
 
+def _participant_local_share(pool_kwh: Decimal, participant_kwh: Decimal, total_kwh: Decimal) -> Decimal:
+    if pool_kwh == total_kwh:
+        # Full coverage is exact, even if the participant's share is a repeating decimal.
+        return participant_kwh
+    return proportional_share(pool_kwh, participant_kwh, total_kwh)
+
+
 def _build_participant_results(inputs: FeasibilityInput, self_consumed_total: Decimal) -> list[ParticipantResult]:
-    """Allocate the aggregate self-consumed pool across participants.
-
-    Shares are computed against the *participant list's own* totals (not
-    ``inputs.annual_production_kwh``/``annual_consumption_kwh`` directly) so
-    that, by construction, the per-participant producer_gain/consumer_savings
-    always sum exactly back to the aggregate figures — see the invariant
-    test in ``test_calculator.py``.
-    """
-    if not inputs.participants:
-        return []
-
-    total_production = sum((p.annual_production_kwh for p in inputs.participants), Decimal("0"))
-    total_consumption = sum((p.annual_consumption_kwh for p in inputs.participants), Decimal("0"))
+    """Report each listed participant's share of the full community pool."""
 
     results = []
     for participant in inputs.participants:
-        self_consumed_from_own = proportional_share(
-            self_consumed_total, participant.annual_production_kwh, total_production
+        self_consumed_from_own = _participant_local_share(
+            self_consumed_total, participant.annual_production_kwh, inputs.annual_production_kwh
         )
         exported = participant.annual_production_kwh - self_consumed_from_own
 
-        from_local_pool = proportional_share(
-            self_consumed_total, participant.annual_consumption_kwh, total_consumption
+        from_local_pool = _participant_local_share(
+            self_consumed_total, participant.annual_consumption_kwh, inputs.annual_consumption_kwh
         )
         from_grid = participant.annual_consumption_kwh - from_local_pool
 

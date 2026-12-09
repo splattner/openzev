@@ -6,13 +6,7 @@ from . import defaults
 
 
 class ParticipantInputSerializer(serializers.Serializer):
-    """One row of the optional per-participant breakdown.
-
-    Purely additive: the aggregate scenario math still runs off
-    ``annual_production_kwh``/``annual_consumption_kwh`` on the parent
-    serializer regardless of whether this list is supplied, empty, or
-    inconsistent with those totals — see ``FeasibilityInput``'s docstring.
-    """
+    """One named row in the optional participant breakdown."""
 
     name = serializers.CharField(max_length=200)
     annual_production_kwh = serializers.DecimalField(max_digits=12, decimal_places=4, min_value=0, default=Decimal("0"))
@@ -28,6 +22,8 @@ class FeasibilityInputSerializer(serializers.Serializer):
     Only the three values that actually define the scenario (production,
     consumption, self-consumption rate) are required; everything else falls
     back to a Swiss planning-stage default from ``defaults.py``.
+
+    Community totals include unlisted participants and must cover the listed rows.
     """
 
     annual_production_kwh = serializers.DecimalField(max_digits=12, decimal_places=4, min_value=0)
@@ -52,6 +48,16 @@ class FeasibilityInputSerializer(serializers.Serializer):
         max_digits=5, decimal_places=4, min_value=0, default=defaults.DISCOUNT_RATE
     )
     participants = ParticipantInputSerializer(many=True, required=False, default=list)
+
+    def validate(self, attrs):
+        errors = {}
+        for name in ("annual_production_kwh", "annual_consumption_kwh"):
+            listed_total = sum((row[name] for row in attrs["participants"]), Decimal("0"))
+            if listed_total > attrs[name]:
+                errors[name] = "Participant rows exceed the community total."
+        if errors:
+            raise serializers.ValidationError(errors)
+        return attrs
 
 
 class SensitivityPointSerializer(serializers.Serializer):
