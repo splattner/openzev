@@ -111,7 +111,8 @@ const demanding: InvoicePeriodParticipantRow = {
 }
 const layoutRows = [...rows, demanding, { ...demanding, participant_id: 'p5', participant_valid_to: null,
   metering_point_labels: ['Parkplatz 3'], metering_data_complete: true, metering_points_with_data: 3,
-  missing_meter_ids: [], missing_meter_details: [], invoice: { ...demanding.invoice!, id: '5', invoice_number: 'R-5', pdf_status: 'ready', pdf_url: '/r5.pdf', last_email_status: null } }]
+  missing_meter_ids: [], missing_meter_details: [], invoice: { ...demanding.invoice!, id: '5', invoice_number: 'R-5', pdf_status: 'ready', pdf_url: '/r5.pdf', last_email_status: null,
+    credit_applied_chf: '100.00', amount_due_chf: '1234467.85' } }]
 
 for (const language of ['en', 'de', 'fr', 'it']) {
   test(`compact invoice controls fit desktop and narrow widths in ${language}`, async ({ page }, testInfo) => {
@@ -122,6 +123,12 @@ for (const language of ['en', 'de', 'fr', 'it']) {
     const table = page.locator('.invoice-rows table')
     await expect(table.locator('tbody tr')).toHaveCount(5)
     await expect(table.locator('thead th')).toHaveCount(4)
+    const creditedAmount = table.locator('tbody tr').filter({ hasText: 'R-5' }).locator('.invoice-row-total')
+    const creditedPrefixes = creditedAmount.locator('.invoice-currency-prefix')
+    await expect(creditedPrefixes).toHaveCount(2)
+    await expect(creditedAmount.locator('.invoice-amount-due')).toHaveCount(1)
+    await expect(creditedAmount).toContainText('1234467.85', { useInnerText: true })
+    await expect(creditedAmount).not.toContainText('CHF', { useInnerText: true })
     // Nothing in a cell spills over its neighbours, however long.
     const demandingRow = table.locator('tbody tr').filter({ hasText: 'Sonnenhof' }).first()
     await expect(demandingRow.locator('.invoice-row-issues > *')).toHaveCount(4)
@@ -168,7 +175,9 @@ for (const language of ['en', 'de', 'fr', 'it']) {
     const total = await firstRow.locator('.invoice-row-total').boundingBox()
     expect(Math.abs(name!.y - total!.y)).toBeLessThan(8)
     // The amount header is out of sight, so the card names the currency.
-    await expect(firstRow.locator('.invoice-row-total')).toContainText(/^CHF /)
+    await expect(firstRow.locator('.invoice-row-total')).toContainText(/^CHF /, { useInnerText: true })
+    await expect(creditedPrefixes.first()).toBeVisible()
+    await expect(creditedPrefixes.last()).toBeVisible()
     for (const total of await table.locator('.invoice-row-total').all()) {
       const box = await total.boundingBox()
       expect(box!.x + box!.width).toBeLessThanOrEqual(401)

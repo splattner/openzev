@@ -4,11 +4,11 @@ import { useTranslation } from 'react-i18next'
 import { fetchDynamicTariffSources } from '../../lib/api/tariffs'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { formatShortDate } from '../../lib/appSettings'
-import { formatChf } from '../../lib/numbers'
+import { formatChf, formatChfAmount } from '../../lib/numbers'
 import type { AppSettings, DynamicTariffSource, Tariff, TariffSeries, TariffVersion } from '../../types/api'
 import { validityState } from './validity'
 import { MONTH_KEYS, WEEKDAY_KEYS } from './recurrence'
-import { buildRateLines, formatBandPrices, kwhPrice, type RateLine } from './rateLines'
+import { buildRateLines, formatBandPrices, kwhPricePrecision, type RateLine } from './rateLines'
 
 export type { RateLine }
 
@@ -82,7 +82,7 @@ export function useTariffDisplay(settings: AppSettings, today: string) {
                 ? t('pages.tariffs.dynamicPricedFrom', { label: source.label })
                 : t('pages.tariffs.dynamicPriced')
             const minimumSuffix = version.minimum_price_chf_per_kwh
-                ? ` · ${t('pages.tariffs.dynamicMinimum', { price: kwhPrice.format(Number(version.minimum_price_chf_per_kwh)) })}`
+                ? ` · ${t('pages.tariffs.dynamicMinimum', { price: formatChf(Number(version.minimum_price_chf_per_kwh), kwhPricePrecision) })}`
                 : ''
             return `${sourceLabel} · ${dynamicAverageLabel(version)}${minimumSuffix}`
         }
@@ -98,7 +98,7 @@ export function useTariffDisplay(settings: AppSettings, today: string) {
         if (!summary?.average_chf_per_kwh) return t('pages.tariffs.dynamicPriceUnavailable')
         return t(
             summary.status === 'partial' ? 'pages.tariffs.dynamicAveragePartial' : 'pages.tariffs.dynamicAverage',
-            { price: Number(summary.average_chf_per_kwh).toFixed(3) },
+            { price: formatChf(Number(summary.average_chf_per_kwh), { minDecimals: 3 }) },
         )
     }
 
@@ -127,13 +127,13 @@ export function useTariffDisplay(settings: AppSettings, today: string) {
             const max = Math.max(...values)
             const explanation = min === max
                 ? t('pages.tariffs.approxPriceTooltip', {
-                    percentage: String(min), basePrice: basePrice.toFixed(3),
-                    effectivePrice: (basePrice * min / 100).toFixed(3),
+                    percentage: String(min), basePrice: formatChf(basePrice, { minDecimals: 3 }),
+                    effectivePrice: formatChf(basePrice * min / 100, { minDecimals: 3 }),
                 })
                 : t('pages.tariffs.approxPriceTooltipRange', {
-                    min: String(min), max: String(max), basePrice: basePrice.toFixed(3),
-                    effectiveMin: (basePrice * min / 100).toFixed(3),
-                    effectiveMax: (basePrice * max / 100).toFixed(3),
+                    min: String(min), max: String(max), basePrice: formatChf(basePrice, { minDecimals: 3 }),
+                    effectiveMin: formatChf(basePrice * min / 100, { minDecimals: 3 }),
+                    effectiveMax: formatChfAmount(basePrice * max / 100, { minDecimals: 3 }),
                 })
             if (base.dynamic_status === 'partial') return `${explanation} ${t('pages.tariffs.dynamicAveragePartialTooltip')}`
             if (base.dynamic_status === 'complete') return `${explanation} ${t('pages.tariffs.dynamicAverageTooltip')}`

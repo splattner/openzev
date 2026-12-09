@@ -27,11 +27,11 @@ function mockT(key: string, opts?: Record<string, unknown>): string {
     if (key === 'pages.tariffs.rateCard.dynamicAverage') return `Dynamic, average ${String(opts?.from)} – ${String(opts?.to)}`
     if (key === 'pages.tariffs.rateCard.dynamicPartial') return `Dynamic, incomplete average ${String(opts?.from)} – ${String(opts?.to)}`
     if (key === 'pages.tariffs.rateCard.incompleteBaseAverage') return 'incomplete base average'
-    if (key === 'pages.tariffs.approxPriceTooltip') return `${String(opts?.percentage)}% of CHF ${String(opts?.basePrice)}/kWh = CHF ${String(opts?.effectivePrice)}/kWh`
+    if (key === 'pages.tariffs.approxPriceTooltip') return `${String(opts?.percentage)}% of ${String(opts?.basePrice)}/kWh = ${String(opts?.effectivePrice)}/kWh`
     if (key === 'pages.tariffs.dynamicAveragePartialTooltip') return 'The average uses only the intervals available in the reference period.'
     if (key === 'pages.tariffs.dynamicPriced') return 'Dynamic price'
     if (key === 'pages.tariffs.noPeriods') return 'No price bands yet.'
-    if (key === 'pages.tariffs.pricePerKwh') return `CHF ${String(opts?.price)}/kWh`
+    if (key === 'pages.tariffs.pricePerKwh') return `${String(opts?.price)}/kWh`
     if (key === 'pages.tariffs.rateCard.percentOf') return `${String(opts?.percentage)}% of the grid tariff`
     if (key === 'pages.tariffs.rateCard.percentOfBase') return `${String(opts?.percentage)}% of the grid tariff (${String(opts?.base)})`
     if (key.startsWith('pages.tariffs.periodTypes.')) {
@@ -148,8 +148,8 @@ describe('buildRateLines', () => {
         expect(line.applies).toContain('High (HT)')
         expect(line.applies).toContain('Mon–Fri')
         expect(line.applies).toContain('07:00–21:00')
-        expect(line.applies).toContain('60% of the grid tariff (0.295)')
-        expect(line.price).toBe('≈ 0.177')
+        expect(line.applies).toContain('60% of the grid tariff (CHF 0.295)')
+        expect(line).toMatchObject({ price: '0.177', approximate: true })
         expect(line.unit).toBe('per kWh')
     })
 
@@ -160,7 +160,7 @@ describe('buildRateLines', () => {
             { percentage_base_summary: { price_chf_per_kwh: '0.295', dynamic_status: null, reference_date: '2026-06-15' } },
         )
         const [line] = buildRateLines(series, version, t, DAY_NAMES, MONTH_NAMES, formatDate)
-        expect(line.applies).toBe('All hours · 60% of the grid tariff (0.295)')
+        expect(line.applies).toBe('All hours · 60% of the grid tariff (CHF 0.295)')
     })
 
     it('keeps season restrictions on a single percentage band', () => {
@@ -341,9 +341,8 @@ describe('tariff list narrow markup', () => {
         await renderList()
         const bands = container.querySelectorAll('.tariff-table-band-price')
         expect(bands.length).toBe(2)
-        expect(bands[0].textContent).toContain('0.280')
-        expect(bands[0].textContent).toContain('CHF')
-        expect(bands[0].textContent).toContain('per kWh')
+        expect(bands[0].textContent).toBe('CHF 0.280 per kWh')
+        expect(container.querySelector('tbody td.numeric div')?.textContent).toBe('0.280')
         const valid = container.querySelector('.tariff-table-valid span[title]')
         expect(valid?.getAttribute('title')).toContain('01.01.2020')
     })
@@ -372,7 +371,7 @@ describe('tariff list narrow markup', () => {
         }, { billing_mode: 'percentage_of_energy' })
         const band = container.querySelector('.tariff-table-band')!
         expect(band.textContent).toContain('incomplete base average')
-        expect(band.textContent).toContain('≈ 0.177 CHF')
+        expect(band.textContent).toContain('≈ CHF 0.177')
         expect(band.getAttribute('title')).toContain('60% of CHF 0.295/kWh = CHF 0.177/kWh')
         expect(band.getAttribute('title')).toContain('only the intervals available')
         const cell = band.closest('td')!

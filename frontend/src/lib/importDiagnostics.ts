@@ -4,6 +4,7 @@ import type { AppSettings, ApiDiagnostic } from '../types/api'
 import type { Translate } from './translate'
 import { formatShortDate } from './appSettings'
 import { apiErrorPayload, formatApiError, formatApiErrorRest } from './api/errors'
+import { formatChf } from './numbers'
 
 export const importNoticeParameters: Record<string, string[]> = {
   price_rounded: ['value', 'rounded'], months_missing: ['count'],
@@ -28,6 +29,11 @@ export const importNoticeParameters: Record<string, string[]> = {
 const BROAD_CODES = ['invalid_dynamic_response', 'import_document']
 /** Dynamic-source names interpolated into notices; translated like the source form does. */
 const SOURCE_TYPE_PARAMS = ['tariff_type', 'components', 'extra_components']
+const SOURCE_PRICE_PARAMS: Record<string, readonly string[]> = {
+  bands_assigned: ['high', 'low'],
+  price_rounded: ['value', 'rounded'],
+}
+const SOURCE_DECIMAL = /^-?\d+(?:\.\d+)?(?:e[+-]?\d+)?$/i
 
 /** Whether the original English must stay behind “Technical details” beside the translation. */
 export function keepsTechnicalDetails(value: unknown, t: Translate): boolean {
@@ -43,11 +49,17 @@ export function formatImportDiagnostic(value: unknown, t: Translate, settings?: 
   if (typeof code !== 'string' || params === null || typeof params !== 'object' || Array.isArray(params)) return ''
   if (!Object.hasOwn(importNoticeParameters, code)) return formatTariffDiagnostic(value, t, settings)
   const options: Record<string, string | number> = {}
+  const priceParams = SOURCE_PRICE_PARAMS[code]
   for (const key of importNoticeParameters[code]) {
     const item = params[key]
     if (key === 'count') {
       if (typeof item !== 'number' || !Number.isSafeInteger(item) || item < 0) return ''
     } else if (typeof item !== 'string' || (!item.trim() && key !== 'months')) return ''
+    if (priceParams?.includes(key)) {
+      if (typeof item !== 'string' || !SOURCE_DECIMAL.test(item)) return ''
+      options[key] = formatChf(item)
+      continue
+    }
     options[key] = SOURCE_TYPE_PARAMS.includes(key)
       ? String(item).split(', ').map(type => t(`pages.dynamicSources.types.${type}`, { defaultValue: type })).join(', ')
       : item as string | number

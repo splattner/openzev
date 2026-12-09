@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { formatChf, formatKwh, formatNumber, formatPercent } from '../src/lib/numbers'
+import { formatChf, formatChfAmount, formatKwh, formatNumber, formatPercent } from '../src/lib/numbers'
 
 describe('formatNumber', () => {
   it('formats without thousands grouping', () => {
@@ -65,6 +65,24 @@ describe('formatChf', () => {
     expect(formatChf(NaN)).toBe('CHF 0.00')
     expect(formatChf(Infinity)).toBe('CHF 0.00')
     expect(formatChf(-Infinity)).toBe('CHF 0.00')
+  })
+
+  it('preserves source decimal digits without a floating-point conversion', () => {
+    expect(formatChf('0.1234567890123456789')).toBe('CHF 0.1234567890123456789')
+    expect(formatChf('1E-20')).toBe('CHF 1E-20')
+  })
+})
+
+describe('formatChfAmount', () => {
+  it.each([[0, '1'], [1, '1.2']])('honors a maximum of %i decimals without a minimum', (maxDecimals, expected) => {
+    expect(formatChfAmount(1.23456, { maxDecimals })).toBe(expected)
+  })
+
+  it('keeps the precision of a tariff rate and omits the currency', () => {
+    const ratePrecision = { minDecimals: 3, maxDecimals: 5 }
+    expect(formatChfAmount(0.28, ratePrecision)).toBe('0.280')
+    expect(formatChf(-0.00455, ratePrecision)).toBe('CHF −0.00455')
+    expect(formatChfAmount(-0.000001, ratePrecision)).toBe('0.000')
   })
 })
 

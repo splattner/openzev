@@ -349,7 +349,7 @@ describe('ProgressionComposition', () => {
         }))
 
         expect(container.textContent).toContain('"percentage":"65"')
-        expect(container.textContent).toContain('"base":"0.300"')
+        expect(container.textContent).toContain('"base":"CHF 0.300"')
     })
 })
 

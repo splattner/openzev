@@ -1517,8 +1517,9 @@ failed refresh keeping the list under the refresh warning
 updates the invoice lists, period overviews and billing cockpit (readiness, readiness list, attention), and
 drops the deleted invoice's cached detail. Invoice numbers link to detail;
 period links carry their exact return period, own links carry `/me/documents`,
-and platform links return admins to `/admin/invoices`. Money cells use
-`formatChf`. Delivery cells prefer `last_email_status` and otherwise use the
+and platform links return admins to `/admin/invoices`. Money columns name CHF
+in the header and cells use `formatChfAmount`. Narrow cards use `formatChf`.
+Delivery cells prefer `last_email_status` and otherwise use the
 latest nested log, without embedding history controls. Shared PDF cells retain
 pending (including local inline generation), failed-without-file, missing and
 ready distinctions; a stored file remains usable after a failed render. A

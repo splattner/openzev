@@ -1,4 +1,5 @@
 import { SortableHeader, useTableSorting } from '../../components/tableSorting'
+import { formatChfAmount } from '../../lib/numbers'
 import { lowestTariffRate } from './rateLines'
 import { ImportDiagnostic } from '../../components/ImportDiagnostic'
 import { importRequestFailure } from '../../lib/importDiagnostics'
@@ -274,7 +275,9 @@ export function VseTariffImportModal({ isOpen, onClose, zevId, initialUrl }: Vse
                                         <tr>
                                             <th aria-label={t('pages.tariffs.import.columns.select')} />
                                             <SortableHeader {...sorting.header('tariff', group.candidates.length)}>{t('pages.tariffs.import.columns.tariff')}</SortableHeader>
-                                            <SortableHeader {...sorting.header('price', group.candidates.length)}>{t('pages.tariffs.import.columns.price')}</SortableHeader>
+                                            <SortableHeader {...sorting.header('price', group.candidates.length)} className="vse-import-price-heading">
+                                                {t('pages.tariffs.import.columns.price')}
+                                            </SortableHeader>
                                             <SortableHeader {...sorting.header('billingMode', group.candidates.length)}>{t('pages.tariffs.import.columns.billingMode')}</SortableHeader>
                                             <SortableHeader {...sorting.header('validity', group.candidates.length)}>{t('pages.tariffs.import.columns.validity')}</SortableHeader>
                                             <SortableHeader {...sorting.header('status', group.candidates.length)}>{t('pages.tariffs.import.columns.status')}</SortableHeader>
@@ -509,26 +512,34 @@ function CandidatePrice({ candidate }: { candidate: VseTariffCandidate }) {
         )
     }
     if (candidate.billing_mode !== 'energy') {
+        const price = candidate.fixed_price_chf?.trim()
+        const fee = price ? Number(price) : NaN
+        if (!Number.isFinite(fee)) return <span className="vse-import-rate-amount">—</span>
         return (
-            <span>
-                {t('pages.tariffs.import.monthlyFee', { amount: trimPrice(candidate.fixed_price_chf ?? '0') })}
+            <span className="vse-import-rate">
+                <small className="muted">{t('pages.tariffs.rateCard.perMonth')}</small>
+                <span className="vse-import-rate-amount">{formatChfAmount(fee)}</span>
             </span>
         )
     }
     return (
         <span>
-            {candidate.periods.map((period, index) => (
-                <span key={`${period.period_type}-${period.time_from}-${index}`} style={{ display: 'block' }}>
-                    {bandName(period, t(`pages.tariffs.periodTypes.${period.period_type}`))}{' '}
-                    {t('pages.tariffs.import.perKwh', { amount: trimPrice(period.price_chf_per_kwh) })}
-                    {period.time_from && period.time_to
-                        ? ` (${period.time_from.slice(0, 5)}–${period.time_to.slice(0, 5)})`
-                        : ''}
-                    {/* Without it, a winter and a summer price read as two
-                        unexplained rows for the same band. */}
-                    {formatSeason(period.months, monthNames) && ` · ${formatSeason(period.months, monthNames)}`}
-                </span>
-            ))}
+            {candidate.periods.map((period, index) => {
+                const season = formatSeason(period.months, monthNames)
+                return (
+                    <span key={`${period.period_type}-${period.time_from}-${index}`} className="vse-import-rate">
+                        <span>
+                            {bandName(period, t(`pages.tariffs.periodTypes.${period.period_type}`))}
+                            {period.time_from && period.time_to
+                                ? ` (${period.time_from.slice(0, 5)}–${period.time_to.slice(0, 5)})`
+                                : ''}
+                            {season && ` · ${season}`}
+                            <small className="muted vse-import-rate-unit">{t('pages.tariffs.rateCard.perKwh')}</small>
+                        </span>
+                        <span className="vse-import-rate-amount">{trimPrice(period.price_chf_per_kwh)}</span>
+                    </span>
+                )
+            })}
         </span>
     )
 }

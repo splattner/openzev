@@ -136,13 +136,13 @@ describe('bandForGaps', () => {
 })
 
 describe('nextChange', () => {
-    const line = (applies: string, price: string, unit = 'CHF/kWh') => ({ applies, price, unit })
+    const line = (applies: string, price: string, unit = 'per kWh') => ({ applies, price, unit })
 
     it('shows the new prices when the same bands are repriced', () => {
         expect(nextChange(
             [line('High 07:00–21:00', '0.295'), line('Low 21:00–07:00', '0.225')],
             [line('High 07:00–21:00', '0.290'), line('Low 21:00–07:00', '0.220')],
-        )).toEqual({ kind: 'prices', prices: '0.290 / 0.220', unit: 'CHF/kWh' })
+        )).toEqual({ kind: 'prices', prices: 'CHF 0.290 / 0.220', unit: 'per kWh' })
     })
 
     it('says the schedule changes when the bands differ', () => {

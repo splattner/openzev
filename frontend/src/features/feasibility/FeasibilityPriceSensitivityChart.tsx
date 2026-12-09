@@ -13,7 +13,7 @@ import {
 import type { FeasibilityFairPriceRange, FeasibilityPriceSensitivityPoint } from '../../types/api'
 import { ANNOTATION_COLOR, AXIS_COLOR, CHART_CONSUMPTION, CHART_GRIDLINE, CHART_MUTED, PROD_COLORS } from '../../lib/chartTokens'
 import { CHART_AXIS_TICK, CHART_TOOLTIP_STYLE, CHF_Y_AXIS_LABEL, ChartLegendSwatch, chartAxisLabel } from '../../lib/chartTheme'
-import { formatChf, formatNumber, formatPercent } from '../../lib/numbers'
+import { formatChf, formatChfAmount, formatPercent } from '../../lib/numbers'
 
 // Categorical pair (two distinct parties, not a polarity).
 const PRODUCER_COLOR = PROD_COLORS[0]
@@ -40,7 +40,7 @@ function CustomTooltip({
     return (
         <div style={CHART_TOOLTIP_STYLE}>
             <p style={{ margin: 0, fontWeight: 600 }}>
-                {formatPercent(point.pricePct, { maxDecimals: 0 })} ({formatNumber(point.priceChf, { minDecimals: 3, maxDecimals: 3 })} CHF/kWh)
+                {formatPercent(point.pricePct, { maxDecimals: 0 })} ({t('pages.tariffs.pricePerKwh', { price: formatChf(point.priceChf, { minDecimals: 3 }) })})
             </p>
             <p style={{ margin: 0 }}><ChartLegendSwatch color={PRODUCER_COLOR} />{t('pages.feasibility.chart.producerGain')}: {formatChf(point.producerGain)}</p>
             <p style={{ margin: 0 }}><ChartLegendSwatch color={CONSUMER_COLOR} />{t('pages.feasibility.chart.consumerSavingsShort')}: {formatChf(point.consumerSavings)}</p>
@@ -95,7 +95,7 @@ export function FeasibilityPriceSensitivityChart({
                         label={chartAxisLabel(t('pages.feasibility.chart.internalPriceAxis'))}
                     />
                     <YAxis
-                        tickFormatter={(v: number) => formatNumber(v, { maxDecimals: 0 })}
+                        tickFormatter={(v: number) => formatChfAmount(v, { minDecimals: 0 })}
                         stroke={AXIS_COLOR}
                         tick={CHART_AXIS_TICK}
                         label={CHF_Y_AXIS_LABEL}

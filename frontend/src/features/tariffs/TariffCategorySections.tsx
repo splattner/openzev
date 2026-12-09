@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next'
 import { IssueText } from '../../components/IssueText'
 import { formatShortDate } from '../../lib/appSettings'
 import { todayBusinessIso } from '../../lib/dates'
+import { CHF_PREFIX } from '../../lib/numbers'
 import type { AppSettings, Tariff, TariffSeries } from '../../types/api'
 import { seriesKeyOf, useTariffDisplay } from './useTariffDisplay'
 import type { TariffOverviewRow } from './validity'
@@ -155,7 +156,7 @@ export function TariffCategorySections({
                                         {lines.map((line, index) => <div key={index} title={line.applies}>{line.applies}</div>)}
                                     </td>
                                     <td className="tariff-table-lines numeric" title={pricingExplanation}>
-                                        {lines.map((line, index) => <div key={index}>{line.price}</div>)}
+                                        {lines.map((line, index) => <div key={index}>{line.approximate && '≈ '}{line.price}</div>)}
                                     </td>
                                     <td className="tariff-table-lines tariff-table-unit">
                                         {lines.map((line, index) => <div key={index} title={line.unit}>{line.unit}</div>)}
@@ -166,7 +167,9 @@ export function TariffCategorySections({
                                                 <span className="tariff-table-band-applies">{line.applies}</span>
                                                 {line.price && (
                                                     <span className="tariff-table-band-price">
-                                                        {line.price} CHF{line.unit ? ` ${line.unit}` : ''}
+                                                        {line.price === '—' ? line.price : <>
+                                                            {line.approximate && '≈ '}{CHF_PREFIX}<strong>{line.price}</strong>{line.unit && ` ${line.unit}`}
+                                                        </>}
                                                     </span>
                                                 )}
                                             </div>

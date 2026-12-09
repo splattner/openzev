@@ -1,12 +1,11 @@
 /* The amount column's header names the currency; card mode shows it inline. */
 
-.invoice-row-currency {
+.invoice-row-total .invoice-currency-prefix {
   display: none;
 }
 
 @container (max-width: 56rem) {
-  /* The header that names the currency is out of sight here. */
-  .invoice-row-currency {
+  .invoice-row-total .invoice-currency-prefix {
     display: inline;
   }
 }

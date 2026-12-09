@@ -1,0 +1,25 @@
+.vse-import-price-heading,
+.vse-import-rate-amount {
+  text-align: right;
+}
+
+.vse-import-rate {
+  display: grid;
+  grid-template-columns: minmax(5rem, 1fr) max-content;
+  align-items: baseline;
+  gap: 0.5rem;
+}
+
+.vse-import-rate + .vse-import-rate {
+  margin-top: 0.375rem;
+}
+
+.vse-import-rate-unit,
+.vse-import-rate-amount {
+  display: block;
+}
+
+.vse-import-rate-amount {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}

@@ -13,7 +13,7 @@ import {
 import type { FeasibilitySensitivityPoint } from '../../types/api'
 import { ANNOTATION_COLOR, AXIS_COLOR, CHART_GRIDLINE, CHART_INK, DIVERGING_POSITIVE, NEGATIVE_COLOR } from '../../lib/chartTokens'
 import { CHART_AXIS_TICK, CHART_TOOLTIP_STYLE, CHF_Y_AXIS_LABEL, chartAxisLabel } from '../../lib/chartTheme'
-import { formatChf, formatNumber, formatPercent } from '../../lib/numbers'
+import { formatChf, formatChfAmount, formatNumber, formatPercent } from '../../lib/numbers'
 
 // Blue/red diverging pair — validated colorblind-safe (worst adjacent CVD deltaE
 // 29.9, normal-vision 38.2; see dataviz skill's validate_palette.js). Green/red
@@ -69,7 +69,7 @@ export function FeasibilitySensitivityChart({ sensitivity, currentRatePct, curre
                         label={chartAxisLabel(t('pages.feasibility.chart.selfConsumptionAxis'))}
                     />
                     <YAxis
-                        tickFormatter={(v: number) => formatNumber(v, { maxDecimals: 0 })}
+                        tickFormatter={(v: number) => formatChfAmount(v, { minDecimals: 0 })}
                         stroke={AXIS_COLOR}
                         tick={CHART_AXIS_TICK}
                         label={CHF_Y_AXIS_LABEL}

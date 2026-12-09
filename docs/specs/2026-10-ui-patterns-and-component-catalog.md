@@ -6,7 +6,7 @@
 - Type: Change
 - Owners: Core maintainers
 - Created: 2026-10-15
-- Updated: 2026-11-01
+- Updated: 2026-12-06
 - Target Release: Ongoing reference; tariff pilot first, then the phases in §11
 - Related Issues: n/a
 - Related ADRs: [0040](../adr/0040-overlay-and-disclosure-pattern-rules.md), [0032](../adr/0032-one-visual-language-for-screen-and-documents.md)
@@ -677,6 +677,15 @@ record the rule and the reason, rather than silently departing from it.
     existing information or combine the presentation instead. Repeated labels
     needed to identify separate records, accessible names and destructive-action
     confirmations are not redundant: keep the context needed to act safely.
+
+### 10.4 Money
+
+Use `formatChf` from `frontend/src/lib/numbers.ts` for standalone amounts with
+the `CHF ` prefix. Use `formatChfAmount` for cells under headers that name CHF
+and for `StatCard` figures with `currency="CHF"` or a label that names the rate
+unit. Align figures separately from unit and schedule text in comparison tables.
+Pass formatted values to translations. Default to two decimals, specify
+precision for rates, and preserve source precision when quoting imported prices.
 
 ## 11. Rollout
 

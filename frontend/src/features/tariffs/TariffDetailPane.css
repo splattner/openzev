@@ -243,7 +243,7 @@
 /* A past version: grey, still readable and still editable. */
 
 .tariff-version-row.is-ended .tariff-version-window,
-.tariff-version-row.is-ended strong {
+.tariff-version-row.is-ended .tariff-version-row-price {
   color: color-mix(in srgb, var(--text-body) 50%, var(--text-muted));
 }
 

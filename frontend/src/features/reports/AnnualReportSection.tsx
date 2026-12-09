@@ -8,7 +8,7 @@ import { useCommunityAccess } from '../../lib/communityAccess'
 import { AXIS_COLOR, CHART_CONSUMPTION, CHART_GRIDLINE, CHART_LOCAL } from '../../lib/chartTokens'
 import { CHART_AXIS_TICK, CHART_TOOLTIP_STYLE } from '../../lib/chartTheme'
 import { formatMonthName } from '../../lib/dates'
-import { formatChf, formatChfAmount, formatKwh, formatPercent, formatPercentFigure } from '../../lib/numbers'
+import { formatChfAmount, formatKwh, formatPercent, formatPercentFigure } from '../../lib/numbers'
 import { behindMeterHintKey, grossRate } from '../../lib/supplementary'
 import { EmptyState } from '../../components/EmptyState'
 import { Notice } from '../../components/Notice'
@@ -21,7 +21,7 @@ import type { AnnualReport, AnnualReportBalance } from '../../types/api'
 const percentOrDash = (value: number | null | undefined) => (value == null ? '—' : formatPercent(value))
 // A year's energy reads in whole kWh; decimals are noise at this scale.
 const yearKwh = (value: number) => `${formatKwh(value, { maxDecimals: 0 })} kWh`
-const chfOrDash = (value: string | null | undefined) => (value == null ? '—' : formatChf(Number(value)))
+const chfOrDash = (value: string | null | undefined) => (value == null ? '—' : formatChfAmount(Number(value)))
 
 type AnnualReportSectionProps = {
     zevId: string

@@ -21,7 +21,8 @@ const scope = vi.hoisted(() => {
         set(id: string) { this.zevId = id; listeners.forEach((listener) => listener()) },
     }
 })
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
+vi.mock('react-i18next', async (importOriginal) => ({ ...await importOriginal<typeof import('react-i18next')>(),
+    useTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ user: { id: 1, role: 'admin' } }) }))
 vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast: vi.fn() }) }))
 vi.mock('../src/lib/managedZev', async () => {

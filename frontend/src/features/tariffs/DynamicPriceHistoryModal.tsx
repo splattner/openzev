@@ -16,8 +16,9 @@ import { queryKeys } from '../../lib/api/queryKeys'
 import { formatTariffError } from './errors'
 import type { AppSettings, DynamicPriceHistory, DynamicPricePoint, DynamicTariffSource, Tariff } from '../../types/api'
 import { dynamicChartData, elapsedPriceGaps, missingPriceDates, missingRangeLabel, windowBounds } from './dynamicPriceGaps'
-import { kwhPrice } from './rateLines'
 import { Notice } from '../../components/Notice'
+import { formatChf, formatChfAmount } from '../../lib/numbers'
+import { kwhPricePrecision } from './rateLines'
 
 /** Interval rows per page in the compact (pane) table: it is for checking a value, the chart is the overview. */
 const COMPACT_PAGE_SIZE = 12
@@ -226,7 +227,7 @@ export const DynamicPriceHistoryPanel = memo(function DynamicPriceHistoryPanel({
       id: 'price_chf_per_kwh',
       accessorFn: point => Number(point.price_chf_per_kwh),
       header: t('pages.dynamicSources.history.price'),
-      cell: ({ row }) => Number(row.original.price_chf_per_kwh).toFixed(5),
+      cell: ({ row }) => formatChfAmount(Number(row.original.price_chf_per_kwh), { minDecimals: 5 }),
       meta: { numeric: true },
     },
   ], [settings, t])
@@ -243,7 +244,7 @@ export const DynamicPriceHistoryPanel = memo(function DynamicPriceHistoryPanel({
       <StatCard label={t('pages.dynamicSources.history.points')} value={stats.point_count} flat />
       <StatCard
         label={t('pages.dynamicSources.history.average')}
-        value={stats.average_chf_per_kwh == null ? '—' : Number(stats.average_chf_per_kwh).toFixed(5)}
+        value={stats.average_chf_per_kwh == null ? '—' : formatChfAmount(Number(stats.average_chf_per_kwh), { minDecimals: 5 })}
         flat
       />
       <StatCard label={t('pages.dynamicSources.history.negative')} value={stats.negative_count} flat />
@@ -267,13 +268,20 @@ export const DynamicPriceHistoryPanel = memo(function DynamicPriceHistoryPanel({
     />
   )
   // The chart is a picture; this is its text equivalent, gaps included.
-  const chartSummary = stats && [
-    t('pages.dynamicSources.history.chartLabel', {
-      from: formatShortDate(dateFrom, settings),
-      to: formatShortDate(dateTo, settings),
-      minimum: stats.minimum_chf_per_kwh == null ? '—' : Number(stats.minimum_chf_per_kwh).toFixed(5),
-      maximum: stats.maximum_chf_per_kwh == null ? '—' : Number(stats.maximum_chf_per_kwh).toFixed(5),
-    }),
+  const from = formatShortDate(dateFrom, settings)
+  const to = formatShortDate(dateTo, settings)
+  const minimum = stats?.minimum_chf_per_kwh
+  const maximum = stats?.maximum_chf_per_kwh
+  const chartLabel = minimum != null && maximum != null
+    ? t('pages.dynamicSources.history.chartLabel', {
+      from,
+      to,
+      minimum: formatChf(Number(minimum), { minDecimals: 5 }),
+      maximum: formatChf(Number(maximum), { minDecimals: 5 }),
+    })
+    : `${t('pages.dynamicSources.history.sectionTitle')} ${from} – ${to}`
+  const chartSummary = [
+    chartLabel,
     ...missingPriceDates(gaps).map((range) => missingRangeLabel(range, settings, t)),
   ].join('. ')
 
@@ -307,7 +315,7 @@ export const DynamicPriceHistoryPanel = memo(function DynamicPriceHistoryPanel({
             to: tariff.valid_to ? formatShortDate(tariff.valid_to, settings) : t('pages.tariffs.openEnded'),
           })}
           {hasFloor && ` ${t('pages.dynamicSources.history.minimumApplied', {
-            price: kwhPrice.format(Number(tariff.minimum_price_chf_per_kwh)),
+            price: formatChf(Number(tariff.minimum_price_chf_per_kwh), kwhPricePrecision),
           })}`}
         </p>
       )}
@@ -361,12 +369,12 @@ export const DynamicPriceHistoryPanel = memo(function DynamicPriceHistoryPanel({
                 fontSize={11}
                 minTickGap={48}
               />
-              <YAxis stroke={AXIS_COLOR} fontSize={11} width={64} tickFormatter={(value) => Number(value).toFixed(3)} />
+              <YAxis stroke={AXIS_COLOR} fontSize={11} width={64} tickFormatter={(value) => formatChfAmount(Number(value), { minDecimals: 3 })} />
               <Tooltip
                 contentStyle={CHART_TOOLTIP_STYLE}
                 labelFormatter={(value) => formatDateTime(new Date(Number(value)).toISOString(), settings)}
                 formatter={(value) => [
-                  t('pages.tariffs.pricePerKwh', { price: Number(value).toFixed(5) }),
+                  t('pages.tariffs.pricePerKwh', { price: formatChf(Number(value), { minDecimals: 5 }) }),
                   t('pages.dynamicSources.history.price'),
                 ]}
               />

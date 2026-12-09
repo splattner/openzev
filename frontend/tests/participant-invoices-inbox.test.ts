@@ -105,12 +105,11 @@ describe('DocumentsPage (invoices and credit notes carry their amounts and where
     expect(container.querySelector('thead')?.textContent).toContain('inbox.col.amount')
     // The header and its figures share a class, so the column header aligns over the numbers.
     expect(container.querySelector('thead th.numeric')?.textContent).toBe('inbox.col.amount')
-    expect(container.querySelector('tbody td.numeric')).not.toBeNull()
     const row = container.querySelector('tbody tr')!.textContent!
     expect(row).toContain('INV-1')
-    expect(row).toContain('CHF 108.10')
-    // Credit set against the invoice: the amount due is shown beneath the total.
-    expect(row).toContain('CHF 58.10')
+    const amount = container.querySelector('tbody td.numeric')
+    expect(amount?.textContent).toBe('108.10invoice.amountDue: 58.10')
+    expect(amount?.querySelector('.invoice-amount-due')?.textContent).toBe('invoice.amountDue: 58.10')
     expect(row).toContain('invoice.payment.due')
     expect(container.querySelector('tbody a')).toBeNull()
 
@@ -157,7 +156,9 @@ describe('DocumentsPage (invoices and credit notes carry their amounts and where
 
     const row = container.querySelector('tbody tr')!.textContent!
     expect(row).toContain('CN-00001')
-    expect(row).toContain('CHF 50.00')
+    expect(container.querySelector('tbody td.numeric')?.textContent).toMatch(/^50\.00/)
+    expect(container.querySelector('tbody td.numeric')?.textContent).not.toContain('CHF')
+    expect(container.querySelector('.doc-cards')?.textContent).toContain('CHF 50.00')
     expect(row).toContain('inbox.credit.remaining')
     expect(row).toContain('inbox.credit.forInvoice INV-0')
     expect(row).toContain('pages.invoiceDetail.credits.status.open')

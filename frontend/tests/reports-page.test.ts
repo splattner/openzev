@@ -300,12 +300,13 @@ describe('ReportsPage annual report', () => {
         const savingsTable = container.querySelector('.participant-table')!
         const rows = Array.from(savingsTable.querySelectorAll('tbody tr'))
         expect(rows.map((row) => row.querySelector('td')?.textContent)).toEqual(['Pia Muster', 'Paul Produzent'])
-        expect(rows[0].textContent).toContain('CHF 0.80')
-        expect(rows[0].textContent).toContain('CHF 1.20')
+        expect(rows[0].textContent).toContain('0.80')
+        expect(rows[0].textContent).toContain('1.20')
+        expect(rows[0].textContent).not.toContain('CHF')
         // No invoices, no savings: the money columns stay empty rather than showing zero.
         expect(rows[1].textContent).toContain('—')
         expect(rows[1].textContent).not.toContain('CHF')
-        expect(savingsTable.querySelector('tfoot')?.textContent).toContain('CHF 0.40')
+        expect(savingsTable.querySelector('tfoot')?.textContent).toContain('0.40')
         unmount()
     })
 
@@ -340,10 +341,11 @@ describe('ReportsPage annual report', () => {
             expect(container.querySelector('.kpi-row')?.textContent).toContain('24.00')
             const rows = Array.from(upliftTable(container).querySelectorAll('tbody tr'))
             expect(rows.map((row) => row.querySelector('td')?.textContent)).toEqual(['Paul Produzent'])
-            expect(rows[0].textContent).toContain('CHF 40.00')
-            expect(rows[0].textContent).toContain('CHF 16.00')
-            expect(rows[0].textContent).toContain('CHF 24.00')
-            expect(upliftTable(container).querySelector('tfoot')?.textContent).toContain('CHF 24.00')
+            expect(rows[0].textContent).toContain('40.00')
+            expect(rows[0].textContent).toContain('16.00')
+            expect(rows[0].textContent).toContain('24.00')
+            expect(rows[0].textContent).not.toContain('CHF')
+            expect(upliftTable(container).querySelector('tfoot')?.textContent).toContain('24.00')
             unmount()
         })
 

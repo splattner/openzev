@@ -8,6 +8,7 @@ import { Notice } from '../../components/Notice'
 import { useFocusFirstField } from './useFocusFirstField'
 import { CivilDateInput } from '../../components/CivilDateInput'
 import { formatShortDate } from '../../lib/appSettings'
+import { formatChf } from '../../lib/numbers'
 import type { AppSettings, TariffPeriodType, TariffVersion, TariffVersionInput } from '../../types/api'
 import { formatBandPrices } from './rateLines'
 import type { VersionDialog } from './useTariffVersions'
@@ -149,9 +150,10 @@ export function TariffVersionForm({
   }
 
   // What will apply from the chosen date, said before it is saved.
+  const fixedAmount = Number(fixedPrice)
   const resultingPrices = isPercentage
     ? `${periods.map(period => period.percentage || '—').join(' / ')} %`
-    : usesPeriods ? formatBandPrices(periods, t) : `CHF ${fixedPrice || '—'}`
+    : usesPeriods ? formatBandPrices(periods, t) : (fixedPrice.trim() && Number.isFinite(fixedAmount) ? formatChf(fixedAmount) : '—')
   const closingDate = kind === 'new-version' ? closesPreviousOn(source, validFrom) : null
   const submitDisabled = isPending
     || (kind === 'rename' && (!name.trim() || name.trim() === series.name))

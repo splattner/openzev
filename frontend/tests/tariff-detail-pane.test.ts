@@ -6,7 +6,8 @@ import { renderWithProviders } from './helpers/render'
 import { fetchDynamicTariffSources } from '../src/lib/api/tariffs'
 import type { DynamicTariffSource, TariffSeries, TariffVersion } from '../src/types/api'
 
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string, values?: { name?: string; label?: string }) =>
+vi.mock('react-i18next', async (importOriginal) => ({ ...await importOriginal<typeof import('react-i18next')>(),
+    useTranslation: () => ({ t: (key: string, values?: { name?: string; label?: string }) =>
     key.endsWith('Named') && values?.name ? `${key}: ${values.name}` : values?.label ? `${key}: ${values.label}` : key }) }))
 vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ user: { id: 1, role: 'admin' } }) }))
 vi.mock('../src/lib/api/tariffs', () => ({ fetchDynamicTariffSources: vi.fn().mockResolvedValue([]) }))

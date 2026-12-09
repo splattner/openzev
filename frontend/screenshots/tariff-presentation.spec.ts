@@ -27,24 +27,60 @@ async function tariffs(page: Page, series: TariffSeries[], language = 'en') {
   await page.route('**/api/v1/tariffs/tariffs/series/**', route => route.fulfill({ json: series }))
 }
 
-test('the scheduled-price preview formats stored and edited band prices', async ({ page }) => {
+test('the open tariff emphasizes band figures and the scheduled preview formats edits', async ({ page }, testInfo) => {
   const periods = [
     band('high', '0.29500', { period_type: 'high', time_from: '07:00', time_to: '21:00' }),
     band('low', '0.29455', { period_type: 'low' }),
   ]
-  await tariffs(page, [{ ...grid, versions: [{ ...current, periods }], version_count: 1 }])
+  const past = { ...current, id: 'past', valid_from: '2025-01-01', valid_to: '2025-12-31', periods }
+  await tariffs(page, [{ ...grid, versions: [{ ...current, periods }, past], version_count: 2 }])
+  await page.setViewportSize({ width: 400, height: 900 })
+  await page.goto('/tariffs')
+  const cardPrices = page.locator('.tariff-table-band-price:visible')
+  await expect(cardPrices).toHaveText(['CHF 0.295 per kWh', 'CHF 0.29455 per kWh'])
+  await expect(cardPrices.locator('strong')).toHaveText(['0.295', '0.29455'])
+  await expect(cardPrices.first()).toHaveCSS('font-weight', '400')
   await page.goto('/tariffs?tariff=42%3AGrid&version=current')
   const pane = page.locator('.detail-pane')
-  await expect(pane.locator('.tariff-period-line strong')).toHaveText(['CHF 0.295/kWh', 'CHF 0.29455/kWh'])
+  const prices = pane.locator('.tariff-period-line .tariff-period-price')
+  await pane.locator('summary').filter({ hasText: 'History' }).click()
+  const historyPrice = pane.locator('.tariff-version-row-price')
+  for (const width of [400, 1440]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(prices).toHaveText(['CHF 0.295/kWh', 'CHF 0.29455/kWh'])
+    await expect(prices.locator('strong')).toHaveText(['0.295', '0.29455'])
+    await expect(prices.first()).toHaveCSS('font-weight', '400')
+    await expect(prices.first().locator('strong')).toHaveCSS('font-weight', '700')
+    await expect(historyPrice).toHaveText('CHF 0.295 / 0.29455/kWh')
+    await expect(historyPrice.locator('strong')).toHaveText(['0.295', '0.29455'])
+    await expect(historyPrice).toHaveCSS('font-weight', '400')
+    await page.screenshot({ path: testInfo.outputPath(`open-tariff-${width}.png`), fullPage: true })
+  }
   await pane.getByRole('button', { name: 'Schedule price change' }).click()
   const high = pane.getByRole('spinbutton').first()
-  const preview = pane.getByText(/^From .*: CHF /)
+  const preview = pane.getByText(/^From .*: .*\/kWh$/)
   await expect(high).toHaveValue('0.29500')
   await expect(preview).toContainText('CHF 0.295 / 0.29455/kWh')
   await high.fill('0')
   await expect(preview).toContainText('CHF 0.000 / 0.29455/kWh')
   await high.fill('')
-  await expect(preview).toContainText('CHF — / 0.29455/kWh')
+  await expect(preview).toContainText('— / CHF 0.29455/kWh')
+})
+
+test('the scheduled fixed fee preview formats edited CHF amounts', async ({ page }) => {
+  const fee: TariffVersion = { ...current, billing_mode: 'monthly_fee', fixed_price_chf: '12.50', periods: [] }
+  await tariffs(page, [{ ...grid, billing_mode: 'monthly_fee', versions: [fee], version_count: 1 }])
+  await page.goto('/tariffs?tariff=42%3AGrid&version=current')
+  const pane = page.locator('.detail-pane')
+  await pane.getByRole('button', { name: 'Schedule price change' }).click()
+  const feeInput = pane.getByRole('spinbutton')
+  const preview = pane.getByText(/^From .*: (?:CHF |—)/)
+  await feeInput.fill('2.5')
+  await expect(preview).toContainText('CHF 2.50')
+  await feeInput.fill('0')
+  await expect(preview).toContainText('CHF 0.00')
+  await feeInput.fill('')
+  await expect(preview).toHaveText(/^From .*: —$/)
 })
 
 test('the saved tariff chart shows stored band precision in its tooltip', async ({ page }, testInfo) => {
@@ -106,7 +142,7 @@ test('the next version is read from the current row and opens through the URL an
   // One row for the tariff: the next version is a line in it, not a second group.
   await expect(page.getByRole('region', { name: 'Upcoming' })).toHaveCount(0)
   const next = row.locator('.tariff-next-change')
-  await expect(next).toHaveText('From 01.01.2027: 0.315 per kWh (+6.8 %)')
+  await expect(next).toHaveText('From 01.01.2027: CHF 0.315 per kWh (+6.8 %)')
   for (const key of ['Enter', 'Space']) {
     await next.focus()
     await page.keyboard.press(key)
@@ -171,7 +207,7 @@ for (const language of ['en', 'de', 'fr']) {
         const box = (await price.boundingBox())!
         expect(box.x + box.width).toBeLessThanOrEqual(width)
       }
-      await expect(table.locator('.tariff-table-band-price').last()).toContainText('-0.123 CHF')
+      await expect(table.locator('.tariff-table-band-price').last()).toContainText('CHF −0.123')
       await page.screenshot({ path: testInfo.outputPath(`tariffs-${language}-${width}.png`), fullPage: true })
     }
     const session = await page.context().newCDPSession(page)
