@@ -1230,6 +1230,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#overlapping-tariff-bands" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Overlapping tariff bands
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#meter-ids-are-unique-across-the-whole-instance" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1763,6 +1774,17 @@
       <ul class="md-nav__list">
         
           <li class="md-nav__item">
+  <a href="#overlapping-tariff-bands" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Overlapping tariff bands
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#meter-ids-are-unique-across-the-whole-instance" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1997,8 +2019,7 @@ assignments</strong>, because a source belongs to a participant's metering point
 <p>Some sections need others. Assignments point at participants, readings point at
 metering points, invoices point at participants, and invoice PDFs point at
 invoices — so the dialog greys out a section whose prerequisite is unticked and
-tells you what it needs. You cannot build an archive that could not be
-imported.</p>
+tells you what it needs.</p>
 <p><strong>Participant invoice access does not travel.</strong> An imported ZEV always arrives
 with <strong>Participant QR code on the invoice</strong> switched off, whatever the exporting
 instance had it set to. Importing an archive must never grant access to
@@ -2060,6 +2081,11 @@ community already has. Importing without the invoice section starts numbering at
 import is rolled back and the dialog lists every problem it found at once — by
 section, entry and reason — so an archive with several issues takes one pass to
 diagnose rather than one per issue.</p>
+<h3 id="overlapping-tariff-bands">Overlapping tariff bands<a class="headerlink" href="#overlapping-tariff-bands" title="Permanent link">&para;</a></h3>
+<p>If a tariff has a flat rate and a timed rate for the same month, the import
+names the tariff and the overlapping months. Correct the bands in the source
+community so the two rates cover different months, or use timed bands for
+those months. Then export the community again and import the new archive.</p>
 <h3 id="meter-ids-are-unique-across-the-whole-instance">Meter IDs are unique across the whole instance<a class="headerlink" href="#meter-ids-are-unique-across-the-whole-instance" title="Permanent link">&para;</a></h3>
 <p>This is the most common rejection. A meter ID identifies a physical meter, and
 OpenZEV allows it to exist only once per instance — so a community cannot be
