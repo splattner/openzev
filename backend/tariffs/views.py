@@ -135,7 +135,7 @@ def _apply_price_overrides(tariff, data: dict) -> None:
         if field in data:
             setattr(tariff, field, data[field])
     fields = TariffSerializer().fields
-    for field in ('feed_in_pricing_mode', 'rmp_source'):
+    for field in ('feed_in_pricing_mode', 'rmp_source', 'feed_in_role'):
         if field in data:
             try:
                 value = fields[field].run_validation(data[field])
@@ -145,11 +145,12 @@ def _apply_price_overrides(tariff, data: dict) -> None:
 
 
 def _copied_feed_in_pricing(source) -> dict:
-    """The feed-in pricing a new version or duplicate inherits from ``source``."""
+    """The feed-in pricing and role a new version or duplicate inherits from ``source``."""
     return {
         "feed_in_pricing_mode": source.feed_in_pricing_mode,
         "rmp_source_id": source.rmp_source_id,
         "minimum_price_chf_per_kwh": source.minimum_price_chf_per_kwh,
+        "feed_in_role": source.feed_in_role,
     }
 
 

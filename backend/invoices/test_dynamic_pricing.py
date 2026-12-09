@@ -27,7 +27,9 @@ from tariffs.dynamic.bfe_rmp import QUARTERLY_URL
 from tariffs.dynamic.fetch import BilledPriceChanged, store_points
 from tariffs.dynamic.models import DynamicPricePoint, DynamicTariffSource
 from tariffs.dynamic.vse_v1 import PricePoint
-from tariffs.models import BillingMode, EnergyType, FeedInPricingMode, PeriodType, Tariff, TariffCategory, TariffPeriod
+from tariffs.models import (
+    BillingMode, EnergyType, FeedInPricingMode, FeedInRole, PeriodType, Tariff, TariffCategory, TariffPeriod,
+)
 from tariffs.pricing import DynamicSeries
 from testing import factories
 from zev.models import MeteringPointType
@@ -658,3 +660,17 @@ def test_local_sale_value_uses_the_premium_rate(premium_invoice_inputs):
     # not the 0.06 floor (0.20) or spot alone (0.08).
     assert invoice.total_local_sold_kwh == Decimal("3.2500")
     assert invoice.local_sale_feed_in_chf == Decimal("0.13")
+
+
+def test_add_on_feed_in_tariff_credits_beside_the_premium(premium_invoice_inputs):
+    participant, _ = premium_invoice_inputs
+    hkn = Tariff.objects.create(
+        zev=participant.zev, name="HKN", category=TariffCategory.ENERGY, billing_mode=BillingMode.ENERGY,
+        energy_type=EnergyType.FEED_IN, valid_from=date(2027, 1, 1), feed_in_role=FeedInRole.ADD_ON,
+    )
+    TariffPeriod.objects.create(tariff=hkn, period_type=PeriodType.FLAT, price_chf_per_kwh=Decimal("0.01000"))
+
+    invoice = generate_invoice(participant, *PERIOD)
+
+    # The premium line is unchanged; HKN adds 18.11 kWh x 0.01 = 0.1811 on the same kWh.
+    assert sorted(invoice.items.values_list("total_chf", flat=True)) == [Decimal("-0.19"), Decimal("-0.18")]

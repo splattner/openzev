@@ -29,6 +29,13 @@ class FeedInPricingMode(models.TextChoices):
     STATUTORY_PREMIUM = "statutory_premium", "Statutory quarterly premium"
 
 
+class FeedInRole(models.TextChoices):
+    """Whether a feed-in tariff pays for the energy itself or is a supplement such as HKN."""
+
+    BASE = "base", "Base remuneration"
+    ADD_ON = "add_on", "Add-on"
+
+
 class TariffCategory(models.TextChoices):
     ENERGY = "energy", "Energy"
     GRID_FEES = "grid_fees", "Grid Fees"
@@ -186,6 +193,7 @@ class Tariff(models.Model):
         DynamicTariffSource, on_delete=models.PROTECT, null=True, blank=True,
         related_name="premium_tariffs", help_text="Quarterly reference price for the feed-in premium.",
     )
+    feed_in_role = models.CharField(max_length=10, choices=FeedInRole.choices, default=FeedInRole.BASE)
     # In floor mode, a floor under a fetched series, not a price of its own —
     # the greater of this and the fetched price is billed. Restricted to
     # feed-in: a floor on a grid series would leak into the percentage-of-energy
@@ -234,7 +242,9 @@ class Tariff(models.Model):
                     "remove_bands_for_mode",
                 )
 
-        for field, message in (self._dynamic_source_errors() | self._feed_in_premium_errors()).items():
+        for field, message in (
+            self._dynamic_source_errors() | self._feed_in_premium_errors() | self._feed_in_role_errors()
+        ).items():
             errors.setdefault(field, message)
 
         if self.dynamic_source_id and not self._state.adding and self.periods.exists():
@@ -295,6 +305,9 @@ class Tariff(models.Model):
                             "category, billing mode, and energy type — use a different name to "
                             "create a separate tariff instead.", "series_identity", name=self.name)
                         )
+
+        for field, message in self._base_feed_in_overlap_errors().items():
+            errors.setdefault(field, message)
 
         if errors:
             raise ValidationError(errors)
@@ -382,6 +395,56 @@ class Tariff(models.Model):
                 "Select the quarterly BFE reference price for PV or hydropower.", "premium_quarterly_source",
             )
         return errors
+
+    def _is_feed_in_energy(self) -> bool:
+        return self.billing_mode == BillingMode.ENERGY and self.energy_type == EnergyType.FEED_IN
+
+    def _feed_in_role_errors(self) -> dict[str, ValidationError]:
+        if self.feed_in_role != FeedInRole.ADD_ON:
+            return {}
+        if not self._is_feed_in_energy():
+            return {"feed_in_role": model_error(
+                "Only a feed-in tariff billed by energy can be an add-on.", "add_on_feed_in_only",
+            )}
+        if self.feed_in_pricing_mode == FeedInPricingMode.STATUTORY_PREMIUM:
+            return {"feed_in_role": model_error(
+                "A statutory premium tariff pays the base remuneration, so it cannot be an add-on.",
+                "premium_add_on",
+            )}
+        return {}
+
+    def _base_feed_in_overlap_errors(self) -> dict[str, ValidationError]:
+        """Refuse a second base feed-in tariff wherever a statutory premium tariff applies (spec §6.1)."""
+        if not (self.zev_id and self.valid_from and self._is_feed_in_energy()):
+            return {}
+        premium = self.feed_in_pricing_mode == FeedInPricingMode.STATUTORY_PREMIUM
+        if not premium and self.feed_in_role != FeedInRole.BASE:
+            return {}
+        overlapping = active_during(
+            Tariff.objects.exclude(pk=self.pk).filter(zev_id=self.zev_id),
+            self.valid_from, self.valid_to or date.max,
+        )
+        conflict = (
+            overlapping.filter(
+                billing_mode=BillingMode.ENERGY, energy_type=EnergyType.FEED_IN, feed_in_role=FeedInRole.BASE,
+            ) if premium
+            else overlapping.filter(feed_in_pricing_mode=FeedInPricingMode.STATUTORY_PREMIUM)
+        ).order_by("valid_from", "name").first()
+        if conflict is None:
+            return {}
+        overlap_from = max(self.valid_from, conflict.valid_from).isoformat()
+        message = (
+            f'"{conflict.name}" also pays a base feed-in remuneration from {overlap_from}. Adjust the '
+            f'dates so the tariffs do not overlap, or mark "{conflict.name}" as an add-on if it is a '
+            "supplement such as HKN."
+            if premium else
+            f'The statutory premium tariff "{conflict.name}" pays the base feed-in remuneration from '
+            f"{overlap_from}. Adjust the dates so the tariffs do not overlap, or mark this tariff as an "
+            "add-on if it is a supplement such as HKN."
+        )
+        return {"valid_from": model_error(
+            message, "premium_base_overlap", name=conflict.name, date=overlap_from,
+        )}
 
     def save(self, *args, **kwargs):
         self.full_clean()

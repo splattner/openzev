@@ -178,6 +178,15 @@ Only what this spec's own algorithm needs to know:
   source and the quarterly PV or hydropower reference series. Tariff version
   and duplication carry the mode, reference source and minimum in both modes. Public market-price
   source configuration awaits the official importer (#804).
+- `feed_in_role` (`base` by default, or `add_on` for a supplement such as HKN,
+  §4.5.2) is accepted only on feed-in energy tariffs (`add_on_feed_in_only`)
+  and never on a premium tariff (`premium_add_on`). Version and duplication
+  carry it unless the request overrides it. PATCH changes neither the role nor
+  the pricing mode on its own: an edit leaving feed-in pricing sends them.
+- Wherever a `statutory_premium` tariff is valid, no other `base` feed-in
+  energy tariff of the ZEV may overlap it, checked from either side
+  (`premium_base_overlap` on `valid_from`, after the same-name `overlap`
+  error). The rule and its rationale: [feed-in premium spec](2026-11-feed-in-spot-premium.md) §6.1.
 - A dynamic tariff carries **no** `TariffPeriod` rows. §4.4's period-matching
   (§3.2) does not apply to it at all; §4.4.3 below is the whole of its pricing
   rule.
@@ -756,6 +765,8 @@ feasibility prefill):
 | `percentage_base(tariff, net_base, gross_base)` | net base if the percentage tariff bears input VAT, else gross (§4.8) |
 | `DynamicSeries` | a source's stored points; `point_at(ts)` returns the interval and price by bisection, `price_at(ts)` returns the price, and both return `None` for a gap |
 | `floored(tariff, price)` | `max(price, minimum_price_chf_per_kwh)` when a minimum is set |
+| `quarter_bounds(day)` | the first day of the calendar quarter containing `day` and of the next quarter; shared by premium pricing and readiness |
+| `quarterly_reference_price(rmp_series, ts)` | the reference price of the point spanning exactly the Zurich calendar quarter containing `ts`, `None` otherwise; shared by premium pricing and readiness |
 | `price_at(tariff, ts, *, series=None, rmp_series=None, band=…)` | `(price, band)`: dynamic from `series`, with either a contractual floor or the statutory premium from `rmp_series`, no band, `None` for a missing market price. Static by its band at `ts` (or the passed `band`), `0` without one |
 
 After computing `r_local` and `r_grid` for a reading at timestamp `ts`:
@@ -879,6 +890,9 @@ These are accumulated in a separate **`producer_credit`** bucket so the line ite
 #### 4.5.2 Feed-in compensation
 
 For `exported_kwh > 0`: apply all `energy`-mode tariffs with `energy_type = feed_in` **as negative amounts** (credits).
+`feed_in_role` does not change this: an `add_on` tariff (HKN) credits the same
+kWh as a second line beside the `base` remuneration. The role only feeds the
+statutory-premium overlap guard (§3.1.2).
 
 Both 4.5.1 and 4.5.2 resolve their price through the same `price_at` funnel as
 §4.4.1, so a dynamic `feed_in` tariff (§4.4.3, §3.1.2) credits the export at
@@ -1472,6 +1486,7 @@ field annotation. Fixed-price errors carry the submitted or existing/copied
 |---|---|
 | `flat_timed_conflict`, `catch_all_conflict` | `months`: month numbers 1–12 |
 | `duplicate_date` | `name`, `date`: ISO date |
+| `premium_base_overlap` | `name`: the other tariff, `date`: first overlapping day (ISO date) |
 | `name_exists`, `overlap`, `series_identity`, `confirmation_mismatch` | `name` |
 | `history_limit`, native length/digit limits | `count`: numeric limit |
 | `http_status`, `host_unresolved`, `document_size` | `status`, `host`, `size` (MB), respectively |

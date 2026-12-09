@@ -150,27 +150,39 @@ def floored(tariff: Tariff, price: Decimal) -> Decimal:
 _READING_SPAN = timedelta(minutes=15)
 
 
-def _civil_quarter(ts: datetime) -> tuple[datetime, datetime]:
-    """The UTC bounds of the Zurich calendar quarter containing ``ts``."""
-    day = civil_date(ts)
+def quarter_bounds(day: date) -> tuple[date, date]:
+    """The first day of the calendar quarter containing ``day``, and of the next one."""
     first_month = 1 + 3 * ((day.month - 1) // 3)
     start = date(day.year, first_month, 1)
-    end = date(day.year + 1, 1, 1) if first_month == 10 else date(day.year, first_month + 3, 1)
+    return start, date(day.year + 1, 1, 1) if first_month == 10 else date(day.year, first_month + 3, 1)
+
+
+def _civil_quarter(ts: datetime) -> tuple[datetime, datetime]:
+    """The UTC bounds of the Zurich calendar quarter containing ``ts``."""
+    start, end = quarter_bounds(civil_date(ts))
     return period_start_dt(start), period_start_dt(end)
 
 
-def _statutory_premium(tariff: Tariff, ts: datetime, rmp_series: DynamicSeries | None) -> Decimal:
-    """``max(0, minimum − RMP)`` for the quarter containing ``ts``.
+def quarterly_reference_price(rmp_series: DynamicSeries, ts: datetime) -> Decimal | None:
+    """The reference price for the Zurich quarter containing ``ts``, or None.
 
-    The reference point must span exactly that quarter, so a monthly or merged
-    point is refused rather than read as the quarter's price.
+    The point must span exactly that quarter, so a monthly or merged point
+    reads as missing rather than as the quarter's price.
     """
-    if rmp_series is None or tariff.minimum_price_chf_per_kwh is None:
-        raise ValueError("Statutory premium pricing needs a minimum and reference series.")
     point = rmp_series.point_at(ts)
     if point is None or point[:2] != _civil_quarter(ts):
+        return None
+    return point[2]
+
+
+def _statutory_premium(tariff: Tariff, ts: datetime, rmp_series: DynamicSeries | None) -> Decimal:
+    """``max(0, minimum − RMP)`` for the quarter containing ``ts``."""
+    if rmp_series is None or tariff.minimum_price_chf_per_kwh is None:
+        raise ValueError("Statutory premium pricing needs a minimum and reference series.")
+    reference = quarterly_reference_price(rmp_series, ts)
+    if reference is None:
         raise QuarterlyRmpMissing
-    return max(Decimal("0"), tariff.minimum_price_chf_per_kwh - point[2])
+    return max(Decimal("0"), tariff.minimum_price_chf_per_kwh - reference)
 
 
 def price_at(

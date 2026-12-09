@@ -10,6 +10,7 @@ what a v1 archive contains, and a field removed from the API must not silently
 break every archive already sitting on someone's disk.
 """
 
+# Version 13 adds a feed-in tariff's role (base remuneration or add-on).
 # Version 12 preserves feed-in premium tariffs and both source links.
 # Version 11 adds the delivered_documents section: the participant document
 # inbox (ADR 0045), rows and files. Version 10 preserves invoice reading-impact
@@ -31,8 +32,8 @@ break every archive already sitting on someone's disk.
 # provenance. Version 1 remains readable for static exports and legacy
 # adapter-based dynamic descriptors. An archive naming a version that is not
 # listed here is rejected outright rather than imported half-understood.
-FORMAT_VERSION = 12
-SUPPORTED_FORMAT_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12})
+FORMAT_VERSION = 13
+SUPPORTED_FORMAT_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13})
 
 MANIFEST_NAME = "manifest.json"
 READINGS_DIR = "readings"
@@ -346,6 +347,7 @@ TARIFF_FIELDS = (
     "energy_type",
     "fixed_price_chf",
     "feed_in_pricing_mode",
+    "feed_in_role",
     "minimum_price_chf_per_kwh",
     "split_key",
     "valid_from",

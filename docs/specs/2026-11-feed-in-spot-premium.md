@@ -44,7 +44,7 @@ OpenZEV prices a feed-in tariff from a fetched series and, since #720, can floor
 
 ## 3. Sources
 
-Accessed 2026-11-29 (S17 and the ECB rate in §5.2: 2026-11-30; S18–S20: 2026-12-01) via plain GET without login. Sources that were not accessible are listed with the open item they leave open (§12).
+Accessed 2026-11-29 (S17 and the ECB rate in §5.2: 2026-11-30; S18–S20: 2026-12-01; S21: 2026-12-07) via plain GET without login. Sources that were not accessible are listed with the open item they leave open (§12).
 
 | # | Source | URL |
 |---|---|---|
@@ -68,6 +68,7 @@ Accessed 2026-11-29 (S17 and the ECB rate in §5.2: 2026-11-30; S18–S20: 2026-
 | S18 | BFE pubdb 12908, EnV amendment adopted on 25 November 2026 (S20), provisional text ("Änderung vom …"; definitive text on Fedlex, O3) | [BFE](https://pubdb.bfe.admin.ch/de/publication/download/12908) |
 | S19 | BFE pubdb 12909, UVEK, *Erläuterungen zur Revision vom November 2026 der EnV* | [BFE](https://pubdb.bfe.admin.ch/de/publication/download/12909) |
 | S20 | BFE media release, 25 Nov 2026, *Bundesrat erhöht Solarsubventionen und setzt Energieverordnungen in Kraft* | [BFE](https://www.bfe.admin.ch/de/newnsb/5aKhPwpNDa3M) |
+| S21 | BFE, *Marktpreis und Referenz-Marktpreise*: "Seit dem 1. Januar 2027 entspricht der viertelstündliche Marktpreis dem schweizweit harmonisierten Preis nach Art. 15 EnG"; lists only RMP datasets for download | [BFE](https://www.bfe.admin.ch/de/referenz-marktpreise) |
 
 ## 4. Legal contract
 
@@ -112,7 +113,7 @@ Because DSOs vary on whether `P` is AC kW or DC kWp and how multi-plant connecti
 | Legal basis | EnV Art. 12 Abs. 1 as amended on 2026-11-25 (S18, S20; definitive wording O3), from 2027-01-01 |
 | Content | Swiss day-ahead market prices converted to CHF by BFE (S19). OpenZEV performs no FX conversion |
 | Cadence | Quarterly, together with the RMP (S18). A quarter's base rates are known only after BFE publishes it |
-| Granularity | One price per market interval; each exported kWh earns the price of its interval. Interval length not stated (O2) |
+| Granularity | One price per quarter hour (S21); each exported kWh earns the price of its quarter hour |
 | Format, endpoint, units, timestamps, precision, history | Not yet published. BFE's open-data entry for BFE-DS-0020 lists only the RMP files ([i14y](https://api.i14y.admin.ch/api/public/v1/datasets?datasetIdentifier=BFE-DS-0020), checked 2026-12-01). O2 |
 
 Both inputs come from BFE on the same quarterly cadence, so statutory billing needs no daily capture and no DSO feed.
@@ -161,9 +162,11 @@ This needs no feature flag: `statutory_premium` accepts only a `bfe_market_price
 
 **One base remuneration per day.** Active feed-in tariffs add up by design: the engine credits every one (`tariffs.energy(EnergyType.FEED_IN, day)`), which is how HKN is billed as a second line over the same kWh (`backend/mcp_server/tests/test_tools.py:test_producer_invoice_counts_feed_in_once_and_keeps_local_sale_apart`). The invariant is therefore one *base* remuneration — the tariff that pays for the energy itself, however it is priced (static bands, floor, spot or premium) — per export stream and day. Feed-in tariffs get an explicit role, `base` (the default for existing tariffs) or `add_on` (HKN and other supplements). Wherever a premium-mode tariff is active, no other `base` feed-in tariff may overlap it; a ZEV that switches marks its HKN tariff `add_on` and ends its old base tariff. ZEVs without a premium-mode tariff are not affected.
 
+`Tariff.clean()` enforces this from both sides: saving a premium tariff checks every other `base` feed-in energy tariff of the ZEV, and saving or extending a `base` feed-in tariff checks every premium tariff. The refusal is a `valid_from` field error with code `premium_base_overlap` and parameters `name` (the other tariff) and `date` (the first shared day). It applies on the tariff API, the `new-version` and `duplicate` actions and archive import alike.
+
 ### 6.2 Formula
 
-*i* is an interval of BFE's market-price series starting at `ts(i)` (length: O2), and `q` is the calendar quarter of `ts(i)` in **Europe/Zurich**. `spot_CHF(i)` is BFE's CHF market price for that interval.
+*i* is a quarter-hour interval of BFE's market-price series starting at `ts(i)` (S21), and `q` is the calendar quarter of `ts(i)` in **Europe/Zurich**. `spot_CHF(i)` is BFE's CHF market price for that interval.
 
 ```text
 premium(q)   = max(0, minimum − RMP_tech(q))   # only when tariff is in statutory_premium mode
@@ -206,13 +209,18 @@ HKN is a separate product (EKZ: opt-in, suspended at negative prices, capped, S1
 | `rmp_source` | New protected, nullable FK to `DynamicTariffSource`, default `null`. Supplies the BFE reference series | Source UUID string or `null` |
 | `feed_in_role` | New choice field, `base` (default) or `add_on` (§6.1) | Choice string |
 
-`statutory_premium` requires energy billing, `energy_type = feed_in`, a `bfe_market_price` source in `dynamic_source`, a positive minimum and a quarterly reference in `rmp_source`. `floor` requires `rmp_source = null`. `add_on` is available for feed-in energy tariffs. The mode, minimum, source links and role are per-version values.
+`statutory_premium` requires energy billing, `energy_type = feed_in`, a `bfe_market_price` source in `dynamic_source`, a positive minimum and a quarterly reference in `rmp_source`. `floor` requires `rmp_source = null`. `add_on` is available for feed-in energy tariffs (`billing_mode = energy`, `energy_type = feed_in`), except premium tariffs: a premium tariff is the base remuneration by definition. Otherwise `feed_in_role` is refused with `add_on_feed_in_only` or `premium_add_on`. The mode, minimum, source links and role are per-version values.
 
 **Market-price source.** Phase A adds `bfe_market_price` to `DynamicApiVersion`, with `tariff_type = feed_in`. Like `rmp_source`, `dynamic_source` is validated by its source identity: only BFE's official publication URL is accepted. That URL, the parser and the creation path follow BFE's documented format in Phase C (O2).
 
 **Quarterly source.** Validate `rmp_source` by its existing source identity `(url, api_version, tariff_type, tariff_name)`. Require the quarterly publication URL from S7, `api_version = bfe_rmp`, `tariff_type = feed_in` and the configured technology (`pv` or `wasserkraft`) in `tariff_name`. The technology is the plant's, chosen when the tariff is configured; OpenZEV does not derive it from metering points. At billing time, the RMP point must span the full Zurich calendar quarter containing the reading. A missing point or one with different bounds triggers `quarterly_rmp_missing`.
 
-`TariffSerializer` exposes the fields above for reading and writing through the existing ZEV-scoped `/api/v1/tariffs/tariffs/` collection and detail endpoints. `POST` can omit the new fields and receive their defaults. `PATCH` validates the resulting tariff using the stored values for omitted fields. Return HTTP 400 with field-level errors for invalid premium configuration, including a monthly source on `rmp_source` and a source other than `bfe_market_price` on `dynamic_source`. The existing `new-version` and `duplicate` actions carry the mode, RMP source, minimum and role from the source tariff, in both modes. They accept explicit overrides for these values and validate the resulting tariff before saving.
+`TariffSerializer` exposes the fields above for reading and writing through the existing ZEV-scoped `/api/v1/tariffs/tariffs/` collection and detail endpoints.
+
+- `POST` can omit the new fields and receive their defaults.
+- `PATCH` validates the resulting tariff using the stored values for omitted fields. It never changes the mode, reference source or role on its own: an edit that takes a premium tariff out of feed-in pricing sends `feed_in_pricing_mode = floor` and `rmp_source = null`, and one that takes an `add_on` tariff out of feed-in energy sends `feed_in_role = base`, or it fails with the field errors below. A switch to `floor` keeps the stored minimum as the floor unless the request changes it.
+- Invalid premium configuration returns HTTP 400 with field-level errors, including a monthly source on `rmp_source` and a source other than `bfe_market_price` on `dynamic_source`.
+- The existing `new-version` and `duplicate` actions carry the mode, RMP source, minimum and role from the source tariff, in both modes. They accept explicit overrides for these values and validate the resulting tariff before saving.
 
 ### 7.2 Billing, frontend, and background jobs
 
@@ -222,13 +230,13 @@ HKN is a separate product (EKZ: opt-in, suspended at negative prices, capped, S1
 | `tariffs/pricing.py:DynamicSeries` | Also serves the quarterly RMP lookup (a BFE point spans a quarter) |
 | `invoices/engine.py:TariffResolver.price_at` | `quarterly_rmp_missing` for a missing quarterly RMP and `dynamic_price_gap` for a missing market price |
 | `invoices/engine.py:InvoiceGenerationContext.dynamic_series` | Caches the second (BFE) source |
-| `invoices/engine.py:preflight_dynamic_prices`, `invoices/readiness.py` | Cover both sources, not only `dynamic_source_id` |
+| `invoices/engine.py:preflight_dynamic_prices`, `invoices/readiness.py` | Cover both sources, not only `dynamic_source_id`. In readiness a premium tariff is priced on a day when the market-price series has no gap and `rmp_source` has a point spanning the day's Zurich quarter (`tariffs/pricing.py:quarterly_reference_price`, shared with billing); a priced HKN add-on does not cover for it. The `15min` reading requirement is left to generation and batch preflight |
 | `tariffs/dynamic/evidence.py:record_invoice_evidence` | Write one row per source: `dynamic_source` and, in premium mode, `rmp_source` |
 | `invoices/models.py:InvoiceDynamicSourceEvidence` | Widen `unique_invoice_dynamic_tariff_evidence` from `(invoice, tariff_id_snapshot)` to `(invoice, tariff_id_snapshot, source)`, with a migration. Existing rows already satisfy it; the transfer archive already carries one entry per row with its source |
 | `tariffs/dynamic/services.py:tariff_has_dynamic_billing_evidence` and its callers in `TariffSerializer` and `TariffViewSet.perform_destroy` | Also check `rmp_source`, so a billed premium tariff refuses a change of `rmp_source` (`billed_source_change`) and deletion |
 | `tariffs/dynamic/pricing.py:PERIOD_PUBLISHED_API_VERSIONS` | Include `bfe_market_price`, so displays anchor on the last covered day as for `bfe_rmp` (BFE spec §9) |
 | `metering/models.py:MeterReading.resolution` | `15min` required in premium mode |
-| ZEV transfer archive | Add `feed_in_pricing_mode` and `feed_in_role` to `TARIFF_FIELDS`. Transfer `rmp_source` by its natural key, as for `dynamic_source`. Older archives use the defaults in §7.1 |
+| ZEV transfer archive | Add `feed_in_pricing_mode` (format 12) and `feed_in_role` (format 13) to `TARIFF_FIELDS`. Transfer `rmp_source` by its natural key, as for `dynamic_source`. Older archives use the defaults in §7.1 |
 | `frontend/src/types/api.ts`, `TariffForm`, `TariffVersionForm` | Extend `Tariff` and `TariffInput` with the §7.1 fields. In premium mode, show the statutory minimum, a market-price selector filtered to `bfe_market_price` sources and an RMP selector filtered to quarterly BFE sources. Phase D specifies the display layout and copy |
 | `tariffs/tasks.py` | Fetch both BFE sources through `refresh_dynamic_tariff_sources` and `fetch_dynamic_prices`, as the period-published `bfe_rmp` source is fetched today (BFE spec §6). Store a market-price quarter only when it covers every interval of the Zurich quarter (§5.3) |
 
@@ -248,7 +256,7 @@ Reconcile **quantities first** (OpenZEV's ZEV export vs. the DSO's connection-po
 4. **Zero premium:** When `RMP ≥ minimum`, `rate = spot`. Spot-only tariffs (no minimum) never require an RMP.
 5. **Reading coverage:** Refuse non-`15min` readings in the community totals during a premium tariff’s validity: consumption-meter imports and production-meter exports of every ZEV meter, assigned or not (ADR 0013). Each billed reading must fit entirely within one market-price interval.
 6. **DST and interval identity** follow dynamic-tariffs spec §9.2: readings are priced at their own timestamps.
-7. **Hourly market prices:** If BFE publishes hourly values (O2), `DynamicSeries.price_at` applies each hourly rate to the 15-minute readings it covers.
+7. **Hourly market prices:** BFE states a quarter-hourly price (S21). Should its files still carry hourly values (O2), `DynamicSeries.price_at` applies each hourly rate to the 15-minute readings it covers.
 
 ## 10. Worked example (Synthetic)
 
@@ -269,13 +277,18 @@ Synthetic inputs, one line group, for PV < 30 kW (`minimum = 0.06000`); `spot` s
 
 ## 11. Implementation plan
 
-**Status:** The backend calculation slice is implemented: tariff fields and
-validation, pricing, batch preflight, the quarter-hour reading check, evidence
-for both sources and transfer archive format 12. It stays disabled until the
-Phase C importer can create a `bfe_market_price` source. Still open before
-activation: `feed_in_role` with its base-overlap guard (§6.1), readiness for
-both sources, the Phase D displays, the tariff forms and frontend error
-messages.
+**Status:** The backend calculation slice and its safeguards are implemented:
+tariff fields and validation, pricing, batch preflight, the quarter-hour
+reading check, evidence for both sources, `feed_in_role` with its
+base-overlap guard (§6.1), readiness for both sources (§7.2) and transfer
+archive format 13. It stays disabled until the Phase C importer can create a
+`bfe_market_price` source. Still open before activation:
+
+- the Phase D displays, the tariff forms and frontend error messages;
+- concurrent writes: like the same-name `overlap` check, the base-overlap guard
+  reads before it saves, so two simultaneous saves on one ZEV can both pass it.
+  Serialize feed-in tariff saves on the ZEV row (as `zev/models.py` does for
+  its own writes) with a PostgreSQL test, or accept the risk explicitly.
 
 Phases A and B can merge before BFE documents its publication; their tests use stored series. Final premium invoices need Phase C and the release gate (§5.3). If either is open in April 2027, the first final premium invoices wait.
 
@@ -290,7 +303,7 @@ Phases A and B can merge before BFE documents its publication; their tests use s
 | ID | Question | Missing evidence | Status / Blocks |
 |---|---|---|---|
 | O1 | `RMP(q)` vs. `RMP(q−1)` (§4.3) | VSE handbook (HTTP 403) | Non-blocking: BKW (S10) and EKZ (S14) apply `RMP(q)` |
-| O2 | BFE market-price publication: format, endpoint, interval length, units, timestamps, precision, publication date and history | No sample or documentation; BFE-DS-0020 lists only RMP files (§5.1) | Phase C and the release gate (§5.3) |
+| O2 | BFE market-price publication: format, endpoint, units, timestamps, precision, publication date and history (the quarter-hour interval is stated, S21) | No sample or documentation; BFE-DS-0020 and S21 list only RMP files (§5.1) | Phase C and the release gate (§5.3) |
 | O3 | Definitive wording of Art. 12 Abs. 1 as adopted on 2026-11-25 (S20) | Fedlex publication (S18 is provisional) | Recheck §4.1 before release |
 | O4 | Capacity basis (AC/kWp, aggregation) and rounding of `1.80 / P` (e.g., 70 kW → `0.0257142…`) | DSO practice, VSE handbook (HTTP 403) | Non-blocking: the minimum is entered |
 | O5 | DSO credit cadence, rounding stage, VAT on the credit note | A real credit note (private) | Release-gate sample settlement (§5.3), Phase E |
