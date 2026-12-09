@@ -19,6 +19,7 @@ from allocation.read_model import (
 from allocation.validity import period_window
 from allocation.windows import AssignmentWindows
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.template import Context, Template
 from django.template.loader import render_to_string
@@ -33,6 +34,7 @@ from .pdf_charts import (
     _build_energy_flow_svg,
     _build_hourly_profile_chart_svg,
 )
+from .payment_reference import payment_address_error, reference_scheme, validate_reference
 from .pdf_render import render_pdf
 from .pdf_stats import (
     _build_energy_summary,
@@ -40,6 +42,7 @@ from .pdf_stats import (
     _compute_period_participant_stats,
 )
 from .pdf_translations import INVOICE_TRANSLATIONS
+from .workflow import InvoicePaymentError
 
 logger = logging.getLogger(__name__)
 
@@ -96,30 +99,20 @@ def _normalize_text(value: str | None) -> str:
     return (value or "").strip()
 
 
-def _build_qr_party(*, name: str | None, line1: str | None, postal_code: str | None, city: str | None, role: str):
-    normalized = {
-        "name": _normalize_text(name),
-        "line1": _normalize_text(line1),
-        "postal_code": _normalize_text(postal_code),
-        "city": _normalize_text(city),
-    }
-    missing = [field for field, value in normalized.items() if not value]
-    if missing:
-        logger.warning(
-            "Skipping QR-Rechnung generation: missing %s fields: %s",
-            role,
-            ", ".join(missing),
-        )
+def _build_qr_party(block: dict, role: str, required: bool):
+    name = _qr_name(block)
+    street = _normalize_text(block.get("address_line1"))
+    postal_code = _normalize_text(block.get("postal_code"))
+    city = _normalize_text(block.get("city"))
+    error = payment_address_error(street, postal_code, city)
+    if error or not name:
+        message = f"Check the {role} address for the QR payment slip. {error or 'Missing name.'}"
+        if required:
+            raise InvoicePaymentError(message)
+        logger.warning("Skipping QR-Rechnung: %s", message)
         return None
 
-    return {
-        "name": normalized["name"],
-        "street": normalized["line1"],
-        "house_num": "",
-        "pcode": normalized["postal_code"],
-        "city": normalized["city"],
-        "country": "CH",
-    }
+    return {"name": name, "street": street, "house_num": "", "pcode": postal_code, "city": city, "country": "CH"}
 
 
 def _group_items_by_category(items, period_start: date, period_end: date, tr: dict):
@@ -177,36 +170,31 @@ def _qr_name(block: dict) -> str:
     return " ".join(_normalize_text(line) for line in lines if _normalize_text(line))[:QR_NAME_MAX_LENGTH].strip()
 
 
-def _build_qr_svg(invoice, issuer: dict | None = None, recipient: dict | None = None) -> str | None:
-    """Generate the Swiss QR-Rechnung SVG if IBAN and required addresses are configured.
+def _build_qr_bill(invoice, issuer, recipient):
+    """Validate the same bill at approval, rendering and cached delivery."""
+    from .models import InvoiceStatus
 
-    Creditor, debtor and IBAN come from the invoice's copy
-    (``invoices.document_parties``), so the slip of an approved invoice never
-    changes with later edits.
-    """
-    if invoice.amount_due_chf <= 0:
-        # Nothing to pay: a payout, or an invoice the credit applied covers.
-        return None
-    if issuer is None or recipient is None:
-        issuer, recipient = copy_for_render(invoice)
     iban = _normalize_text(issuer.get("iban")).replace(" ", "")
+    try:
+        validate_reference(invoice.reference_type, invoice.payment_reference, invoice.payment_iban)
+    except ValidationError as exc:
+        raise InvoicePaymentError("Invalid payment reference for this creditor account.") from exc
+    structured = invoice.reference_type != "NON"
+    if not structured and reference_scheme(iban, False) == "QRR":
+        if invoice.status == InvoiceStatus.DRAFT:
+            raise InvoicePaymentError("This invoice has no ordinary payment account. Regenerate it to use the QR-IBAN.")
+        # Issued on a QR-IBAN before structured references: a QR-IBAN slip needs
+        # a QRR reference, and an issued invoice cannot be regenerated to get one.
+        logger.warning("Skipping QR-Rechnung for %s: issued without a QRR reference on a QR-IBAN.",
+                       invoice.invoice_number)
+        return None
+    if invoice.payment_reference and iban != invoice.payment_iban:
+        raise InvoicePaymentError("The invoice creditor account does not match its payment reference.")
     if not iban:
         return None
 
-    creditor = _build_qr_party(
-        name=_qr_name(issuer),
-        line1=issuer.get("address_line1"),
-        postal_code=issuer.get("postal_code"),
-        city=issuer.get("city"),
-        role="creditor",
-    )
-    debtor = _build_qr_party(
-        name=_qr_name(recipient),
-        line1=recipient.get("address_line1"),
-        postal_code=recipient.get("postal_code"),
-        city=recipient.get("city"),
-        role="debtor",
-    )
+    creditor = _build_qr_party(issuer, "creditor", structured)
+    debtor = _build_qr_party(recipient, "debtor", structured)
     if not creditor or not debtor:
         return None
 
@@ -214,16 +202,40 @@ def _build_qr_svg(invoice, issuer: dict | None = None, recipient: dict | None = 
 
     try:
         from qrbill import QRBill
-        bill = QRBill(
+        return QRBill(
             account=iban,
             creditor=creditor,
             debtor=debtor,
             amount=str(invoice.amount_due_chf),
             currency="CHF",
             language=lang,
+            reference_number=invoice.payment_reference or None,
             additional_information=invoice.invoice_number or "",
         )
+    except ValueError as exc:
+        if structured:
+            raise InvoicePaymentError("Check the payment account, reference and addresses for this QR slip.") from exc
+        logger.warning("Skipping QR-Rechnung due to invalid payment data: %s", exc)
+        return None
 
+
+def validate_issued_payment(invoice, issuer, recipient):
+    if invoice.amount_due_chf > 0 and (
+        invoice.reference_type != "NON" or reference_scheme(issuer.get("iban"), False) == "QRR"
+    ):
+        _build_qr_bill(invoice, issuer, recipient)
+
+
+def _build_qr_svg(invoice, issuer: dict | None = None, recipient: dict | None = None) -> str | None:
+    """Render the payment slip from the invoice's party copies."""
+    if invoice.amount_due_chf <= 0:
+        return None
+    if issuer is None or recipient is None:
+        issuer, recipient = copy_for_render(invoice)
+    bill = _build_qr_bill(invoice, issuer, recipient)
+    if bill is None:
+        return None
+    try:
         svg_binary = io.BytesIO()
         try:
             bill.as_svg(svg_binary)
@@ -233,6 +245,8 @@ def _build_qr_svg(invoice, issuer: dict | None = None, recipient: dict | None = 
             bill.as_svg(svg_text)
             return svg_text.getvalue()
     except Exception as exc:
+        if invoice.reference_type != "NON":
+            raise InvoicePaymentError("Could not render the QR payment slip.") from exc
         logger.warning("Skipping QR-Rechnung generation due to invalid QR data: %s", exc)
         return None
 

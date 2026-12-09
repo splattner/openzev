@@ -21,9 +21,10 @@ logger = logging.getLogger(__name__)
 def send_invoice_email_task(self, invoice_id: str, recipient_email: str = None):
     """Send an invoice PDF by email to the participant."""
     from accounts.models import AppSettings
-    from .models import Invoice, EmailLog
-    from .pdf import InvoicePdfSupersededError, save_invoice_pdf, _format_date_value
-    from .workflow import record_email_delivery
+    from .document_parties import copy_for_render
+    from .models import Invoice, EmailLog, InvoicePdfStatus
+    from .pdf import InvoicePdfSupersededError, save_invoice_pdf, validate_issued_payment, _format_date_value
+    from .workflow import InvoicePaymentError, record_email_delivery
 
     try:
         invoice = Invoice.objects.select_related("participant__party", "zev").get(pk=invoice_id)
@@ -41,30 +42,46 @@ def send_invoice_email_task(self, invoice_id: str, recipient_email: str = None):
         )
         return
 
-    # Ensure PDF exists
-    if not invoice.pdf_file:
-        try:
+    try:
+        if not invoice.pdf_file:
             save_invoice_pdf(invoice)
-        except InvoicePdfSupersededError as exc:
-            if self.request.retries >= self.max_retries:
-                record_audit_event(
-                    action_category=AuditActionCategory.INVOICE,
-                    action_type="invoice.email_task",
-                    target_type="invoices.Invoice",
-                    target=invoice,
-                    target_id=str(invoice.pk),
-                    target_display=invoice.invoice_number,
-                    summary=(
-                        f"Invoice email task failed for {invoice.invoice_number}: "
-                        "PDF publication conflicts exhausted all retries."
-                    ),
-                    status=AuditEventStatus.FAILED,
-                    source=AuditEventSource.CELERY,
-                )
-            raise self.retry(exc=exc, countdown=60)
-        except Invoice.DoesNotExist:
-            logger.info("Invoice %s was deleted before email delivery", invoice_id)
-            return
+        elif invoice.reference_type != "NON":
+            validate_issued_payment(invoice, *copy_for_render(invoice))
+    except InvoicePdfSupersededError as exc:
+        if self.request.retries >= self.max_retries:
+            record_audit_event(
+                action_category=AuditActionCategory.INVOICE,
+                action_type="invoice.email_task",
+                target_type="invoices.Invoice",
+                target=invoice,
+                target_id=str(invoice.pk),
+                target_display=invoice.invoice_number,
+                summary=(
+                    f"Invoice email task failed for {invoice.invoice_number}: "
+                    "PDF publication conflicts exhausted all retries."
+                ),
+                status=AuditEventStatus.FAILED,
+                source=AuditEventSource.CELERY,
+            )
+        raise self.retry(exc=exc, countdown=60)
+    except InvoicePaymentError as exc:
+        Invoice.objects.filter(
+            pk=invoice.pk, updated_at=invoice.updated_at, status=invoice.status, pdf_file=invoice.pdf_file.name,
+        ).update(pdf_status=InvoicePdfStatus.FAILED)
+        EmailLog.objects.create(
+            invoice=invoice, recipient=recipient_email or invoice.participant.email,
+            subject=invoice.invoice_number, status=EmailLog.Status.FAILED, error_message=str(exc),
+        )
+        record_audit_event(
+            action_category=AuditActionCategory.INVOICE, action_type="invoice.email_task",
+            target=invoice, target_type="invoices.Invoice", target_id=str(invoice.pk),
+            target_display=invoice.invoice_number, status=AuditEventStatus.FAILED,
+            summary=f"Invoice email blocked: {exc}", source=AuditEventSource.CELERY,
+        )
+        return
+    except Invoice.DoesNotExist:
+        logger.info("Invoice %s was deleted before email delivery", invoice_id)
+        return
 
     recipient = recipient_email or invoice.participant.email
     if not recipient:

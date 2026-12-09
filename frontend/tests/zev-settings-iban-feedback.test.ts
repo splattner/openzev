@@ -49,6 +49,20 @@ function renderFields(form: Partial<ZevInput>, zevId?: string, extra: { group?: 
 }
 
 describe('ZevGeneralSettingsFields IBAN feedback', () => {
+    it('preserves the ordinary-account SCOR preference while a QR-IBAN uses QRR', () => {
+        const checkbox = '[data-zev-field="scor_enabled"] input'
+        const ordinary = renderFields({ bank_iban: 'CH9300762011623852957', scor_enabled: true })
+        expect(ordinary.querySelector<HTMLInputElement>(checkbox)?.disabled).toBe(false)
+        expect(ordinary.querySelector('input[name="qr_creditor_number"]')).toBeNull()
+        const qr = renderFields({ bank_iban: 'CH4431999123000889012', scor_enabled: true, qr_creditor_number: '001234' })
+        expect(qr.querySelector<HTMLInputElement>(checkbox)?.checked).toBe(true)
+        expect(qr.querySelector<HTMLInputElement>(checkbox)?.disabled).toBe(true)
+        const optedOut = renderFields({ bank_iban: 'CH4431999123000889012', scor_enabled: false })
+        expect(optedOut.querySelector<HTMLInputElement>(checkbox)?.disabled).toBe(true)
+        expect(optedOut.querySelector<HTMLInputElement>(checkbox)?.checked).toBe(false)
+        expect(qr.querySelector<HTMLInputElement>('input[name="qr_creditor_number"]')?.value).toBe('001234')
+    })
+
     it('shows an inline error for a non-blank invalid IBAN', () => {
         const container = renderFields({ bank_iban: 'CH00' })
         const alert = container.querySelector('[role="alert"]')

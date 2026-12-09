@@ -69,9 +69,26 @@ export function stepDetailText(step: ReadinessStep, t: TFunction): string | null
                 invoices,
             })
         }
-        case 'approved':
+        case 'approved': {
             if (step.status !== 'todo') return null
-            return d('approvedTodo', { count: step.count })
+            const parts = [d('approvedTodo', { count: step.count })]
+            const data = step.detail_data
+            if (data?.missing_payment_addresses) {
+                parts.push(d('missingPaymentAddresses', { count: data.missing_payment_addresses }))
+                if (data.missing_issuer_address === null) parts.push(d('assignPaymentIssuer'))
+                else if (data.missing_issuer_address) parts.push(d('completeIssuerAddress', { name: data.missing_issuer_address }))
+                if (data.missing_recipient_addresses?.length) {
+                    const names = data.missing_recipient_addresses.join(', ')
+                    parts.push(data.more_recipient_addresses
+                        ? d('moreRecipientAddresses', { names, count: data.more_recipient_addresses })
+                        : d('completeRecipientAddresses', { names }))
+                }
+            }
+            if (data?.drafts_on_previous_account) {
+                parts.push(d('draftsOnPreviousAccount', { count: data.drafts_on_previous_account }))
+            }
+            return parts.join(' · ')
+        }
         case 'sent': {
             if (step.status !== 'todo') return null
             const parts: string[] = []

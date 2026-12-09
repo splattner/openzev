@@ -37,6 +37,7 @@ from datetime import date
 from django.db.models import Q
 
 from .models import Invoice, InvoiceStatus
+from .payment_reference import reference_scheme
 
 
 def _text(value) -> str:
@@ -123,10 +124,25 @@ def build_recipient(participant) -> dict:
     }
 
 
+def kept_account(invoice, live_iban: str) -> str | None:
+    """Return the original account when a draft cannot switch to the current IBAN."""
+    if invoice.reference_type != "NON":
+        return invoice.payment_iban
+    previous = (invoice.issuer or {}).get("iban") or ""
+    if reference_scheme(live_iban, False) == "QRR" and reference_scheme(previous, True) == "SCOR":
+        return previous
+    return None
+
+
 def build_copy(invoice) -> dict:
-    """``{"issuer": …, "recipient": …}`` for ``invoice``, from today's data."""
+    """Refresh the parties while preserving the bank account bound to a structured reference."""
+    issuer = build_issuer(invoice.zev, invoice.period_end)
+    kept = kept_account(invoice, issuer["iban"])
+    if kept is not None:
+        issuer["iban"] = kept
+        issuer["bank_name"] = (invoice.issuer or {}).get("bank_name", "")
     return {
-        "issuer": build_issuer(invoice.zev, invoice.period_end),
+        "issuer": issuer,
         "recipient": build_recipient(invoice.participant),
     }
 

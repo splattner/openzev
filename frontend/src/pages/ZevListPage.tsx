@@ -30,7 +30,7 @@ import { useAuth } from '../lib/auth'
 import { FormModal } from '../components/FormModal'
 import { fetchUsers } from '../lib/api/auth'
 import { createZevWithOwner, disableZev, enableZev, fetchZevs, purgeZev, updateZev } from '../lib/api/zev'
-import { formatApiError } from '../lib/api/errors'
+import { apiErrorPayload, formatApiError, formatApiErrorRest } from '../lib/api/errors'
 import { queryKeys } from '../lib/api/queryKeys'
 import { EmptyState } from '../components/EmptyState'
 import { PageSkeleton } from '../components/PageSkeleton'
@@ -38,7 +38,7 @@ import { useTranslation } from 'react-i18next'
 import { Badge } from '../components/Badge'
 import { todayBusinessIso } from '../lib/dates'
 import { isValidIban, normalizeIban } from '../lib/iban'
-import { getDefaultZevForm, mapZevToForm } from '../lib/zevForm'
+import { focusZevField, getDefaultZevForm, mapZevToForm, parseZevFieldErrors, validateZevForm } from '../lib/zevForm'
 import { BILLING_INTERVAL_OPTIONS, METER_TYPE_OPTIONS, ZEV_TYPE_OPTIONS } from '../lib/options'
 import { TITLE_KEYS } from '../lib/participantTitle'
 import type { OwnerMeteringPointInput, Zev, ZevInput, ZevWizardInput, ZevWizardResult } from '../types/api'
@@ -139,6 +139,8 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
     const [showEditModal, setShowEditModal] = useState(false)
     const [showCreateModal, setShowCreateModal] = useState(false)
     const [showImportModal, setShowImportModal] = useState(false)
+    const editSession = useRef(0)
+    const [editFieldErrors, setEditFieldErrors] = useState<Record<string, string>>({})
     const [editError, setEditError] = useState<string | null>(null)
     const [createError, setCreateError] = useState<string | null>(null)
     const [createdCredentials, setCreatedCredentials] = useState<ZevWizardResult['owner'] | null>(null)
@@ -181,17 +183,27 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
     })
 
     const updateMutation = useMutation({
-        mutationFn: ({ id, payload }: { id: string; payload: Partial<ZevInput> }) => updateZev(id, payload),
+        mutationFn: ({ id, payload }: { id: string; payload: Partial<ZevInput>; session: number }) => updateZev(id, payload),
         onSuccess: (_saved, variables) => {
-            setEditingId(null)
-            setEditForm(getDefaultZevForm())
-            setShowEditModal(false)
-            setEditError(null)
+            if (variables.session === editSession.current) closeEditModal()
             void queryClient.invalidateQueries({ queryKey: queryKeys.zev.list() })
             void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.readiness(variables.id) })
             void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.readinessList(variables.id) })
         },
-        onError: (error) => setEditError(formatApiError(error, t('pages.zevs.messages.updateFailed'))),
+        onError: (error, variables) => {
+            if (variables.session !== editSession.current) return
+            const payload = apiErrorPayload(error)
+            const errors = parseZevFieldErrors(payload)
+            const rest = { ...payload }
+            for (const { field } of errors) delete rest[field]
+            const fallback = t('pages.zevs.messages.updateFailed')
+            setEditError(!errors.length ? formatApiError(error, fallback)
+                : Object.keys(rest).length ? formatApiErrorRest(rest, fallback) : null)
+            setEditFieldErrors(Object.fromEntries(errors.map(({ field, message }) => [field, message])))
+            if (errors.length) requestAnimationFrame(() => {
+                if (variables.session === editSession.current) focusZevField(errors[0].field)
+            })
+        },
     })
 
     const disableMutation = useMutation({
@@ -242,6 +254,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
 
     function startEdit(zev: Zev) {
         setEditingId(zev.id)
+        setEditFieldErrors({})
         setEditForm(mapZevToForm(zev))
         setEditError(null)
         setShowEditModal(true)
@@ -260,6 +273,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
     }
 
     function closeEditModal() {
+        editSession.current += 1
         setShowEditModal(false)
         setEditingId(null)
         setEditForm(getDefaultZevForm())
@@ -280,10 +294,25 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
         }
     }
 
+    function updateEditForm(patch: Partial<ZevInput>) {
+        setEditForm((previous) => ({ ...previous, ...patch }))
+        setEditFieldErrors((previous) => Object.fromEntries(
+            Object.entries(previous).filter(([field]) => !(field in patch)),
+        ))
+    }
+
     function submitEdit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
-        if (!editingId) return
-        updateMutation.mutate({ id: editingId, payload: editForm })
+        if (!editingId || updateMutation.isPending) return
+        setEditError(null)
+        const errors = validateZevForm(editForm)
+        if (errors.length) {
+            setEditFieldErrors(Object.fromEntries(errors.map(({ field, messageKey }) =>
+                [field, t(`pages.zevSettings.validation.${messageKey}`)])))
+            focusZevField(errors[0].field)
+            return
+        }
+        updateMutation.mutate({ id: editingId, payload: editForm, session: editSession.current })
     }
 
     function validateWizardStep(step: WizardStep, form: ZevWizardInput = createForm): string | null {
@@ -815,12 +844,14 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
             </FormModal>
 
             <FormModal isOpen={showEditModal} title={t('pages.zevs.editModalTitle')} onClose={closeEditModal} size="lg">
-                <form onSubmit={submitEdit} className="page-stack">
+                <form onSubmit={submitEdit} className="page-stack" aria-busy={updateMutation.isPending}>
                     <section className="card page-stack">
                         <ZevGeneralSettingsFields
                             form={editForm}
                             zevId={editingId ?? undefined}
-                            onChange={(patch) => setEditForm((previous) => ({ ...previous, ...patch }))}
+                            readOnly={updateMutation.isPending}
+                            fieldErrors={editFieldErrors}
+                            onChange={updateEditForm}
                         />
                     </section>
 
@@ -828,12 +859,10 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                         <ZevEmailTemplateFields
                             subjectTemplate={editForm.email_subject_template ?? ''}
                             bodyTemplate={editForm.email_body_template ?? ''}
-                            onSubjectTemplateChange={(value) =>
-                                setEditForm((previous) => ({ ...previous, email_subject_template: value }))
-                            }
-                            onBodyTemplateChange={(value) =>
-                                setEditForm((previous) => ({ ...previous, email_body_template: value }))
-                            }
+                            fieldErrors={editFieldErrors}
+                            readOnly={updateMutation.isPending}
+                            onSubjectTemplateChange={(value) => updateEditForm({ email_subject_template: value })}
+                            onBodyTemplateChange={(value) => updateEditForm({ email_body_template: value })}
                         />
                     </section>
 

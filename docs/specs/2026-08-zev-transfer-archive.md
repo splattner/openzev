@@ -117,7 +117,17 @@ commit — a failed audit must not cause a duplicate import on client retry).
 
 ## 6. Archive format (`backend/zev/transfer/schema.py`)
 
-`FORMAT_VERSION = 13`, `SUPPORTED_FORMAT_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}`.
+`FORMAT_VERSION = 14`, `SUPPORTED_FORMAT_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}`.
+
+Version 14 carries the ZEV’s `qr_creditor_number` and `scor_enabled`. It requires
+`reference_type`, `payment_reference` and `payment_iban` on every invoice record.
+A duplicate structured reference on the same account rejects the import.
+The conflicting archive row carries the translated diagnostic code
+`duplicate_payment_reference` under `__all__` with empty parameters.
+When an archive omits the ZEV’s SCOR preference, the import leaves SCOR disabled.
+Earlier invoice records without reference fields default to NON and empty
+payment reference and account fields.
+
 Version 13 adds `feed_in_role` (`base` or `add_on`) to `TARIFF_FIELDS`; older
 archives import every tariff as `base`. Tariff validation, including the
 statutory-premium base-overlap guard, runs on import, so a premium tariff
@@ -745,8 +755,8 @@ bad row rolls everything back). `SchemaParityTests` gains `SUPPLEMENTARY_SOURCE_
 
 ### Backend — `backend/zev/test_transfer_invoice_pdfs.py`
 
-`FormatVersionTests`: `FORMAT_VERSION == 13`; `SUPPORTED_FORMAT_VERSIONS ==
-{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}`; `invoice_pdfs` is a known section depending on `invoices`.
+`FormatVersionTests` checks that `FORMAT_VERSION == 14`, archives at versions
+1–14 are supported, and `invoice_pdfs` is a known section depending on `invoices`.
 `MemberNamingTests`: `pdf_member_name` is deterministic and collision-safe
 (same construction as reading member names), stays under `invoices/pdf/`.
 `RoundTripTests`: a PDF travels when `invoice_pdfs` is selected and does not

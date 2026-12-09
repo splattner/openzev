@@ -94,6 +94,20 @@ async function renderDetail(initialEntries: unknown[] = ['/billing/invoices/1'])
 }
 
 describe('InvoiceDetailPage return link', () => {
+    it('offers the stored reference for copying only when the invoice has an amount due', async () => {
+        mockRole('manager')
+        const inv = await fetchInvoice('1')
+        const payment_reference = 'RF18539007547034'
+        for (const amount_due_chf of ['10.00', '0.00']) {
+            vi.mocked(fetchInvoice).mockResolvedValueOnce({ ...inv, payment_reference, amount_due_chf })
+            const container = await renderDetail()
+            const copy = container.querySelector('button[aria-labelledby~="payment-reference-label"]')
+            expect(!!copy).toBe(amount_due_chf === '10.00')
+            expect(container.textContent?.includes(payment_reference)).toBe(!!copy)
+            container.remove()
+        }
+    })
+
     it.each([false, true])('uses the invoice community write state for correction wording (disabled=%s)', async disabled => {
         mockRole('manager', disabled)
         const inv = await fetchInvoice('1')

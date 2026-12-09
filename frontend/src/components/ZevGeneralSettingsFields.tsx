@@ -1,10 +1,11 @@
 import { TextInput } from '@mantine/core'
+import { useId } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { CivilDateInput } from './CivilDateInput'
 import { BILLING_INTERVAL_OPTIONS, ZEV_TYPE_OPTIONS } from '../lib/options'
 import type { ZevInput } from '../types/api'
-import { isValidIban, normalizeIban } from '../lib/iban'
+import { isValidIban, normalizeIban, swissPaymentAccount } from '../lib/iban'
 import { GridOperatorField } from '../features/zev/GridOperatorField'
 import { GridOperatorSuggestion } from '../features/zev/GridOperatorSuggestion'
 
@@ -35,6 +36,11 @@ type ZevGeneralSettingsFieldsProps = {
 export function ZevGeneralSettingsFields({ form, onChange, group, zevId, readOnly = false, fieldErrors = {} }: ZevGeneralSettingsFieldsProps) {
     const { t } = useTranslation()
     const liveIbanInvalid = (form.bank_iban ?? '').trim() !== '' && !isValidIban(form.bank_iban ?? '')
+
+    const paymentAccount = swissPaymentAccount(form.bank_iban ?? '')
+    const scorLabelId = useId()
+    const scorHintId = `${scorLabelId}-hint`
+    const scorError = describeInvalid('scor_enabled')
 
     function describeInvalid(field: string): { 'aria-invalid': true; 'aria-describedby': string } | Record<string, never> {
         if (!fieldErrors[field]) {
@@ -342,6 +348,45 @@ export function ZevGeneralSettingsFields({ form, onChange, group, zevId, readOnl
                     </label>
                 </div>
                 <small className="muted">{t('pages.zevSettings.fields.bankIbanHint')}</small>
+                {paymentAccount && (
+                    <label className="checkbox-row align-start" data-zev-field="scor_enabled">
+                        <input
+                            type="checkbox"
+                            checked={form.scor_enabled ?? false}
+                            disabled={readOnly || paymentAccount !== 'ordinary'}
+                            aria-labelledby={scorLabelId}
+                            aria-invalid={scorError['aria-invalid']}
+                            aria-describedby={scorError['aria-describedby']
+                                ? `${scorHintId} ${scorError['aria-describedby']}`
+                                : scorHintId}
+                            onChange={(event) => onChange({ scor_enabled: event.target.checked })}
+                        />
+                        <span className="checkbox-row-text">
+                            <span id={scorLabelId}>{t('pages.zevSettings.fields.scorEnabled')}</span>
+                            <small className="muted" id={scorHintId}>
+                                {t('pages.zevSettings.fields.scorEnabledHint')}
+                            </small>
+                            {inlineError('scor_enabled')}
+                        </span>
+                    </label>
+                )}
+                {paymentAccount === 'qr' && <small className="muted">{t('pages.zevSettings.fields.qrAccountHint')}</small>}
+                {(paymentAccount === 'qr' || form.qr_creditor_number) && (
+                    <label data-zev-field="qr_creditor_number">
+                        <span>{t('pages.zevSettings.fields.qrCreditorNumber')}</span>
+                        <input
+                            name="qr_creditor_number"
+                            inputMode="numeric"
+                            maxLength={6}
+                            value={form.qr_creditor_number ?? ''}
+                            disabled={readOnly}
+                            {...describeInvalid('qr_creditor_number')}
+                            onChange={(event) => onChange({ qr_creditor_number: event.target.value })}
+                        />
+                        <small className="muted">{t('pages.zevSettings.fields.qrCreditorHint')}</small>
+                        {inlineError('qr_creditor_number')}
+                    </label>
+                )}
             </div>
 
             <div className="form-section">

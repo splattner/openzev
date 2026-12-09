@@ -42,6 +42,7 @@ from .period_overview import compute_period_overview
 from .workflow import (
     EMAIL_RETRY_STATUSES,
     EMAILABLE_STATUSES,
+    InvoicePaymentError,
     InvoiceWorkflowError,
     approve_invoice,
     cancel_invoice,
@@ -637,6 +638,8 @@ class InvoiceViewSet(
                 invoice=invoice,
                 metadata={"error": str(exc)},
             )
+            if isinstance(exc, InvoicePaymentError):
+                return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
             return Response(
                 {"error": "Could not generate the PDF."},
                 status=status.HTTP_500_INTERNAL_SERVER_ERROR,
@@ -1076,10 +1079,14 @@ class InvoiceViewSet(
             return error
 
         count = 0
-        drafts = invoices.filter(status=InvoiceStatus.DRAFT).select_related(None).prefetch_related(None).only("pk")
+        blocked = []
+        drafts = invoices.filter(status=InvoiceStatus.DRAFT).select_related(None).prefetch_related(None).only("pk", "invoice_number")
         for draft in drafts:
             try:
                 approve_invoice(draft)
+            except InvoicePaymentError as exc:
+                blocked.append({"invoice_number": draft.invoice_number, "reason": exc.user_message})
+                continue
             except (Invoice.DoesNotExist, InvoiceWorkflowError):
                 # A draft changed or deleted concurrently does not count.
                 continue
@@ -1091,9 +1098,9 @@ class InvoiceViewSet(
             target_type="zev.Zev",
             target_id=str(_zev.id),
             target_display=_zev.name,
-            metadata={"approved": count},
+            metadata={"approved": count, "blocked": len(blocked)},
         )
-        return Response({"approved": count})
+        return Response({"approved": count, **({"blocked": blocked} if blocked else {})})
 
     @action(detail=False, methods=["post"], url_path="send-all",
             permission_classes=[IsAuthenticated, HasZevAccess])
