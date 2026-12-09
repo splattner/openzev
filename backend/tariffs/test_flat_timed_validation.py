@@ -145,6 +145,7 @@ def test_admin_change_post_saves_after_deleting_a_conflicting_band(client):
         "split_key": tariff.split_key,
         "valid_from": tariff.valid_from.isoformat(),
         "feed_in_pricing_mode": tariff.feed_in_pricing_mode,
+        "feed_in_role": tariff.feed_in_role,
         "periods-TOTAL_FORMS": "2",
         "periods-INITIAL_FORMS": "2",
         "periods-0-id": flat.pk,
