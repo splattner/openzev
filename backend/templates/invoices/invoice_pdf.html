@@ -623,6 +623,9 @@
 
             <section class="invoice-closing">
                 <div class="notes">
+                    {% if draft_payment_warning %}
+                    <p><strong>{{ tr.draft_payment_warning }}</strong></p>
+                    {% endif %}
                     <div class="eyebrow notes-label">{{ tr.notes_label }}</div>
                     {% if invoice.notes %}{{ invoice.notes }}{% else %}{{ tr.notes_default }}<br>{{ tr.notes_question }}{% endif %}
                     <div class="thank-you">{{ tr.thank_you }}</div>

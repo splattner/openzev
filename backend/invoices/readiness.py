@@ -27,8 +27,11 @@ from tariffs.models import BillingMode, EnergyType, Tariff, TariffCategory
 from tariffs.pricing import DynamicSeries, is_active, quarter_bounds, quarterly_reference_price
 from zev.models import PARTY_NAME_FIELDS, MeteringPoint, MeteringPointAssignment, Participant
 from zev.iban import is_valid_iban
+from zev.parties import issuers_on
 
 from .charges import CHARGE_SORT_ORDER, bearers_among, split_charge
+from .document_parties import draft_needs_regeneration
+from .payment_reference import payment_address_error
 from .models import Charge, EmailLog, Invoice, InvoiceItem, InvoiceReadingImpact, InvoiceStatus
 from .overlap import InvoiceOverlap, covering_invoice, load_overlaps, replacement_blockers, spans_cover
 
@@ -529,10 +532,11 @@ class BulkData:
     impacts: list[tuple]  # open reading impacts: (invoice id, pid, ps, pe, status, number, name, delivery id, created)
     coarse_days: set[date] = field(default_factory=set)
     charges: list[Charge] = field(default_factory=list)  # dated in the span, participants prefetched
-    # Draft invoices in the span: (invoice id, participant id, period start, period end, created_at)
-    drafts: list[tuple] = field(default_factory=list)
+    drafts: list[Invoice] = field(default_factory=list)
     # What each draft already bills as one-off charges: invoice id -> (lines, total)
     draft_charge_lines: dict = field(default_factory=dict)
+    draft_payment_address_issues: dict[UUID, dict] = field(default_factory=dict)
+    drafts_to_regenerate: set[UUID] = field(default_factory=set)
 
 
 def newest_email_attempts(logs):
@@ -548,6 +552,29 @@ def newest_email_attempts(logs):
         )
         .filter(_attempt_rank=1)
     )
+
+
+def _draft_payment_issues(zev, drafts: list[Invoice]) -> tuple[dict[UUID, dict], set[UUID]]:
+    issuer_by_end = issuers_on(zev, {draft.period_end for draft in drafts})
+    regenerate = set()
+    issues = {}
+    for invoice in drafts:
+        issuer = issuer_by_end[invoice.period_end]
+        if draft_needs_regeneration(
+            invoice, zev.bank_iban, str(issuer.pk) if issuer else "", issuer.display_name if issuer else zev.name,
+        ):
+            regenerate.add(invoice.pk)
+        if invoice.reference_type == "NON":
+            continue
+        recipient = invoice.participant.party
+        missing = {}
+        if not _has_payment_address(issuer):
+            missing["issuer"] = issuer.display_name if issuer else None
+        if not _has_payment_address(recipient):
+            missing["recipient"] = recipient.display_name or invoice.invoice_number
+        if missing:
+            issues[invoice.pk] = missing
+    return issues, regenerate
 
 
 def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
@@ -625,12 +652,12 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
         Invoice.objects.filter(
             zev=zev, status=InvoiceStatus.DRAFT,
             period_start__lte=span_end, period_end__gte=span_start,
-        ).values_list("id", "participant_id", "period_start", "period_end", "created_at")
+        ).select_related("participant__party").defer("recipient", "notes")
     )
     # A draft carries the charges dated in its own period, which may reach past
     # the span, so the charges are read over the drafts' reach too.
-    charge_start = min([span_start, *(draft[2] for draft in drafts)])
-    charge_end = max([span_end, *(draft[3] for draft in drafts)])
+    charge_start = min([span_start, *(draft.period_start for draft in drafts)])
+    charge_end = max([span_end, *(draft.period_end for draft in drafts)])
     charges = list(
         Charge.objects.filter(zev=zev, charge_date__gte=charge_start, charge_date__lte=charge_end)
         .prefetch_related("participants")
@@ -639,7 +666,7 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
     draft_charge_lines: dict = {}
     if drafts:
         for invoice_id, total in InvoiceItem.objects.filter(
-            invoice_id__in=[draft[0] for draft in drafts], sort_order=CHARGE_SORT_ORDER,
+            invoice_id__in=[draft.pk for draft in drafts], sort_order=CHARGE_SORT_ORDER,
         ).values_list("invoice_id", "total_chf"):
             lines, running = draft_charge_lines.get(invoice_id, (0, Decimal("0")))
             draft_charge_lines[invoice_id] = (lines + 1, running + total)
@@ -664,6 +691,7 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
         .select_related("invoice__participant__party")
         .order_by("-created_at", "id")
     ]
+    address_issues, regenerate = _draft_payment_issues(zev, [draft for draft in drafts if draft.amount_due_chf > 0])
     return BulkData(
         meter_id_by_mp=meter_id_by_mp,
         participants=participants,
@@ -680,6 +708,8 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
         charges=charges,
         drafts=drafts,
         draft_charge_lines=draft_charge_lines,
+        draft_payment_address_issues=address_issues,
+        drafts_to_regenerate=regenerate,
         impacts=impacts,
     )
 
@@ -847,9 +877,28 @@ def _bulk_invoice_steps(data: BulkData, period_start: date, period_end: date) ->
     link = f"/billing/invoices?period_start={period_start.isoformat()}&period_end={period_end.isoformat()}"
 
     if draft:
+        issues = [data.draft_payment_address_issues[row.id] for row in invoice_map.values()
+                  if row.id in data.draft_payment_address_issues]
+        detail_data = {}
+        detail = f"{draft} draft invoice(s) awaiting approval"
+        if issues:
+            detail_data["missing_payment_addresses"] = len(issues)
+            # All invoices in this step have the same period-end issuer.
+            if "issuer" in issues[0]:
+                detail_data["missing_issuer_address"] = issues[0]["issuer"]
+            names = sorted(issue["recipient"] for issue in issues if "recipient" in issue)
+            detail_data["missing_recipient_addresses"] = names[:3]
+            if len(names) > 3:
+                detail_data["more_recipient_addresses"] = len(names) - 3
+            detail += f"; {len(issues)} need an address correction for the QR payment slip"
+        regenerate = sum(row.id in data.drafts_to_regenerate for row in invoice_map.values())
+        if regenerate:
+            detail_data["drafts_to_regenerate"] = regenerate
+            detail += f"; {regenerate} need regeneration for the current payment details"
         approved_step = StepResult(
             "approved", "todo", draft, total=pool_size,
-            detail=f"{draft} draft invoice(s) awaiting approval", link=link,
+            detail=detail, link=link,
+            detail_data=detail_data,
         )
     else:
         approved_step = StepResult("approved", "done", 0, total=pool_size)
@@ -915,17 +964,17 @@ def _bulk_charges(data: BulkData, period_start: date, period_end: date) -> StepR
     charges = [c for c in data.charges if period_start <= c.charge_date <= period_end]
     unbilled = [c.description for c in charges if not shares_by_charge[c.pk]]
     stale = 0
-    for invoice_id, participant_id, draft_start, draft_end, created_at in data.drafts:
-        if draft_start > period_end or draft_end < period_start:
+    for draft in data.drafts:
+        if draft.period_start > period_end or draft.period_end < period_start:
             continue
         due = [
             c for c in data.charges
-            if draft_start <= c.charge_date <= draft_end and participant_id in shares_by_charge[c.pk]
+            if draft.period_start <= c.charge_date <= draft.period_end and draft.participant_id in shares_by_charge[c.pk]
         ]
-        expected = (len(due), sum((shares_by_charge[c.pk][participant_id] for c in due), Decimal("0")))
+        expected = (len(due), sum((shares_by_charge[c.pk][draft.participant_id] for c in due), Decimal("0")))
         if (
-            data.draft_charge_lines.get(invoice_id, (0, Decimal("0"))) != expected
-            or any(created_at < c.updated_at for c in due)
+            data.draft_charge_lines.get(draft.pk, (0, Decimal("0"))) != expected
+            or any(draft.created_at < c.updated_at for c in due)
         ):
             stale += 1
     link = f"/billing/invoices?period_start={period_start.isoformat()}&period_end={period_end.isoformat()}"
@@ -1226,8 +1275,8 @@ def compute_period_list(zev, today: date | None = None) -> list[dict]:
 
 # First-run setup block
 
-# What the QR bill needs of its creditor; without them the slip is left off.
-ISSUER_ADDRESS_FIELDS = ("address_line1", "postal_code", "city")
+def _has_payment_address(party) -> bool:
+    return party is not None and not payment_address_error(party.qr_name, party.address_line1, party.postal_code, party.city)
 
 
 def _issuer_missing(zev, today: date) -> str | None:
@@ -1239,7 +1288,7 @@ def _issuer_missing(zev, today: date) -> str | None:
     party = issuer_on(zev, today)
     if party is None:
         return "issuer"
-    if any(not (getattr(party, name) or "").strip() for name in ISSUER_ADDRESS_FIELDS):
+    if not _has_payment_address(party):
         return "address"
     return None
 

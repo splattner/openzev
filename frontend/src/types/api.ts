@@ -274,6 +274,8 @@ export interface Zev {
     invoice_language?: 'de' | 'fr' | 'it' | 'en'
     payment_term_days?: number
     bank_iban?: string
+    scor_enabled?: boolean
+    qr_creditor_number?: string
     bank_name?: string
     vat_mode?: 'not_registered' | 'registered' | 'inclusive'
     vat_number?: string
@@ -307,6 +309,8 @@ export interface ZevInput {
     invoice_language?: 'de' | 'fr' | 'it' | 'en'
     payment_term_days?: number
     bank_iban?: string
+    scor_enabled?: boolean
+    qr_creditor_number?: string
     bank_name?: string
     vat_mode?: 'not_registered' | 'registered' | 'inclusive'
     vat_number?: string
@@ -1559,6 +1563,18 @@ export interface InvoiceReadingImpact {
 export type InvoiceAction =
     | 'approve' | 'mark_sent' | 'send_email' | 'mark_paid' | 'record_payment' | 'correct' | 'adjust' | 'delete'
 
+export interface InvoicePaymentError {
+    code: 'payment_address' | 'invalid_payment_reference' | 'invalid_payment_data' | 'regenerate_invoice'
+    role?: 'creditor' | 'debtor'
+    field?: 'name' | 'street' | 'postal_code' | 'city'
+    limit?: number | null
+}
+
+export interface BatchApprovalResult {
+    approved: number
+    blocked?: ({ invoice_number: string; reason: string } & Partial<InvoicePaymentError>)[]
+}
+
 export interface Invoice {
     id: string
     participant_anonymized_at?: string | null
@@ -1572,6 +1588,9 @@ export interface Invoice {
     period_start: string
     period_end: string
     due_date?: string | null
+    payment_iban?: string
+    payment_reference?: string
+    reference_type?: 'NON' | 'QRR' | 'SCOR'
     subtotal_chf?: string
     vat_rate?: string
     vat_base_chf?: string | null
@@ -1804,6 +1823,7 @@ export interface InvoiceItem {
 }
 
 export interface EmailLog {
+    payment_error?: InvoicePaymentError | null
     id: string
     invoice: string
     recipient: string
@@ -1852,6 +1872,14 @@ export interface ReadinessStepMeterGap {
 }
 
 export interface ReadinessStepDetailData {
+    /** Drafts with invalid payment addresses. */
+    missing_payment_addresses?: number
+    /** null means the period has no assigned issuer; omitted when the issuer address is complete. */
+    missing_issuer_address?: string | null
+    missing_recipient_addresses?: string[]
+    more_recipient_addresses?: number
+    /** Drafts requiring new payment details. */
+    drafts_to_regenerate?: number
     /** metering warn: days missing across the affected points. */
     missing_days?: number
     /** metering warn: affected meters (first three). */

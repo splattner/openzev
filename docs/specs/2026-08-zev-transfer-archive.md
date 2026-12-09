@@ -117,7 +117,19 @@ commit — a failed audit must not cause a duplicate import on client retry).
 
 ## 6. Archive format (`backend/zev/transfer/schema.py`)
 
-`FORMAT_VERSION = 15`, `SUPPORTED_FORMAT_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}`.
+`FORMAT_VERSION = 16`, `SUPPORTED_FORMAT_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}`.
+
+Version 16 carries the ZEV’s `qr_creditor_number` and `scor_enabled`. It requires
+`reference_type`, `payment_reference` and `payment_iban` on every invoice record.
+A duplicate structured reference on the same account rejects the import.
+Draft issuer IDs are remapped to the imported parties so that the approval
+guard can identify the original creditor. Issued copies remain frozen.
+The conflicting archive row carries the translated diagnostic code
+`duplicate_payment_reference` under `__all__` with empty parameters.
+When an archive omits the ZEV’s SCOR preference, the import leaves SCOR disabled.
+Earlier invoice records without reference fields default to NON and empty
+payment reference and account fields.
+
 Version 15 adds the nullable `anonymized_at` timestamp to participant rows.
 Older archives without it import as ordinary memberships. Older readers must
 reject version 15 to avoid making a placeholder linkable to an account that
@@ -772,8 +784,8 @@ bad row rolls everything back). `SchemaParityTests` gains `SUPPLEMENTARY_SOURCE_
 
 ### Backend — `backend/zev/test_transfer_invoice_pdfs.py`
 
-`FormatVersionTests` checks that exports use version 15, that imports support
-versions 1 through 15, and that `invoice_pdfs` is a known section depending on `invoices`.
+`FormatVersionTests` checks that exports use version 16, that imports support
+versions 1 through 16, and that `invoice_pdfs` is a known section depending on `invoices`.
 `MemberNamingTests`: `pdf_member_name` is deterministic and collision-safe
 (same construction as reading member names), stays under `invoices/pdf/`.
 `RoundTripTests`: a PDF travels when `invoice_pdfs` is selected and does not

@@ -20,6 +20,8 @@ export function getDefaultZevForm(): ZevInput {
         invoice_language: 'de',
         payment_term_days: 30,
         bank_iban: '',
+        scor_enabled: true,
+        qr_creditor_number: '',
         bank_name: '',
         vat_mode: 'not_registered',
         vat_number: '',
@@ -50,6 +52,8 @@ export function mapZevToForm(zev: Zev): ZevInput {
         invoice_language: zev.invoice_language ?? 'de',
         payment_term_days: zev.payment_term_days ?? 30,
         bank_iban: zev.bank_iban || '',
+        scor_enabled: zev.scor_enabled ?? false,
+        qr_creditor_number: zev.qr_creditor_number || '',
         bank_name: zev.bank_name || '',
         vat_mode: zev.vat_mode ?? 'not_registered',
         vat_number: zev.vat_number || '',
@@ -113,6 +117,8 @@ export const ZEV_FIELD_TABS: Record<ZevFormField, ZevSettingsTab> = {
     credit_note_prefix: 'billing',
     bank_name: 'billing',
     bank_iban: 'billing',
+    scor_enabled: 'billing',
+    qr_creditor_number: 'billing',
     vat_mode: 'billing',
     vat_number: 'billing',
     invoice_rounding: 'billing',
@@ -151,6 +157,9 @@ export function validateZevForm(form: ZevInput): ZevFormViolation[] {
     }
     if ((form.bank_iban ?? '').trim() !== '' && !isValidIban(form.bank_iban ?? '')) {
         violations.push({ field: 'bank_iban', messageKey: 'invalidIban' })
+    }
+    if (form.qr_creditor_number && !/^[0-9]{6}$/.test(form.qr_creditor_number)) {
+        violations.push({ field: 'qr_creditor_number', messageKey: 'qrCreditorNumber' })
     }
     if (form.vat_mode === 'registered' && !(form.vat_number ?? '').trim()) {
         violations.push({ field: 'vat_number', messageKey: 'vatNumberRequired' })

@@ -445,6 +445,7 @@ _INVOICE_TRANSLATION_KEYS = (
     "chart_description",
     "chart_title",
     "description",
+    "draft_payment_warning",
     "due_date",
     "flow_description",
     "flow_title",

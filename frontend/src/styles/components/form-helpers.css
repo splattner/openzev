@@ -49,6 +49,10 @@
   white-space: pre-wrap;
 }
 
+.copy-row > code.grouped-reference {
+  word-break: normal;
+}
+
 .copy-row > .button,
 .copy-row-actions {
   flex: none;

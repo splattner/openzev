@@ -134,9 +134,8 @@ participants) and who was its issuer, representative and landowner, and since
 when. An archive from an older OpenZEV version has no issuer, so its documents
 carry the community's name until one is set.
 
-> **Importing twice creates two communities.** There is no "have I already
-> imported this?" check, so if you are unsure whether an import went through,
-> look at the ZEV list rather than clicking again.
+> **Each successful import creates a new community.** If you are unsure
+> whether an import went through, check the ZEV list before trying again.
 
 ### Participants arrive unlinked
 
@@ -152,6 +151,13 @@ If the archive carries invoices, the new ZEV's invoice counter is set above the
 highest number imported, so the next billing run cannot mint a number the
 community already has. Importing without the invoice section starts numbering at
 1.
+
+Imported invoices keep their payment references and creditor accounts. If
+the destination already has the same reference on that account, the import
+identifies the affected invoice and rolls back. For a trial copy on the same
+instance, untick **Invoices**. This also deselects **Invoice PDFs**. Check
+for [duplicate meter IDs](#meter-ids-are-unique-across-the-whole-instance)
+too. To keep the full history, import into a separate instance.
 
 ## When an import is rejected
 
@@ -179,9 +185,9 @@ Meter ids are unique instance-wide, so this ZEV cannot be imported
 alongside the one that already holds this meter.
 ```
 
-Every colliding meter is named. This is what you will hit trying to import a ZEV
-back into the instance you exported it from. Either delete the original first, or
-import into a different instance — which is what the feature is for.
+The dialog names each conflicting meter. For a trial copy, untick **Metering
+points & assignments**. To keep the meters and their readings, import into a
+different instance.
 
 ### Format versions
 

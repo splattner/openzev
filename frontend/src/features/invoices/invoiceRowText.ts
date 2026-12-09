@@ -1,5 +1,7 @@
 import type { TFunction } from 'i18next'
 import type { InvoicePeriodParticipantRow } from '../../types/api'
+import { getLatestEmailLog } from './emailLogs'
+import { paymentErrorText } from './paymentReference'
 import type { InvoiceStepReason } from './invoiceRowState'
 
 export function invoiceStepReasonText(t: TFunction, reason: InvoiceStepReason, row: InvoicePeriodParticipantRow): string {
@@ -13,9 +15,10 @@ export function invoiceStepReasonText(t: TFunction, reason: InvoiceStepReason, r
             })
         case 'conflict':
             return t('pages.invoices.issues.conflict', { number: row.generation_eligibility?.invoice_number ?? '' })
+        case 'delivery':
+            return paymentErrorText(t, getLatestEmailLog(row.invoice)?.payment_error) ?? t('pages.invoices.issues.delivery')
         case 'outsideMembership':
         case 'pdf':
-        case 'delivery':
         case 'noEmail':
             return t(`pages.invoices.issues.${reason}`)
         default:

@@ -16,7 +16,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 
 from accounts.models import User
-from allocation.validity import active_on
+from allocation.validity import active_during, active_on
 
 from .access import NO_MANAGER_LEFT, has_manager, lock_zevs, party_accounts
 from .models import MANAGING_ROLES, SINGLE_HOLDER_ROLES, Party, PartyRole, ZevPartyRole
@@ -41,7 +41,20 @@ def holder_on(zev, role: str, day: date) -> Party | None:
 
 def issuer_on(zev, day: date) -> Party | None:
     """Whom ``zev``'s documents dated ``day`` are from, or ``None``."""
-    return holder_on(zev, PartyRole.ISSUER, day)
+    return issuers_on(zev, {day})[day]
+
+
+def issuers_on(zev, days: set[date]) -> dict[date, Party | None]:
+    """Resolve all billing dates in one query, including both ends of each term."""
+    if not days:
+        return {}
+    roles = active_during(
+        ZevPartyRole.objects.filter(zev=zev, role=PartyRole.ISSUER), min(days), max(days),
+    ).select_related("party").order_by("-valid_from")
+    return {
+        day: next((row.party for row in roles if row.valid_from <= day and (not row.valid_to or day <= row.valid_to)), None)
+        for day in days
+    }
 
 
 def representative_on(zev, day: date) -> Party | None:

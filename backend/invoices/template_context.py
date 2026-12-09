@@ -131,6 +131,7 @@ def build_sample_invoice_context() -> dict:
             city="Bern",
             email="hans@example.com",
         ),
+        "draft_payment_warning": False,
         "qr_svg": None,
         # Both QRs are None in the sample for the same reason: rendering one
         # needs real data (a payable IBAN, a minted token), and a preview must

@@ -7,8 +7,8 @@ re-rendering a sent invoice showed whoever owned the ZEV *now*, their IBAN and
 the participant's *current* address.
 
 ``Invoice.issuer`` and ``Invoice.recipient`` hold that copy. It is written when
-the invoice is generated, refreshed on every render while the invoice is a
-draft, written a last time on approval, and never touched again — so an
+the invoice is generated, refreshed on draft renders unless the payment
+details need regeneration, and frozen on approval — so an
 approved, sent, paid or cancelled invoice always renders the same document.
 The PDF reads only the copy (``invoices.pdf``). The issuer is whoever held the
 issuer role on the invoice's ``period_end`` (``zev.parties.issuer_on``).
@@ -36,7 +36,10 @@ from datetime import date
 
 from django.db.models import Q
 
+from zev.iban import normalize_iban
+
 from .models import Invoice, InvoiceStatus
+from .payment_reference import reference_scheme
 
 
 def _text(value) -> str:
@@ -123,29 +126,51 @@ def build_recipient(participant) -> dict:
     }
 
 
+def draft_needs_regeneration(invoice, iban: str, party_id: str, name: str) -> bool:
+    """A draft cannot move a reference to another creditor or use a QR-IBAN without QRR."""
+    if invoice.reference_type == "NON":
+        return reference_scheme(iban, False) == "QRR"
+    original = invoice.issuer or {}
+    if invoice.payment_iban != normalize_iban(iban):
+        return True
+    return bool(original.get("party") and (
+        original["party"] != party_id or (original.get("name") and original["name"] != name)
+    ))
+
+
 def build_copy(invoice) -> dict:
-    """``{"issuer": …, "recipient": …}`` for ``invoice``, from today's data."""
-    return {
-        "issuer": build_issuer(invoice.zev, invoice.period_end),
-        "recipient": build_recipient(invoice.participant),
-    }
+    issuer = build_issuer(invoice.zev, invoice.period_end)
+    # Without a slip, only the bank details need to stay with the reference
+    # for archive transfers. Approval still freezes the period-end issuer.
+    if invoice.payment_reference and invoice.issuer and invoice.amount_due_chf <= 0 and draft_needs_regeneration(
+        invoice, issuer["iban"], issuer["party"], issuer["name"],
+    ):
+        issuer["iban"] = invoice.payment_iban
+        issuer["bank_name"] = invoice.issuer.get("bank_name", "")
+    return {"issuer": issuer, "recipient": build_recipient(invoice.participant)}
 
 
 def copy_for_render(invoice) -> tuple[dict, dict]:
     """The issuer and recipient to render ``invoice`` with.
 
-    A draft gets a fresh copy, stored with a conditional ``UPDATE`` that only
-    matches while the row is still a draft: an approval that lands while this
-    render runs keeps its own copy, which is then read back. Any other status
-    renders its stored copy as is; one that has none (an invoice from before
-    the copy existed, or created without it) gets one built now and stored, the
-    best that is still available.
+    Only refresh stored drafts while the payment binding still matches.
+    A conditional update preserves an approval that races the render.
+    Issued documents keep their copies, backfilling missing ones once.
     """
     stored_issuer, stored_recipient = invoice.issuer or {}, invoice.recipient or {}
     if invoice.status != InvoiceStatus.DRAFT and stored_issuer and stored_recipient:
         return stored_issuer, stored_recipient
 
     fresh = build_copy(invoice)
+    issuer = fresh["issuer"]
+    if invoice.status != InvoiceStatus.DRAFT:
+        # Backfill only the missing half of an issued document.
+        fresh = {"issuer": stored_issuer or issuer, "recipient": stored_recipient or fresh["recipient"]}
+    elif draft_needs_regeneration(
+        invoice, issuer["iban"], issuer["party"], issuer["name"],
+    ):
+        # A preview must not overwrite the original creditor used by the approval guard.
+        return issuer, fresh["recipient"]
     if invoice.pk is None:
         invoice.issuer, invoice.recipient = fresh["issuer"], fresh["recipient"]
         return invoice.issuer, invoice.recipient

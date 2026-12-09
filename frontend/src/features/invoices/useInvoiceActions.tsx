@@ -31,6 +31,7 @@ import {
     sendAllInvoices,
     sendInvoiceEmail,
 } from '../../lib/api/invoices'
+import { invoiceErrorText } from './paymentReference'
 import { formatApiError, invoiceNotReplaceablePayload } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { downloadBlob } from '../../lib/downloadBlob'
@@ -175,7 +176,7 @@ export function useInvoiceActions({
             pushToast(t('pages.invoices.messages.pdfGenerated'), 'success')
             invalidatePeriodOverview()
         },
-        onError: (error) => pushToast(formatApiError(error, t('pages.invoices.messages.generatePdfFailed')), 'error'),
+        onError: (error) => pushToast(invoiceErrorText(t, error, t('pages.invoices.messages.generatePdfFailed')), 'error'),
     })
 
     const approveMutation = useMutation({
@@ -186,7 +187,7 @@ export function useInvoiceActions({
             invalidateInvoicesList()
             invalidateCockpit()
         },
-        onError: (error) => pushToast(formatApiError(error, t('pages.invoices.messages.approveFailed')), 'error'),
+        onError: (error) => pushToast(invoiceErrorText(t, error, t('pages.invoices.messages.approveFailed')), 'error'),
     })
 
     const deleteMutation = useMutation({
@@ -258,15 +259,25 @@ export function useInvoiceActions({
     })
 
     const approveAllMutation = useMutation({
-        mutationFn: () => approveAllInvoices(batchPayload),
+        mutationFn: async () => ({ ...await approveAllInvoices(batchPayload), scope }),
         onSuccess: (result) => {
-            pushToast(t('pages.invoices.batch.approvedAll', { n: result.approved }), 'success')
             invalidatePeriodOverview()
             invalidateInvoicesList()
             invalidateCockpit()
+            if (isCurrent(result.scope) && !result.blocked?.length) {
+                pushToast(t('pages.invoices.batch.approvedAll', { count: result.approved }), 'success')
+            }
         },
         onError: (error) => pushToast(formatApiError(error, t('pages.invoices.batch.approveAllFailed')), 'error'),
     })
+
+    const approval = approveAllMutation.data
+    const blocked = approval?.scope === scope ? approval.blocked : undefined
+    const blockedApprovals = useMemo(() => {
+        if (!blocked?.length) return []
+        const drafts = new Set(rows.flatMap(({ invoice }) => invoice?.status === 'draft' ? [invoice.invoice_number] : []))
+        return blocked.filter(item => drafts.has(item.invoice_number))
+    }, [blocked, rows])
 
     const sendAllMutation = useMutation({
         mutationFn: () => sendAllInvoices(batchPayload),
@@ -594,6 +605,8 @@ export function useInvoiceActions({
         paymentPending,
         generateAllMutation,
         approveAllMutation,
+        blockedApprovals,
+        approvedCount: approval?.approved ?? 0,
         sendAllMutation,
         generateAllPdfsMutation,
         downloadAllPdfsMutation,

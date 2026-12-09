@@ -431,6 +431,7 @@ class ZevCreationWizardTests(TestCase):
 		created_zev = Zev.objects.get(name="IBAN Wizard ZEV")
 		self.assertEqual(created_zev.bank_iban, "CH9300762011623852957")
 		self.assertEqual(created_zev.bank_name, "Demo Bank")
+		self.assertTrue(created_zev.scor_enabled)
 
 
 class ZevSelfSetupTests(TestCase):
@@ -461,6 +462,7 @@ class ZevSelfSetupTests(TestCase):
 		self.assertEqual(zev_manager(created_zev), self.owner)
 		self.assertEqual(created_zev.bank_iban, "CH9300762011623852957")
 		self.assertEqual(created_zev.bank_name, "Demo Bank")
+		self.assertTrue(created_zev.scor_enabled)
 		owner_participant = Participant.objects.get(zev=created_zev, user=self.owner)
 		self.assertEqual(owner_participant.city, "Zurich")
 

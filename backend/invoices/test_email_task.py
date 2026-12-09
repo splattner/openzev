@@ -21,6 +21,7 @@ from config.logging import Event, SafeFormatter
 from invoices.models import EmailLog, EmailTemplate, Invoice, InvoiceStatus
 from invoices.pdf import InvoicePdfSupersededError
 from invoices.tasks import send_invoice_email_task
+from invoices.workflow import InvoicePaymentError
 from testing import factories
 from zev.models import Participant
 
@@ -97,14 +98,16 @@ def test_deletion_during_pdf_generation_skips_email(mailoutbox):
     assert not EmailLog.objects.filter(invoice=invoice).exists()
 
 
-@pytest.mark.parametrize("during_render", [False, True])
-def test_archived_membership_skips_retry_without_logging_the_recipient(mailoutbox, during_render):
+@pytest.mark.parametrize("archive_at", ["before_task", "during_render", "during_failed_render"])
+def test_archived_membership_skips_retry_without_logging_the_recipient(mailoutbox, archive_at):
     invoice = factories.InvoiceFactory(status=InvoiceStatus.PAID)
 
     def archive(*args):
         Participant.objects.filter(pk=invoice.participant_id).update(anonymized_at=timezone.now(), user=None)
+        if archive_at == "during_failed_render":
+            raise InvoicePaymentError("Invalid payment reference.")
 
-    if not during_render:
+    if archive_at == "before_task":
         archive()
     with mock.patch("invoices.pdf.save_invoice_pdf", side_effect=archive):
         send_invoice_email_task.run(str(invoice.pk), "old@example.com")

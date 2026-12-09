@@ -4,7 +4,7 @@ from decimal import Decimal
 from django.db import models, transaction
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.validators import MaxValueValidator, MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 from django.db.models.signals import pre_delete
 from django.dispatch import receiver
 from django.utils import timezone
@@ -125,6 +125,11 @@ class Zev(models.Model):
         help_text="Number of days after invoice generation (issue date) until payment is due",
     )
     bank_iban = models.CharField(max_length=34, blank=True, help_text="IBAN for QR-Rechnung")
+    scor_enabled = models.BooleanField(default=True)
+    qr_creditor_number = models.CharField(
+        max_length=6, blank=True,
+        validators=[RegexValidator(r"\A[0-9]{6}\Z", "Enter the six digits supplied by your bank.")],
+    )
     bank_name = models.CharField(max_length=200, blank=True)
     vat_mode = models.CharField(
         max_length=20,
