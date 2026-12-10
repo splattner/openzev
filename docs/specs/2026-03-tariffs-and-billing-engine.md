@@ -1619,6 +1619,10 @@ Clients translate recognized codes using allowlisted, validated parameters;
 unusable parameters preserve the readable `message`. Codes and technical logs
 are not translated. Provider/parser code `invalid_dynamic_response` has a translated
 explanation, as do `billed_price_changed` and `price_series_conflict` for stored fetch refusals.
+Recognized [request errors](2026-12-api-error-codes.md) take precedence over
+tariff diagnostics, so a 429 shows the retry delay when available. Both the API
+and browser preserve field lists named `code` or `params`. A string root `code`
+marks both keys as response metadata.
 Unknown API error codes retain their safe messages. Stored background-fetch
 diagnostics instead use a translated generic fallback; see the
 [dynamic tariff error contract](2026-09-dynamic-tariffs.md#103-api). Uncoded responses

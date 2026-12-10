@@ -83,6 +83,7 @@ work.
 | Frontend CRUD / management-page cleanup, action hierarchy, section-vs-tab decisions, icon usage, responsive CRUD layouts | `2026-04-frontend-management-page-design.md` |
 | Which container a task opens in, the detail pane, component reuse, forms, labels, counts and the twelve usability rules (§10.3) | `2026-10-ui-patterns-and-component-catalog.md` (Accepted; implementation and existing-screen audit roll out in phases under ADR 0040; pilot: the tariff split view spec) |
 | How accounts are created and how people sign in (invitation, OAuth/OIDC, first credentials) | `2026-10-account-creation-and-sign-in.md` |
+| Coded REST API error responses and client-side localization | `2026-12-api-error-codes.md` |
 
 ## Conventions
 

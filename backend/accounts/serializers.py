@@ -7,6 +7,7 @@ from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist, ValidationError as DjangoValidationError
 from django.utils.text import slugify
 from rest_framework import serializers
+from rest_framework.exceptions import AuthenticationFailed
 from rest_framework_simplejwt.serializers import TokenObtainSerializer
 from urllib.parse import urlparse
 from . import email_change, mfa
@@ -300,7 +301,12 @@ class CustomTokenObtainPairSerializer(TokenObtainSerializer):
         else:
             self.fail("no_active_account")
 
-        return super().validate(attrs)
+        try:
+            return super().validate(attrs)
+        except AuthenticationFailed as exc:
+            if exc.get_codes() != "no_active_account":
+                raise
+            raise AuthenticationFailed({"code": "invalid_credentials", "detail": exc.detail}) from exc
 
 
 class PublicAppSettingsSerializer(serializers.ModelSerializer):

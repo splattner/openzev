@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { useNavigate, useParams } from 'react-router-dom'
+import { Link, useNavigate, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { focusOnMount } from '../lib/useRouteFocus'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
@@ -7,6 +7,7 @@ import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { useAuth } from '../lib/auth'
 import { consumeMagicLink } from '../lib/api/public'
 import { submitMfaChallenge } from '../lib/api/auth'
+import { requestFailureMessage } from '../lib/api/errors'
 import { challengeInput } from '../lib/mfaChallenge'
 import { Notice } from '../components/Notice'
 
@@ -33,7 +34,7 @@ export function MagicSignInPage() {
     const [mfaToken, setMfaToken] = useState('')
     const [mfaMethods, setMfaMethods] = useState<('totp' | 'recovery_code')[]>(['totp', 'recovery_code'])
     const [code, setCode] = useState('')
-    const [mfaError, setMfaError] = useState<string | null>(null)
+    const [error, setError] = useState<string | null>(null)
     const [mfaLoading, setMfaLoading] = useState(false)
 
     // A one-time token must be spent once. React 18 mounts twice in StrictMode,
@@ -57,19 +58,22 @@ export function MagicSignInPage() {
                 }
                 return refreshUser().then(() => navigate('/', { replace: true }))
             })
-            .catch(() => setStep('error'))
-    }, [token, refreshUser, navigate])
+            .catch((err) => {
+                setError(requestFailureMessage(err, t) ?? null)
+                setStep('error')
+            })
+    }, [token, refreshUser, navigate, t])
 
     async function handleMfaSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
         setMfaLoading(true)
-        setMfaError(null)
+        setError(null)
         try {
             await submitMfaChallenge(mfaToken, code)
             await refreshUser()
             navigate('/', { replace: true })
-        } catch {
-            setMfaError(t('auth.mfa.invalidCode'))
+        } catch (err) {
+            setError(requestFailureMessage(err, t) ?? t(recoveryOnly ? 'auth.mfa.invalidRecoveryCode' : 'auth.mfa.invalidCode'))
         } finally {
             setMfaLoading(false)
         }
@@ -78,18 +82,22 @@ export function MagicSignInPage() {
     // A passkey-only account can only answer with a recovery code.
     const recoveryOnly = challengeInput(mfaMethods, false).recovery
 
+    const errorTitle = error ? 'auth.pageTitle' : 'pages.magicSignIn.errorTitle'
     useDocumentTitle(t({
         'signing-in': 'pages.magicSignIn.signingIn',
         'mfa-required': 'auth.mfa.title',
-        error: 'pages.magicSignIn.errorTitle',
+        error: errorTitle,
     }[step]))
 
     if (step === 'error') {
         return (
             <main className="center-screen">
                 <div className="card verify-card">
-                    <h1 ref={focusOnMount} tabIndex={-1}>{t('pages.magicSignIn.errorTitle')}</h1>
-                    <p className="muted">{t('pages.magicSignIn.errorBody')}</p>
+                    <h1 ref={focusOnMount} tabIndex={-1}>{t(errorTitle)}</h1>
+                    {error
+                        ? <Notice tone="error">{error}</Notice>
+                        : <p className="muted">{t('pages.magicSignIn.errorBody')}</p>}
+                    {error && <Link to="/login" replace className="button button-outline">{t('auth.oauth.backToLogin')}</Link>}
                 </div>
             </main>
         )
@@ -114,7 +122,7 @@ export function MagicSignInPage() {
                             required
                         />
                     </label>
-                    {mfaError && <Notice tone="error">{mfaError}</Notice>}
+                    {error && <Notice tone="error">{error}</Notice>}
                     <button className="button button-primary" type="submit" disabled={mfaLoading}>
                         {mfaLoading ? t('common.loading') : t('auth.submit')}
                     </button>

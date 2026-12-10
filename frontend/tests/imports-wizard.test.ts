@@ -826,7 +826,10 @@ describe('ImportsPage wizard gating', () => {
         expect(container.textContent).toContain('Duplicate reading')
     })
 
-    it('maps 413 and 429 upload failures to localized messages', () => {
+    it.each([
+        [{ detail: 'throttled' }, 'pages.imports.messages.importThrottled'],
+        [{ code: 'throttled', detail: 'Throttled.', params: { wait_seconds: 90 } }, 'apiErrors.throttledMinutes'],
+    ] as const)('maps 413 and 429 upload failures to localized messages for %j', (data, expected) => {
         goToStep2()
         loadPreview()
         act(() => {
@@ -841,10 +844,10 @@ describe('ImportsPage wizard gating', () => {
         const { files } = mutateCalls[mutateCalls.length - 1].vars as { files: File[] }
         act(() => {
             mutationOptions[1].onSuccess([
-                { file: files[0], value: null, error: { response: { status: 429, data: { detail: 'throttled' } } } },
+                { file: files[0], value: null, error: { response: { status: 429, data } } },
             ], mutateCalls[mutateCalls.length - 1].vars)
         })
-        expect(pushToast).toHaveBeenCalledWith('pages.imports.messages.importThrottled', 'error')
+        expect(pushToast).toHaveBeenCalledWith(expected, 'error')
         // A failed import keeps the wizard open for a retry.
         expect(container.textContent).toContain('pages.imports.wizard.title')
     })

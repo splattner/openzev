@@ -82,6 +82,15 @@ export const en = {
         reports: 'Reports',
         logout: 'Logout',
     },
+    apiErrors: {
+        requestFailed: 'Request failed. Try again.',
+        validation: 'Validation',
+        throttled: 'Too many requests. Try again later.',
+        throttledWithWait: 'Too many requests. Try again in {{seconds}}\u00a0s.',
+        throttledMinutes: 'Too many requests. Try again in {{minutes}}\u00a0min.',
+        uploadTooLarge: 'The file is too large to upload. Try a smaller file.',
+        registrationUnavailable: 'Registration is temporarily unavailable. Try again later.',
+    },
     auth: {
         pageTitle: 'Sign in',
         welcome: 'Welcome back',

@@ -1,5 +1,5 @@
 import { isAxiosError } from 'axios'
-import { formatApiError, splitIndexedErrors } from '../../lib/api/errors'
+import { isErrorMetadata, splitIndexedErrors, translateApiError } from '../../lib/api/errors'
 import { formatShortDate } from '../../lib/appSettings'
 import type { AppSettings, DynamicTariffSource, TariffValidationError } from '../../types/api'
 import { MONTH_KEYS } from './recurrence'
@@ -256,12 +256,15 @@ export function formatDynamicFetchError(source: Pick<DynamicTariffSource, 'last_
 }
 
 export function formatTariffError(error: unknown, fallback: string, t: Translate, settings?: AppSettings): string {
-  if (!isAxiosError(error) || error.response?.data == null) return formatApiError(error, fallback)
-  return formatTariffErrorData(error.response.data, fallback, t, settings)
+  if (!isAxiosError(error)) return fallback
+  return formatTariffErrorData(error.response?.data, fallback, t, settings)
 }
 
 export function formatTariffErrorData(data: unknown, fallback: string, t: Translate, settings?: AppSettings): string {
-  if (data !== null && typeof data === 'object' && 'validation_errors' in data) {
+  if (data === null || typeof data !== 'object') return fallback
+  const translated = translateApiError(data, t)
+  if (translated) return translated
+  if ('validation_errors' in data) {
     const entries = codedErrors(data.validation_errors)
     if (entries?.length) {
       return [...new Set(entries.map(entry => formatCodedError(entry, t, settings)))].filter(Boolean).join(' ') || fallback
@@ -275,7 +278,7 @@ export function formatTariffErrorData(data: unknown, fallback: string, t: Transl
           ? t('pages.tariffs.bandEntry.band', { number: index + 1 }) : context))
     } else if (value !== null && typeof value === 'object') {
       for (const [key, entry] of Object.entries(value)) {
-        if (key === 'validation_errors' || (value === data && key === 'code')) continue
+        if (key === 'validation_errors' || (value === data && isErrorMetadata(value, key))) continue
         collect(entry, ['detail', 'error', 'non_field_errors', '__all__'].includes(key) ? '' : key, context)
       }
     } else if (typeof value === 'string' && value.trim()) {

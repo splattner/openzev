@@ -13,7 +13,7 @@ import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { useAuth } from '../lib/auth'
 import { useToast } from '../lib/toast'
 import { fetchRegistrationEnabled, fetchOAuthProviders, oauthLoginInitiate, register as apiRegister } from '../lib/api/auth'
-import { formatApiError } from '../lib/api/errors'
+import { formatApiError, requestFailureMessage } from '../lib/api/errors'
 import { queryKeys } from '../lib/api/queryKeys'
 import { challengeInput } from '../lib/mfaChallenge'
 import { isPasskeySupported, PasskeyCancelledError } from '../lib/webauthn'
@@ -119,8 +119,8 @@ export function LoginPage() {
                 return
             }
             navigate(outcome.user.must_change_password ? '/account' : '/')
-        } catch {
-            setError(t('auth.invalid'))
+        } catch (err) {
+            setError(requestFailureMessage(err, t) ?? t('auth.invalid'))
         } finally {
             setLoading(false)
         }
@@ -134,8 +134,8 @@ export function LoginPage() {
         try {
             const user = await completeMfaChallenge(pendingMfa.mfaToken, mfaCode)
             navigate(user.must_change_password ? '/account' : '/')
-        } catch {
-            setError(t(useRecoveryCode ? 'auth.mfa.invalidRecoveryCode' : 'auth.mfa.invalidCode'))
+        } catch (err) {
+            setError(requestFailureMessage(err, t) ?? t(useRecoveryCode ? 'auth.mfa.invalidRecoveryCode' : 'auth.mfa.invalidCode'))
         } finally {
             setLoading(false)
         }
@@ -159,7 +159,7 @@ export function LoginPage() {
             navigate(user.must_change_password ? '/account' : '/')
         } catch (err) {
             // Dismissing the browser prompt is a choice, not an error.
-            if (!(err instanceof PasskeyCancelledError)) setError(t('auth.passkey.failed'))
+            if (!(err instanceof PasskeyCancelledError)) setError(requestFailureMessage(err, t) ?? t('auth.passkey.failed'))
         } finally {
             setPasskeyLoading(false)
         }
@@ -171,8 +171,8 @@ export function LoginPage() {
         try {
             const { redirect_url } = await oauthLoginInitiate(providerSlug)
             window.location.assign(redirect_url)
-        } catch {
-            setError(t('auth.oauth.errors.initFailed'))
+        } catch (err) {
+            setError(requestFailureMessage(err, t) ?? t('auth.oauth.errors.initFailed'))
             setOauthLoading(null)
         }
     }

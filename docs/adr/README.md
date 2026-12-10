@@ -58,9 +58,9 @@ This directory captures key architectural decisions for OpenZEV.
 - [0052: Emit operational JSON Lines using Elastic Common Schema](0052-ecs-json-lines.md)
 - [0053: Collect instance metrics once per deployment](0053-instance-metrics-exporter.md) (amends 0051)
 - [0054: Scrape counters where the work runs](0054-workload-metrics.md)
-
 - [0055: Connect to the addresses checked for each outbound request](0055-connect-to-checked-outbound-addresses.md)
 - [0056: Generate the API contract from DRF](0056-generate-api-contract-from-drf.md)
+- [0057: API error codes with client-side localization](0057-api-error-codes.md)
 
 ## Conventions
 

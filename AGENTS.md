@@ -97,6 +97,7 @@ For larger or risky changes, consult or create specs and ADRs:
 - **Reference specs** document reusable cross-cutting patterns that should guide future work even when no baseline feature spec changes directly:
   - `2026-04-frontend-management-page-design.md` — reference spec for frontend CRUD / management-page cleanup, action hierarchy, page grouping, icons, i18n discipline, and responsive layouts
   - `2026-10-account-creation-and-sign-in.md` — how accounts are created and how people sign in (invitation, OAuth/OIDC, first credentials)
+  - `2026-12-api-error-codes.md` — coded REST errors, retry delays and client translations
   - `2026-10-ui-patterns-and-component-catalog.md` — accepted reference for which container to use (dialog, detail pane, page, disclosure), the component catalogue, form/action/label standards, the twelve usability rules (§10.3) and the rollout phases; consult before adding or changing UI (ADR 0040; acceptance does not imply full rollout; baseline specs still describe shipped behaviour until each phase lands). Its pilot, `2026-10-tariff-split-view.md`, and `2026-10-audience-specific-invoice-labels.md` have shipped
 
 - **Completed feature specs** describe shipped capabilities with their own implementation spec. See [docs/specs/README.md](docs/specs/README.md) for the current list. Update the linked spec when the capability changes; they are not baselines.

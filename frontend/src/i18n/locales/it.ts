@@ -73,6 +73,15 @@ export const it = {
         reports: 'Rapporti',
         logout: 'Esci',
     },
+    apiErrors: {
+        requestFailed: 'La richiesta non è riuscita. Riprovi.',
+        validation: 'Convalida',
+        throttled: 'Troppe richieste. Riprovi più tardi.',
+        throttledWithWait: 'Troppe richieste. Riprovi tra {{seconds}}\u00a0s.',
+        throttledMinutes: 'Troppe richieste. Riprovi tra {{minutes}}\u00a0min.',
+        uploadTooLarge: 'Il file è troppo grande. Provi con un file più piccolo.',
+        registrationUnavailable: 'La registrazione è temporaneamente indisponibile. Riprovi più tardi.',
+    },
     auth: {
         pageTitle: 'Accedi',
         welcome: 'Benvenuto',
