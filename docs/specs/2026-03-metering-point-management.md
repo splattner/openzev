@@ -212,22 +212,19 @@ valid_to >= valid_from
 Model violation → `"valid_to must be on or after valid_from."`
 Serializer violation → `{"valid_to": "valid_to must be on or after valid_from."}` (field-level error)
 
+Both `clean()` and direct `save()` enforce date order.
+
 #### Rule 3 — Non-overlapping windows
 
 A metering point may have **at most one active assignment at any time**.
 Overlap detection query:
 
 ```python
-existing.filter(
-    valid_from__lte=(self.valid_to or date.max)
-).filter(
-    Q(valid_to__isnull=True) | Q(valid_to__gte=self.valid_from)
-).exists()
+existing.active_during(start, end).exists()
 ```
 
-This evaluates to `True` when any existing assignment's window intersects with
-the proposed window.  On update, the current instance is excluded from the
-overlap check (`exclude(pk=self.pk)`).
+Both endpoints are inclusive. `None` means no end. On update, exclude the
+current assignment.
 
 Violation → `"A metering point can only have one active assignment at a time."`
 

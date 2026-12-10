@@ -25,7 +25,7 @@ or count them as it sees fit.
 
 import uuid
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import date, datetime
 from decimal import Decimal
 
 from django.db import models
@@ -39,7 +39,7 @@ from .split import (
     split_consumption,
     split_production,
 )
-from .validity import active_during
+from .validity import DateWindow
 from .windows import AssignmentWindows
 
 CONSUMPTION_METER_TYPES = [MeteringPointType.CONSUMPTION, MeteringPointType.BIDIRECTIONAL]
@@ -64,41 +64,30 @@ def eligible_participant_shares(
     *,
     windows: list[ParticipantShareWindow] | None = None,
 ) -> ParticipantSharesByDate:
-    """Each eligible participant's normalized weight share, per calendar date.
+    """Return ``{day: {participant_id: normalized_weight}}``.
 
-    ``date -> {participant_id: share}``, the shares for one date summing to 1.
-    A date with no eligible participant is absent from the dict entirely —
-    never present with an empty or zero-summing mapping — so a consumer
-    distributing a community reading for that date can tell "there was
-    nobody to distribute to" apart from a bug that silently distributed to
-    no one.
-
-    Shared across every consumer that must split a community-allocated
-    reading across participants (PDF stats, dashboards, annual statement,
-    hourly profiles, and eventually the invoice engine itself) rather than
-    each re-deriving eligibility and weight independently — the same reason
-    this module centralizes the reading fetch/resolve/split core. Date
-    granularity matches ``AssignmentWindows.participant_on`` and the reading
-    attribution the rest of this module already uses.
+    Omit days with no eligible participants. Use preloaded windows when supplied.
     """
     if windows is None:
-        windows = list(
-            active_during(
-                Participant.objects.filter(zev=zev), period_start, period_end,
-            ).values_list("id", "valid_from", "valid_to", "allocation_weight")
+        windows = (
+            Participant.objects.filter(zev=zev)
+            .active_during(period_start, period_end)
+            .values_list("id", "valid_from", "valid_to", "allocation_weight")
         )
+    participants = [
+        (participant_id, DateWindow(valid_from, valid_to), weight)
+        for participant_id, valid_from, valid_to, weight in windows
+    ]
 
     shares: ParticipantSharesByDate = {}
-    cursor = period_start
-    while cursor <= period_end:
+    for day in DateWindow(period_start, period_end).days():
         eligible = [
-            (participant_id, weight) for participant_id, valid_from, valid_to, weight in windows
-            if valid_from <= cursor and (valid_to is None or valid_to >= cursor)
+            (participant_id, weight) for participant_id, window, weight in participants
+            if window.contains(day)
         ]
         if eligible:
             total_weight = sum(weight for _pid, weight in eligible)
-            shares[cursor] = {pid: weight / total_weight for pid, weight in eligible}
-        cursor += timedelta(days=1)
+            shares[day] = {pid: weight / total_weight for pid, weight in eligible}
 
     return shares
 

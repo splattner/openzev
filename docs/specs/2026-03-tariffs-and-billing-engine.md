@@ -1981,7 +1981,7 @@ values after refusal.
 
 | Test class | Validates |
 |---|---|
-| `TestActivity` (3) | `is_active` both ends inclusive, open end never expires; `is_active_during` counts a one-day overlap at either end |
+| `TestActivity` (4) | Both ends are inclusive, open ends never expire, a shared endpoint counts as overlap, and reversed ranges are empty |
 | `TestVatRate` (3) | `invoice_vat_rate` and `daily_vat_rate` across the 2023/2024 change; 0 when no rate is in force |
 | `TestInputVat` (3) | `bears_input_vat` classifier (grid energy, grid fees, levies and metering bear VAT; local energy and feed-in do not); `with_input_vat` grosses only a bearing tariff; `percentage_base` net for a bearing percentage tariff, gross otherwise |
 | `TestPriceAt` (7) | dynamic price raised to the floor; negative price stands without one; a gap is `None`; a dynamic tariff needs its series; a static tariff priced by its band, `0` without one; a `band=None` the caller passed is not resolved again |

@@ -1106,10 +1106,19 @@ class AssignmentSaveOverlapGuardTests(TestCase):
 		second = MeteringPointAssignment.objects.create(
 			metering_point=self.mp,
 			participant=self.participant2,
-			valid_from=date(2026, 6, 1),
+			valid_from="2026-06-01",
 			valid_to=date(2026, 10, 31),
 		)
 		self.assertIsNotNone(second.pk)
+
+	def test_save_rejects_reversed_dates(self):
+		with self.assertRaisesMessage(ValidationError, "valid_to must be on or after valid_from."):
+			MeteringPointAssignment.objects.create(
+				metering_point=self.mp,
+				participant=self.participant,
+				valid_from=date(2026, 6, 2),
+				valid_to=date(2026, 6, 1),
+			)
 
 	def test_save_allows_updating_own_window(self):
 		assignment = MeteringPointAssignment.objects.create(

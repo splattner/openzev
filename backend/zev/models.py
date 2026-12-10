@@ -1,5 +1,4 @@
 import uuid
-from datetime import date
 from decimal import Decimal
 from django.db import models, transaction
 from django.conf import settings
@@ -7,7 +6,7 @@ from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
 from django.utils import timezone
 
-from allocation.validity import active_during
+from allocation.validity import ValidityQuerySet
 from .iban import INVALID_IBAN_MESSAGE, is_valid_iban, normalize_iban
 
 
@@ -285,7 +284,7 @@ class Zev(models.Model):
         return num
 
 
-class ParticipantManager(models.Manager):
+class ParticipantManager(models.Manager.from_queryset(ValidityQuerySet)):
     """Participants always come with their party: almost every read of a
     participant reads its name or address (ADR 0028)."""
 
@@ -988,6 +987,8 @@ class MeteringPointAssignment(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    objects = ValidityQuerySet.as_manager()
+
     class Meta:
         ordering = ["-valid_from", "-created_at", "id"]
         constraints = [
@@ -1036,22 +1037,21 @@ class MeteringPointAssignment(models.Model):
         """
         if not self.metering_point_id or not self.valid_from:
             return
+        start = self._meta.get_field("valid_from").to_python(self.valid_from)
+        end = self._meta.get_field("valid_to").to_python(self.valid_to)
+        if end is not None and end < start:
+            raise ValidationError({"valid_to": "valid_to must be on or after valid_from."})
         existing = MeteringPointAssignment.objects.filter(metering_point=self.metering_point)
         if self.pk:
             existing = existing.exclude(pk=self.pk)
-        overlap_exists = active_during(
-            existing, self.valid_from, self.valid_to or date.max
-        ).exists()
+        overlap_exists = existing.active_during(start, end).exists()
         if overlap_exists:
             raise ValidationError("A metering point can only have one active assignment at a time.")
 
     def save(self, *args, **kwargs):
-        """Enforce the non-overlap rule on single-object ORM writes.
+        """Check date order and overlap on single-object ORM writes.
 
-        Only the overlap rule runs here: the other ``clean()`` rules
-        (cross-ZEV participant, participant validity containment,
-        ``valid_to >= valid_from``) still require ``full_clean()``, so they
-        are enforced on the API/admin paths.
+        Same-ZEV and participant containment checks run in ``full_clean()``.
         """
         self._validate_no_overlap()
         super().save(*args, **kwargs)
