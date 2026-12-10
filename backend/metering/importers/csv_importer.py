@@ -34,7 +34,7 @@ from metering.importers.limits import (
     validate_zip,
 )
 from metering.models import ImportLog, ImportSource, MeterReading, ReadingChangeKind
-from metering.locks import lock_billing_inputs
+from zev.locks import lock_billing_inputs, lock_zev_key_share
 from zev.models import MeteringPoint
 
 # Upload hardening limits — rationale: docs/specs/2026-03-metering-import-and-quality.md §4.4.
@@ -1284,7 +1284,8 @@ def import_csv(
 
     try:
         with transaction.atomic():
-            lock_billing_inputs(zev)
+            lock_zev_key_share(zev.pk)
+            lock_billing_inputs(zev.pk)
             log = ImportLog.objects.create(
                 batch_id=batch_id,
                 zev=zev,

@@ -3,16 +3,17 @@
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from threading import Event
-from time import monotonic, sleep
 from unittest.mock import patch
 
 import pytest
 from django.db import connection, connections, transaction
+from rest_framework.test import APIClient
 
 from invoices import engine
 from invoices.models import Invoice
 from invoices.workflow import approve_invoice, cancel_invoice
 from testing import factories
+from testing.postgres import blocked_call
 from zev.models import Participant, Zev
 
 pytestmark = [
@@ -25,49 +26,6 @@ START, END = date(2026, 1, 1), date(2026, 1, 31)
 
 def _generate(participant_id, start=START, end=END):
     return engine.generate_invoice(Participant.objects.get(pk=participant_id), start, end)
-
-
-def _blocked_call(pool, call, expected_query):
-    ready = Event()
-    contender_pid = []
-    with connection.cursor() as cursor:
-        cursor.execute("SELECT pg_backend_pid()")
-        holder_pid = cursor.fetchone()[0]
-
-    def run():
-        try:
-            with connection.cursor() as cursor:
-                cursor.execute("SET lock_timeout = '10s'")
-                cursor.execute("SELECT pg_backend_pid()")
-                contender_pid.append(cursor.fetchone()[0])
-            ready.set()
-            return call()
-        finally:
-            connections.close_all()
-
-    future = pool.submit(run)
-    assert ready.wait(10), "Competing connection was not ready"
-    deadline = monotonic() + 5
-    while monotonic() < deadline:
-        if future.done():
-            future.result()
-            pytest.fail("Competing call completed without waiting")
-        with connection.cursor() as cursor:
-            cursor.execute(
-                "SELECT pg_blocking_pids(%s)",
-                [contender_pid[0]],
-            )
-            if holder_pid in cursor.fetchone()[0]:
-                # Refresh activity after the wait, avoiding transaction-local stats caching.
-                cursor.execute("SELECT pg_stat_clear_snapshot()")
-                cursor.execute("SELECT query FROM pg_stat_activity WHERE pid = %s", [contender_pid[0]])
-                query = cursor.fetchone()[0]
-                assert query.startswith("SELECT") and "FOR " in query and expected_query in query, (
-                    f"Expected a lock wait on {expected_query}, got: {query}"
-                )
-                return future
-        sleep(0.01)
-    pytest.fail("Competing call did not wait for the holding transaction")
 
 
 @pytest.mark.parametrize(
@@ -83,7 +41,7 @@ def test_overlapping_draft_is_checked_after_the_participant_lock(second_start, s
     with ThreadPoolExecutor(max_workers=1) as pool:
         with transaction.atomic():
             first = _generate(participant.pk)
-            pending = _blocked_call(
+            pending = blocked_call(
                 pool, lambda: _generate(participant.pk, second_start, second_end),
                 'FROM "zev_participant"',
             )
@@ -111,7 +69,7 @@ def test_approved_overlap_is_refused_after_commit(bulk):
         with transaction.atomic():
             first = _generate(participant.pk)
             approve_invoice(first)
-            pending = _blocked_call(pool, call, 'FROM "zev_participant"')
+            pending = blocked_call(pool, call, 'FROM "zev_participant"')
         if bulk:
             outcome = pending.result(timeout=10)
             assert outcome.invoices == []
@@ -132,7 +90,7 @@ def test_issued_cancellation_is_retained_after_commit():
             first = _generate(participant.pk)
             approve_invoice(first)
             cancel_invoice(first)
-            pending = _blocked_call(pool, lambda: _generate(participant.pk), 'FROM "zev_participant"')
+            pending = blocked_call(pool, lambda: _generate(participant.pk), 'FROM "zev_participant"')
         second = pending.result(timeout=10)
 
     first.refresh_from_db()
@@ -147,7 +105,7 @@ def test_adjacent_periods_are_retained():
         with transaction.atomic():
             first = _generate(participant.pk)
             approve_invoice(first)
-            pending = _blocked_call(
+            pending = blocked_call(
                 pool, lambda: _generate(participant.pk, date(2026, 2, 1), date(2026, 2, 28)),
                 'FROM "zev_participant"',
             )
@@ -163,7 +121,7 @@ def test_rollback_releases_the_lock_and_reuses_the_invoice_number():
     with ThreadPoolExecutor(max_workers=1) as pool:
         with transaction.atomic():
             first = _generate(participant.pk)
-            pending = _blocked_call(pool, lambda: _generate(participant.pk), 'FROM "zev_participant"')
+            pending = blocked_call(pool, lambda: _generate(participant.pk), 'FROM "zev_participant"')
             transaction.set_rollback(True)
         second = pending.result(timeout=10)
 
@@ -179,12 +137,12 @@ def test_participant_lock_does_not_lock_a_shared_party():
     participant_locked, release = Event(), Event()
     lock_inputs = engine.lock_billing_inputs
 
-    def pause_first(zev):
+    def pause_first(zev_id):
         # Pause before the community lock; pricing itself is serialized.
         if not participant_locked.is_set():
             participant_locked.set()
             assert release.wait(10), "First generation was not released"
-        lock_inputs(zev)
+        lock_inputs(zev_id)
 
     def generate_first():
         try:
@@ -215,7 +173,7 @@ def test_generation_waits_for_approval_before_checking_or_deleting_overlaps():
     with ThreadPoolExecutor(max_workers=1) as pool:
         with transaction.atomic():
             approve_invoice(first)
-            pending = _blocked_call(pool, lambda: _generate(participant.pk), 'FROM "invoices_invoice"')
+            pending = blocked_call(pool, lambda: _generate(participant.pk), 'FROM "invoices_invoice"')
         with pytest.raises(ValueError, match="cannot be regenerated"):
             pending.result(timeout=10)
 
@@ -230,7 +188,7 @@ def test_generation_waits_for_restore_before_locking_the_participant():
     with ThreadPoolExecutor(max_workers=1) as pool:
         with transaction.atomic():
             Zev.objects.select_for_update().get(pk=participant.zev_id)
-            pending = _blocked_call(pool, lambda: _generate(participant.pk), "FOR KEY SHARE")
+            pending = blocked_call(pool, lambda: _generate(participant.pk), "FOR KEY SHARE")
             # Restore replaces participants while holding the exclusive ZEV lock.
             Participant.objects.filter(pk=participant.pk).delete()
             Participant.objects.create(**original_row)
@@ -250,7 +208,7 @@ def test_generation_finishes_before_a_waiting_restore():
 
     with ThreadPoolExecutor(max_workers=1) as pool:
         def gather_while_restore_waits(*args, **kwargs):
-            pending.append(_blocked_call(pool, restore_lock, 'FROM "zev_zev"'))
+            pending.append(blocked_call(pool, restore_lock, 'FROM "zev_zev"'))
             return gather(*args, **kwargs)
 
         with patch.object(engine, "_gather_period_readings", side_effect=gather_while_restore_waits):
@@ -258,3 +216,33 @@ def test_generation_finishes_before_a_waiting_restore():
         assert pending[0].result(timeout=10) == participant.zev_id
 
     assert Invoice.objects.get(pk=invoice.pk).participant_id == participant.pk
+
+
+@pytest.mark.parametrize("action", ["link-account", "unlink-account"])
+def test_account_change_waits_until_invoice_number_is_allocated(action):
+    account = factories.UserFactory()
+    participant = factories.ParticipantFactory(user=account if action == "unlink-account" else None)
+    admin = factories.AdminFactory()
+
+    def change_link():
+        client = APIClient()
+        client.force_authenticate(user=admin)
+        url = f"/api/v1/zev/participants/{participant.pk}/{action}/"
+        return client.post(url, {"user_id": account.pk} if action == "link-account" else {}, format="json")
+
+    allocate = Zev.next_invoice_number
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        def allocate_while_change_waits(zev):
+            nonlocal pending
+            pending = blocked_call(pool, change_link, "pg_advisory_xact_lock(")
+            return allocate(zev)
+
+        pending = None
+        with patch.object(Zev, "next_invoice_number", allocate_while_change_waits):
+            invoice = _generate(participant.pk)
+        response = pending.result(timeout=10)
+
+    assert response.status_code == 200, response.data
+    participant.refresh_from_db()
+    assert participant.user_id == (account.pk if action == "link-account" else None)
+    assert Invoice.objects.get(pk=invoice.pk).invoice_number == invoice.invoice_number

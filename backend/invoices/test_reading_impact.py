@@ -1138,7 +1138,7 @@ class GenerationCorrectionRaceTests(TransactionTestCase):
 
     def _reversal_import_race(self, invoice_status, reversal_first):
         from invoices import workflow
-        from metering.locks import lock_billing_inputs
+        from zev.locks import lock_billing_inputs, lock_zev_key_share
 
         invoice = Invoice.objects.get(zev=self.zev)
         invoice.status = invoice_status
@@ -1168,7 +1168,8 @@ class GenerationCorrectionRaceTests(TransactionTestCase):
         def flag():
             try:
                 with transaction.atomic():
-                    lock_billing_inputs(self.zev)
+                    lock_zev_key_share(self.zev.pk)
+                    lock_billing_inputs(self.zev.pk)
                     import_locked.set()
                     if not flag_now.wait(15):
                         raise TimeoutError("Import was not released")

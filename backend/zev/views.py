@@ -25,6 +25,7 @@ from accounts.models import FeatureFlag, User
 from allocation.validity import period_window
 from metering.models import MeterReading, QuarantinedReading, SupplementaryReading, SupplementarySource
 from . import access, onboarding
+from .locks import lock_billing_inputs, lock_meter_identities, lock_participant_links, lock_zev_key_share
 from .models import MANAGING_ROLES, Building, PvPlane, Zev, Participant, Party, PartyRole, MeteringPoint, MeteringPointAssignment, ZevPartyRole
 from .buildings import ensure_initial_building
 from .geocoding import footprint_centroid, geocode_building_footprint
@@ -772,6 +773,7 @@ class ParticipantViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScope
         # appear in a community it does not belong to.
         try:
             with transaction.atomic():
+                lock_participant_links(participant.zev_id)
                 access.lock_zevs(participant.zev_id)
                 participant.user = account
                 previous = lock_participant_account(participant, for_save=True, update_fields={"user"})
@@ -1014,8 +1016,6 @@ class MeteringPointViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevSco
     def perform_update(self, serializer):
         try:
             with transaction.atomic():
-                from zev.locks import lock_meter_identities
-
                 lock_meter_identities()
                 MeteringPoint.objects.select_for_update().get(pk=serializer.instance.pk)
                 # PATCH must preserve fields changed by another request before we acquired the lock.
@@ -1062,8 +1062,8 @@ class MeteringPointViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevSco
     @transaction.atomic
     def delete_readings(self, request, pk=None):
         metering_point = self.get_object()
-        from metering.locks import lock_billing_inputs
-        lock_billing_inputs(metering_point.zev)
+        lock_zev_key_share(metering_point.zev_id)
+        lock_billing_inputs(metering_point.zev_id)
         serializer = MeteringPointReadingsDeleteSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         delete_all = serializer.validated_data["delete_all"]

@@ -51,6 +51,7 @@ This directory captures key architectural decisions for OpenZEV.
 - [0045: Delivered documents are immutable, held as their own copy, and addressed to the participant](0045-delivered-documents-are-immutable-and-addressed-to-the-participant.md)
 - [0047: Complete browser sign-ins in one module](0047-centralize-browser-sign-in.md)
 - [0048: Require PostgreSQL at production startup](0048-require-postgresql-at-production-startup.md)
+- [0049: Coordinate participant links and invoice numbering](0049-coordinate-participant-links-and-invoice-numbering.md)
 
 ## Conventions
 

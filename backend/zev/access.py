@@ -36,6 +36,7 @@ from django.utils import timezone
 
 from allocation.validity import active_on
 
+from .locks import lock_participant_links
 from .models import MANAGING_ROLES, Participant, Party, Zev, ZevAccessGrant, ZevAccessRole, ZevPartyRole
 
 _CACHE_ATTR = "_zev_access_cache"
@@ -202,6 +203,10 @@ def keeping_a_manager(*zevs, account=None):
         if account is not None:
             related_zevs, party_ids = _account_relationships(account)
             zev_ids |= related_zevs
+        else:
+            # Participant unlink and deletion also lock the participant after the ZEV.
+            for zev_id in sorted(zev_ids):
+                lock_participant_links(zev_id)
         lock_zevs(*zev_ids)
         if account is not None:
             list(Party.objects.select_for_update().filter(pk__in=party_ids)

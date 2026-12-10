@@ -15,10 +15,11 @@ tracking. Silent historical type/community changes alter billing eligibility.
 
 ## Decision
 
-- Model saves take the instance-wide identity transaction lock (namespace
-  1641413, key 0), then the existing point row lock, revalidate persisted IDs
-  and save. API PATCH refreshes its instance and reruns dependent validation while locked. Admin form POSTs,
-  demo upserts and live community restore follow this order too; restore takes
+- Model saves acquire the instance-wide identity lock with
+  `zev.locks.lock_meter_identities()` (namespace 1641413, key 0), lock the
+  existing point, revalidate persisted IDs and save. API PATCH refreshes its
+  instance and reruns dependent validation while locked. Admin form POSTs,
+  demo upserts and live community restore follow this order too. Restore takes
   identity before its ZEV row lock and validates raw-restored identities.
 - SDAT/CSV commits protect the ZEV row with key-share, then take their billing
   lock before point row locks. SDAT resolves

@@ -485,8 +485,10 @@ order before operation-specific locks and manager checks. PostgreSQL uses
 row lock in development and tests. Waiting grant, role and
 participant removal writes reread their targets; a revoked grant or deleted
 participant returns 404, a removed role 400. Unlinking an already unlinked
-participant returns 400. Participant link/removal actions use the existing
-party → user → participant lock order after the ZEV lock, and audit the current links.
+participant returns 400. Participant link, unlink and deletion first take the
+exclusive participant-link advisory lock for the ZEV ([ADR 0049](../adr/0049-coordinate-participant-links-and-invoice-numbering.md)).
+They then lock the ZEV, parties, users and participant in that order and audit
+the current links.
 
 Grant POST/PATCH/DELETE, invitation resend and participant link/unlink/deletion refresh caller authority
 and the disabled state after relationship-lock waits; account deletion rechecks

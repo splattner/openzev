@@ -16,7 +16,7 @@ from functools import lru_cache
 from typing import Iterable, NamedTuple
 from uuid import UUID
 
-from django.db import connection, models, transaction
+from django.db import models, transaction
 from django.db.models.functions import Cast
 from django.utils import timezone
 
@@ -42,6 +42,7 @@ from allocation.validity import (
 )
 from allocation.split import split_consumption, split_production
 from allocation.windows import AssignmentWindows
+from zev.locks import lock_billing_inputs, lock_participant_links, lock_zev_key_share
 from zev.models import AllocationMode, Zev, Participant, MeteringPoint, MeteringPointAssignment, VatMode
 from tariffs.dynamic.evidence import fetch_sources, record_invoice_evidence
 from tariffs.models import BillingMode, EnergyType, FeedInPricingMode, SplitKey, Tariff, TariffCategory, TariffPeriod
@@ -67,7 +68,6 @@ from .models import Invoice, InvoiceItem, InvoiceStatus
 from .overlap import first_replacement_blocker, load_overlaps
 from .rounding import rounding_difference, rounding_step
 from .workflow import apply_open_credits
-from metering.locks import lock_billing_inputs
 from .reading_impact import settle_regeneration
 
 logger = logging.getLogger(__name__)
@@ -1817,6 +1817,16 @@ def _feed_in_value(tariffs, quantity, ts, day, reading_resolution) -> Decimal | 
         return None
 
 
+def lock_invoice_generation(zev_id: UUID, participant_id: UUID) -> None:
+    """Take the same locks for generation and replacement before touching invoices (ADR 0038)."""
+    # Link changes must wait before locking the ZEV row needed for numbering.
+    lock_participant_links(zev_id, shared=True)
+    lock_zev_key_share(zev_id)
+    # Lock even without an invoice. Select only the PK to avoid locking a shared party.
+    Participant.objects.select_for_update().values("pk").get(pk=participant_id)
+    lock_billing_inputs(zev_id)
+
+
 @transaction.atomic
 def generate_invoice(
     participant: Participant,
@@ -1836,24 +1846,13 @@ def generate_invoice(
     same values on demand. Preview returns an unsaved invoice with the same
     calculated amounts, without replacing overlaps or reserving a number.
     """
-    # Match restore's ZEV-first order without serializing other generators (ADR 0038).
-    if connection.vendor == "postgresql":
-        with connection.cursor() as cursor:
-            cursor.execute(
-                'SELECT "id" FROM "zev_zev" WHERE "id" = %s FOR KEY SHARE',
-                [participant.zev_id],
-            )
-    # Lock even when no invoice exists, before checking or deleting overlaps.
-    # Selecting only the PK avoids locking a shared party via the manager's join.
-    if not preview:
-        Participant.objects.select_for_update().values("pk").get(pk=participant.pk)
-    zev = participant.zev
-
     if generation_context is not None:
         generation_context.validate_for(participant, period_start, period_end)
-    # Keep previous drafts until replacement succeeds; rollback preserves their credits and flags.
-    if not preview:
-        lock_billing_inputs(zev)
+    if preview:
+        lock_zev_key_share(participant.zev_id)
+    else:
+        lock_invoice_generation(participant.zev_id, participant.pk)
+    zev = participant.zev
     doomed_invoice_ids = [] if preview else _replaceable_overlapping_invoice_ids(participant, period_start, period_end)
     if generation_context is None:
         generation_context = InvoiceGenerationContext.build(
