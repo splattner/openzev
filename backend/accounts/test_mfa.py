@@ -17,15 +17,18 @@ from unittest.mock import patch
 import pyotp
 from cryptography.fernet import Fernet
 from django.core.cache import cache
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.test.utils import override_settings
-from rest_framework.test import APIClient
+from rest_framework.request import Request
+from rest_framework.test import APIClient, APIRequestFactory
 
 from audit.models import AuditEvent, AuditEventStatus
 from testing.factories import ParticipantFactory
 from testing.helpers import authenticate as auth, make_user
 
-from .models import MfaRecoveryCode, OAuthExchangeCode, TotpDevice, UserRole
+from .mfa import LocalMfa
+from .models import EmailVerificationToken, MfaRecoveryCode, OAuthExchangeCode, TotpDevice, User, UserRole
+from .sign_in import SignInMethod, complete_sign_in
 from .throttling import AuthMfaThrottle
 
 TOKEN_URL = "/api/v1/auth/token/"
@@ -209,13 +212,17 @@ class TotpLoginTests(TestCase):
         self.client.credentials()  # drop the bearer header; log in for real below
 
     def test_password_login_returns_a_challenge_not_a_session(self):
-        resp = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"})
+        # A token minted and discarded would also leave the response cookie-free.
+        with patch("accounts.jwt_utils.RefreshToken.for_user") as mint:
+            resp = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"})
 
+        mint.assert_not_called()
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(resp.data["mfa_required"])
         self.assertEqual(resp.data["methods"], ["totp", "recovery_code"])
         self.assertNotIn("openzev_access", resp.cookies)
         self.assertNotIn("openzev_refresh", resp.cookies)
+        self.assertFalse(AuditEvent.objects.filter(action_type="auth.login").exists())
 
     def test_challenge_exchange_sets_cookies_and_audits(self):
         challenge = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"})
@@ -317,6 +324,8 @@ class MfaDoorTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(resp.data["mfa_required"])
         self.assertNotIn("openzev_access", resp.cookies)
+        self.assertFalse(AuditEvent.objects.filter(action_type="auth.login").exists())
+        self.assertTrue(AuditEvent.objects.filter(action_type="invoice_link.magic_link_consumed").exists())
 
     def test_onboarding_link_challenges_an_account_with_a_factor(self):
         from zev import onboarding
@@ -332,6 +341,8 @@ class MfaDoorTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(resp.data["mfa_required"])
         self.assertNotIn("openzev_access", resp.cookies)
+        self.assertFalse(AuditEvent.objects.filter(action_type="auth.login").exists())
+        self.assertTrue(AuditEvent.objects.filter(action_type="participant_onboarding.consumed").exists())
 
     def test_oauth_does_not_double_challenge(self):
         """Door 4's default: the IdP owns authentication, so a session mints
@@ -343,6 +354,9 @@ class MfaDoorTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertNotIn("mfa_required", resp.data)
         self.assertIn("openzev_access", resp.cookies)
+        self.assertIn("openzev_refresh", resp.cookies)
+        event = AuditEvent.objects.get(action_type="auth.login", actor_user=self.user)
+        self.assertEqual(event.metadata_json["method"], "oauth")
 
     def test_impersonation_does_not_challenge_the_target(self):
         admin = make_user("door_admin", UserRole.ADMIN)
@@ -358,8 +372,6 @@ class MfaDoorTests(TestCase):
         """An inactive account being verified for the first time cannot yet
         have a factor, but the code path runs the same requires_challenge
         check regardless — this pins that it does not misfire."""
-        from .models import EmailVerificationToken, User
-
         pending = User.objects.create_user(
             username="door_verify", email="verify@example.com", password="pass1234",
             role=UserRole.USER, is_active=False,
@@ -371,6 +383,56 @@ class MfaDoorTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertNotIn("mfa_required", resp.data)
         self.assertIn("openzev_access", resp.cookies)
+        self.assertIn("openzev_refresh", resp.cookies)
+        event = AuditEvent.objects.get(action_type="auth.login", actor_user=pending)
+        self.assertEqual(event.metadata_json["method"], "email_verification")
+
+    def test_email_verification_with_a_factor_only_audits_sign_in_after_mfa(self):
+        User.objects.filter(pk=self.user.pk).update(is_active=False)
+        token = EmailVerificationToken.objects.create(
+            user=self.user, token="verify-with-factor", purpose=EmailVerificationToken.Purpose.INVITATION,
+        )
+
+        challenge = self.client.post("/api/v1/auth/verify-email/", {"token": token.token})
+
+        self.assertEqual(challenge.status_code, 200)
+        self.assertEqual(challenge.data["purpose"], EmailVerificationToken.Purpose.INVITATION)
+        self.assertTrue(challenge.data["mfa_required"])
+        self.assertNotIn("openzev_access", challenge.cookies)
+        self.assertNotIn("openzev_refresh", challenge.cookies)
+        self.assertTrue(AuditEvent.objects.filter(action_type="email.verify", actor_user=self.user).exists())
+        self.assertFalse(AuditEvent.objects.filter(action_type="auth.login").exists())
+
+        with patch("accounts.mfa.verify_mfa_code", return_value=(True, LocalMfa.TOTP, None)):
+            completed = self.client.post(MFA_URL, {"mfa_token": challenge.data["mfa_token"], "code": "123456"})
+
+        self.assertEqual(completed.status_code, 200)
+        self.assertIn("openzev_access", completed.cookies)
+        self.assertIn("openzev_refresh", completed.cookies)
+        event = AuditEvent.objects.get(action_type="auth.login", actor_user=self.user)
+        self.assertEqual(event.metadata_json, {
+            "method": "email_verification+totp", "first_factor": "email_verification", "second_factor": "totp",
+        })
+
+
+class SignInMfaContractTests(SimpleTestCase):
+    def test_invalid_method_proof_and_recovery_combinations_refuse_issuance(self):
+        request = Request(APIRequestFactory().post(TOKEN_URL))
+        for method, local_mfa, participant_link, password_recovery in (
+            ("password", LocalMfa.CHECK, False, False),
+            (SignInMethod.PASSWORD, "unknown", False, False),
+            (SignInMethod.PASSWORD, LocalMfa.NOT_REQUIRED, False, False),
+            (SignInMethod.OAUTH, LocalMfa.CHECK, False, False),
+            (SignInMethod.PASSKEY, LocalMfa.TOTP, False, False),
+            (SignInMethod.PASSWORD, LocalMfa.TOTP, True, True),
+            (SignInMethod.INVOICE_LINK, LocalMfa.CHECK, False, True),
+            (SignInMethod.LEGACY_PARTICIPANT_LINK, LocalMfa.CHECK, True, True),
+        ):
+            with self.subTest(method=method, local_mfa=local_mfa), self.assertRaises(ValueError):
+                complete_sign_in(
+                    request, User(), method=method, local_mfa=local_mfa,
+                    participant_link=participant_link, password_recovery=password_recovery,
+                )
 
 
 @override_settings(MFA_ENCRYPTION_KEYS=[TEST_KEY])

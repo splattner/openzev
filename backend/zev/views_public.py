@@ -19,9 +19,7 @@ from rest_framework.decorators import (
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from accounts import magic_links, mfa
-from accounts.cookies import set_auth_cookies
-from accounts.jwt_utils import make_jwt_for_user, record_login
+from accounts.sign_in import SignInMethod, complete_sign_in
 from accounts.throttling import OnboardingLinkThrottle
 from audit.models import AuditActionCategory, AuditEventSource, AuditEventStatus
 from audit.services import record_audit_event
@@ -96,28 +94,15 @@ def onboarding_consume(request):
             target=user,
             target_id=str(user.pk),
             target_display=user.username,
-            summary=f"Signed in with an onboarding link: {user.username}.",
+            summary=f"Accepted an onboarding link for {user.username}.",
             metadata={"token_prefix": token.prefix},
         )
 
-    if mfa.requires_challenge(user):
-        # The link stays valid either way (it is not spent by use — see the
-        # module docstring); this only gates whether it hands over a session
-        # or a challenge for one. See spec
-        # 2026-09-two-factor-authentication.md §5.4 door 6.
-        return Response({
-            "mfa_required": True,
-            "mfa_token": mfa.issue_challenge(user, participant_link=True, password_recovery=True),
-            "methods": mfa.challenge_methods(user),
-        })
-
-    magic_links.retire_pending_password(user)
-    tokens = make_jwt_for_user(user, participant_link=True, password_recovery=True)
-    response = Response({
-        "detail": "Signed in.",
-        "zev_name": participant.zev.name,
-        "participant_name": participant.full_name,
-    })
-    set_auth_cookies(request, response, access=tokens["access"], refresh=tokens["refresh"])
-    record_login(user)
-    return response
+    return complete_sign_in(
+        request, user, method=SignInMethod.ONBOARDING_LINK, participant_link=True, password_recovery=True,
+        success_body={
+            "detail": "Signed in.",
+            "zev_name": participant.zev.name,
+            "participant_name": participant.full_name,
+        },
+    )

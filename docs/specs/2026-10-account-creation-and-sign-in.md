@@ -271,13 +271,42 @@ audited as `user.delete` with status `denied`.
 
 ## 6. Audit trail
 
-Sign-in and account events are recorded in the `auth` category, including `auth.login`
-(with `method`), `auth.login_failed`, `auth.mfa.challenge_failed`, `auth.mfa.enrolled`,
-`auth.mfa.enrolment_required`, `email.verify`, `password.set_initial`, `password.reset_requested`, `password.reset`, `user.create`,
-`user.update`, `user.delete`, `oauth.login`, `oauth.provision`, `oauth.provision_refused`,
+Every completed browser sign-in records one `auth.login` event in the `auth`
+category. The account is both actor and target, and the event has global scope.
+`accounts.sign_in.complete_sign_in` attaches the auth cookies, updates
+`last_login` and writes the event after any required MFA.
+
+| Sign-in | `metadata.method` |
+|---|---|
+| Direct | `password`, `email_verification`, `passkey`, `oauth`, `onboarding_link` or `invoice_link` |
+| TOTP completion | `password+totp`, `email_verification+totp` or `participant_link+totp` for either public link |
+| Recovery-code completion | `recovery_code` |
+
+MFA completion also records `second_factor` and `first_factor`. New challenges
+record the original sign-in method, including the specific link type or email
+verification. Older challenges without a method use `participant_link` when
+they carry recovery proof and `password` otherwise.
+
+`email.verify` records account activation, `oauth.login` records the provider
+callback's acceptance, and `invoice_link.magic_link_consumed` and
+`participant_onboarding.consumed` record link use. These actions can precede
+session issuance. Email verification, OAuth exchange and both public links
+now also record `auth.login` at issuance. Link source applies to this event,
+including after MFA when the challenge identifies the link. The separate
+`auth.mfa.recovery_used` event keeps its request source.
+
+Password and passkey sign-ins now use the shared “Login succeeded” summary.
+Provider and public link summaries describe credential acceptance. Searches
+on the former summary text can return different results. Historical events keep
+their original coverage. Impersonation uses `impersonation.issue_token`. Refresh
+and session replacement do not emit `auth.login`.
+
+Other account events in the `auth` category include `auth.login_failed`,
+`auth.mfa.challenge_failed`, `auth.mfa.enrolled`,
+`auth.mfa.enrolment_required`, `password.set_initial`, `password.reset_requested`, `password.reset`, `user.create`,
+`user.update`, `user.delete`, `oauth.provision`, `oauth.provision_refused`,
 `oauth.link`, `oauth.link_refused`, `oauth.unlink`, `oauth.login_failed`,
-`invoice_link.magic_link_requested`, `invoice_link.magic_link_consumed`,
-`participant_onboarding.consumed`, `impersonation.issue_token`, `impersonation.end`,
+`invoice_link.magic_link_requested`, `impersonation.end`,
 `zev_access.grant` and `zev_access.invite`. Failed password logins keep the attempted
 identifier in the event.
 

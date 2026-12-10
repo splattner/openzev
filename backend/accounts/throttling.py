@@ -127,8 +127,8 @@ class AuthMfaThrottle(SimpleRateThrottle):
 
         token = (request.data or {}).get("mfa_token", "")
         try:
-            user, _, _ = mfa.resolve_challenge(token)
-            ident = str(user.pk)
+            challenge = mfa.resolve_challenge(token)
+            ident = str(challenge.user.pk)
         except mfa.MfaChallengeError:
             ident = self.get_ident(request)
         return self.cache_format % {"scope": self.scope, "ident": ident}

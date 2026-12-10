@@ -1,0 +1,100 @@
+from enum import StrEnum
+
+from django.db import transaction
+from rest_framework.request import Request
+from rest_framework.response import Response
+
+from audit.models import AuditActionCategory, AuditEventSource
+from audit.services import record_audit_event
+
+from . import magic_links, mfa
+from .cookies import set_auth_cookies
+from .jwt_utils import make_jwt_for_user, record_login
+from .models import User
+
+
+class SignInMethod(StrEnum):
+    PASSWORD = "password"
+    EMAIL_VERIFICATION = "email_verification"
+    PASSKEY = "passkey"
+    OAUTH = "oauth"
+    ONBOARDING_LINK = "onboarding_link"
+    INVOICE_LINK = "invoice_link"
+    LEGACY_PARTICIPANT_LINK = "participant_link"
+
+
+LINK_SOURCES = {
+    SignInMethod.ONBOARDING_LINK: AuditEventSource.ONBOARDING_LINK,
+    SignInMethod.INVOICE_LINK: AuditEventSource.INVOICE_LINK,
+}
+
+
+def complete_sign_in(
+    request: Request,
+    user: User,
+    *,
+    method: SignInMethod,
+    local_mfa: mfa.LocalMfa = mfa.LocalMfa.CHECK,
+    participant_link: bool = False,
+    password_recovery: bool = False,
+    challenge_participant_link: bool | None = None,
+    success_body: dict | None = None,
+) -> Response:
+    """Call after credential verification, holding the user lock for link recovery."""
+    if not isinstance(method, SignInMethod) or not isinstance(local_mfa, mfa.LocalMfa):
+        raise ValueError("Expected SignInMethod and LocalMfa values.")
+    if (local_mfa is mfa.LocalMfa.NOT_REQUIRED) != (method in {SignInMethod.PASSKEY, SignInMethod.OAUTH}):
+        raise ValueError("Only passkey and OAuth sign-in may omit local MFA.")
+    link_method = method in LINK_SOURCES or method is SignInMethod.LEGACY_PARTICIPANT_LINK
+    if link_method != password_recovery or (password_recovery and not participant_link):
+        raise ValueError("Password recovery requires proof and provenance from a participant link.")
+    if method is SignInMethod.LEGACY_PARTICIPANT_LINK and local_mfa is mfa.LocalMfa.CHECK:
+        raise ValueError("The legacy link method is only used to complete an existing MFA challenge.")
+    if challenge_participant_link is not None and (
+        method is not SignInMethod.EMAIL_VERIFICATION or local_mfa is not mfa.LocalMfa.CHECK
+    ):
+        raise ValueError("Separate challenge provenance applies only to email verification.")
+
+    if local_mfa is mfa.LocalMfa.CHECK and mfa.requires_challenge(user):
+        challenge_origin = participant_link if challenge_participant_link is None else challenge_participant_link
+        return Response({
+            "mfa_required": True,
+            "mfa_token": mfa.issue_challenge(
+                user, participant_link=challenge_origin,
+                password_recovery=password_recovery, method=method,
+            ),
+            "methods": mfa.challenge_methods(user),
+        })
+
+    metadata = {"method": method}
+    if local_mfa in {mfa.LocalMfa.TOTP, mfa.LocalMfa.RECOVERY_CODE}:
+        first_factor_type = "participant_link" if password_recovery else method
+        metadata = {
+            "method": f"{first_factor_type}+totp" if local_mfa is mfa.LocalMfa.TOTP else local_mfa,
+            "first_factor": method,
+            "second_factor": local_mfa,
+        }
+
+    display = user.email or user.username
+    # Skip a savepoint so issuance failure aborts the enclosing transaction.
+    with transaction.atomic(savepoint=False):
+        if password_recovery:
+            magic_links.retire_pending_password(user)
+        tokens = make_jwt_for_user(user, participant_link=participant_link, password_recovery=password_recovery)
+        response = Response({"detail": "Login successful."} if success_body is None else success_body)
+        set_auth_cookies(request, response, access=tokens["access"], refresh=tokens["refresh"])
+        record_login(user)
+        record_audit_event(
+            request=request,
+            source_override=LINK_SOURCES.get(method),
+            action_category=AuditActionCategory.AUTH,
+            action_type="auth.login",
+            target_type="accounts.User",
+            target=user,
+            target_id=str(user.pk),
+            target_display=display,
+            summary=f"Login succeeded for {display}.",
+            user=user,
+            metadata=metadata,
+        )
+    return response

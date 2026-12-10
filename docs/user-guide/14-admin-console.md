@@ -260,6 +260,11 @@ The quickest way in is from the account itself: **View activity** on a row
 under **Platform → Accounts → Users** opens the audit log already filtered to
 what that account has done.
 
+Filter by account and action type `auth.login` to find completed sign-ins.
+Event metadata shows the method and any second factor.
+Email verification, OAuth callbacks and link use log separate events.
+Older sign-ins may only have one of those events.
+
 For email-change delivery failures, filter action type `auth.email_change.failed`
 and status **Failed**; the event metadata identifies `mail_failed`. Operators
 should monitor these events and the registration issuance/send/cleanup error

@@ -141,6 +141,7 @@ class PasswordLoginAuditTests(TestCase):
 		self.assertEqual(event.target_id, str(user.pk))
 		self.assertEqual(event.target_display, user.email)
 		self.assertEqual(event.actor_user_id, user.pk)
+		self.assertEqual(event.metadata_json["method"], "password")
 
 	def test_a_wrong_password_is_audited_without_revealing_which_part_was_wrong(self):
 		client = APIClient()

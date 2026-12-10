@@ -533,7 +533,8 @@ and not only to the person it belongs to.
 |---|---|---|
 | `invoice_link.viewed` | Tier 1 GET succeeds | At most one per token per hour, so a reader refreshing does not flood the log |
 | `invoice_link.magic_link_requested` | Tier 2 request | Records the invoice, not the email |
-| `invoice_link.magic_link_consumed` | Tier 2 consume | Becomes an ordinary session afterwards |
+| `invoice_link.magic_link_consumed` | Tier 2 consume | The link is spent even when the response is an MFA challenge |
+| `auth.login` | Tier 2 session issuance | After any required MFA, with invoice-link source and no ZEV scope |
 | `invoice_link.revoked` | Owner or admin revokes | Actor is the manager |
 
 ## 9. Security model

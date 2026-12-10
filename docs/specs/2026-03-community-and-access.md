@@ -520,7 +520,7 @@ Two consequences for anything added later:
 
 **Two-factor challenge:** if the account has a second factor (a confirmed `TotpDevice` or a registered passkey), the password step returns `200 {"mfa_required": true, "mfa_token": "<signed>", "methods": ["totp", "recovery_code"]}` and sets **no** cookies. `POST /api/v1/auth/token/mfa/` `{mfa_token, code}` then completes the login (TOTP code or one-time recovery code). Magic-link consume and onboarding-link consume return the same challenge shape; the OAuth door honours an IdP `amr` claim instead (`OAuthProvider.require_mfa_claim`, default `False`). `methods` is `["recovery_code"]` for an account whose only factor is a passkey. A passkey (WebAuthn) itself signs in on its own via `POST /auth/passkeys/authenticate/{begin,complete}/` with no password and is never challenged. Accounts without a factor see the pre-2FA behaviour unchanged. Full contract: `2026-09-two-factor-authentication.md` §5.
 
-Helper `accounts.jwt_utils.make_jwt_for_user(user, *, impersonated_by=None, participant_link=False, password_recovery=False) -> dict` and `add_custom_claims(token, user)` set the custom claims used by `CustomTokenObtainPairSerializer`, email verification, password writes, magic/onboarding links, OAuth, passkeys and impersonation:
+Helper `accounts.jwt_utils.make_jwt_for_user(user, *, impersonated_by=None, participant_link=False, password_recovery=False) -> dict` and `add_custom_claims(token, user)` set the custom claims used for sign-in, session replacement, and impersonation:
 
 | Claim | Value |
 |---|---|
@@ -555,7 +555,7 @@ own `django.contrib.auth.models.update_last_login`, the function
 which none of this project's login views raise (they return JSON, not a
 redirect through `django.contrib.auth.login()`).
 
-Called explicitly, once, at each door that actually mints a new session:
+Called once by `accounts.sign_in.complete_sign_in` when any of these entry points issues a session:
 
 - `CustomTokenObtainPairView.post` (password login, no second factor)
 - `TokenMfaView.post` (the second step of a two-step login)
@@ -565,19 +565,9 @@ Called explicitly, once, at each door that actually mints a new session:
 - `invoices.views_public.magic_link_consume`
 - `zev.views_public.onboarding_consume`
 
-**Deliberately not called** from `accounts.jwt_utils.make_jwt_for_user` itself,
-even though every door above (except the plain password login, which builds
-its tokens through the serializer directly) calls it: that function also
-backs two things that are not a login and must not restamp it —
-`session_revocation.keep_current_session` (reissuing tokens under the *same*
-session after a password or email change) and impersonation (the admin signed
-in; the target did not — neither account's `last_login` changes). A failed
-password attempt, and the password-verified-but-still-awaiting-a-second-factor
-response, do not stamp it either — no session exists yet at either point.
-`set_initial_password` reissues claims after a first password is set, seconds
-after the login that got the caller there (`verify_email` or a magic/onboarding
-link); it does not call `record_login` either, for the same "not a new
-sign-in" reason.
+Session renewal (including `session_revocation.keep_current_session` after a
+password write), impersonation, failed attempts and pending MFA challenges
+leave `last_login` as it was.
 
 Surfaced only on `AdminUserSerializer` (§6.1); `/auth/me/`, impersonation
 responses, and the detail view do not carry it.
@@ -590,7 +580,12 @@ responses, and the detail view do not carry it.
 
 **Frontend:** `frontend/src/lib/api/client.ts` `api = axios.create({withCredentials:true, xsrfCookieName:'csrftoken', xsrfHeaderName:'X-CSRFToken'})` scoped to instance (no `axios.defaults`).
 
-**Audit:** `CustomTokenObtainPairView.post` records an `AuditActionCategory.AUTH` event on every attempt rather than delegating to `TokenObtainPairView.post` unmodified — a successful login records `auth.login` (`status=success`, the authenticated user as both actor and target); a wrong password, unknown username, or inactive account each record `auth.login_failed` (`status=failed`, no actor — the caller proved nothing) with the attempted `email`/`username` value in `target_display` so a credential-stuffing pattern is visible without correlating requests by IP alone. The failure reason is deliberately not distinguished in the response (`CustomTokenObtainPairSerializer`'s generic "no active account" message) or in the audit event itself, to avoid the audit log becoming an oracle for account enumeration.
+**Audit.** Completed sessions follow the
+[sign-in audit contract](2026-10-account-creation-and-sign-in.md#6-audit-trail).
+`CustomTokenObtainPairView.post` records `auth.login_failed` with `status=failed`
+and no actor for a wrong password, unknown username, or inactive account. Its
+`target_display` holds the attempted `email` or `username`. These failures share
+the same response and audit action to avoid disclosing account existence.
 
 ### 5.2 Self-registration
 
@@ -668,14 +663,20 @@ would need a duplicate-data and blank-address policy across all provisioning pat
    Missing, cancelled, consumed, expired and already-active cases return `400`.
 4. Mark it consumed, delete other unused verification tokens, activate the user,
    and record `email.verify` in the same transaction.
-5. After commit, return an MFA challenge when required; otherwise use
-   `accounts.jwt_utils.make_jwt_for_user` and set the httpOnly `openzev_access` /
-   `openzev_refresh` cookies (+ `csrftoken`) to sign in. A later admin cancellation
-   revokes sessions using the version counter (§5.6b).
+5. After commit, call `accounts.sign_in.complete_sign_in` to return an MFA
+   challenge or issue and audit the session. Both responses include the token's
+   `purpose`. A later admin cancellation revokes sessions using the version
+   counter (§5.6b).
+
+If session issuance fails after activation, the link stays spent. Active
+invitees and self-registrants without a password can use the emailed password
+reset in §5.6d, then sign in. A failed issuance leaves `last_login` unchanged.
 
 OAuth exchange codes are consumed under a user lock followed by the code lock.
 Redemption requires an active account and a valid 60-second code; concurrent
-redemptions allow one success. Callbacks require the initiating browser's binding cookie
+redemptions allow one success. If the sign-in audit write fails, redemption
+rolls back and the code can be retried before it expires.
+Callbacks require the initiating browser's binding cookie
 before provider I/O ([account creation §5.7](2026-10-account-creation-and-sign-in.md#57-oauth)).
 Callback issuance locks/rechecks the active user's
 session version before creating a code. Any session revocation discards pending
@@ -2250,7 +2251,10 @@ Self-setup goes through `ZevSerializer`
 
 ### 13.6 CustomTokenObtainPairSerializer
 
-`CustomTokenObtainPairSerializer` has its own `get_token` with the same claims as helper `_make_jwt_for_user(user) -> dict` (used by `verify_email`/`set_initial_password` and `views_oauth`/`impersonation`): `role`, `email`, `full_name`, `must_change_password`.
+`CustomTokenObtainPairSerializer` verifies the password through SimpleJWT's
+`TokenObtainSerializer`. It resolves a supplied email case-insensitively to a
+unique username and otherwise accepts the username directly. The view passes
+the authenticated user and password provenance to `complete_sign_in` (§5.1).
 
 ---
 
@@ -2345,14 +2349,14 @@ lists the test classes per module (test counts are the `test_*` methods).
 | `test_independent_password_recovery.py` | 1 | 18 | Operator/admin recovery and password disabling, provenance, stale writes, source containment and OAuth exchange-code retirement |
 | `test_security_notifications.py` | 5 | 26 | Every event composes (subject, body, `{detail}` filled, admin vs. self advice, no-turn-off line); guards (no address, inactive, gone/deactivated by send time); hooked into passkey add/remove, TOTP enable/disable (not for an abandoned enrolment), recovery-code regeneration, password change (not on failure), admin MFA reset (not when nothing was removed) and admin session revocation (not for the self-service one); a broker or mail failure never fails the triggering request |
 | `test_admin_users_list.py` | 2 | 13 | Admin user list: memberships per relationship (participant, owner-who-is-also-participant merged into one, owner of several communities sorted by name), confirmed-only `mfa_methods`, `last_login` exposed and `null` before the first sign-in, fixed query count, `/auth/me/` unaffected; `mfa_compliance` (`null` outside the policy, `"grace"` before the deadline, `"overdue"` after it, `"compliant"` once enrolled regardless of the deadline, no added query per account) |
-| `test_last_login.py` | 4 | 7 | `last_login` stamped by a plain password login (not by a failed one, not by the password step of a two-step login until `/token/mfa/` completes it) and by the auto-login after email verification; not restamped by a password change or by setting your initial password moments after verifying; untouched on either side of an impersonation session |
+| `test_last_login.py` | 4 | 8 | `last_login` tracking for successful, failed and pending sign-ins. Refresh, password writes and impersonation preserve the stamp and add no `auth.login` event |
 | `test_password_writes.py` | 1 | 4 | Stale profile saves, intentional usable/unusable writes, synchronous/asynchronous hash upgrades and concurrent password replacement |
-| `test_password_recovery.py` | 2 | 30 | Password preservation, real TOTP/provenance, legacy challenges, recovery, retirement, managed email, audit accuracy/rollback, stale profile writes, OAuth retirement and PostgreSQL consumption/reset/issuance races |
+| `test_password_recovery.py` | 2 | 32 | Password preservation, real TOTP, legacy challenge claims, event-local source, recovery and retirement, managed email, audit rollback, stale profile writes, OAuth retirement and PostgreSQL races |
 | `test_admin_account_actions.py` | 2 | 12 | Account creation (generated password when omitted, returned once and never re-listed, two accounts get different passwords, a supplied password is still accepted, mismatched/weak supplied passwords rejected, generated password passes the validators anyway, response carries the new id, non-admin blocked); self-deactivation guard (blocked with a field error, deactivating someone else works and is audited, reactivating your own account is unaffected, deactivating someone else still revokes their sessions) |
 | `test_api_keys.py` | 11 | 83 | Generation, hashing, auth, read-only keys, scope deny-list, audit, throttling, CRUD, admin management; an impersonation session cannot create a key |
 | `test_oauth.py` | 17 | 104 | Public endpoint validation and bounded provider data; provider configuration, callback guards, verified-email provisioning/linking and MFA claims; browser-bound state (cross-client, missing/wrong/stale binding, cookie attributes and expiry, in-flight/stale callback isolation, atomic state consumption, correlated error cleanup); linking-session revocation before/during provider I/O, deleted/unbound state refusal, identity-owner and PostgreSQL competing-link races; exchange single-use/revocation |
 | `test_passkeys.py` | 9 | 66 | Passkey registration and passwordless sign-in against a software authenticator, MFA policy and grace arithmetic, removal guard, admin reset, RP-ID/origin system checks; registration refused while impersonating |
-| `test_mfa.py` | 5 | 29 | TOTP enrolment/removal/recovery codes, two-step login, MFA at the magic-link/onboarding/OAuth/impersonation/email-verification doors, per-account throttle (`SPEC-2026-09-two-factor-authentication`); no factor can be enrolled while impersonating |
+| `test_mfa.py` | 6 | 31 | TOTP enrolment/removal/recovery codes, sign-in and MFA entry points, rejection of invalid issuance arguments, per-account throttling and impersonation restrictions |
 | `test_registration_concurrency.py` | — (3 functions) | 7 cases | PostgreSQL cancellation/verification/resend row-lock ordering; SMTP outside transactions; transitions during delivery; late cleanup preserves newer links |
 | `test_cookie_oauth.py` | — (7 module-level test functions) | 7 | Refresh/logout cookie handling; token exchange sets cookies, consumes codes, and stamps `last_login` |
 | `test_impersonation.py` | 6 | 38 | Permissions, audit, cookie round-trip, stop-impersonation; parked identity binding before rotation, unavailable accounts during refresh, and invalid refresh ending only the browser session; credential issuers (API key, TOTP, recovery codes, passkey, OAuth link, password change) refused while impersonating over bearer *and* cookie sessions with nothing written and a `DENIED` `auth.impersonation.refused` event, reads and `PATCH /auth/me/` unaffected, key revocation, refresh, logout and stop allowed |

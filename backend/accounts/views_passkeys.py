@@ -16,8 +16,8 @@ from audit.models import AuditActionCategory, AuditEventStatus
 from audit.services import record_audit_event
 
 from . import mfa, notifications, passkeys
-from .cookies import set_auth_cookies
-from .jwt_utils import is_participant_link_session, make_jwt_for_user, record_login
+from .jwt_utils import is_participant_link_session
+from .sign_in import SignInMethod, complete_sign_in
 from .models import User, WebAuthnCredential
 from .session_revocation import lock_current_session
 from .serializers import WebAuthnCredentialSerializer
@@ -235,16 +235,10 @@ class PasskeyAuthenticateCompleteView(APIView):
             )
             return Response(GENERIC_FAILURE, status=status.HTTP_400_BAD_REQUEST)
 
-        tokens = make_jwt_for_user(user, participant_link=locked.from_participant_link)
-        response = Response({"detail": "Login successful."})
-        set_auth_cookies(request, response, access=tokens["access"], refresh=tokens["refresh"])
-        record_login(user)
-        _audit(
-            request, "auth.login", user,
-            f"Passkey login succeeded for {user.email or user.username}.",
-            actor=user, metadata={"method": "passkey"},
+        return complete_sign_in(
+            request, user, method=SignInMethod.PASSKEY, local_mfa=mfa.LocalMfa.NOT_REQUIRED,
+            participant_link=locked.from_participant_link,
         )
-        return response
 
     def _failed(self, request, reason, user: User | None = None):
         _audit(

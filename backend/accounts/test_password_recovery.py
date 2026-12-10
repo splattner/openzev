@@ -6,6 +6,7 @@ import pyotp
 from cryptography.fernet import Fernet
 
 from django.db import connections, transaction
+from django.core.signing import TimestampSigner
 from django.test import TestCase, TransactionTestCase, override_settings, skipUnlessDBFeature
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -16,7 +17,7 @@ from accounts.api_keys import generate_key
 from accounts.jwt_utils import PASSWORD_RECOVERY_CLAIM, make_jwt_for_user, password_recovery_deadline
 from accounts.models import ApiKey, AppSettings, MagicLinkToken, OAuthExchangeCode, TotpDevice, User
 from accounts.session_revocation import revoke_sessions
-from audit.models import AuditEvent
+from audit.models import AuditEvent, AuditEventSource
 from testing.factories import ParticipantFactory
 from testing.helpers import authenticate, make_user
 from zev import onboarding
@@ -58,6 +59,10 @@ class ParticipantPasswordRecoveryTests(TestCase):
         client = APIClient()
         response = client.post("/api/v1/auth/token/", {"email": self.user.email, "password": PASSWORD})
         self.assertEqual(response.status_code, 200)
+        for token_class, cookie in ((AccessToken, "openzev_access"), (RefreshToken, "openzev_refresh")):
+            token = token_class(response.cookies[cookie].value)
+            self.assertEqual(token["src"], "participant_link")
+            self.assertNotIn(PASSWORD_RECOVERY_CLAIM, token)
         self.assertIsNone(client.get(ME).data["password_recovery_expires_at"])
         self.assertEqual(client.post(RESET, {"new_password": "DeniedPassword42!"}).status_code, 403)
         self.assertEqual(client.post(ME + "change-password/", {
@@ -148,7 +153,7 @@ class ParticipantPasswordRecoveryTests(TestCase):
                 self.user.refresh_from_db()
                 self.assertEqual(self.user.password, original)
                 self.assertTrue(self.user.must_change_password)
-                with patch("accounts.mfa.verify_mfa_code", return_value=(True, "totp", None)):
+                with patch("accounts.mfa.verify_mfa_code", return_value=(True, mfa.LocalMfa.TOTP, None)):
                     self.assertEqual(client.post(MFA, payload).status_code, 200)
                 self.user.refresh_from_db()
                 self.assertFalse(self.user.has_usable_password())
@@ -329,11 +334,11 @@ class ParticipantPasswordRecoveryTests(TestCase):
             with self.subTest(door=door), patch("accounts.mfa.requires_challenge", return_value=True):
                 response = self.link_login(door, APIClient())
                 self.assertNotIn("openzev_access", response.cookies)
-                with patch("accounts.mfa.verify_mfa_code", return_value=(True, "totp", None)):
+                with patch("accounts.mfa.verify_mfa_code", return_value=(True, mfa.LocalMfa.TOTP, None)):
                     completed = self.client.post(MFA, {"mfa_token": response.data["mfa_token"], "code": "123456"})
                 self.assertEqual(completed.status_code, 200)
                 self.assertIsNotNone(self.client.get(ME).data["password_recovery_expires_at"])
-        with patch("accounts.mfa.verify_mfa_code", return_value=(True, "totp", None)):
+        with patch("accounts.mfa.verify_mfa_code", return_value=(True, mfa.LocalMfa.TOTP, None)):
             response = self.client.post(MFA, {"mfa_token": mfa.issue_challenge(self.user), "code": "123456"})
         self.assertEqual(response.status_code, 200)
         self.assertIsNone(self.client.get(ME).data["password_recovery_expires_at"])
@@ -369,8 +374,11 @@ class ParticipantPasswordRecoveryTests(TestCase):
                 self.assertEqual(user.password, original_password)
                 self.assertIsNotNone(client.get(ME).data["password_recovery_expires_at"])
                 event = AuditEvent.objects.get(action_type="auth.login", actor_user=user)
+                first_factor = "onboarding_link" if door == "onboarding" else "invoice_link"
+                source = AuditEventSource.ONBOARDING_LINK if door == "onboarding" else AuditEventSource.INVOICE_LINK
+                self.assertEqual(event.source, source)
                 self.assertEqual(event.metadata_json, {
-                    "method": "participant_link+totp", "first_factor": "participant_link", "second_factor": "totp",
+                    "method": "participant_link+totp", "first_factor": first_factor, "second_factor": "totp",
                 })
                 self.assertEqual(client.post(RESET, {"new_password": "TOTP-replacement-password42!"}).status_code, 200)
                 user.refresh_from_db()
@@ -378,15 +386,55 @@ class ParticipantPasswordRecoveryTests(TestCase):
                 self.assertIsNone(client.get(ME).data["password_recovery_expires_at"])
 
     def test_existing_object_challenge_defaults_to_no_link_provenance(self):
-        from django.core.signing import TimestampSigner
-
         challenge = TimestampSigner(salt=mfa.MFA_CHALLENGE_SALT).sign_object({
             "user": self.user.pk, "sv": self.user.session_version,
         })
-        user, participant_link, recovery = mfa.resolve_challenge(challenge)
-        self.assertEqual(user.pk, self.user.pk)
-        self.assertFalse(participant_link)
-        self.assertFalse(recovery)
+        resolved = mfa.resolve_challenge(challenge)
+        self.assertEqual(resolved.user.pk, self.user.pk)
+        self.assertFalse(resolved.participant_link)
+        self.assertFalse(resolved.password_recovery)
+        self.assertIsNone(resolved.method)
+
+    def test_legacy_challenge_preserves_origin_and_optional_recovery_proof(self):
+        signer = TimestampSigner(salt=mfa.MFA_CHALLENGE_SALT)
+        for grants_recovery, first_factor in ((False, "password"), (True, "participant_link")):
+            with self.subTest(grants_recovery=grants_recovery):
+                challenge = signer.sign_object({
+                    "user": self.user.pk, "sv": self.user.session_version,
+                    "participant_link": True, "password_recovery": grants_recovery,
+                })
+                with patch("accounts.mfa.verify_mfa_code", return_value=(True, mfa.LocalMfa.TOTP, None)):
+                    response = APIClient().post(MFA, {"mfa_token": challenge, "code": "123456"})
+                self.assertEqual(response.status_code, 200)
+                for token_class, cookie in ((AccessToken, "openzev_access"), (RefreshToken, "openzev_refresh")):
+                    token = token_class(response.cookies[cookie].value)
+                    self.assertEqual(token["src"], "participant_link")
+                    self.assertEqual(PASSWORD_RECOVERY_CLAIM in token, grants_recovery)
+                event = AuditEvent.objects.get(
+                    action_type="auth.login", actor_user=self.user, metadata_json__first_factor=first_factor,
+                )
+                self.assertEqual(event.source, AuditEventSource.API)
+                self.assertEqual(event.metadata_json, {
+                    "method": f"{first_factor}+totp", "first_factor": first_factor, "second_factor": "totp",
+                })
+
+    @override_settings(MFA_ENCRYPTION_KEYS=[Fernet.generate_key().decode()])
+    def test_link_source_applies_to_sign_in_without_leaking_to_recovery_used(self):
+        source_by_door = {"onboarding": AuditEventSource.ONBOARDING_LINK, "magic": AuditEventSource.INVOICE_LINK}
+        device = TotpDevice(user=self.user, confirmed_at=timezone.now())
+        device.set_secret(pyotp.random_base32())
+        device.save()
+        for door, source in source_by_door.items():
+            with self.subTest(door=door):
+                code = mfa.issue_recovery_codes(self.user)[0]
+                client = APIClient()
+                challenge = self.link_login(door, client)
+                response = client.post(MFA, {"mfa_token": challenge.data["mfa_token"], "code": code})
+                self.assertEqual(response.status_code, 200)
+                signed_in = AuditEvent.objects.get(action_type="auth.login", actor_user=self.user, source=source)
+                self.assertEqual(signed_in.metadata_json["method"], "recovery_code")
+                used = AuditEvent.objects.get(action_type="auth.mfa.recovery_used", request_id=signed_in.request_id)
+                self.assertEqual(used.source, AuditEventSource.API)
 
     def test_initial_password_audit_uses_actual_pending_flag(self):
         for pending in (False, True):

@@ -1219,6 +1219,18 @@ class OAuthFlowAuditTests(OAuthTestCase):
         self.assertEqual(event.status, AuditEventStatus.SUCCESS)
         self.assertEqual(event.target_id, str(user.pk))
         self.assertEqual(event.metadata_json["provider"], "testidp")
+        self.assertFalse(AuditEvent.objects.filter(action_type="auth.login").exists())
+
+        code = OAuthExchangeCode.objects.get(user=user).code
+        response = self.client.post("/api/v1/auth/oauth/token-exchange/", {"code": code})
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("openzev_access", response.cookies)
+        self.assertIn("openzev_refresh", response.cookies)
+        self.assertEqual(self.client.post("/api/v1/auth/oauth/token-exchange/", {"code": code}).status_code, 400)
+        session = self._event("auth.login")
+        self.assertEqual(session.actor_user_id, user.pk)
+        self.assertEqual(session.target_id, str(user.pk))
+        self.assertEqual(session.metadata_json["method"], "oauth")
 
     def test_provisioning_a_new_account_is_audited_separately_from_the_login(self):
         """Account creation deserves its own event — it is the moment a new

@@ -15,6 +15,7 @@ from cryptography.fernet import Fernet
 from django.test import TestCase
 from rest_framework.test import APIClient
 
+from audit.models import AuditEvent
 from testing.helpers import authenticate as auth, make_user
 
 from .models import EmailVerificationToken, UserRole
@@ -109,6 +110,7 @@ class ReissuesAreNotLoginsTests(TestCase):
 
         user.refresh_from_db()
         self.assertEqual(user.last_login, first_login)
+        self.assertEqual(AuditEvent.objects.filter(action_type="auth.login", actor_user=user).count(), 1)
 
     def test_setting_your_initial_password_does_not_restamp_it(self):
         from .models import EmailVerificationToken, User
@@ -129,6 +131,20 @@ class ReissuesAreNotLoginsTests(TestCase):
 
         pending.refresh_from_db()
         self.assertEqual(pending.last_login, stamped_at_verification)
+        self.assertEqual(AuditEvent.objects.filter(action_type="auth.login", actor_user=pending).count(), 1)
+
+    def test_refresh_does_not_record_another_sign_in(self):
+        user = make_user("ll_refresh", UserRole.USER)
+        client = APIClient()
+        self.assertEqual(client.post(TOKEN_URL, {"username": user.username, "password": "pass1234"}).status_code, 200)
+        user.refresh_from_db()
+        first_login = user.last_login
+
+        self.assertEqual(client.post("/api/v1/auth/token/refresh/").status_code, 200)
+
+        user.refresh_from_db()
+        self.assertEqual(user.last_login, first_login)
+        self.assertEqual(AuditEvent.objects.filter(action_type="auth.login", actor_user=user).count(), 1)
 
 
 class ImpersonationDoesNotTouchLastLoginTests(TestCase):
@@ -149,3 +165,5 @@ class ImpersonationDoesNotTouchLastLoginTests(TestCase):
         target.refresh_from_db()
         self.assertEqual(admin.last_login, admin_login)
         self.assertIsNone(target.last_login)
+        actors = AuditEvent.objects.filter(action_type="auth.login").values_list("actor_user_id", flat=True)
+        self.assertEqual(list(actors), [admin.pk])

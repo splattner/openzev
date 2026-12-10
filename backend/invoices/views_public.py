@@ -26,9 +26,8 @@ from rest_framework.decorators import (
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
-from accounts import magic_links, mfa
-from accounts.cookies import set_auth_cookies
-from accounts.jwt_utils import make_jwt_for_user, record_login
+from accounts import magic_links
+from accounts.sign_in import SignInMethod, complete_sign_in
 from accounts.throttling import InvoiceLinkThrottle, MagicLinkRequestThrottle
 from audit.models import AuditActionCategory, AuditEventSource, AuditEventStatus
 from audit.services import record_audit_event
@@ -288,26 +287,13 @@ def magic_link_consume(request):
         target=user,
         target_id=str(user.pk),
         target_display=user.username,
-        summary=f"Signed in with a link from an invoice: {user.username}.",
+        summary=f"Consumed an invoice sign-in link for {user.username}.",
     )
 
-    if mfa.requires_challenge(user):
-        # The link is already burned above — this only gates whether it
-        # hands over a session or a challenge for one. MFA must not be
-        # bypassable by requesting an emailed link instead of using a
-        # password. See spec 2026-09-two-factor-authentication.md §5.4 door 5.
-        return Response({
-            "mfa_required": True,
-            "mfa_token": mfa.issue_challenge(user, participant_link=True, password_recovery=True),
-            "methods": mfa.challenge_methods(user),
-        })
-
-    magic_links.retire_pending_password(user)
-    tokens = make_jwt_for_user(user, participant_link=True, password_recovery=True)
-    response = Response({"detail": "Signed in."})
-    set_auth_cookies(request, response, access=tokens["access"], refresh=tokens["refresh"])
-    record_login(user)
-    return response
+    return complete_sign_in(
+        request, user, method=SignInMethod.INVOICE_LINK, participant_link=True, password_recovery=True,
+        success_body={"detail": "Signed in."},
+    )
 
 
 # Charts are minutes of allocation work away from the figures beside them:

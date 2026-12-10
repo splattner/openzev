@@ -482,6 +482,10 @@ New action types: `participant.send_onboarding_link`,
 A link refused because the account has its own login (§4) is recorded under
 the same action type with status `DENIED`.
 
+Successful link use keeps the existing `participant_onboarding.consumed`
+throttling. Each issued session also records `auth.login` after any required
+MFA, including repeat uses of the link.
+
 ## 8. Security model
 
 Unauthenticated by design, for the same reason `invoices.views_public` is:

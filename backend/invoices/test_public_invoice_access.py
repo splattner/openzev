@@ -516,6 +516,9 @@ class MagicLinkTests(PublicInvoiceTestCase):
         self.assertEqual(resp.status_code, 200)
         self.assertIn(ACCESS_COOKIE, resp.cookies)
         self.assertIn(REFRESH_COOKIE, resp.cookies)
+        event = AuditEvent.objects.get(action_type="auth.login", actor_user=self._link_token().user)
+        self.assertEqual(event.metadata_json["method"], "invoice_link")
+        self.assertEqual(event.source, AuditEventSource.INVOICE_LINK)
 
     def test_consume_is_one_time(self):
         self._request()

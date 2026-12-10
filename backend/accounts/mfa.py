@@ -10,7 +10,10 @@ See ``docs/specs/2026-09-two-factor-authentication.md`` §5.1 and §5.4.
 from __future__ import annotations
 
 import secrets
+from dataclasses import dataclass
 from datetime import timedelta
+from enum import StrEnum
+from typing import Literal
 
 from django.core import signing
 from django.db import transaction
@@ -45,8 +48,27 @@ class MfaChallengeError(Exception):
         super().__init__(reason)
 
 
+@dataclass(frozen=True)
+class MfaChallenge:
+    user: User
+    participant_link: bool
+    password_recovery: bool
+    method: str | None
+
+
+class LocalMfa(StrEnum):
+    CHECK = "check"
+    NOT_REQUIRED = "not_required"
+    TOTP = "totp"
+    RECOVERY_CODE = "recovery_code"
+
+
 def issue_challenge(
-    user: User, *, participant_link: bool = False, password_recovery: bool = False,
+    user: User,
+    *,
+    participant_link: bool = False,
+    password_recovery: bool = False,
+    method: str | None = None,
 ) -> str:
     """Sign the user/session for MFA_CHALLENGE_TTL.
 
@@ -55,7 +77,7 @@ def issue_challenge(
     signer = signing.TimestampSigner(salt=MFA_CHALLENGE_SALT)
     return signer.sign_object({
         "user": user.pk, "sv": user.session_version, "participant_link": participant_link,
-        "password_recovery": password_recovery,
+        "password_recovery": password_recovery, "method": method,
     })
 
 
@@ -69,8 +91,8 @@ def _challenge_payload(token: str) -> dict:
         raise MfaChallengeError("invalid_challenge") from None
 
 
-def resolve_challenge(token: str, *, lock: bool = False) -> tuple[User, bool, bool]:
-    """Return user, credential origin and recovery proof; locking requires an outer transaction."""
+def resolve_challenge(token: str, *, lock: bool = False) -> MfaChallenge:
+    """Resolve the signed sign-in context. Locking requires an outer transaction."""
     payload = _challenge_payload(token)
     try:
         users = User.objects.locked() if lock else User.objects.all()
@@ -80,7 +102,12 @@ def resolve_challenge(token: str, *, lock: bool = False) -> tuple[User, bool, bo
             payload = _challenge_payload(token)
         if payload["sv"] != user.session_version:
             raise MfaChallengeError("invalid_challenge")
-        return user, payload.get("participant_link", False), payload.get("password_recovery", False)
+        return MfaChallenge(
+            user=user,
+            participant_link=payload.get("participant_link", False),
+            password_recovery=payload.get("password_recovery", False),
+            method=payload.get("method"),
+        )
     except (User.DoesNotExist, ValueError, TypeError, KeyError):
         raise MfaChallengeError("invalid_challenge") from None
 
@@ -204,7 +231,9 @@ def consume_recovery_code(user: User, code: str) -> bool:
     return False
 
 
-def verify_mfa_code(user: User, raw_code: str) -> tuple[bool, str | None, str | None]:
+def verify_mfa_code(
+    user: User, raw_code: str,
+) -> tuple[bool, Literal[LocalMfa.TOTP, LocalMfa.RECOVERY_CODE] | None, str | None]:
     """Check a code submitted to complete a challenge.
 
     Returns ``(success, method, failure_reason)``: on success ``method`` is
@@ -224,11 +253,11 @@ def verify_mfa_code(user: User, raw_code: str) -> tuple[bool, str | None, str | 
             return False, None, "invalid_code"
         ok, reason = device.check_code(code)
         if ok:
-            return True, "totp", None
+            return True, LocalMfa.TOTP, None
         return False, None, reason
 
     if consume_recovery_code(user, code):
-        return True, "recovery_code", None
+        return True, LocalMfa.RECOVERY_CODE, None
     return False, None, "invalid_code"
 
 

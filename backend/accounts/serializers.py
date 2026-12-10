@@ -7,10 +7,10 @@ from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist, ValidationError as DjangoValidationError
 from django.utils.text import slugify
 from rest_framework import serializers
-from rest_framework_simplejwt.serializers import TokenObtainPairSerializer
+from rest_framework_simplejwt.serializers import TokenObtainSerializer
 from urllib.parse import urlparse
 from . import email_change, mfa
-from .jwt_utils import PARTICIPANT_LINK_SOURCE, SOURCE_CLAIM, add_custom_claims, is_participant_link_session
+from .jwt_utils import is_participant_link_session
 from .models import ApiKey, AppSettings, FeatureFlag, OAuthProvider, SocialAccount, TotpDevice, User, UserRole, VatRate, WebAuthnCredential
 from zev.models import Zev
 
@@ -271,7 +271,9 @@ class ChangePasswordSerializer(serializers.Serializer):
         return user
 
 
-class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
+class CustomTokenObtainPairSerializer(TokenObtainSerializer):
+    """Validate credentials. The historical name preserves the OpenAPI component."""
+
     email = serializers.EmailField(required=False, allow_blank=True, write_only=True)
 
     def __init__(self, *args, **kwargs):
@@ -299,14 +301,6 @@ class CustomTokenObtainPairSerializer(TokenObtainPairSerializer):
             self.fail("no_active_account")
 
         return super().validate(attrs)
-
-    @classmethod
-    def get_token(cls, user):
-        token = super().get_token(user)
-        add_custom_claims(token, user)
-        if user.password_from_participant_link:
-            token[SOURCE_CLAIM] = PARTICIPANT_LINK_SOURCE
-        return token
 
 
 class PublicAppSettingsSerializer(serializers.ModelSerializer):

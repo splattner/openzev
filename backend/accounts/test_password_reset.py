@@ -10,7 +10,8 @@ from unittest import mock
 import pyotp
 from django.core import mail
 from django.core.cache import cache
-from django.test import TestCase
+from django.db import DatabaseError
+from django.test import TestCase, TransactionTestCase
 from django.test.utils import override_settings
 from django.utils import timezone
 from rest_framework.test import APIClient
@@ -19,7 +20,7 @@ from audit.models import AuditEvent
 from testing.helpers import authenticate as auth, make_user
 
 from . import password_reset
-from .models import OAuthExchangeCode, TotpDevice, User, UserRole
+from .models import EmailVerificationToken, OAuthExchangeCode, TotpDevice, User, UserRole
 from .session_revocation import revoke_sessions
 from .test_mfa import TEST_KEY, TOKEN_URL, TOTP_CONFIRM_URL, TOTP_DEVICE_URL
 
@@ -49,6 +50,50 @@ class PasswordResetBase(TestCase):
 
     def confirm(self, token, password=NEW_PASSWORD):
         return self.client.post(CONFIRM_URL, {"token": token, "new_password": password}, format="json")
+
+
+class VerifyEmailRecoveryTests(TransactionTestCase):
+    def test_passwordless_account_recovers_after_the_sign_in_audit_write_fails(self):
+        cache.clear()
+        self.addCleanup(cache.clear)
+        purposes = (EmailVerificationToken.Purpose.INVITATION, EmailVerificationToken.Purpose.SIGNUP)
+        for purpose in purposes:
+            with self.subTest(purpose=purpose):
+                user = User.objects.create_user(
+                    username=f"verify-{purpose}", email=f"{purpose}@example.com", is_active=False,
+                    may_create_zev=purpose == EmailVerificationToken.Purpose.SIGNUP,
+                )
+                token = EmailVerificationToken.objects.create(user=user, token=f"verify-{purpose}", purpose=purpose)
+                verify_url = "/api/v1/auth/verify-email/"
+                browser = APIClient(raise_request_exception=False)
+                with mock.patch("accounts.sign_in.record_audit_event", side_effect=DatabaseError("audit unavailable")):
+                    failed = browser.post(verify_url, {"token": token.token})
+
+                self.assertEqual(failed.status_code, 500)
+                self.assertNotIn("openzev_access", failed.cookies)
+                self.assertNotIn("openzev_refresh", failed.cookies)
+                user.refresh_from_db()
+                token.refresh_from_db()
+                self.assertTrue(user.is_active)
+                self.assertFalse(user.has_usable_password())
+                self.assertIsNotNone(token.consumed_at)
+                self.assertIsNone(user.last_login)
+                self.assertTrue(AuditEvent.objects.filter(action_type="email.verify", actor_user=user).exists())
+                self.assertFalse(AuditEvent.objects.filter(action_type="auth.login", actor_user=user).exists())
+                self.assertEqual(browser.post(verify_url, {"token": token.token}).status_code, 400)
+
+                self.assertEqual(browser.post(REQUEST_URL, {"email": user.email}).status_code, 202)
+                self.assertEqual(mail.outbox[-1].to, [user.email])
+                reset_token = _token_from_mail(mail.outbox[-1])
+                self.assertEqual(browser.post(CONFIRM_URL, {
+                    "token": reset_token, "new_password": NEW_PASSWORD,
+                }).status_code, 200)
+                login = browser.post(TOKEN_URL, {"email": user.email, "password": NEW_PASSWORD})
+                self.assertEqual(login.status_code, 200)
+                self.assertIn("openzev_access", login.cookies)
+                user.refresh_from_db()
+                self.assertIsNotNone(user.last_login)
+                self.assertEqual(AuditEvent.objects.filter(action_type="auth.login", actor_user=user).count(), 1)
 
 
 class PasswordResetRequestTests(PasswordResetBase):

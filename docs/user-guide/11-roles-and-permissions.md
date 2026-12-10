@@ -584,10 +584,12 @@ access under **ZEV settings → People & access**.
    entering the old one. After the deadline, request a fresh sign-in link.
    An account without a password shows the initial password setup instead.
    Copying a link alone does not change the password.
-3. **Account with a password, or a manager/admin who never set one:** choose **Forgot your password?** on the sign-in
+3. **Account with a password or an active account with independent access:** choose **Forgot your password?** on the sign-in
    page and follow the emailed link (requires working
    [email delivery](10-email-configuration.md)). This proves ownership of the
    account's mailbox and establishes a password for independent access.
+   If a signup or invitation link activated the account but sign-in failed,
+   use this reset to set the first password.
    Without email, or for an account that only uses an external sign-in provider,
    someone with server access verifies the account owner's identity and sets a
    new password on the command line (the user then signs in with it; the

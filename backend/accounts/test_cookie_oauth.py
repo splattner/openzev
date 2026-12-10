@@ -6,13 +6,16 @@ one-time OAuth exchange codes must be consumed exactly once.
 """
 
 from datetime import timedelta
+from unittest.mock import patch
 
 import pytest
+from django.db import DatabaseError
 from django.utils import timezone
 from rest_framework.test import APIClient
 from rest_framework_simplejwt.tokens import RefreshToken
 
 from accounts.models import OAuthExchangeCode
+from audit.models import AuditEvent
 from testing.factories import ParticipantUserFactory
 
 pytestmark = pytest.mark.django_db
@@ -101,6 +104,36 @@ def test_oauth_token_exchange_stamps_last_login():
 
     user.refresh_from_db()
     assert user.last_login is not None
+
+
+@pytest.mark.django_db(transaction=True)
+def test_oauth_exchange_can_retry_after_sign_in_audit_failure():
+    user = ParticipantUserFactory()
+    code = OAuthExchangeCode.objects.create(code="retryable-exchange", user=user)
+    url = "/api/v1/auth/oauth/token-exchange/"
+    client = APIClient(raise_request_exception=False)
+
+    with patch("accounts.sign_in.record_audit_event", side_effect=DatabaseError("audit unavailable")) as audit:
+        failed = client.post(url, {"code": code.code}, format="json")
+    audit.assert_called_once()
+    assert audit.call_args.kwargs["action_type"] == "auth.login"
+    assert failed.status_code == 500
+    assert "openzev_access" not in failed.cookies
+    assert "openzev_refresh" not in failed.cookies
+    user.refresh_from_db()
+    assert user.last_login is None
+    assert not AuditEvent.objects.filter(action_type="auth.login", actor_user=user).exists()
+    assert OAuthExchangeCode.objects.filter(pk=code.pk).exists()
+
+    redeemed = client.post(url, {"code": code.code}, format="json")
+    assert redeemed.status_code == 200
+    assert "openzev_access" in redeemed.cookies
+    assert "openzev_refresh" in redeemed.cookies
+    assert not OAuthExchangeCode.objects.filter(pk=code.pk).exists()
+    assert AuditEvent.objects.filter(action_type="auth.login", actor_user=user).count() == 1
+    user.refresh_from_db()
+    assert user.last_login is not None
+    assert client.post(url, {"code": code.code}, format="json").status_code == 400
 
 
 def test_oauth_token_exchange_rejects_expired_code_and_deletes_it():
