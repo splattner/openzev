@@ -553,9 +553,16 @@ to resolve before consumption; writable users get the edit modal and read-only
 users get the highlight alone. Participant create/edit and delete confirmations
 reset on account, selected community or effective write-capability changes,
 including a switch between two writable communities. Deferred delete callbacks
-check their original scope against the current scope before dispatch. Participant
-create/update/delete completions invalidate the submitting community’s participant
-query; obsolete completions leave replacement drafts and notifications untouched.
+check their original scope against the current scope before dispatch. Successful
+participant writes invalidate related participant, People and access, building,
+community, metering, billing and outbox queries for the affected community and
+shared views. Deletion also invalidates meter lists, charge lists, My Documents
+and all meter assignments. Assignment keys are per meter and deletion cascades
+to assignments. Active queries refetch, including an in-flight first read that
+started before the write succeeded.
+Only completions in the submitting auth session invalidate queries. A community
+switch still allows the original data to refresh. Dialogs and notifications also
+require the original write scope.
 Create/update failures also notify only in their submitting scope. All participant
 write mutations recheck current scope immediately before API dispatch; retained
 submit callbacks are inert after a scope change. Send/copy/revoke onboarding
@@ -565,7 +572,7 @@ onboarding notices clear on account, community or effective write-access changes
 Participants uses ScopeGuard beneath its header; its main query waits for a
 matching selected community record, and its management filter never treats a
 missing selection as all communities. Covered by
-`frontend/tests/participant-write-scope.test.ts`.
+`frontend/tests/participant-write-scope.test.ts` and `frontend/tests/write-invalidation.test.ts`.
 
 ### 8.6 Participant allocation-weight display
 

@@ -34,6 +34,7 @@ import { useWriteScope } from '../lib/useWriteScope'
 import { useManagedZev } from '../lib/managedZev'
 import { useCommunityAccess, useScopeNote } from '../lib/communityAccess'
 import { queryKeys } from '../lib/api/queryKeys'
+import { invalidateParticipantWrite } from '../lib/api/invalidateParticipantWrite'
 import { PageSkeleton } from '../components/PageSkeleton'
 import { useTranslation } from 'react-i18next'
 import { deliverContract } from '../lib/api/inbox'
@@ -56,7 +57,7 @@ export function ParticipantsPage() {
     const queryClient = useQueryClient()
     const { pushToast } = useToast()
     const { dialog, confirm, handleConfirm, handleCancel, isLoading: dialogLoading } = useConfirmDialog()
-    const { user } = useAuth()
+    const { user, isCurrentSession } = useAuth()
     const { settings } = useAppSettings()
     const { selectedZevId, selectedZev, isLoading: scopeLoading } = useManagedZev()
     const { t } = useTranslation()
@@ -98,46 +99,57 @@ export function ParticipantsPage() {
 
     const titleLabelByValue = useMemo(() => getTitleLabelMap(t), [t])
 
+    const submission = { scope, sessionActive: isCurrentSession }
+    type Submission = typeof submission
+
+    function assertParticipantWritable({ scope: submittingScope, sessionActive }: Submission) {
+        assertWritable(submittingScope)
+        if (!sessionActive()) throw new Error(t('common.error'))
+    }
+
     const createMutation = useMutation({
-        mutationFn: ({ payload, scope: submittingScope }: { payload: ParticipantInput; scope: typeof scope }) => {
-            assertWritable(submittingScope)
-            return createParticipant(payload)
+        mutationFn: (variables: Submission & { payload: ParticipantInput }) => {
+            assertParticipantWritable(variables)
+            return createParticipant(variables.payload)
         },
-        onSuccess: (_, variables) => {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(variables.scope.selectedZevId || undefined) })
+        onSuccess: (participant, variables) => {
+            if (!variables.sessionActive()) return
+            invalidateParticipantWrite(queryClient, participant.zev)
             if (!isCurrent(variables.scope)) return
             setShowModal(false)
             pushToast(t('pages.participants.messages.created'), 'success')
         },
         onError: (error, variables) => {
-            if (isCurrent(variables.scope)) pushToast(formatApiError(error, t('pages.participants.messages.createFailed')), 'error')
+            if (variables.sessionActive() && isCurrent(variables.scope)) pushToast(formatApiError(error, t('pages.participants.messages.createFailed')), 'error')
         },
     })
 
     const updateMutation = useMutation({
-        mutationFn: ({ id, payload, scope: submittingScope }: { id: string; payload: Partial<ParticipantInput>; scope: typeof scope }) => {
-            assertWritable(submittingScope)
-            return updateParticipant(id, payload)
+        mutationFn: (variables: Submission & { id: string; payload: Partial<ParticipantInput> }) => {
+            assertParticipantWritable(variables)
+            return updateParticipant(variables.id, variables.payload)
         },
-        onSuccess: (_, variables) => {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(variables.scope.selectedZevId || undefined) })
+        onSuccess: (participant, variables) => {
+            if (!variables.sessionActive()) return
+            invalidateParticipantWrite(queryClient, participant.zev)
             if (!isCurrent(variables.scope)) return
             setEditingId(null)
             setShowModal(false)
             pushToast(t('pages.participants.messages.updated'), 'success')
         },
         onError: (error, variables) => {
-            if (isCurrent(variables.scope)) pushToast(formatApiError(error, t('pages.participants.messages.updateFailed')), 'error')
+            if (variables.sessionActive() && isCurrent(variables.scope)) pushToast(formatApiError(error, t('pages.participants.messages.updateFailed')), 'error')
         },
     })
 
     const deleteMutation = useMutation({
-        mutationFn: ({ id, scope: submittingScope }: { id: string; scope: typeof scope }) => {
-            assertWritable(submittingScope)
-            return deleteParticipant(id)
+        mutationFn: (variables: Submission & { id: string; zevId: string }) => {
+            assertParticipantWritable(variables)
+            return deleteParticipant(variables.id)
         },
         onSuccess: (_, variables) => {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(variables.scope.selectedZevId || undefined) })
+            if (!variables.sessionActive()) return
+            invalidateParticipantWrite(queryClient, variables.zevId, { deleted: true })
             if (!isCurrent(variables.scope)) return
             pushToast(t('pages.participants.messages.deleted'), 'success')
         },
@@ -309,11 +321,11 @@ export function ParticipantsPage() {
         }
 
         if (editingId) {
-            updateMutation.mutate({ id: editingId, payload: { ...payload, zev: selectedZevId }, scope })
+            updateMutation.mutate({ ...submission, id: editingId, payload: { ...payload, zev: selectedZevId } })
             return
         }
 
-        createMutation.mutate({ payload: { ...payload, zev: selectedZevId }, scope })
+        createMutation.mutate({ ...submission, payload: { ...payload, zev: selectedZevId } })
     }
 
     function formatParticipantAddress(participant: Participant): string {
@@ -417,7 +429,7 @@ export function ParticipantsPage() {
             confirmText: t('pages.participants.deleteConfirm'),
             isDangerous: true,
             onConfirm: () => {
-                if (scope.canWrite && isCurrent(scope)) deleteMutation.mutate({ id: participant.id, scope })
+                if (scope.canWrite && isCurrent(scope)) deleteMutation.mutate({ ...submission, id: participant.id, zevId: participant.zev })
             },
         })
     }

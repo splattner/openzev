@@ -1,6 +1,7 @@
 import { act, createElement, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { MemoryRouter } from 'react-router-dom'
+import { MantineProvider } from '@mantine/core'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { waitForCondition } from './helpers/waitForCondition'
@@ -11,12 +12,15 @@ import type { ParticipantToolbar } from '../src/features/participants/Participan
 import type { ComponentProps } from 'react'
 
 const state = vi.hoisted(() => ({
-    zevId: 'A', userId: 1, relation: 'manager', write: vi.fn(), onboardingWrite: vi.fn(), toast: vi.fn(),
+    zevId: 'A', userId: 1, session: 0, relation: 'manager', write: vi.fn(), remove: vi.fn(), onboardingWrite: vi.fn(), toast: vi.fn(),
     form: null as ComponentProps<typeof ParticipantFormModal> | null,
     cards: null as ComponentProps<typeof ParticipantCardsSection> | null,
     toolbar: null as ComponentProps<typeof ParticipantToolbar> | null,
 }))
-vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ user: { id: state.userId, role: 'user' } }) }))
+vi.mock('../src/lib/auth', () => ({ useAuth: () => {
+    const session = state.session
+    return { user: { id: state.userId, role: 'user' }, isCurrentSession: () => session === state.session }
+} }))
 vi.mock('../src/lib/managedZev', () => {
     const useManagedZev = () => ({ selectedZevId: state.zevId, selectedZev: { id: state.zevId, name: state.zevId }, relation: state.relation, isLoading: false })
     return { useManagedZev, useOptionalManagedZev: useManagedZev }
@@ -25,7 +29,7 @@ vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast: state.toast }
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock('../src/lib/appSettings', () => ({ useAppSettings: () => ({ settings: {} }) }))
 vi.mock('../src/lib/api/zev', async importOriginal => ({
-    ...await importOriginal(), createParticipant: state.write, updateParticipant: state.write,
+    ...await importOriginal(), createParticipant: state.write, updateParticipant: state.write, deleteParticipant: state.remove,
     sendOnboardingLink: state.onboardingWrite, getOnboardingLink: state.onboardingWrite, revokeOnboardingLink: state.onboardingWrite,
     fetchParticipants: async () => participants, fetchParticipantGeocodingEnabled: async () => false,
 }))
@@ -55,15 +59,19 @@ const participants = ['A', 'B'].map(zev => ({ id: `p${zev}`, zev, first_name: 'N
 let root: ReturnType<typeof createRoot>
 let client: QueryClient
 let container: HTMLDivElement
-async function render(path = '/participants') {
-    await act(async () => root.render(createElement(MemoryRouter, { initialEntries: [path] },
+function participantRoute(path = '/participants') {
+    return createElement(MantineProvider, null, createElement(MemoryRouter, { initialEntries: [path] },
         createElement(QueryClientProvider, { client }, createElement(ParticipantsPage)),
-    )))
+    ))
+}
+async function render(path?: string) {
+    await act(async () => root.render(participantRoute(path)))
 }
 beforeEach(async () => {
     vi.clearAllMocks()
     state.zevId = 'A'
     state.userId = 1
+    state.session = 0
     state.relation = 'manager'
     container = document.createElement('div')
     document.body.append(container)
@@ -80,7 +88,10 @@ it.each([
     let resolve!: (value: Participant) => void
     let reject!: (error: Error) => void
     state.write.mockReturnValue(new Promise<Participant>((done, fail) => { resolve = done; reject = fail }))
-    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    const periodA = queryKeys.invoices.periodOverview('A', '2026-01-01', '2026-01-31')
+    const periodB = queryKeys.invoices.periodOverview('B', '2026-01-01', '2026-01-31')
+    client.setQueryData(periodA, { rows: [] })
+    client.setQueryData(periodB, { rows: [] })
     act(() => {
         if (mode === 'create') state.toolbar!.onOpenCreateModal()
         else state.cards!.onStartEdit(participants[0])
@@ -104,8 +115,68 @@ it.each([
     expect(draft.value).toBe('B’s unsaved work')
     expect(state.form!.initialParticipant?.id).toBe(mode === 'update' ? 'pB' : undefined)
     expect(state.toast).not.toHaveBeenCalled()
-    if (outcome === 'success') expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.zev.participants('A') })
-    expect(invalidate).not.toHaveBeenCalledWith({ queryKey: queryKeys.zev.participants('B') })
+    expect(client.getQueryState(periodA)?.isInvalidated).toBe(outcome === 'success')
+    expect(client.getQueryState(periodB)?.isInvalidated).toBe(false)
+})
+
+async function startDelete() {
+    act(() => state.cards!.onConfirmDelete(participants[0], 'Name A'))
+    await act(async () => container.querySelector<HTMLButtonElement>('.confirm-dialog .button-danger')!.click())
+    await waitForCondition(() => state.remove.mock.calls.length > 0, 'participant delete submitted')
+}
+
+it('refreshes A’s meters and shared assignments after a delayed delete while B is selected', async () => {
+    const deletion = Promise.withResolvers<void>()
+    state.remove.mockReturnValueOnce(deletion.promise)
+    const metersA = queryKeys.metering.points('A')
+    const metersB = queryKeys.metering.points('B')
+    const assignments = queryKeys.metering.pointAssignments('meter')
+    for (const key of [metersA, metersB, assignments]) client.setQueryData(key, [])
+
+    await startDelete()
+    state.zevId = 'B'
+    await render()
+    await act(async () => deletion.resolve())
+    expect(client.getQueryState(metersA)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(assignments)?.isInvalidated).toBe(true)
+    expect(client.getQueryState(metersB)?.isInvalidated).toBe(false)
+    expect(state.toast).not.toHaveBeenCalled()
+})
+
+it.each([
+    { action: 'create', incomingUser: 2 },
+    { action: 'update', incomingUser: 1 },
+    { action: 'delete', incomingUser: 2 },
+])('discards a delayed $action in the replacement session for user $incomingUser', async ({ action, incomingUser }) => {
+    const save = Promise.withResolvers<Participant>()
+    const deletion = Promise.withResolvers<void>()
+    if (action === 'delete') {
+        state.remove.mockReturnValueOnce(deletion.promise)
+        await startDelete()
+    } else {
+        state.write.mockReturnValueOnce(save.promise)
+        act(() => {
+            if (action === 'create') state.toolbar!.onOpenCreateModal()
+            else state.cards!.onStartEdit(participants[0])
+        })
+        act(() => state.form!.onSubmit({ first_name: 'Saved A' } as ParticipantInput))
+        await waitForCondition(() => state.write.mock.calls.length > 0, 'participant save submitted')
+    }
+    const mutation = client.getMutationCache().getAll()[0]
+    state.userId = incomingUser
+    state.session += 1
+    await act(async () => client.clear())
+    const sharedKeys = [queryKeys.zev.list(), queryKeys.invoices.dashboard(), queryKeys.metering.pointAssignments('meter')]
+    for (const key of sharedKeys) client.setQueryData(key, [])
+    await render()
+
+    await act(async () => {
+        if (action === 'delete') deletion.resolve()
+        else save.resolve(participants[0])
+    })
+    await waitForCondition(() => mutation.state.status === 'success', 'outgoing mutation completed')
+    for (const key of sharedKeys) expect(client.getQueryState(key)?.isInvalidated).toBe(false)
+    expect(state.toast).not.toHaveBeenCalled()
 })
 
 it('closes a successful participant save in the submitting scope', async () => {
@@ -288,8 +359,7 @@ it('rejects a participant write queued before its scope changes', async () => {
     act(() => {
         state.form!.onSubmit({ first_name: 'Queued A' } as ParticipantInput)
         state.zevId = 'B'
-        root.render(createElement(MemoryRouter, null,
-            createElement(QueryClientProvider, { client }, createElement(ParticipantsPage))))
+        root.render(participantRoute())
     })
     await act(async () => undefined)
     expect(state.write).not.toHaveBeenCalled()

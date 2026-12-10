@@ -20,7 +20,6 @@ export async function cacheUpdatedInvoice(queryClient: QueryClient, invoice: Inv
     queryClient.setQueryData(queryKey, invoice)
 }
 
-// Broad prefixes on purpose: a change can touch any community's period overview and cockpit cards.
 export function refreshInvoiceViews(queryClient: QueryClient) {
     const keys = queryKeys.invoices
     for (const queryKey of [
