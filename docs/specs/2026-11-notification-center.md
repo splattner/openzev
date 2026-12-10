@@ -160,7 +160,7 @@ A `dedupe_key` has two meanings, chosen by the registry's `coalesce` flag:
 | `invoice.sent` | `invoices.workflow.record_email_delivery` and `mark_invoice_sent` | only when `sent_at` was empty before (first delivery, not a resend), and the invoice status is `sent` afterwards; recipient is the invoice's participant account. Raised after the inbox delivery so the payload can carry `document_id` |
 | `document.delivered` | `inbox.views.delivery_response`, through `notifications.producers.notify_documents_delivered(delivery.fresh)` | every route that delivers (upload, the three issue endpoints, deliver-contract), for the rows that call wrote (a repeat of an idempotent delivery writes none); an invoice is announced by `invoice.sent` and skipped here; recipients are the participants with a login |
 | `invoice.paid` | `workflow.record_payment` and `workflow.mark_invoice_paid` | when the status becomes `paid` |
-| `metering.data` | `metering.views.ImportView._do_import`, through `notifications.producers.notify_metering_data(log)` | per metering point that received readings of the batch (`MeterReading.import_batch == log.batch_id`); recipients are accounts of participants with an assignment on that point that overlaps the covered days |
+| `metering.data` | `metering.views.ImportView._do_import`, through `notifications.producers.notify_metering_data(log)` | per metering point that received readings of the batch (`MeterReading.import_batch == log.batch_id`); recipients are accounts of participants whose assignment overlaps the covered days. Reversed assignments have no recipients |
 | `import.finished` / `import.failed` | the same place | `import.failed` when no row was imported and the log has errors or `result_status == "rejected"`; otherwise `import.finished` (its `rows_skipped` and `issues` tell a partial failure). The importing account is excluded |
 | `invoices.generated` / `invoices.generation_failed` | `invoices.tasks.generate_zev_invoices_task` | `generated` at the end (with `failed` = participants that failed); `generation_failed` where the task records an aborted batch |
 
@@ -269,8 +269,9 @@ Strings live in all four locale files (`de`, `en`, `fr`, `it`) under `notificati
   404, invisible → 404), read all, unauthenticated 401.
 - `test_producers.py`: `invoice.sent` on first delivery only, not on resend, not for a draft; `invoice.paid`
   from mark-paid and from the closing partial payment; `metering.data` per point, per day, only for
-  participants whose assignment overlaps; an import excludes its uploader; `import.failed` vs
-  `import.finished`; generation task success and abort; transfer import notifies nobody.
+  participants whose assignment overlaps, including a regression for reversed dates.
+  An import excludes its uploader. The tests distinguish `import.failed` from
+  `import.finished`, cover task success and abort, and check that transfers notify nobody.
 - `privacy/test_sweep.py`: the notification step (windows, `0` off, idempotent, dry run).
 - `backups/test_archive.py` coverage tests keep passing with the model excluded.
 

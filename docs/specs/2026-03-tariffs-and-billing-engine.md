@@ -810,7 +810,7 @@ participant invoice reads the same map. Direct single-invoice generation
 builds it on demand and produces the same totals.
 
 `zev.participants.for_billing_period(start, end)` selects unarchived memberships
-with `valid_from <= end` and either an open `valid_to` or `valid_to >= start`.
+that share at least one [civil date](2026-09-swiss-civil-time.md) with the period.
 The queued participant count and the worker
 use this selection even when a member has no assigned meter or no charges.
 The overview and readiness use the same membership dates (invoice lifecycle
@@ -1100,6 +1100,7 @@ either wrong breaks reconciliation:
 calendar month.  A period opening on Jan 15 therefore excludes a participant
 whose validity ended Jan 10 — they receive no invoice for the period, so
 counting them into `N` would leave the community short.
+A reversed membership contributes neither headcount nor weight.
 
 **Participant count source.**  `N` is derived from the ZEV's participants, not
 from which invoices happen to exist.  Generating a single participant's invoice
@@ -1135,10 +1136,10 @@ metering-point-months count from §4.6.2:
 
 **Window ownership of a month.** Every calendar month, every active metering
 point is owned by exactly one assignment window: the one with the latest
-`valid_from` among the windows overlapping that month. The non-overlap rule
-(`MeteringPointAssignment._validate_no_overlap`) allows at most one
-assignment per metering point at any date, so "last to start" is
-unambiguous. Ownership is
+`valid_from` among the windows overlapping the billed part of that month.
+An assignment with reversed dates cannot own a fee. The non-overlap rule
+allows at most one assignment per meter on any date, so "last to start"
+is unambiguous. Ownership is
 what keeps the personal count (§4.6.2) and this community count disjoint by
 construction: each meter-month is billed on exactly one side, named by the
 owning window's `allocation_mode`. A meter whose mode switches mid-month
@@ -2020,6 +2021,7 @@ and the charge API. Listed in [2026-10-variable-charges.md](2026-10-variable-cha
 | Test case | Validates |
 |---|---|
 | Per-month participant counter: stable membership, joiner, leaver, member gone before the window opens, months outside tariff validity, month with nobody active | §4.6.3 denominator, including the billed-window clamp and the absent-rather-than-zero rule |
+| Preloaded reversed membership | Excluded from the monthly headcount and from monthly weights in `test_allocation_weight_helpers.py` |
 | Sole participant carries the whole fee; three carry a third each | §4.6.3 basic split |
 | Shared yearly fee is a twelfth per month | §4.6.3 `monthly_amount` |
 | Joiner's line spans only their own months | §4.6.3 charged-months rule (numerator) |
@@ -2127,11 +2129,11 @@ communities, series renaming and version planning (§3.1).
 | `ProducerCreditVatNotRegisteredTests`, `ProducerCreditVatInclusiveTests` (2 tests each) | Null base, zero charged VAT, local and feed-in credits settle at entered prices. Only `inclusive` grosses the fee and records embedded VAT |
 | `InvoiceSeededVatHistoryTests` (5 tests, seeded via the real migration function) | `registered` 2023 → VAT 0.77/total 10.77 and 2024 → 0.81/10.81 on CHF 10.00 net; `inclusive` 2023/2024 gross 10.77/10.81 with embedded 0.77/0.81 and zero explicit VAT; cross-year period ending 2024 uses `0.0810` for the whole invoice; `not_registered` ignores seeds (10.00, null embedded); pre-2018 periods use the zero fallback in `registered` and `inclusive` |
 
-### Backend (`tariffs/test_pricing.py`) — pricing rules (§4.4, 18 tests)
+### Backend (`tariffs/test_pricing.py`) — pricing rules (§4.4, 20 tests)
 
 | Test class | Validates |
 |---|---|
-| `TestActivity` (3) | `is_active` both ends inclusive, open end never expires; `is_active_during` counts a one-day overlap at either end |
+| `TestActivity` (5) | Inclusive boundaries, open ends and reversed tariff or query dates |
 | `TestVatRate` (3) | `invoice_vat_rate` and `daily_vat_rate` across the 2023/2024 change; 0 when no rate is in force |
 | `TestInputVat` (5) | Input VAT by category and energy type, including the feed-in exception and fixed and shared fees with a stale feed-in type. `with_input_vat` grosses only a bearing tariff. `percentage_base` takes the net base for a bearing percentage tariff and the gross base otherwise. |
 | `TestPriceAt` (7) | dynamic price raised to the floor; negative price stands without one; a gap is `None`; a dynamic tariff needs its series; a static tariff priced by its band, `0` without one; a `band=None` the caller passed is not resolved again |

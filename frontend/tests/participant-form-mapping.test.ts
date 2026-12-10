@@ -144,6 +144,23 @@ describe('participant form mapping', () => {
     expect(input.allocation_weight).toBe('3.0000')
   })
 
+  it.each([
+    ['', true],
+    ['2026-06-10', true],
+    ['2026-06-09', false],
+  ] as const)('checks membership ending on "%s" against its start date', (validTo, accepted) => {
+    const result = participantFormSchema.safeParse({
+      ...defaultParticipantFormValues,
+      first_name: 'Anna',
+      last_name: 'Muster',
+      email: 'a@example.com',
+      valid_from: '2026-06-10',
+      valid_to: validTo,
+    })
+    expect(result.success).toBe(accepted)
+    if (!result.success) expect(result.error.issues[0].path).toEqual(['valid_to'])
+  })
+
   it('accepts an empty allocation_weight (the backend default applies)', () => {
     const result = participantFormSchema.safeParse({
       ...defaultParticipantFormValues,

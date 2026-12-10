@@ -516,6 +516,8 @@ way readings require.
   (500).
 - A non-object entry inside a point's `assignments` (e.g. `[null]` or a string)
   raises `ArchiveError` rather than crashing on `raw.get(...)`.
+- A participant whose `valid_to` precedes `valid_from` fails model validation.
+  The importer reports the `valid_to` error under `participants` and rolls back the import.
 - Duplicate participant source ids are rejected (reported per entry) instead of
   silently rewiring every assignment and invoice to the last match.
 - For a [flat/timed overlap](2026-03-tariffs-and-billing-engine.md#32c-tariffs-with-more-than-two-bands),
@@ -721,7 +723,7 @@ at 50 but the total is not; non-object assignment refused, not a crash;
 duplicate invoice numbers reported, not a crash; manifest missing counts
 refused; manifest with a non-integer count refused; manifest missing a count
 for a declared section refused; manifest with a non-object
-`source_zev` refused; duplicate participant source ids rejected.
+`source_zev` refused. Duplicate participant source ids and reversed membership dates reject the archive.
 
 **`BuildingTransferTests`** (format 6, `test_transfer.py`): buildings, the points' buildings and a
 landowner's building survive a round trip; a format-5 rewrite applies the participant-address rule;

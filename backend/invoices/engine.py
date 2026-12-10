@@ -35,8 +35,11 @@ from allocation.read_model import (
 )
 from allocation.split import split_consumption, split_production
 from allocation.validity import (
+    DateWindow,
     active_during,
     civil_date,
+    date_in_window,
+    date_windows_overlap,
     period_end_exclusive_dt,
     period_start_dt,
     period_window,
@@ -183,32 +186,22 @@ class PeriodReadings(NamedTuple):
 def _assigned_metering_points(zev, meter_types, period_start, period_end, participant=None, allocation_mode=None):
     """Metering points of ``meter_types`` assigned during the period.
 
-    An assignment counts if it began on or before the period ended and had not
-    already finished before it began. Passing ``participant`` narrows this to
-    one member; omitting it covers the whole community. Passing
-    ``allocation_mode`` narrows to metering points with at least one matching
-    assignment in the period — the per-reading gate still decides whether a
-    *specific* reading's window actually matches, since one meter's mode can
-    change mid-period (§7.3).
+    One assignment must match the period, holder and mode filters.
+    Each reading is still checked on its civil date (§7.3).
 
     Bidirectional points appear in both the consumption and production sets,
     which is how a single meter can feed the pool and draw from it.
     """
-    filters = {
-        "zev": zev,
-        "meter_type__in": meter_types,
-    }
+    assignments = MeteringPointAssignment.objects.filter(
+        metering_point_id=models.OuterRef("pk"),
+    ).active_during(period_start, period_end)
     if participant is not None:
-        filters["assignments__participant"] = participant
+        assignments = assignments.filter(participant=participant)
     if allocation_mode is not None:
-        filters["assignments__allocation_mode"] = allocation_mode
-    # Overlap predicate on the assignments relation (not the row itself,
-    # so active_during() does not apply).
-    filters["assignments__valid_from__lte"] = period_end
-    return MeteringPoint.objects.filter(**filters).filter(
-        models.Q(assignments__valid_to__isnull=True)
-        | models.Q(assignments__valid_to__gte=period_start)
-    ).distinct()
+        assignments = assignments.filter(allocation_mode=allocation_mode)
+    return MeteringPoint.objects.filter(
+        models.Exists(assignments), zev=zev, meter_type__in=meter_types,
+    )
 
 
 def _readings_in_period(metering_points, start_dt, end_dt, direction):
@@ -311,7 +304,7 @@ def _billable_readings(
     share_by_date = {
         day: participant.allocation_weight / weight_sum
         for day, weight_sum in readings.weight_sum_by_date.items()
-        if weight_sum and _overlaps(participant.valid_from, participant.valid_to, day, day)
+        if weight_sum and date_in_window(day, participant.valid_from, participant.valid_to)
     }
 
     for queryset, is_production, is_community, gap in (
@@ -999,9 +992,8 @@ def _last_overlapping_window(windows: list[tuple], month_start: date, month_end:
     with the latest ``valid_from`` among those overlapping that range, or
     ``None`` if none overlaps it.
 
-    The non-overlap rule (``MeteringPointAssignment._validate_no_overlap``)
-    allows at most one window per metering point at any date, so "last to
-    start" is unambiguous.  This is the tie-break that keeps the personal
+    At most one assignment can cover a meter on any date, so "last to
+    start" is unambiguous. This is the tie-break that keeps the personal
     and community per-metering-point counts disjoint when a mode switch — or
     a holder change — falls inside a month: the last window to start owns
     the whole month, billed on whichever side it names.  §4.6.1 already
@@ -1010,7 +1002,7 @@ def _last_overlapping_window(windows: list[tuple], month_start: date, month_end:
     """
     best: tuple[date, object, object] | None = None
     for valid_from, valid_to, mode, participant_id in windows:
-        if valid_from > month_end or (valid_to is not None and valid_to < month_start):
+        if not date_windows_overlap(valid_from, valid_to, month_start, month_end):
             continue
         if best is None or valid_from > best[0]:
             best = (valid_from, mode, participant_id)
@@ -1116,11 +1108,6 @@ def _count_community_metering_points_by_month(zev: Zev, tariff: Tariff, period_s
     return counts
 
 
-def _overlaps(valid_from: date, valid_to: date | None, start: date, end: date) -> bool:
-    """Whether a ``valid_from``/``valid_to`` window touches ``start``..``end``."""
-    return valid_from <= end and (valid_to is None or valid_to >= start)
-
-
 def _months_between(overlap_start: date, overlap_end: date):
     """Yield ``(month, billed_from, billed_to)`` across ``overlap_start``..``overlap_end``.
 
@@ -1188,7 +1175,7 @@ def _count_active_participants_by_month(
         # would leave the community short.
         active = sum(
             1 for valid_from, valid_to, _weight in windows
-            if _overlaps(valid_from, valid_to, billed_from, billed_to)
+            if date_windows_overlap(valid_from, valid_to, billed_from, billed_to)
         )
         if active:
             counts[month] = active
@@ -1251,7 +1238,7 @@ def _allocation_weight_sum_by_month(
     for month, billed_from, billed_to in months:
         total = sum(
             (weight for valid_from, valid_to, weight in windows
-             if _overlaps(valid_from, valid_to, billed_from, billed_to)),
+             if date_windows_overlap(valid_from, valid_to, billed_from, billed_to)),
             Decimal("0"),
         )
         if total > 0:
@@ -1278,16 +1265,14 @@ def _allocation_weight_sum_by_date(
         windows = _participant_weight_windows(zev, period_start, period_end)
 
     sums: dict[date, Decimal] = {}
-    cursor = period_start
-    while cursor <= period_end:
+    for day in DateWindow(period_start, period_end).days():
         total = sum(
             (weight for valid_from, valid_to, weight in windows
-             if valid_from <= cursor and (valid_to is None or valid_to >= cursor)),
+             if date_in_window(day, valid_from, valid_to)),
             Decimal("0"),
         )
         if total > 0:
-            sums[cursor] = total
-        cursor += timedelta(days=1)
+            sums[day] = total
 
     return sums
 
@@ -1579,7 +1564,7 @@ def _price_fixed_fees(
                 for month, billed_from, billed_to in _billable_months(tariff, period_start, period_end):
                     count = community_counts.get(month)
                     denominator = weight_sums.get(month)
-                    if not count or not denominator or not _overlaps(
+                    if not count or not denominator or not date_windows_overlap(
                         participant.valid_from, participant.valid_to, billed_from, billed_to
                     ):
                         continue
@@ -1602,7 +1587,7 @@ def _price_fixed_fees(
             charged_months = 0
             for month, billed_from, billed_to in _billable_months(tariff, period_start, period_end):
                 denominator = shares.get(month)
-                if not denominator or not _overlaps(
+                if not denominator or not date_windows_overlap(
                     participant.valid_from, participant.valid_to, billed_from, billed_to
                 ):
                     continue

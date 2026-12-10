@@ -2262,6 +2262,10 @@ fields written through — `kind`, `title`, `first_name`, `last_name`,
   automatically.").
 - `email` is required (even though the model allows blank).
 - A person needs `last_name`, an organisation `organisation_name`.
+- `Participant.clean()` and the API reject an end before the start. On create
+  or a date edit, the API returns HTTP 400 on `valid_to`. A partial edit uses
+  the stored value of the omitted date. A same-day membership or a cleared
+  end date is valid.
 - A non-admin may not edit a row whose account has its own login (§8.2).
 
 ### 13.4 ZevSerializer / ZevDetailSerializer
@@ -2416,7 +2420,7 @@ HTTP redirects, trusted forwarded HTTPS with HSTS, spoofed forwarded HTTPS,
 and actual Gunicorn parsing into Django security middleware with disabled
 proxy trust and conflicting legacy scheme headers.
 
-**`zev/tests.py`** (32 test classes):
+**`zev/tests.py`** (33 test classes)
 
 | Class | Tests | Description |
 |---|---|---|
@@ -2424,12 +2428,12 @@ proxy trust and conflicting legacy scheme headers.
 | `ParticipantEndpointRestrictionTests` | 7 | Participant cannot access ZEV/participant lists; can list own metering points; cannot create/update/delete metering points; cannot access assignments |
 | `ZevCreationWizardTests` | 6 | Non-admin cannot create ZEV; admin wizard rejects an invalid IBAN and an IBAN without the owner address; creates ZEV + owner + participant + assignments keeping the ZEV's own postal code apart from the owner's; payload persists normalized `bank_iban` + `bank_name` |
 | `ZevSelfSetupTests` | 3 | Self-setup persists `bank_iban` + `bank_name` on the created ZEV (owner participant created); an IBAN without the required owner address is rejected without creating the ZEV; falsy-but-valid JSON address values reach serializer validation without being replaced as missing |
-| `ParticipantAccountLifecycleTests` | 3 | `test_create_participant_creates_a_passwordless_account`; `test_update_participant_saves_contact_details`; `test_send_onboarding_link_emails_a_link_and_stays_passwordless` |
+| `ParticipantAccountLifecycleTests` | 5 | Account creation, contact updates, onboarding, date order on create and partial edits |
 | `AdminCanEditOwnerParticipantTests` | 4 | `test_admin_can_edit_the_owner_participant_address` preserves access; `test_editing_the_participant_leaves_a_privileged_login_alone` preserves account identity; `test_onboarding_link_leaves_roles_alone_and_keeps_privileged_logins` refuses protected accounts and emails eligible ones; `test_zev_owner_cannot_edit_their_own_owner_participant_record` enforces the admin edit guard |
 | `ParticipantAccountLinkingTests` | 8 | Admin can link/unlink accounts (unlink leaves the role); an account may hold several participant rows; an admin account cannot be linked; admin can create-and-link a passwordless account via onboarding link, even without email; owner can obtain an onboarding link for their participant; non-admin cannot link existing accounts |
 | `ZevOwnerRoleSyncTests` | 1 | Owner transfer promotes new owner, demotes previous |
 | `MeteringPointAssignmentValidationTests` | 9 | Unique assignment, no overlaps, historical OK, open-end blocks future, dates within participant window, self-update OK |
-| `AssignmentSaveOverlapGuardTests` | 5 | Overlap guard on save path |
+| `AssignmentSaveOverlapGuardTests` | 9 | Date order, ISO date input and overlap guards on full and partial saves |
 | `SeedDemoAssignmentReseedTests` | 1 | Demo seed re-creates assignments |
 | `SeedDemoSecondCommunityTests` | 5 | ZEV upsert is idempotent and refreshes config drift; legacy flagship name is renamed, not duplicated; other-owner legacy names untouched; each community carries the config its name implies; previous-month helper returns the complete prior month |
 | `SeedDemoSecondCommunitySeedTests` | 2 | Second community seeds a closed and an open month; re-seeding the second community is idempotent |

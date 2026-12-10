@@ -255,7 +255,7 @@ def _measured_self_consumption_rate(zev: Zev) -> Decimal | None:
 def build_prefill(zev: Zev) -> FeasibilityPrefill:
     today = dt.date.today()
 
-    active_participants = list(active_on(zev.participants, today))
+    active_participants = list(zev.participants.active_on(today))
     summaries = _reading_summaries_by_participant(active_participants)
 
     participants = []

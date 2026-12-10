@@ -102,6 +102,16 @@ instants. It already depends only on the stdlib and Django; it adds
 | `wall_clock` | `(ts: datetime) -> datetime` | `ts.astimezone(business_tz())`; naive `ts` returned unchanged (callers that work on synthetic naive datetimes, see §4.2) |
 | `day_length` | `(day: date) -> timedelta` | `period_end_exclusive_dt(day) - period_start_dt(day)`: 23 h, 24 h or 25 h |
 
+`DateWindow(start, end=None)` includes both civil dates. An absent end is
+open-ended. Reversed windows are empty. Convert timestamps with `civil_date`
+before testing membership. Iterating `days()` requires a finite end.
+
+Participant and assignment querysets preserve the related manager's ZEV or
+meter filter. Use `active_on(day)` for one date and `active_during(start, end)`
+for overlap. An explicit `None` end includes future windows. Reversed bounds
+on either side match nothing, including dates from an outer query in a
+participant export.
+
 `invoices.engine._utc_date` is removed; all its call sites use `civil_date`.
 `tariffs.dynamic.services.local_civil_day_window` is removed; its callers use
 `period_window`, which now computes the same thing.
@@ -630,6 +640,8 @@ Tests that encoded UTC days or hours now express the same intent in Swiss time:
 - `invoices/test_pdf.py`: `test_hourly_profile_buckets_by_stored_hour_not_localtime`
   → `test_hourly_profile_buckets_by_swiss_hour`;
   `test_period_window_uses_utc_not_local_tz` → `test_period_window_uses_swiss_civil_days`.
+- `allocation/test_validity.py` covers endpoints, empty windows, leap days and finite iteration.
+- `zev/test_validity_queries.py` covers related managers, date bounds and outer-query expressions.
 - `allocation/tests.py`: shared `TS` is Zurich-aware;
   `test_matching_uses_the_utc_civil_date_of_the_timestamp` →
   `test_matching_uses_the_swiss_civil_date_of_the_timestamp`.

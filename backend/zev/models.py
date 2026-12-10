@@ -1,7 +1,7 @@
 import uuid
 from datetime import date
 from decimal import Decimal
-from django.db import models, transaction
+from django.db import models, router, transaction
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
@@ -9,7 +9,7 @@ from django.db.models.signals import pre_delete
 from django.dispatch import receiver
 from django.utils import timezone
 
-from allocation.validity import active_during
+from allocation.validity import ValidityQuerySet
 from .iban import INVALID_IBAN_MESSAGE, is_valid_iban, normalize_iban
 
 
@@ -292,7 +292,14 @@ class Zev(models.Model):
         return num
 
 
-class ParticipantManager(models.Manager):
+def validity_date_errors(start, end):
+    """Field errors for an otherwise well-formed pair of civil dates."""
+    if isinstance(start, date) and isinstance(end, date) and end < start:
+        return {"valid_to": "valid_to must be on or after valid_from."}
+    return {}
+
+
+class ParticipantManager(models.Manager.from_queryset(ValidityQuerySet)):
     """Participants always come with their party: almost every read of a
     participant reads its name or address (ADR 0028)."""
 
@@ -301,7 +308,7 @@ class ParticipantManager(models.Manager):
 
     def for_billing_period(self, start: date, end: date, *, include_archived=False):
         """Select invoice recipients, or all bearers for historical allocation."""
-        members = active_during(self, start, end)
+        members = self.active_during(start, end)
         return members if include_archived else members.filter(anonymized_at__isnull=True)
 
 
@@ -570,6 +577,8 @@ class Participant(models.Model):
 
     def clean(self):
         super().clean()
+        if errors := validity_date_errors(self.valid_from, self.valid_to):
+            raise ValidationError(errors)
         if self.party_id is not None and self.zev_id is not None and self.party.zev_id != self.zev_id:
             raise ValidationError({"party": "The party belongs to another ZEV."})
         previous = Participant.objects.filter(pk=self.pk).values("user_id", "party_id").first()
@@ -1044,6 +1053,8 @@ class MeteringPointAssignment(models.Model):
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    objects = ValidityQuerySet.as_manager()
+
     class Meta:
         ordering = ["-valid_from", "-created_at", "id"]
         constraints = [
@@ -1054,63 +1065,57 @@ class MeteringPointAssignment(models.Model):
         ]
 
     def clean(self):
-        if not self.participant_id or not self.metering_point_id or not self.valid_from:
+        self._validate_assignment_window(check_participant=True)
+
+    def _validate_assignment_window(self, *, check_participant=False, using=None):
+        """Reject reversed dates and overlapping assignments on the same meter."""
+        if not self.metering_point_id or not self.valid_from:
             return
-
-        errors = {}
-
-        if self.participant.zev_id != self.metering_point.zev_id:
-            errors["participant"] = "Participant must belong to the same ZEV as the metering point."
-        if self.valid_to and self.valid_to < self.valid_from:
-            errors["valid_to"] = "valid_to must be on or after valid_from."
-
-        if self.valid_from < self.participant.valid_from:
-            errors["valid_from"] = (
-                f"Assignment valid_from cannot be before the participant's "
-                f"valid_from ({self.participant.valid_from})."
-            )
-        if self.valid_to and self.participant.valid_to and self.valid_to > self.participant.valid_to:
-            errors["valid_to"] = (
-                f"Assignment valid_to cannot be after the participant's "
-                f"valid_to ({self.participant.valid_to})."
-            )
-
+        start = self._meta.get_field("valid_from").to_python(self.valid_from)
+        end = self._meta.get_field("valid_to").to_python(self.valid_to)
+        errors = validity_date_errors(start, end)
+        if check_participant and self.participant_id:
+            if self.participant.zev_id != self.metering_point.zev_id:
+                errors["participant"] = "Participant must belong to the same ZEV as the metering point."
+            if start < self.participant.valid_from:
+                errors["valid_from"] = (
+                    f"Assignment valid_from cannot be before the participant's "
+                    f"valid_from ({self.participant.valid_from})."
+                )
+            if end and self.participant.valid_to and end > self.participant.valid_to:
+                errors["valid_to"] = (
+                    f"Assignment valid_to cannot be after the participant's "
+                    f"valid_to ({self.participant.valid_to})."
+                )
         if errors:
             raise ValidationError(errors)
 
-        self._validate_no_overlap()
-
-    def _validate_no_overlap(self):
-        """Reject assignment windows that overlap another assignment of the
-        same metering point.
-
-        Called from ``clean()`` (full validation on the API/admin paths) and
-        from ``save()`` (single-object ORM writes). Overlapping windows would
-        make per-timestamp holder attribution ambiguous, so they are rejected
-        at write time rather than left for the allocation runtime to refuse
-        (ADR 0013).
-        """
-        if not self.metering_point_id or not self.valid_from:
-            return
-        existing = MeteringPointAssignment.objects.filter(metering_point=self.metering_point)
-        if self.pk:
-            existing = existing.exclude(pk=self.pk)
-        overlap_exists = active_during(
-            existing, self.valid_from, self.valid_to or date.max
-        ).exists()
-        if overlap_exists:
+        existing = MeteringPointAssignment.objects.using(using).filter(metering_point_id=self.metering_point_id)
+        if existing.exclude(pk=self.pk).active_during(start, end).exists():
             raise ValidationError("A metering point can only have one active assignment at a time.")
 
     def save(self, *args, **kwargs):
-        """Enforce the non-overlap rule on single-object ORM writes.
+        """Check the window being written. Full validation also checks the holder."""
+        using = kwargs.get("using") or router.db_for_write(type(self), instance=self)
+        kwargs["using"] = using
+        if kwargs.get("update_fields") is None:
+            self._validate_assignment_window(using=using)
+            return super().save(*args, **kwargs)
 
-        Only the overlap rule runs here: the other ``clean()`` rules
-        (cross-ZEV participant, participant validity containment,
-        ``valid_to >= valid_from``) still require ``full_clean()``, so they
-        are enforced on the API/admin paths.
-        """
-        self._validate_no_overlap()
-        super().save(*args, **kwargs)
+        fields = kwargs["update_fields"] = frozenset(kwargs["update_fields"])
+        changed = fields & {"valid_from", "valid_to", "metering_point_id"}
+        if "metering_point" in fields:
+            changed = changed | {"metering_point_id"}
+        if not changed:
+            return super().save(*args, **kwargs)
+
+        # Unwritten fields may be dirty or stale. Keep the stored bounds stable until the update.
+        with transaction.atomic(using=using):
+            current = type(self).objects.using(using).select_for_update().get(pk=self.pk)
+            for field in changed:
+                setattr(current, field, getattr(self, field))
+            current._validate_assignment_window(using=using)
+            return super().save(*args, **kwargs)
 
     def __str__(self):
         valid_to = self.valid_to.isoformat() if self.valid_to else "open"

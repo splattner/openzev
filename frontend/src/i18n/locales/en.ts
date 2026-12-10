@@ -2364,6 +2364,7 @@ export const en = {
             validation: {
                 nameRequired: 'Enter the first and last name.',
                 organisationNameRequired: 'An organisation needs a name.',
+                dateRange: 'The end date must be on or after the start date.',
                 allocationWeightPositive: 'Allocation weight must be a positive number.',
             },
             warnings: {

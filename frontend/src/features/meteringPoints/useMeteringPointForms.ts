@@ -124,10 +124,7 @@ export type NextAssignmentGuidance = {
 }
 
 /**
- * Guidance for creating the *next* assignment on a meter that may already
- * have assignment history (e.g. a tenant handover). Mirrors the backend's
- * non-overlap rule (`MeteringPointAssignment._validate_no_overlap`): an
- * open-ended assignment blocks any later one, so it must be closed first.
+ * An open-ended assignment blocks a later handover until it is closed.
  */
 export function getNextAssignmentGuidance(assignments: MeteringPointAssignment[], todayIso: string): NextAssignmentGuidance {
   const hasOpenEndedAssignment = assignments.some((assignment) => !assignment.valid_to)

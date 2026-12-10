@@ -30,7 +30,7 @@ from tariffs.models import BillingMode, EnergyType, SplitKey, TariffCategory
 from testing import factories
 from zev.models import AllocationMode, MeteringPoint, MeteringPointAssignment, MeteringPointType
 
-from .engine import InvoiceGenerationContext, generate_invoice, generate_invoices_for_zev
+from .engine import InvoiceGenerationContext, _assigned_metering_points, generate_invoice, generate_invoices_for_zev
 from testing.helpers import authenticate, create_managed_zev
 
 pytestmark = pytest.mark.django_db
@@ -120,6 +120,7 @@ class SharedConsumptionSplitTests(_SharedMeteringBase, TestCase):
         alice = self._participant("Alice Muster", weight="1")
         bob = self._participant("Bob Beispiel", weight="3", valid_to=JAN_END)
         self._participant("Future Member", valid_from=date(2026, 2, 1))
+        self._participant("Reversed Member", valid_from=JAN_END, valid_to=JAN)
         meter = self._mp(MeteringPointType.CONSUMPTION, "CH-SM-BATCH")
         self._assign(meter, alice, JAN, mode=AllocationMode.COMMUNITY)
         self._consumption(meter, date(2026, 1, 5), "10")
@@ -294,6 +295,26 @@ class SharedProductionSplitTests(_SharedMeteringBase, TestCase):
 
 
 class MixedWindowAndTimingTests(_SharedMeteringBase, TestCase):
+    def test_meter_selection_requires_one_matching_assignment(self):
+        alice = self._participant("Alice Muster")
+        bob = self._participant("Bob Beispiel")
+        meter = self._mp(MeteringPointType.CONSUMPTION, "CH-SM-HANDOVER")
+        self._assign(meter, alice, JAN, date(2026, 1, 10), mode=AllocationMode.COMMUNITY)
+        self._assign(meter, bob, date(2026, 1, 16))
+
+        period = (self.zev, [meter.meter_type], date(2026, 1, 11), JAN_END)
+        self.assertFalse(_assigned_metering_points(*period, participant=alice).exists())
+        self.assertFalse(_assigned_metering_points(*period, allocation_mode=AllocationMode.COMMUNITY).exists())
+        self.assertEqual(list(_assigned_metering_points(*period, participant=bob)), [meter])
+
+        month = (self.zev, [meter.meter_type], JAN, JAN_END)
+        self.assertFalse(_assigned_metering_points(
+            *month, participant=bob, allocation_mode=AllocationMode.COMMUNITY,
+        ).exists())
+        self.assertEqual(list(_assigned_metering_points(
+            *month, participant=bob, allocation_mode=AllocationMode.PERSONAL,
+        )), [meter])
+
     def test_shared_meter_part_of_period_only_shares_that_window(self):
         alice = self._participant("Alice Muster", weight="1")
         bob = self._participant("Bob Beispiel", weight="1")
@@ -394,6 +415,19 @@ class MixedWindowAndTimingTests(_SharedMeteringBase, TestCase):
 
 
 class PerMeteringPointCommunityFeeTests(_SharedMeteringBase, TestCase):
+    def test_reversed_community_assignment_cannot_take_the_personal_meter_fee(self):
+        alice = self._participant("Alice Muster")
+        bob = self._participant("Bob Beispiel")
+        meter = self._mp(MeteringPointType.CONSUMPTION, "CH-SM-REVERSED")
+        self._assign(meter, alice, JAN, date(2026, 1, 15))
+        legacy = self._assign(meter, bob, date(2026, 1, 16), mode=AllocationMode.COMMUNITY)
+        meter.assignments.filter(pk=legacy.pk).update(valid_to=date(2026, 1, 14))
+        self._mp_fee_tariff(price="10.00")
+
+        alice_fees = self._fee_items(generate_invoice(alice, JAN, JAN_END))
+        self.assertEqual([item.total_chf for item in alice_fees], [Decimal("10.00")])
+        self.assertEqual(self._fee_items(generate_invoice(bob, JAN, JAN_END)), [])
+
     def test_per_metering_point_fee_splits_shared_meters_and_excludes_holder(self):
         alice = self._participant("Alice Muster", weight="1")
         bob = self._participant("Bob Beispiel", weight="1")
