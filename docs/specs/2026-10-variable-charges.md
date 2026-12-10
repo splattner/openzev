@@ -131,28 +131,25 @@ Shares come from `split_charge(amount, split_key, bearers)`. For participant *p*
 A share is quantized to `0.01` with `ROUND_HALF_UP`. A share that rounds to `0.00` yields no line.
 No bearer (`n == 0`, or `Σw == 0`) yields no line for anybody and is reported by readiness.
 
-### 4.3 Engine integration (`invoices/engine.py`)
+### 4.3 Engine integration (`invoices/engine.py`, `invoices/pricing.py`)
 
-`ItemAccumulator` is keyed by tariff (group key, `bears_input_vat`, sort order, item type
-and description all read the tariff), so charges do **not** go through it. Instead:
-
-1. After `_build_item_payloads(...)`, `generate_invoice` reads
-   `generation_context.charge_lines(zev, participant.pk)`: the `ChargeLine(charge, total_chf, shared)`
-   entries of charges with `period_start <= charge_date <= period_end` that the participant bears
-   (`invoices/charges.py::charge_lines_by_participant`: one charge query with
-   `prefetch_related("participants")`, one participants query).
-2. `charges_chf = Σ line.total_chf`. `subtotal = subtotal + charges_chf`.
-3. `pass_through_chf = Σ pass_through lines`; `vat_base_chf = subtotal − producer_credit_chf −
-   pass_through_chf` (§4.4). `Invoice.pass_through_chf` (`Decimal(10,2)`, default 0, migration
-   `0027_invoice_pass_through`) records it, for `registered` ZEVs only, so the PDF can list it apart
-   from producer credits.
-4. `InvoiceItem` rows are created for each line, appended after the tariff items:
+1. After rounding tariff lines, `price_invoice` consumes
+   `generation_context.charge_amounts(zev, participant.pk)`. The first iteration
+   loads charges dated within the inclusive invoice period through
+   `charge_lines_by_participant`. The context
+   caches the resulting `ChargeLine(charge, total_chf, shared)` entries per participant.
+2. Each `ChargeAmount(total_chf, pass_through)` adds its share to the subtotal.
+   Registered ZEVs exclude pass-through shares from the VAT base (§4.4) and
+   record their sum in `Invoice.pass_through_chf` (`Decimal(10,2)`, default 0,
+   migration `0027_invoice_pass_through`).
+3. `generate_invoice` uses the same cached `charge_lines(zev, participant.pk)`
+   to append one `InvoiceItem` per charge after the tariff lines.
 
 | `InvoiceItem` field | Value |
 |---|---|
 | `item_type` | `FEE` |
 | `tariff_category` | `other` |
-| `description` | charge description, plus a translated suffix when more than one participant bears it (`charge_shared_marker`: "share of community costs" in de/fr/it/en, mirroring `shared_monthly_*`) |
+| `description` | charge description, plus a translated suffix when more than one participant bears it (`charge_shared` in de/fr/it/en) |
 | `quantity_kwh` | `1` |
 | `unit` | `flat` |
 | `unit_price_chf` | the share (the column is `Decimal(13,5)`, migration `invoices.0028`, so a share of CHF 1,000 or more fits) |
@@ -162,10 +159,6 @@ and description all read the tariff), so charges do **not** go through it. Inste
 `InvoiceItem` carries no foreign key to `Charge`. An invoice is a finished document (same stance as
 `tariff_category` in `zev/transfer/schema.py`): later edits or deletion of the charge never alter
 it.
-
-`InvoiceGenerationContext` gains `charge_lines(zev, participant_id)`, which loads every charge of the
-period once (`charge_lines_by_participant`) and serves the whole batch from it; the single-invoice
-path builds a context of its own and so reads the same data.
 
 ### 4.4 VAT
 
@@ -296,12 +289,12 @@ target display is the description; metadata carries `zev_id` and `charge_date`.
 
 ## 6. Async and integration behavior
 
-No new task. `generate_invoices_for_zev` and `generate_invoice` are unchanged except for the charge
-step; failures stay isolated per participant (ADR 0011). The charge endpoints take no row locks (§4.5 is a check, not a lock): a charge written in the instant
-between a generation reading the period's charges and an approval can miss that invoice. This is
-accepted because the `charges` readiness step then asks for the draft to be regenerated (the charge's
-`updated_at` is newer than the draft's `created_at`), and an approved invoice is corrected, not
-edited (ADR 0037).
+A batch shares one charge snapshot. The first invoice to finish tariff
+pricing loads it, including edits committed while pricing its readings.
+Later edits can miss the snapshot because charge writes do not take the
+generation lock. Readiness checks line counts, amounts and timestamps
+(§4.5). A VAT-only edit made after the snapshot but before draft creation
+can escape those checks. Issued invoices require correction (ADR 0037).
 
 **Transfer archive.** New section `charges` (`SECTION_CHARGES`, file `charges.json`), ordered after
 `tariffs`, depending on `participants`. Row: `{"id", <CHARGE_FIELDS>, "participant_ids": [...]}`,
@@ -431,6 +424,8 @@ stays the four values. `ReadinessStep` key union gains `'charges'`.
   consumption gets an invoice holding only the charge.
 - VAT: `registered` + `taxable` adds VAT; `pass_through` excluded from `vat_base_chf`;
   `not_registered` and `inclusive` bill as entered with `embedded_vat_chf` unchanged.
+- `invoices/test_pricing_persistence.py` — `test_charge_vat_edit_during_reading_pricing_reaches_the_draft`
+  checks that a concurrent PostgreSQL edit changes the VAT treatment before the first charge snapshot.
 - Freeze: `PATCH`/`DELETE` of a locked charge → 409; create for a date any issued invoice of the ZEV covers →
   400, also when that invoice is not a bearer's; editing the charge after issue never changes the issued invoice.
 - API: ZEV scoping, role matrix (owner/manager/participant/guest), disabled ZEV writes refused,

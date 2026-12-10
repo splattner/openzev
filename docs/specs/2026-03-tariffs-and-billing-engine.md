@@ -595,31 +595,40 @@ produced by the engine:
 | `total_feed_in_kwh` | Sum of exported energy allocated to this producer |
 | `total_local_sold_kwh` | Sum of locally sold energy allocated to this producer (personal plus community share) |
 | `local_sale_chf` | The producer-credit groups as a positive amount: what the producer was credited for locally sold energy |
-| `local_sale_feed_in_chf` | What the same locally sold kWh would have earned at the feed-in tariff, priced per reading through `TariffResolver.price_at` (fetched series and minimum included) by `_feed_in_value`; null if any such reading has no feed-in tariff or a gap in a fetched series, which never fails billing. Informational: it does not enter any line item, subtotal or VAT. See `2026-09-annual-zev-report.md` |
+| `local_sale_feed_in_chf` | What local sales would earn at the export rates (§4.5.2). Null if any sale cannot be priced, zero if there were no sales. Informational only. See `2026-09-annual-zev-report.md` |
 | `subtotal_chf` | Sum of all line-item totals |
 | `vat_rate` | Resolved VAT rate (decimal fraction, e.g. `0.0810`); 0 unless `vat_mode = registered` |
-| `vat_base_chf` | Under `vat_mode = registered`: `subtotal_chf` minus the producer-credit groups, i.e. what the ZEV itself supplies (§4.8); null otherwise |
+| `pass_through_chf` | Sum of pass-through charge shares for registered ZEVs, zero otherwise (§4.8) |
+| `vat_base_chf` | For registered ZEVs, subtract producer-credit groups and pass-through charges from `subtotal_chf` (§4.8). Null otherwise |
 | `vat_chf` | `(vat_base_chf ?? subtotal_chf) × vat_rate`, rounded to 0.01 |
 | `embedded_vat_chf` | Non-recoverable VAT folded into the line totals under `vat_mode = inclusive`; null otherwise (§4.8) |
-| `total_chf` | `subtotal_chf + vat_chf` |
-| `credit_applied_chf` | Open credit notes of the participant set against the total after VAT (default 0), see §4.9. The derived model property `amount_due_chf` is `max(total_chf − credit_applied_chf, 0)` for a positive total, else `total_chf` |
+| `rounding_chf` | Adjustment for rounding the payable amount to CHF 0.05, zero when disabled (§5.1) |
+| `total_chf` | `subtotal_chf + vat_chf + rounding_chf` |
+| `credit_applied_chf` | Open credit notes of the participant set against the total after VAT (default 0), see §4.9. For positive totals, `amount_due_chf` is `max(total_chf − credit_applied_chf, 0) + due_rounding_chf`. Payouts keep `total_chf` |
 
-**InvoiceItem** (one per tariff per bucket):
+**InvoiceItem** (one per tariff and bucket, optionally split by band, plus one per charge):
 
 | Field | Description |
 |---|---|
 | `item_type` | `local_energy`, `grid_energy`, `feed_in`, `fee`, or `credit` |
-| `tariff_category` | Copied from the tariff's `category` |
-| `description` | Generated from tariff name + billing-mode suffix (see §8) |
-| `quantity_kwh` | Accumulated quantity (kWh or months) |
-| `unit` | `kWh` or `month` |
+| `tariff_category` | Tariff category or `other` for a one-off charge |
+| `description` | Tariff description (§7.2) or charge description with a marker for shared costs |
+| `quantity_kwh` | Accumulated kWh or months, or 1 for a charge |
+| `unit` | `kWh`, `month` or `flat` |
 | `unit_price_chf` | Effective price per unit |
-| `total_chf` | `quantity × unit_price`, rounded to 0.01 |
-| `sort_order` | Deterministic integer for display ordering (see §8.3) |
+| `total_chf` | Tariff line after group rounding (§5) or apportioned charge amount |
+| `sort_order` | Display order (§7.3) |
 
 ---
 
 ## 4. Algorithm: `generate_invoice(participant, period_start, period_end)`
+
+Generation and preview call `invoices.pricing.price_invoice`
+([ADR 0046](../adr/0046-pure-invoice-pricing.md)). The engine streams personal
+consumption, personal production, community consumption, and community
+production, each in timestamp order. Each billable reading carries its stored
+resolution for dynamic price lookups (§4.4.3). The engine uses the returned
+tariff and band IDs to build line descriptions and persist the invoice.
 
 Regeneration refuses partial replacement of an overlapping draft: the new period must contain the entire old period before any pricing or deletion.
 
@@ -645,8 +654,8 @@ Metering points are resolved through **`MeteringPointAssignment`** (not a direct
 
 - **Consumption MPs:** `meter_type ∈ {consumption, bidirectional}`, assigned to participant, assignment window overlaps `[period_start, period_end]`.
 - **Production MPs:** `meter_type ∈ {production, bidirectional}`, same assignment-overlap filter.
-- **ZEV-wide consumption MPs:** all active consumption/bidirectional meters in the ZEV with an assignment overlapping the period.
-- **ZEV-wide production MPs:** all active production/bidirectional meters in the ZEV with an assignment overlapping the period.
+- **Community MPs:** same meter types, with a `COMMUNITY` assignment overlapping the period.
+- **ZEV-wide pools:** every meter of the relevant type, regardless of assignment or active status (ADR 0013).
 
 Assignment overlap condition:
 ```
@@ -654,20 +663,17 @@ assignment.valid_from ≤ period_end
 AND (assignment.valid_to IS NULL OR assignment.valid_to ≥ period_start)
 ```
 
-The overlap condition only *selects* metering points and the ZEV-wide pools.
-Attribution of individual readings to a participant is **per timestamp** (ADR
-0013): a reading is billed to the participant whose assignment is active on
-`reading.timestamp.date()`. Assignments are date-granular (ADR 0001) — a
-reading at 00:30 on `valid_from` day belongs to the new holder, and a reading
-on the last day `valid_to` belongs to the outgoing holder. Readings in an
-assignment gap belong to nobody.
+Overlap selects candidates. The assignment on the reading's Swiss civil
+date determines who pays (§4.3). Both assignment dates are inclusive.
 
 ### 4.2 Collect readings
 
 | Reading set | Metering points | Direction | Time window |
 |---|---|---|---|
-| `participant_readings` | Participant's consumption MPs | `IN` | `period_window(period_start, period_end)`: `[period_start 00:00, period_end+1 00:00)` Europe/Zurich, as UTC instants |
-| `feedin_readings` | Participant's production MPs | `OUT` | same |
+| `participant_consumption` | Participant's consumption MPs | `IN` | `period_window(period_start, period_end)`: `[period_start 00:00, period_end+1 00:00)` Europe/Zurich, as UTC instants |
+| `participant_production` | Participant's production MPs | `OUT` | same |
+| `community_consumption` | Community consumption MPs | `IN` | same |
+| `community_production` | Community production MPs | `OUT` | same |
 | `zev_production_by_ts` | ZEV-wide production MPs | `OUT` | same, grouped by timestamp |
 | `zev_consumption_by_ts` | ZEV-wide consumption MPs | `IN` | same, grouped by timestamp |
 
@@ -700,46 +706,57 @@ ELSE:
 r_grid = participant_kwh − r_local
 ```
 
-Before shared metering points (`SPEC-2026-08-shared-metering-points`), this gate was a plain `participant_at(...) != participant.id` check and every non-matching reading counted as a skipped gap. It is now mode-aware (`assignment_at`, which additionally reports `allocation_mode`) so a `COMMUNITY`-mode assignment's readings — priced once and split by weight in §4.3a — are neither billed to the holder personally nor miscounted as unattributed gap energy. A meter whose mode changes mid-period is billed correctly on both sides: personal readings from a `PERSONAL` window stay attributed to the holder in full, and readings from a later `COMMUNITY` window on the *same* metering point are excluded here and picked up by §4.3a instead — the gate is the only thing preventing double counting, since a community meter's readings legitimately appear in both this participant loop (gated out) and the ZEV-level community loop.
+A meter can appear in both reading sets when its assignment changes mid-period.
+`assignment_at` prevents double billing by selecting the mode at each timestamp.
+Personal readings go to the holder in full. Community readings are split by
+weight and priced per participant (§4.3a). Only unassigned readings count as gaps.
 
-**Key invariant:** at every timestamp, each participant's consumption is split into a **local** portion (energy sourced from ZEV production) and a **grid** portion (energy from the public grid).  The local pool is capped at the lesser of total production and total consumption.  Skipped readings are **excluded from every bill** (ADR 0013): they are not charged to the previous holder, the new holder, or the community; the ZEV-wide pool totals still include them.
+At each timestamp, the **local** pool is the lesser of total production and
+total consumption. The rest of each participant's consumption comes from the **grid**.
 
-**Pool coverage:** the pool is physical — `zev_consumption_at_ts`/`zev_production_at_ts` sum over **every** metering point of the ZEV, with or without an assignment in the period and regardless of the `is_active` flag. A never-assigned meter feeds the pool but is billed to nobody; a deactivated meter (`is_active = False`) still feeds the pool, and its readings are still attributed to its assignment holder — deactivation does not remove a meter from allocation. This matches across the engine, dashboards, PDFs, and annual statement (ADR 0013 pool decision). `is_active` gates nothing in the billing engine at all (§4.6.5) — it is a list/admin status only. A metering point with no assignment overlapping the period still counts in the pool but is billed to nobody; that is a data-quality condition rather than a valid steady state — every metering point should have a holder for each period it has readings (a common-area *Allgemein* meter is assigned to a community / Verwaltung participant), and such holder-less readings are surfaced by the metering data-quality status check.
+The physical totals include **every** ZEV meter, as in dashboards, PDFs and
+annual statements (ADR 0013). Unassigned readings contribute to the pool
+but appear on no bill. Deactivated meters still follow their assignments
+because `is_active` affects inventory only (§4.6.5).
 
 **Assignment matching** uses the *civil date* of the reading's timestamp in Europe/Zurich (`allocation.validity.civil_date(ts)` — raises on a naive datetime), consistent with period, tariff-validity, and completeness conventions (ADR 0026). A reading at 23:45 Swiss time on the day an assignment ends belongs to that day's holder; 00:15 the next day belongs to the next holder, whatever the UTC date.
 
 **Fail-fast contracts** (implemented in `allocation/split.py`): all inputs must be `Decimal` (`TypeError` otherwise) and non-negative (`InvalidAllocationInputError`); a participant's draw above the community's total consumption, a producer's output above the community's total production, or a participant's share above the total in `proportional_share`, raises `InvalidAllocationInputError` — with consistent data these are impossible (the total includes the participant's own reading), so they indicate duplicate readings or the wrong metering-point scope. No arithmetic is clamped silently. All allocation failures (`InvalidAllocationInputError`, and `OverlappingAssignmentWindowsError` from the assignment-window index) derive from `AllocationError` (a `ValueError`), so the billing API reports them as HTTP `400` with the underlying message instead of the `409` reserved for an existing invoice (ADR 0013).
 
-**Gap visibility:** the engine counts skipped readings and their kWh — personal consumption, personal production, community consumption, and community production separately — and logs a warning when any exist, so unattributed energy does not vanish unnoticed. Covered are readings in *intra-period* gaps of metering points assigned somewhere in the period: both reading querysets require an assignment overlapping the period, so a never-assigned meter is not covered here (it surfaces via the metering data-quality status check instead). The four counters partition the gap readings: a meter held both personally and community-wide appears in both querysets, and its gap readings are counted exactly once, on the personal side.
+The engine logs gap counts and kWh separately for each of the four reading
+sets (§4). A gap in both personal and community readings counts once, on
+the personal side. The metering data-quality check flags meters without
+any assignment overlapping the period, which fall outside these queries.
 
 ### 4.3a Community-allocated energy (shared metering points)
 
-A `COMMUNITY`-mode assignment (`SPEC-2026-08-shared-metering-points`) does not change who holds the metering point — `participant` on the assignment stays the holder of record, for provenance — but it changes who pays: the meter's energy is split across every eligible participant by `Participant.allocation_weight` instead of billed to the holder alone.
-
-**Price once, allocate second.** After the personal consumption/production loops (§4.3, §4.5), the engine iterates the ZEV's community-allocated readings once per invoice (per participant, since `generate_invoice` runs per participant):
+For a `COMMUNITY` assignment, `participant` remains the holder of record.
+The engine splits each reading against the physical pool, then prices each
+eligible participant's weighted share.
 
 ```
-FOR EACH community reading (metering points with a COMMUNITY assignment overlapping the period, direction IN):
-    resolution = assignment_at(metering_point_id, ts)
-    IF resolution is None OR resolution.allocation_mode != COMMUNITY:
+FOR EACH reading IN community_consumption:
+    ts = reading.timestamp
+    assignment = assignment_at(reading.metering_point_id, ts)
+    IF assignment is None OR assignment.allocation_mode != COMMUNITY:
         SKIP    (a gap, or this window is personal — billed in §4.3 instead)
 
     day = civil_date(ts)
-    IF NOT (participant.valid_from ≤ day ≤ participant.valid_to or open-ended):
-        SKIP    (a mid-period joiner pays no share of readings before their join date;
-                 a leaver's share stops at their leave date)
+    IF day < participant.valid_from OR (participant.valid_to IS NOT None AND day > participant.valid_to):
+        SKIP
 
-    weight_sum = allocation_weight_sum_by_date[day]   # sum of every eligible participant's weight on that date
-    share      = participant.allocation_weight / weight_sum
+    weight_sum = allocation_weight_sum_by_date.get(day)
+    IF weight_sum is None:
+        SKIP    (no positive total weight)
+    share = participant.allocation_weight / weight_sum
 
-    r_local, r_grid = split against the same ZEV-wide totals used in §4.3
-                      (already physical — they include community meters)
-
-    price each (energy_type, quantity) pair with the SAME tariff resolution as §4.4,
-    but quantity = (r_local or r_grid) × share, and record the line under bucket="shared"
+    r_local, r_grid = split_consumption(reading.energy_kwh, zev_consumption_at_ts, zev_production_at_ts)
+    price positive quantities r_local × share and r_grid × share under bucket="shared" (§4.4)
 ```
 
-The date-granular weight sum (`allocation_weight_sum_by_date`, keyed by calendar date) mirrors `participant_on`'s granularity: a participant active for any part of a date is eligible for that date's full share, and a date with no eligible participant is absent from the map entirely (never zero), so a caller can never divide by it. With every participant's weight at the default `1`, the share is `1 / headcount` — the equal split that would also result from omitting the weight feature.
+`allocation_weight_sum_by_date` sums weights over inclusive membership dates
+and omits days with no positive total. A zero individual weight gives a zero
+share. With all weights at the default `1`, each share is `1 / headcount`.
 
 For a full `generate_invoices_for_zev` run, this map is built once from the
 batch's participant rows and stored in `InvoiceGenerationContext`; every
@@ -754,9 +771,10 @@ the Celery task writes its FAILED audit event (ADR 0011). The build is not
 retried per participant. `SoftTimeLimitExceeded` is never swallowed. An
 empty participant list returns an empty result without building the context.
 
-Community production is allocated with the **same eligibility rule and weights as consumption** — an explicit decision, not a technical necessity; a future meter-specific allocation rule could override it. The local-sold credit accumulates under `bucket="shared_producer_credit"` (kept distinct from `bucket="shared"` so a consumption charge and a production credit under the same local-energy tariff render as two separate lines, mirroring how personal energy already separates `producer_credit` from the default consumption bucket); the feed-in credit uses `bucket="shared"`.
-
-Shared kWh accumulate into the same `total_local_kwh` / `total_grid_kwh` / `total_feed_in_kwh` invoice totals as personal energy — there is no separate "community" total on the `Invoice` model.
+Community production follows the same membership and weighting rules.
+Local sales use `shared_producer_credit` to keep credits separate from
+consumption charges. Exports use `shared`. Invoice kWh totals include both
+personal and shared energy.
 
 ### 4.4 Consumer energy pricing (per timestamp)
 
@@ -887,6 +905,12 @@ For `exported_kwh > 0`: apply all `energy`-mode tariffs with `energy_type = feed
 `feed_in_role` does not change this: an `add_on` tariff (HKN) credits the same
 kWh as a second line beside the `base` remuneration. The role only feeds the
 statutory-premium overlap guard (§3.1.2).
+
+`TariffResolver.feed_in_rates` resolves each production reading at most once.
+With exports, the lookup is required and a dynamic price gap fails billing.
+The same rates price any local-sale comparison. Without an active tariff,
+the engine records exported kWh without a credit. A local sale without a
+feed-in rate makes the comparison unknown.
 
 Both 4.5.1 and 4.5.2 resolve their price through the same `price_at` funnel as
 §4.4.1, so a dynamic `feed_in` tariff (§4.4.3, §3.1.2) credits the export at
@@ -1121,9 +1145,9 @@ counting, leaving it with no behavioural consumer in the engine.
 
 ### 4.7 Item accumulation
 
-All tariff applications use a shared **accumulator map** keyed by `"{tariff_id}:{bucket}"`,
-or by `"{tariff_id}:{bucket}:{period_id}"` when the ZEV sets `itemize_tariff_bands`
-and the tariff has more than one band (§4.7a).
+All tariff applications use a shared **accumulator map** keyed by
+`(tariff_id, bucket, period_id)`. The last component is `None` unless the ZEV
+sets `itemize_tariff_bands` and the tariff has more than one band (§4.7a).
 
 - Default bucket: `"default"` (consumers).
 - Producer-credit bucket: `"producer_credit"` (for local-energy credits on producers).
@@ -1135,8 +1159,8 @@ Each accumulator entry tracks:
 - `unit` (`"kWh"` or `"month"`)
 - `base_total` (for percentage-of-energy tariffs: running sum of `quantity × grid_base_price_sum`)
 - `base_signs` (for percentage-of-energy tariffs: the set of signs, `True` for positive, of the non-zero `base_total` contributions; a zero base adds no sign. Two signs suppress the `Ø` blend, §7.2)
-- `group_key` (the `"{tariff_id}:{bucket}"` the entry rounds against, §5)
-- `period` (the band that priced it, set only when the entry is band-split)
+- `tariff_id` and `bucket` (the group the entry rounds against, §5)
+- `period_id` (the ID of the band that priced it, set only when the entry is band-split)
 
 Zero-quantity + zero-total entries are skipped.
 
@@ -1243,8 +1267,8 @@ means "x % of what the participant would otherwise pay for grid power". Under
 `inclusive` that is the grid price *with* VAT, so the percentage base is
 `Σ price × (1 + rate)` over the active grid `energy` tariffs that bear input VAT
 (the same classifier and the same `period_end` rate as the grossing above), not
-the net sum. Consequences, all in `_price_energy` (the base choice is
-`tariffs.pricing.percentage_base`):
+the net sum. Consequences (`TariffResolver.rates` chooses the base with
+`tariffs.pricing.percentage_base`; `invoices.pricing` applies it):
 
 - The local line itself still gets no VAT added (local energy bears none); only
   its base changes, and `base_rate` — the "65% von CHF 0.3084/kWh" in the line
@@ -1301,23 +1325,25 @@ cascade away and the replacement sees the credit as free. Specified in `2026-10-
 | Line-item `total_chf` | 2 decimal places (`0.01`) | `ROUND_HALF_UP` |
 | Line-item `unit_price_chf` | 5 decimal places (`0.00001`) | `ROUND_HALF_UP` |
 | `subtotal_chf` | 2 decimal places | `ROUND_HALF_UP` |
-| `vat_base_chf` | exact: `subtotal_chf` minus the producer-credit groups | (already rounded) |
+| `vat_base_chf` | `subtotal_chf` minus producer-credit groups and pass-through charges (§4.8) | (already rounded) |
 | `vat_chf` | 2 decimal places | `ROUND_HALF_UP` |
 | `rounding_chf` | the difference to the nearest CHF 0.05 of `subtotal_chf + vat_chf`; `0` unless the ZEV rounds (§5.1) | `ROUND_HALF_UP` to a multiple of 0.05 |
 | `total_chf` | exact: `subtotal_chf + vat_chf + rounding_chf` | (already rounded) |
 
-`unit_price` is back-calculated: `total / quantity` (rounded to 5 dp).  This avoids per-reading rounding drift.
+`unit_price` is back-calculated from the unrounded line total divided by
+quantity (rounded to 5 dp). It retains the rate when group rounding adjusts
+the line total.
 
 `subtotal_chf` is the sum of already-rounded line-item totals.
 
-**Lines round against their group, not individually.** A group is one
-`"{tariff_id}:{bucket}"` — a single line, or that tariff's band lines when
+**Lines round against their group.** A group is one
+`(tariff_id, bucket)` pair — a single line, or that tariff's band lines when
 §4.7a applies. The group's unrounded total is rounded once, and the difference
-against the individually-rounded lines is handed out a centime at a time to
-the lines that lost the most in their own rounding (ties broken by magnitude,
-then position, so the distribution is deterministic). A tariff therefore costs
-the same whether or not its bands are itemised, and the lines still sum to
-`subtotal_chf`.
+against the individually-rounded lines is distributed a centime at a time,
+ranked by absolute rounding error, then line magnitude and input order. The
+band lines sum to the rounded tariff-and-bucket total. Inclusive VAT is applied
+to positive VAT-bearing lines before group rounding, so itemising bands with
+positive and negative amounts can change the group total.
 
 ### 5.1 Rounding to 5 Rappen (`Zev.invoice_rounding`)
 
@@ -1592,10 +1618,10 @@ sort_order = category_rank + energy_type_rank + billing_mode_rank
 | | | | | | | `shared_monthly_fee` | 6 |
 | | | | | | | `shared_yearly_fee` | 7 |
 
-Within the same sort order, items are sorted by `tariff.name` (case-insensitive).
-
-Charge lines use the fixed `CHARGE_SORT_ORDER = 950`, after every tariff line, ordered by
-`charge_date` then creation time.
+Generation sorts tariff lines by rank and case-insensitive tariff name,
+then appends charge lines in charge date, creation time and ID order
+(`CHARGE_SORT_ORDER = 950`). `InvoiceItem.Meta.ordering` sorts stored items by
+`sort_order`, `item_type`, `description` and `id`.
 
 ---
 
@@ -1806,6 +1832,39 @@ The description renders as: `"Surcharge 50% (50% von CHF 0.32/kWh)"` (German).
 ---
 
 ## 13. Test plan
+
+### Backend (`invoices/test_pricing.py`) — invoice arithmetic (17 tests, 24 cases)
+
+These tests use plain readings and a stub rate lookup.
+
+| Test | Asserts |
+|---|---|
+| `test_prices_personal_and_shared_energy_with_fees_and_charges` (3 VAT modes) | kWh, local-sale value and comparison, subtotal, VAT fields, pass-through, 5 Rappen rounding, total, line order, buckets, unit prices and amounts |
+| `test_band_lines_share_one_rounding_target` (2 cases) | Blended and itemised lines share one rounding target |
+| `test_rate_lookups_receive_each_reading_resolution` | Stored resolutions reach the resolver. A mixed reading uses one required lookup for the export credit and comparison |
+| `test_unavailable_feed_in_comparison_leaves_local_sale_value_unknown` | A missing comparison price makes `local_sale_feed_in_chf` null without failing pricing |
+| `test_unavailable_required_export_price_fails_pricing` (4 cases) | Export-only and mixed readings fail if the required lookup raises or returns `None` |
+| `test_export_with_no_configured_feed_in_tariff_leaves_local_sale_comparison_at_zero` | Export kWh counted, comparison `0.00`, no lines |
+| `test_rejects_both_vat_modes_even_at_zero` | `gross_rate` and `vat_rate` together raise |
+| `test_zero_vat_rate_keeps_the_selected_mode` (2 cases) | A zero rate still selects registered or inclusive VAT fields |
+| `test_repeated_adds_for_one_tariff_accumulate_into_a_single_entry` | One entry per tariff and bucket |
+| `test_buckets_keep_a_charge_and_a_credit_apart` | Default and producer-credit buckets stay separate |
+| `test_different_tariffs_never_share_an_entry` | Entries are per tariff |
+| `test_entries_come_back_in_first_seen_order` | Iteration follows first contribution |
+| `test_a_wholly_empty_add_is_dropped` | Zero quantity and zero total add nothing |
+| `test_a_zero_quantity_carrying_a_total_is_kept` | A total without quantity is kept |
+| `test_base_total_accumulates_only_when_supplied` | `base_total` sums only supplied bases |
+| `test_a_zero_base_records_no_sign` | A zero base adds no sign to `base_signs` |
+| `test_the_unit_of_the_first_add_wins` | The first unit is kept |
+
+### Backend (`invoices/test_pricing_persistence.py`) — persisted invoices (2 tests, 3 cases)
+
+- `test_persisted_mixed_meter_invoice` checks weighted energy, banded levies,
+  fees, pass-through postage, VAT and rounded totals under registered and
+  inclusive VAT for a meter that becomes shared after an assignment gap.
+- `test_charge_vat_edit_during_reading_pricing_reaches_the_draft` (PostgreSQL)
+  commits a change from taxable to pass-through on another connection during
+  pricing and checks the persisted pass-through amount, VAT base, VAT and total.
 
 ### Backend (`invoices/test_engine.py`)
 

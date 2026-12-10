@@ -205,19 +205,12 @@ Everything above attributes each reading to **one** participant: whoever held
 the meter at that moment. A common-area meter — stairwell, lift, laundry,
 shared heat pump — measures energy nobody uses alone.
 
-Marking an assignment as
-[Community](04-metering-points.md#shared-common-area-metering-points) changes
-how those readings are billed:
-
-1. **Price once.** The meter's reading is split into local and grid energy
-   against the community pool, and priced with the ordinary tariffs — exactly
-   the same arithmetic as any other meter. Nothing special happens here.
-2. **Allocate second.** The resulting kWh and francs are then divided between
-   every eligible participant by their
-   [allocation weight](03-participant-management.md#allocation-weight).
-
-The holder of record gets no special treatment: they pay their weighted share
-like everybody else.
+For a [Community assignment](04-metering-points.md#shared-common-area-metering-points),
+OpenZEV splits the meter's consumption into local and grid energy. It divides
+each portion among eligible participants by
+[allocation weight](03-participant-management.md#allocation-weight) and
+applies the usual tariffs to each participant's share. The meter holder
+pays their share like everyone else.
 
 **Example — a 12 kWh common-area draw on one day, four participants:**
 

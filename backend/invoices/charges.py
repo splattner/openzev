@@ -29,6 +29,10 @@ class ChargeLine:
     total_chf: Decimal
     shared: bool  # more than one participant bears the charge
 
+    @property
+    def pass_through(self) -> bool:
+        return self.charge.vat_treatment == ChargeVatTreatment.PASS_THROUGH
+
 
 def bearers_among(participants, day: date, allocation: str, selected_ids=()) -> list[Participant]:
     """The members among ``participants`` who bear a charge dated ``day``.
@@ -101,14 +105,6 @@ def charge_lines_by_participant(zev, period_start: date, period_end: date) -> di
                 ChargeLine(charge=charge, total_chf=share, shared=len(bearers) > 1)
             )
     return lines
-
-
-def pass_through_total(lines: list[ChargeLine]) -> Decimal:
-    """The part of the lines that stays out of a registered ZEV's VAT base."""
-    return sum(
-        (line.total_chf for line in lines if line.charge.vat_treatment == ChargeVatTreatment.PASS_THROUGH),
-        Decimal("0"),
-    )
 
 
 def locked_invoice_for(zev, day: date):

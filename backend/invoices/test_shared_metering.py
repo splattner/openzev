@@ -302,6 +302,22 @@ class MixedWindowAndTimingTests(_SharedMeteringBase, TestCase):
         self.assertEqual(alice_invoice.total_grid_kwh, Decimal("15.0000"))
         self.assertEqual(bob_invoice.total_grid_kwh, Decimal("5.0000"))
 
+    def test_community_energy_skips_days_with_no_positive_weight_total(self):
+        alice = self._participant("Alice Muster", valid_from=JAN, weight="0")
+        bob = self._participant("Bob Beispiel", valid_from=date(2026, 1, 16), weight="1")
+        meter = self._mp(MeteringPointType.CONSUMPTION, "CH-SM-ZERO-WEIGHT")
+        self._assign(meter, alice, JAN, mode=AllocationMode.COMMUNITY)
+        self._consumption(meter, date(2026, 1, 5), "10")
+        self._consumption(meter, date(2026, 1, 20), "10")
+        self._grid_tariff()
+
+        alice_invoice = generate_invoice(alice, JAN, JAN_END)
+        bob_invoice = generate_invoice(bob, JAN, JAN_END)
+
+        self.assertEqual(alice_invoice.total_grid_kwh, Decimal("0"))
+        self.assertFalse(alice_invoice.items.exists())
+        self.assertEqual(bob_invoice.total_grid_kwh, Decimal("10"))
+
     def test_leaver_does_not_pay_for_community_energy_after_leave_date(self):
         alice = self._participant("Alice Muster", valid_from=JAN, valid_to=date(2026, 1, 15), weight="1")
         bob = self._participant("Bob Beispiel", valid_from=JAN, weight="1")

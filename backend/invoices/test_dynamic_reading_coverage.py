@@ -237,7 +237,7 @@ def test_rate_cache_distinguishes_reading_resolutions_at_the_same_instant():
     resolver = TariffResolver([tariff], generation_context=context)
 
     energy, _ = resolver.rates(EnergyType.GRID, NOON, DAY, reading_resolution=ReadingResolution.FIFTEEN_MIN)
-    assert energy == ((tariff, Decimal("0.20"), None),)
+    assert energy == ((tariff.pk, Decimal("0.20"), None),)
     with pytest.raises(DynamicPriceGapError):
         resolver.rates(EnergyType.GRID, NOON, DAY, reading_resolution=ReadingResolution.HOURLY)
 

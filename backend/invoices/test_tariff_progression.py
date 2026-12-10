@@ -13,7 +13,8 @@ from metering.models import ReadingResolution
 from accounts.models import VatRate
 from allocation.validity import period_window, wall_clock
 from invoices import tariff_progression
-from invoices.engine import ItemAccumulator, TariffResolver, _price_energy
+from invoices.engine import TariffResolver
+from invoices.pricing import BillableReading, ItemAccumulator, _price_energy
 from invoices.tariff_progression import TooManyBands, build_progression
 from tariffs.dynamic.adapters import DynamicApiVersion
 from tariffs.dynamic.bfe_rmp import QUARTERLY_URL
@@ -358,19 +359,23 @@ class TestPricing:
         result = progress(zev, "grid")
         local = progress(zev, "local")
 
+        tariffs = {tariff.pk: tariff for tariff in Tariff.objects.filter(zev=zev).prefetch_related("periods")}
         engine = TariffResolver(
-            list(Tariff.objects.filter(zev=zev).prefetch_related("periods")),
+            tariffs.values(),
             input_vat_rate=rate if mode == VatMode.INCLUSIVE else D("0"),
         )
         for view, energy_type in ((result, "grid"), (local, "local")):
             for moment in (datetime(2025, 1, 6, 10, 0), datetime(2025, 1, 6, 6, 30),
                            datetime(2025, 1, 6, 22, 0), datetime(2025, 1, 5, 11, 0)):
                 accumulator = ItemAccumulator()
-                _price_energy(accumulator, engine, energy_type, D("1"), moment, moment.date(), sign=1, reading_resolution=ReadingResolution.FIFTEEN_MIN)
-                net = sum((entry["total"] for entry in accumulator), D("0"))
+                reading = BillableReading(
+                    moment, moment.date(), D("1"), is_production=False, reading_resolution=ReadingResolution.FIFTEEN_MIN,
+                )
+                _price_energy(accumulator, engine, reading, energy_type, reading.energy_kwh)
+                net = sum((entry.total for entry in accumulator), D("0"))
                 if mode == VatMode.INCLUSIVE:
                     billed = sum(
-                        (with_input_vat(entry["tariff"], entry["total"], rate) for entry in accumulator), D("0"),
+                        (with_input_vat(tariffs[entry.tariff_id], entry.total, rate) for entry in accumulator), D("0"),
                     )
                 elif mode == VatMode.REGISTERED:
                     billed = net * (1 + rate)
