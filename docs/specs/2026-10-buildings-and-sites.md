@@ -203,8 +203,9 @@ and `building_name` (read-only, `source="building.name"`). `validate()`:
   `{"building": "Choose the building of this metering point."}`; with none → the default
   building is created (§4.4).
 
-`MeteringPointViewSet.get_queryset` adds `select_related("building")`; `?building=<uuid>`
-filters.
+`MeteringPointViewSet.get_queryset` adds `select_related("building")`.
+The [optional building UUID filter](2026-03-metering-point-management.md#41-metering-points)
+narrows list and object lookups.
 
 ### 5.3 Party roles
 

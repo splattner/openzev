@@ -59,6 +59,23 @@ class InvoicePeriodOverviewTests(TestCase):
 
         self.invoice = make_invoice(self.zev, self.p_with_data, InvoiceStatus.DRAFT)
 
+    def test_required_zev_id_errors_and_date_precedence(self):
+        auth(self.client, self.owner)
+        period = {"period_start": "2026-01-01", "period_end": "2026-01-31"}
+        required = {"error": "zev_id, period_start and period_end are required query parameters."}
+        cases = (
+            ({}, 400, required),
+            ({"zev_id": ""}, 400, required),
+            ({"zev_id": "abc"}, 400, {"zev_id": ["Must be a valid UUID."]}),
+            ({"zev_id": "00000000-0000-0000-0000-000000000000"}, 404, {"error": "ZEV not found."}),
+            ({"zev_id": "abc", "period_start": "bad"}, 400, {"error": "period_start/period_end must be YYYY-MM-DD."}),
+        )
+        for params, status, body in cases:
+            with self.subTest(params=params):
+                response = self.client.get("/api/v1/invoices/invoices/period-overview/", period | params)
+                self.assertEqual(response.status_code, status, response.content)
+                self.assertEqual(response.json(), body)
+
     def test_owner_gets_participant_rows_with_invoice_and_metering_readiness(self):
         auth(self.client, self.owner)
 

@@ -80,6 +80,13 @@ def test_the_participant_filter_includes_charges_for_everyone_and_for_that_parti
     assert {row["description"] for row in listed.data["results"]} == {"Alle", "Meins"}
 
 
+def test_the_participant_filter_rejects_a_malformed_id(owner_client, zev):
+    response = owner_client.get(URL, {"zev_id": str(zev.pk), "participant": "abc"})
+
+    assert response.status_code == 400, response.content
+    assert response.json() == {"participant": ["Must be a valid UUID."]}
+
+
 @pytest.mark.parametrize("overrides, field", [
     ({"amount_chf": "0.00"}, "amount_chf"),
     ({"amount_chf": "-5.00"}, "amount_chf"),

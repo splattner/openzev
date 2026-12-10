@@ -15,6 +15,7 @@ from rest_framework.response import Response
 from django.http import FileResponse, Http404, HttpResponse
 from accounts.permissions import HasZevAccess
 from config.http import content_disposition, sanitize_filename
+from config.query_params import parse_optional_uuid
 from allocation.errors import AllocationError
 from allocation.validity import active_during
 from zev.models import Zev, Participant
@@ -298,16 +299,10 @@ class InvoiceViewSet(
         ZEV. Like ``?status=``, this only narrows what the caller could already
         see — it never widens the role/ZEV scoping ``get_queryset`` applies.
         """
-        raw = self.request.query_params.get("participant_id")
-        if not raw:
+        participant_id = parse_optional_uuid(self.request.query_params.get("participant_id"), "participant_id")
+        if participant_id is None:
             return queryset
-        try:
-            import uuid as _uuid
-
-            _uuid.UUID(str(raw))
-        except (ValueError, AttributeError, TypeError):
-            raise ValidationError({"participant_id": ["Must be a valid UUID."]})
-        return queryset.filter(participant_id=raw)
+        return queryset.filter(participant_id=participant_id)
 
     def _filter_by_period_overlap(self, queryset):
         """``?period_from=``/``?period_to=`` — narrow-only, added for the same
@@ -557,6 +552,7 @@ class InvoiceViewSet(
         if period_start > period_end:
             return Response({"error": "period_start must be on or before period_end."}, status=status.HTTP_400_BAD_REQUEST)
 
+        zev_id = parse_optional_uuid(zev_id, "zev_id")
         try:
             zev = Zev.objects.get(pk=zev_id)
         except Zev.DoesNotExist:
@@ -1228,12 +1224,10 @@ class CreditViewSet(ZevScopedQuerySetMixin, mixins.ListModelMixin, mixins.Retrie
             if raw_status not in CreditStatus.values:
                 raise ValidationError({"status": [f"Must be one of: {', '.join(CreditStatus.values)}."]})
             queryset = queryset.with_status(raw_status)
-        for param, lookup in (("participant_id", "participant_id"), ("source_invoice_id", "source_invoice_id")):
-            raw = self.request.query_params.get(param)
-            if raw:
-                if not _is_uuid(raw):
-                    raise ValidationError({param: ["Must be a valid UUID."]})
-                queryset = queryset.filter(**{lookup: raw})
+        for param in ("participant_id", "source_invoice_id"):
+            value = parse_optional_uuid(self.request.query_params.get(param), param)
+            if value is not None:
+                queryset = queryset.filter(**{param: value})
         return queryset
 
     @action(detail=True, methods=["get"], url_path="pdf", permission_classes=[IsAuthenticated])

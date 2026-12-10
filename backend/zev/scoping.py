@@ -26,11 +26,11 @@ narrows to managed ZEVs, so a write a viewer or participant reaches through any
 detail route, custom actions included, resolves to 404 before view code runs.
 """
 
-import uuid
-
 from django.db.models import Q
 from rest_framework import serializers
 from rest_framework.permissions import SAFE_METHODS
+
+from config.query_params import parse_optional_uuid
 
 from . import access
 
@@ -160,17 +160,9 @@ class ZevScopedQuerySetMixin:
         return Q(**{f"{lookup}__isnull": True})
 
     def _narrow_by_zev_id(self, qs):
-        raw = self.request.query_params.get("zev_id")
-        if not raw:
+        zev_id = parse_optional_uuid(self.request.query_params.get("zev_id"), "zev_id")
+        if zev_id is None:
             return qs
-        try:
-            zev_id = uuid.UUID(str(raw))
-        except (ValueError, AttributeError, TypeError):
-            # Previously ignored along with the rest of the parameter, which
-            # returned every ZEV the caller could see and looked like success.
-            raise serializers.ValidationError(
-                {"zev_id": ["Must be a valid UUID."]}
-            ) from None
         lookup = f"{self.zev_lookup}__id" if self.zev_lookup else "id"
         return qs.filter(**{lookup: zev_id})
 

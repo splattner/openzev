@@ -16,6 +16,7 @@ from rest_framework.permissions import SAFE_METHODS, IsAuthenticated
 from rest_framework.response import Response
 from accounts.permissions import HasZevAccess
 from accounts.throttling import ApiKeyRateThrottle, ImportThrottle
+from config.query_params import parse_optional_uuid
 from zev.models import Zev, Participant, MeteringPoint, MeteringPointAssignment
 from notifications import producers as notification_producers
 
@@ -50,19 +51,9 @@ from audit.services import record_audit_event
 
 
 def _validated_uuid(raw, field_name):
-    """Parse a UUID query param, or raise a 400 if it's present but malformed.
-
-    Returns the raw string unchanged (still filterable) — the point is
-    rejecting garbage before it reaches the ORM as an uncaught
-    ``django.core.exceptions.ValidationError`` (a 500), not converting it.
-    """
-    if not raw:
-        return None
-    try:
-        uuid.UUID(str(raw))
-    except (ValueError, AttributeError, TypeError):
-        raise ValidationError({field_name: ["Must be a valid UUID."]}) from None
-    return raw
+    """Validate the ID and keep its original value for comparisons and audit metadata."""
+    parse_optional_uuid(raw, field_name)
+    return raw or None
 
 
 def _validated_date(raw, field_name):

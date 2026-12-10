@@ -13,6 +13,7 @@ from accounts.permissions import HasZevAccess
 from audit.mixins import AuditedCreateDestroyMixin, AuditedUpdateMixin
 from audit.models import AuditActionCategory, AuditEventStatus
 from audit.services import record_audit_event
+from config.query_params import parse_optional_uuid
 from zev.scoping import ZevScopedQuerySetMixin
 
 from . import charges as charge_rules
@@ -64,8 +65,8 @@ class ChargeViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScopedQuer
                 if parsed is None:
                     raise ValidationError({name: ["Must be an ISO date (YYYY-MM-DD)."]})
                 queryset = queryset.filter(**{lookup: parsed})
-        participant = params.get("participant")
-        if participant:
+        participant = parse_optional_uuid(params.get("participant"), "participant")
+        if participant is not None:
             queryset = queryset.filter(
                 Q(allocation="all_participants") | Q(participants=participant)
             ).distinct()

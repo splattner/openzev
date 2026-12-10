@@ -555,12 +555,25 @@ class ZevEligibleTests(CapabilityTestCase):
         self.assertEqual(client_for(None).get(ZEV_ELIGIBLE_URL, {"zev_id": str(self.zev.pk)}).status_code, 401)
 
     def test_zev_id_is_required_and_validated(self):
-        self.assertEqual(client_for(self.manager).get(ZEV_ELIGIBLE_URL).status_code, 400)
-        self.assertEqual(client_for(self.manager).get(ZEV_ELIGIBLE_URL, {"zev_id": "nope"}).status_code, 400)
+        client = client_for(self.manager)
+        required = {"zev_id": ["This field is required."]}
+        for params, body in (
+            ({}, required),
+            ({"zev_id": ""}, required),
+            ({"zev_id": "nope"}, {"zev_id": ["Must be a valid UUID."]}),
+        ):
+            with self.subTest(params=params):
+                response = client.get(ZEV_ELIGIBLE_URL, params)
+                self.assertEqual(response.status_code, 400, response.content)
+                self.assertEqual(response.json(), body)
+        self.assertEqual(
+            self.get(self.manager, zev_id="00000000-0000-0000-0000-000000000000").status_code, 404
+        )
 
     def test_it_is_404_while_the_live_flag_is_off(self):
         enable_live(False)
         self.assertEqual(self.get(self.manager).status_code, 404)
+        self.assertEqual(self.get(self.manager, zev_id="nope").status_code, 404)
 
 
 @override_settings(INTEGRATION_ENCRYPTION_KEYS=[INTEGRATION_KEY])
@@ -640,6 +653,11 @@ class HistoryCapabilityGuardTests(CapabilityTestCase):
 
 
 class SourceListScopingTests(CapabilityTestCase):
+    def test_list_rejects_a_malformed_metering_point_id(self):
+        response = client_for(self.admin).get(SOURCES_URL, {"metering_point": "abc"})
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual(response.json(), {"metering_point": ["Must be a valid UUID."]})
+
     def test_the_connection_point_is_listed_for_its_zevs_managers_viewers_and_admins(self):
         zev = self.physical_zev()
         ZevAccessGrant.objects.create(zev=zev, user=self.viewer, role=ZevAccessRole.VIEWER)

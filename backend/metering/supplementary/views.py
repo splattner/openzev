@@ -31,6 +31,7 @@ from allocation.read_model import PRODUCTION_METER_TYPES
 from allocation.validity import active_on, period_end_exclusive_dt, period_start_dt
 from audit.models import AuditActionCategory, AuditEventStatus
 from audit.services import build_diff, build_instance_snapshot, record_audit_event
+from config.query_params import parse_optional_uuid
 from django.utils import timezone
 from zev import access
 from zev.models import AllocationMode, MeteringPoint, MeteringPointAssignment, Zev
@@ -125,12 +126,9 @@ class SupplementarySourceViewSet(
         qs = self.scope_queryset(
             SupplementarySource.objects.select_related("metering_point", "zev", "participant")
         )
-        metering_point = self.request.query_params.get("metering_point")
-        if metering_point:
-            try:
-                qs = qs.filter(metering_point_id=metering_point)
-            except (ValueError, TypeError):
-                raise ValidationError({"metering_point": ["Must be a valid UUID."]}) from None
+        metering_point = parse_optional_uuid(self.request.query_params.get("metering_point"), "metering_point")
+        if metering_point is not None:
+            qs = qs.filter(metering_point_id=metering_point)
         return qs
 
     def _refuse_if_zev_disabled(self, source):
@@ -293,13 +291,9 @@ class SupplementarySourceViewSet(
         """
         if not permissions.live_feature_enabled():
             raise Http404
-        raw = request.query_params.get("zev_id")
-        if not raw:
+        zev_id = parse_optional_uuid(request.query_params.get("zev_id"), "zev_id")
+        if zev_id is None:
             raise ValidationError({"zev_id": ["This field is required."]})
-        try:
-            zev_id = uuid.UUID(str(raw))
-        except (ValueError, TypeError):
-            raise ValidationError({"zev_id": ["Must be a valid UUID."]}) from None
         zev = Zev.objects.filter(pk=zev_id).first()
         if zev is None or not (request.user.is_admin or access.can_view(request.user, zev)):
             raise Http404

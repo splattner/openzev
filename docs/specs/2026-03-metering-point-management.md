@@ -268,6 +268,11 @@ Routed under `/api/v1/zev/metering-points/` via DRF `ModelViewSet`.
 | `DELETE` | `/metering-points/{id}/` | `MeteringPointPermission` | Delete metering point |
 | `POST` | `/metering-points/{id}/delete-readings/` | `IsAdmin` | Delete every reading or an inclusive civil-date range (Europe/Zurich) after request validation |
 
+The optional `?building=<uuid>` filter narrows the list and object lookups,
+including delete-readings. Omit it or pass it empty to skip filtering.
+A malformed UUID returns 400 with `{"building": ["Must be a valid UUID."]}`.
+A valid filter that excludes the requested object returns 404.
+
 #### Delete readings request
 
 `MeteringPointReadingsDeleteSerializer` validates the complete request before
@@ -307,11 +312,10 @@ Routed under `/api/v1/zev/metering-point-assignments/` via DRF `ModelViewSet`.
 
 ### 4.3 Assignment filtering
 
-The assignment list endpoint accepts an optional query parameter:
-
-| Param | Type | Description |
-|---|---|---|
-| `metering_point` | UUID | Filter assignments to a single metering point |
+The optional `?metering_point=<uuid>` filter narrows the list and object lookups
+to one meter. Omit it or pass it empty to skip filtering. A malformed UUID returns
+400 with `{"metering_point": ["Must be a valid UUID."]}`. A valid filter that excludes
+the requested object returns 404.
 
 ### 4.4 Participant serializer enrichment
 
@@ -378,8 +382,6 @@ The `MeteringPointAssignmentViewSet` queryset uses `select_related("metering_poi
 | `secondary_meter_id` | Read/write, optional | Blank/`null` normalized to `NULL`; cross-column collisions and self-redundancy rejected via `validate_meter_identities()` with field-keyed 400s (see §3.1.1) |
 | `building` | Read/write, optional | `PrimaryKeyRelatedField`; `validate()` rejects a building of another ZEV and, on create without one, uses the ZEV's only building (several buildings: `"Choose the building of this metering point."`; none: the default building is created) |
 | `building_name` | Read-only | `building.name` |
-
-`GET /metering-points/` also filters by `?building=<uuid>`.
 
 ### 6.2 MeteringPointAssignmentSerializer
 

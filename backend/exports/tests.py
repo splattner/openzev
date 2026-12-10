@@ -319,6 +319,12 @@ class ExportJobListTests(ExportJobApiTestCase):
         resp = self.client.get(EXPORTS + "jobs/", {"export_type": "bogus"})
         self.assertEqual(resp.data, [])
 
+    def test_list_rejects_a_malformed_zev_id(self):
+        auth(self.client, self.owner)
+        response = self.client.get(EXPORTS + "jobs/", {"zev_id": "abc"})
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual(response.json(), {"zev_id": ["Must be a valid UUID."]})
+
     def test_other_owners_and_participants_see_nothing(self):
         self._create_job()
         for user in (self.other_owner, self.participant_user):
