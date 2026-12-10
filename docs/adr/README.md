@@ -50,6 +50,7 @@ This directory captures key architectural decisions for OpenZEV.
 - [0044: Live energy data is ephemeral, measured only, and shows a split only when it is exact](0044-live-energy-data-is-ephemeral-and-measured-only.md)
 - [0045: Delivered documents are immutable, held as their own copy, and addressed to the participant](0045-delivered-documents-are-immutable-and-addressed-to-the-participant.md)
 - [0047: Complete browser sign-ins in one module](0047-centralize-browser-sign-in.md)
+- [0048: Require PostgreSQL at production startup](0048-require-postgresql-at-production-startup.md)
 
 ## Conventions
 

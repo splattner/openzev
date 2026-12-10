@@ -55,7 +55,20 @@ def main():
         docker("run", "-d", "--name", cache, "--network", network,
                "--network-alias", "valkey", "valkey/valkey:9-alpine")
         cleanup.callback(docker, "rm", "-f", cache)
+        database = f"{prefix}-postgres"
+        docker("run", "-d", "--name", database, "--network", network, "--network-alias", "db",
+               "-e", "POSTGRES_USER=openzev", "-e", "POSTGRES_PASSWORD=openzev", "postgres:18")
+        cleanup.callback(docker, "rm", "-f", "-v", database)
+        deadline = time.monotonic() + 60
+        while subprocess.run(
+            ["docker", "exec", database, "pg_isready", "-h", "127.0.0.1", "-U", "openzev"],
+            stdout=subprocess.DEVNULL, timeout=5,
+        ).returncode:
+            assert time.monotonic() < deadline, f"{database} did not start:\n{logs(database)}"
+            time.sleep(0.5)
+
         containers = []
+        celery_options = {}
         for component in ("backend", "fullstack", "frontend", "compose"):
             name = f"{prefix}-{component}"
             image = f"openzev-smoke-{'frontend' if component == 'compose' else component}"
@@ -81,10 +94,24 @@ def main():
                     "CACHE_URL": "redis://valkey:6379/1",
                     "CELERY_BROKER_URL": "redis://valkey:6379/0",
                 }
+                if component == "backend":
+                    origin = "https://openzev.example.com"
+                    environment.update({
+                        "DEBUG": "False",
+                        "DATABASE_URL": "postgres://openzev:openzev@db:5432/openzev",
+                        "SECRET_KEY": uuid.uuid4().hex + uuid.uuid4().hex,
+                        "ALLOWED_HOSTS": "localhost,openzev.example.com",
+                        "FRONTEND_URL": origin,
+                        "CSRF_TRUSTED_ORIGINS": origin,
+                        "WEBAUTHN_RP_ID": "openzev.example.com",
+                        "WEBAUTHN_ORIGIN": origin,
+                        "EMAIL_BACKEND": "django.core.mail.backends.smtp.EmailBackend",
+                        "EMAIL_HOST": "smtp.example.com",
+                        "DEFAULT_FROM_EMAIL": "noreply@example.com",
+                    })
                 env_args = [arg for key, value in environment.items() for arg in ("-e", f"{key}={value}")]
                 options += env_args
-                if component == "backend":
-                    celery_options = ["--network", network, "-v", f"{volume}:/app/media", *env_args]
+                celery_options[component] = ["--network", network, "-v", f"{volume}:/app/media", *env_args]
             if component == "compose":
                 options += ["-v", f"{ROOT / 'frontend/nginx.compose.conf'}:/etc/nginx/conf.d/default.conf:ro"]
             docker("run", "-d", "--name", name, *options, image)
@@ -135,6 +162,7 @@ def main():
                 assert request(name, "/api/v1/public/magic-link/consume/", body=body)[0] == 400
             if component in ("backend", "fullstack"):
                 docker("exec", name, "test", "-S", "/tmp/gunicorn.ctl")
+                docker("exec", name, "python", "manage.py", "migrate", "--check")
                 docker("exec", name, "python", "-c",
                        "import django; django.setup(); from invoices.pdf_render import render_pdf; "
                        "from django.core.files.storage import default_storage; "
@@ -150,7 +178,7 @@ def main():
                 command = ["celery", "-A", "config", role, "-l", "debug" if role == "beat" else "info"]
                 command += (["--concurrency=1", f"--hostname={worker}"] if role == "worker" else
                             ["--scheduler", "django_celery_beat.schedulers:DatabaseScheduler"])
-                docker("run", "-d", "--name", name, *celery_options, f"openzev-smoke-{image}", *command)
+                docker("run", "-d", "--name", name, *celery_options[image], f"openzev-smoke-{image}", *command)
                 cleanup.callback(docker, "rm", "-f", name)
                 deadline = time.monotonic() + 60
                 marker = " ready." if role == "worker" else "beat: Waking up"

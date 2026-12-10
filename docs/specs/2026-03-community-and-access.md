@@ -2363,10 +2363,11 @@ lists the test classes per module (test counts are the `test_*` methods).
 | `test_impersonation.py` | 6 | 38 | Permissions, audit, cookie round-trip, stop-impersonation; parked identity binding before rotation, unavailable accounts during refresh, and invalid refresh ending only the browser session; credential issuers (API key, TOTP, recovery codes, passkey, OAuth link, password change) refused while impersonating over bearer *and* cookie sessions with nothing written and a `DENIED` `auth.impersonation.refused` event, reads and `PATCH /auth/me/` unaffected, key revocation, refresh, logout and stop allowed |
 | `test_throttling.py` | 4 | 15 | Per-IP 429 boundaries for all six public auth write endpoints; budgets are independent; production settings wiring and spoofed `X-Forwarded-For` regression coverage; headers neither evade the login bucket without a trusted proxy nor escape the right-most-entry bucket with one trusted hop |
 
-**`config/test_settings_guards.py`** (5 test classes, 24 tests):
+**`config/test_settings_guards.py`** (5 classes and 1 parameterized function, 35 cases):
 
-| Class | Tests | Description |
+| Class or function | Cases | Description |
 |---|---:|---|
+| `test_database_configuration_at_startup` | 11 | Production requires PostgreSQL. SQLite works in development and test settings. See [production hardening](2026-09-production-hardening.md#5-upgrade-and-validation). |
 | `ValidateSecretKeyTests` | 4 | Rejects empty and placeholder production keys while allowing them in development |
 | `ProductionHostsCheckTests` | 11 | Rejects unsafe hosts and frontend origins; accepts a complete production configuration; preserves distinct system-check IDs |
 | `ProductionConfigurationCheckTests` / `SeedDemoGuardTests` | 7 | Rejects empty/insecure CSRF origins, console or incomplete SMTP mail, and empty WebAuthn settings; refuses demo seeding in production |

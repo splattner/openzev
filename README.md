@@ -52,6 +52,8 @@ Every release includes a ready-made `docker-compose.yml` for the published conta
 
 Follow the [Getting Started guide](docs/user-guide/01-getting-started.md) to configure HTTPS, email delivery, your initial admin account, backups, and updates.
 
+Production requires a PostgreSQL `DATABASE_URL`. The supplied Compose files set it automatically.
+
 ## Documentation
 
 - **User guide:** [openzev.ch/docs](https://www.openzev.ch/docs/) (sources in [`docs/user-guide/`](docs/user-guide/README.md)) — setup, imports, tariffs, billing, and administration.
@@ -64,7 +66,7 @@ Follow the [Getting Started guide](docs/user-guide/01-getting-started.md) to con
 - **Backend:** Django, Django REST Framework, SimpleJWT.
 - **Frontend:** React, TypeScript, Vite, TanStack Query, i18next.
 - **Async jobs:** Celery worker and Beat with Valkey (Redis-compatible).
-- **Database:** PostgreSQL 14 or newer for production; SQLite for local development/tests *(MariaDB is not supported due to metering correction and identity-lock workflows)*.
+- **Database:** PostgreSQL 14+ for production, SQLite for development and tests.
 - **Deployment:** Docker Compose or Kubernetes (Helm); GHCR images are signed and include an SBOM.
 
 ## Disclaimer

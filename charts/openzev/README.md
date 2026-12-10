@@ -68,7 +68,8 @@ helm install openzev openzev/openzev -n openzev --create-namespace -f values-pro
 
 ## Database credentials via existing secret
 
-If your secret already contains `DATABASE_URL`:
+With `debug: false`, set a PostgreSQL URL in `database.url` or in the
+`DATABASE_URL` key of an existing secret.
 
 ```yaml
 database:

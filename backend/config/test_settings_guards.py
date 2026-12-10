@@ -6,6 +6,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+import pytest
 from django.core.checks import Error
 from django.core.exceptions import ImproperlyConfigured
 from django.core.management import call_command
@@ -31,6 +32,46 @@ class ValidateSecretKeyTests(SimpleTestCase):
     def test_silent_in_debug(self):
         validate_secret_key(True, _INSECURE_SECRET_KEY)
         validate_secret_key(True, "")
+
+
+@pytest.mark.parametrize(
+    ("module", "debug", "url", "expected_engine"),
+    [
+        ("config.settings", "0", None, None),
+        ("config.settings", "0", "", None),
+        ("config.settings", "0", "sqlite:///:memory:", None),
+        ("config.settings", "0", "mysql://db/test", None),
+        ("config.settings", "0", "mariadb://db/test", None),
+        ("config.settings", "0", "postgis://db/test", None),
+        ("config.settings", "0", "postgres://db:bad/test", None),
+        ("config.settings", "0", "postgres://db/test", "postgresql"),
+        ("config.settings", "0", "postgresql://db/test", "postgresql"),
+        ("config.settings", "1", None, "sqlite3"),
+        ("config.settings_test", "false", "sqlite:///:memory:", "sqlite3"),
+    ],
+)
+def test_database_configuration_at_startup(module, debug, url, expected_engine):
+    env = {key: os.environ[key] for key in ("PATH", "SYSTEMROOT") if key in os.environ}
+    env.update(DJANGO_SETTINGS_MODULE=module, DEBUG=debug, SECRET_KEY="test-settings-guard-key")
+    if url is not None:
+        env["DATABASE_URL"] = url
+
+    # Ignore the checkout's .env, including when testing an absent URL.
+    result = subprocess.run(
+        [
+            sys.executable, "-c",
+            "import environ; environ.Env.read_env = lambda *a, **kw: None; "
+            "from django.conf import settings; print(settings.DATABASES['default']['ENGINE'])",
+        ],
+        cwd=Path(__file__).resolve().parents[1],
+        env=env, capture_output=True, text=True, timeout=15,
+    )
+    if expected_engine is None:
+        assert result.returncode != 0
+        assert "ImproperlyConfigured: Set DATABASE_URL to a PostgreSQL URL" in result.stderr
+    else:
+        assert result.returncode == 0, result.stderr
+        assert result.stdout.strip() == f"django.db.backends.{expected_engine}"
 
 
 class ProductionHostsCheckTests(SimpleTestCase):

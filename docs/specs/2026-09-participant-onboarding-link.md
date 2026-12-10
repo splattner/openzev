@@ -286,9 +286,8 @@ It reloads and locks the account, then rejects deleted/inactive accounts or a st
 session version with 401 before writing credentials or issuing fresh cookies.
 The lock remains held through credential writes and JWT issuance, so a request
 authenticated before promotion cannot renew its retired session.
-User locks go through `User.objects.locked()`, which uses `no_key` only when
-`has_select_for_no_key_update` is true;
-MariaDB/MySQL use ordinary `FOR UPDATE`.
+User locks use `User.objects.locked()`, which requests `no_key` when supported by
+the backend.
 Lock order is parties ordered by id → users ordered by id → participant → token/grant.
 `lock_participant_account` requires an outer transaction that holds the locks through
 the writes. It locks old and new links, then rechecks them under the participant lock;
