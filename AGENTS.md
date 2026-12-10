@@ -40,6 +40,7 @@ The container runtime may be Docker or Podman — check which is available (`com
 From `backend/`:
 
 - Activate venv: `source ../.venv/bin/activate`
+- Install dev dependencies: `python -m pip install -r requirements-dev.txt`
 - Lint: `ruff check .`
 - Run tests: `python -m pytest -q` (parallel; `-n 0` = serial, `-m "not slow"` = skip slow PDF tests; counts: `pytest -v | tail -2`, pipe masks exit code)
 - Run invoice tests only: `python -m pytest invoices -q`
