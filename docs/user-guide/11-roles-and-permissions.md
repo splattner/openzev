@@ -274,6 +274,8 @@ There is no password field: OpenZEV generates one and shows it once, with a
 **Copy** button beside it — share it with the account holder however you
 normally would, then select **Saved, remove**. They set their own password the first time they sign in.
 
+If the form identifies a field error, correct it and submit again without reopening the form.
+
 To create an account **for a specific participant**, use the community's
 Participants page instead — see below.
 

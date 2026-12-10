@@ -3351,6 +3351,7 @@ export const fr = {
                 selectAccount: 'Veuillez sélectionner un compte à lier.',
             },
             feedback: {
+                createFailed: 'Impossible de créer le compte.',
                 linkSuccess: 'Compte lié au participant.',
                 linkFailed: 'Impossible de lier le compte.',
                 unlinkSuccess: 'Compte dissocié du participant.',
