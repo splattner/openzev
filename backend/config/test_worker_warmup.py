@@ -23,7 +23,12 @@ class WorkerWarmupTests(SimpleTestCase):
         loads the URLconf and its views, but leaves no database connection open and
         starts no thread, which forked workers would otherwise share."""
         env = os.environ.copy()
-        env["DJANGO_SETTINGS_MODULE"] = "config.settings"
+        env.update(
+            DJANGO_SETTINGS_MODULE="config.settings",
+            DEBUG="False",
+            SECRET_KEY="test-worker-warmup-key",
+            DATABASE_URL="postgresql://test:test@unused/test",
+        )
         result = subprocess.run(
             [
                 sys.executable,

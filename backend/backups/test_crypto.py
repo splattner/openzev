@@ -215,7 +215,7 @@ class BackupRequireEncryptionDefaultTests(SimpleTestCase):
             "DJANGO_SETTINGS_MODULE": "config.settings",
             "SECRET_KEY": "a-long-random-secret-key-for-isolated-settings-test",
             "DEBUG": debug,
-            "DATABASE_URL": "sqlite:///db.sqlite3",
+            "DATABASE_URL": "postgresql://test:test@unused/test",
         }
         if require is not None:
             env["BACKUP_REQUIRE_ENCRYPTION"] = require

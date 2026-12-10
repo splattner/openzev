@@ -32,7 +32,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     build-essential \
     libpq-dev \
     pkg-config \
-    default-libmysqlclient-dev \
     libpango-1.0-0 \
     libpangoft2-1.0-0 \
     libharfbuzz-subset0 \
@@ -56,8 +55,7 @@ RUN ldconfig -p | grep -q 'libharfbuzz-subset\.so\.0' \
     || { echo "libharfbuzz-subset0 is not installed: PDF rendering would be very slow" >&2; exit 1; }
 
 COPY backend/requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir -r /tmp/requirements.txt && \
-    pip install --no-cache-dir mysqlclient
+RUN pip install --no-cache-dir -r /tmp/requirements.txt
 
 RUN groupadd --system --gid 10001 openzev \
     && useradd --system --uid 10001 --gid openzev --home /app openzev
