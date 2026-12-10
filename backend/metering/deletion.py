@@ -16,6 +16,20 @@ OVERWRITE_PROTECTED = "overwrite_import_protected"
 QUARANTINE_REPLACE_PROTECTED = "quarantine_replace_protected"
 
 
+def deletion_scope(logs):
+    """Include readings from moved points and legacy logs without a ZEV."""
+    from .models import MeterReading, QuarantinedReading
+
+    batch_ids = {log.batch_id for log in logs}
+    zev_ids = {log.zev_id for log in logs if log.zev_id}
+    for model in (MeterReading, QuarantinedReading):
+        zev_ids.update(
+            model.objects.filter(import_batch__in=batch_ids)
+            .order_by().values_list("metering_point__zev_id", flat=True).distinct()
+        )
+    return batch_ids, zev_ids
+
+
 def protection_code(log):
     if log.rows_overwritten:
         return OVERWRITE_PROTECTED

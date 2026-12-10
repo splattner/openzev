@@ -199,7 +199,7 @@ class Command(BaseCommand):
     @transaction.atomic
     def _run(self, logs, *, apply, allow_invoiced):
         if apply:
-            from metering.locks import lock_billing_inputs, protect_billing_scope
+            from zev.locks import lock_billing_inputs, lock_zev_key_share
             from zev.models import Zev
 
             zev_ids = MeterReading.objects.filter(import_batch__in=[log.batch_id for log in logs]).values_list(
@@ -208,7 +208,7 @@ class Command(BaseCommand):
             zev_ids = set(zev_ids) | {log.zev_id for log in logs if log.zev_id}
             zevs = list(Zev.objects.filter(pk__in=zev_ids).order_by("pk"))
             for zev in zevs:
-                protect_billing_scope(zev)
+                lock_zev_key_share(zev.pk)
             list(ImportLog.objects.filter(pk__in=[log.pk for log in logs]).order_by("pk").select_for_update())
             logs = self._resolve_batches([log.batch_id for log in logs])
             current_zevs = set(MeterReading.objects.filter(import_batch__in=[log.batch_id for log in logs]).values_list(
@@ -217,7 +217,7 @@ class Command(BaseCommand):
             if current_zevs - {zev.pk for zev in zevs}:
                 raise CommandError("Import scope changed while waiting; retry the repair.")
             for zev in zevs:
-                lock_billing_inputs(zev)
+                lock_billing_inputs(zev.pk)
         plan = SelectionPlan(logs)
         for log in logs:
             counts = plan.per_batch[log.batch_id]
