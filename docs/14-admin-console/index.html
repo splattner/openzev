@@ -2751,6 +2751,10 @@ replaces the log until you close it with <strong>×</strong> or <strong>Esc</str
 <p>The quickest way in is from the account itself: <strong>View activity</strong> on a row
 under <strong>Platform → Accounts → Users</strong> opens the audit log already filtered to
 what that account has done.</p>
+<p>Filter by account and action type <code>auth.login</code> to find completed sign-ins.
+Event metadata shows the method and any second factor.
+Email verification, OAuth callbacks and link use log separate events.
+Older sign-ins may only have one of those events.</p>
 <p>For email-change delivery failures, filter action type <code>auth.email_change.failed</code>
 and status <strong>Failed</strong>; the event metadata identifies <code>mail_failed</code>. Operators
 should monitor these events and the registration issuance/send/cleanup error
