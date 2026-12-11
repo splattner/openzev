@@ -31,11 +31,13 @@ export const queryKeys = {
     gridOperators: () => ['zev', 'grid-operators'] as const,
     gridOperatorSuggestions: (postalCode: string) => ['zev', 'grid-operators', 'suggest', postalCode] as const,
     participantGeocodingEnabled: () => ['zev', 'participant-geocoding-enabled'] as const,
-    access: (zevId: string, includeEnded = false) => ['zev', 'access', zevId, includeEnded] as const,
+    accessForZev: (zevId: string) => ['zev', 'access', zevId] as const,
+    access: (zevId: string, includeEnded = false) => [...queryKeys.zev.accessForZev(zevId), includeEnded] as const,
     parties: (zevId: string) => ['zev', 'parties', zevId] as const,
     buildings: (zevId: string) => ['zev', 'buildings', zevId] as const,
     pvPlanes: (meteringPointId: string) => ['zev', 'pv-planes', meteringPointId] as const,
-    partyRoles: (zevId: string, includeEnded = false) => ['zev', 'partyRoles', zevId, includeEnded] as const,
+    partyRolesForZev: (zevId: string) => ['zev', 'partyRoles', zevId] as const,
+    partyRoles: (zevId: string, includeEnded = false) => [...queryKeys.zev.partyRolesForZev(zevId), includeEnded] as const,
   },
   tariffs: {
     series: (zevId?: string) => ['tariffs', 'series', zevId ?? 'all'] as const,
@@ -48,8 +50,9 @@ export const queryKeys = {
   },
   charges: {
     lists: () => ['charges', 'list'] as const,
+    listsForZev: (zevId: string) => [...queryKeys.charges.lists(), zevId] as const,
     list: (zevId?: string, periodStart?: string, periodEnd?: string) =>
-      ['charges', 'list', zevId ?? 'all', periodStart ?? null, periodEnd ?? null] as const,
+      [...queryKeys.charges.listsForZev(zevId ?? 'all'), periodStart ?? null, periodEnd ?? null] as const,
     preview: (payload: unknown) => ['charges', 'preview', payload] as const,
   },
   feasibility: {
@@ -69,22 +72,28 @@ export const queryKeys = {
   },
   invoices: {
     lists: () => ['invoices', 'list'] as const,
-    list: (zevId?: string, status?: string) => ['invoices', 'list', zevId ?? 'all', status ?? 'all'] as const,
+    listsForZev: (zevId: string) => [...queryKeys.invoices.lists(), zevId] as const,
+    platformLists: () => queryKeys.invoices.listsForZev('all'),
+    list: (zevId?: string, status?: string) =>
+      [...(zevId === undefined ? queryKeys.invoices.platformLists() : queryKeys.invoices.listsForZev(zevId)), status ?? 'all'] as const,
     mine: () => ['invoices', 'mine'] as const,
     credits: () => ['invoices', 'credits'] as const,
-    detail: (invoiceId: string) => ['invoices', 'detail', invoiceId] as const,
-    calculationPreview: (invoiceId: string) => ['invoices', 'detail', invoiceId, 'calculation-preview'] as const,
+    detailRoot: ['invoices', 'detail'] as const,
+    detail: (invoiceId: string) => [...queryKeys.invoices.detailRoot, invoiceId] as const,
+    calculationPreview: (invoiceId: string) => [...queryKeys.invoices.detail(invoiceId), 'calculation-preview'] as const,
     dashboard: () => ['invoices', 'dashboard'] as const,
     periodOverviewRoot: ['invoices', 'period-overview'] as const,
+    periodOverviewsForZev: (zevId: string) => [...queryKeys.invoices.periodOverviewRoot, zevId] as const,
     periodOverview: (zevId: string, periodStart: string, periodEnd: string) =>
-      [...queryKeys.invoices.periodOverviewRoot, zevId, periodStart, periodEnd] as const,
+      [...queryKeys.invoices.periodOverviewsForZev(zevId), periodStart, periodEnd] as const,
     readinessRoot: ['invoices', 'readiness'] as const,
     readiness: (zevId?: string) => [...queryKeys.invoices.readinessRoot, zevId ?? 'all'] as const,
     readinessListRoot: ['invoices', 'readiness-list'] as const,
     readinessList: (zevId?: string) => [...queryKeys.invoices.readinessListRoot, zevId ?? 'all'] as const,
     attentionRoot: ['invoices', 'attention'] as const,
     attention: (zevId?: string) => [...queryKeys.invoices.attentionRoot, zevId ?? 'all'] as const,
-    annualReport: (zevId: string, year: number) => ['invoices', 'annual-report', zevId, year] as const,
+    annualReportsForZev: (zevId: string) => ['invoices', 'annual-report', zevId] as const,
+    annualReport: (zevId: string, year: number) => [...queryKeys.invoices.annualReportsForZev(zevId), year] as const,
   },
   admin: {
     emailTemplate: (templateKey: string, language?: string) =>
@@ -99,7 +108,8 @@ export const queryKeys = {
   },
   metering: {
     points: (zevId?: string) => ['metering', 'points', zevId ?? 'all'] as const,
-    pointAssignments: (meteringPointId?: string) => ['metering', 'point-assignments', meteringPointId ?? 'all'] as const,
+    pointAssignmentsRoot: ['metering', 'point-assignments'] as const,
+    pointAssignments: (meteringPointId?: string) => [...queryKeys.metering.pointAssignmentsRoot, meteringPointId ?? 'all'] as const,
     importLogs: () => ['metering', 'import-logs'] as const,
     importLog: (id: string) => ['metering', 'import-log', id] as const,
     chartData: (meteringPointId: string, dateFrom: string, dateTo: string, bucket: 'day' | 'hour' | 'month') =>
@@ -117,15 +127,17 @@ export const queryKeys = {
     ) =>
       ['metering', 'held-readings', meteringPointId, dateFrom, dateTo, importBatch, page] as const,
     dashboardSummary: (params: Record<string, string | undefined>) => ['metering', 'dashboard-summary', params] as const,
+    qualityStatusRoot: ['metering', 'quality-status'] as const,
     qualityStatus: (dateFrom: string, dateTo: string, zevId?: string, meteringPointId?: string) =>
-      ['metering', 'quality-status', dateFrom, dateTo, zevId ?? 'all', meteringPointId ?? 'all'] as const,
+      [...queryKeys.metering.qualityStatusRoot, dateFrom, dateTo, zevId ?? 'all', meteringPointId ?? 'all'] as const,
     supplementarySources: () => ['metering', 'supplementary-sources'] as const,
     supplementaryEligible: () => ['metering', 'supplementary-eligible'] as const,
     supplementaryZevEligibleAll: () => ['metering', 'supplementary-zev-eligible'] as const,
     supplementaryZevEligible: (zevId: string) => ['metering', 'supplementary-zev-eligible', zevId] as const,
     supplementaryReconciliation: (sourceId: string) => ['metering', 'supplementary-reconciliation', sourceId] as const,
+    hourlyProfileRoot: ['metering', 'hourly-profile'] as const,
     hourlyProfile: (dateFrom: string, dateTo: string, zevId?: string, participantId?: string) =>
-      ['metering', 'hourly-profile', dateFrom, dateTo, zevId ?? 'all', participantId ?? 'all'] as const,
+      [...queryKeys.metering.hourlyProfileRoot, dateFrom, dateTo, zevId ?? 'all', participantId ?? 'all'] as const,
   },
   live: {
     all: ['live'] as const,
@@ -133,7 +145,8 @@ export const queryKeys = {
     snapshot: (zevId: string) => ['live', 'snapshot', zevId] as const,
     curve: (zevId: string, date: string, participantId = '') => ['live', 'curve', zevId, date, participantId] as const,
     forecast: (zevId: string) => ['live', 'forecast', zevId] as const,
+    ownSeriesForZev: (zevId: string) => ['live', 'own-series', zevId] as const,
     ownSeries: (zevId: string, participantId: string, from: string, to: string, bucket: string) =>
-      ['live', 'own-series', zevId, participantId, from, to, bucket] as const,
+      [...queryKeys.live.ownSeriesForZev(zevId), participantId, from, to, bucket] as const,
   },
 }
