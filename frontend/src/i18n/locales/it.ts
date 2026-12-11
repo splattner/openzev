@@ -3368,6 +3368,7 @@ export const it = {
                 selectAccount: 'Seleziona un account da collegare.',
             },
             feedback: {
+                createFailed: 'Impossibile creare l\'account.',
                 linkSuccess: 'Account collegato al partecipante.',
                 linkFailed: 'Impossibile collegare l\'account.',
                 unlinkSuccess: 'Account scollegato dal partecipante.',

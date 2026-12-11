@@ -1250,6 +1250,7 @@ the account's role everywhere.
   never sends one, so the server always generates it (§6.2). The response's
   `generated_password` (when present) is shown once in the shared `SecretReveal`
   and is never requested from the server again.
+  The form displays its generic creation error in the selected language.
 - **Actions:** *Edit* (username, email, names, **platform role** — labelled as
   such, with a hint that it applies in every community); menu: *Impersonate*
   (any active non-admin account — `canImpersonateAccount`), *Reset

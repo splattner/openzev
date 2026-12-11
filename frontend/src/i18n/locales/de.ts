@@ -3368,6 +3368,7 @@ export const de = {
                 selectAccount: 'Bitte wählen Sie ein zu verknüpfendes Konto aus.',
             },
             feedback: {
+                createFailed: 'Konto konnte nicht erstellt werden.',
                 linkSuccess: 'Konto mit Teilnehmer verknüpft.',
                 linkFailed: 'Konto konnte nicht verknüpft werden.',
                 unlinkSuccess: 'Konto vom Teilnehmer getrennt.',

@@ -3379,6 +3379,7 @@ export const en = {
                 selectAccount: 'Please select an account to link.',
             },
             feedback: {
+                createFailed: 'Failed to create account.',
                 linkSuccess: 'Account linked to participant.',
                 linkFailed: 'Failed to link account.',
                 unlinkSuccess: 'Account unlinked from participant.',
