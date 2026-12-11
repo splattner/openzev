@@ -2728,12 +2728,13 @@ billing-relevant, and destructive actions.</p>
   Managers and viewers only see events for communities they can access;
   they cannot see global or other-community events.
   There is no community selector here (it follows the community chosen above
-  the page title). The filters are date range, actor, category, action type,
-  target type, target ID, status, and text search. (The legacy route <code>/audit-logs</code>
+  the page title). The toolbar has search, category, actor, status, and date
+  range. (The legacy route <code>/audit-logs</code>
   redirects here.)</li>
 </ul>
-<p><strong>Platform → Overview → Audit log</strong> adds a community (ZEV) selector to the same
-filters. Search matches summary, target and action type, ignoring case. Use up to
+<p><strong>Platform → Overview → Audit log</strong> adds a community (ZEV) selector and a
+<strong>Technical filters</strong> disclosure below the toolbar for action type, target type
+and target ID. Search matches summary, target and action type, ignoring case. Use up to
 50 characters. All text filters apply with <strong>Enter</strong> or by leaving the field.
 Switching communities in <strong>Community → Settings → Audit log</strong> clears search;
 the platform community filter preserves it. <strong>Clear filters</strong> discards unfinished
@@ -2829,10 +2830,10 @@ API keys.</p>
 <ul>
 <li><strong>Account Profile → API Keys</strong> — a user manages their own keys (create with a
   name and expiry, and revoke). See <a href="../16-api-keys/">API Keys</a>.</li>
-<li><strong>Platform → Accounts → API keys</strong> (<code>/admin/accounts/api-keys</code>) — admins can
-  view all keys across users and <strong>revoke</strong> any of them. This view is
-  revoke-only; keys are created by their owner. (The legacy route
-  <code>/admin/api-keys</code> redirects here.)</li>
+<li><strong>Platform → Accounts → Tokens &amp; keys</strong> (<code>/admin/accounts/tokens</code>) — admins can
+  filter credentials by user, type or status above the list and <strong>revoke</strong> any
+  of them. Credential owners create their own credentials. The older API key
+  routes redirect here.</li>
 </ul>
 <blockquote>
 <p><strong>Security:</strong> API keys grant the same access as the owning account. Treat them
