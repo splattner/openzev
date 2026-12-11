@@ -9,6 +9,7 @@ from django.db.models import Count, Exists, OuterRef, Prefetch, Q, Subquery
 from django.db.models.functions import Coalesce
 from django.http import FileResponse, Http404, HttpResponse
 from config.http import content_disposition, sanitize_filename
+from config.query_params import parse_optional_uuid
 from django.utils import timezone as dj_timezone
 from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
@@ -1035,9 +1036,9 @@ class MeteringPointViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevSco
 
     def get_queryset(self):
         qs = self.scope_queryset(metering_points_with_stats())
-        building = self.request.query_params.get("building")
-        if building:
-            qs = qs.filter(building_id=building)
+        building_id = parse_optional_uuid(self.request.query_params.get("building"), "building")
+        if building_id is not None:
+            qs = qs.filter(building_id=building_id)
         return qs.order_by("meter_id")
 
     def get_audit_create_summary(self, instance):
@@ -1138,9 +1139,8 @@ class MeteringPointAssignmentViewSet(AuditedCreateDestroyMixin, AuditedUpdateMix
             )
         )
 
-        # Optional filter: ?metering_point=<uuid>
-        mp_id = self.request.query_params.get("metering_point")
-        if mp_id:
+        mp_id = parse_optional_uuid(self.request.query_params.get("metering_point"), "metering_point")
+        if mp_id is not None:
             qs = qs.filter(metering_point_id=mp_id)
 
         return qs

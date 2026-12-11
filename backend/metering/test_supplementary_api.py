@@ -288,6 +288,17 @@ class UpdateAndRemoveTests(SupplementaryApiTestCase):
         self.assertEqual(self.source.readings.count(), 1)
         self.assertTrue(AuditEvent.objects.filter(action_type="supplementary_source.disconnect").exists())
 
+    def test_disconnect_applies_the_metering_point_filter(self):
+        client = client_for(self.manager)
+        url = f"{self.url}disconnect/"
+        invalid = client.post(f"{url}?metering_point=abc")
+        self.assertEqual(invalid.status_code, 400, invalid.content)
+        self.assertEqual(invalid.json(), {"metering_point": ["Must be a valid UUID."]})
+        outside_filter = client.post(f"{url}?metering_point=00000000-0000-0000-0000-000000000000")
+        self.assertEqual(outside_filter.status_code, 404, outside_filter.content)
+        self.source.refresh_from_db()
+        self.assertTrue(self.source.enabled)
+
     def test_purge_everything_resets_coverage(self):
         self.source.covers_from = datetime(2026, 7, 1, tzinfo=dt_timezone.utc)
         self.source.synced_through = datetime(2026, 7, 1, 0, 15, tzinfo=dt_timezone.utc)

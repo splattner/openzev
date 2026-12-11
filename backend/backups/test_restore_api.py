@@ -225,6 +225,11 @@ class ReadTests(RestoreApiTestCase):
         only_alpha = self.client.get(f"{BASE}/restores/", {"zev_id": str(self.world.alpha.pk)}).data
         self.assertEqual([r["id"] for r in only_alpha], [str(old.pk)])
 
+    def test_the_list_rejects_a_malformed_zev_id(self):
+        response = self.client.get(f"{BASE}/restores/", {"zev_id": "abc"})
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual(response.json(), {"zev_id": ["Must be a valid UUID."]})
+
     def test_the_limit_is_clamped(self):
         for _ in range(3):
             RestoreJob.objects.create(target_zev_id=self.world.alpha.pk)

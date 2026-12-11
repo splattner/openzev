@@ -12,6 +12,7 @@ from django.conf import settings
 from django.db import models, transaction
 from django.http import FileResponse
 from config.http import sanitize_filename
+from config.query_params import parse_optional_uuid
 from rest_framework import generics, status
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -302,8 +303,8 @@ class RestoreJobListCreateView(APIView):
 
     def get(self, request):
         queryset = RestoreJob.objects.select_related("source_backup")
-        target = request.query_params.get("zev_id")
-        if target:
+        target = parse_optional_uuid(request.query_params.get("zev_id"), "zev_id")
+        if target is not None:
             queryset = queryset.filter(target_zev_id=target)
         try:
             limit = max(1, min(int(request.query_params.get("limit", 25)), 100))

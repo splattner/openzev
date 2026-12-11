@@ -158,6 +158,43 @@ class MalformedValueTests(_TwoPopulatedCommunities):
         self.assertEqual(response.status_code, 200)
         self.assertEqual(len(_rows(response)), 2)
 
+    def test_metering_point_and_assignment_lists_reject_malformed_filter_ids(self):
+        for url, field in ((METERING_POINTS, "building"), (ASSIGNMENTS, "metering_point")):
+            with self.subTest(url=url, field=field):
+                response = self.client.get(url, {field: "abc"})
+                self.assertEqual(response.status_code, 400, response.content)
+                self.assertEqual(response.json(), {field: ["Must be a valid UUID."]})
+
+    def test_empty_filters_preserve_list_results(self):
+        for url, field in ((METERING_POINTS, "building"), (ASSIGNMENTS, "metering_point")):
+            with self.subTest(url=url, field=field):
+                unfiltered = self.client.get(url)
+                self.assertEqual(unfiltered.status_code, 200, unfiltered.content)
+                response = self.client.get(url, {field: ""})
+                self.assertEqual(response.status_code, 200, response.content)
+                self.assertCountEqual(
+                    [row["id"] for row in _rows(response)],
+                    [row["id"] for row in _rows(unfiltered)],
+                )
+
+    def test_metering_point_and_assignment_filters_apply_to_detail(self):
+        assignment = MeteringPointAssignment.objects.get(metering_point=self.meter_a)
+        for url, field, other_id in (
+            (f"{METERING_POINTS}{self.meter_a.pk}/", "building", self.meter_b.building_id),
+            (f"{ASSIGNMENTS}{assignment.pk}/", "metering_point", self.meter_b.pk),
+        ):
+            with self.subTest(field=field):
+                response = self.client.get(url, {field: "abc"})
+                self.assertEqual(response.status_code, 400, response.content)
+                self.assertEqual(response.json(), {field: ["Must be a valid UUID."]})
+                self.assertEqual(self.client.get(url, {field: str(other_id)}).status_code, 404)
+
+    def test_assignment_list_filters_by_metering_point(self):
+        assignment = MeteringPointAssignment.objects.get(metering_point=self.meter_a)
+        response = self.client.get(ASSIGNMENTS, {"metering_point": str(self.meter_a.pk)})
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual([row["id"] for row in _rows(response)], [str(assignment.pk)])
+
 
 class FilterCannotWidenScopeTests(_TwoPopulatedCommunities):
     """The filter narrows. It must never be a way to reach another community."""

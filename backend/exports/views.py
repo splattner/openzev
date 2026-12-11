@@ -11,6 +11,7 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.http import FileResponse
 from config.http import sanitize_filename
+from config.query_params import parse_optional_uuid
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -89,10 +90,10 @@ class ExportJobView(APIView):
             # job's metadata too.
             queryset = queryset.filter(zev_id__in=access.viewable_zev_ids(request.user))
         export_type = request.query_params.get("export_type")
-        zev_id = request.query_params.get("zev_id")
+        zev_id = parse_optional_uuid(request.query_params.get("zev_id"), "zev_id")
         if export_type:
             queryset = queryset.filter(export_type=export_type)
-        if zev_id:
+        if zev_id is not None:
             queryset = queryset.filter(zev_id=zev_id)
         try:
             limit = max(1, min(int(request.query_params.get("limit", 20)), 100))

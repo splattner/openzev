@@ -332,6 +332,16 @@ All answer `404` while the feature flag is off.
 | `/sources/{id}/import-csv/` | POST | holder or admin | Multipart `file`; `?dry_run=true` validates only. Columns `timestamp,consumption_kwh,production_kwh,import_kwh,export_kwh`. All-or-nothing: one invalid row rejects the file with per-row errors. Same response as ingest |
 | `/ingest/` | POST | `SupplementaryPushAuthentication` (token `ozs_<prefix>_<secret>` as `Authorization: Bearer`) | Body `{"readings": [{timestamp, consumption_kwh, production_kwh, import_kwh, export_kwh}, ...]}`, at most 2000 per request. Throttled per token (`supplementary_push`) |
 
+The optional `?metering_point=<uuid>` filter narrows the list and object lookups,
+including disconnect. Omit it or pass it empty to skip filtering. A malformed
+UUID returns 400 with `{"metering_point": ["Must be a valid UUID."]}`. A valid
+filter that excludes the requested source returns 404.
+
+`/sources/zev-eligible/` returns 404 while the live feature is off. When enabled,
+an omitted or empty `zev_id` returns 400 with `{"zev_id": ["This field is required."]}`.
+A malformed UUID returns 400 with `{"zev_id": ["Must be a valid UUID."]}`.
+An unknown UUID returns 404.
+
 **Ingest/CSV validation and response.** A reading is rejected, not coerced, if: the timestamp
 is naive, not aligned to a 15-minute boundary, in the future, or older than
 `SUPPLEMENTARY_BACKFILL_MAX_DAYS`; any value is missing, negative, non-numeric, not finite or
@@ -902,9 +912,9 @@ ciphertext and the key never does, the manifest records key fingerprints only) a
 `IntegrationKeyWarningTests` (5). `backups/fixtures.build_world` now includes a flagged meter
 with a source and two readings, so every existing backup and restore round trip covers them.
 
-### Backend — sources, push and CSV (PR 2: 70 tests)
+### Backend — sources, push and CSV (71 tests)
 
-**`metering/test_supplementary_api.py`** (41): `FeatureFlagTests` (1: everything is `404` while
+**`metering/test_supplementary_api.py`** (42): `FeatureFlagTests` (1: everything is `404` while
 the flag is off), `CreatePushSourceTests` (13: holder creates and gets the token once; consent
 required; unflagged meter refused; one source per meter; a manager gets `403`; a participant who
 does not hold it gets `400`; a community holder `403`; a stranger cannot even name the meter; an
@@ -915,9 +925,10 @@ credential stored encrypted; `503` naming the setting without a key; a rejected 
 unreachable vendor save nothing; id and key required; an unregistered provider refused; the key
 never reaches the audit log), `ReadScopingTests` (5: owner, manager, viewer and admin see it;
 other participants, strangers and other ZEVs' managers do not; no secret is serialized; filter by
-metering point), `UpdateAndRemoveTests` (14: owner edits and the diff is audited; a manager may only
+metering point), `UpdateAndRemoveTests` (15: owner edits and the diff is audited; a manager may only
 switch it on or off; viewers and other participants cannot write; participant and provider are
-immutable; disconnect wipes the token and keeps readings; purge all or by civil-date range and
+immutable; disconnect applies the meter filter, wipes the token and keeps readings;
+purge all or by civil-date range and
 rejects a backwards range; delete cascades; rotate is owner-only; a disabled ZEV is read-only;
 replacing the key verifies it, resets the status and is audited; a new Solar Manager id needs the
 key again) and `ClearingTheFlagTests` (1).

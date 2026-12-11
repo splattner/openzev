@@ -280,6 +280,9 @@ ZevScopedQuerySetMixin, ModelViewSet)`, `zev_lookup = "zev"`, `participant_path 
 | `DELETE /charges/{id}/` | Delete; 409 `charge_locked` when locked. Drafts that carried the line keep it until regenerated. |
 | `POST /charges/preview/` | Read-only, nothing saved. Takes the create payload, validates it exactly like a create (a date an issued invoice covers is refused) and answers `{"bearers": [{"participant", "name", "share_chf"}], "total_billed_chf", "unrecovered_chf"}` for the dialog's "who pays what" table, using §4.2 and §4.3 unchanged. |
 
+Omit `participant` or pass it empty to skip participant filtering on the charge list.
+A malformed UUID returns 400 with `{"participant": ["Must be a valid UUID."]}`.
+
 Validation order in `ChargeSerializer.validate`: the caller must manage the ZEV (before anything
 names an invoice or participant of it), participants belong to the ZEV, participants are set only for
 `selected_participants`, then the lock check on the date. `ChargeSerializer` fields: `id`, `zev`, `description`, `amount_chf`, `charge_date`, `allocation`,
@@ -431,7 +434,7 @@ stays the four values. `ReadinessStep` key union gains `'charges'`.
 - Freeze: `PATCH`/`DELETE` of a locked charge → 409; create for a date any issued invoice of the ZEV covers →
   400, also when that invoice is not a bearer's; editing the charge after issue never changes the issued invoice.
 - API: ZEV scoping, role matrix (owner/manager/participant/guest), disabled ZEV writes refused,
-  audit events written, `preview` matches the engine.
+  audit events written, `preview` matches the engine, malformed participant filter returns 400.
 - Readiness: stale draft → `todo`; a draft whose charge was deleted, re-dated out of the period or taken
   off its participant → `todo`; no bearer → `warn`; clean → `done`.
 - A share of CHF 1,000 or more is invoiced (the PostgreSQL leg of CI is what exercises the column width).
