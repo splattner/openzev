@@ -46,6 +46,10 @@ class TestActivity:
         assert not is_active_during(tariff, date(2025, 1, 1), date(2025, 12, 31))
         assert not is_active_during(tariff, date(2026, 7, 1), date(2026, 7, 31))
 
+    def test_a_reversed_date_range_has_no_active_tariff(self):
+        tariff = _tariff(valid_to=date(2026, 6, 30))
+        assert not is_active_during(tariff, date(2026, 2, 10), date(2026, 2, 5))
+
 
 @pytest.mark.django_db
 class TestVatRate:

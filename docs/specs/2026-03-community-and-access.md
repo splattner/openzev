@@ -2385,7 +2385,7 @@ proxy trust and conflicting legacy scheme headers.
 | `ParticipantAccountLinkingTests` | 8 | Admin can link/unlink accounts (unlink leaves the role); an account may hold several participant rows; an admin account cannot be linked; admin can create-and-link a passwordless account via onboarding link, even without email; owner can obtain an onboarding link for their participant; non-admin cannot link existing accounts |
 | `ZevOwnerRoleSyncTests` | 1 | Owner transfer promotes new owner, demotes previous |
 | `MeteringPointAssignmentValidationTests` | 9 | Unique assignment, no overlaps, historical OK, open-end blocks future, dates within participant window, self-update OK |
-| `AssignmentSaveOverlapGuardTests` | 5 | Overlap guard on save path |
+| `AssignmentSaveOverlapGuardTests` | 6 | Date order and overlap guards on save |
 | `SeedDemoAssignmentReseedTests` | 1 | Demo seed re-creates assignments |
 | `SeedDemoSecondCommunityTests` | 5 | ZEV upsert is idempotent and refreshes config drift; legacy flagship name is renamed, not duplicated; other-owner legacy names untouched; each community carries the config its name implies; previous-month helper returns the complete prior month |
 | `SeedDemoSecondCommunitySeedTests` | 2 | Second community seeds a closed and an open month; re-seeding the second community is idempotent |

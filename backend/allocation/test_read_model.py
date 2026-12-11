@@ -410,16 +410,22 @@ class EligibleParticipantSharesTests(TestCase):
         self.assertEqual(shares[date(2026, 1, 16)], {alice.id: Decimal("0.5"), bob.id: Decimal("0.5")})
 
     def test_date_with_no_eligible_participant_is_absent(self):
-        self._participant("Alice Muster", date(2026, 1, 10), date(2026, 1, 20))
+        alice = self._participant("Alice Muster", date(2026, 1, 10), date(2026, 1, 20))
 
         shares = eligible_participant_shares(self.zev, PERIOD_START, PERIOD_END)
 
-        self.assertIn(date(2026, 1, 10), shares)
-        self.assertNotIn(date(2026, 1, 1), shares)
-        self.assertNotIn(date(2026, 1, 31), shares)
+        self.assertEqual(shares[date(2026, 1, 10)], {alice.pk: Decimal("1")})
+        self.assertEqual(shares[date(2026, 1, 20)], {alice.pk: Decimal("1")})
+        self.assertNotIn(date(2026, 1, 9), shares)
+        self.assertNotIn(date(2026, 1, 21), shares)
 
     def test_a_zev_with_no_participants_returns_empty(self):
         self.assertEqual(eligible_participant_shares(self.zev, PERIOD_START, PERIOD_END), {})
+
+    def test_an_empty_preloaded_list_skips_the_participant_query(self):
+        self._participant("Alice Muster", PERIOD_START)
+        with self.assertNumQueries(0):
+            self.assertEqual(eligible_participant_shares(self.zev, PERIOD_START, PERIOD_END, windows=[]), {})
 
     def test_preloaded_windows_avoid_a_participant_query(self):
         alice = self._participant("Alice Muster", PERIOD_START, weight="3")

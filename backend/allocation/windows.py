@@ -23,10 +23,8 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Any
 
-from django.db.models import Q
-
 from allocation.errors import OverlappingAssignmentWindowsError
-from allocation.validity import civil_date
+from allocation.validity import DateWindow, civil_date
 from zev.models import MeteringPointAssignment
 
 
@@ -55,19 +53,20 @@ class AssignmentWindows:
         overlap (an open-ended ``valid_to`` overlaps everything later) raise
         ``OverlappingAssignmentWindowsError`` rather than resolving in favour
         of one of them."""
-        windows: dict = {}
+        windows: dict[Any, list[tuple[DateWindow, AssignmentResolution]]] = {}
         for mp_id, valid_from, valid_to, participant_id, allocation_mode, assignment_id in rows:
-            windows.setdefault(mp_id, []).append(
-                (valid_from, valid_to, participant_id, allocation_mode, assignment_id)
+            window = DateWindow(valid_from, valid_to)
+            resolution = AssignmentResolution(
+                holder_id=participant_id, allocation_mode=allocation_mode, assignment_id=assignment_id,
             )
+            windows.setdefault(mp_id, []).append((window, resolution))
         for mp_id, mp_windows in windows.items():
-            mp_windows.sort(key=lambda w: w[0])
-            for (prev_from, prev_to, *_), (cur_from, cur_to, *_) in itertools.pairwise(
-                mp_windows
-            ):
-                if prev_to is None or cur_from <= prev_to:
+            mp_windows.sort(key=lambda row: row[0].start)
+            nonempty = (window for window, _ in mp_windows if window.contains(window.start))
+            for previous, current in itertools.pairwise(nonempty):
+                if previous.overlaps(current):
                     raise OverlappingAssignmentWindowsError(
-                        mp_id, (prev_from, prev_to), (cur_from, cur_to)
+                        mp_id, (previous.start, previous.end), (current.start, current.end)
                     )
         self._windows = windows
 
@@ -76,10 +75,7 @@ class AssignmentWindows:
         """All assignments of the ZEV's metering points overlapping ``start``..``end``."""
         rows = MeteringPointAssignment.objects.filter(
             metering_point__zev=zev,
-            valid_from__lte=end,
-        ).filter(
-            Q(valid_to__isnull=True) | Q(valid_to__gte=start),
-        ).values_list(
+        ).active_during(start, end).values_list(
             "metering_point_id", "valid_from", "valid_to", "participant_id",
             "allocation_mode", "id",
         )
@@ -90,10 +86,7 @@ class AssignmentWindows:
         """The participant's own assignments overlapping ``start``..``end``."""
         rows = MeteringPointAssignment.objects.filter(
             participant=participant,
-            valid_from__lte=end,
-        ).filter(
-            Q(valid_to__isnull=True) | Q(valid_to__gte=start),
-        ).values_list(
+        ).active_during(start, end).values_list(
             "metering_point_id", "valid_from", "valid_to", "participant_id",
             "allocation_mode", "id",
         )
@@ -103,79 +96,44 @@ class AssignmentWindows:
         """``(valid_from, valid_to, participant_id, allocation_mode,
         assignment_id)`` windows for one metering point. Immutable: billing
         eligibility must not change mid-run."""
-        return tuple(self._windows.get(metering_point_id, ()))
+        return tuple(
+            (window.start, window.end, assignment.holder_id, assignment.allocation_mode, assignment.assignment_id)
+            for window, assignment in self._windows.get(metering_point_id, ())
+        )
 
     @property
     def participant_ids(self):
         """All participant ids referenced by any window."""
         return {
-            participant_id
+            assignment.holder_id
             for mp_windows in self._windows.values()
-            for _valid_from, _valid_to, participant_id, _mode, _aid in mp_windows
+            for _window, assignment in mp_windows
         }
 
-    def _window_on(self, metering_point_id, day: date):
-        """The raw window tuple covering ``metering_point_id`` on ``day``, or ``None``."""
-        for window in self.active_windows(metering_point_id):
-            valid_from, valid_to = window[0], window[1]
-            if valid_from <= day and (valid_to is None or valid_to >= day):
-                return window
+    def _assignment_on(self, metering_point_id, day: date) -> AssignmentResolution | None:
+        for window, assignment in self._windows.get(metering_point_id, ()):
+            if window.contains(day):
+                return assignment
         return None
 
     def participant_on(self, metering_point_id, day: date):
-        """Participant id holding ``metering_point_id`` on ``day``, or ``None``.
-
-        Assignment validity is date-granular, so matching a day directly is
-        equivalent to matching any timestamp that falls on it. Callers that
-        only need the day (e.g. data-quality checks) should resolve once per
-        distinct day instead of once per reading. Literal holder semantics —
-        unaffected by ``allocation_mode``: a community meter is not
-        unassigned.
-        """
-        window = self._window_on(metering_point_id, day)
-        return window[2] if window is not None else None
+        """Holder ID on ``day``, or ``None``. See ``assignment_at`` for billing mode."""
+        assignment = self._assignment_on(metering_point_id, day)
+        return assignment.holder_id if assignment is not None else None
 
     def participant_at(self, metering_point_id, ts: datetime):
-        """Participant id holding ``metering_point_id`` at ``ts``, or ``None``.
-
-        The window is matched on the civil date of the timestamp in the
-        business timezone: assignment validity is date-granular, so a reading
-        at 00:30 Swiss time on the day an assignment starts already belongs to
-        the new holder (ADR 0026). Literal holder
-        semantics — unaffected by ``allocation_mode``; see ``assignment_at``
-        for a mode-aware resolution.
-        """
+        """Resolve the holder on the civil date of ``ts`` (ADR 0026)."""
         day = civil_date(ts)
         return self.participant_on(metering_point_id, day)
 
     def assignment_at(self, metering_point_id, ts: datetime) -> AssignmentResolution | None:
-        """The assignment covering ``metering_point_id`` at ``ts``, or ``None``.
+        """Resolve the holder and allocation mode on the civil date of ``ts``.
 
-        ``None`` only when no assignment covers the timestamp — a true gap.
-        Unlike ``participant_at``, this reports the allocation mode, so
-        billing code can distinguish "no assignment" (gap) from
-        "community-allocated" (a valid assignment whose costs are
-        distributed) instead of conflating the two under a bare ``None``.
+        A community meter retains its holder of record and its costs are shared.
+        A gap in assignment coverage returns ``None``.
         """
-        day = civil_date(ts)
-        window = self._window_on(metering_point_id, day)
-        if window is None:
-            return None
-        _valid_from, _valid_to, participant_id, allocation_mode, assignment_id = window
-        return AssignmentResolution(
-            holder_id=participant_id,
-            allocation_mode=allocation_mode,
-            assignment_id=assignment_id,
-        )
+        return self._assignment_on(metering_point_id, civil_date(ts))
 
     def is_held_by(self, participant_id, metering_point_id, ts: datetime) -> bool:
-        """Whether ``participant_id`` holds ``metering_point_id`` at ``ts``.
-
-        Convenience wrapper over ``participant_at`` for the common billing
-        check "does this reading belong to this participant?". Readings in an
-        assignment gap (or predating every window) belong to nobody, so this
-        returns ``False`` for them. Literal holder semantics — ``True`` for a
-        community meter's holder too; callers that must not bill the holder
-        personally for community energy should use ``assignment_at`` instead.
-        """
+        """Whether the participant is the holder of record at ``ts``. See ``assignment_at``."""
         return self.participant_at(metering_point_id, ts) == participant_id

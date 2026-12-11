@@ -11,7 +11,7 @@ from typing import Iterable
 from uuid import UUID
 
 from accounts.models import VatRate
-from allocation.validity import civil_date, period_start_dt
+from allocation.validity import civil_date, date_in_window, date_windows_overlap, period_start_dt
 from tariffs.dynamic.models import DynamicPricePoint
 from tariffs.models import EnergyType, FeedInPricingMode, Tariff, TariffCategory, TariffPeriod
 from tariffs.periods import resolve_band
@@ -24,14 +24,13 @@ _UNRESOLVED = object()  # price_at's band was not passed: None means "resolved, 
 
 
 def is_active(item, day: date) -> bool:
-    """Whether a ``valid_from``/``valid_to`` row (a tariff, a VAT rate) is in
-    force on ``day``. Both ends are inclusive; ``valid_to = None`` is open-ended."""
-    return item.valid_from <= day and (item.valid_to is None or item.valid_to >= day)
+    """Whether a tariff or VAT rate is in force on ``day``."""
+    return date_in_window(day, item.valid_from, item.valid_to)
 
 
 def is_active_during(item, start: date, end: date) -> bool:
     """Whether the row is in force on at least one day of ``start``..``end``."""
-    return item.valid_from <= end and (item.valid_to is None or item.valid_to >= start)
+    return date_windows_overlap(item.valid_from, item.valid_to, start, end)
 
 
 # ─── VAT ──────────────────────────────────────────────────────────────────────

@@ -1,13 +1,7 @@
-"""Validity-window and civil-time helpers (dependency-free).
+"""Civil-date validity windows and conversions between dates and instants.
 
-These predicates express ``valid_from``/``valid_to`` overlap and the
-conversions between civil dates and stored instants. They deliberately live
-outside :mod:`allocation.read_model`, which imports ``zev``/``metering``
-models: model layers (``accounts``, ``tariffs``, ``zev``) need the predicates
-in ``clean()``/query code, and importing them from the read model would force
-deferred imports to dodge app-loading cycles. This module depends only on
-Django's settings and ORM expressions and the stdlib, so every consumer
-imports it at module level.
+Model validation can import these helpers without loading the application
+models used by ``allocation.read_model``.
 
 Timestamps are stored as UTC instants; every calendar question — which day,
 hour, weekday or month a reading belongs to, where a billing period starts —
@@ -18,6 +12,10 @@ so it is 23, 24 or 25 hours long: never add ``timedelta(days=1)`` to an
 instant to reach the next day.
 """
 
+from __future__ import annotations
+
+from collections.abc import Iterator
+from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from functools import cache
 from zoneinfo import ZoneInfo
@@ -26,16 +24,67 @@ from django.conf import settings
 from django.db import models
 
 
-def active_during(queryset, start: date, end: date):
-    """Rows with ``valid_from <= end`` and (``valid_to`` null or ``>= start``)."""
-    return queryset.filter(valid_from__lte=end).filter(
-        models.Q(valid_to__isnull=True) | models.Q(valid_to__gte=start)
+def date_in_window(day: date, start: date, end: date | None) -> bool:
+    return start <= day and (end is None or day <= end)
+
+
+def date_windows_overlap(start: date, end: date | None, other_start: date, other_end: date | None) -> bool:
+    latest_start = max(start, other_start)
+    return (end is None or latest_start <= end) and (other_end is None or latest_start <= other_end)
+
+
+@dataclass(frozen=True, slots=True)
+class DateWindow:
+    """An inclusive civil-date range. ``None`` is open-ended. Reversed bounds are empty."""
+
+    start: date
+    end: date | None = None
+
+    def contains(self, day: date) -> bool:
+        return date_in_window(day, self.start, self.end)
+
+    def overlaps(self, other: DateWindow) -> bool:
+        """Whether the windows share a civil date."""
+        return date_windows_overlap(self.start, self.end, other.start, other.end)
+
+    def days(self) -> Iterator[date]:
+        """Yield every date from start through the required finite end."""
+        if self.end is None:
+            raise ValueError("Day iteration requires a finite end.")
+        for offset in range((self.end - self.start).days + 1):
+            yield self.start + timedelta(days=offset)
+
+
+def active_during(queryset, start: date, end: date | None = None):
+    """Rows with validity overlapping the inclusive bounds.
+
+    ``end=None`` includes any validity on or after ``start``, including
+    windows that start later. Reversed bounds match no rows.
+    """
+    if end is not None:
+        if end < start:
+            return queryset.none()
+        queryset = queryset.filter(valid_from__lte=end)
+    return queryset.filter(
+        models.Q(valid_to__isnull=True)
+        | (models.Q(valid_to__gte=start) & models.Q(valid_to__gte=models.F("valid_from")))
     )
 
 
 def active_on(queryset, day: date):
-    """Rows active on exactly ``day``."""
+    """Rows whose validity includes ``day``."""
     return active_during(queryset, day, day)
+
+
+class ValidityQuerySet(models.QuerySet):
+    """Queryset forms of the validity filters for models using this manager."""
+
+    def active_during(self, start: date, end: date | None = None):
+        """Filter by inclusive overlap, with ``None`` for an open query end."""
+        return active_during(self, start, end)
+
+    def active_on(self, day: date):
+        return self.active_during(day, day)
 
 
 @cache

@@ -424,6 +424,18 @@ def test_open_ended_window_overlaps_any_later_window():
         ])
 
 
+def test_empty_legacy_assignment_cannot_hide_an_overlap():
+    rows = [
+        ("mp1", datetime.date(2026, 6, 1), datetime.date(2026, 6, 20), 11, "personal", 1),
+        ("mp1", datetime.date(2026, 6, 10), datetime.date(2026, 6, 5), 22, "personal", 2),
+    ]
+    windows = AssignmentWindows(rows)
+    assert windows.participant_at("mp1", TS.replace(day=10)) == 11
+
+    with pytest.raises(OverlappingAssignmentWindowsError):
+        AssignmentWindows([*rows, ("mp1", datetime.date(2026, 6, 15), None, 33, "personal", 3)])
+
+
 def test_adjacent_windows_are_not_an_overlap():
     """valid_to is inclusive, so handing over on 16 June means the previous
     window legitimately ends on 15 June."""

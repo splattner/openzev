@@ -121,6 +121,10 @@ clock.
 On the autumn DST day the two 02:00 hours both resolve at 02:xx local; on the
 spring day no reading exists at 02:xx local. Both are correct.
 
+`DateWindow` uses inclusive civil dates. `None` means no end, and reversed
+bounds cover no dates. Convert timestamps with `civil_date(ts)` before testing
+membership. Use `period_window()` for half-open UTC query bounds.
+
 ### 4.3 Call sites converted to the helpers
 
 Every site below currently derives a civil date or hour from UTC. Each is
