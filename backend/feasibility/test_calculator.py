@@ -80,10 +80,6 @@ class TestTypicalScenario:
         assert result.npv_chf == expected.quantize(Decimal("0.01"))
 
     def test_break_even_self_consumption_rate(self):
-        # plateau at sigma=1: S=min(10000,8000)=8000 -> gross=1840, net=1540 > 0, so a
-        # break-even exists in the unconstrained (linear) region: opex / (P*net_unit_benefit)
-        # = 300 / (10000*0.23) = 3/23, which does not land on the 5%-step sampling grid, so
-        # compare against an independently computed (not hardcoded-literal) expected value.
         result = compute_feasibility(_typical_input())
         expected = Decimal("300") / (Decimal("10000") * Decimal("0.23"))
         assert result.break_even_self_consumption_rate == expected
@@ -211,6 +207,47 @@ class TestInternalPriceInvariant:
         assert expensive.producer_gain_chf + expensive.consumer_savings_chf == expensive.annual_gross_benefit_chf
 
 
+class TestOperatingBreakEven:
+    def test_ignores_chart_samples_rounded_to_zero_before_break_even(self):
+        # The old calculation interpolated chart samples already rounded to cents.
+        result = compute_feasibility(
+            _typical_input(
+                annual_production_kwh=Decimal("1"),
+                annual_consumption_kwh=Decimal("1"),
+                retail_price_chf_per_kwh=Decimal("0.11"),
+                annual_opex_chf=Decimal("0.01"),
+            )
+        )
+        assert result.break_even_self_consumption_rate == Decimal("0.5")
+
+    @pytest.mark.parametrize(
+        ("consumption", "opex", "expected_rate"),
+        [
+            pytest.param("300", "69", "0.03", id="break-even-at-consumption-cap"),
+            pytest.param("11000", "2300", "1", id="break-even-at-100-percent"),
+        ],
+    )
+    def test_break_even_at_maximum_benefit(self, consumption, opex, expected_rate):
+        result = compute_feasibility(
+            _typical_input(annual_consumption_kwh=Decimal(consumption), annual_opex_chf=Decimal(opex))
+        )
+        assert result.break_even_self_consumption_rate == Decimal(expected_rate)
+
+    @pytest.mark.parametrize(
+        ("feed_in", "opex", "expected_rate"),
+        [
+            pytest.param("0.32", "300", None, id="zero-margin"),
+            pytest.param("0.35", "300", None, id="negative-margin"),
+            pytest.param("0.35", "0", Decimal("0"), id="zero-cost-with-negative-margin"),
+        ],
+    )
+    def test_break_even_with_nonpositive_margin(self, feed_in, opex, expected_rate):
+        result = compute_feasibility(
+            _typical_input(feed_in_price_chf_per_kwh=Decimal(feed_in), annual_opex_chf=Decimal(opex))
+        )
+        assert result.break_even_self_consumption_rate == expected_rate
+
+
 class TestEdgeCases:
     def test_zero_self_consumption_rate_yields_zero_gross_benefit(self):
         result = compute_feasibility(_typical_input(self_consumption_rate=Decimal("0")))
@@ -231,6 +268,7 @@ class TestEdgeCases:
         assert result.grid_import_kwh == Decimal("8000.00")
         assert result.producer_gain_chf == Decimal("0.00")
         assert result.consumer_savings_chf == Decimal("0.00")
+        assert result.break_even_self_consumption_rate is None
 
     def test_zero_consumption_gives_zero_benefit(self):
         result = compute_feasibility(
@@ -241,6 +279,7 @@ class TestEdgeCases:
         assert result.grid_export_kwh == Decimal("10000.00")
         assert result.autarky_rate == Decimal("0")
         assert result.annual_gross_benefit_chf == Decimal("0.00")
+        assert result.break_even_self_consumption_rate is None
 
     def test_self_consumption_capped_by_consumption_not_production(self):
         # sigma=1 with production >> consumption: self-consumed can't exceed consumption.

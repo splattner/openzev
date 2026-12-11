@@ -142,6 +142,40 @@ class TestFeasibilityCalculateHappyPath:
         assert body["annual_gross_benefit_chf"] == "1150.00"
 
 
+class TestFeasibilityBreakEven:
+    def test_break_even_uses_operating_benefit_before_consumption_saturates(self, owner_client):
+        payload = dict(
+            TYPICAL_PAYLOAD,
+            annual_consumption_kwh="300",
+            self_consumption_rate="0.02",
+            retail_price_chf_per_kwh="1",
+            feed_in_price_chf_per_kwh="0",
+            annual_opex_chf="200",
+        )
+        response = owner_client.post(URL, payload, format="json")
+        assert response.status_code == 200
+
+        body = response.json()
+        assert body["annual_net_benefit_chf"] == "0.00"
+        assert body["break_even_self_consumption_rate"] == "0.0200"
+
+    def test_serializes_unreachable_break_even_as_null_despite_rounded_zero(self, owner_client):
+        # At the cap, 0.999 * 0.01 falls short of CHF 0.01 even when the chart shows zero.
+        payload = dict(
+            TYPICAL_PAYLOAD,
+            annual_production_kwh="1",
+            annual_consumption_kwh="0.999",
+            retail_price_chf_per_kwh="0.01",
+            feed_in_price_chf_per_kwh="0",
+            annual_opex_chf="0.01",
+        )
+        response = owner_client.post(URL, payload, format="json")
+        assert response.status_code == 200
+        body = response.json()
+        assert body["break_even_self_consumption_rate"] is None
+        assert Decimal(body["sensitivity"][-1]["annual_net_benefit_chf"]) == 0
+
+
 class TestFeasibilityCalculateValidation:
     @pytest.mark.parametrize(
         ("production", "consumption", "error_fields"),

@@ -1876,7 +1876,7 @@ export const it = {
             chart: {
                 selfConsumptionShort: 'autoconsumo',
                 sensitivityTitle: 'Sensibilità del tasso di autoconsumo',
-                sensitivityDescription: 'Come cambia il beneficio netto annuo se il tasso di autoconsumo risulta più alto o più basso di quanto ipotizzato.',
+                sensitivityDescription: 'La curva collega i valori del beneficio netto annuo calcolati a intervalli di 5 punti percentuali. Il punto di pareggio è calcolato separatamente e può quindi differire dal punto in cui la curva passa per zero.',
                 selfConsumptionAxis: 'Tasso di autoconsumo',
                 breakEvenLabel: 'Pareggio: {{rate}}%',
                 yourScenario: 'Il tuo scenario',

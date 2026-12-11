@@ -1876,7 +1876,7 @@ export const fr = {
             chart: {
                 selfConsumptionShort: 'autoconsommation',
                 sensitivityTitle: 'Sensibilité au taux d’autoconsommation',
-                sensitivityDescription: 'Comment le bénéfice net annuel évolue si le taux d’autoconsommation s’avère plus élevé ou plus faible que prévu.',
+                sensitivityDescription: 'La courbe relie les bénéfices nets annuels calculés par pas de 5 points de pourcentage. Le seuil de rentabilité est calculé séparément et peut donc différer du point où la courbe passe par zéro.',
                 selfConsumptionAxis: 'Taux d’autoconsommation',
                 breakEvenLabel: 'Seuil de rentabilité : {{rate}}%',
                 yourScenario: 'Votre scénario',
