@@ -24,7 +24,7 @@ from rest_framework_simplejwt.exceptions import InvalidToken, TokenError
 from rest_framework_simplejwt.serializers import TokenRefreshSerializer
 from rest_framework_simplejwt.settings import api_settings as jwt_settings
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
-from rest_framework_simplejwt.views import TokenObtainPairView
+from rest_framework_simplejwt.views import TokenViewBase
 from . import email_change, magic_links, mfa, mfa_crypto, notifications
 from config.safe_format import render_with_fallback
 from config.cache import delete_if_value
@@ -51,7 +51,7 @@ from .serializers import (
     WebAuthnCredentialSerializer,
 )
 from .authentication import enforce_csrf
-from .jwt_utils import impersonator_of, is_participant_link_session, make_jwt_for_user, password_recovery_deadline, record_login
+from .jwt_utils import impersonator_of, is_participant_link_session, password_recovery_deadline
 from .session_revocation import (
     is_session_current,
     keep_current_session,
@@ -68,6 +68,7 @@ from .cookies import (
     set_auth_cookies,
 )
 from .permissions import IsAdmin
+from .sign_in import SignInMethod, complete_sign_in
 from .throttling import AuthLoginThrottle, AuthMfaThrottle, AuthRefreshThrottle, AuthRegisterThrottle, AuthVerifyThrottle, RegistrationUnavailable
 from audit.models import AuditActionCategory, AuditEventStatus
 from audit.mixins import AuditedUpdateMixin
@@ -81,16 +82,13 @@ logger = logging.getLogger(__name__)
 
 
 
-class CustomTokenObtainPairView(TokenObtainPairView):
+class CustomTokenObtainPairView(TokenViewBase):
     """JWT login — sets httpOnly cookies and returns a minimal JSON body."""
     serializer_class = CustomTokenObtainPairSerializer
     throttle_classes = [AuthLoginThrottle]
 
     def post(self, request, *args, **kwargs):
-        # Reimplements TokenObtainPairView.post rather than wrapping it: the
-        # serializer instance is the only place the attempted username lives
-        # (on failure) or the authenticated user lives (on success,
-        # ``serializer.user``), and both are needed for the audit event below.
+        # The serializer verifies the password without minting any tokens.
         serializer = self.get_serializer(data=request.data)
         try:
             serializer.is_valid(raise_exception=True)
@@ -102,39 +100,9 @@ class CustomTokenObtainPairView(TokenObtainPairView):
             raise
 
         user = serializer.user
-        if mfa.requires_challenge(user):
-            # Password verified, but this account has a second factor — proof
-            # of it is required before a session is minted. Not itself an
-            # audit event: this is neither a completed login nor a failure —
-            # the eventual auth.login (success) or auth.mfa.challenge_failed
-            # (failure) on /token/mfa/ covers both outcomes. See spec
-            # 2026-09-two-factor-authentication.md §5.1.
-            return Response({
-                "mfa_required": True,
-                "mfa_token": mfa.issue_challenge(user, participant_link=user.password_from_participant_link),
-                "methods": mfa.challenge_methods(user),
-            })
-
-        response = Response({"detail": "Login successful."})
-        set_auth_cookies(
-            request, response,
-            access=serializer.validated_data["access"],
-            refresh=serializer.validated_data["refresh"],
+        return complete_sign_in(
+            request, user, method=SignInMethod.PASSWORD, participant_link=user.password_from_participant_link,
         )
-        record_login(user)
-        record_audit_event(
-            request=request,
-            action_category=AuditActionCategory.AUTH,
-            action_type="auth.login",
-            target_type="accounts.User",
-            target=user,
-            target_id=str(user.pk),
-            target_display=user.email or user.username,
-            summary=f"Password login succeeded for {user.email or user.username}.",
-            user=user,
-            metadata={"method": "password"},
-        )
-        return response
 
     def _record_login_failed(self, request):
         # Wrong password, unknown user, and inactive user all surface as the
@@ -166,8 +134,9 @@ class TokenMfaView(APIView):
         code = str(request.data.get("code") or "")
 
         try:
-            user, participant_link, password_recovery = mfa.resolve_challenge(mfa_token, lock=True)
-            if participant_link:
+            challenge = mfa.resolve_challenge(mfa_token, lock=True)
+            user = challenge.user
+            if challenge.participant_link:
                 from zev.services import requires_independent_login
 
                 if requires_independent_login(user):
@@ -176,35 +145,19 @@ class TokenMfaView(APIView):
             self._record_challenge_failed(request, reason=exc.reason)
             return Response({"detail": "Invalid or expired code."}, status=status.HTTP_400_BAD_REQUEST)
 
-        ok, method, reason = mfa.verify_mfa_code(user, code)
-        if not ok:
-            self._record_challenge_failed(request, reason=reason, user=user)
+        ok, second_factor, reason = mfa.verify_mfa_code(user, code)
+        if not ok or second_factor is None:
+            self._record_challenge_failed(request, reason=reason or "invalid_code", user=user)
             return Response({"detail": "Invalid or expired code."}, status=status.HTTP_400_BAD_REQUEST)
 
-        if password_recovery:
-            magic_links.retire_pending_password(user)
-        tokens = make_jwt_for_user(user, participant_link=participant_link, password_recovery=password_recovery)
-        response = Response({"detail": "Login successful."})
-        set_auth_cookies(request, response, access=tokens["access"], refresh=tokens["refresh"])
-        record_login(user)
-
-        first_factor = "participant_link" if password_recovery else "password"
-        record_audit_event(
-            request=request,
-            action_category=AuditActionCategory.AUTH,
-            action_type="auth.login",
-            target_type="accounts.User",
-            target=user,
-            target_id=str(user.pk),
-            target_display=user.email or user.username,
-            summary=f"Login succeeded for {user.email or user.username}.",
-            user=user,
-            metadata={
-                "method": f"{first_factor}+totp" if method == "totp" else "recovery_code",
-                "first_factor": first_factor, "second_factor": method,
-            },
+        first_factor = SignInMethod(challenge.method) if challenge.method is not None else (
+            SignInMethod.LEGACY_PARTICIPANT_LINK if challenge.password_recovery else SignInMethod.PASSWORD
         )
-        if method == "recovery_code":
+        response = complete_sign_in(
+            request, user, method=first_factor, local_mfa=second_factor,
+            participant_link=challenge.participant_link, password_recovery=challenge.password_recovery,
+        )
+        if second_factor is mfa.LocalMfa.RECOVERY_CODE:
             remaining = user.mfa_recovery_codes.filter(used_at__isnull=True).count()
             record_audit_event(
                 request=request,
@@ -1019,23 +972,13 @@ def verify_email(request):
             changes=build_diff({"is_active": False}, {"is_active": user.is_active}, ["is_active"]),
         )
 
-    # Verification itself is final regardless of what happens next — only
-    # whether it also delivers a session depends on the account's MFA state.
-    # In practice an account reaching this line cannot yet have a factor (it
-    # was inactive until the lines above), but the code must not assume
-    # that — see spec 2026-09-two-factor-authentication.md §5.4 door 2.
-    if mfa.requires_challenge(user):
-        return Response({
-            "mfa_required": True,
-            "mfa_token": mfa.issue_challenge(user, participant_link=user.password_from_participant_link),
-            "methods": mfa.challenge_methods(user),
-            "purpose": token.purpose,
-        })
-
-    tokens = make_jwt_for_user(user)
-    response = Response({"detail": "Email verified.", "purpose": token.purpose})
-    set_auth_cookies(request, response, access=tokens["access"], refresh=tokens["refresh"])
-    record_login(user)
+    # Activation commits before sign-in. MFA gates only the session.
+    response = complete_sign_in(
+        request, user, method=SignInMethod.EMAIL_VERIFICATION,
+        challenge_participant_link=user.password_from_participant_link,
+        success_body={"detail": "Email verified."},
+    )
+    response.data["purpose"] = token.purpose
     return response
 
 

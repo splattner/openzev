@@ -32,11 +32,11 @@ from . import mfa
 from .api_keys import hash_secret, verify_secret
 from .cookies import (
     OAUTH_BINDING_COOKIE,
-    set_auth_cookies,
     set_oauth_binding_cookie,
 )
-from .jwt_utils import is_participant_link_session, make_jwt_for_user, record_login
+from .jwt_utils import is_participant_link_session
 from .session_revocation import lock_current_session
+from .sign_in import SignInMethod, complete_sign_in
 from .throttling import AuthOAuthExchangeThrottle, AuthOAuthInitiateThrottle
 from .models import (
     OAuthExchangeCode,
@@ -634,7 +634,7 @@ def oauth_callback(request, provider_slug: str):
     _record_auth_event(
         request,
         action_type="oauth.login",
-        summary=f"OAuth login succeeded for {user.email or user.username} via {provider_slug}.",
+        summary=f"Provider authenticated {user.email or user.username} via {provider_slug}.",
         user=user,
         metadata={"provider": provider_slug},
     )
@@ -678,11 +678,7 @@ def oauth_token_exchange(request):
         exchange.delete()
         if expired:
             return Response({"detail": "Code has expired."}, status=status.HTTP_400_BAD_REQUEST)
-        tokens = make_jwt_for_user(user)
-        response = Response({"detail": "Login successful."})
-        set_auth_cookies(request, response, access=tokens["access"], refresh=tokens["refresh"])
-        record_login(user)
-        return response
+        return complete_sign_in(request, user, method=SignInMethod.OAUTH, local_mfa=mfa.LocalMfa.NOT_REQUIRED)
 
 
 # ── social accounts (current user) ───────────────────────────────────────────

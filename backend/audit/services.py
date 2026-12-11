@@ -219,6 +219,7 @@ def record_audit_event(
     user=None,
     zev=None,
     source: str = AuditEventSource.API,
+    source_override: str | None = None,
     correlation_id: str | None = None,
     changes: dict[str, Any] | None = None,
     metadata: dict[str, Any] | None = None,
@@ -284,7 +285,8 @@ def record_audit_event(
             if correlation_id is not None
             else None
         ),
-        source=request_source,
+        # An event-specific source leaves the request's default intact.
+        source=source_override if source_override is not None else request_source,
         ip_address=ip_address,
         user_agent=user_agent,
         summary=_truncate_text(summary, limit=MAX_SUMMARY_LENGTH),

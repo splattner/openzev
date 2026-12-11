@@ -418,6 +418,9 @@ Required functions:
 `record_audit_event(...)` must accept either explicit request context or
 explicit metadata for Celery/system workflows.
 
+Source precedence is `source_override`, then `request.audit_source`, then
+`source` (default `api`). The override applies to one event.
+
 Invalid request context is dropped before insert (`request_id` must match
 `REQUEST_ID_PATTERN`, unparseable IPs become `NULL`, display fields are
 truncated to their column limits); database failures propagate so the
@@ -438,10 +441,8 @@ Password setup/change/recovery also write their audit event inside the credentia
 transaction; audit failures roll back password/session/link changes and the post-commit
 notification. The `recover_password` management command likewise wraps trusted
 recovery and `auth.password.recovered` auditing in one transaction; an audit failure
-rolls back its password, session and link/code retirement. Initial setup records the actual prior pending-change flag. MFA login
-events distinguish `first_factor` (`password`/`participant_link`) and `second_factor`
-(`totp`/`recovery_code`); the existing `method` key is retained, with
-`participant_link+totp` for link/TOTP logins.
+rolls back its password, session and link/code retirement. Initial setup records the actual prior pending-change flag.
+MFA login events follow the [sign-in audit contract](2026-10-account-creation-and-sign-in.md#6-audit-trail).
 Grant PATCH/DELETE, party-role changes, account deletion and participant account
 link/unlink keep the mutation and success audit in one transaction. Denied account
 deletion events are recorded after rollback. If authorization refresh discovers
@@ -459,6 +460,7 @@ The first implementation slices must instrument these existing modules:
 | File | Coverage |
 |---|---|
 | `backend/accounts/views.py` | user create/update/delete, impersonation, password changes, email verification, feature flags, app settings, VAT changes |
+| `backend/accounts/sign_in.py` | [Completed sign-ins](2026-10-account-creation-and-sign-in.md#6-audit-trail) |
 | `backend/zev/views.py` | ZEV create/update/delete, participant CRUD, metering point CRUD, assignment CRUD |
 | `backend/tariffs/views.py` | tariff CRUD, tariff preset import/export |
 | `backend/invoices/views.py` | generate, generate-all, approve, mark-sent, mark-paid, cancel, delete, generate-pdf, send-email, retry-email |

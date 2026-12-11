@@ -206,6 +206,10 @@ class OnboardingConsumeViewTests(TestCase):
         self.assertIsNotNone(self.participant.user)
         self.assertFalse(self.participant.user.has_usable_password())
         self.assertIn("openzev_access", resp.cookies)
+        self.assertIn("openzev_refresh", resp.cookies)
+        event = AuditEvent.objects.get(action_type="auth.login", actor_user=self.participant.user)
+        self.assertEqual(event.metadata_json["method"], "onboarding_link")
+        self.assertEqual(event.source, AuditEventSource.ONBOARDING_LINK)
 
     def test_link_is_reusable_unlike_a_magic_link(self):
         first = self.client.post(
@@ -217,6 +221,9 @@ class OnboardingConsumeViewTests(TestCase):
 
         self.assertEqual(first.status_code, 200)
         self.assertEqual(second.status_code, 200)
+        sessions = AuditEvent.objects.filter(action_type="auth.login", metadata_json__method="onboarding_link")
+        self.assertEqual(sessions.count(), 2)
+        self.assertEqual(AuditEvent.objects.filter(action_type="participant_onboarding.consumed").count(), 1)
 
     def test_wrong_secret_is_a_404(self):
         resp = self.client.post(
@@ -650,7 +657,7 @@ class LinkPromotionLockTests(TransactionTestCase):
             finally:
                 connections.close_all()
 
-        with patch("zev.views_public.make_jwt_for_user", side_effect=paused_mint), ThreadPoolExecutor(1) as pool:
+        with patch("accounts.sign_in.make_jwt_for_user", side_effect=paused_mint), ThreadPoolExecutor(1) as pool:
             signed_in = pool.submit(consume)
             try:
                 self.assertTrue(minting.wait(5))

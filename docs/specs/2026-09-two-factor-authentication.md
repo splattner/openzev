@@ -300,41 +300,23 @@ All paths are under `/api/v1/auth/`.
 | `passkeys/authenticate/begin/` | POST | `AllowAny` | `{email?}` → WebAuthn `PublicKeyCredentialRequestOptions` with `userVerification: "required"`. Challenge cached 5 min |
 | `passkeys/authenticate/complete/` | POST | `AllowAny` | Verifies the assertion, **refusing one whose `uv` flag is false**, → sets auth cookies. **No password involved** (D1, ADR 0020) |
 
-`auth.login` after MFA carries `metadata.first_factor` (`password` or `participant_link`)
-and `metadata.second_factor` (`totp` or `recovery_code`). `metadata.method` remains
-`password+totp` for password/TOTP and `recovery_code` for recovery-code completion;
-link/TOTP uses `participant_link+totp`. The summary is "Login succeeded".
-The `oauth` value listed in §5.6 is **not** emitted — OAuth sign-ins
-keep their existing `oauth.login` event, which already names the provider. `passkey` is emitted by
-`passkeys/authenticate/complete/`. `token/mfa/` returns `400` for every failure (bad, replayed or expired), each audited as
+Successful exchanges follow the
+[sign-in audit contract](2026-10-account-creation-and-sign-in.md#6-audit-trail).
+Invalid or expired challenges and rejected codes return `400` and record
 `auth.mfa.challenge_failed` with the reason.
 
-**The challenge token** is `django.core.signing.TimestampSigner(salt="accounts.mfa.challenge")`
-over `{user: pk, sv: session_version, participant_link: boolean, password_recovery: boolean}`, with `max_age = MFA_CHALLENGE_TTL`
-(5 minutes). Resolution requires an active user and the current session version;
-session revocation invalidates outstanding challenges. The optional provenance
-defaults to false for existing callers/challenges: pre-deployment object challenges
-containing only `{user, sv}` remain accepted, with no link recovery permission. `resolve_challenge(token, lock=False)`
-returns `(user, participant_link, password_recovery)`; `TokenMfaView` uses `lock=True` inside its transaction.
-Resolution rechecks signed expiry after the lock wait, then activity/session version;
-link provenance also rechecks independent-account eligibility. Pending credentials
-are retired and recovery is granted only after successful MFA; see
-[setup and recovery](2026-09-participant-onboarding-link.md#password-setup-and-explicit-recovery). Deploying the object-signed
-format rejects challenges issued by the previous scalar-signed format as
-`invalid_challenge`; users in the second step must restart login (a window of at
-most `MFA_CHALLENGE_TTL`, 5 minutes). A signed token rather than a
-JWT deliberately: it is structurally incapable of authenticating a request, because no
-authentication class parses it, so a bug cannot promote it into a session.
+`TimestampSigner` signs the account ID, session version, sign-in method, participant
+origin and password-recovery proof using salt `accounts.mfa.challenge`. The challenge
+can be reused with a fresh proof during its five-minute lifetime. TOTP rejects a
+previously accepted step via `last_used_step`, and each recovery code can be used once.
+JWT authentication does not accept this token format.
 
-`TokenMfaView` transfers origin and fresh-link proof separately. Ordinary password challenges can
-carry participant credential origin without recovery permission. Source propagation
-follows onboarding spec §4.
-Older object tokens lacking either boolean default that field to false; the upgrade invalidates
-legacy participant sessions/challenges.
-
-It is **not** single-use, and does not need to be: within its 5-minute window it is only useful
-with a valid TOTP code, and `last_used_step` (§4.1) already makes each code single-use. Adding a
-server-side nonce would buy nothing and add state.
+MFA completion rechecks expiry, activity, session version and any participant-link
+restrictions under the user lock. Older signed objects default missing provenance and
+recovery flags to false. A missing method uses the audit fallback in the sign-in spec.
+Origin and recovery permission remain separate. Pending credentials are retired only
+after successful link sign-in. See
+[setup and recovery](2026-09-participant-onboarding-link.md#password-setup-and-explicit-recovery).
 
 ### 5.2 Self-service enrolment
 
@@ -441,7 +423,7 @@ All `AuditActionCategory.AUTH`, `target_type = "accounts.User"`, `zev = None` (�
 
 | Action type | Status | Actor | Notes |
 |---|---|---|---|
-| `auth.login` | SUCCESS | the user | **Existing.** Gains `metadata.method` ∈ `password` \| `password+totp` \| `passkey` \| `recovery_code` \| `oauth` |
+| `auth.login` | SUCCESS | the user | One per completed browser sign-in, with `metadata.method` and MFA details as applicable. See the [sign-in audit contract](2026-10-account-creation-and-sign-in.md#6-audit-trail) |
 | `auth.login_failed` | FAILED | none | **Existing**, unchanged |
 | `auth.mfa.challenge_failed` | FAILED | none | Wrong TOTP or recovery code. `metadata.reason` ∈ `invalid_code` \| `replayed_code` \| `expired_challenge` |
 | `auth.mfa.enrolled` | SUCCESS | the user | `metadata.method` ∈ `totp` \| `passkey` |
@@ -820,16 +802,9 @@ decision table (`lib/mfaGate.ts`).
 | `test_credential_id_is_globally_unique` | `IntegrityError` on duplicate |
 | `test_assertion_without_user_verification_is_refused` | An assertion with `uv=false` is rejected on the passwordless route — the guarantee ADR 0020 rests on |
 
-**`MfaDoorTests`** (6 tests) — one per door in §5.4:
-
-| Test | Asserts |
-|---|---|
-| `test_magic_link_challenges_an_account_with_a_factor` | Returns a challenge, not a session |
-| `test_onboarding_link_challenges_an_account_with_a_factor` | Same |
-| `test_oauth_does_not_double_challenge` | Session issued directly |
-| `test_oauth_requires_amr_when_provider_demands_it` | Refused without the claim |
-| `test_impersonation_does_not_challenge_the_target` | Session issued |
-| `test_email_verification_is_unaffected` | Session issued |
+Entry-point tests cover challenge-only credentials, successful MFA completion,
+and direct issuance where local MFA does not apply. Provider MFA claim checks
+are covered with the OAuth callback tests.
 
 **`MfaAdminTests`** (4 tests):
 
