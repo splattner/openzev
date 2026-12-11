@@ -45,11 +45,13 @@ cd backend
 cp .env.example .env
 python -m venv ../.venv
 source ../.venv/bin/activate
-pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
 python manage.py migrate
 python manage.py seed_demo   # optional
 python manage.py runserver
 ```
+
+`requirements-dev.txt` adds lint and test tools to `requirements.txt`.
 
 Frontend, with the Node version pinned in `.node-version`:
 
