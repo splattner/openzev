@@ -3020,7 +3020,7 @@ Administrators can follow <strong>Manage source in platform admin</strong> to it
 row; managers create and reuse sources in the tariff form.</p>
 <p><img alt="A dynamic tariff's detail pane with its source facts" src="../screenshots/07d-tariff-dynamic-source.png" /></p>
 <h3 id="reading-a-dynamic-tariffs-price">Reading a dynamic tariff's price<a class="headerlink" href="#reading-a-dynamic-tariffs-price" title="Permanent link">&para;</a></h3>
-<p>An operator's fetched price changes every quarter-hour, so the Tariffs page
+<p>An operator's fetched price can change every quarter-hour, so the Tariffs page
 shows a <strong>representative average</strong> instead of a rate: <code>Avg CHF 0.123/kWh</code>,
 with a tooltip explaining the reference window. It is weighted by interval
 duration over the trailing 30 days within the tariff's validity — not a fixed
@@ -3041,6 +3041,15 @@ uses its historical base, not the latest average of an ongoing grid tariff.</p>
   shown, and a percentage tariff built on it has no base either — printing a
   partial sum would understate the rate.</li>
 </ul>
+<p>Invoices require a price for the entire meter reading interval. For example,
+an hourly reading can use an hourly price or four uninterrupted quarter-hour
+prices that all give the same billed rate. If the rate changes during the
+reading, import readings that align with the price changes. If part of the
+interval has no price, refresh the source or wait for the provider to publish
+the missing prices. If finer readings are unavailable, use an applicable
+tariff compatible with your readings.</p>
+<p>Tariff readiness checks whether prices are available. Invoice generation
+also checks whether those prices can be applied to your readings.</p>
 <h3 id="feed-in-at-the-bfe-reference-market-price">Feed-in at the BFE reference market price<a class="headerlink" href="#feed-in-at-the-bfe-reference-market-price" title="Permanent link">&para;</a></h3>
 <p>Many operators pay feed-in remuneration as <strong>the greater of</strong> a minimum price
 they guarantee <strong>or</strong> the federal reference market price for the period. Since
