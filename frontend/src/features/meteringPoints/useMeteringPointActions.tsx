@@ -1,7 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
-import { useSearchParams } from 'react-router-dom'
 import { useConfirmDialog, consumeReportedError } from '../../components/ConfirmDialog'
 import {
     createBuilding,
@@ -28,6 +27,7 @@ import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { todayBusinessIso } from '../../lib/dates'
 import { useToast } from '../../lib/toast'
 import { useAuth } from '../../lib/auth'
+import { usePageNavigation } from '../../lib/usePageNavigation'
 import { useWriteScope } from '../../lib/useWriteScope'
 import {
     defaultAssignmentForm,
@@ -203,7 +203,7 @@ export function useMeteringPointActions({
     const [deleteDataTo, setDeleteDataTo] = useState('')
 
     // The URL is the source of truth, including same-page and back/forward navigation.
-    const [searchParams, setSearchParams] = useSearchParams()
+    const { searchParams, updateParams } = usePageNavigation()
     const FILTER = METERING_POINT_FILTER_KEYS
     const searchTerm = searchParams.get(FILTER.search) ?? ''
     const view = readMeteringPointView(searchParams.get(FILTER.view))
@@ -211,14 +211,11 @@ export function useMeteringPointActions({
     const buildingFilter = readMeteringPointBuildingFilter(searchParams.get(FILTER.building))
     const sort = readMeteringPointSort(searchParams.get(METERING_POINT_SORT_KEY))
 
-    /** Sets or removes one query param, without touching the others already there. */
     function writeFilterParam(key: string, value: string, isDefault: boolean) {
-        setSearchParams((previous) => {
-            const next = new URLSearchParams(previous)
-            if (isDefault) next.delete(key)
-            else next.set(key, value)
-            return next
-        }, { replace: true })
+        updateParams(params => {
+            if (isDefault) params.delete(key)
+            else params.set(key, value)
+        })
     }
 
     function setSearchTerm(value: string) {
@@ -240,11 +237,7 @@ export function useMeteringPointActions({
     }
 
     function clearFilters() {
-        setSearchParams((previous) => {
-            const next = new URLSearchParams(previous)
-            Object.values(FILTER).forEach((key) => next.delete(key))
-            return next
-        }, { replace: true })
+        updateParams(params => Object.values(FILTER).forEach(key => params.delete(key)))
     }
 
     const participantsQuery = useQuery({
@@ -785,6 +778,7 @@ export function useMeteringPointActions({
         todayIso,
         needsAttentionByMeteringPoint,
     )
+
     const hasFilters = !!searchTerm.trim()
         || view !== 'all'
         || typeFilter !== 'all'

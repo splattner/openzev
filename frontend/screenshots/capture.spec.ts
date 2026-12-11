@@ -701,6 +701,13 @@ test.describe('User Guide Screenshots', () => {
     await page.waitForSelector('.data-table, .card', { timeout: 10_000 })
     // The card is there while the list still loads; wait for the list itself.
     await expect(page.getByText(/werden geladen|loading/i)).toHaveCount(0, { timeout: 15_000 })
+    const filters = page.locator('.page-toolbar .list-filters')
+    await expect(filters.getByRole('searchbox')).toBeVisible()
+    await expect(filters.getByRole('combobox')).toBeVisible()
+    const [searchTop, statusTop] = await filters.locator('input, select').evaluateAll((fields) =>
+      fields.map((field) => field.getBoundingClientRect().top),
+    )
+    expect(statusTop).toBe(searchTop)
     await screenshotFull(page, '17-admin-invoices')
   })
 

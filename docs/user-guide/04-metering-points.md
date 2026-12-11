@@ -33,9 +33,8 @@ on rows and are handled separately. Data issues appear as named red or amber tex
 **Last reading**; underlined issue labels open their data-quality view. A missing current
 assignment is marked in **Assignment**. These mark the same points counted
 under **Needs attention**, while point IDs remain plain text.
-A tab with nothing
-in it, or with everything in it, is left out; a nonempty **Needs attention** tab
-always remains visible. Below them, the search finds a meter ID, location, building
+Empty tabs are hidden. If the selection has no matches, use **All** to clear
+the view or **Clear filters** to reset the list. Below the tabs, the search finds a meter ID, location, building
 or participant, and, when the community has more than one metering point
 type, a second row of tabs narrows to one type. A **Sort** menu orders the
 list by **Meter ID** (the default), **Assignment**, **Location** or **Last reading**

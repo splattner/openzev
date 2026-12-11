@@ -117,26 +117,67 @@ describe('DocumentsPage', () => {
         page.unmount()
     })
 
-    it('offers the kind as a select for a phone, next to the chips, and filters by it', async () => {
+    it('keeps an empty kind selection clearable after a year change', async () => {
         vi.mocked(inboxApi.listInboxDocuments).mockResolvedValue([
             doc({ id: 'b', title: 'House rules' }),
-            doc({ id: 'a', title: 'Statement 2025', kind: 'annual_statement', period_start: '2026-01-01' }),
+            doc({ id: 'a', title: 'Statement 2025', kind: 'annual_statement', period_start: '2025-01-01' }),
         ])
         const page = render()
         await settled(page, 'Statement 2025')
 
-        expect(page.container.querySelector('.doc-filter-wide .filter-tabs')).not.toBeNull()
-        const select = page.container.querySelector('.doc-filter-narrow select') as HTMLSelectElement
-        expect([...select.options].map((option) => option.value)).toEqual(['all', 'annual_statement', 'operator'])
+        const tabs = [...page.container.querySelectorAll<HTMLButtonElement>('.page-toolbar .filter-tab')]
+        expect(tabs.map((button) => button.textContent)).toEqual([
+            'inbox.filter.all 2', 'inbox.kind.annual_statement 1', 'inbox.kind.operator 1',
+        ])
 
-        await act(async () => {
-            select.value = 'operator'
-            select.dispatchEvent(new Event('change', { bubbles: true }))
-        })
-        await flush()
+        await act(async () => tabs[2].click())
         expect([...page.container.querySelectorAll('tbody tr')].map((row) => row.textContent)).toEqual([
             expect.stringContaining('House rules'),
         ])
+
+        const select = page.container.querySelector<HTMLSelectElement>('select[aria-label="inbox.outbox.year"]')!
+        await act(async () => {
+            select.value = '2025'
+            select.dispatchEvent(new Event('change', { bubbles: true }))
+        })
+        expect(page.container.textContent).toContain('inbox.filter.none')
+        expect(page.container.querySelector('tbody')).toBeNull()
+        expect([...page.container.querySelectorAll('.filter-tab')].map((button) => button.textContent)).toEqual([
+            'inbox.filter.all 1',
+        ])
+        await act(async () => page.container.querySelector<HTMLButtonElement>('[data-filter-reset]')!.click())
+        expect([...page.container.querySelectorAll('tbody tr')].map((row) => row.textContent)).toEqual([
+            expect.stringContaining('Statement 2025'),
+        ])
+        page.unmount()
+    })
+
+    it('clears a year that is unavailable in the newly selected community', async () => {
+        mockAuth.mockReturnValue({
+            user: { id: 1, memberships: [membership('z1', 'Sonnenhof', 'p1'), membership('z2', 'Bergblick', 'p2')] },
+        })
+        vi.mocked(inboxApi.listInboxDocuments).mockResolvedValue([
+            doc({ id: 'old', title: 'Sonnenhof 2025', period_start: '2025-01-01' }),
+            doc({ id: 'new', title: 'Bergblick 2026', zev: 'z2', participant: 'p2' }),
+        ])
+        const page = render()
+        await settled(page, 'Bergblick 2026')
+
+        async function select(label: string, value: string) {
+            const field = page.container.querySelector<HTMLSelectElement>(`select[aria-label="${label}"]`)!
+            await act(async () => {
+                field.value = value
+                field.dispatchEvent(new Event('change', { bubbles: true }))
+            })
+        }
+        await select('inbox.outbox.year', '2025')
+        expect(page.container.textContent).not.toContain('Bergblick 2026')
+        await select('inbox.filter.community', 'z2')
+        expect(page.container.querySelector('select[aria-label="inbox.outbox.year"]')).toBeNull()
+        expect(page.container.textContent).toContain('Bergblick 2026')
+        await select('inbox.filter.community', '')
+        expect(page.container.querySelector<HTMLSelectElement>('select[aria-label="inbox.outbox.year"]')?.value).toBe('')
+        expect(page.container.querySelectorAll('tbody tr')).toHaveLength(2)
         page.unmount()
     })
 

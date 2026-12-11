@@ -1,3 +1,5 @@
+import { useTranslation } from 'react-i18next'
+
 export type FilterTab<T> = {
   value: T
   label: string
@@ -12,25 +14,51 @@ export type FilterTab<T> = {
 type FilterTabsProps<T> = {
   /** Accessible name of the group. */
   label: string
-  /** The first tab is the default view: it always shows, and pressing an
-   * active tab again returns to it. */
+  /** The first option is the default. Press the selected option again to reset. */
   tabs: Array<FilterTab<T>>
   value: T
   onChange: (value: T) => void
 }
 
-/** Counted, mutually exclusive views of one list. A tab with nothing to show,
- * or with as many entries as the default (the same list), is left out unless
- * it is the active one, so it can still be cleared, or an attention or
- * distinct tab with a count; a default tab left on its own offers no choice,
- * so the group is too. */
+function filterTabControls<T>(tabs: FilterTab<T>[], value: T) {
+  const defaultTab = tabs[0]
+  if (!defaultTab) return null
+  const shown = tabs.filter((tab, index) => tab.count > 0 && (
+    index === 0 || tab.value === value || tab.attention || tab.distinct || tab.count !== defaultTab.count
+  ))
+  const isFiltered = value !== defaultTab.value
+  const needsClear = isFiltered && defaultTab.count === 0 && !shown.some((tab) => tab.value === value)
+  if (!needsClear && (shown.length === 0 || (!isFiltered && shown.length === 1 && shown[0] === defaultTab))) return null
+  return { defaultTab, shown, needsClear }
+}
+
+export function hasFilterTabControls<T>(tabs: FilterTab<T>[], value: T): boolean {
+  return filterTabControls(tabs, value) !== null
+}
+
+function preserveFilterFocus(button: HTMLButtonElement | null) {
+  if (!button) return
+  return () => {
+    const { ownerDocument } = button
+    if (ownerDocument.activeElement !== button) return
+    const group = button.parentElement
+    const main = button.closest('main[tabindex]')
+    queueMicrotask(() => {
+      if (button.isConnected || ownerDocument.activeElement !== ownerDocument.body) return
+      const fallback = group?.querySelector<HTMLButtonElement>('[data-filter-reset]')
+        ?? group?.querySelector('button')
+      if (fallback?.isConnected) fallback.focus()
+      else if (main instanceof HTMLElement && main.isConnected) main.focus()
+    })
+  }
+}
+
+/** Hide empty tabs and redundant alternatives. Keep an active filter clearable. */
 export function FilterTabs<T>({ label, tabs, value, onChange }: FilterTabsProps<T>) {
-  const defaultValue = tabs[0]?.value
-  const defaultCount = tabs[0]?.count
-  const shown = tabs.filter((tab, index) => index === 0
-    || tab.value === value
-    || (tab.count > 0 && (tab.attention || tab.distinct || tab.count !== defaultCount)))
-  if (shown.length < 2) return null
+  const { t } = useTranslation()
+  const controls = filterTabControls(tabs, value)
+  if (!controls) return null
+  const { defaultTab, shown, needsClear } = controls
   return (
     <div className="filter-tabs" role="group" aria-label={label}>
       {shown.map((tab) => {
@@ -39,9 +67,11 @@ export function FilterTabs<T>({ label, tabs, value, onChange }: FilterTabsProps<
           <button
             key={String(tab.value)}
             type="button"
-            className={`filter-tab${tab.attention && tab.count > 0 ? ' filter-tab--attention' : ''}`}
+            ref={preserveFilterFocus}
+            className={`filter-tab${tab.attention ? ' filter-tab--attention' : ''}`}
+            data-filter-reset={tab === defaultTab ? '' : undefined}
             aria-pressed={pressed}
-            onClick={() => onChange(pressed ? (defaultValue as T) : tab.value)}
+            onClick={() => onChange(pressed ? defaultTab.value : tab.value)}
           >
             {/* The space keeps the accessible name "Drafts 2"; flex layout drops it visually. */}
             {tab.label}{' '}
@@ -49,6 +79,11 @@ export function FilterTabs<T>({ label, tabs, value, onChange }: FilterTabsProps<
           </button>
         )
       })}
+      {needsClear && (
+        <button type="button" className="filter-tab" data-filter-reset="" ref={preserveFilterFocus} onClick={() => onChange(defaultTab.value)}>
+          {t('common.clearFilter')}
+        </button>
+      )}
     </div>
   )
 }

@@ -236,12 +236,13 @@ billing-relevant, and destructive actions.
   Managers and viewers only see events for communities they can access;
   they cannot see global or other-community events.
   There is no community selector here (it follows the community chosen above
-  the page title). The filters are date range, actor, category, action type,
-  target type, target ID, status, and text search. (The legacy route `/audit-logs`
+  the page title). The toolbar has search, category, actor, status, and date
+  range. (The legacy route `/audit-logs`
   redirects here.)
 
-**Platform → Overview → Audit log** adds a community (ZEV) selector to the same
-filters. Search matches summary, target and action type, ignoring case. Use up to
+**Platform → Overview → Audit log** adds a community (ZEV) selector and a
+**Technical filters** disclosure below the toolbar for action type, target type
+and target ID. Search matches summary, target and action type, ignoring case. Use up to
 50 characters. All text filters apply with **Enter** or by leaving the field.
 Switching communities in **Community → Settings → Audit log** clears search;
 the platform community filter preserves it. **Clear filters** discards unfinished
@@ -327,10 +328,10 @@ API keys.
 
 - **Account Profile → API Keys** — a user manages their own keys (create with a
   name and expiry, and revoke). See [API Keys](16-api-keys.md).
-- **Platform → Accounts → API keys** (`/admin/accounts/api-keys`) — admins can
-  view all keys across users and **revoke** any of them. This view is
-  revoke-only; keys are created by their owner. (The legacy route
-  `/admin/api-keys` redirects here.)
+- **Platform → Accounts → Tokens & keys** (`/admin/accounts/tokens`) — admins can
+  filter credentials by user, type or status above the list and **revoke** any
+  of them. Credential owners create their own credentials. The older API key
+  routes redirect here.
 
 > **Security:** API keys grant the same access as the owning account. Treat them
 > like passwords, and revoke unused or exposed keys promptly.

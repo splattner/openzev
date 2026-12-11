@@ -143,23 +143,23 @@ describe('invoices page filters', () => {
         await waitForCondition(() => names(container).length === 3, 'the cleared rows')
     })
 
-    it('offers no empty segment, and explains a pressed segment that empties once', async () => {
+    it('hides the emptied tab and keeps the list filtered until the user clears it', async () => {
         const { container, client } = await render()
         // Nothing is approved: the segment has nothing to show and is left out.
         expect(segment(container, 'pages.invoices.filters.approved')).toBeUndefined()
         expect(segment(container, 'pages.invoices.filters.all')).toBeDefined()
 
-        // The draft is approved while its segment is pressed: one explanation,
-        // with its clear action, and the segment can still be released.
+        // The draft is approved while its segment is pressed.
         act(() => segment(container, 'pages.invoices.filters.drafts').click())
         await waitForCondition(() => names(container).length === 1, 'the filtered rows')
         api.overview.mockResolvedValue({ rows: rows.map((row) => row.participant_id === 'p2'
             ? { ...row, invoice: { ...row.invoice!, status: 'approved', allowed_actions: ['mark_sent', 'send_email'] } } : row) })
         await act(async () => { await client.invalidateQueries() })
-        await waitForCondition(() => container.querySelector('tbody') === null, 'the empty filter state')
-        expect(container.textContent).toContain('pages.invoices.filters.noMatches')
+        await waitForCondition(() => container.textContent?.includes('pages.invoices.filters.noMatches') === true, 'filtered empty state')
+        expect(names(container)).toHaveLength(0)
+        expect(segment(container, 'pages.invoices.filters.drafts')).toBeUndefined()
+        expect(segment(container, 'pages.invoices.filters.all').getAttribute('aria-pressed')).toBe('false')
         expect(container.textContent).not.toContain('pages.invoices.filters.showing')
-        expect(segment(container, 'pages.invoices.filters.drafts').getAttribute('aria-pressed')).toBe('true')
         act(() => [...container.querySelectorAll('button')].find((button) =>
             button.textContent === 'pages.invoices.filters.clear')!.click())
         await waitForCondition(() => names(container).length === 3, 'the cleared rows')

@@ -272,35 +272,32 @@ export function InvoicesContent() {
                 <PageSkeleton variant="table" />
             ) : periodOverviewQuery.isError && !periodOverviewQuery.data ? (
                 <Notice tone="error" onRetry={() => void periodOverviewQuery.refetch()} isRetrying={periodOverviewQuery.isFetching}>{t('pages.invoices.failed')}</Notice>
-            ) : rows.length === 0 ? (
+            ) : rows.length === 0 && rowFilter === null ? (
                 <InvoicesEmptyState canManage={canWriteSelectedCommunity && !!selectedZevId} />
             ) : (
                 <>
-                    <div className="list-filters">
-                        <InvoiceRowFilterTabs counts={rowCounts} activeFilter={rowFilter} onFilterChange={setRowFilter} />
-                        {rowFilter !== null && visibleRows.length > 0 && (
+                    <InvoiceRowFilterTabs
+                        counts={rowCounts}
+                        activeFilter={rowFilter}
+                        onFilterChange={setRowFilter}
+                        summary={rowFilter !== null && (
                             <p className="muted" role="status">
-                                {t('pages.invoices.filters.showing', { shown: visibleRows.length, total: rows.length })}{' '}
+                                {visibleRows.length > 0
+                                    ? t('pages.invoices.filters.showing', { shown: visibleRows.length, total: rows.length })
+                                    : t('pages.invoices.filters.noMatches')}{' '}
                                 <button type="button" className="table-inline-link" onClick={() => setRowFilter(null)}>
                                     {t('pages.invoices.filters.clear')}
                                 </button>
                             </p>
                         )}
-                    </div>
+                    />
 
                     {/* One announcement for all pending rows. */}
                     <p className="visually-hidden" role="status">
                         {isWaitingForPdfs ? t('pages.invoices.workPending', { count: pendingWorkCount }) : ''}
                     </p>
 
-                    {visibleRows.length === 0 ? (
-                        <p className="muted" role="status">
-                            {t('pages.invoices.filters.noMatches')}{' '}
-                            <button type="button" className="table-inline-link" onClick={() => setRowFilter(null)}>
-                                {t('pages.invoices.filters.clear')}
-                            </button>
-                        </p>
-                    ) : (
+                    {visibleRows.length > 0 && (
                         <InvoicePeriodRowsTable
                             rows={visibleRows}
                             period={period}

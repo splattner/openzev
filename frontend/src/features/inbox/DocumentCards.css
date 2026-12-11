@@ -92,12 +92,6 @@
   text-align: right;
 }
 
-/* Kind filter: chips on a wide screen, one select beside the year on a phone. */
-
-.doc-filter-narrow {
-  display: none;
-}
-
 /* The hidden phone cards follow the desktop table, so it is not :last-child. */
 @media (min-width: 641px) {
   .table-card > .doc-wide {
@@ -108,14 +102,6 @@
 }
 
 @media (max-width: 640px) {
-  .doc-filter-wide {
-    display: none;
-  }
-
-  .doc-filter-narrow {
-    display: block;
-  }
-
   .doc-wide {
     display: none;
   }

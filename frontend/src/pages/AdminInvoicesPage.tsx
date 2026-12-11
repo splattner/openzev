@@ -8,6 +8,7 @@ import { DataTable } from '../components/DataTable'
 import { EmptyState } from '../components/EmptyState'
 import { Notice } from '../components/Notice'
 import { PageSkeleton } from '../components/PageSkeleton'
+import { Toolbar } from '../components/Toolbar'
 import { formatShortDate, useAppSettings } from '../lib/appSettings'
 import { deleteInvoice, fetchInvoices } from '../lib/api/invoices'
 import { formatApiError } from '../lib/api/errors'
@@ -167,9 +168,9 @@ export function AdminInvoicesContent() {
                     {t('common.refreshError')}
                 </Notice>
             )}
-            <section className="card">
-                {invoices.length > 0 && (
-                    <div className="page-stack sheet-table-body">
+            {invoices.length > 0 && (
+                <section className="page-toolbar">
+                    <Toolbar>
                         <div className="list-filters">
                             <input
                                 type="search"
@@ -195,16 +196,20 @@ export function AdminInvoicesContent() {
                                 ))}
                             </select>
                         </div>
-                        <DataTable
-                            data={filteredRows}
-                            columns={columns}
-                            getRowId={(row) => row.id}
-                            initialSorting={[{ id: 'period_sort', desc: true }]}
-                            columnFilters={columnFilters}
-                            onColumnFiltersChange={setColumnFilters}
-                            emptyMessage={t('adminInvoices.noFilteredResults')}
-                        />
-                    </div>
+                    </Toolbar>
+                </section>
+            )}
+            <section className="card">
+                {invoices.length > 0 && (
+                    <DataTable
+                        data={filteredRows}
+                        columns={columns}
+                        getRowId={(row) => row.id}
+                        initialSorting={[{ id: 'period_sort', desc: true }]}
+                        columnFilters={columnFilters}
+                        onColumnFiltersChange={setColumnFilters}
+                        emptyMessage={t('adminInvoices.noFilteredResults')}
+                    />
                 )}
             </section>
             {dialog && (

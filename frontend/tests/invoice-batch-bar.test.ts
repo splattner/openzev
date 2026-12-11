@@ -88,7 +88,7 @@ describe('invoice row filter segments', () => {
 })
 
 describe('empty invoice row filter segments', () => {
-    it('are left out, but a pressed one that empties stays so it can be released', () => {
+    it('are left out even if one was selected', () => {
         const empty = { ...COUNTS, approved: 0, issues: 0 }
         const { container } = mountFilters(null, empty)
         expect(segments(container).map((button) => button.textContent)).toEqual([
@@ -97,10 +97,12 @@ describe('empty invoice row filter segments', () => {
             'pages.invoices.filters.sent 1',
         ])
         const pressed = mountFilters('approved', empty)
-        expect(segment(pressed.container, 'filters.approved').getAttribute('aria-pressed')).toBe('true')
+        expect(segments(pressed.container).map((button) => button.textContent)).toEqual(
+            segments(container).map((button) => button.textContent),
+        )
         // All left on its own offers no choice: the group is left out.
         const nothing = mountFilters(null, { ...COUNTS, drafts: 0, approved: 0, sent: 0, issues: 0 })
-        expect(nothing.container.querySelector('[role="group"]')).toBeNull()
+        expect(nothing.container.querySelector('.page-toolbar')).toBeNull()
     })
 
     it('leave out a segment that counts the whole period, as it shows the same rows', () => {

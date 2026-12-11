@@ -1092,7 +1092,8 @@ contracts are unchanged.
   whole or moves below it whole, its fields sharing the width equally — never
   split around the period. Without a period the fields start the line. Used
   by `ManagementDashboardBody`, `ParticipantDashboardBody`, `MyEnergyView`,
-  `AdminAccountsPage` (no period) and `MeteringChartPage` (whose hourly-resolution
+  `AdminAccountsPage`, `AdminCredentialsPage` and `BillingEmailsPage` (no period),
+  and `MeteringChartPage` (whose hourly-resolution
   hint moved below the row as `.filter-bar-note`, linked with
   `aria-describedby`). `PeriodSelector` step buttons show only their arrow in
   both variants; the label is a visually-hidden span (non-compact) or
@@ -1107,23 +1108,25 @@ contracts are unchanged.
   sources): a baseline-aligned `.toolbar` row with the main filter tabs (the
   dynamic price sources: the heading) on the left and the page's actions on the
   right (also when wrapped), then, where the page has further filters, a
-  `.list-filters` row with search and those filters. The tariff summary chips
-  are gone.
+  `.list-filters` row with search and those filters. My documents and both invoice
+  lists use the same shared toolbar above their results. Audit uses its main
+  row for search, compact selects and a paired date range, with Clear filters
+  and Refresh in the toolbar's actions. The tariff summary chips are gone.
 - Filter tabs (`FilterTabs`, `frontend/src/components/FilterTabs.tsx`;
   `.filter-tabs`, `.filter-tab`, `.filter-tab-count`,
   `.filter-tab--attention`): one segmented group of counted, mutually
   exclusive views of a list, used by invoices (`InvoiceRowFilterTabs`),
-  participants, metering points and tariffs. The first tab is the default
-  view; it always shows, and pressing an active tab returns to it. Any other
-  tab with a count of 0, or with the default tab's count (it would show the
-  same list), is left out unless it is the active one, an `attention` tab
-  with a count (it still warns) or a `distinct` tab with a count (not a
-  narrower or wider cut of the default's list, so an equal count does not
-  mean the same list), and a default tab left on its own renders no group
-  at all — tabs that cannot change the list would only add clutter. An
-  `attention` tab defaults to red count text; metering points use a gold circle
+  participants, metering points, My documents and account tokens. The first
+  tab is the default. Press the selected tab again to reset. Zero-count tabs are
+  hidden. A nonempty alternative with the default count is hidden unless selected,
+  `attention` or `distinct`. A default tab on its own appears only when it can clear an active
+  filter. An active filter with no visible selected or default tab offers **Clear
+  filter**. Refreshes keep the selection even when its tab disappears. If a focused
+  filter button disappears, focus moves to the remaining reset control or another
+  button in the group, then to the main content if the group disappears. An
+  `attention` tab defaults to red count text. Metering points use a gold circle
   and invoice Problems use a pale red count background (§15 below).
-  Visibility and selection are covered by `frontend/tests/filter-tabs.test.ts` (6 tests).
+  Visibility, selection and focus are covered by `frontend/tests/filter-tabs.test.ts`.
   The group is as tall as a field
   (`--field-height`). `.list-filters` is one wrapping line: a search input
   (full width on phones), further tab groups and compact selects, labelled by
@@ -1145,7 +1148,9 @@ contracts are unchanged.
   A nonempty attention tab is never hidden. Health details remain in the expanded measurement card.
   The view is stored in the `view` query param (an unknown value reads as
   All); the type keeps `type`. Filters derive from the URL on every render, including
-  same-page and back/forward navigation. Tariffs have no tabs: the list is
+  same-page and back/forward navigation. **Clear filters** is available when
+  a filtered list is empty, including in a community with no metering points.
+  Tariffs have no tabs: the list is
   grouped Current · Upcoming · History, without counts (§15.3 below,
   SPEC-2026-10-tariff-split-view §4); the tariff overview PDF's scope (valid or
   all) is chosen at its download (SPEC-2026-09-tariff-overview-pdf §11).

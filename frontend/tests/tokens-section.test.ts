@@ -1,6 +1,7 @@
 import { act, createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { TokensSection } from '../src/features/account/TokensSection'
+import { queryKeys } from '../src/lib/api/queryKeys'
 import type { AccessCredential, MyCredentialsResponse } from '../src/types/api'
 import { renderWithProviders, setInputValue } from './helpers/render'
 import { waitForCondition } from './helpers/waitForCondition'
@@ -128,6 +129,20 @@ describe('TokensSection list', () => {
         expect(container.querySelector('[data-testid="credential-analytics"]')).not.toBeNull()
         expect(container.querySelector('[data-testid="credential-api_key"]')).toBeNull()
         expect(container.querySelector('[data-testid="credential-energy_push"]')).toBeNull()
+    })
+
+    it('keeps an empty type filter clearable after refreshing the credentials', async () => {
+        const { container, client } = await mount()
+        await click(buttonWith(container, 'account.tokens.kind.analytics'))
+
+        respond([row({})])
+        await act(async () => { await client.refetchQueries({ queryKey: queryKeys.auth.credentials() }) })
+        await waitForCondition(() => container.textContent!.includes('account.tokens.noFilteredResults'), 'the empty filter')
+
+        expect(buttonWith(container, 'account.tokens.kind.analytics')).toBeUndefined()
+        expect(container.querySelector('[data-testid="credential-api_key"]')).toBeNull()
+        await click(container.querySelector<HTMLButtonElement>('[data-filter-reset]')!)
+        expect(container.querySelector('[data-testid="credential-api_key"]')).not.toBeNull()
     })
 
     it('flags a credential that expires soon or has expired', async () => {

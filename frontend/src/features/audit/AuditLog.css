@@ -1,48 +1,19 @@
-/* ── Audit log: one filter row, then rows that become cards ──────────────── */
-
-/* The filter row holds search, three selects and the date range; the
-   selects and dates take their content's width, the search the rest. */
-.audit-filters {
-  display: grid;
-  gap: 0.75rem;
-}
-
-.audit-filters .list-filters > input {
-  flex: 1 1 10rem;
-}
-
-.audit-filters-dates {
+/* Keep both bounds together when the shared list filters wrap. */
+.audit-date-range {
   display: flex;
+  flex: 0 1 17.5rem;
   gap: 0.5rem;
+  max-width: 100%;
 }
 
-.audit-filters-dates > * {
-  width: 7.5rem;
-}
-
-.audit-filters-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-  margin-inline-start: auto;
+.audit-date-range > * {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 @media (max-width: 700px) {
-  .audit-filters .list-filters > select {
-    flex: 1 1 10rem;
-  }
-
-  .audit-filters-dates,
-  .audit-filters-actions {
+  .audit-date-range {
     flex: 1 1 100%;
-  }
-
-  .audit-filters-dates > * {
-    flex: 1 1 8rem;
-  }
-
-  .audit-filters-actions {
-    margin-inline-start: 0;
   }
 }
 

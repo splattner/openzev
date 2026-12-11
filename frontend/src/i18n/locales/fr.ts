@@ -195,6 +195,7 @@ export const fr = {
         participantDescription: 'Votre consommation et votre part issue du RCP.',
     },
     common: {
+        clearFilter: 'Effacer le filtre',
         copy: 'Copier',
         copied: 'Copié dans le presse-papiers.',
         copyFailed: "La copie n'a pas fonctionné. Sélectionnez le texte et copiez-le manuellement.",
@@ -653,6 +654,7 @@ export const fr = {
             description: 'Identifiants qui permettent à un script ou à un outil d’utiliser OpenZEV pour vous. Les clés API agissent avec vos droits, les jetons d’analyse ne lisent que les données d’analyse d’une communauté ou les vôtres, et les jetons de données énergétiques ne livrent que des relevés pour un compteur.',
             filterLabel: 'Filtrer par type',
             filterAll: 'Tous',
+            noFilteredResults: 'Aucun identifiant ne correspond à ce filtre.',
             kind: {
                 api_key: 'Clé API',
                 analytics: 'Jeton d’analyse',

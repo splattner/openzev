@@ -85,10 +85,11 @@ community has delivered to them, invoices included, newest first, in the same
 table as the other lists: sent invoices, credit notes, annual statements,
 financial summaries, tariff overviews, the participation contract, and notices
 from the operator. Each row shows the type, the year, the delivery date and a
-**Download** button; use the type filter to narrow the list (**Invoice** gives
-the invoices alone), the year filter when documents span several years, and the
-community filter when you take part in more than one. On a phone each document
-is a small card.
+**Download** button. Use the type tabs, the year filter when documents span
+several years, and the community filter when you take part in more than one.
+Switching communities clears an unavailable year. If the selected type has no
+matches, use **All** or **Clear filter** to show all types. On a phone the tabs
+wrap above the document cards.
 
 An **invoice** row shows its total and, where a credit note was set against it,
 the amount due beneath it, and whether payment is **due**, **overdue** or
@@ -358,10 +359,9 @@ invoice** to managers: it stays on record with its number.
 The filter above the table counts the period's rows: **All**, **Drafts**,
 **Approved**, **Sent** and **Issues** (rows with missing metering data, a
 generation conflict, a failed PDF, a failed email or no email address). Select one to show just
-those rows; select it again, **All** or **Show all rows** to clear it. A
-category with no rows, or with all of them, is left out. If the selected category empties,
-the page explains why and offers **Show all rows**. Paid invoices appear
-under **All** only. The **Issues** count remains visible while there are problems,
+those rows. Select it again or choose **All** to clear it. If the selected
+category empties, choose **Show all rows**. Paid invoices appear under **All**
+only. The **Issues** count remains visible while there are problems,
 including when the filter is selected. Changing period or community clears the filter.
 
 The **batch actions** in the command bar always act on the whole period,

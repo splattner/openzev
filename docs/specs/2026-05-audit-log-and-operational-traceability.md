@@ -511,14 +511,14 @@ avoid noise.
 - Detail query: `useQuery({ queryKey: queryKeys.admin.auditEvent(eventId), queryFn: () => fetchAuditEvent(eventId), enabled: !!eventId })`
 - Options query: `useQuery({ queryKey: queryKeys.admin.auditFilterOptions(), queryFn: fetchAuditFilterOptions })`
 
-Filters (SPEC-2026-08 §15.3 `.list-filters`, one row, `aria-label`s instead of
-visible labels; every select starts on an "all …" option):
+Filters (SPEC-2026-08 §15.3 `Toolbar` in `.page-toolbar`, with `.list-filters`
+for the controls, `aria-label`s and an "all …" option on each select):
 
 1. Search input (the first control), then category, ZEV (admin scope only),
-   actor and status selects, then the From/To date range (`CivilDateInput`)
-   and an icon-only Refresh. *Clear filters* appears only while a filter, a
-   search draft or a URL filter is set. The row wraps to a second line at
-   narrow widths, keeping the date pair together and the actions last.
+   actor and status selects, then the From/To date range (`CivilDateInput`).
+   Toolbar actions are *Clear filters* (while a filter, search draft or URL
+   filter is set) and icon-only Refresh. On narrow screens the controls wrap,
+   with the date pair together and the actions below the fields.
 2. ZEV select, admin scope only (options from `fetchAuditFilterOptions`/
    `queryKeys.admin.auditFilterOptions`, derived from the audit queryset
    itself, so the options match the visible event scope). The owner scope
@@ -529,8 +529,8 @@ visible labels; every select starts on an "all …" option):
    admins; `id` + `username` only, no email or names; unrelated accounts never
    appear).
 4. Category and status selects. The code filters — action code, object type
-   and object ID — sit in a closed `Disclosure` ("Technische Filter") that
-   exists in the admin scope only; it opens by itself while a URL filter
+   and object ID — sit in a closed `Disclosure` ("Technische Filter") below
+   the toolbar in the admin scope only; it opens by itself while a URL filter
    (deep link) is active. The community scope has no use for codes.
 5. Search input for summary/target/action-type lookup in both scopes. Platform
    scope requires an admin; community scope requires `isZevScope`, a resolved

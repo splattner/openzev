@@ -137,8 +137,8 @@ export function AdminCredentialsPage({ embedded = false }: { embedded?: boolean 
                 </div>
             )}
 
-            <section className="card">
-                <div className="form-grid" style={{ gap: '1rem' }}>
+            <section className="filter-bar">
+                <div className="filter-bar-fields">
                     <label>
                         <span>{t('pages.adminCredentials.filterUser')}</span>
                         <select

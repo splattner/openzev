@@ -23,6 +23,7 @@ import { usePageNavigation } from '../lib/usePageNavigation'
 import { useMinWidth } from '../lib/useMinWidth'
 import { Notice } from '../components/Notice'
 import { PageSkeleton } from '../components/PageSkeleton'
+import { Toolbar } from '../components/Toolbar'
 
 type AuditLogsScope = 'admin' | 'owner'
 
@@ -325,85 +326,9 @@ export function AuditLogsPage({ scope, embedded = false }: AuditLogsPageProps & 
                 />
             )}
 
-            <section className="card audit-filters">
-                <div className="list-filters">
-                    <input
-                        type="search"
-                        value={searchDraft}
-                        onChange={(event) => setSearchDraft(event.target.value)}
-                        onBlur={commitSearch}
-                        onKeyDown={event => { if (event.key === 'Enter') commitSearch() }}
-                        aria-label={t('pages.auditLogs.filters.search')}
-                        aria-invalid={searchTooLong}
-                        aria-describedby={searchTooLong ? 'audit-search-hint' : undefined}
-                        placeholder={t('pages.auditLogs.filters.searchPlaceholder')}
-                        disabled={!canReadAudit}
-                    />
-                    <select
-                        aria-label={t('pages.auditLogs.filters.actionCategory')}
-                        value={filters.actionCategory}
-                        onChange={(event) => updateFilter('actionCategory', event.target.value)}
-                    >
-                        <option value="">{t('pages.auditLogs.filters.allCategories')}</option>
-                        {AUDIT_ACTION_CATEGORIES.map((category) => (
-                            <option key={category} value={category}>
-                                {t(`pages.auditLogs.categories.${category}`)}
-                            </option>
-                        ))}
-                    </select>
-                    {isAdminView && (
-                        <select
-                            aria-label={t('pages.auditLogs.filters.zev')}
-                            value={filters.zev}
-                            onChange={(event) => updateFilter('zev', event.target.value)}
-                        >
-                            <option value="">{t('pages.auditLogs.filters.allZevs')}</option>
-                            {(optionsQuery.data?.zevs ?? []).map((zev) => (
-                                <option key={zev.id} value={zev.id}>
-                                    {zev.name}
-                                </option>
-                            ))}
-                        </select>
-                    )}
-                    <select
-                        aria-label={t('pages.auditLogs.filters.actor')}
-                        value={filters.actorUser}
-                        onChange={(event) => updateFilter('actorUser', event.target.value)}
-                    >
-                        <option value="">{t('pages.auditLogs.filters.allActors')}</option>
-                        {actorOptions.map((actor) => (
-                            <option key={actor.id} value={String(actor.id)}>
-                                {actor.username}
-                            </option>
-                        ))}
-                    </select>
-                    <select
-                        aria-label={t('pages.auditLogs.filters.status')}
-                        value={filters.status}
-                        onChange={(event) => updateFilter('status', event.target.value)}
-                    >
-                        <option value="">{t('pages.auditLogs.filters.allStatuses')}</option>
-                        {AUDIT_STATUSES.map((status) => (
-                            <option key={status} value={status}>
-                                {t(`pages.auditLogs.statuses.${status}`)}
-                            </option>
-                        ))}
-                    </select>
-                    <div className="audit-filters-dates">
-                        <CivilDateInput
-                            value={filters.dateFrom || null}
-                            onChange={(iso) => updateFilter('dateFrom', iso ?? '')}
-                            ariaLabel={t('pages.auditLogs.filters.dateFrom')}
-                            placeholder={t('pages.auditLogs.filters.dateFromPlaceholder')}
-                        />
-                        <CivilDateInput
-                            value={filters.dateTo || null}
-                            onChange={(iso) => updateFilter('dateTo', iso ?? '')}
-                            ariaLabel={t('pages.auditLogs.filters.dateTo')}
-                            placeholder={t('pages.auditLogs.filters.dateToPlaceholder')}
-                        />
-                    </div>
-                    <div className="audit-filters-actions">
+            <section className="page-toolbar">
+                <Toolbar actions={(
+                    <>
                         {filtersActive && (
                             <button
                                 type="button"
@@ -425,11 +350,90 @@ export function AuditLogsPage({ scope, embedded = false }: AuditLogsPageProps & 
                         >
                             <FontAwesomeIcon icon={faRotate} fixedWidth />
                         </button>
+                    </>
+                )}>
+                    <div className="list-filters">
+                        <input
+                            className="audit-search"
+                            type="search"
+                            value={searchDraft}
+                            onChange={(event) => setSearchDraft(event.target.value)}
+                            onBlur={commitSearch}
+                            onKeyDown={event => { if (event.key === 'Enter') commitSearch() }}
+                            aria-label={t('pages.auditLogs.filters.search')}
+                            aria-invalid={searchTooLong}
+                            aria-describedby={searchTooLong ? 'audit-search-hint' : undefined}
+                            placeholder={t('pages.auditLogs.filters.searchPlaceholder')}
+                            disabled={!canReadAudit}
+                        />
+                        <select
+                            aria-label={t('pages.auditLogs.filters.actionCategory')}
+                            value={filters.actionCategory}
+                            onChange={(event) => updateFilter('actionCategory', event.target.value)}
+                        >
+                            <option value="">{t('pages.auditLogs.filters.allCategories')}</option>
+                            {AUDIT_ACTION_CATEGORIES.map((category) => (
+                                <option key={category} value={category}>
+                                    {t(`pages.auditLogs.categories.${category}`)}
+                                </option>
+                            ))}
+                        </select>
+                        {isAdminView && (
+                            <select
+                                aria-label={t('pages.auditLogs.filters.zev')}
+                                value={filters.zev}
+                                onChange={(event) => updateFilter('zev', event.target.value)}
+                            >
+                                <option value="">{t('pages.auditLogs.filters.allZevs')}</option>
+                                {(optionsQuery.data?.zevs ?? []).map((zev) => (
+                                    <option key={zev.id} value={zev.id}>
+                                        {zev.name}
+                                    </option>
+                                ))}
+                            </select>
+                        )}
+                        <select
+                            aria-label={t('pages.auditLogs.filters.actor')}
+                            value={filters.actorUser}
+                            onChange={(event) => updateFilter('actorUser', event.target.value)}
+                        >
+                            <option value="">{t('pages.auditLogs.filters.allActors')}</option>
+                            {actorOptions.map((actor) => (
+                                <option key={actor.id} value={String(actor.id)}>
+                                    {actor.username}
+                                </option>
+                            ))}
+                        </select>
+                        <select
+                            aria-label={t('pages.auditLogs.filters.status')}
+                            value={filters.status}
+                            onChange={(event) => updateFilter('status', event.target.value)}
+                        >
+                            <option value="">{t('pages.auditLogs.filters.allStatuses')}</option>
+                            {AUDIT_STATUSES.map((status) => (
+                                <option key={status} value={status}>
+                                    {t(`pages.auditLogs.statuses.${status}`)}
+                                </option>
+                            ))}
+                        </select>
+                        <div className="audit-date-range">
+                            <CivilDateInput
+                                value={filters.dateFrom || null}
+                                onChange={(iso) => updateFilter('dateFrom', iso ?? '')}
+                                ariaLabel={t('pages.auditLogs.filters.dateFrom')}
+                                placeholder={t('pages.auditLogs.filters.dateFromPlaceholder')}
+                            />
+                            <CivilDateInput
+                                value={filters.dateTo || null}
+                                onChange={(iso) => updateFilter('dateTo', iso ?? '')}
+                                ariaLabel={t('pages.auditLogs.filters.dateTo')}
+                                placeholder={t('pages.auditLogs.filters.dateToPlaceholder')}
+                            />
+                        </div>
                     </div>
-                </div>
+                </Toolbar>
                 {searchTooLong && <p id="audit-search-hint" className="text-error">{t('pages.auditLogs.filters.searchTooLong')}</p>}
 
-                {/* Codes for support work on the platform log; a community manager has no use for them. */}
                 {isAdminView && (
                     <Disclosure
                         summary={t('pages.auditLogs.filters.technical')}

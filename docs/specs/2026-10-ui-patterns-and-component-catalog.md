@@ -117,7 +117,7 @@ when to reach for each. **new** marks a component defined in §7.
 | Loading, error, content | `PageState` + `PageSkeleton` | a "Loading…" text card |
 | Community scope handling | `ScopeGuard` | re-implementing "no community" branches |
 | Mutually exclusive document-like views | `AppTabs` (**new**, §7.4) | hand-rolled tab strips; tabs for filters |
-| Counted, mutually exclusive list filters | `FilterTabs`; counts only when they help (§10.1) | `AppTabs` |
+| Counted, mutually exclusive list filters | `FilterTabs`; tabs wrap with no cap, and zero-count tabs are hidden (§10.1) | `AppTabs` |
 | Period or interval | `PeriodSelector`, `YearPicker` | bare date inputs for billing periods |
 | Period with view filters, or labelled filters without a toolbar | `.filter-bar` + `.filter-bar-fields` | ad hoc flex rows or grids |
 | List toolbar: filter tabs, filters, page actions | `Toolbar` inside a `.page-toolbar` (no `.card`) above the list; compact controls in `.list-filters`, each with an accessible name; labelled fields directly in the toolbar | a page-specific filter row |

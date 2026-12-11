@@ -674,7 +674,7 @@ These pages define the current management-page reference set.
 - File: `frontend/src/pages/BillingEmailsPage.tsx`
 - Route: `/billing/emails`
 - Query key: selected-ZEV invoice list filtered to `approved,sent,paid`
-- Pattern: one delivery-status filter, latest-state badges, secondary **View
+- Pattern: one labelled delivery-status select, latest-state badges, secondary **View
   history** buttons, primary failed-delivery retry, and on-demand
   `EmailLogsModal` history. Empty states are `EmptyState`: none emailed yet
   (filter hidden), or none matching the filter (with **Show all**).
