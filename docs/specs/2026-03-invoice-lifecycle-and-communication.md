@@ -478,9 +478,9 @@ current amount stays plain and muted, the expected amount is bold, and a signed
 CHF difference appears as inline text; an unchanged amount appears once without
 an arrow. No coloured container or badges are used. Equal/opposite local/grid changes with unchanged
 feed-in are condensed to one energy-transfer sentence; other changes show old/new
-quantities. Loading/failure disables the action; failure offers Retry and tariff
-errors also offer Check tariffs, selecting the invoice’s community before
-navigation. The open confirmation shares this preview and also blocks submission
+quantities. Loading or failure disables the action. A failed preview offers
+Retry and relevant source or reading actions, selecting the invoice’s community
+before navigation. The open confirmation shares this preview and also blocks submission
 during refresh or failure. No window-focus refetch. The expectation is a
 current calculation, not a reserved quote; confirmation calculates again. Result
 feedback uses plain text without a coloured banner and shares the same energy comparison.
@@ -534,8 +534,8 @@ All invoice endpoints are routed under `/api/v1/invoices/invoices/` via a DRF `G
 
 | Method | URL | Permission | Payload | Response |
 |---|---|---|---|---|
-| `POST` | `/invoices/generate/` | `HasZevAccess` | `{participant_id, period_start, period_end}` | `201` with invoice JSON; `400` with the underlying error if allocation fails (`AllocationError`, e.g. overlapping assignment windows), or if the participant's ZEV is disabled — non-admin only, ZEV lifecycle phase 2 (§4.5 of `2026-03-community-and-access.md`; this view resolves the participant directly rather than through `ZevScopedQuerySetMixin`, so it carries its own copy of that rule); `409` with `{code: "invoice_not_replaceable", reason, invoice_number, error}` when an overlapping invoice blocks regeneration (§4.4), or a structured `{code: "dynamic_price_gap", tariff_id, tariff_name, source_id, missing_at, error}` when a fetched series does not cover a reading; invalid source configurations return `409` with `code: "invalid_dynamic_tariff"`, tariff/source ids, tariff name and error |
-| `POST` | `/invoices/generate-all/` | `HasZevAccess` | `{zev_id, period_start, period_end}` | Same disabled-ZEV `400` as `generate/` above, non-admin only; `409` with the same structured dynamic gap/configuration error as single generation when the synchronous coverage/configuration preflight fails; otherwise `202` with `{detail, queued: true, participant_count}`, where `participant_count` counts the participants active during the period (`active_during`, the set the task bills) — generation runs asynchronously via Celery (`generate_zev_invoices_task`); per-participant failures (e.g. locked invoices) are isolated — the batch continues, and the audit event (`source = celery`) reports generated/failed counts plus per-participant errors |
+| `POST` | `/invoices/generate/` | `HasZevAccess` | `{participant_id, period_start, period_end}` | `201` with invoice JSON; `400` with the underlying error if allocation fails (`AllocationError`, e.g. overlapping assignment windows), or if the participant's ZEV is disabled — non-admin only, ZEV lifecycle phase 2 (§4.5 of `2026-03-community-and-access.md`; this view resolves the participant directly rather than through `ZevScopedQuerySetMixin`, so it carries its own copy of that rule); `409` with `{code: "invoice_not_replaceable", reason, invoice_number, error}` when an overlapping invoice blocks regeneration (§4.4), or a [structured dynamic tariff error](2026-09-dynamic-tariffs.md#92-the-refusal) when a reading or source configuration prevents pricing |
+| `POST` | `/invoices/generate-all/` | `HasZevAccess` | `{zev_id, period_start, period_end}` | Same disabled-ZEV `400` as `generate/` above, non-admin only. Allocation errors also return `400`. `409` with the same structured dynamic tariff error as single generation when the synchronous preflight fails; otherwise `202` with `{detail, queued: true, participant_count}`, where `participant_count` counts the participants active during the period (`active_during`, the set the task bills) — generation runs asynchronously via Celery (`generate_zev_invoices_task`); per-participant failures (e.g. locked invoices) are isolated — the batch continues, and the audit event (`source = celery`) reports generated/failed counts plus per-participant errors |
 | `POST` | `/invoices/generate-pdfs-all/` | `HasZevAccess` | `{zev_id, period_start, period_end}` | Same disabled-ZEV `400` as the others (via `_get_period_invoices(require_active=True)`, non-admin only); `202` with `{detail, queued: true, invoice_count}` — PDF rendering runs asynchronously via Celery (`generate_zev_pdfs_task`) |
 
 **Disabled-ZEV coverage on the remaining actions** (ZEV lifecycle phase 2
@@ -556,17 +556,10 @@ from `ZevScopedQuerySetMixin.assert_target_not_disabled` (§4.5 of that spec)
 since their generic `PATCH`/`DELETE` actually go through
 `perform_update`/`perform_destroy`.
 
-Bulk preflight runs after ZEV authorization. It validates all applicable dynamic
-source configurations and requires stored coverage only at reading timestamps
-and energy types the batch engine can actually price, including dynamic grid
-prices used as non-zero percentage-tariff bases. A period with no applicable
-dynamic tariffs skips the reading scan entirely. Readiness remains the
-conservative full-window signal. Preflight prevents known price-use gaps from being queued;
-it cannot prevent a source changing while the task waits. Workers validate again
-under source locks. Later per-participant
-failures remain in the audit event. Both frontend generation actions render
-structured gaps with a localized timestamp and invalid configurations with a
-localized instruction to check the product and energy type.
+Bulk preflight runs after ZEV authorization. It shares the
+[dynamic pricing guard and HTTP 409 errors](2026-09-dynamic-tariffs.md#92-the-refusal)
+with single generation. Mixed resolutions in a period with ordinary dynamic
+pricing return HTTP 400. The tariff readiness step checks source coverage.
 
 Validation: `period_start` must be before `period_end`. On creation the engine also sets `due_date = generation date + Zev.payment_term_days` (per-ZEV, default 30, min 1; see the admin-governance spec §4.3).
 
@@ -1719,8 +1712,8 @@ visibility, restored access, and strict selection with a second membership.
   targets are outstanding, including individual generation for those targets.
   Single generation and PDF-batch acceptance check the originating account,
   community, period and write-access lifetime before starting local feedback.
-  Scope changes stop watching. Tariff generation errors remain inline with a
-  **Check tariffs** link; other failures toast. Tariff feedback is bound to its
+  Scope changes stop watching. Tariff generation errors remain inline with
+  a source or reading action where available. Other failures toast. Tariff feedback is bound to its
   account/community/period/write scope, clears on retry/success and ignores late
   errors. The feedback scrolls into view after a row action unless a field is
   being edited; it does not move keyboard focus. One hidden status region

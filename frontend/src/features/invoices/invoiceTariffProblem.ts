@@ -1,0 +1,59 @@
+import type { TFunction } from 'i18next'
+import { apiErrorPayload } from '../../lib/api/errors'
+import { formatDateTime } from '../../lib/appSettings'
+import type { AppSettings } from '../../types/api'
+
+const actions = {
+    tariffs: { to: '/tariffs', label: 'pages.invoices.emptyState.tariffsAction' },
+    imports: { to: '/metering/imports', label: 'pages.invoices.messages.importReadings' },
+} as const
+
+const problems = {
+    dynamic_price_gap: { key: 'dynamicPriceGap', timestamp: 'missing_at', action: 'tariffs' },
+    dynamic_price_overlap: { key: 'dynamicPriceOverlap', timestamp: 'overlap_at', action: 'tariffs' },
+    invalid_dynamic_tariff: { key: 'invalidDynamicTariff', action: 'tariffs' },
+    dynamic_reading_price_change: { key: 'dynamicReadingPriceChange', timestamp: 'reading_at', changedAt: 'price_changed_at', action: 'imports' },
+    'dynamic_reading_interval_invalid:daily_start': { key: 'dynamicReadingDailyStart', timestamp: 'reading_at', action: 'imports' },
+    'dynamic_reading_interval_invalid:unsupported_resolution': { key: 'dynamicReadingUnsupportedResolution', timestamp: 'reading_at', action: 'imports' },
+    'dynamic_reading_interval_invalid:outside_billing_window': { key: 'dynamicReadingOutsideWindow', timestamp: 'reading_at' },
+} as const
+
+export type InvoiceTariffProblem = {
+    key: (typeof problems)[keyof typeof problems]['key']
+    tariff: string
+    timestamp?: string
+    changedAt?: string
+    action?: keyof typeof actions
+}
+
+export function invoiceTariffProblem(error: unknown): InvoiceTariffProblem | null {
+    const payload = apiErrorPayload(error)
+    if (typeof payload?.code !== 'string' || typeof payload.tariff_name !== 'string') return null
+    const code = payload.code === 'dynamic_reading_interval_invalid' && typeof payload.reason === 'string'
+        ? `${payload.code}:${payload.reason}`
+        : payload.code
+    if (!Object.hasOwn(problems, code)) return null
+    const problem = problems[code as keyof typeof problems]
+    const timestamp = 'timestamp' in problem ? payload[problem.timestamp] : undefined
+    const changedAt = 'changedAt' in problem ? payload[problem.changedAt] : undefined
+    if ('timestamp' in problem && typeof timestamp !== 'string') return null
+    if ('changedAt' in problem && typeof changedAt !== 'string') return null
+    return {
+        key: problem.key,
+        tariff: payload.tariff_name,
+        timestamp: typeof timestamp === 'string' ? timestamp : undefined,
+        changedAt: typeof changedAt === 'string' ? changedAt : undefined,
+        action: 'action' in problem ? problem.action : undefined,
+    }
+}
+
+export function formatInvoiceTariffProblem(problem: InvoiceTariffProblem, t: TFunction, settings?: AppSettings) {
+    return {
+        message: t(`pages.invoices.messages.${problem.key}`, {
+            tariff: problem.tariff,
+            timestamp: problem.timestamp ? formatDateTime(problem.timestamp, settings) : undefined,
+            changed: problem.changedAt ? formatDateTime(problem.changedAt, settings) : undefined,
+        }),
+        action: problem.action ? actions[problem.action] : undefined,
+    }
+}

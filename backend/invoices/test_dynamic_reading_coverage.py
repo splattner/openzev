@@ -1,0 +1,317 @@
+"""Ordinary dynamic prices must cover the whole stored reading interval."""
+
+from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
+from unittest.mock import patch
+
+import pytest
+
+from allocation.errors import AllocationError
+from allocation.validity import period_end_exclusive_dt, period_start_dt
+from metering.models import MeterReading, ReadingDirection, ReadingResolution
+from tariffs.models import EnergyType, TariffCategory
+from testing import factories
+from zev.models import AllocationMode, MeteringPointType
+
+from .engine import (
+    DynamicPriceGapError,
+    DynamicPriceOverlapError,
+    DynamicReadingIntervalError,
+    DynamicReadingPriceChangeError,
+    InvoiceGenerationContext,
+    TariffResolver,
+    generate_invoice,
+    preflight_dynamic_prices,
+)
+from .models import Invoice
+from .test_dynamic_pricing import dynamic_tariff, make_source, store
+
+pytestmark = pytest.mark.django_db
+
+DAY = date(2026, 1, 15)
+NOON = datetime(2026, 1, 15, 11, tzinfo=timezone.utc)
+
+
+def add_reading(assignment, timestamp=NOON, *, resolution=ReadingResolution.HOURLY, direction=ReadingDirection.IN):
+    return MeterReading.objects.create(
+        metering_point=assignment.metering_point,
+        timestamp=timestamp,
+        resolution=resolution,
+        direction=direction,
+        energy_kwh=Decimal("4"),
+    )
+
+
+def submit_generation(client, participant, path):
+    payload = {"period_start": DAY.isoformat(), "period_end": (DAY + timedelta(days=1)).isoformat()}
+    if path == "generate":
+        payload["participant_id"] = str(participant.pk)
+    else:
+        payload["zev_id"] = str(participant.zev_id)
+    return client.post(f"/api/v1/invoices/invoices/{path}/", payload)
+
+
+@pytest.mark.parametrize("path", ["generate", "generate-all"])
+@pytest.mark.parametrize(
+    ("points", "code", "boundary_field", "boundary_minutes"),
+    [
+        ([(0, "0.10"), (15, "0.20"), (30, "0.30"), (45, "0.40")],
+         "dynamic_reading_price_change", "price_changed_at", 15),
+        ([(0, "0.10")], "dynamic_price_gap", "missing_at", 15),
+        ([(0, "0.10"), (30, "0.10"), (45, "0.10")], "dynamic_price_gap", "missing_at", 15),
+        ([(0, "0.10"), (15, "0.20"), (45, "0.40")], "dynamic_price_gap", "missing_at", 30),
+    ],
+    ids=["changing-quarters", "missing-tail", "interior-gap", "gap-after-price-change"],
+)
+def test_hourly_grid_reading_requires_one_price_for_the_whole_hour(
+    owner_client, owner_user, path, points, code, boundary_field, boundary_minutes,
+):
+    participant = factories.ParticipantFactory(zev=factories.ZevFactory(owner=owner_user))
+    add_reading(factories.assignment_for(participant))
+    source = make_source()
+    tariff = dynamic_tariff(participant.zev, source)
+    for minutes, price in points:
+        store(source, NOON + timedelta(minutes=minutes), price)
+
+    with patch("invoices.views.generate_zev_invoices_task.delay") as queue:
+        response = submit_generation(owner_client, participant, path)
+
+    assert response.status_code == 409, response.json()
+    assert response.json()["code"] == code
+    assert response.json()["tariff_id"] == str(tariff.pk)
+    assert response.json()["source_id"] == str(source.pk)
+    assert datetime.fromisoformat(response.json()[boundary_field]) == NOON + timedelta(minutes=boundary_minutes)
+    queue.assert_not_called()
+    assert not Invoice.objects.filter(participant=participant).exists()
+
+
+def test_hourly_import_and_quarter_hour_export_cannot_share_the_billing_pool(owner_client, owner_user):
+    participant = factories.ParticipantFactory(zev=factories.ZevFactory(owner=owner_user))
+    add_reading(factories.assignment_for(participant))
+    producer = factories.assignment_for(participant, meter_type=MeteringPointType.PRODUCTION)
+    add_reading(producer, resolution=ReadingResolution.FIFTEEN_MIN, direction=ReadingDirection.OUT)
+    producer.delete()  # Unassigned meters also feed the physical pool.
+    source = make_source()
+    dynamic_tariff(participant.zev, source)
+    store(source, NOON, "0.20")
+
+    with patch("invoices.views.generate_zev_invoices_task.delay") as queue:
+        for path in ("generate", "generate-all"):
+            response = submit_generation(owner_client, participant, path)
+            assert response.status_code == 400, response.json()
+            assert "Mixed reading resolutions" in response.json()["error"]
+        queue.assert_not_called()
+
+    with pytest.raises(AllocationError, match="Mixed reading resolutions"):
+        generate_invoice(participant, DAY, DAY)
+    assert not Invoice.objects.filter(participant=participant).exists()
+
+
+def test_a_restored_nested_price_cannot_be_silently_ignored(owner_client, owner_user):
+    participant = factories.ParticipantFactory(zev=factories.ZevFactory(owner=owner_user))
+    add_reading(factories.assignment_for(participant))
+    source = make_source()
+    dynamic_tariff(participant.zev, source)
+    store(source, NOON, "0.20", minutes=60)
+    overlap_at = NOON + timedelta(minutes=15)
+    store(source, overlap_at, "0.90")
+
+    with patch("invoices.views.generate_zev_invoices_task.delay") as queue:
+        for path in ("generate", "generate-all"):
+            response = submit_generation(owner_client, participant, path)
+            assert response.status_code == 409, response.json()
+            assert response.json()["code"] == "dynamic_price_overlap"
+            assert response.json()["source_id"] == str(source.pk)
+            assert datetime.fromisoformat(response.json()["overlap_at"]) == overlap_at
+        queue.assert_not_called()
+
+    with pytest.raises(DynamicPriceOverlapError):
+        generate_invoice(participant, DAY, DAY)
+    assert not Invoice.objects.filter(participant=participant).exists()
+
+
+@pytest.mark.parametrize(
+    ("resolution", "points"),
+    [
+        (ReadingResolution.HOURLY, [(0, 60)]),
+        (ReadingResolution.HOURLY, [(0, 15), (15, 15), (30, 15), (45, 15)]),
+        (ReadingResolution.HOURLY, [(-15, 30), (15, 60)]),
+        (ReadingResolution.FIFTEEN_MIN, [(-15, 60)]),
+    ],
+    ids=["hourly-source", "equal-quarters", "unaligned-source-intervals", "quarter-inside-hour"],
+)
+def test_fully_covered_reading_bills_at_its_effective_price(resolution, points):
+    participant = factories.ParticipantFactory()
+    add_reading(factories.assignment_for(participant), resolution=resolution)
+    source = make_source()
+    dynamic_tariff(participant.zev, source)
+    for offset, minutes in points:
+        store(source, NOON + timedelta(minutes=offset), "0.20", minutes=minutes)
+    # A different rate at the exclusive end of coverage is outside the reading.
+    last_offset, last_minutes = points[-1]
+    store(source, NOON + timedelta(minutes=last_offset + last_minutes), "0.40")
+
+    preflight_dynamic_prices(participant.zev, DAY, DAY)
+    invoice = generate_invoice(participant, DAY, DAY)
+
+    assert invoice.total_grid_kwh == Decimal("4")
+    assert invoice.subtotal_chf == Decimal("0.80")
+
+
+@pytest.mark.parametrize("allocation_mode", [AllocationMode.PERSONAL, AllocationMode.COMMUNITY])
+def test_feed_in_uses_the_effective_price_after_the_floor(allocation_mode):
+    participant = factories.ParticipantFactory()
+    assignment = factories.assignment_for(participant, meter_type=MeteringPointType.PRODUCTION)
+    assignment.allocation_mode = allocation_mode
+    assignment.save(update_fields=["allocation_mode"])
+    add_reading(assignment, direction=ReadingDirection.OUT)
+    source = make_source(tariff_type=EnergyType.FEED_IN)
+    tariff = dynamic_tariff(
+        participant.zev, source, energy_type=EnergyType.FEED_IN, category=TariffCategory.ENERGY,
+        minimum_price_chf_per_kwh=Decimal("0.10"),
+    )
+    for offset, price in enumerate(["-0.05", "0.06", "0.08", "0.10"]):
+        store(source, NOON + timedelta(minutes=15 * offset), price)
+
+    preflight_dynamic_prices(participant.zev, DAY, DAY)
+    assert generate_invoice(participant, DAY, DAY).subtotal_chf == Decimal("-0.40")
+
+    tariff.minimum_price_chf_per_kwh = Decimal("0.08")
+    tariff.save(update_fields=["minimum_price_chf_per_kwh"])
+    with pytest.raises(DynamicReadingPriceChangeError):
+        preflight_dynamic_prices(participant.zev, DAY, DAY)
+    with pytest.raises(DynamicReadingPriceChangeError):
+        generate_invoice(participant, DAY, DAY)
+
+
+@pytest.mark.parametrize("allocation_mode", [AllocationMode.PERSONAL, AllocationMode.COMMUNITY])
+def test_local_percentage_tariff_checks_the_ordinary_dynamic_grid_base(allocation_mode):
+    participant = factories.ParticipantFactory()
+    assignment = factories.assignment_for(participant)
+    assignment.allocation_mode = allocation_mode
+    assignment.save(update_fields=["allocation_mode"])
+    add_reading(assignment)
+    add_reading(
+        factories.assignment_for(participant, meter_type=MeteringPointType.PRODUCTION),
+        direction=ReadingDirection.OUT,
+    )
+    source = make_source()
+    dynamic_tariff(participant.zev, source)
+    factories.percentage_tariff(participant.zev, energy_type=EnergyType.LOCAL, percentage="50")
+    store(source, NOON, "0.20", minutes=30)
+    store(source, NOON + timedelta(minutes=30), "0.30", minutes=30)
+
+    with pytest.raises(DynamicReadingPriceChangeError):
+        preflight_dynamic_prices(participant.zev, DAY, DAY)
+    with pytest.raises(DynamicReadingPriceChangeError):
+        generate_invoice(participant, DAY, DAY)
+
+
+def test_unpriceable_feed_in_comparison_does_not_block_a_local_sale():
+    participant = factories.ParticipantFactory()
+    add_reading(factories.assignment_for(participant))
+    add_reading(
+        factories.assignment_for(participant, meter_type=MeteringPointType.PRODUCTION),
+        direction=ReadingDirection.OUT,
+    )
+    factories.flat_tariff(participant.zev, energy_type=EnergyType.LOCAL)
+    source = make_source(tariff_type=EnergyType.FEED_IN)
+    dynamic_tariff(participant.zev, source, energy_type=EnergyType.FEED_IN, category=TariffCategory.ENERGY)
+    store(source, NOON, "0.20", minutes=30)
+    store(source, NOON + timedelta(minutes=30), "0.30", minutes=30)
+
+    preflight_dynamic_prices(participant.zev, DAY, DAY)
+    invoice = generate_invoice(participant, DAY, DAY)
+
+    assert invoice.total_feed_in_kwh == 0
+    assert invoice.total_local_sold_kwh == Decimal("4")
+    assert invoice.local_sale_feed_in_chf is None
+
+
+def test_rate_cache_distinguishes_reading_resolutions_at_the_same_instant():
+    participant = factories.ParticipantFactory()
+    source = make_source()
+    tariff = dynamic_tariff(participant.zev, source)
+    store(source, NOON, "0.20")
+    context = InvoiceGenerationContext.build(participant.zev, DAY, DAY)
+    resolver = TariffResolver([tariff], generation_context=context)
+
+    energy, _ = resolver.rates(EnergyType.GRID, NOON, DAY, reading_resolution=ReadingResolution.FIFTEEN_MIN)
+    assert energy == ((tariff, Decimal("0.20"), None),)
+    with pytest.raises(DynamicPriceGapError):
+        resolver.rates(EnergyType.GRID, NOON, DAY, reading_resolution=ReadingResolution.HOURLY)
+
+
+@pytest.mark.parametrize(("day", "hours"), [(date(2026, 3, 29), 23), (date(2026, 10, 25), 25)])
+def test_daily_reading_requires_its_full_swiss_civil_day(day, hours):
+    participant = factories.ParticipantFactory()
+    source = make_source()
+    dynamic_tariff(participant.zev, source)
+    start = period_start_dt(day)
+    add_reading(factories.assignment_for(participant), start, resolution=ReadingResolution.DAILY)
+    store(source, start, "0.20", minutes=60 * (hours - 1))
+
+    with pytest.raises(DynamicPriceGapError) as gap:
+        preflight_dynamic_prices(participant.zev, day, day)
+    assert gap.value.missing_at == start + timedelta(hours=hours - 1)
+    store(source, gap.value.missing_at, "0.20", minutes=60)
+
+    preflight_dynamic_prices(participant.zev, day, day)
+    assert generate_invoice(participant, day, day).subtotal_chf == Decimal("0.80")
+
+
+@pytest.mark.parametrize("boundary", ["invoice", "tariff"])
+@pytest.mark.parametrize("minutes_before_end", [30, 60])
+def test_reading_must_fit_the_billing_window(boundary, minutes_before_end):
+    participant = factories.ParticipantFactory()
+    source = make_source()
+    dynamic_tariff(participant.zev, source, valid_to=DAY if boundary == "tariff" else None)
+    timestamp = period_end_exclusive_dt(DAY) - timedelta(minutes=minutes_before_end)
+    add_reading(factories.assignment_for(participant), timestamp)
+    store(source, timestamp, "0.20", minutes=60)
+    invoice_end = DAY if boundary == "invoice" else DAY + timedelta(days=1)
+
+    if minutes_before_end == 60:
+        preflight_dynamic_prices(participant.zev, DAY, invoice_end)
+        assert generate_invoice(participant, DAY, invoice_end).subtotal_chf == Decimal("0.80")
+    else:
+        with pytest.raises(DynamicReadingIntervalError) as preflight:
+            preflight_dynamic_prices(participant.zev, DAY, invoice_end)
+        with pytest.raises(DynamicReadingIntervalError) as generation:
+            generate_invoice(participant, DAY, invoice_end)
+        assert preflight.value.reason == generation.value.reason == "outside_billing_window"
+
+
+@pytest.mark.parametrize(
+    ("resolution", "reason"),
+    [(ReadingResolution.DAILY, "daily_start"), ("unknown", "unsupported_resolution")],
+)
+def test_malformed_reading_reports_its_reason(resolution, reason):
+    participant = factories.ParticipantFactory()
+    source = make_source()
+    dynamic_tariff(participant.zev, source)
+    store(source, NOON, "0.20", minutes=60)
+    add_reading(factories.assignment_for(participant), resolution=resolution)
+
+    with pytest.raises(DynamicReadingIntervalError) as preflight:
+        preflight_dynamic_prices(participant.zev, DAY, DAY)
+    with pytest.raises(DynamicReadingIntervalError) as generation:
+        generate_invoice(participant, DAY, DAY)
+    assert preflight.value.as_dict()["reason"] == generation.value.as_dict()["reason"] == reason
+
+
+def test_hourly_reading_uses_elapsed_time_during_the_repeated_swiss_hour():
+    day = date(2026, 10, 25)
+    first_hour = datetime(2026, 10, 25, 0, tzinfo=timezone.utc)
+    second_hour = first_hour + timedelta(hours=1)
+    participant = factories.ParticipantFactory()
+    source = make_source()
+    dynamic_tariff(participant.zev, source)
+    assignment = factories.assignment_for(participant)
+    add_reading(assignment, first_hour)
+    add_reading(assignment, second_hour)
+    store(source, first_hour, "0.20", minutes=60)
+    store(source, second_hour, "0.30", minutes=60)
+
+    preflight_dynamic_prices(participant.zev, day, day)
+    assert generate_invoice(participant, day, day).subtotal_chf == Decimal("2.00")

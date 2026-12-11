@@ -162,7 +162,7 @@ class TestPriceAt:
         tariff = factories.flat_tariff(zev, energy_type=EnergyType.GRID, price="0.20000")
         resolver = TariffResolver([tariff], self._context(zev))
 
-        price, period = resolver.price_at(tariff, datetime(2026, 1, 5, 10, tzinfo=UTC))
+        price, period = resolver.price_at(tariff, datetime(2026, 1, 5, 10, tzinfo=UTC), reading_resolution=ReadingResolution.FIFTEEN_MIN)
 
         assert price == Decimal("0.20000")
         assert period is not None
@@ -177,7 +177,7 @@ class TestPriceAt:
         )
         resolver = TariffResolver([tariff], self._context(zev))
 
-        price, period = resolver.price_at(tariff, datetime(2026, 1, 5, 10, tzinfo=UTC))
+        price, period = resolver.price_at(tariff, datetime(2026, 1, 5, 10, tzinfo=UTC), reading_resolution=ReadingResolution.FIFTEEN_MIN)
 
         assert price == Decimal("0")
         assert period is None
@@ -189,7 +189,7 @@ class TestPriceAt:
         tariff = dynamic_tariff(zev, source)
         resolver = TariffResolver([tariff], self._context(zev))
 
-        price, period = resolver.price_at(tariff, datetime(2026, 1, 5, 10, tzinfo=UTC))
+        price, period = resolver.price_at(tariff, datetime(2026, 1, 5, 10, tzinfo=UTC), reading_resolution=ReadingResolution.FIFTEEN_MIN)
 
         assert price == Decimal("-0.05430")
         assert period is None
@@ -202,7 +202,7 @@ class TestPriceAt:
         resolver = TariffResolver([tariff], self._context(zev))
 
         with pytest.raises(DynamicPriceGapError) as caught:
-            resolver.price_at(tariff, datetime(2026, 1, 5, 10, tzinfo=UTC))
+            resolver.price_at(tariff, datetime(2026, 1, 5, 10, tzinfo=UTC), reading_resolution=ReadingResolution.FIFTEEN_MIN)
 
         assert tariff.name in str(caught.value)
         assert "2026-01-05T10:00:00" in str(caught.value)
@@ -212,14 +212,14 @@ class TestPriceAt:
         # context across every participant in the ZEV-period.
         zev = factories.ZevFactory()
         source = make_source()
-        store(source, datetime(2026, 1, 5, 10, tzinfo=UTC), "0.1")
+        store(source, datetime(2026, 1, 5, 10, tzinfo=UTC), "0.1", minutes=60)
         tariff = dynamic_tariff(zev, source)
         context = self._context(zev)
         resolver = TariffResolver([tariff], context)
 
-        resolver.price_at(tariff, datetime(2026, 1, 5, 10, tzinfo=UTC))
+        resolver.price_at(tariff, datetime(2026, 1, 5, 10, tzinfo=UTC), reading_resolution=ReadingResolution.FIFTEEN_MIN)
         first = context.dynamic_series(source.pk)
-        resolver.price_at(tariff, datetime(2026, 1, 5, 10, 5, tzinfo=UTC))
+        resolver.price_at(tariff, datetime(2026, 1, 5, 10, 5, tzinfo=UTC), reading_resolution=ReadingResolution.FIFTEEN_MIN)
         second = context.dynamic_series(source.pk)
 
         assert first is second
@@ -230,7 +230,7 @@ class TestPriceAt:
         resolver = TariffResolver([tariff])  # no generation_context
 
         with pytest.raises(ValueError, match="generation_context"):
-            resolver.price_at(tariff, datetime(2026, 1, 5, 10, tzinfo=UTC))
+            resolver.price_at(tariff, datetime(2026, 1, 5, 10, tzinfo=UTC), reading_resolution=ReadingResolution.FIFTEEN_MIN)
 
     def test_a_minimum_price_floors_a_fetched_price_below_it(self):
         zev = factories.ZevFactory()
@@ -242,7 +242,7 @@ class TestPriceAt:
         )
         resolver = TariffResolver([tariff], self._context(zev))
 
-        price, period = resolver.price_at(tariff, datetime(2026, 1, 5, 10, tzinfo=UTC))
+        price, period = resolver.price_at(tariff, datetime(2026, 1, 5, 10, tzinfo=UTC), reading_resolution=ReadingResolution.FIFTEEN_MIN)
 
         assert price == Decimal("0.08000")
         assert period is None
@@ -257,7 +257,7 @@ class TestPriceAt:
         )
         resolver = TariffResolver([tariff], self._context(zev))
 
-        price, _period = resolver.price_at(tariff, datetime(2026, 1, 5, 10, tzinfo=UTC))
+        price, _period = resolver.price_at(tariff, datetime(2026, 1, 5, 10, tzinfo=UTC), reading_resolution=ReadingResolution.FIFTEEN_MIN)
 
         assert price == Decimal("0.12000")
 
@@ -273,7 +273,7 @@ class TestPriceAt:
         resolver = TariffResolver([tariff], self._context(zev))
 
         with pytest.raises(DynamicPriceGapError):
-            resolver.price_at(tariff, datetime(2026, 1, 5, 10, tzinfo=UTC))
+            resolver.price_at(tariff, datetime(2026, 1, 5, 10, tzinfo=UTC), reading_resolution=ReadingResolution.FIFTEEN_MIN)
 
 
 # ---------------------------------------------------------------------------
@@ -526,7 +526,7 @@ def test_statutory_premium_reproduces_the_spec_and_retains_both_sources(premium_
     participant, tariff = premium_invoice_inputs
     resolver = TariffResolver([tariff], InvoiceGenerationContext.build(participant.zev, *PERIOD))
     for reading in SPEC_READINGS:
-        assert resolver.price_at(tariff, reading.ts) == (Decimal(reading.rate), None)
+        assert resolver.price_at(tariff, reading.ts, reading_resolution=ReadingResolution.FIFTEEN_MIN) == (Decimal(reading.rate), None)
 
     preflight_dynamic_prices(participant.zev, *PERIOD)
     invoice = generate_invoice(participant, *PERIOD)
@@ -620,7 +620,7 @@ def test_floor_and_spot_only_tariffs_bill_without_a_reference(premium_invoice_in
     tariff.save()
 
     resolver = TariffResolver([tariff], InvoiceGenerationContext.build(participant.zev, *PERIOD))
-    assert resolver.price_at(tariff, SPEC_READINGS[2].ts) == (rate, None)
+    assert resolver.price_at(tariff, SPEC_READINGS[2].ts, reading_resolution=ReadingResolution.FIFTEEN_MIN) == (rate, None)
 
     preflight_dynamic_prices(participant.zev, *PERIOD)
     invoice = generate_invoice(participant, *PERIOD)

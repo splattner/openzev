@@ -31,7 +31,7 @@ from decimal import Decimal
 from django.db import models
 
 from metering.models import MeterReading, ReadingDirection
-from zev.models import MeteringPoint, MeteringPointType, Participant
+from zev.models import MeteringPointType, Participant
 
 from .split import (
     ConsumptionSplit,
@@ -103,6 +103,20 @@ def eligible_participant_shares(
     return shares
 
 
+def community_allocation_readings(zev, start_dt: datetime, end_dt: datetime, *, kind=None):
+    """Readings contributing to the physical pool, including unassigned meters."""
+    readings = MeterReading.objects.filter(
+        metering_point__zev=zev, timestamp__gte=start_dt, timestamp__lt=end_dt,
+    )
+    if kind is not None:
+        meter_types, direction = _KINDS[kind]
+        return readings.filter(metering_point__meter_type__in=meter_types, direction=direction)
+    return readings.filter(
+        models.Q(metering_point__meter_type__in=CONSUMPTION_METER_TYPES, direction=ReadingDirection.IN)
+        | models.Q(metering_point__meter_type__in=PRODUCTION_METER_TYPES, direction=ReadingDirection.OUT)
+    )
+
+
 def community_totals_by_timestamp(zev, start_dt: datetime, end_dt: datetime) -> tuple[dict, dict]:
     """Physical per-timestamp community totals for ``zev`` in ``[start_dt, end_dt)``.
 
@@ -114,23 +128,17 @@ def community_totals_by_timestamp(zev, start_dt: datetime, end_dt: datetime) -> 
     billed to nobody.
     """
 
-    def _by_ts(meter_types, direction) -> dict:
-        metering_points = MeteringPoint.objects.filter(zev=zev, meter_type__in=meter_types)
+    def _by_ts(kind) -> dict:
         return {
             row["timestamp"]: row["total_kwh"] or Decimal("0")
-            for row in MeterReading.objects.filter(
-                metering_point__in=metering_points,
-                timestamp__gte=start_dt,
-                timestamp__lt=end_dt,
-                direction=direction,
-            )
+            for row in community_allocation_readings(zev, start_dt, end_dt, kind=kind)
             .values("timestamp")
             .annotate(total_kwh=models.Sum("energy_kwh"))
         }
 
     return (
-        _by_ts(CONSUMPTION_METER_TYPES, ReadingDirection.IN),
-        _by_ts(PRODUCTION_METER_TYPES, ReadingDirection.OUT),
+        _by_ts(CONSUMPTION),
+        _by_ts(PRODUCTION),
     )
 
 
@@ -149,10 +157,12 @@ class AllocatedReading:
     reading to its holder personally should branch on ``allocation_mode``
     rather than assuming a non-``None`` ``holder_id`` means "bill this person".
     ``split`` is ``None`` when the caller passed ``with_split=False``.
+    ``reading_resolution`` is the measurement interval stored on the reading.
     """
 
     metering_point_id: uuid.UUID
     timestamp: datetime
+    reading_resolution: str
     holder_id: uuid.UUID | None
     allocation_mode: str | None
     energy_kwh: Decimal
@@ -195,10 +205,8 @@ def iter_allocated_readings(
     participant's *own* readings is still enforced by the invoice engine, which
     iterates that participant's meters and calls ``split_production`` directly.
     """
-    try:
-        meter_types, direction = _KINDS[kind]
-    except KeyError:
-        raise ValueError(f"kind must be CONSUMPTION or PRODUCTION, got {kind!r}") from None
+    if kind not in _KINDS:
+        raise ValueError(f"kind must be CONSUMPTION or PRODUCTION, got {kind!r}")
 
     if consumption_by_ts is None or production_by_ts is None:
         fetched_cons, fetched_prod = community_totals_by_timestamp(zev, start_dt, end_dt)
@@ -207,15 +215,9 @@ def iter_allocated_readings(
         if production_by_ts is None:
             production_by_ts = fetched_prod
 
-    metering_points = MeteringPoint.objects.filter(zev=zev, meter_type__in=meter_types)
     rows = (
-        MeterReading.objects.filter(
-            metering_point__in=metering_points,
-            timestamp__gte=start_dt,
-            timestamp__lt=end_dt,
-            direction=direction,
-        )
-        .values("metering_point_id", "timestamp")
+        community_allocation_readings(zev, start_dt, end_dt, kind=kind)
+        .values("metering_point_id", "timestamp", "resolution")
         .annotate(energy_kwh=models.Sum("energy_kwh"))
     )
 
@@ -231,12 +233,13 @@ def iter_allocated_readings(
             split = split_consumption(energy_kwh, zev_consumption, zev_production)
         else:
             split = split_production(energy_kwh, zev_production, zev_consumption)
-        resolution = windows.assignment_at(metering_point_id, ts)
+        assignment = windows.assignment_at(metering_point_id, ts)
         yield AllocatedReading(
             metering_point_id=metering_point_id,
             timestamp=ts,
-            holder_id=resolution.holder_id if resolution is not None else None,
-            allocation_mode=resolution.allocation_mode if resolution is not None else None,
+            reading_resolution=row["resolution"],
+            holder_id=assignment.holder_id if assignment is not None else None,
+            allocation_mode=assignment.allocation_mode if assignment is not None else None,
             energy_kwh=energy_kwh,
             zev_consumption_kwh=zev_consumption,
             zev_production_kwh=zev_production,

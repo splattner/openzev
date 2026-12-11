@@ -300,7 +300,7 @@ row; managers create and reuse sources in the tariff form.
 
 ### Reading a dynamic tariff's price
 
-An operator's fetched price changes every quarter-hour, so the Tariffs page
+An operator's fetched price can change every quarter-hour, so the Tariffs page
 shows a **representative average** instead of a rate: `Avg CHF 0.123/kWh`,
 with a tooltip explaining the reference window. It is weighted by interval
 duration over the trailing 30 days within the tariff's validity — not a fixed
@@ -322,6 +322,17 @@ uses its historical base, not the latest average of an ongoing grid tariff.
   tariff) means nothing was fetched for the window. No substitute number is
   shown, and a percentage tariff built on it has no base either — printing a
   partial sum would understate the rate.
+
+Invoices require a price for the entire meter reading interval. For example,
+an hourly reading can use an hourly price or four uninterrupted quarter-hour
+prices that all give the same billed rate. If the rate changes during the
+reading, import readings that align with the price changes. If part of the
+interval has no price, refresh the source or wait for the provider to publish
+the missing prices. If finer readings are unavailable, use an applicable
+tariff compatible with your readings.
+
+Tariff readiness checks whether prices are available. Invoice generation
+also checks whether those prices can be applied to your readings.
 
 ### Feed-in at the BFE reference market price
 

@@ -3,9 +3,10 @@ import { useLocation, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { ConfirmDialog, consumeReportedError, useConfirmDialog } from '../../components/ConfirmDialog'
 import { replaceInvoice, generateInvoice, previewInvoiceCalculation } from '../../lib/api/invoices'
-import { apiErrorPayload, formatApiError } from '../../lib/api/errors'
+import { formatApiError } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { formatChf } from '../../lib/numbers'
+import { useOptionalAppSettings } from '../../lib/appSettings'
 import { Notice } from '../../components/Notice'
 import { useAuth } from '../../lib/auth'
 import { useToast } from '../../lib/toast'
@@ -15,6 +16,7 @@ import type { Invoice } from '../../types/api'
 import { InvoiceCorrectionButton } from './InvoiceCorrectionButton'
 import { isAllowed } from './invoiceStatus'
 import { InvoiceEnergyChanges } from './InvoiceEnergyChanges'
+import { formatInvoiceTariffProblem, invoiceTariffProblem } from './invoiceTariffProblem'
 
 export function InvoiceDataReviewActions({ invoice, canManage, onChanged }: {
     invoice: Invoice
@@ -22,6 +24,7 @@ export function InvoiceDataReviewActions({ invoice, canManage, onChanged }: {
     onChanged: (invoice: Invoice) => void
 }) {
     const { t } = useTranslation()
+    const settings = useOptionalAppSettings()
     const { user } = useAuth()
     const queryClient = useQueryClient()
     const { setSelectedZevId } = useManagedZev()
@@ -78,16 +81,18 @@ export function InvoiceDataReviewActions({ invoice, canManage, onChanged }: {
     if (!canReplace && !canGenerate) return null
     const operation = canReplace ? 'replace' : 'generate'
     const label = invoice.status === 'draft' ? t('pages.invoices.regenerateInvoice') : t('pages.invoices.dataReview.replace')
-    const tariffProblem = ['dynamic_price_gap', 'invalid_dynamic_tariff'].includes(String(apiErrorPayload(preview.error)?.code))
+    const problem = invoiceTariffProblem(preview.error)
+    const tariffProblem = problem ? formatInvoiceTariffProblem(problem, t, settings ?? undefined) : null
+    const recovery = tariffProblem?.action
     const previewUnavailable = preview.status !== 'success' || preview.fetchStatus !== 'idle'
     const differenceCents = preview.data ? Math.round(Number(preview.data.total_chf) * 100) - Math.round(Number(invoice.total_chf) * 100) : 0
     const previewFeedback = preview.isError ? (
         <Notice tone="error" onRetry={() => void preview.refetch()} isRetrying={preview.isFetching}>
-            <p className="m-0">{t('pages.invoices.dataReview.previewFailed')}</p>
-            {tariffProblem && <button type="button" className="button button-secondary mt-05" onClick={() => {
+            <p className="m-0">{tariffProblem?.message ?? t('pages.invoices.dataReview.previewFailed')}</p>
+            {recovery && <button type="button" className="button button-secondary mt-05" onClick={() => {
                 setSelectedZevId(invoice.zev)
-                navigate('/tariffs')
-            }}>{t('pages.invoices.emptyState.tariffsAction')}</button>}
+                navigate(recovery.to)
+            }}>{t(recovery.label)}</button>}
         </Notice>
     ) : preview.isPending || preview.isFetching ? (
         <p className="muted m-0" role="status">{t('pages.invoices.dataReview.previewLoading')}</p>

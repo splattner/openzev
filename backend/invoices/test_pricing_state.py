@@ -14,6 +14,8 @@ from unittest import mock
 
 import pytest
 
+from metering.models import ReadingResolution
+
 from tariffs import pricing
 from tariffs.models import BillingMode, EnergyType, PeriodType, TariffCategory
 from testing import factories
@@ -112,7 +114,7 @@ def test_a_missing_band_is_memoised_like_a_found_one():
     with mock.patch("invoices.engine.resolve_band", wraps=pricing.resolve_band) as in_engine, \
             mock.patch.object(pricing, "resolve_band", wraps=pricing.resolve_band) as in_pricing:
         for _ in range(3):
-            assert resolver.price_at(tariff, ts) == (Decimal("0"), None)
+            assert resolver.price_at(tariff, ts, reading_resolution=ReadingResolution.FIFTEEN_MIN) == (Decimal("0"), None)
 
     assert (in_engine.call_count, in_pricing.call_count) == (1, 0)
 

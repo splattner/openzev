@@ -504,6 +504,8 @@ class InvoiceViewSet(
         period_end = s.validated_data["period_end"]
         try:
             preflight_dynamic_prices(zev, period_start, period_end)
+        except AllocationError as exc:
+            return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
         except DynamicTariffError as exc:
             return Response(exc.as_dict(), status=status.HTTP_409_CONFLICT)
 

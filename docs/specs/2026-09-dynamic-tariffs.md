@@ -47,7 +47,7 @@ series refuses to bill rather than silently billing zero.
 
 SmartGridready publishes a VSE-compatible JSON Schema and OpenAPI template,
 derived from the VSE document
-[*Dynamische Netznutzungstarife im Verteilnetz (HDN-CH 2025)*](https://www.strom.ch/de/shop/dynamische-netznutzungstarife-im-verteilnetz-hdn-ch-2025):
+[*Dynamische Netznutzungstarife im Verteilnetz (HDN-CH 2025)*](https://www.strom.ch/de/service/shop/dynamische-netznutzungstarife-im-verteilnetz-hdn-ch-2025):
 
 - Repository: <https://github.com/SmartGridready/SGrSpecifications/tree/master/DynamicTariff>
 - **v1.0.5** (2026-05-28) — array-based price components using `CHF_kWh`
@@ -406,10 +406,9 @@ published document is checked before it is trusted.
 ### 9.1 Engine price resolution
 
 `backend/invoices/engine.py`. Price resolution funnels through
-`TariffResolver.price_at(tariff, ts) -> (price, period)`, the *only* place a
-tariff's price is read — static or dynamic; the rule itself is
-`tariffs.pricing.price_at`. A dynamic tariff resolves via
-`tariffs.pricing.DynamicSeries` (a sorted, bisected view of one source's stored points) and
+`TariffResolver.price_at(tariff, ts, reading_resolution=…) -> (price, period)`.
+Invoice reading paths must pass the stored `MeterReading.resolution`. A dynamic
+tariff resolves via `tariffs.pricing.DynamicSeries` and
 always returns `period=None`: a 15-minute series must never itemise per
 reading, or a month's invoice would run to thousands of lines.
 
@@ -418,12 +417,18 @@ All four of the engine's price-resolution points read from `price_at`:
 | Site | What it prices |
 |---|---|
 | `_price_energy`'s energy loop | Direct consumption/production at a reading |
-| `_price_energy`'s percentage base | `sum(price_at(t, ts) for t in grid tariffs)` — a levy charged as a % of a dynamic grid rate follows the series automatically |
+| `_price_energy`'s percentage base | Sum the grid tariff rates for the same reading interval when the percentage band charges a non-zero rate |
 | Personal feed-in credit | Export compensation |
 | Community feed-in credit | Export compensation, shared allocation |
 
+The informational feed-in value of energy sold locally uses the same reading
+interval. If the feed-in tariff cannot price it, the comparison is unknown and
+the invoice can still bill the local sale.
+
 `DynamicSeries` loads only intervals overlapping the invoice period, once per
-source per participant transaction. Before pricing, `generate_invoice` locks
+source per participant transaction. It rejects overlapping intervals before
+lookup, including rows restored outside the normal price-write path. Adjacent
+intervals that share an endpoint are valid. Before pricing, `generate_invoice` locks
 all applicable dynamic source rows in primary-key order. Storage, clearing, and
 deletion use the same row locks; the cache lease remains fetch/maintenance
 coordination only. Frozen evidence is written before the invoice commits.
@@ -432,40 +437,49 @@ batch but clears its price cache after acquiring each invoice's source locks.
 
 ### 9.2 The refusal
 
-`price_at` raises `DynamicPriceGapError` (a `ValueError` subclass) when a
-dynamic tariff has no stored point covering a reading's timestamp. This is
-deliberately different from a static tariff, which bills `Decimal("0")` for an
-unpriced hour — existing, unrelated behaviour, left untouched. The two cases
-mean different things: a static tariff's bands are configured by a human and
-may legitimately leave an hour unpriced; a gap in a fetched series is missing
-information, not a choice.
+Ordinary dynamic billing checks the half-open interval beginning at the stored
+timestamp. `15min` and `hourly` use 15 and 60 elapsed minutes in UTC. `daily`
+uses the Swiss civil day from midnight to midnight, including 23- and 25-hour
+days. The interval must fit within the invoice period and tariff validity.
+When an ordinary dynamic tariff is active, the community pool must use one
+metering resolution. Its consumption and production totals are matched by
+timestamp, including readings from unassigned meters.
 
-The check is against each reading's real timestamp, never a synthetic
-quarter-hour grid, so DST needs no special case — there simply are no readings
-in an hour that does not exist.
+Starting with the stored price point covering the reading start,
+`_dynamic_price_for_reading` walks adjacent points through the reading end.
+Every instant needs a stored price, and every effective rate must match.
+For ordinary feed-in, rates are compared after applying the contractual
+minimum. A single hourly point or several adjacent equal-rate quarter-hour
+points can therefore price an hourly reading. The same check applies to
+personal and community readings, local sales and grid consumption, export
+credits, and each dynamic grid component used in a non-zero percentage base.
+An hourly total contains no information about how its kWh fell across
+different prices. A duration-weighted average assumes uniform usage and can
+change the bill. If finer readings are unavailable, the community needs an
+applicable tariff compatible with its readings. Statutory premium billing
+has its own quarter-hour and reference-price requirements.
 
-`generate_invoice` runs inside `@transaction.atomic`, so a raised gap rolls the
-whole invoice back — nothing partial is written. `generate_invoices_for_zev`
-(ADR 0011) already catches per-participant exceptions into `failures`, so a
-gap surfaces as one failure entry carrying stable `code=dynamic_price_gap`, the
-tariff/source ids, and the first missing timestamp. The single-invoice API
-returns the same structured 409 response, allowing the frontend to direct the
-operator to refresh the named source instead of claiming an invoice collision.
+The single-invoice and bulk APIs return HTTP 409 with `code`, `error`,
+`tariff_id`, `tariff_name` and `source_id`. The ordinary reading failures add:
 
-Before `generate-all` queues Celery, `preflight_dynamic_prices` validates every
-applicable source configuration, then checks coverage at the actual reading
-instants and energy types the batch engine can price. This includes a dynamic
-grid source used as the base of an applicable percentage tariff, but excludes
-period gaps where no invoice would perform a price lookup. Owner/ZEV permission
-checks run first. The first known price-use gap returns the same structured HTTP
-409, with no task queued. Both single and bulk frontend actions render its
-timestamp in the user locale. Readiness remains the conservative full-window
-signal. Preflight cannot reserve prices while a task waits: a later failure is
-still isolated and recorded in Celery audit metadata, not delivered through a
-generation-job result API. Workers retain the atomic locked validation. Invalid
-dynamic configurations, including legacy refund links, use model validation
-messages and `code=invalid_dynamic_tariff` with tariff/source ids and a localized
-configuration-error toast.
+| Code | Extra fields | Resolution |
+|---|---|---|
+| `dynamic_price_gap` | `missing_at` (first uncovered instant in the reading) | Refresh the source or wait for the missing data |
+| `dynamic_price_overlap` | `overlap_at` (start of the conflicting point) | Ask an administrator to review the source |
+| `dynamic_reading_price_change` | `reading_at`, `price_changed_at` (first effective price change) | Import shorter readings if available or use a compatible tariff |
+| `dynamic_reading_interval_invalid` | `reading_at`, `reason` (`daily_start`, `unsupported_resolution`, or `outside_billing_window`) | Correct the reading start or resolution, or review invoice and tariff dates |
+
+A coverage gap takes precedence over a price change within the same reading.
+`generate_invoice` rolls the entire transaction back on refusal.
+`generate_invoices_for_zev` (ADR 0011) records the same structured error
+in its per-participant failures.
+
+After authorization, `generate-all` validates source configuration and applies
+the same guard to readings the batch can bill, including readings priced
+through a dynamic grid percentage base. Mixed resolutions return HTTP 400.
+Known failures stop the batch before it is queued. Workers validate again
+under source locks. Invalid dynamic configurations, including legacy refund
+links, use `code=invalid_dynamic_tariff`.
 
 ### 9.3 Readiness coverage
 
@@ -502,6 +516,8 @@ preflight refuse coarser readings.
 Coverage uses stored intervals over civil-day windows (Europe/Zurich), never a fixed
 number of readings. The existing continuous-interval test demonstrates coverage
 across a DST date; parser fixtures separately verify offset normalization.
+Readiness reports source coverage. Generation and bulk preflight check
+reading-to-price compatibility.
 
 `_load_energy_tariffs` still restricts a **static** tariff to
 `category=TariffCategory.ENERGY` — a static grid-fee or levy tariff is priced
@@ -964,6 +980,7 @@ accepts version 1 static archives and legacy adapter-based dynamic descriptors.
 | `zev/test_transfer.py::DynamicTariffTransferTests` | Natural-key match, recreation on a fresh instance, static tariffs unaffected, premium tariffs and evidence round-tripping both sources with an HKN add-on keeping its role, a premium tariff with a monthly reference rejected, format 11 tariffs defaulting to floor pricing, format 12 tariffs defaulting to the base role |
 | `invoices/test_dynamic_evidence.py` | Frozen provenance after tariff mutation/deletion; legacy-refund refusal; migration backfill, interval-overlap, and exact-URL capability preflights; PostgreSQL barriers verify concurrent clear/overwrite waits for committed evidence or proceeds after rollback; equivalent billed-resolution no-op; price-use-timestamp bulk preflight including static-only scan avoidance, unused tariff types, non-zero percentage bases, and zero-percentage exclusion; UTC permissions; bounded migration batches |
 | `invoices/test_dynamic_pricing.py` | `DynamicSeries` bisection, `TariffResolver.price_at` (static and dynamic), the gap refusal, end-to-end `generate_invoice` (consumption, negative prices, percentage base, feed-in); statutory feed-in premium billing: the feed-in premium spec §10 example, reference and market-price coverage, coarse readings in the community totals, floor and spot-only modes, billed reference revision, local-sale value, an HKN add-on crediting beside the premium |
+| `invoices/test_dynamic_reading_coverage.py` | Single and bulk refusal for changing rates, missing tails and interior gaps; valid hourly and quarter-hour coverage; contractual floor equivalence in personal and community feed-in; dynamic grid percentage bases; informational feed-in comparison; cache isolation by resolution; Swiss DST daily intervals and tariff boundaries |
 | `tariffs/test_feed_in_premium_api.py` | Statutory premium configuration: field errors through the tariff API, feed-in-only mode, the market-price source gate, writing and correcting the reference source, billed reference-source and delete guards, version and duplicate copies in both modes; `feed_in_role` written, limited to feed-in energy, refused on a premium tariff and kept by copies; the base-overlap guard from both sides, add-ons exempt, stacking unchanged without a premium tariff |
 | `invoices/test_readiness.py::DynamicTariffPricingCoverageTests` | Full/partial/no coverage, type-masking, a priced static tariff not masking an unpriced dynamic one of its type, percentage-tariff coupling, DST, static→dynamic series versioning, and coverage checked regardless of category (a dynamic tariff filed under `grid_fees`) |
 | `invoices/test_readiness.py::PremiumTariffPricingCoverageTests` | A premium tariff needs both sources: covered with both, uncovered without a quarterly reference or with only a monthly point, only the unpublished quarter uncovered across a quarter boundary, market-price gaps still counted, neither gap masked by a priced HKN add-on, bulk readiness matching single periods across a quarter boundary |
