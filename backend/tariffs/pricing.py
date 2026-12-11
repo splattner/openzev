@@ -146,6 +146,11 @@ def floored(tariff: Tariff, price: Decimal) -> Decimal:
     return price
 
 
+def is_statutory_premium(tariff: Tariff) -> bool:
+    """Whether ``tariff`` credits the market price plus the quarter's premium."""
+    return bool(tariff.dynamic_source_id) and tariff.feed_in_pricing_mode == FeedInPricingMode.STATUTORY_PREMIUM
+
+
 #: A premium-mode reading spans one quarter hour; the engine refuses coarser ones.
 _READING_SPAN = timedelta(minutes=15)
 
@@ -157,7 +162,7 @@ def quarter_bounds(day: date) -> tuple[date, date]:
     return start, date(day.year + 1, 1, 1) if first_month == 10 else date(day.year, first_month + 3, 1)
 
 
-def _civil_quarter(ts: datetime) -> tuple[datetime, datetime]:
+def civil_quarter(ts: datetime) -> tuple[datetime, datetime]:
     """The UTC bounds of the Zurich calendar quarter containing ``ts``."""
     start, end = quarter_bounds(civil_date(ts))
     return period_start_dt(start), period_start_dt(end)
@@ -170,7 +175,7 @@ def quarterly_reference_price(rmp_series: DynamicSeries, ts: datetime) -> Decima
     reads as missing rather than as the quarter's price.
     """
     point = rmp_series.point_at(ts)
-    if point is None or point[:2] != _civil_quarter(ts):
+    if point is None or point[:2] != civil_quarter(ts):
         return None
     return point[2]
 
@@ -183,6 +188,18 @@ def _statutory_premium(tariff: Tariff, ts: datetime, rmp_series: DynamicSeries |
     if reference is None:
         raise QuarterlyRmpMissing
     return max(Decimal("0"), tariff.minimum_price_chf_per_kwh - reference)
+
+
+def quarter_premium(tariff: Tariff, ts: datetime, rmp_series: DynamicSeries) -> Decimal | None:
+    """The premium of the quarter containing ``ts``, or None while its reference price is missing.
+
+    For displays: they show no rate for such a quarter rather than assume a
+    zero premium, as billing refuses it (``QuarterlyRmpMissing``).
+    """
+    try:
+        return _statutory_premium(tariff, ts, rmp_series)
+    except QuarterlyRmpMissing:
+        return None
 
 
 def price_at(
@@ -208,7 +225,7 @@ def price_at(
         if market is None:
             return None, None
         _valid_from, valid_to, price = market
-        if tariff.feed_in_pricing_mode != FeedInPricingMode.STATUTORY_PREMIUM:
+        if not is_statutory_premium(tariff):
             return floored(tariff, price), None
         # The whole reading must earn one market price.
         if ts.astimezone(timezone.utc) + _READING_SPAN > valid_to:

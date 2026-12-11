@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { buildRateLines, formatBandPrices, formatBandSchedule, kwhPriceLabel, lowestTariffRate, tariffRateUnit, type RateLineTranslate } from '../src/features/tariffs/rateLines'
+import { averagePrice, buildRateLines, dynamicPriceLabel, formatBandPrices, formatBandSchedule, kwhPriceLabel, lowestTariffRate, tariffRateUnit, type RateLineTranslate } from '../src/features/tariffs/rateLines'
 import type { TariffSeries, TariffVersion } from '../src/types/api'
 
 vi.mock('react-i18next', () => ({
@@ -26,6 +26,14 @@ function mockT(key: string, opts?: Record<string, unknown>): string {
     if (key === 'pages.tariffs.rateCard.allOtherHours') return 'all other hours'
     if (key === 'pages.tariffs.rateCard.dynamicAverage') return `Dynamic, average ${String(opts?.from)} – ${String(opts?.to)}`
     if (key === 'pages.tariffs.rateCard.dynamicPartial') return `Dynamic, incomplete average ${String(opts?.from)} – ${String(opts?.to)}`
+    if (key === 'pages.tariffs.rateCard.premiumAverage') return `Market price + premium ${String(opts?.premium)}/kWh, average ${String(opts?.quarter)} (${String(opts?.from)} – ${String(opts?.to)})`
+    if (key === 'pages.tariffs.rateCard.premiumPartial') return `Market price + premium ${String(opts?.premium)}/kWh, incomplete average ${String(opts?.quarter)} (${String(opts?.from)} – ${String(opts?.to)})`
+    if (key === 'pages.tariffs.quarter') return `Q${String(opts?.number)} ${String(opts?.year)}`
+    if (key === 'pages.tariffs.dynamicAverage') return `Avg ${String(opts?.price)}/kWh`
+    if (key === 'pages.tariffs.premiumAverage') return `${String(opts?.quarter)}: avg ${String(opts?.price)}/kWh`
+    if (key === 'pages.tariffs.dynamicPriceUnavailable') return 'price unavailable'
+    if (key === 'pages.tariffs.dynamicMinimum') return `min. ${String(opts?.price)}/kWh`
+    if (key === 'pages.tariffs.premiumFormula') return `market price + max(0, ${String(opts?.minimum)}/kWh − reference market price of the quarter)`
     if (key === 'pages.tariffs.rateCard.incompleteBaseAverage') return 'incomplete base average'
     if (key === 'pages.tariffs.approxPriceTooltip') return `${String(opts?.percentage)}% of ${String(opts?.basePrice)}/kWh = ${String(opts?.effectivePrice)}/kWh`
     if (key === 'pages.tariffs.dynamicAveragePartialTooltip') return 'The average uses only the intervals available in the reference period.'
@@ -223,6 +231,31 @@ describe('buildRateLines', () => {
         })
     })
 
+    it('labels a statutory premium average with its quarter and premium, never as a floor', () => {
+        const premium = {
+            dynamic_source: 's1', feed_in_pricing_mode: 'statutory_premium' as const, minimum_price_chf_per_kwh: '0.06000',
+        }
+        const summary = {
+            status: 'complete' as const, average_chf_per_kwh: '0.00790', reference_from: '2027-01-01',
+            reference_to: '2027-03-31', quarter: '2027-Q1', premium_chf_per_kwh: '0.01790',
+        }
+        const series = energySeries({ energy_type: 'feed_in' })
+        expect(buildRateLines(series, energyVersion([], { ...premium, dynamic_price_summary: summary }), t, DAY_NAMES, MONTH_NAMES, formatDate)[0]).toMatchObject({
+            applies: 'Market price + premium CHF 0.0179/kWh, average Q1 2027 (01.01.2027 – 31.03.2027)', price: '0.008', unit: 'per kWh',
+        })
+        const partial = energyVersion([], { ...premium, dynamic_price_summary: { ...summary, status: 'partial' } })
+        expect(buildRateLines(series, partial, t, DAY_NAMES, MONTH_NAMES, formatDate)[0].applies)
+            .toBe('Market price + premium CHF 0.0179/kWh, incomplete average Q1 2027 (01.01.2027 – 31.03.2027)')
+        // A quarter without its reference price shows no rate at all.
+        const pending = energyVersion([], {
+            ...premium,
+            dynamic_price_summary: { ...summary, status: 'unavailable', average_chf_per_kwh: null, premium_chf_per_kwh: null },
+        })
+        expect(buildRateLines(series, pending, t, DAY_NAMES, MONTH_NAMES, formatDate)[0]).toMatchObject({
+            applies: 'Dynamic price', price: '—',
+        })
+    })
+
     it('shows no fabricated approximation when the percentage base is unavailable', () => {
         const series = energySeries({ billing_mode: 'percentage_of_energy' })
         const version = energyVersion(
@@ -386,6 +419,46 @@ describe('tariff list narrow markup', () => {
             },
         }, { billing_mode: 'percentage_of_energy' })
         expect(container.querySelector('.tariff-table-band')!.textContent).not.toContain('incomplete base average')
+    })
+})
+
+describe('averagePrice', () => {
+    it('rounds an average to three decimals without a negative zero', () => {
+        expect(averagePrice('0.00790')).toBe('0.008')
+        expect(averagePrice('0.00000')).toBe('0.000')
+        expect(averagePrice('-0.00040')).toBe('0.000')
+        expect(averagePrice('-0.00060')).toBe('−0.001')
+    })
+})
+
+describe('dynamicPriceLabel', () => {
+    const summary = {
+        status: 'complete' as const, average_chf_per_kwh: '0.00790', reference_from: '2027-01-01',
+        reference_to: '2027-03-31', quarter: '2027-Q1', premium_chf_per_kwh: '0.01790',
+    }
+
+    it('states a floor tariff\'s minimum as a floor', () => {
+        expect(dynamicPriceLabel({
+            dynamic_source: 's1', feed_in_pricing_mode: 'floor', minimum_price_chf_per_kwh: '0.08000',
+            dynamic_price_summary: { ...summary, quarter: null, premium_chf_per_kwh: null, average_chf_per_kwh: '0.12300' },
+        }, t)).toBe('Avg CHF 0.123/kWh · min. CHF 0.080/kWh')
+    })
+
+    it('states a premium tariff\'s quarter and formula with its minimum', () => {
+        expect(dynamicPriceLabel({
+            dynamic_source: 's1', feed_in_pricing_mode: 'statutory_premium', minimum_price_chf_per_kwh: '0.06000',
+            dynamic_price_summary: summary,
+        }, t)).toBe('Q1 2027: avg CHF 0.008/kWh · market price + max(0, CHF 0.060/kWh − reference market price of the quarter)')
+    })
+
+    it('keeps the formula while no quarter is published', () => {
+        expect(dynamicPriceLabel({
+            dynamic_source: 's1', feed_in_pricing_mode: 'statutory_premium', minimum_price_chf_per_kwh: '0.06000',
+            dynamic_price_summary: {
+                status: 'unavailable', average_chf_per_kwh: null, reference_from: null, reference_to: null,
+                quarter: null, premium_chf_per_kwh: null,
+            },
+        }, t)).toBe('price unavailable · market price + max(0, CHF 0.060/kWh − reference market price of the quarter)')
     })
 })
 

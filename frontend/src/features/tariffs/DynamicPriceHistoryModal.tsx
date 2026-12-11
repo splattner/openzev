@@ -11,7 +11,7 @@ import { fetchDynamicPriceHistory } from '../../lib/api/tariffs'
 import { formatDateTime, formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { AXIS_COLOR, CHART_CONSUMPTION, CHART_GRIDLINE, NEGATIVE_COLOR } from '../../lib/chartTokens'
 import { CHART_TOOLTIP_STYLE } from '../../lib/chartTheme'
-import { businessDayStartMs, daysInPeriod, formatBusinessIsoDate, formatIsoDate, todayBusinessIso } from '../../lib/dates'
+import { businessDayStartMs, daysInPeriod, formatBusinessIsoDate, todayBusinessIso } from '../../lib/dates'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { formatTariffError } from './errors'
 import type { AppSettings, DynamicPriceHistory, DynamicPricePoint, DynamicTariffSource, Tariff } from '../../types/api'
@@ -37,7 +37,7 @@ export function intervalLabel(validFrom: string, validTo: string, settings: AppS
 }
 
 /** What the history view needs from the tariff it was opened for, if any. */
-export type TariffValidityContext = Pick<Tariff, 'valid_from' | 'valid_to' | 'minimum_price_chf_per_kwh'>
+export type TariffValidityContext = Pick<Tariff, 'valid_from' | 'valid_to' | 'minimum_price_chf_per_kwh' | 'feed_in_pricing_mode'>
 
 function shiftIsoDate(isoDate: string, days: number): string {
   const value = new Date(`${isoDate}T12:00:00Z`)
@@ -86,10 +86,12 @@ function clampToValidity(
   const upperBound = validityUpperBound(tariff, today)
   const dateFrom = range.dateFrom < tariff.valid_from ? tariff.valid_from : range.dateFrom
   const dateTo = range.dateTo > upperBound ? upperBound : range.dateTo
-  // The source's own default window and the tariff's validity can be
-  // disjoint entirely (a brand-new tariff on a source with years of prior
-  // history) — clamping each end independently would then invert the range.
-  return dateFrom > dateTo ? { dateFrom: tariff.valid_from, dateTo: upperBound } : { dateFrom, dateTo }
+  if (dateFrom <= dateTo) return { dateFrom, dateTo }
+  // The default can miss the validity entirely: a closed tariff, or one that
+  // starts after a BFE source's last published day. Keep the default's length,
+  // ending on the tariff's last day: its whole validity can exceed the history cap.
+  const start = shiftIsoDate(upperBound, 1 - daysInPeriod(range.dateFrom, range.dateTo))
+  return { dateFrom: start < tariff.valid_from ? tariff.valid_from : start, dateTo: upperBound }
 }
 
 /**
@@ -101,23 +103,21 @@ function clampToValidity(
  * surface a hole that opened earlier in the month. A BFE reference-price source publishes one point
  * per quarter (or month), so the same default almost always lands on an
  * unpublished period and looks like nothing was ever fetched — default to
- * the source's own covered range instead. Either way, opened for a specific
- * tariff, the range is then clipped to that tariff's own validity.
+ * the source's own covered range instead. BFE market prices are published
+ * quarterly too, so their window ends on the last covered day, not today.
+ * Opened for a tariff, the range is then clipped to its validity.
  */
 export function defaultHistoryDateRange(
   source: DynamicTariffSource,
   today: string,
   tariff?: TariffValidityContext | null,
 ): { dateFrom: string, dateTo: string } {
-  const base = source.api_version === 'bfe_rmp' && source.covers_from && source.covers_to
-    ? {
-      // covers_to is the exclusive end of the last interval, which always
-      // lands on a local month boundary here — the inclusive last covered
-      // day is the one before it.
-      dateFrom: formatIsoDate(new Date(source.covers_from)),
-      dateTo: shiftIsoDate(formatIsoDate(new Date(source.covers_to)), -1),
-    }
-    : { dateFrom: shiftIsoDate(today, tariff ? -29 : -6), dateTo: today }
+  // A BFE source's covers_to is an exclusive Zurich midnight, in any viewer's timezone.
+  const lastCovered = source.covers_to ? shiftIsoDate(formatBusinessIsoDate(new Date(source.covers_to)), -1) : null
+  const end = source.api_version === 'bfe_market_price' && lastCovered && lastCovered < today ? lastCovered : today
+  const base = source.api_version === 'bfe_rmp' && source.covers_from && lastCovered
+    ? { dateFrom: formatBusinessIsoDate(new Date(source.covers_from)), dateTo: lastCovered }
+    : { dateFrom: shiftIsoDate(end, tariff ? -29 : -6), dateTo: end }
   return tariff ? clampToValidity(base, tariff, today) : base
 }
 
@@ -197,9 +197,13 @@ export const DynamicPriceHistoryPanel = memo(function DynamicPriceHistoryPanel({
     enabled: Boolean(dateFrom && dateTo),
   })
 
+  // A statutory minimum is no floor: premium tariffs show the market prices as
+  // published, and the note below says how billing adds the premium.
+  const premium = tariff?.feed_in_pricing_mode === 'statutory_premium'
+  const floor = premium ? null : tariff?.minimum_price_chf_per_kwh
   const points = useMemo(
-    () => applyMinimumPrice(historyQuery.data?.points ?? [], tariff?.minimum_price_chf_per_kwh),
-    [historyQuery.data, tariff?.minimum_price_chf_per_kwh],
+    () => applyMinimumPrice(historyQuery.data?.points ?? [], floor),
+    [historyQuery.data, floor],
   )
 
   // Only elapsed holes are shaded: a stretch that is not published yet is not
@@ -232,7 +236,7 @@ export const DynamicPriceHistoryPanel = memo(function DynamicPriceHistoryPanel({
     },
   ], [settings, t])
 
-  const hasFloor = Boolean(tariff?.minimum_price_chf_per_kwh)
+  const hasFloor = Boolean(floor)
   const stats = hasFloor && historyQuery.data
     ? statsFromPoints(points, historyQuery.data.stats.gap_count)
     : historyQuery.data?.stats
@@ -314,9 +318,10 @@ export const DynamicPriceHistoryPanel = memo(function DynamicPriceHistoryPanel({
             from: formatShortDate(tariff.valid_from, settings),
             to: tariff.valid_to ? formatShortDate(tariff.valid_to, settings) : t('pages.tariffs.openEnded'),
           })}
-          {hasFloor && ` ${t('pages.dynamicSources.history.minimumApplied', {
-            price: formatChf(Number(tariff.minimum_price_chf_per_kwh), kwhPricePrecision),
-          })}`}
+          {Boolean(tariff.minimum_price_chf_per_kwh) && ` ${t(
+            premium ? 'pages.dynamicSources.history.premiumNotApplied' : 'pages.dynamicSources.history.minimumApplied',
+            { price: formatChf(Number(tariff.minimum_price_chf_per_kwh), kwhPricePrecision) },
+          )}`}
         </p>
       )}
 

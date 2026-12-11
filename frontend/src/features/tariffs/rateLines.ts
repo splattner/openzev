@@ -21,6 +21,44 @@ export function tariffRateUnit(series: Pick<TariffSeries, 'billing_mode'>, versi
 // read 0.29500.
 export const kwhPricePrecision = { minDecimals: 3, maxDecimals: 5 }
 
+/** A dynamic average, which the API sends at five decimals, at three — and never as `-0.000`. */
+export function averagePrice(value: string): string {
+    return formatChfAmount(Number(value), { minDecimals: 3 })
+}
+
+export function isStatutoryPremium(version: Pick<TariffVersion, 'dynamic_source' | 'feed_in_pricing_mode'>): boolean {
+    return Boolean(version.dynamic_source) && version.feed_in_pricing_mode === 'statutory_premium'
+}
+
+/** A Zurich quarter as the API sends it (`2027-Q1`), as the UI names it (`Q1 2027`). */
+export function formatQuarter(quarter: string, t: RateLineTranslate): string {
+    const [year, number] = quarter.split('-Q')
+    return t('pages.tariffs.quarter', { number, year })
+}
+
+/** The pane's one-line dynamic rate: its average, and its minimum as a floor or in the premium formula. */
+export function dynamicPriceLabel(
+    version: Pick<TariffVersion, 'dynamic_source' | 'feed_in_pricing_mode' | 'dynamic_price_summary' | 'minimum_price_chf_per_kwh'>,
+    t: RateLineTranslate,
+): string {
+    const premium = isStatutoryPremium(version)
+    const summary = version.dynamic_price_summary
+    const price = summary?.average_chf_per_kwh ? formatChf(averagePrice(summary.average_chf_per_kwh)) : null
+    const partial = summary?.status === 'partial'
+    const average = price == null
+        ? t('pages.tariffs.dynamicPriceUnavailable')
+        : premium && summary?.quarter
+            ? t(partial ? 'pages.tariffs.premiumAveragePartial' : 'pages.tariffs.premiumAverage', {
+                quarter: formatQuarter(summary.quarter, t), price,
+            })
+            : t(partial ? 'pages.tariffs.dynamicAveragePartial' : 'pages.tariffs.dynamicAverage', { price })
+    if (!version.minimum_price_chf_per_kwh) return average
+    const minimum = formatChf(Number(version.minimum_price_chf_per_kwh), kwhPricePrecision)
+    return `${average} · ${premium
+        ? t('pages.tariffs.premiumFormula', { minimum })
+        : t('pages.tariffs.dynamicMinimum', { price: minimum })}`
+}
+
 /** A stored price as `CHF 0.295/kWh`, or a dash when the band has none. */
 export function kwhPriceLabel(price: string | null | undefined, t: RateLineTranslate): string {
     return price ? t('pages.tariffs.pricePerKwh', { price: formatChf(Number(price), kwhPricePrecision) }) : '—'
@@ -100,13 +138,25 @@ export function buildRateLines(
     if (version.dynamic_source) {
         const summary = version.dynamic_price_summary
         if (!summary?.average_chf_per_kwh) return [{ applies: t('pages.tariffs.dynamicPriced'), price: '—', unit: perKwh }]
+        if (isStatutoryPremium(version) && summary.quarter && summary.premium_chf_per_kwh != null) {
+            return [{
+                applies: t(summary.status === 'partial' ? 'pages.tariffs.rateCard.premiumPartial' : 'pages.tariffs.rateCard.premiumAverage', {
+                    premium: formatChf(Number(summary.premium_chf_per_kwh), kwhPricePrecision),
+                    quarter: formatQuarter(summary.quarter, t),
+                    from: summary.reference_from ? formatDate(summary.reference_from) : '',
+                    to: summary.reference_to ? formatDate(summary.reference_to) : '',
+                }),
+                price: averagePrice(summary.average_chf_per_kwh),
+                unit: perKwh,
+            }]
+        }
         // The average covers a window ending today, not the version's validity.
         return [{
             applies: t(summary.status === 'partial' ? 'pages.tariffs.rateCard.dynamicPartial' : 'pages.tariffs.rateCard.dynamicAverage', {
                 from: summary.reference_from ? formatDate(summary.reference_from) : '',
                 to: summary.reference_to ? formatDate(summary.reference_to) : '',
             }),
-            price: formatChfAmount(Number(summary.average_chf_per_kwh), { minDecimals: 3 }),
+            price: averagePrice(summary.average_chf_per_kwh),
             unit: perKwh,
         }]
     }

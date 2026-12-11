@@ -7,10 +7,16 @@ from decimal import Decimal
 import pytest
 
 from tariffs.display_pricing import build_tariff_display_summaries, display_grid_base_summary
+from tariffs.dynamic.adapters import DynamicApiVersion
+from tariffs.dynamic.bfe_rmp import QUARTERLY_URL
 from tariffs.dynamic.models import DynamicPricePoint, DynamicTariffSource
 from tariffs.dynamic.pricing import summarize_dynamic_tariff, summarize_requests
+from tariffs.dynamic.storage import store_points
+from tariffs.dynamic.vse_v1 import PricePoint
 from tariffs.serializers import TariffSerializer
-from tariffs.models import BillingMode, EnergyType, PeriodType, Tariff, TariffCategory, TariffPeriod
+from tariffs.models import (
+    BillingMode, EnergyType, FeedInPricingMode, PeriodType, Tariff, TariffCategory, TariffPeriod,
+)
 from testing import factories
 
 from .tariff_pricing import grid_base_is_multiband
@@ -391,3 +397,184 @@ def test_plain_list_batches_percentage_bases_including_grids_outside_the_page(
     assert detail.status_code == 200
     assert detail.data["percentage_base_summary"] == expected_base
     assert owner_client.get(f"/api/v1/tariffs/tariffs/{other_grid.pk}/").status_code == 404
+
+
+# ---------------------------------------------------------------------------
+# Statutory premium (feed-in premium spec §11 Phase D)
+# ---------------------------------------------------------------------------
+
+#: Zurich calendar quarters, as UTC bounds.
+Q4_2026 = (datetime(2026, 9, 30, 22, tzinfo=UTC), datetime(2026, 12, 31, 23, tzinfo=UTC))
+Q1_2027 = (Q4_2026[1], datetime(2027, 3, 31, 22, tzinfo=UTC))
+Q2_2027 = (Q1_2027[1], datetime(2027, 6, 30, 22, tzinfo=UTC))
+
+
+def publish(source, *quarters):
+    """Store (bounds, price) pairs the way a BFE fetch does, coverage included."""
+    store_points(source, [PricePoint(start, end, Decimal(price)) for (start, end), price in quarters])
+
+
+class TestStatutoryPremiumSummary:
+    """A premium tariff shows market price plus premium for one published quarter."""
+
+    @pytest.fixture
+    def sources(self):
+        market = DynamicTariffSource(
+            label="Synthetic BFE day-ahead prices", url="https://example.invalid/bfe-market-prices",
+            api_version=DynamicApiVersion.BFE_MARKET_PRICE, tariff_type=EnergyType.FEED_IN, enabled=False,
+        )
+        # Only the BFE importer (Phase C) may create this source; tests bypass the gate.
+        DynamicTariffSource.objects.bulk_create([market])
+        reference = make_source(
+            label="BFE reference market price — PV", url=QUARTERLY_URL,
+            api_version=DynamicApiVersion.BFE_RMP, tariff_type=EnergyType.FEED_IN, tariff_name="pv",
+        )
+        return market, reference
+
+    @staticmethod
+    def premium_tariff(market, reference, valid_from=date(2026, 10, 1), **overrides) -> Tariff:
+        return dynamic_tariff(
+            factories.ZevFactory(), market, name="Export", energy_type=EnergyType.FEED_IN,
+            valid_from=valid_from, feed_in_pricing_mode=FeedInPricingMode.STATUTORY_PREMIUM,
+            rmp_source=reference, minimum_price_chf_per_kwh=Decimal("0.06000"), **overrides,
+        )
+
+    def test_the_last_published_quarter_is_shown_with_its_premium(self, sources):
+        market, reference = sources
+        publish(reference, (Q4_2026, "0.07000"), (Q1_2027, "0.04210"))
+        # A negative market price: a floor would show 0.06000, the premium lifts it to 0.00790.
+        publish(market, (Q4_2026, "0.05000"), (Q1_2027, "-0.01000"))
+        tariff = self.premium_tariff(market, reference)
+
+        # Mid-May: the second quarter is still pending.
+        summary = summarize_dynamic_tariff(tariff, as_of=date(2027, 5, 15))
+
+        assert summary.as_dict() == {
+            "status": "complete", "average_chf_per_kwh": "0.00790",
+            "reference_from": "2027-01-01", "reference_to": "2027-03-31",
+            "quarter": "2027-Q1", "premium_chf_per_kwh": "0.01790",
+        }
+
+    def test_market_prices_wait_for_the_reference_price_of_their_quarter(self, sources):
+        market, reference = sources
+        publish(reference, (Q4_2026, "0.04000"))
+        publish(market, (Q4_2026, "0.05000"), (Q1_2027, "-0.01000"))
+        tariff = self.premium_tariff(market, reference)
+
+        summary = summarize_dynamic_tariff(tariff, as_of=date(2027, 2, 10))
+
+        # Q1's market prices without Q1's reference price: Q4 is the last quarter with both.
+        assert (summary.quarter, summary.reference_from, summary.reference_to) == (
+            "2026-Q4", date(2026, 10, 1), date(2026, 12, 31),
+        )
+        assert (summary.premium_chf_per_kwh, summary.average_chf_per_kwh) == (
+            Decimal("0.02000"), Decimal("0.07000"),
+        )
+
+    def test_a_reference_price_above_the_minimum_adds_no_premium(self, sources):
+        market, reference = sources
+        publish(reference, (Q1_2027, "0.06350"))
+        publish(market, (Q1_2027, "-0.01000"))
+        tariff = self.premium_tariff(market, reference, valid_from=date(2027, 1, 1))
+
+        summary = summarize_dynamic_tariff(tariff, as_of=date(2027, 5, 15))
+
+        assert summary.as_dict()["premium_chf_per_kwh"] == "0.00000"
+        assert summary.average_chf_per_kwh == Decimal("-0.01000")
+
+    def test_a_quarter_without_its_quarterly_reference_is_unavailable(self, sources):
+        market, reference = sources
+        # One month of reference price is not the quarter's: never read as a zero premium.
+        publish(reference, ((datetime(2027, 2, 28, 23, tzinfo=UTC), Q1_2027[1]), "0.04210"))
+        publish(market, (Q1_2027, "-0.01000"))
+        tariff = self.premium_tariff(market, reference, valid_from=date(2027, 1, 1))
+
+        summary = summarize_dynamic_tariff(tariff, as_of=date(2027, 5, 15))
+
+        assert (summary.status, summary.average_chf_per_kwh, summary.premium_chf_per_kwh, summary.quarter) == (
+            "unavailable", None, None, "2027-Q1",
+        )
+
+    def test_a_quarter_missing_inside_the_reference_series_is_not_skipped(self, sources):
+        market, reference = sources
+        publish(reference, (Q4_2026, "0.04000"), (Q2_2027, "0.06350"))
+        publish(market, (Q4_2026, "0.05000"), (Q1_2027, "-0.01000"), (Q2_2027, "0.03000"))
+        tariff = self.premium_tariff(market, reference, valid_to=date(2027, 3, 31))
+
+        summary = summarize_dynamic_tariff(tariff, as_of=date(2027, 8, 15))
+
+        # Billing refuses Q1 without its reference price, so the display does not fall back to Q4.
+        assert (summary.status, summary.quarter, summary.premium_chf_per_kwh) == ("unavailable", "2027-Q1", None)
+
+    def test_a_reference_price_without_market_prices_carries_no_premium(self, sources):
+        market, reference = sources
+        publish(reference, (Q1_2027, "0.04210"))
+        tariff = self.premium_tariff(market, reference, valid_from=date(2027, 1, 1))
+
+        summary = summarize_dynamic_tariff(tariff, as_of=date(2027, 5, 15))
+
+        assert (summary.status, summary.quarter, summary.premium_chf_per_kwh) == ("unavailable", "2027-Q1", None)
+
+    def test_missing_market_prices_leave_a_partial_average_with_the_premium(self, sources):
+        market, reference = sources
+        publish(reference, (Q1_2027, "0.04210"))
+        # January is missing: February and March only.
+        publish(market, ((datetime(2027, 1, 31, 23, tzinfo=UTC), Q1_2027[1]), "-0.01000"))
+        tariff = self.premium_tariff(market, reference, valid_from=date(2027, 1, 1))
+
+        summary = summarize_dynamic_tariff(tariff, as_of=date(2027, 5, 15))
+
+        assert summary.as_dict() == {
+            "status": "partial", "average_chf_per_kwh": "0.00790",
+            "reference_from": "2027-01-01", "reference_to": "2027-03-31",
+            "quarter": "2027-Q1", "premium_chf_per_kwh": "0.01790",
+        }
+
+    def test_a_tariff_starting_mid_quarter_shows_only_its_own_days(self, sources):
+        market, reference = sources
+        publish(reference, (Q1_2027, "0.04210"))
+        publish(market, (Q1_2027, "-0.01000"))
+        tariff = self.premium_tariff(market, reference, valid_from=date(2027, 3, 1))
+
+        summary = summarize_dynamic_tariff(tariff, as_of=date(2027, 5, 15))
+
+        assert (summary.status, summary.quarter, summary.reference_from, summary.reference_to) == (
+            "complete", "2027-Q1", date(2027, 3, 1), date(2027, 3, 31),
+        )
+
+    def test_no_published_quarter_within_validity_is_unavailable(self, sources):
+        market, reference = sources
+        publish(reference, (Q4_2026, "0.04000"), (Q1_2027, "0.04210"))
+        publish(market, (Q4_2026, "0.05000"), (Q1_2027, "-0.01000"))
+        tariff = self.premium_tariff(market, reference, valid_from=date(2027, 4, 1))
+
+        summary = summarize_dynamic_tariff(tariff, as_of=date(2027, 5, 15))
+
+        assert summary.as_dict() == {
+            "status": "unavailable", "average_chf_per_kwh": None, "reference_from": None,
+            "reference_to": None, "quarter": None, "premium_chf_per_kwh": None,
+        }
+
+    def test_the_tariff_response_carries_the_quarter(self, sources, django_assert_max_num_queries):
+        market, reference = sources
+        publish(reference, (Q1_2027, "0.04210"))
+        publish(market, (Q1_2027, "-0.01000"))
+        tariff = self.premium_tariff(market, reference, valid_from=date(2027, 1, 1))
+        floor = dynamic_tariff(
+            tariff.zev, make_source(tariff_type="feed_in", tariff_name=""), name="Floor",
+            energy_type=EnergyType.FEED_IN, valid_from=date(2026, 10, 1), valid_to=date(2026, 12, 31),
+            minimum_price_chf_per_kwh=Decimal("0.08000"),
+        )
+        tariffs = list(tariff.zev.tariffs.prefetch_related("periods"))
+
+        # Coverage, one query per price series, and the reference prices in one.
+        with django_assert_max_num_queries(4):
+            summaries = build_tariff_display_summaries(tariffs, as_of=date(2027, 5, 15))
+        rows = {
+            row["id"]: row["dynamic_price_summary"]
+            for row in TariffSerializer(tariffs, many=True, context={"display_summaries": summaries}).data
+        }
+
+        assert rows[str(tariff.pk)]["quarter"] == "2027-Q1"
+        assert rows[str(tariff.pk)]["premium_chf_per_kwh"] == "0.01790"
+        assert (rows[str(floor.pk)]["quarter"], rows[str(floor.pk)]["premium_chf_per_kwh"]) == (None, None)

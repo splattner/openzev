@@ -8,7 +8,7 @@ import { formatChf, formatChfAmount } from '../../lib/numbers'
 import type { AppSettings, DynamicTariffSource, Tariff, TariffSeries, TariffVersion } from '../../types/api'
 import { validityState } from './validity'
 import { MONTH_KEYS, WEEKDAY_KEYS } from './recurrence'
-import { buildRateLines, formatBandPrices, kwhPricePrecision, type RateLine } from './rateLines'
+import { buildRateLines, dynamicPriceLabel, formatBandPrices, isStatutoryPremium, type RateLine } from './rateLines'
 
 export type { RateLine }
 
@@ -81,25 +81,13 @@ export function useTariffDisplay(settings: AppSettings, today: string) {
             const sourceLabel = includeSourceLabel && source
                 ? t('pages.tariffs.dynamicPricedFrom', { label: source.label })
                 : t('pages.tariffs.dynamicPriced')
-            const minimumSuffix = version.minimum_price_chf_per_kwh
-                ? ` · ${t('pages.tariffs.dynamicMinimum', { price: formatChf(Number(version.minimum_price_chf_per_kwh), kwhPricePrecision) })}`
-                : ''
-            return `${sourceLabel} · ${dynamicAverageLabel(version)}${minimumSuffix}`
+            return `${sourceLabel} · ${dynamicPriceLabel(version, t)}`
         }
         if (series.billing_mode === 'energy') return formatBandPrices(version.periods, t)
         if (series.billing_mode === 'percentage_of_energy') {
             return percentageRangeLabel(percentageValues(version)) ?? t('pages.tariffs.noPeriods')
         }
         return formatChf(Number(version.fixed_price_chf || 0))
-    }
-
-    function dynamicAverageLabel(version: TariffVersion): string {
-        const summary = version.dynamic_price_summary
-        if (!summary?.average_chf_per_kwh) return t('pages.tariffs.dynamicPriceUnavailable')
-        return t(
-            summary.status === 'partial' ? 'pages.tariffs.dynamicAveragePartial' : 'pages.tariffs.dynamicAverage',
-            { price: formatChf(Number(summary.average_chf_per_kwh), { minDecimals: 3 }) },
-        )
     }
 
     /** Display rows for tariff bands, dynamic averages, or fixed fees. */
@@ -112,9 +100,12 @@ export function useTariffDisplay(settings: AppSettings, today: string) {
             if (source?.last_fetch_status === 'failed') {
                 return t('pages.tariffs.dynamicFetchFailedTooltip', { error: formatDynamicFetchError(source, t) })
             }
+            const premium = isStatutoryPremium(version)
             if (version.dynamic_price_summary?.status === 'partial') return t('pages.tariffs.dynamicAveragePartialTooltip')
-            if (version.dynamic_price_summary?.status === 'complete') return t('pages.tariffs.dynamicAverageTooltip')
-            return t('pages.tariffs.dynamicPriceUnavailableTooltip')
+            if (version.dynamic_price_summary?.status === 'complete') {
+                return t(premium ? 'pages.tariffs.premiumAverageTooltip' : 'pages.tariffs.dynamicAverageTooltip')
+            }
+            return t(premium ? 'pages.tariffs.premiumUnavailableTooltip' : 'pages.tariffs.dynamicPriceUnavailableTooltip')
         }
         if (series.billing_mode !== 'percentage_of_energy') return undefined
         const values = percentageValues(version)

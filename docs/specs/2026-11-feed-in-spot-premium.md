@@ -281,10 +281,12 @@ Synthetic inputs, one line group, for PV < 30 kW (`minimum = 0.06000`); `spot` s
 tariff fields and validation, pricing, batch preflight, the quarter-hour
 reading check, evidence for both sources, `feed_in_role` with its
 base-overlap guard (§6.1), readiness for both sources (§7.2) and transfer
-archive format 13. It stays disabled until the Phase C importer can create a
+archive format 13. The Phase D displays are implemented for the tariff price
+summary, tariff progression, tariff overview PDF, Tariffs page and price history.
+The feature stays disabled until the Phase C importer can create a
 `bfe_market_price` source. Still open before activation:
 
-- the Phase D displays, the tariff forms and frontend error messages;
+- the tariff forms and frontend error messages.
 - concurrent writes: like the same-name `overlap` check, the base-overlap guard
   reads before it saves, so two simultaneous saves on one ZEV can both pass it.
   Serialize feed-in tariff saves on the ZEV row (as `zev/models.py` does for
@@ -295,7 +297,13 @@ Phases A and B can merge before BFE documents its publication; their tests use s
 - **A. Calculation:** The tariff fields, validation, API and form changes in §7.1–§7.2, including the `bfe_market_price` protocol value. Update `pricing.price_at`. Test with two stored series (market price and RMP) covering negative rates, the quarter boundary and a zero premium (§10, §13).
 - **B. Safeguards:** Both sources covered in single generation, `preflight_dynamic_prices` and readiness; distinct codes for missing RMP and missing market price; `15min` resolution check; frozen evidence for both sources; `TARIFF_FIELDS`; base-remuneration guard (§6.1).
 - **C. BFE market-price import:** Once BFE documents the format or publishes a sample (O2): parser, official URL, creation path and quarterly fetch for `bfe_market_price`, following the `bfe_rmp` protocol (BFE spec §5–§7), with the coverage check on every import. Run the first import and the sample settlement in staging; create the production source after sign-off (§5.3).
-- **D. Displays:** Tariffs page, tariff overview PDF and participation contract show the formula and the minimum. A displayed rate combines the market price and RMP of the same quarter; while the current quarter is pending, show the last published quarter's rate labelled with that quarter. Invoices show the realised rate including the premium.
+- **D. Displays:** Tariffs page, tariff overview PDF and participation contract show the formula and the minimum. A displayed rate combines the market price and RMP of the same quarter; while the current quarter is pending, show the last published quarter's rate labelled with that quarter. Invoices show the realised rate including the premium. As implemented:
+  - **Display window.** `dynamic_price_summary` (`tariffs/dynamic/pricing.py`) anchors a premium tariff on the earlier of both sources' last fully covered days (`bfe_market_price` is in `PERIOD_PUBLISHED_API_VERSIONS`), and never later than the reference date. Its window is the Zurich quarter of that anchor, from the quarter's first day up to the anchor, clipped to the tariff's validity; the 30-day window does not apply. Every interval gets `max(0, minimum − RMP)` of that quarter, never a floor. While both series are complete this is the latest quarter both have stored. A quarter missing inside either series is not skipped for an older one, as billing refuses it: without a reference point spanning exactly that quarter, or without any market price in the window, the display shows `unavailable` (no average, no premium); with only some market prices missing, `partial`. The other displays link here rather than restate this rule.
+  - **API fields.** The summary adds `quarter` (`"2027-Q1"`, `null` in floor mode and when no window lies within validity) and `premium_chf_per_kwh` (five-decimal string, `null` in floor mode and whenever there is no average).
+  - The tariff progression adds each day's quarter premium per stored price and reports a quarter without its reference price as missing prices.
+  - The tariff overview PDF prints the quarter in the dates and `Marktpreis + max(0, 6.00 Rp./kWh − Referenzmarktpreis des Quartals)` instead of "mindestens", with its own complete, partial and unavailable footnotes in all four languages.
+  - The Tariffs page row reads "Market price + premium CHF 0.0179/kWh, average Q1 2027 (…)", the pane summary adds the formula with the minimum, an unavailable premium rate has its own tooltip, and the price history shows market prices before the premium with a note giving the formula.
+  - The participation contract lists only local energy tariffs and the grid base, and invoices bill through `price_at`, so neither needed a change.
 - **E. Reconciliation (follow-up):** Report comparing OpenZEV feed-in credits against the DSO credit note (§8).
 
 ## 12. Open verification

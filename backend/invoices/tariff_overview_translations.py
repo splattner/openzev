@@ -33,6 +33,9 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         "dynamic_unavailable_label": "Dynamischer Preis nicht verfügbar",
         "dynamic_reference_dates": " ({start} – {end})",
         "dynamic_minimum": ", mindestens {price} {unit}",
+        "premium_reference_dates": " ({quarter}: {start} – {end})",
+        "premium_formula": ", Marktpreis + max(0, {price} {unit} − Referenzmarktpreis des Quartals)",
+        "quarter": "Q{number} {year}",
         "fee_per_metering_point": "pro Messpunkt",
         "fee_shared_equal": "Gemeinschaftskosten, zu gleichen Teilen aufgeteilt",
         "fee_shared_weight": "Gemeinschaftskosten, nach Gewichtung aufgeteilt",
@@ -52,6 +55,17 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         "footnote_dynamic_unavailable": (
             "Für den gezeigten Zeitraum wurde kein dynamischer Preis abgerufen. "
             "Deshalb wird kein Ersatzpreis angezeigt."
+        ),
+        "footnote_premium_average": (
+            "Zeitgewichteter Durchschnitt über die gezeigten Tage, einschliesslich der "
+            "Prämie des Quartals."
+        ),
+        "footnote_premium_partial": (
+            "Durchschnitt der vorhandenen Intervalle der gezeigten Tage, einschliesslich "
+            "der Prämie des Quartals. Einige Marktpreise fehlen."
+        ),
+        "footnote_premium_unavailable": (
+            "Für diesen Tarif fehlen Marktpreise oder der Referenzmarktpreis des Quartals."
         ),
         "billing_modes": {
             "energy": "Nach Energie",
@@ -90,6 +104,11 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         "dynamic_unavailable_label": "Prix dynamique indisponible",
         "dynamic_reference_dates": " ({start} – {end})",
         "dynamic_minimum": ", au minimum {price} {unit}",
+        "premium_reference_dates": " ({quarter} : {start} – {end})",
+        "premium_formula": (
+            ", prix du marché + max(0, {price} {unit} − prix de marché de référence du trimestre)"
+        ),
+        "quarter": "T{number} {year}",
         "fee_per_metering_point": "par point de mesure",
         "fee_shared_equal": "Frais communs, répartis à parts égales",
         "fee_shared_weight": "Frais communs, répartis selon la pondération",
@@ -109,6 +128,18 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         "footnote_dynamic_unavailable": (
             "Aucun prix dynamique n'a été récupéré pour la période indiquée. "
             "Aucun prix de remplacement n'est donc affiché."
+        ),
+        "footnote_premium_average": (
+            "Moyenne pondérée dans le temps sur les dates indiquées, prime du "
+            "trimestre comprise."
+        ),
+        "footnote_premium_partial": (
+            "Moyenne des intervalles disponibles sur les dates indiquées, prime du "
+            "trimestre comprise. Certains prix du marché manquent."
+        ),
+        "footnote_premium_unavailable": (
+            "Les prix du marché ou le prix de marché de référence du trimestre "
+            "manquent pour ce tarif."
         ),
         "billing_modes": {
             "energy": "Selon l'énergie",
@@ -147,6 +178,11 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         "dynamic_unavailable_label": "Prezzo dinamico non disponibile",
         "dynamic_reference_dates": " ({start} – {end})",
         "dynamic_minimum": ", almeno {price} {unit}",
+        "premium_reference_dates": " ({quarter}: {start} – {end})",
+        "premium_formula": (
+            ", prezzo di mercato + max(0, {price} {unit} − prezzo di mercato di riferimento del trimestre)"
+        ),
+        "quarter": "T{number} {year}",
         "fee_per_metering_point": "per punto di misura",
         "fee_shared_equal": "Costi comuni, ripartiti in parti uguali",
         "fee_shared_weight": "Costi comuni, ripartiti secondo la ponderazione",
@@ -167,6 +203,17 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         "footnote_dynamic_unavailable": (
             "Non è stato recuperato alcun prezzo dinamico per il periodo indicato. "
             "Non viene quindi mostrato un prezzo sostitutivo."
+        ),
+        "footnote_premium_average": (
+            "Media ponderata nel tempo sulle date indicate, premio del trimestre incluso."
+        ),
+        "footnote_premium_partial": (
+            "Media degli intervalli disponibili sulle date indicate, premio del "
+            "trimestre incluso. Mancano alcuni prezzi di mercato."
+        ),
+        "footnote_premium_unavailable": (
+            "Per questa tariffa mancano i prezzi di mercato o il prezzo di mercato di "
+            "riferimento del trimestre."
         ),
         "billing_modes": {
             "energy": "Per energia",
@@ -205,6 +252,9 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         "dynamic_unavailable_label": "Dynamic price unavailable",
         "dynamic_reference_dates": " ({start} – {end})",
         "dynamic_minimum": ", at least {price} {unit}",
+        "premium_reference_dates": " ({quarter}: {start} – {end})",
+        "premium_formula": ", market price + max(0, {price} {unit} − reference market price of the quarter)",
+        "quarter": "Q{number} {year}",
         "fee_per_metering_point": "per metering point",
         "fee_shared_equal": "Community costs, split equally",
         "fee_shared_weight": "Community costs, split by weight",
@@ -225,6 +275,17 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         "footnote_dynamic_unavailable": (
             "No dynamic price was fetched for the period shown, so no substitute "
             "price is displayed."
+        ),
+        "footnote_premium_average": (
+            "Time-weighted average for the dates shown, including the quarter's premium."
+        ),
+        "footnote_premium_partial": (
+            "Average of the available intervals for the dates shown, including the "
+            "quarter's premium. Some market prices are missing."
+        ),
+        "footnote_premium_unavailable": (
+            "Market prices or the quarter's reference market price are missing for "
+            "this tariff."
         ),
         "billing_modes": {
             "energy": "By energy",

@@ -621,6 +621,88 @@ class TariffOverviewDynamicTariffTests(TariffOverviewTestCase):
         self.assertEqual(row["amount"], "8.00")
         self.assertIn("mindestens 8.00 Rp./kWh", row["label"])
 
+    def _premium_feed_in_tariff(self, *, reference_price="0.04210", market_from=None):
+        """A premium feed-in tariff on the 2027-Q1 BFE series, market prices from ``market_from``."""
+        from tariffs.dynamic.adapters import DynamicApiVersion
+        from tariffs.dynamic.bfe_rmp import QUARTERLY_URL
+        from tariffs.dynamic.models import DynamicTariffSource
+        from tariffs.dynamic.storage import store_points
+        from tariffs.dynamic.vse_v1 import PricePoint
+        from tariffs.models import FeedInPricingMode
+
+        market = DynamicTariffSource(
+            label="Synthetic BFE day-ahead prices", url="https://example.invalid/bfe-market-prices",
+            api_version=DynamicApiVersion.BFE_MARKET_PRICE, tariff_type="feed_in", enabled=False,
+        )
+        # Only the BFE importer (Phase C) may create this source; tests bypass the gate.
+        DynamicTariffSource.objects.bulk_create([market])
+        reference = DynamicTariffSource.objects.create(
+            label="BFE reference market price — PV", url=QUARTERLY_URL,
+            api_version=DynamicApiVersion.BFE_RMP, tariff_type="feed_in", tariff_name="pv",
+        )
+        q1 = (datetime(2026, 12, 31, 23, tzinfo=timezone.utc), datetime(2027, 3, 31, 22, tzinfo=timezone.utc))
+        store_points(market, [PricePoint(market_from or q1[0], q1[1], Decimal("-0.01000"))])
+        if reference_price is not None:
+            store_points(reference, [PricePoint(*q1, Decimal(reference_price))])
+        self._energy_tariff(
+            name="Feed-in (premium)", energy_type=EnergyType.FEED_IN, valid_from=date(2027, 1, 1),
+            dynamic_source=market, feed_in_pricing_mode=FeedInPricingMode.STATUTORY_PREMIUM,
+            rmp_source=reference, minimum_price_chf_per_kwh=Decimal("0.06000"),
+        )
+
+    def _premium_feed_in_row(self, lang="de"):
+        """The premium tariff's row, read mid-May while 2027-Q2 is pending."""
+        self.zev.invoice_language = lang
+        self.zev.save()
+        ctx = _build_template_context(self.zev, date(2027, 5, 15), "valid")
+        row = next(
+            row for group in ctx["groups"] for t in group["tariffs"]
+            for row in t["price_rows"] if t["name"] == "Feed-in (premium)"
+        )
+        return row, ctx
+
+    def test_a_premium_feed_in_tariff_states_its_formula_not_a_floor(self):
+        self._premium_feed_in_tariff()
+
+        row, ctx = self._premium_feed_in_row()
+
+        # The negative market price plus the 1.79 Rp. Q1 premium, not the 6.00 floor.
+        self.assertEqual(row["amount"], "0.79")
+        self.assertIn("(Q1 2027: 01.01.2027 – 31.03.2027)", row["label"])
+        self.assertIn("Marktpreis + max(0, 6.00 Rp./kWh − Referenzmarktpreis des Quartals)", row["label"])
+        self.assertNotIn("mindestens", row["label"])
+        self.assertEqual(row["footnote"], "premium_average")
+        self.assertIn(
+            TARIFF_OVERVIEW_TRANSLATIONS["de"]["footnote_premium_average"],
+            [text for _index, text in ctx["footnotes"]],
+        )
+
+    def test_a_premium_tariff_names_the_quarter_in_each_language(self):
+        self._premium_feed_in_tariff()
+        for lang, quarter in {"fr": "T1 2027", "it": "T1 2027", "en": "Q1 2027"}.items():
+            with self.subTest(lang=lang):
+                row, _ctx = self._premium_feed_in_row(lang)
+                tr = TARIFF_OVERVIEW_TRANSLATIONS[lang]
+                self.assertIn(quarter, row["label"])
+                self.assertIn(tr["premium_formula"].format(price="6.00", unit=tr["unit_rp"]), row["label"])
+
+    def test_a_partial_premium_average_has_its_own_footnote(self):
+        self._premium_feed_in_tariff(market_from=datetime(2027, 1, 31, 23, tzinfo=timezone.utc))
+
+        row, _ctx = self._premium_feed_in_row()
+
+        self.assertEqual(row["amount"], "0.79")
+        self.assertEqual(row["footnote"], "premium_partial")
+
+    def test_a_premium_tariff_without_its_reference_price_shows_no_rate(self):
+        self._premium_feed_in_tariff(reference_price=None)
+
+        row, _ctx = self._premium_feed_in_row()
+
+        self.assertEqual(row["amount"], "—")
+        self.assertEqual(row["footnote"], "premium_unavailable")
+        self.assertIn("Marktpreis + max(0, 6.00 Rp./kWh", row["label"])
+
     def test_an_unfloored_dynamic_tariff_states_no_minimum(self):
         tariff, source = self._dynamic_grid_tariff()
         self._store(source, "0.20000")
