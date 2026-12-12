@@ -12,7 +12,7 @@ from unittest.mock import Mock, patch
 
 import pytest
 from django.apps import apps
-from django.db import connection, connections
+from django.db import connection, connections, transaction
 from django.db.models.deletion import ProtectedError
 
 from metering.models import MeterReading
@@ -24,6 +24,7 @@ from tariffs.models import EnergyType, Tariff, TariffCategory
 from tariffs.pricing import DynamicSeries
 from testing import factories
 from zev.access import grant_manager
+from zev.models import Zev
 
 from .engine import (
     DynamicPriceGapError,
@@ -199,6 +200,54 @@ def test_invoice_price_read_blocks_concurrent_maintenance_until_evidence_commits
     else:
         assert source.points.get().price_chf_per_kwh == Decimal("0.3" if rollback else "0.2")
     assert source.invoice_evidence.count() == (0 if rollback else 1)
+
+
+@pytest.mark.django_db(transaction=True)
+def test_another_zev_can_version_a_tariff_during_billing(owner_client, zev):
+    if connection.vendor != "postgresql":
+        pytest.skip("Requires PostgreSQL row locks and deferred foreign key checks")
+    participant, _, source, _ = setup_billing()
+    counter = participant.zev.invoice_counter
+    tariff = factories.TariffFactory(
+        zev=zev, dynamic_source=source, energy_type=EnergyType.GRID, valid_from=date(2026, 1, 1),
+        valid_to=date(2026, 1, 31),
+    )
+    priced, release = Event(), Event()
+    next_number = Zev.next_invoice_number
+
+    def paused_numbering(zev):
+        priced.set()
+        assert release.wait(10), "Test did not release the invoice transaction"
+        return next_number(zev)
+
+    def bill():
+        try:
+            with patch.object(Zev, "next_invoice_number", paused_numbering):
+                return generate_invoice(participant, date(2026, 1, 1), date(2026, 1, 31))
+        finally:
+            connections.close_all()
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        billing = pool.submit(bill)
+        try:
+            assert priced.wait(10)
+            with transaction.atomic():
+                with connection.cursor() as cursor:
+                    cursor.execute("SET LOCAL lock_timeout = '3s'")
+                response = owner_client.post(
+                    f"/api/v1/tariffs/tariffs/{tariff.pk}/new-version/", {"valid_from": "2026-02-01"},
+                )
+                assert response.status_code == 201, response.data
+            # The deferred source check has committed while billing is still paused.
+            assert Tariff.objects.get(pk=response.data["id"]).dynamic_source_id == source.pk
+        finally:
+            release.set()
+        invoice = billing.result(timeout=10)
+
+    assert invoice.dynamic_evidence.get().source_id == source.pk
+    assert invoice.items.get().unit_price_chf == Decimal("0.2")
+    participant.zev.refresh_from_db()
+    assert participant.zev.invoice_counter == counter + 1
 
 
 @pytest.mark.django_db

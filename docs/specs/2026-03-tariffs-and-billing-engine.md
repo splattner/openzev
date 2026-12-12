@@ -668,6 +668,8 @@ before locking invoices. PostgreSQL holds the locks until the transaction ends.
 3. Participant `FOR UPDATE` by primary key, excluding the related party. Refuse a missing or archived recipient before changing any existing invoice.
 4. The community's billing-input advisory lock, shared with SDAT/CSV writes and reading deletions, before reading prices or metering inputs ([ADR 0041](../adr/0041-billing-input-advisory-lock.md)).
 5. Overlapping invoice rows `FOR UPDATE`, ordered by primary key, before checking their status or deleting them. Approval uses the same invoice-row lock.
+6. Applicable dynamic sources in primary-key order, using PostgreSQL `FOR NO KEY UPDATE` ([ADR 0019](../adr/0019-frozen-dynamic-price-evidence.md)).
+7. The ZEV row `FOR NO KEY UPDATE` to allocate the invoice number.
 
 A calculation preview checks the same recipient without locking it. It takes
 only locks 2 and 4 so it prices the same readings whose intervals it validates.
@@ -903,8 +905,8 @@ both sources. Each row freezes the source, tariff UUID and the
 intersection of invoice and tariff validity as a `period_window` (Swiss
 midnights, stored as UTC instants; rows written before ADR 0026 keep their
 UTC-midnight windows and stay valid protected ranges). These rows survive tariff edits
-and use `PROTECT` on the source. Storage and clearing take the same source-row
-locks before checking retained evidence. Drafts protect prices; cancelled
+and use `PROTECT` on the source. Storage and clearing lock the same source
+rows `FOR UPDATE` before checking retained evidence. Drafts protect prices; cancelled
 invoices no longer protect points but still retain the source row. Applicable
 windows are conservative, including tariffs that produced no line items.
 Invalid dynamic configurations reuse `Tariff._dynamic_source_errors()` and

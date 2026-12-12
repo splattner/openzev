@@ -25,8 +25,12 @@ quantity was priced. Invoice items cannot reconstruct the historical tariff
 links. The backfill is atomic and writes bounded batches.
 
 Invoice generation locks all applicable dynamic source rows in primary-key
-order before reading prices. Storage, clearing, and source deletion acquire
-the same database locks. Record evidence before committing the invoice. Reset
+order before reading prices. On PostgreSQL, generation uses `FOR NO KEY UPDATE`.
+Tariff writes and community restores can then check foreign keys on shared
+sources without waiting for billing in another ZEV. All price writes, clearing,
+source deletion and archive evidence imports must use `lock_sources` to take
+`FOR UPDATE` on the affected sources. This waits for billing to finish.
+Record evidence before committing the invoice. Reset
 the dynamic series cache between participant transactions so a failed invoice
 cannot leave an unprotected cached price for the next participant.
 
