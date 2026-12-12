@@ -589,7 +589,11 @@ total, plus a subtotal per group. If no PDF has been generated yet, the page sho
 Approval locks an invoice and signals that it has been reviewed.
 
 1. Find the draft invoice in the period overview.
-2. Click **Approve** on its row (or **Approve all** for every draft in the period).
+2. Click **Approve** on the row or invoice detail page. Click **Approve all**
+   to approve the period's drafts.
+
+You can switch views while a single approval finishes. You’ll see a confirmation
+or error only if you stay on the same invoice or period.
 
 **Approve all** shows how many invoices were approved and explains each
 blocked draft. You can still open a draft with incomplete payment details.

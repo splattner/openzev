@@ -1675,6 +1675,15 @@ Unresolved period dates and initial overview queries render a table skeleton,
 before any confirmed empty result. Failed refetches retain cached rows with
 a retry warning.
 
+Single approval from a period row or invoice detail returns the full invoice.
+The client cancels earlier reads and keeps any cached invoice with a newer `updated_at`.
+Even after navigation, it refreshes the submitting ZEV's invoice lists, readiness
+and annual reports, plus platform invoice lists and the admin dashboard. Approval
+can block generation and lock charges in overlapping periods, so the client
+invalidates all period overviews, charge lists and charge previews for that ZEV.
+Only the original view shows feedback. Leaving and returning suppresses it.
+Signing out discards late responses even if the same account signs back in.
+
 The three invoice lists share presentation through
 `components/InvoicePresentation.tsx`. Each list retains its row model and pagination:
 period rows retain participants without invoices, metering details, eligibility
@@ -1850,6 +1859,7 @@ visibility, restored access, and strict selection with a second membership.
 ### Frontend
 
 - Invoice action button visibility by role and status
+- `invoices-page-writes.test.ts` covers single approval from period and detail across navigation and session changes.
 - `InvoicePeriodRowsTable` has participant, progress, amount and actions columns.
   Participant names, completed progress-step counts and numeric live invoice totals
   are sortable. Delivery history, payment and credit tables also sort their data

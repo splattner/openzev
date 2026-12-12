@@ -1,6 +1,6 @@
 import { QueryClient, QueryObserver, type QueryKey } from '@tanstack/react-query'
 import { expect, it, vi } from 'vitest'
-import { refreshInvoiceViews } from '../src/features/invoices/refreshInvoiceViews'
+import { refreshAfterInvoiceApproval, refreshInvoiceViews } from '../src/features/invoices/refreshInvoiceViews'
 import { invalidateParticipantWrite } from '../src/lib/api/invalidateParticipantWrite'
 import { queryKeys } from '../src/lib/api/queryKeys'
 
@@ -76,6 +76,39 @@ it('preserves the shared invoice refresh across communities without invalidating
     for (const key of affected) expect(client.getQueryState(key)?.isInvalidated, JSON.stringify(key)).toBe(true)
     expect(client.getQueryState(detail)?.isInvalidated).toBe(false)
     expect(client.getQueryData(detail)).toBe('cached response')
+})
+
+it('refetches a period whose first read is already resolving when approval finishes', async () => {
+    const client = cachedQueries([])
+    const read = Promise.withResolvers<string>()
+    const fetchPeriod = vi.fn().mockReturnValueOnce(read.promise).mockResolvedValue('approved')
+    const observer = new QueryObserver(client, {
+        queryKey: invoices.periodOverview('A', ...january), queryFn: fetchPeriod, staleTime: Infinity,
+    })
+    const unsubscribe = observer.subscribe(() => undefined)
+    try {
+        read.resolve('draft')
+        // The request has resolved but the cache has yet to apply its result.
+        await Promise.resolve()
+        await refreshAfterInvoiceApproval(client, 'A', () => true)
+        await vi.waitFor(() => expect(observer.getCurrentResult().data).toBe('approved'))
+        expect(fetchPeriod).toHaveBeenCalledTimes(2)
+    } finally {
+        unsubscribe()
+        client.clear()
+    }
+})
+
+it('does not invalidate a new session while approval waits for cancelled reads', async () => {
+    const key = invoices.periodOverview('A', ...january)
+    const client = cachedQueries([key])
+    let active = true
+    const refresh = refreshAfterInvoiceApproval(client, 'A', () => active)
+    active = false
+    client.clear()
+    client.setQueryData(key, 'new session')
+    await refresh
+    expect(client.getQueryState(key)?.isInvalidated).toBe(false)
 })
 
 it.each(['cached', 'first load'] as const)('refetches an active billing period on %s', async (initialState) => {

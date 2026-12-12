@@ -628,7 +628,7 @@ Also changed: `test_participant_invoice_visibility.py::ParticipantAnnualStatemen
 
 The card tests cover payment progress, action visibility, the dialog and the saved balance.
 `invoice-actions-hook.test.ts` covers row eligibility and write access.
-`invoices-page-record-payment.test.ts` covers both entry points, response ordering, navigation and session changes.
+`invoices-page-writes.test.ts` covers both entry points, response ordering, navigation and session changes.
 
 ### Phase 2 — `invoices/test_credits.py` (53 tests)
 

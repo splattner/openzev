@@ -352,6 +352,8 @@ period overview has loaded (also when the period has no invoice rows). Props: `z
 
 - `periodLocked` is true when any overview row's invoice has a status other than `draft` or
   `cancelled`, the same rule as §4.5. The backend stays the authority (a stale page gets a 409/400).
+- Single invoice approval refreshes the ZEV's charge lists and previews. In a containing period
+  without an exact-period invoice, each charge's `is_locked` still controls its edit and delete actions.
 - List (`DataTable`, oldest first), fetched with `period_start`/`period_end` (query key
   `charges.list(zevId, periodStart, periodEnd)`): date, description, amount, paid by ("All
   participants" / "N participants" / the single name), VAT treatment, and an `ActionMenu`

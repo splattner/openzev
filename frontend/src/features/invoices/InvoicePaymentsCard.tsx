@@ -11,7 +11,7 @@ import { useWriteScope } from '../../lib/useWriteScope'
 import type { Invoice } from '../../types/api'
 import { isAllowed, isPartlyPaid } from './invoiceStatus'
 import { RecordPaymentModal } from './RecordPaymentModal'
-import { useInvoicePayment } from './useInvoicePayment'
+import { useInvoicePayment } from './useInvoiceWrite'
 
 /**
  * What was received for an invoice (#388): the payments, the amount still
@@ -27,8 +27,7 @@ export function InvoicePaymentsCard({
     invoice: Invoice
     canManage: boolean
     accountId?: number
-    /** Called with the server's invoice after updating the detail cache. */
-    onChanged: (invoice: Invoice) => void
+    onChanged: () => void
 }) {
     const { t } = useTranslation()
     const { settings } = useAppSettings()

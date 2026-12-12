@@ -252,7 +252,7 @@ export function InvoiceDetailPage() {
             )}
             <InvoiceAppliedCreditsCard invoice={inv} />
             {canWriteInvoice && !inv.needs_data_review && (
-                <InvoiceWorkflowAction key={inv.id} invoice={inv} canManage={canWriteInvoice} onChanged={handleInvoiceChanged} />
+                <InvoiceWorkflowAction key={inv.id} invoice={inv} canManage={canWriteInvoice} />
             )}
             {inv.needs_data_review && (
                 <InvoiceDataReviewNotice invoice={inv} canAct={!!canWriteInvoice} action={canWriteInvoice &&

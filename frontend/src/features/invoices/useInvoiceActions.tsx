@@ -19,7 +19,6 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import {
     approveAllInvoices,
-    approveInvoice,
     deleteInvoice,
     downloadAllPdfs,
     generateAllPdfs,
@@ -46,7 +45,7 @@ import { refreshAfterInvoiceDelete } from './refreshInvoiceViews'
 import { invoiceRowCounts } from './invoiceRowFilters'
 import { formatInvoiceTariffProblem, invoiceTariffProblem, type InvoiceTariffProblem } from './invoiceTariffProblem'
 import { isAllowed, isPartlyPaid, nextInvoiceWorkflowAction } from './invoiceStatus'
-import { useInvoicePayment } from './useInvoicePayment'
+import { useInvoiceApproval, useInvoicePayment } from './useInvoiceWrite'
 import type { ActionMenuItem } from '../../components/ActionMenu'
 import type { InvoicePeriodParticipantRow } from '../../types/api'
 
@@ -179,16 +178,8 @@ export function useInvoiceActions({
         onError: (error) => pushToast(invoiceErrorText(t, error, t('pages.invoices.messages.generatePdfFailed')), 'error'),
     })
 
-    const approveMutation = useMutation({
-        mutationFn: approveInvoice,
-        onSuccess: () => {
-            pushToast(t('pages.invoices.messages.approved'), 'success')
-            invalidatePeriodOverview()
-            invalidateInvoicesList()
-            invalidateCockpit()
-        },
-        onError: (error) => pushToast(invoiceErrorText(t, error, t('pages.invoices.messages.approveFailed')), 'error'),
-    })
+    const approveMutation = useInvoiceApproval(writeScope, id =>
+        rows.some(row => row.invoice?.id === id && !isHistoricalDraft(row) && nextInvoiceWorkflowAction(row.invoice) === 'approve'))
 
     const deleteMutation = useMutation({
         mutationFn: deleteInvoice,
@@ -597,7 +588,6 @@ export function useInvoiceActions({
         tariffProblem: tariffProblem?.scope === scope ? formatInvoiceTariffProblem(tariffProblem, t, settings) : null,
         generateMutation,
         pdfMutation,
-        approveMutation,
         deleteMutation,
         emailMutation,
         markSentMutation,

@@ -114,7 +114,7 @@ describe('InvoicePaymentsCard', () => {
         await act(async () => { form.querySelector<HTMLButtonElement>('button[type="submit"]')!.click() })
         expect(recordPayment).toHaveBeenCalledWith('i1', expect.objectContaining({ amount_chf: '100.00', note: '' }))
         expect(client.getQueryData(queryKeys.invoices.detail(invoice.id))).toEqual(settled)
-        expect(onChanged).toHaveBeenCalledWith(settled)
+        expect(onChanged).toHaveBeenCalledExactlyOnceWith()
         act(() => root.unmount())
         container.remove()
     })

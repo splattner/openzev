@@ -20,6 +20,20 @@ export async function cacheUpdatedInvoice(queryClient: QueryClient, invoice: Inv
     queryClient.setQueryData(queryKey, invoice)
 }
 
+export async function refreshAfterInvoiceApproval(queryClient: QueryClient, zevId: string, isCurrentSession: () => boolean) {
+    const { invoices, charges } = queryKeys
+    const affected = [
+        // Approval can block generation and lock charges in overlapping periods.
+        invoices.periodOverviewsForZev(zevId), charges.listsForZev(zevId), charges.preview({ zev: zevId }),
+        invoices.listsForZev(zevId), invoices.platformLists(), invoices.dashboard(),
+        invoices.readiness(zevId), invoices.readinessList(zevId), invoices.annualReportsForZev(zevId),
+    ]
+    // A first load can otherwise finish after invalidation and restore the draft.
+    await Promise.all(affected.map(queryKey => queryClient.cancelQueries({ queryKey })))
+    if (!isCurrentSession()) return
+    for (const queryKey of affected) void queryClient.invalidateQueries({ queryKey })
+}
+
 export function refreshInvoiceViews(queryClient: QueryClient) {
     const keys = queryKeys.invoices
     for (const queryKey of [
