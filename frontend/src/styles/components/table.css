@@ -348,7 +348,84 @@
 }
 
 .data-table-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--space-8) var(--space-16);
+  padding: var(--space-12) 0;
+  border-top: 1px solid var(--border-default);
   font-size: var(--font-size-13);
+  font-variant-numeric: tabular-nums;
+}
+
+/* A DataTable extends to the sheet edges. Align its range with the first
+   column while keeping the rule full-width. */
+.data-table > .data-table-footer {
+  padding-inline: var(--sheet-pad-inline, var(--space-12));
+}
+
+.table-page-controls {
+  display: flex;
+  align-items: center;
+  gap: var(--space-8);
+  min-width: 0;
+  white-space: nowrap;
+  margin-inline-start: auto;
+}
+
+.table-page-controls .button {
+  flex: none;
+  min-height: var(--field-height);
+}
+
+.table-page-controls .button.button-icon {
+  align-self: flex-start;
+  width: var(--field-height);
+}
+
+.table-page-controls svg {
+  width: 1.125rem;
+  height: 1.125rem;
+}
+
+.table-page-controls[aria-busy='true'] .button {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+/* The total and Go share the second column. */
+.table-page-number {
+  display: grid;
+  grid-template-columns: minmax(var(--field-height), max-content) minmax(3.5rem, max-content);
+  place-items: center;
+  column-gap: 0.25rem;
+}
+
+.table-page-number input {
+  width: auto;
+  min-width: var(--field-height);
+  max-width: 100%;
+  padding-inline: var(--space-8);
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.table-page-number input[aria-invalid='true'] {
+  border-color: var(--danger-700);
+}
+
+.table-page-number .page-range-error {
+  grid-column: 1 / -1;
+  justify-self: stretch;
+  contain: inline-size;
+  white-space: normal;
+  text-align: center;
+  color: var(--danger-700);
+}
+
+.table-page-number .page-range-error:not(:empty) {
+  margin-top: var(--space-8);
 }
 
 /* Invoice total, credit notes applied, amount due (#388): the sum line closes the table. */

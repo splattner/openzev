@@ -22,7 +22,7 @@ import {
     type ColumnFiltersState,
     type SortingState,
 } from '@tanstack/react-table'
-import { useState, type ReactNode } from 'react'
+import { useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
 import { SortableHeader } from './tableSorting'
 import { TablePaginationFooter } from './TablePaginationFooter'
@@ -55,8 +55,6 @@ export type { ColumnFiltersState }
 /** Treat TanStack's default column size as no explicit width. */
 const TANSTACK_DEFAULT_SIZE = 150
 
-/** One fixed page size: long enough that most lists fit on one page, so the
- *  footer offers only prev/next, never a rows-per-page choice. */
 const PAGE_SIZE = 100
 
 interface DataTableProps<T extends Record<string, any>> {
@@ -100,6 +98,7 @@ export function DataTable<T extends Record<string, any>>({
     const [sorting, setSorting] = useState<SortingState>(initialSorting)
     const [internalFilters, setInternalFilters] = useState<ColumnFiltersState>([])
     const [pagination, setPagination] = useState({ pageIndex: 0, pageSize })
+    const scroller = useRef<HTMLDivElement>(null)
 
     // TanStack Table returns unmemoizable functions, so React Compiler skips
     // this component — safe, the table state lives in the hook itself.
@@ -130,7 +129,7 @@ export function DataTable<T extends Record<string, any>>({
 
     return (
         <div className="data-table">
-            <div className="table-scroll">
+            <div className="table-scroll" ref={scroller}>
                 <table className={tableClassName}>
                     <thead>
                         {table.getHeaderGroups().map((headerGroup) => (
@@ -182,8 +181,10 @@ export function DataTable<T extends Record<string, any>>({
                     pageIndex={table.state.pagination.pageIndex}
                     pageSize={table.state.pagination.pageSize}
                     rowCount={filteredRowCount}
-                    onPrevious={() => table.previousPage()}
-                    onNext={() => table.nextPage()}
+                    onPageChange={index => {
+                        table.setPageIndex(index)
+                        if (scroller.current) scroller.current.scrollTop = 0
+                    }}
                 />
             )}
         </div>

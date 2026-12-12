@@ -738,6 +738,10 @@ invoice line items and the hour/minute readings grid keep their fixed order.
 Wide admin tables scroll horizontally inside their panel, with the scrollbar
 at its bottom edge.
 
+Use the arrows below a table to move one page at a time. Where the page
+number is editable, type a number and press Enter or **Go** to jump there.
+Escape cancels the edit.
+
 ## API Access
 
 OpenZEV provides a complete REST API for programmatic access:

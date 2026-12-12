@@ -1031,9 +1031,12 @@ Changing the meter or period remounts the panel. Columns show meter/interval
 start, direction, held kWh, quality/code, current accepted kWh, translated
 delivery purpose, source delivery/document IDs with source creation, and local
 record creation. Values have four decimal places; timestamps use Swiss time
-with UTC offsets. The source region supports keyboard scrolling. Open sections
-retain loading, empty and error states; errors offer Retry, and failed/empty
-later pages offer a return to page 1. A failed refresh of rows already shown
+with UTC offsets. The source region supports keyboard scrolling.
+
+While loading an uncached page, keep the displayed rows, range and focused
+control together. Indicate loading and block further page changes until the
+request settles. Errors offer Retry. Failed or empty later pages also offer a
+return to page 1. A failed refresh of rows already shown
 (here, in the raw summary and in an open raw day) keeps them under the
 catalogue's refresh warning with Retry (SPEC-2026-ui-patterns-and-component-catalog
 §10.2) instead of replacing them with the error. Protocol presentation is specified in §8.4.
@@ -1326,7 +1329,7 @@ covers total days versus gap count and points without gaps.
 
 Import previews and skipped-row details provide raw-value header sorting. Retained corrections sort over the complete loaded array before their 50-row pagination; Values sorts by numeric `new_energy`, and source row/interval identities and truncation warnings remain intact.
 
-Frontend raw daily totals support header sorting over the complete loaded period before pagination (date, numeric import/export and reading count); expanded day identity is retained. The fixed hour/minute grid and server-paginated held-reading stream keep their chronological layout. The shared sorting behavior is specified in [management-page design §7.2](2026-04-frontend-management-page-design.md#72-information-architecture-rules).
+Frontend raw daily totals support header sorting over the complete loaded period before pagination (date, numeric import/export and reading count); expanded day identity is retained. The fixed hour/minute grid and server-paginated held-reading stream keep their chronological layout. Raw days, held readings and correction history use the shared paging controls. Sorting and paging are specified in [management-page design §7.2](2026-04-frontend-management-page-design.md#72-information-architecture-rules).
 
 **Gap details:** the Missing Days column shows **Complete** for points without
 gaps and, for every point with gaps (including a single range), a button whose
@@ -2066,8 +2069,9 @@ both streams stay locked until the transaction commits.
   Protocol fields wrap long filenames and delivery identities, including at 400px.
 - Reading quality and held views (`RawMeteringTable`, `HeldReadingsPanel`,
   §5.3–§5.3.1): `raw-metering-quality.test.ts` covers estimated/unknown quality,
-  distinct DST timestamps, zero versus missing accepted values, and retry/reset
-  after failed or invalid later pages, plus ranges on a short final page with a
+  distinct DST timestamps, zero versus missing accepted values, raw-day jumps,
+  focus and range during a delayed held-page jump, retry and return to page 1
+  after failed or invalid later pages, ranges on a short final page with a
   non-default server page size, the direction switch (production first, column
   change, open interval closed), and several open days closing on a meter
   change even when that meter's days are cached.
@@ -2082,7 +2086,7 @@ both streams stay locked until the transaction commits.
   translated quality codes; `import-protocol-sdat.test.ts` checks batch scoping,
   meter identity and delivery/document provenance.
   `screenshots/metering-quality.spec.ts` exercises desktop/400px interaction,
-  keyboard scrolling, pagination, held-only periods and remaining-row empty
+  keyboard scrolling, paging by arrow and Tab to **Go**, held-only periods and remaining-row empty
   states with mocked APIs, and opens two two-direction days with four-digit
   totals at 360/500/600/900/1440px (900 leaves a narrow sheet beside the
   sidebar), requiring that neither page nor card widens, dates and values stay

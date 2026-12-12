@@ -1,8 +1,9 @@
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
+import { MantineProvider } from '@mantine/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { DynamicPriceHistoryPanel } from '../src/features/tariffs/DynamicPriceHistoryModal'
+import { DynamicPriceHistoryModal, DynamicPriceHistoryPanel } from '../src/features/tariffs/DynamicPriceHistoryModal'
 import type { DynamicPriceHistory, DynamicTariffSource } from '../src/types/api'
 
 const api = vi.hoisted(() => ({ fetchDynamicPriceHistory: vi.fn() }))
@@ -59,7 +60,9 @@ async function mount(count: number, compact: boolean, data = history(count)) {
     api.fetchDynamicPriceHistory.mockResolvedValue(data)
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     await act(async () => {
-        root.render(createElement(QueryClientProvider, { client }, createElement(DynamicPriceHistoryPanel, { source: SOURCE, compact })))
+        root.render(createElement(QueryClientProvider, { client },
+            createElement(MantineProvider, null, createElement(DynamicPriceHistoryPanel, { source: SOURCE, compact })),
+        ))
     })
     await flush()
     if (compact) {
@@ -137,6 +140,24 @@ describe('the fetched-price table in the tariff pane', () => {
         await mount(0, true)
         expect(container.querySelector('tbody')?.textContent).toContain('pages.dynamicSources.history.empty')
         expect(container.querySelector('.data-table-footer')).toBeNull()
+    })
+
+    it('closes the read-only history dialog after paging without a discard prompt', async () => {
+        api.fetchDynamicPriceHistory.mockResolvedValue(history(201))
+        const onClose = vi.fn()
+        const client = new QueryClient()
+        await act(async () => root.render(createElement(QueryClientProvider, { client },
+            createElement(MantineProvider, null, createElement(DynamicPriceHistoryModal, { source: SOURCE, onClose })),
+        )))
+        await flush()
+        const next = button('common.pagination.next')
+        act(() => {
+            next.dispatchEvent(new Event('pointerdown', { bubbles: true }))
+            next.click()
+        })
+        expect(container.querySelector<HTMLInputElement>('.table-page-number input')?.value).toBe('2')
+        act(() => { document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true })) })
+        expect(onClose).toHaveBeenCalledOnce()
     })
 
     it('leaves the admin dialog table on its long pages', async () => {

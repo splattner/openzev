@@ -904,8 +904,9 @@ positive coverage and maintenance-link permissions.
   minimum column width, plus the interval table. On phones the four tiles form
   a 2×2 grid (`screenshots/tariff-price-tiles.spec.ts`). The pane sets `DataTable`'s
   `pageSize` to 12, and the modal uses the default of 100. The table uses the
-  shared range label and previous/next buttons. Paging keeps the date range, and
-  a new range returns to the first page (`tests/dynamic-price-history-paging.test.ts`).
+  [shared paging controls](2026-04-frontend-management-page-design.md#72-information-architecture-rules).
+  Paging keeps the date range and leaves the read-only dialog clean. A new
+  range returns to the first page (`tests/dynamic-price-history-paging.test.ts`).
   The interval table has one "Validity" column (`intervalLabel`, sorted by its
   start): `01.10.2026 00:00 – 00:15`, with the end's date repeated only when it
   falls on another day than the start. Price uses a numeric CHF accessor, so

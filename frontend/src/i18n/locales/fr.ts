@@ -216,6 +216,9 @@ export const fr = {
         empty: 'Aucune donnée.',
         pagination: {
             range: '{{from}}–{{to}} sur {{total}}',
+            pageNumber: 'Numéro de page (1–{{total}})',
+            invalidPage: 'Saisissez un nombre entier de 1 à {{total}}.',
+            go: 'Aller',
             previous: 'Page précédente',
             next: 'Page suivante',
         },

@@ -8,6 +8,8 @@ import { I18nextProvider, initReactI18next } from 'react-i18next'
 import { en } from '../src/i18n/locales/en'
 import { RawMeteringTable } from '../src/components/RawMeteringTable'
 import { queryKeys } from '../src/lib/api/queryKeys'
+import { setInputValue } from './helpers/render'
+import { waitForCondition } from './helpers/waitForCondition'
 
 const api = vi.hoisted(() => ({
     fetchRawMeteringData: vi.fn(),
@@ -80,7 +82,7 @@ async function renderTable(
             root.render(tree(props))
         })
     }
-    await vi.waitFor(() => expect(container.textContent).toContain(day))
+    await waitForCondition(() => container.textContent.includes(day), 'the raw day')
     unmounts.push(() => {
         act(() => root.unmount())
         container.remove()
@@ -276,6 +278,55 @@ describe('raw metering reading quality', () => {
         expect(container.textContent).toContain('Information-only delivery (C38)')
     })
 
+    it('jumps to a partial final page of raw days without reloading the period', async () => {
+        api.fetchRawMeteringData.mockResolvedValue(Array.from({ length: 63 }, (_, index) => ({
+            date: new Date(Date.UTC(2026, 0, index + 1)).toISOString().slice(0, 10),
+            in_kwh: 1, out_kwh: 0, readings_count: 24,
+        })))
+        const container = await renderTable('2026-01-01', { canReadHeld: false })
+        const input = container.querySelector<HTMLInputElement>('.table-page-number input')!
+        act(() => setInputValue(input, '3'))
+        act(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+        expect(container.querySelectorAll('tr.raw-metering-day')).toHaveLength(1)
+        expect(container.textContent).toContain('2026-03-04')
+        expect(api.fetchRawMeteringData).toHaveBeenCalledOnce()
+    })
+
+    it('keeps the displayed rows, range and focus until a held page jump resolves', async () => {
+        api.fetchRawMeteringData.mockResolvedValue([
+            { date: '2026-01-02', in_kwh: 0, out_kwh: 0, readings_count: 0 },
+        ])
+        const pending = Promise.withResolvers<unknown>()
+        api.fetchHeldMeteringReadings
+            .mockResolvedValueOnce({ count: 12, page_size: 1, results: [heldReading()] })
+            .mockReturnValueOnce(pending.promise)
+        const container = await renderTable('2026-01-02')
+        const toggle = () => container.querySelector<HTMLButtonElement>('.held-readings .disclosure-toggle')
+        await waitForCondition(() => toggle() !== null, 'the held readings disclosure')
+        await act(async () => toggle()!.click())
+        const input = container.querySelector<HTMLInputElement>('.held-readings .table-page-number input')!
+        input.focus()
+        act(() => setInputValue(input, '12'))
+        expect(api.fetchHeldMeteringReadings).toHaveBeenCalledTimes(1)
+
+        const go = container.querySelector<HTMLButtonElement>('.table-page-number button')!
+        act(() => go.focus())
+        act(() => go.click())
+        expect(input.readOnly).toBe(true)
+        expect(input.value).toBe('1')
+        expect(container.textContent).toContain('1–1 of 12')
+        expect(container.textContent).toContain('M-1')
+        act(() => container.querySelector<HTMLButtonElement>('button[aria-label="Next page"]')!.click())
+        expect(api.fetchHeldMeteringReadings.mock.calls.map(([params]) => params.page)).toEqual([1, 12])
+
+        pending.resolve({ count: 12, page_size: 1, results: [heldReading({ meter_id: 'Last meter' })] })
+        await waitForCondition(() => container.textContent.includes('12–12 of 12'), 'the requested held page')
+        expect(container.textContent).toContain('Last meter')
+        expect(input.value).toBe('12')
+        expect(input.readOnly).toBe(false)
+        expect(document.activeElement).toBe(input)
+    })
+
     it('uses the server page size for a short final page', async () => {
         api.fetchRawMeteringData.mockResolvedValue([
             { date: '2026-01-02', in_kwh: 0, out_kwh: 0, readings_count: 0 },
@@ -291,7 +342,7 @@ describe('raw metering reading quality', () => {
         })
         await vi.waitFor(() => expect(container.textContent).toContain('1–2 of 3'))
         await act(async () => container.querySelector<HTMLButtonElement>('button[aria-label="Next page"]')?.click())
-        await vi.waitFor(() => expect(container.textContent).toContain('3–3 of 3'))
+        await waitForCondition(() => container.textContent.includes('3–3 of 3'), 'the short final page')
         expect(container.querySelector('.held-readings .data-table-footer')?.textContent).toContain('2 / 2')
         expect(container.querySelector<HTMLButtonElement>('button[aria-label="Next page"]')?.disabled).toBe(true)
     })
@@ -309,12 +360,16 @@ describe('raw metering reading quality', () => {
                 button => button.getAttribute('aria-label') === label || button.textContent === label,
             )
             expect(button, label).toBeDefined()
-            await act(async () => button?.click())
+            await act(async () => {
+                button?.focus()
+                button?.click()
+            })
         }
         await click('Show held observations')
         await vi.waitFor(() => expect(container.textContent).toContain('9.0000'))
         await click('Next page')
         await vi.waitFor(() => expect(container.textContent).toContain('Failed to load held observations'))
+        expect(document.activeElement?.textContent).toBe('Back to first page')
         await click('Retry')
         await vi.waitFor(() => expect(api.fetchHeldMeteringReadings).toHaveBeenCalledTimes(3))
         api.fetchHeldMeteringReadings.mockResolvedValue({ count: 1, page_size: 50, results: [heldReading()] })

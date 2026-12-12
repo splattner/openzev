@@ -225,6 +225,9 @@ export const en = {
         empty: 'No data yet.',
         pagination: {
             range: '{{from}}–{{to}} of {{total}}',
+            pageNumber: 'Page number (1–{{total}})',
+            invalidPage: 'Enter a whole number from 1 to {{total}}.',
+            go: 'Go',
             previous: 'Previous page',
             next: 'Next page',
         },

@@ -105,7 +105,7 @@ defined by shared frontend primitives and CSS contracts.
 | `frontend/src/components/PeriodSelector.tsx` | `PeriodSelector` | Billing-interval navigation and optional custom ranges. Callers own period URL state and the aligned navigation floor. `compact` (whole periods) renders labelled chevron buttons around a one-line trigger naming the period via `billingPeriodName` (`lib/billingPeriod.ts`), with the exact dates in its tooltip and menu; the year's other names sit invisibly in the same cell so the trigger keeps a stable width. A whole-period selector (`allowCustomRange={false}`) steps from any range to the nearest whole periods (`adjacentBillingPeriod`); in `compact` mode a range that is not a whole period keeps its dates under a warning badge (`common.periodSelector.notBillingPeriod`), elsewhere under the **Custom** info badge. |
 | `frontend/src/components/YearPicker.tsx` | `YearPicker` | Native year control with `years`, `value`, `onChange`, optional `disabled`, required translated `label`, optional `id`, `visibleLabel` (default true), and `className`. It generates an associated id when omitted; hidden labels use `aria-label`. Range/default/rollover policy stays with the caller. |
 | `frontend/src/components/tableSorting.tsx` | `SortableHeader`, `ResponsiveTableHead`, `useTableSorting` | Shared accessible headings and raw-value TanStack sorting for record tables with custom row/card markup; contract and coverage in §7.2. |
-| `frontend/src/components/TablePaginationFooter.tsx` | `TablePaginationFooter` | Paging footer shared by `DataTable`, `RawMeteringTable` and `HeldReadingsPanel`: `common.pagination.range` label (`aria-live="polite"`), previous/next `‹`/`›` buttons (`common.pagination.previous`/`next` aria-labels, disabled at the first/last page) and a `page / pageCount` indicator. Props `pageIndex` (zero-based), `pageSize`, `rowCount`, `onPrevious`, `onNext`; renders nothing when the rows fit on one page. Callers own the page state (TanStack pagination in `DataTable`, local state in `RawMeteringTable`, the server page in `HeldReadingsPanel`, which passes its one-based page as `page - 1`); no rows-per-page choice. |
+| `frontend/src/components/TablePaginationFooter.tsx` | `TablePaginationFooter` | Shared by `DataTable`, `RawMeteringTable`, `HeldReadingsPanel` and `CorrectionHistory`. Props are `pageIndex` (zero-based), `pageSize`, `rowCount`, `onPageChange(index)` and optional `loading` (default false). Held readings convert between zero-based indices and one-based server pages. See §7.2. |
 | `frontend/src/components/ListFilterFeedback.tsx` | `FilterSummary`, `NoMatches` | `FilterSummary` pairs a live result summary with a reset. `NoMatches` uses `EmptyState` for filtered lists, with an optional action that keeps a search and relaxes other filters when doing so reveals a match. |
 | `frontend/src/components/InvoicePresentation.tsx` | `InvoiceLink`, `InvoiceStatusBadge`, `InvoiceAmount`, `InvoicePdfCell`, `InvoiceActionButton`, `InvoiceRowActions` | Typed invoice cells/actions shared by period rows, own invoices, and the admin DataTable. `InvoiceStatusBadge` supports `variant="plain"` for the detail header; its default badge presentation remains for tables. `InvoiceActionButton`/`InvoiceRowActions` take `variant` (`primary` default, `secondary` outlined where a page-level primary action leads). `InvoiceAmount` takes `currency` (default true); `false` drops "CHF" for a column whose header names it. Callers own row models, eligibility and permission checks, and page state. |
 | `frontend/src/components/PageHeader.tsx` | `PageHeader` | Page title (`h1`, `tabIndex={-1}`: the focus target after navigation, not a tab stop), a plain-text `title`, optional `eyebrow`, `scopeNote` (access label after the eyebrow, e.g. a viewer's read-only access; not in the tab title), `description` and `actions`. Sets `document.title` through `useDocumentTitle` (`frontend/src/lib/useDocumentTitle.ts`): `app.documentTitleScoped` ("Billing · Muster ZEV – OpenZEV") when the eyebrow is text, else `app.documentTitle`. Keep it outside data/scope state branches. Embedded pages use the host page title. |
@@ -297,7 +297,7 @@ language and should be reused instead of ad hoc page-local CSS when possible:
 | `.m-0`, `.mt-0`, `.mt-05`, `.mt-1`, `.mb-1`, `.mb-15` | Margin utilities; suffix is rem (`05` = 0.5, `15` = 1.5) |
 | `.flex-1` | Flexible spacer in a flex row |
 | `.dialog-actions` | Right-aligned form-footer buttons with a 1rem gap |
-| `.data-table-footer` | Pagination footer (`TablePaginationFooter`) of `DataTable` / `RawMeteringTable` / `HeldReadingsPanel` |
+| `.data-table-footer` | Shared range and paging controls for tables and correction history |
 | `.visually-hidden` | Text for assistive technology only (clipped 1px box), e.g. per-step state text in icon rows |
 | `.participant-*`, `.metering-*`, `.tariff-*`, `.invoice-*` | Page-family-specific structural patterns that are already in active use |
 | `.dialog-scrim`, `.form-modal`, `.card.confirm-dialog` | Shared fixed scrim and opaque scrollable panels (90% width, 90dvh maximum height); `FormModal` takes a named size (`.form-modal-xs`…`-xl`, default `sm` = 600px) and confirmation is 400px. Panels use 2rem padding above 768px and 1rem at/below 768px. Sizes come from the `.form-modal-<size>` classes; components set stack z-index. |
@@ -474,10 +474,21 @@ their current state. The title is not reset on unmount; `index.html` keeps
 Use a `DataTable` when records are flat and users scan across repeated dense
 columns. Pages default to 100 rows (`PAGE_SIZE`); a caller can pass a
 shorter `pageSize` (the compact dynamic-price table uses 12), and users get no
-rows-per-page choice. The `DataTable` footer (`TablePaginationFooter`: range
-label, prev/next buttons) renders only when the current page has rows and the
-rows span more than one page; single-page tables hide it entirely instead of
-showing permanently disabled pagination buttons.
+rows-per-page choice. `DataTable` hides the footer until the current page has
+rows. `TablePaginationFooter` hides itself when the result fits one page.
+
+The footer announces the row range in a polite, atomic live region. Previous
+and next are disabled at the ends. Two pages use a static count. With three or
+more pages, type a page number and press Enter or **Go**. Escape or leaving the
+controls cancels the edit. The text field requests a numeric keyboard with a
+Go key. Trim surrounding whitespace and accept only digits forming a number
+from 1 to the page count.
+After an invalid attempt, mark the field `aria-invalid` and link it via
+`aria-describedby` to the persistent status message. Use `common.pagination`
+keys `range`, `previous`, `next`, `pageNumber`, `go` and `invalidPage`.
+
+`DataTable` and `CorrectionHistory` scroll to the top on page changes and
+retain their horizontal position.
 
 Show sort controls only when the filtered result contains at least two rows,
 regardless of pagination. Otherwise render plain headers without `aria-sort`,
@@ -730,10 +741,10 @@ These pages define the current management-page reference set.
 - `frontend/tests/data-table.test.ts`: zero/one-row headers, accessor sorting,
   action columns, primary-column ARIA state during multi-sort, retained sorting
   through filtering, pagination-independent controls, table sorting opt-out,
-  and focus when a sort button disappears.
+  focus when a sort button disappears and scroll position after a jump.
 - `frontend/tests/table-pagination-footer.test.ts`: hidden on a single page,
-  range and page indicator at the first and last page, disabled ends, and the
-  previous/next handlers.
+  two-page indicator, live range, disabled ends, arrow navigation, direct
+  jumps, focus after **Go**, validation on commit and Escape/blur cancellation.
 - `frontend/tests/table-sorting.test.ts`: numeric/locale/natural-name sorting,
   indicators, missing values, source-order restoration, live lookups and filtered focus.
   Dashboard, invoice-row and participant-document tests cover the actual columns;

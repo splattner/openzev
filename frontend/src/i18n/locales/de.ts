@@ -216,6 +216,9 @@ export const de = {
         empty: 'Keine Daten vorhanden.',
         pagination: {
             range: '{{from}}–{{to}} von {{total}}',
+            pageNumber: 'Seitennummer (1–{{total}})',
+            invalidPage: 'Ganze Zahl von 1 bis {{total}} eingeben.',
+            go: 'Los',
             previous: 'Vorherige Seite',
             next: 'Nächste Seite',
         },

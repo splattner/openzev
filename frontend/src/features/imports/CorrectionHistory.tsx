@@ -1,4 +1,5 @@
 import { SortableHeader, useTableSorting } from '../../components/tableSorting'
+import { TablePaginationFooter } from '../../components/TablePaginationFooter'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -27,6 +28,7 @@ export function CorrectionHistory({ log, focusOnLoad, period }: {
     const { settings } = useAppSettings()
     const [page, setPage] = useState(0)
     const sectionRef = useRef<HTMLElement>(null)
+    const scroller = useRef<HTMLDivElement>(null)
     const queryClient = useQueryClient()
     const queryKey = queryKeys.metering.importLog(log.id)
 
@@ -129,7 +131,7 @@ export function CorrectionHistory({ log, focusOnLoad, period }: {
                         </p>
                     ) : (
                         <>
-                            <div className="table-scroll" role="region" aria-label={t('pages.imports.protocol.correctionsTable')} tabIndex={0}>
+                            <div className="table-scroll" ref={scroller} role="region" aria-label={t('pages.imports.protocol.correctionsTable')} tabIndex={0}>
                                 <table className="data-table correction-history-table">
                                     <thead>
                                         <tr>
@@ -185,31 +187,15 @@ export function CorrectionHistory({ log, focusOnLoad, period }: {
                                     </tbody>
                                 </table>
                             </div>
-                            {changes.length > CHANGE_PAGE_SIZE && (
-                                <div className="actions-row actions-row-end correction-history-pagination">
-                                    <button
-                                        type="button"
-                                        className="button button-secondary button-compact"
-                                        aria-label={t('common.pagination.previous')}
-                                        onClick={() => setPage(currentPage - 1)}
-                                        disabled={currentPage === 0}
-                                    >
-                                        ‹
-                                    </button>
-                                    <span className="muted">
-                                        {currentPage + 1} / {pageCount}
-                                    </span>
-                                    <button
-                                        type="button"
-                                        className="button button-secondary button-compact"
-                                        aria-label={t('common.pagination.next')}
-                                        onClick={() => setPage(currentPage + 1)}
-                                        disabled={currentPage >= pageCount - 1}
-                                    >
-                                        ›
-                                    </button>
-                                </div>
-                            )}
+                            <TablePaginationFooter
+                                pageIndex={currentPage}
+                                pageSize={CHANGE_PAGE_SIZE}
+                                rowCount={changes.length}
+                                onPageChange={index => {
+                                    setPage(index)
+                                    if (scroller.current) scroller.current.scrollTop = 0
+                                }}
+                            />
                             <p className="muted correction-history-footnote">
                                 {t('pages.imports.protocol.corrections.metadataNotRecorded')}
                             </p>
