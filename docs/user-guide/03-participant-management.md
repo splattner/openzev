@@ -326,30 +326,30 @@ credit, meter assignment, personal energy source, issued contract or inbox
 document. A charge also prevents deletion if it names the participant or
 applies to everyone on a date during their membership.
 
-### Anonymising a departed participant
+### Removing contact details after departure
 
-A community manager or platform administrator can permanently remove the live
-contact details from one ended membership. **This cannot be undone.** Finish
-all billing first. You will no longer be able to create invoices or change
-assignments for this membership.
+Managers and platform administrators can remove an ended membership’s contact
+details. **This cannot be undone.** You can no longer create invoices or change
+assignments for that membership. [Some records still identify the person](#participant-data-retention).
 
-1. Wait until the day after **Valid To**. Check that each meter assignment
-   starts and ends within the membership dates.
-2. Resolve every draft, approved and sent invoice. Check [one-off charges](07-tariff-configuration.md#one-off-charges)
-   too. Each share needs a paid invoice covering the charge date. Cancelling
-   the invoice leaves the share open. Correct an incorrect split before
-   approval. If this membership provides access as issuer or representative,
-   arrange a handover first.
-3. Open **Participants → Ended**, find the correct entry and choose
-   **⋯ → Anonymise**.
-4. Read the information about retained data, type the displayed name exactly
-   and select **Anonymise**.
+1. Wait until the day after **Valid To**. End each assignment within the membership dates.
+2. Finish billing. Paid invoices must cover personal and shared meter assignments
+   and recurring fees. Cancelling a draft leaves those dates open.
+   OpenZEV applies open credits when it generates the final invoice. If a balance remains,
+   pay it out and [record the refund](09-invoice-management.md#refunding-a-credit-note).
+3. Check [one-off charges](07-tariff-configuration.md#one-off-charges).
+   A share rounded to CHF 0.00 needs no invoice. Each positive share needs
+   its own verified line on a paid invoice. Older invoices may lack the link
+   to the original charge. Without that evidence, removal can remain blocked
+   indefinitely. Keep the membership and review the records. Do not bill again.
+4. Hand over any issuer or representative role that depends on this membership.
+5. Open **Participants → Ended** and choose **⋯ → Remove contact details**.
+   Read the warning, type the displayed name and confirm.
 
-The row now shows **Anonymised**, a date and a short identifier. OpenZEV
-clears the membership notes, unlinks the account and revokes the participant's
-onboarding and invoice links. Their personal energy connections stay disconnected.
-The account loses access through this membership, including to its inbox.
-Separate roles, access grants and other memberships still work.
+The row shows **Archived**, a date and a short identifier. OpenZEV clears
+membership notes, unlinks the account and revokes invitation and invoice links.
+Personal energy sources are disconnected. Access through this membership ends,
+including inbox access. Separate roles, grants and other memberships still work.
 
 ## Participant Communication
 
@@ -369,8 +369,7 @@ How often invoices go out depends on your ZEV's
 
 ## Participant Data Retention
 
-Anonymisation has a limited scope. Review what remains before responding to a
-request to erase personal data.
+Review what remains before responding to a request to erase personal data.
 
 - OpenZEV replaces the name, address and other contact fields with an identifier
   and clears the contact notes when only this membership uses the contact.

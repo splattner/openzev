@@ -30,11 +30,14 @@ process or legal guarantee is implied.
 Platform admins may write in any community. Managers can write in a managed,
 enabled community. Viewers and participant-only accounts cannot perform either
 action. Recheck authority and disabled state after acquiring the existing
-manager-removal and party → account → participant locks. Preserve the last
+manager-removal and party → account → participant locks. Before anonymisation,
+lock existing invoices by primary key and reread status after any payment correction. Preserve the last
 manager rule. Resolve the target through the scoped queryset before returning
 any retention details. The manager guard acquires the exclusive participant-link
 lock before any row locks ([ADR 0049](../adr/0049-coordinate-participant-links-and-invoice-numbering.md)).
-An in-flight generation can finish numbering its invoice before removal checks billing.
+Invoice generation and `correct_invoice` take the same lock in shared mode
+before locking invoices. This lets them finish numbering invoices or credits
+on the ZEV row before removal checks billing.
 
 ## 4. Data model
 
@@ -58,9 +61,12 @@ An in-flight generation can finish numbering its invoice before removal checks b
 
 The participant serializer exposes read-only `anonymized_at` (nullable datetime),
 `has_issued_contract` (boolean), `deletion_blocker` and `anonymization_blocker`
-(nullable reason codes). `zev.retention.with_retention` calculates blockers in
-SQL with `Case` and `Exists` on lists and under lock on both writes. The first
-applicable reason for each action wins.
+(nullable reason codes). Lists and nested community responses load paid
+periods and positive charge lines together for eligible rows. Skip the split
+when every candidate has evidence. Detail responses and locked writes use
+the same rules. Reasons are listed in priority order for each action.
+Period gaps outrank missing charge payments, then missing line evidence.
+All billing refusals precede role handover and name confirmation.
 
 | Code | Action | Condition |
 |---|---|---|
@@ -70,7 +76,10 @@ applicable reason for each action wins.
 | `not_ended` | Anonymise | Missing, current, future or invalid end date |
 | `open_assignments` | Anonymise | An assignment has no end or extends outside the membership |
 | `open_invoices` | Anonymise | Any invoice outside paid and cancelled |
-| `unbilled_charges` | Anonymise | A one-off charge applies on a membership date without a settled share (§6) |
+| `open_credits` | Anonymise | Any credit for this membership has a positive balance after active applications and refunds, including credits without a source invoice |
+| `unbilled_periods` | Anonymise | A billable date lacks paid invoice coverage (§6) |
+| `unbilled_charges` | Anonymise | A positive one-off share has no paid invoice covering its date |
+| `unverified_charges` | Anonymise | The invoice covers the date but lacks a verified line for that charge revision |
 | `managing_role` | Anonymise | A current or future issuer or representative role derives the linked user's access only through this membership. Preserve a direct party link or another participation linking the same account to that party |
 | `confirmation_mismatch` | Anonymise request only | Missing or incorrect confirmation |
 
@@ -104,11 +113,25 @@ links stop resolving. Existing staff access, grants and any separate login
 remain. Anonymisation cannot recall messages already in transit. Prevent
 new drafts, public access, retries and new manager deliveries.
 
-- Keep historical allocation weights and [one-off charge](2026-10-variable-charges.md)
-  splits. For every all-participant or selected charge in the membership window,
-  require a paid invoice covering its date, generated since the charge's last
-  change and carrying a charge line. A cancellation alone leaves the share open.
-  Charge writes take the same ZEV lock as removal before checking recipients.
+- Check `Credit.objects.with_status(CreditStatus.OPEN)` for the participant in
+  the same query as the invoice status check. Fully used or refunded credits
+  still protect deletion. A released application restores the balance.
+- Require the union of paid invoice periods to cover every day of each personal
+  assignment, community meter assignment and positive monthly, yearly or shared
+  fee, clipped to the membership dates. Per-meter fees use assignment coverage.
+  Accept contiguous subperiods and paid zero-balance invoices. Cancellation
+  gives no coverage. Dates with no such billing basis need no blanket invoice.
+- Recompute the [one-off split](2026-10-variable-charges.md) for the charge
+  date using current membership dates and weights, including archived and
+  off-page bearers. A share rounded to CHF 0.00 still protects deletion but
+  needs no line. There is no historical zero snapshot. A change from zero to
+  positive requires a positive paid line for the same participant and revision
+  covering that date. Later changes in share size do not reprice that line.
+- Before rollout, count ended memberships whose first refusal is
+  `unverified_charges` using the same evaluator as the list. This counts
+  missing evidence, not its cause. Legacy lines without provenance can block
+  removal indefinitely. Retain the membership and review the records. Never
+  infer payment from wording, amounts or timestamps, or bill again to clear a refusal.
 - [Contract issuance](2026-08-contract-pdf-redesign.md) rechecks the membership
   under the ZEV lock. Manager deliveries lock recipients before writing or
   superseding inbox rows. Source updates and token changes read the holder
@@ -122,21 +145,21 @@ new drafts, public access, retries and new manager deliveries.
 
 ## 7. Frontend
 
-`ParticipantsPage` at `/participants` uses `queryKeys.zev.participants(selectedZevId)`.
-`ParticipantCardsSection` shows disabled destructive actions with reasons, a
-separate typed confirmation for anonymisation under Ended, and read-only
-archived rows. Check the submitting write scope and invalidate participant,
+Under **Participants → Ended**, `ParticipantCardsSection` shows disabled actions
+with reasons. **Remove contact details** opens a typed confirmation. Archived
+memberships are read-only. Check the submitting write scope and invalidate participant,
 inbox, billing and metering queries on success. Explain remaining data in
 all four locales and the user guide.
 
 ## 8. Verification
 
-- `ParticipantRetentionTests` covers all invoice statuses at the instance,
-  queryset and API boundaries, credits without invoices, mistaken entries,
-  assignments and deliveries, dates and draft rules, confirmation, stale
-  writes, audit rollback, shared identities and roles, permissions, billing,
-  charge shares, source disconnection, archived documents, stale recipients,
-  meter deletion, replacement previews, bearer links and transfer.
+- `ParticipantDeletionTests`, `ParticipantSettlementTests` and `ParticipantRetentionTests`
+  cover history protection, open and settled credits, period coverage, revision evidence, access,
+  confirmation, audit rollback, shared identity and transfer.
+- `RetentionLockTests` uses separate PostgreSQL connections to exercise invoice
+  generation, credit numbering, payment corrections, assignment edits, meter deletion, source rotation, charge
+  creation and delivery.
+- `ListPerfTests` checks query counts for lists and nested community detail as bearers are added.
 - `test_purge_removes_protected_invoice_and_payments` covers intentional
   disabled-community purge.
 - `participant-row-menu.test.ts` covers the two independent actions, reasons

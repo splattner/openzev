@@ -150,8 +150,9 @@ statements stay live renders; contracts freeze through `ContractIssue`.
 | `unit_price_chf` | `Decimal(13,5)` | Price per unit (wide enough for a one-off charge's flat line) |
 | `total_chf` | `Decimal(10,2)` | `quantity × unit_price`, rounded |
 | `sort_order` | `PositiveSmallIntegerField` | Display ordering |
+| `charge_revision` | Nullable UUID | Billing revision for a one-off charge. Absent for legacy lines and other items. |
 
-Ordering: `["sort_order", "item_type", "description"]`.
+Ordering: `["sort_order", "item_type", "description", "id"]`.
 
 ### 3.3 EmailLog
 
@@ -241,6 +242,9 @@ backups (`ZevPart("invoices.Credit", "zev")`, `MEDIA_FIELDS` entry for `pdf_file
 Phase 3 adds `refunded_chf`, `refunded_on`, `refund_note` to the credit and the model
 `CreditApplication` (`credit` `PROTECT`, `invoice` `CASCADE`, `amount_chf` > 0, `released_at`): the part of
 a credit set against an invoice. Specified in `2026-10-payments-and-credits.md` §4.4 and §4.7.
+An open balance blocks [participant anonymisation](2026-12-participant-retention.md)
+even when the source invoice is paid. Credit corrections take the shared
+participant-link lock before the invoice lock on PostgreSQL.
 
 ---
 
@@ -1492,7 +1496,7 @@ Read-only fields: `id`, `invoice_number`, `created_at`, `updated_at`, `pdf_file`
 
 ### 9.2 InvoiceItemSerializer
 
-Strips legacy period suffixes from `description` on serialization.
+Strips legacy period suffixes from `description` and omits the internal `charge_revision`.
 
 ### 9.3 Input serializers
 

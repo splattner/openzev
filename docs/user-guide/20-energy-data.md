@@ -521,7 +521,7 @@ Each action asks for confirmation. In the source details, these actions appear
 in the final section of **⋯** when several actions are available. If **Remove
 source** is the only action, it has its own button. A ZEV manager can switch a participant's source off or on,
 delete its data or remove it (on the **Energy data** tab below), but cannot disconnect it, test it or touch its key. A linked source prevents deleting a participant.
-[Anonymising a departed participant](03-participant-management.md#anonymising-a-departed-participant)
+[Removing contact details after departure](03-participant-management.md#removing-contact-details-after-departure)
 disconnects their sources and retains their readings. You can no longer
 reconnect these sources or issue a new push token. Managers can still delete
 the data or remove a source separately. The meter and its past assignment

@@ -31,7 +31,7 @@ from .buildings import ensure_initial_building
 from .geocoding import footprint_centroid, geocode_building_footprint
 from .parties import assign_role, end_role, lock_role_assignment, lock_role_end, set_landowner_building
 from .purge import ZevPurgeError, purge_zev
-from .retention import REFUSALS, anonymize_locked, with_retention
+from .retention import REFUSALS, anonymize_locked, resolve_anonymization_blockers, with_retention
 from .scoping import ZevScopedQuerySetMixin
 from .serializers import (
     PvPlaneSerializer,
@@ -656,6 +656,10 @@ class ParticipantViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScope
             # The issuer's or representative's participant may carry the ZEV's only manager.
             with access.keeping_a_manager(participant.zev_id):
                 lock_participant_account(participant, for_retention=True)
+                if anonymize:
+                    # Payment corrections can reopen an invoice. Recheck status
+                    # in a fresh statement after any in-flight correction finishes.
+                    list(participant.invoices.select_for_update().order_by("pk").values_list("pk", flat=True))
                 participant = with_retention(Participant.objects.all()).get(pk=participant.pk, zev_id=participant.zev_id)
                 access.refresh_write_access(request.user, participant.zev)
                 self.check_object_permissions(request, participant)
@@ -665,27 +669,10 @@ class ParticipantViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScope
                     self.perform_destroy(participant)
                     return Response(status=status.HTTP_204_NO_CONTENT)
 
+                resolve_anonymization_blockers([participant])
                 if participant.anonymization_blocker:
                     return refuse(participant.anonymization_blocker)
-                name = request.data.get("confirm_name") if hasattr(request.data, "get") else None
-                if not isinstance(name, str) or not name.strip() or name.strip() != participant.full_name.strip():
-                    return refuse("confirmation_mismatch")
-                result = anonymize_locked(participant)
-                record_audit_event(
-                    request=request,
-                    action_category=AuditActionCategory.PARTICIPANT,
-                    action_type="participant.anonymize",
-                    target_type="zev.Participant",
-                    target=participant,
-                    target_id=str(participant.pk),
-                    target_display=participant.full_name,
-                    summary=(
-                        "Anonymised participant. Accounting records retained. "
-                        "Original PDFs and document titles may still identify the participant."
-                    ),
-                    metadata=result,
-                )
-                return Response(result)
+                return self._anonymize_confirmed(request, participant)
         except ProtectedError:
             return refuse("accounting_history")
         except Participant.DoesNotExist as exc:
@@ -694,6 +681,27 @@ class ParticipantViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScope
             raise django_validation_error(exc) from exc
         except access.NoManagerLeft:
             return Response({"detail": access.NO_MANAGER_LEFT}, status=status.HTTP_400_BAD_REQUEST)
+
+    @staticmethod
+    def _anonymize_confirmed(request, participant):
+        name = request.data.get("confirm_name") if hasattr(request.data, "get") else None
+        name = name.strip() if isinstance(name, str) else ""
+        if not name or name != participant.full_name.strip():
+            code = "confirmation_mismatch"
+            return Response({"code": code, "detail": REFUSALS[code]}, status=status.HTTP_400_BAD_REQUEST)
+        result = anonymize_locked(participant)
+        record_audit_event(
+            request=request,
+            action_category=AuditActionCategory.PARTICIPANT,
+            action_type="participant.anonymize",
+            target_type="zev.Participant",
+            target=participant,
+            target_id=str(participant.pk),
+            target_display=participant.full_name,
+            summary="Membership archived. Original PDFs and operator titles may still identify the participant.",
+            metadata=result,
+        )
+        return Response(result)
 
     def _contract_pdf_access_denied(self, request, participant):
         """True when the caller may not reach this participant's contract.

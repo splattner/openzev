@@ -1691,6 +1691,8 @@ Generation sorts tariff lines by rank and case-insensitive tariff name,
 then appends charge lines in charge date, creation time and ID order
 (`CHARGE_SORT_ORDER = 950`). `InvoiceItem.Meta.ordering` sorts stored items by
 `sort_order`, `item_type`, `description` and `id`.
+Charge lines snapshot the [charge revision](2026-10-variable-charges.md) in
+`InvoiceItem.charge_revision`.
 
 ---
 

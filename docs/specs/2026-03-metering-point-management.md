@@ -622,8 +622,8 @@ refresh or another deep link re-triggers cleanly. URL consumption and the
 scroll/flash lifecycle are separate effects, so removing the parameters
 never cancels the highlight timers. Edit-intent links wait for community loading
 to resolve before consumption; writable users get the edit modal and read-only
-users get the highlight alone. Anonymised rows only receive the highlight.
-Participant forms and delete or anonymisation confirmations
+users get the highlight alone. Rows marked **Archived** only receive the highlight.
+Participant forms and confirmations for **Delete** or **Remove contact details**
 reset on account, selected community or effective write-capability changes,
 including a switch between two writable communities. Deferred delete callbacks
 check their original scope against the current scope before dispatch. Successful

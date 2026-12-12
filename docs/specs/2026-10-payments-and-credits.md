@@ -254,10 +254,15 @@ when generating the replacement (tariffs spec §4.8).
 **Derived balance:** `remaining_chf = amount_chf - Σ active applications - refunded_chf`, exposed as
 a queryset annotation (`Credit.objects.with_balance()`, a correlated `Subquery`/`Coalesce`, not a join) and a serializer field (computed from the prefetched applications). `with_status()` filters by it. A derived status is shown in the UI: `open`
 (remaining > 0), `used` (remaining = 0 and no refund), `refunded` (`refunded_chf > 0` and
-remaining = 0).
+remaining = 0). The query rounds the difference to two decimal places so
+SQLite's floating-point arithmetic cannot leave a fraction of a centime open.
 
-**`correct_invoice(invoice, *, kind, reason, amount_chf=None, user) -> Credit`** in
-`invoices/workflow.py`. It locks the invoice row and, in one transaction:
+**`correct_invoice(invoice, *, kind, reason, amount_chf=None, user=None) -> dict`** in
+`invoices/workflow.py` returns the previous status, `credit` and `released_chf`.
+On PostgreSQL it takes the shared participant-link lock for the ZEV before locking
+the invoice row. [Contact removal](2026-12-participant-retention.md) takes the
+exclusive lock before locking the ZEV and its invoices, so the correction can
+allocate a credit number without waiting for a removal that needs its invoice.
 
 **Phase 3 rules (decision 8).** The creditable amount stays *cash only*: payments less earlier exact credits. A
 reversal creates a credit note for that cash **and** releases the invoice's active applications, so the
@@ -466,6 +471,9 @@ Denied attempts are recorded with `AuditEventStatus.DENIED`, the same way
 - **Participant deletion** raises `ProtectedError` for any invoice or credit, including
   an adjustment with no source invoice. The participant API refuses the operation with
   HTTP 400 (`accounting_history`). Payment rows stay attached to their invoices.
+  Removing contact details returns HTTP 400 (`open_credits`) while any credit has
+  a positive balance. Invoice detail refreshes the community's participant list
+  after a correction or refund so that the removal action reflects that balance.
 - **Seed demo:** one partly paid invoice, one reversal with its regenerated replacement (which uses the
   reversal's credit), one adjustment credit applied to the following period. The corrections are seeded
   before the open period is billed so its invoices pick the credit up.

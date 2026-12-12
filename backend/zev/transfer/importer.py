@@ -768,6 +768,8 @@ def _import_charges(archive, zev, participants_by_archive_id, collector):
         for archive_id in raw.get("participant_ids") or []:
             participant = participants_by_archive_id.get(str(archive_id))
             if participant is None:
+                # A partial split cannot inherit the original settlement evidence.
+                fields.pop("billing_revision", None)
                 collector.warn(UiNotice(
                     f'Charge "{label}" named a participant that was not imported; it was left out.',
                     "charge_participant_omitted",

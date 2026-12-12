@@ -1214,7 +1214,7 @@ date is not charged; somebody who left before it is not either. Both a single
 invoice and a batch run therefore agree on who pays what.
 
 If **All participants** includes someone whose membership was
-[anonymised](03-participant-management.md#anonymising-a-departed-participant),
+[archived](03-participant-management.md#removing-contact-details-after-departure),
 OpenZEV blocks the new charge. Use **Selected participants** if the cost
 belongs to other members. Existing charges keep the original split.
 

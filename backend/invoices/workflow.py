@@ -56,6 +56,7 @@ from django.utils import timezone
 from inbox import producers as inbox_producers
 from notifications import producers as notification_producers
 from zev import access
+from zev.locks import lock_participant_links
 from zev.models import VatMode
 
 from .models import (
@@ -474,6 +475,9 @@ def correct_invoice(
     """
     reason = (reason or "").strip()
     with transaction.atomic():
+        # Credit numbering locks the ZEV after the invoice. Anonymisation takes
+        # those rows in reverse order, under the exclusive participant-link lock.
+        lock_participant_links(invoice.zev_id, shared=True)
         locked = Invoice.objects.select_for_update(of=("self",)).select_related("zev", "participant__party").get(pk=invoice.pk)
         received = paid_chf(locked.pk)
         if locked.status not in (InvoiceStatus.SENT, InvoiceStatus.PAID):

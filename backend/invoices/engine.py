@@ -1750,6 +1750,7 @@ def generate_invoice(
             unit_price_chf=line.total_chf,
             total_chf=line.total_chf,
             sort_order=CHARGE_SORT_ORDER,
+            charge_revision=line.charge.billing_revision,
         ))
     InvoiceItem.objects.bulk_create(items)
     record_invoice_evidence(invoice, dynamic_tariffs)

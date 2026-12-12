@@ -2,6 +2,7 @@
 
 import io
 from datetime import date, timedelta
+from decimal import Decimal
 from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
@@ -23,16 +24,19 @@ from inbox.test_helpers import PDF, deliver_operator_document, make_contract_iss
 from invoices import access_tokens
 from invoices.contract_pdf import issue_contract_pdf
 from invoices.engine import generate_invoice, generate_invoices_for_zev
-from invoices.models import Charge, ChargeAllocation, Credit, Invoice, InvoiceItem, InvoiceStatus, Payment
+from invoices.models import Charge, ChargeAllocation, Credit, CreditApplication, Invoice, InvoiceItem, InvoiceStatus, Payment
+from invoices.readiness import compute_readiness
 from invoices.tasks import send_invoice_email_task
 from invoices.test_helpers import make_invoice
+from invoices.workflow import correct_invoice, refund_credit
 from metering.models import MeterReading, SupplementarySource
 from metering.supplementary.testing import SOURCES_URL, enable_feature
+from tariffs.models import BillingMode, Tariff
 from testing.helpers import authenticate, create_managed_zev, make_user
 
 from . import access, onboarding
 from .models import (
-    PARTY_FACADE_FIELDS, MeteringPoint, MeteringPointAssignment, Participant, Party, PartyRole, ZevAccessGrant,
+    PARTY_FACADE_FIELDS, AllocationMode, MeteringPoint, MeteringPointAssignment, Participant, Party, PartyRole, ZevAccessGrant,
 )
 from .parties import assign_role
 from .test_transfer import export_to_bytes
@@ -46,7 +50,7 @@ CHARGES = "/api/v1/invoices/charges/"
 START, END = date(2025, 1, 1), date(2025, 1, 31)
 
 
-class ParticipantRetentionTests(TestCase):
+class RetentionFixture(TestCase):
     def setUp(self):
         self.manager = make_user("retention_manager")
         self.account = make_user("retention_member")
@@ -81,6 +85,14 @@ class ParticipantRetentionTests(TestCase):
         self.assertEqual(response.json()["code"], code)
         self.assertTrue(response.json()["detail"])
 
+    def assert_anonymization_blocker(self, expected):
+        rows = self.client.get(PARTICIPANTS).json()["results"]
+        listed = next(row for row in rows if row["id"] == str(self.member.pk))
+        self.assertEqual(listed["anonymization_blocker"], expected)
+        self.assertEqual(self.client.get(self.url).json()["anonymization_blocker"], expected)
+
+
+class ParticipantDeletionTests(RetentionFixture):
     def test_all_invoice_states_protect_instance_queryset_and_api_deletion(self):
         invoice = self.invoice()
         item = InvoiceItem.objects.create(invoice=invoice, description="Energy", item_type="grid_energy", total_chf=42)
@@ -127,12 +139,15 @@ class ParticipantRetentionTests(TestCase):
     def test_meter_without_readings_cannot_cascade_into_an_archived_assignment(self):
         assignment = self.assignment()
         meter = assignment.metering_point
+        self.invoice()
         self.assertEqual(self.anonymize().status_code, 200)
         self.assertEqual(self.client.delete(f"/api/v1/zev/metering-points/{meter.pk}/").status_code, 400)
         with self.assertRaises(ValidationError), transaction.atomic():
             MeteringPoint.objects.filter(pk=meter.pk).delete()
         self.assertTrue(MeteringPointAssignment.objects.filter(pk=assignment.pk).exists())
 
+
+class ParticipantSettlementTests(RetentionFixture):
     def test_must_end_membership_and_assignments_before_anonymizing(self):
         for end in (None, timezone.localdate(), timezone.localdate() + timedelta(days=1)):
             Participant.objects.filter(pk=self.member.pk).update(valid_to=end)
@@ -156,6 +171,83 @@ class ParticipantRetentionTests(TestCase):
         self.assertEqual(self.anonymize().status_code, 200)
         self.assertTrue(Invoice.objects.filter(pk=invoice.pk).exists())
 
+    def test_paid_invoice_adjustment_blocks_removal_until_refunded(self):
+        invoice = self.invoice()
+        Payment.objects.create(invoice=invoice, amount_chf=invoice.total_chf, paid_on=END)
+        self.assert_anonymization_blocker(None)
+        credit = correct_invoice(invoice, kind="adjustment", reason="Overcharged", amount_chf=Decimal("30"))["credit"]
+        self.refused(self.anonymize(), "open_credits")
+        self.assert_anonymization_blocker("open_credits")
+        self.member.refresh_from_db()
+        self.assertEqual(self.member.email, self.account.email)
+        self.assertIsNone(self.member.anonymized_at)
+        refund_credit(credit, refunded_on=timezone.localdate())
+        self.assert_anonymization_blocker(None)
+        self.assertEqual(self.anonymize().status_code, 200)
+        self.assertEqual(Credit.objects.get(pk=credit.pk).refunded_chf, 30)
+
+    def test_partly_used_credit_refunded_to_the_centime_is_settled(self):
+        credit = Credit.objects.create(
+            zev=self.zev, participant=self.member, credit_number="C-1", kind="adjustment",
+            reason="Overcharged", amount_chf="0.80", vat_mode="not_registered",
+        )
+        CreditApplication.objects.create(credit=credit, invoice=self.invoice(), amount_chf="0.70")
+        self.assert_anonymization_blocker("open_credits")
+        credit.refresh_from_db()
+        refund_credit(credit, refunded_on=timezone.localdate())
+        self.assertEqual(credit.refunded_chf, Decimal("0.10"))
+        self.assert_anonymization_blocker(None)
+        self.assertEqual(self.anonymize().status_code, 200)
+
+    def test_credit_without_source_must_be_fully_used_and_stays_protected(self):
+        credit = Credit.objects.create(
+            zev=self.zev, participant=self.member, credit_number="C-1", kind="adjustment",
+            reason="Overcharged", amount_chf=10, vat_mode="not_registered",
+        )
+        self.refused(self.anonymize(), "open_credits")
+        invoice = self.invoice(InvoiceStatus.DRAFT)
+        self.assert_anonymization_blocker("open_invoices")
+        Invoice.objects.filter(pk=invoice.pk).update(status=InvoiceStatus.PAID)
+        CreditApplication.objects.create(credit=credit, invoice=invoice, amount_chf=6)
+        self.assert_anonymization_blocker("open_credits")
+        self.refused(self.anonymize(), "open_credits")
+        CreditApplication.objects.create(credit=credit, invoice=invoice, amount_chf=4)
+        self.assert_anonymization_blocker(None)
+        self.refused(self.client.delete(self.url), "accounting_history")
+        self.assertEqual(self.anonymize().status_code, 200)
+
+    def test_missing_cancelled_and_partly_billed_meter_windows_block_departure(self):
+        self.assignment()
+        self.assert_anonymization_blocker("unbilled_periods")
+        self.refused(self.anonymize(), "unbilled_periods")
+        self.invoice(InvoiceStatus.CANCELLED)
+        self.refused(self.anonymize(), "unbilled_periods")
+        make_invoice(self.zev, self.member, InvoiceStatus.PAID, (START, END - timedelta(days=1)))
+        self.assert_anonymization_blocker("unbilled_periods")
+        self.refused(self.anonymize(), "unbilled_periods")
+        final = make_invoice(self.zev, self.member, InvoiceStatus.PAID, (END, END))
+        Invoice.objects.filter(pk=final.pk).update(total_chf=0)
+        self.assert_anonymization_blocker(None)
+        self.assertEqual(self.anonymize().status_code, 200)
+
+    def test_shared_meter_held_by_another_member_still_needs_coverage(self):
+        holder = Participant.objects.create(zev=self.zev, valid_from=START, last_name="Other")
+        point = MeteringPoint.objects.create(zev=self.zev, meter_id="COMMUNITY", meter_type="bidirectional")
+        MeteringPointAssignment.objects.create(
+            metering_point=point, participant=holder, valid_from=END, allocation_mode=AllocationMode.COMMUNITY,
+        )
+        self.refused(self.anonymize(), "unbilled_periods")
+        make_invoice(self.zev, self.member, InvoiceStatus.PAID, (END, END))
+        self.assertEqual(self.anonymize().status_code, 200)
+
+    def test_recurring_fee_without_personal_meter_needs_coverage(self):
+        Tariff.objects.create(zev=self.zev, name="Fee", fixed_price_chf=5,
+                              billing_mode=BillingMode.MONTHLY_FEE, valid_from=START)
+        self.assert_anonymization_blocker("unbilled_periods")
+        self.refused(self.anonymize(), "unbilled_periods")
+        self.invoice()
+        self.assertEqual(self.anonymize().status_code, 200)
+
     def test_archived_cancelled_invoice_cannot_be_previewed_or_replaced(self):
         invoice = self.invoice(InvoiceStatus.CANCELLED)
         self.assertEqual(self.anonymize().status_code, 200)
@@ -165,12 +257,37 @@ class ParticipantRetentionTests(TestCase):
             self.assertEqual(response.json()["code"], "already_anonymized")
         self.assertEqual(self.member.invoices.get().status, InvoiceStatus.CANCELLED)
 
+    def test_archived_invoice_stays_visible_without_creating_missing_billing_work(self):
+        invoice = self.invoice(InvoiceStatus.CANCELLED)
+        self.assertEqual(self.anonymize().status_code, 200)
+        response = self.client.get("/api/v1/invoices/invoices/period-overview/", {
+            "zev_id": self.zev.pk, "period_start": START, "period_end": END,
+        })
+        self.assertEqual(response.status_code, 200, response.content)
+        row, = response.json()["rows"]
+        self.assertEqual(row["invoice"]["id"], str(invoice.pk))
+        self.assertIsNone(row["generation_eligibility"])
+        steps = compute_readiness(self.zev, START, END)["steps"]
+        self.assertEqual(next(step for step in steps if step["key"] == "generated")["total"], 0)
+
+    def test_single_and_batch_billing_keep_the_archived_share_of_a_shared_fee(self):
+        other = Participant.objects.create(zev=self.zev, last_name="Meier", valid_from=START, allocation_weight=1)
+        Tariff.objects.create(zev=self.zev, name="Fee", fixed_price_chf=30, split_key="weight",
+                              billing_mode=BillingMode.SHARED_MONTHLY_FEE, valid_from=START)
+        self.invoice()
+        self.assertEqual(self.anonymize().status_code, 200)
+        self.assertEqual(generate_invoice(other, START, END).items.get().total_chf, 10)
+        invoices, failures = generate_invoices_for_zev(self.zev, START, END)
+        self.assertEqual(failures, [])
+        self.assertEqual([invoice.participant_id for invoice in invoices], [other.pk])
+        self.assertEqual(invoices[0].items.get().total_chf, 10)
+
     def test_all_and_selected_shares_require_settlement_and_keep_the_historical_split(self):
         other = Participant.objects.create(zev=self.zev, valid_from=START, last_name="Meier")
         charge = Charge.objects.create(zev=self.zev, description="Repair", amount_chf=100, charge_date=END)
         self.refused(self.client.delete(self.url), "participant_history")
         self.refused(self.client.delete(f"{PARTICIPANTS}{other.pk}/"), "participant_history")
-        self.assertEqual(self.client.get(self.url).json()["anonymization_blocker"], "unbilled_charges")
+        self.assert_anonymization_blocker("unbilled_charges")
         self.refused(self.anonymize(), "unbilled_charges")
         charge.allocation = ChargeAllocation.SELECTED_PARTICIPANTS
         charge.save()
@@ -184,6 +301,152 @@ class ParticipantRetentionTests(TestCase):
         self.assertEqual(self.anonymize().status_code, 200)
         self.assertEqual(generate_invoice(other, START, END).items.get().total_chf, 50)
 
+    def test_archived_zero_share_still_counts_in_the_split(self):
+        other = Participant.objects.create(zev=self.zev, valid_from=START, last_name="Meier")
+        Participant.objects.create(zev=self.zev, valid_from=END, last_name="Müller")
+        charge = Charge.objects.create(zev=self.zev, description="Postage", amount_chf="0.01", charge_date=END)
+        self.refused(self.client.delete(self.url), "participant_history")
+        self.assert_anonymization_blocker(None)
+        self.assertEqual(self.anonymize().status_code, 200)
+        # No issued invoice locks the date, but the split still includes an archived member.
+        url = f"{CHARGES}{charge.pk}/"
+        self.assertFalse(self.client.get(url).json()["is_locked"])
+        self.assertEqual(self.client.patch(url, {"amount_chf": "3.00"}).status_code, 400)
+        # Omitting the archived third bearer would round half a centime up to one.
+        self.assertFalse(generate_invoice(other, START, END).items.exists())
+
+    def test_zero_weighted_share_does_not_hide_required_role_handover(self):
+        other = Participant.objects.create(zev=self.zev, valid_from=START, last_name="Meier", allocation_weight=3)
+        charge = Charge.objects.create(
+            zev=self.zev, description="Postage", amount_chf="0.01", charge_date=END,
+            allocation=ChargeAllocation.SELECTED_PARTICIPANTS, split_key="weight",
+        )
+        charge.participants.set([self.member, other])
+        self.assert_anonymization_blocker(None)
+        assign_role(self.zev, self.member.party, PartyRole.ISSUER, START)
+        self.assert_anonymization_blocker("managing_role")
+        self.refused(self.anonymize(), "managing_role")
+
+    def test_other_members_dates_change_whether_a_charge_needs_evidence(self):
+        Participant.objects.create(zev=self.zev, valid_from=START, last_name="Meier")
+        third = Participant.objects.create(zev=self.zev, valid_from=START, last_name="Müller")
+        Charge.objects.create(zev=self.zev, description="Postage", amount_chf="0.01", charge_date=END)
+        self.invoice()
+        assign_role(self.zev, self.member.party, PartyRole.ISSUER, START)
+        self.assert_anonymization_blocker("managing_role")
+
+        # With two bearers half a centime rounds up. The paid period has no line.
+        Participant.objects.filter(pk=third.pk).update(valid_to=END - timedelta(days=1))
+        self.assert_anonymization_blocker("unverified_charges")
+        self.refused(self.anonymize(), "unverified_charges")
+        Participant.objects.filter(pk=third.pk).update(valid_to=END)
+        self.assert_anonymization_blocker("managing_role")
+        self.refused(self.anonymize(), "managing_role")
+
+    def test_each_positive_share_requires_a_distinct_matching_paid_line(self):
+        other = Participant.objects.create(zev=self.zev, valid_from=START, last_name="Meier")
+        Participant.objects.create(zev=self.zev, valid_from=START, last_name="Müller")
+        # The all-member share rounds to zero. Both selected shares round up.
+        Charge.objects.create(zev=self.zev, description="Postage", amount_chf="0.01", charge_date=END)
+        for day in (START, END):
+            charge = Charge.objects.create(
+                zev=self.zev, description="Postage", amount_chf="0.01", charge_date=day,
+                allocation=ChargeAllocation.SELECTED_PARTICIPANTS,
+            )
+            charge.participants.set([self.member, other])
+        self.assert_anonymization_blocker("unbilled_charges")
+        invoice = generate_invoice(self.member, START, END)
+        self.assertEqual(list(invoice.items.values_list("total_chf", flat=True)), [Decimal("0.01")] * 2)
+        Invoice.objects.filter(pk=invoice.pk).update(status=InvoiceStatus.PAID)
+        self.zev.invoice_language = "fr"
+        self.zev.save(update_fields=["invoice_language"])
+        self.assert_anonymization_blocker(None)
+
+        first, second = invoice.items.all()
+        self.assertNotEqual(first.charge_revision, second.charge_revision)
+        InvoiceItem.objects.filter(pk=first.pk).update(description="Translated after issue")
+        self.assert_anonymization_blocker(None)
+        InvoiceItem.objects.filter(pk=first.pk).update(charge_revision=second.charge_revision)
+        self.assert_anonymization_blocker("unverified_charges")
+        self.refused(self.anonymize(), "unverified_charges")
+
+        # One narrow invoice covers the first charge, the overlapping broad one only the second.
+        day = Charge.objects.get(billing_revision=first.charge_revision).charge_date
+        narrow = make_invoice(self.zev, self.member, InvoiceStatus.PAID, (day, day))
+        InvoiceItem.objects.filter(pk=first.pk).update(invoice=narrow, charge_revision=first.charge_revision)
+        self.assert_anonymization_blocker(None)
+        self.assertEqual(self.anonymize().status_code, 200)
+
+    def test_paid_revision_survives_changed_weights_dates_and_transfer(self):
+        other = Participant.objects.create(zev=self.zev, valid_from=START, last_name="Other")
+        charge = Charge.objects.create(zev=self.zev, description="Repair", amount_chf=30,
+                                       charge_date=END, split_key="weight")
+        invoice = generate_invoice(self.member, START, END)
+        Invoice.objects.filter(pk=invoice.pk).update(status=InvoiceStatus.PAID)
+        line = invoice.items.get()
+        self.assertEqual(line.charge_revision, charge.billing_revision)
+        self.assertEqual(line.total_chf, 20)
+        Participant.objects.filter(pk=other.pk).update(allocation_weight=9)
+        self.assert_anonymization_blocker(None)
+        Participant.objects.filter(pk=other.pk).update(valid_to=END - timedelta(days=1))
+        # The current share is CHF 30. The paid CHF 20 line still settles this revision.
+        self.assert_anonymization_blocker(None)
+        raw = export_to_bytes(self.zev, sections=["zev", "participants", "charges", "invoices"])
+        result = import_archive(io.BytesIO(raw), owner=self.admin)
+        imported = Invoice.objects.get(zev_id=result["zev_id"])
+        self.assertEqual(imported.items.get().charge_revision, Charge.objects.get(zev_id=result["zev_id"]).billing_revision)
+        authenticate(self.client, self.admin)
+        self.assertIsNone(self.client.get(f"{PARTICIPANTS}{imported.participant_id}/").json()["anonymization_blocker"])
+
+    def test_charge_edit_invalidates_the_old_draft_but_a_relabel_does_not(self):
+        charge = Charge.objects.create(zev=self.zev, description="Repair", amount_chf=30, charge_date=END)
+        invoice = generate_invoice(self.member, START, END)
+        url = f"{CHARGES}{charge.pk}/"
+        self.assertEqual(self.client.patch(url, {"description": "Maintenance"}).status_code, 200)
+        charge.refresh_from_db()
+        self.assertEqual(invoice.items.get().charge_revision, charge.billing_revision)
+        self.assertEqual(self.client.patch(url, {"amount_chf": "31.00"}).status_code, 200)
+        charge.refresh_from_db()
+        self.assertNotEqual(invoice.items.get().charge_revision, charge.billing_revision)
+        Invoice.objects.filter(pk=invoice.pk).update(status=InvoiceStatus.PAID)
+        self.refused(self.anonymize(), "unverified_charges")
+
+    def test_changed_bearers_invalidate_draft_evidence_even_if_the_amount_is_unchanged(self):
+        other = Participant.objects.create(zev=self.zev, valid_from=START, last_name="Other")
+        third = Participant.objects.create(zev=self.zev, valid_from=START, last_name="Third")
+        charge = Charge.objects.create(
+            zev=self.zev, description="Repair", amount_chf=30, charge_date=END,
+            allocation=ChargeAllocation.SELECTED_PARTICIPANTS,
+        )
+        charge.participants.set([self.member, other])
+        invoice = generate_invoice(self.member, START, END)
+        url = f"{CHARGES}{charge.pk}/"
+        for bearer in (other, third):
+            response = self.client.patch(url, {"participants": [bearer.pk, self.member.pk]}, format="json")
+            self.assertEqual(response.status_code, 200, response.content)
+            charge.refresh_from_db()
+            self.assertEqual(invoice.items.get().charge_revision == charge.billing_revision, bearer == other)
+        Invoice.objects.filter(pk=invoice.pk).update(status=InvoiceStatus.PAID)
+        self.refused(self.anonymize(), "unverified_charges")
+
+    def test_paid_evidence_is_specific_to_each_bearer(self):
+        other = Participant.objects.create(zev=self.zev, valid_from=START, valid_to=END, last_name="Other")
+        Charge.objects.create(zev=self.zev, description="Repair", amount_chf=30, charge_date=END)
+        invoice = generate_invoice(self.member, START, END)
+        verified = generate_invoice(other, START, END)
+        Invoice.objects.filter(pk__in=[invoice.pk, verified.pk]).update(status=InvoiceStatus.PAID)
+        with patch("zev.retention.lines_for_charge") as split:
+            self.assert_anonymization_blocker(None)
+            split.assert_not_called()
+        invoice.items.update(total_chf=0)
+        self.assert_anonymization_blocker("unverified_charges")
+        invoice.items.update(total_chf=15, charge_revision=None)  # Legacy paid line without provenance.
+        rows = self.client.get(PARTICIPANTS).json()["results"]
+        blockers = {row["id"]: row["anonymization_blocker"] for row in rows}
+        self.assertIsNone(blockers[str(other.pk)])
+        self.assertEqual(blockers[str(self.member.pk)], "unverified_charges")
+        self.refused(self.anonymize(), "unverified_charges")
+
     def test_new_charges_cannot_allocate_to_an_archived_member(self):
         self.assertEqual(self.anonymize().status_code, 200)
         payload = {"zev": self.zev.pk, "description": "Repair", "amount_chf": "100.00", "charge_date": END}
@@ -196,6 +459,8 @@ class ParticipantRetentionTests(TestCase):
         self.assertEqual(later.status_code, 201, later.content)
         self.assertEqual(self.client.patch(f"{CHARGES}{later.data['id']}/", {"charge_date": END}).status_code, 400)
 
+
+class ParticipantRetentionTests(RetentionFixture):
     def test_confirmation_required_and_repeat_or_reactivation_refused(self):
         for payload in ({}, {"confirm_name": True}, {"confirm_name": "Someone else"}):
             self.refused(self.client.post(self.url + "anonymize/", payload, format="json"), "confirmation_mismatch")
@@ -222,7 +487,7 @@ class ParticipantRetentionTests(TestCase):
         self.assertIsNone(self.member.user_id)
         self.assertEqual(self.member.notes, "")
 
-    def test_anonymization_keeps_evidence_revokes_links_and_audits_without_old_identity(self):
+    def test_preserves_billing_meter_and_document_evidence(self):
         member = self.member
         member.kind = "organisation"
         member.organisation_name = "Mila Roth AG"
@@ -238,6 +503,24 @@ class ParticipantRetentionTests(TestCase):
         reading = MeterReading.objects.create(
             metering_point=assignment.metering_point, timestamp="2025-01-02T12:00:00Z", energy_kwh="1.50",
         )
+        self.assertEqual(self.anonymize().status_code, 200)
+        self.assertEqual(Invoice.objects.get(pk=invoice.pk).recipient, {"name": "Mila Roth AG"})
+        self.assertEqual(Invoice.objects.get(pk=invoice.pk).pdf_file.read(), PDF)
+        self.assertEqual(member.invoices.get().payments.get().pk, payment.pk)
+        self.assertEqual(member.invoices.get().items.get().pk, item.pk)
+        self.assertEqual(member.metering_point_assignments.get().pk, assignment.pk)
+        self.assertTrue(MeterReading.objects.filter(pk=reading.pk).exists())
+        self.assertEqual(bytes(member.contract_issues.get().pdf), bytes(issue.pdf))
+        document.refresh_from_db()
+        self.assertEqual(document.title, "Letter for Mila")
+        self.assertEqual(document.participant, member)
+        self.assertEqual(document.file.read(), PDF)
+
+    def test_revokes_access_and_disconnects_sources(self):
+        member = self.member
+        assignment = self.assignment()
+        document = deliver_operator_document(member)
+        invoice = self.invoice()
         source = SupplementarySource.objects.create(
             participant=member, metering_point=assignment.metering_point, provider="push", label="Mila",
         )
@@ -250,9 +533,24 @@ class ParticipantRetentionTests(TestCase):
         file_url = f"{DOCUMENTS}{document.pk}/file/"
         self.assertEqual(participant_client.get(file_url).status_code, 200)
 
-        response = self.anonymize()
-        self.assertEqual(response.status_code, 200, response.content)
-        self.assertIn("PDF", response.json()["retained"])
+        self.assertEqual(self.anonymize().status_code, 200)
+        member.refresh_from_db()
+        self.assertIsNone(onboarding.resolve(invitation.prefix, invitation.secret))
+        self.assertIsNone(access_tokens.resolve(qr.prefix, qr.secret))
+        with self.assertRaisesRegex(ValueError, "anonymised"):
+            access_tokens.get_or_create_for_invoice(invoice)  # instance predates the action
+        with self.assertRaises(ValidationError):
+            onboarding.get_or_create_for_participant(member)
+        self.assertEqual(participant_client.get(file_url).status_code, 404)
+        source.refresh_from_db()
+        self.assertFalse(source.enabled or source.push_token_hash or source.label)
+
+    def test_replaces_the_private_contact_and_clears_notes(self):
+        member = self.member
+        member.kind = "organisation"
+        member.organisation_name = "Mila Roth AG"
+        member.save()
+        self.assertEqual(self.anonymize().status_code, 200)
         member.refresh_from_db()
         self.assertIsNotNone(member.anonymized_at)
         self.assertIsNone(member.user_id)
@@ -263,26 +561,13 @@ class ParticipantRetentionTests(TestCase):
         for field in set(PARTY_FACADE_FIELDS) - {"kind", "last_name"}:
             self.assertEqual(getattr(member, field), "", field)
         self.assertFalse(member.notes or member.party.notes)
-        self.assertIsNone(onboarding.resolve(invitation.prefix, invitation.secret))
-        self.assertIsNone(access_tokens.resolve(qr.prefix, qr.secret))
-        with self.assertRaisesRegex(ValueError, "anonymised"):
-            access_tokens.get_or_create_for_invoice(invoice)  # instance predates the action
-        with self.assertRaises(ValidationError):
-            onboarding.get_or_create_for_participant(member)
-        self.assertEqual(participant_client.get(file_url).status_code, 404)
-        source.refresh_from_db()
-        self.assertFalse(source.enabled or source.push_token_hash or source.label)
-        self.assertEqual(Invoice.objects.get(pk=invoice.pk).recipient, {"name": "Mila Roth AG"})
-        self.assertEqual(Invoice.objects.get(pk=invoice.pk).pdf_file.read(), PDF)
-        self.assertEqual(member.invoices.get().payments.get().pk, payment.pk)
-        self.assertEqual(member.invoices.get().items.get().pk, item.pk)
-        self.assertEqual(member.metering_point_assignments.get().pk, assignment.pk)
-        self.assertTrue(MeterReading.objects.filter(pk=reading.pk).exists())
-        self.assertEqual(bytes(member.contract_issues.get().pdf), bytes(issue.pdf))
-        document.refresh_from_db()
-        self.assertEqual(document.title, "Letter for Mila")
-        self.assertEqual(document.participant, member)
-        self.assertEqual(document.file.read(), PDF)
+
+    def test_audit_discloses_retained_documents_without_repeating_identity(self):
+        member = self.member
+        access_tokens.get_or_create_for_invoice(self.invoice())
+        response = self.anonymize()
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertIn("PDF", response.json()["retained"])
         event = AuditEvent.objects.get(action_type="participant.anonymize")
         self.assertEqual((event.actor_user, event.zev, event.target_id), (self.manager, self.zev, str(member.pk)))
         self.assertEqual(event.metadata_json["invoice_links_revoked"], 1)
@@ -311,6 +596,7 @@ class ParticipantRetentionTests(TestCase):
         other.refresh_from_db()
         self.account.refresh_from_db()
         self.assertNotEqual(self.member.party_id, original.pk)
+        self.assertEqual(self.member.last_name, f"#{self.member.pk.hex[:8]}")
         self.assertEqual(other.full_name, original.display_name)
         self.assertEqual(other.user, self.account)
         self.assertEqual(other.party.notes, "private party note")
@@ -382,6 +668,7 @@ class ParticipantRetentionTests(TestCase):
 
     def test_archived_source_cannot_be_reenabled_edited_or_issued_a_new_token(self):
         enable_feature()
+        self.invoice()
         source = SupplementarySource.objects.create(
             metering_point=self.assignment().metering_point, participant=self.member, provider="push", label="Mila",
         )
@@ -398,6 +685,7 @@ class ParticipantRetentionTests(TestCase):
         self.assertFalse(source.enabled or source.push_token_hash or source.label)
 
     def test_disconnected_solar_manager_source_is_valid_without_its_installation_id(self):
+        self.invoice()
         point = self.assignment().metering_point
         point.has_behind_meter_generation = True
         point.save()

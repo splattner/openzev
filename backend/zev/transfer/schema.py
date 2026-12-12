@@ -10,8 +10,9 @@ what a v1 archive contains, and a field removed from the API must not silently
 break every archive already sitting on someone's disk.
 """
 
-# Version 15 carries the anonymisation marker. Older importers must not
-# silently turn the archive into a linkable participant with access to old PDFs.
+# Version 15 carries the anonymisation marker and one-off charge revisions.
+# Older importers must reject it to keep archived participants from being
+# linked to accounts with access to old PDFs.
 # Version 14 records the operator's agreement to distribute a common feed-in premium.
 # Version 13 adds a feed-in tariff's role (base remuneration or add-on).
 # Version 12 preserves feed-in premium tariffs and both source links.
@@ -336,6 +337,7 @@ ASSIGNMENT_FIELDS = (
 # A one-off charge (#924). The participants who bear it travel as archive
 # participant ids (``participant_ids``), not as a field.
 CHARGE_FIELDS = (
+    "billing_revision",
     "description",
     "amount_chf",
     "charge_date",
@@ -485,6 +487,7 @@ CREDIT_APPLICATION_FIELDS = (
 )
 
 INVOICE_ITEM_FIELDS = (
+    "charge_revision",
     "item_type",
     "tariff_category",
     "description",

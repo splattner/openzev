@@ -728,7 +728,7 @@ export interface Participant {
     id: string
     anonymized_at?: string | null
     deletion_blocker?: 'accounting_history' | 'participant_history' | 'already_anonymized' | null
-    anonymization_blocker?: 'not_ended' | 'open_assignments' | 'open_invoices' | 'unbilled_charges' | 'managing_role' | 'already_anonymized' | null
+    anonymization_blocker?: 'not_ended' | 'open_assignments' | 'open_invoices' | 'open_credits' | 'unbilled_periods' | 'unbilled_charges' | 'unverified_charges' | 'managing_role' | 'already_anonymized' | null
     has_issued_contract?: boolean
     zev: string
     user: number | null

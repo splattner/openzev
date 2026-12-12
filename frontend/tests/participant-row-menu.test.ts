@@ -97,7 +97,7 @@ it('marks revoking the link as destructive and hands over the name for its confi
     expect(onRevokeOnboardingLink).toHaveBeenCalledWith('anna', 'Anna Example')
 })
 
-it.each(['open_invoices', 'unbilled_charges'] as const)('explains both refusals on a departed participant with %s', async blocker => {
+it.each(['open_invoices', 'open_credits', 'unbilled_periods', 'unbilled_charges', 'unverified_charges'] as const)('explains both refusals on a departed participant with %s', async blocker => {
     const onConfirmDelete = vi.fn()
     const onConfirmAnonymize = vi.fn()
     render({

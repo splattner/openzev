@@ -24,7 +24,7 @@ def lock_billing_inputs(zev_id: UUID) -> None:
 
 
 def lock_participant_links(zev_id: UUID, *, shared: bool = False) -> None:
-    """Before row locks, let generators share access while participant link changes wait."""
+    """Generation and credit corrections share this lock. Link changes take it exclusively."""
     _lock_advisory(PARTICIPANT_LINK_LOCK_NAMESPACE, _zev_key(zev_id), shared=shared)
 
 

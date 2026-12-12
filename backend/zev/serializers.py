@@ -5,12 +5,13 @@ from rest_framework.exceptions import NotFound
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.validators import RegexValidator
 from django.db import transaction
+from django.db.models.manager import BaseManager
 from .geocoding import get_cached_building_footprint
 from .grid_operators import grid_operator_ids
 from django.utils import timezone
 
 from .models import Building, PvPlane, Zev, Participant, Party, PartyKind, PartyTitle, MeteringPoint, MeteringPointAssignment, MeteringPointType, VatMode, PartyRole, ZevPartyRole, normalize_secondary_meter_id, validate_meter_identities
-from .retention import with_retention
+from .retention import resolve_anonymization_blockers, with_retention
 from .services import (
     account_for_email, create_zev_with_owner_setup, ensure_participant_account, existing_owner_problem,
     lock_participant_account, requires_independent_login,
@@ -250,6 +251,13 @@ def current_roles(party) -> list[dict]:
     return [{"id": str(row.pk), "role": row.role, "valid_from": row.valid_from, "valid_to": row.valid_to} for row in rows]
 
 
+class ParticipantListSerializer(serializers.ListSerializer):
+    def to_representation(self, data):
+        rows = list(data.all() if isinstance(data, BaseManager) else data)
+        self.child.prime_retention(rows)
+        return super().to_representation(rows)
+
+
 class ParticipantSerializer(serializers.ModelSerializer):
     has_issued_contract = serializers.BooleanField(read_only=True)
     deletion_blocker = serializers.CharField(read_only=True, allow_null=True)
@@ -279,15 +287,26 @@ class ParticipantSerializer(serializers.ModelSerializer):
     onboarding_link_expires_at = serializers.SerializerMethodField()
     roles = serializers.SerializerMethodField()
 
-    def to_representation(self, instance):
-        # Mutations return plain instances. Read their post-write eligibility.
-        if isinstance(instance, Participant) and not instance._state.adding and not hasattr(instance, "deletion_blocker"):
-            flags = with_retention(Participant.objects.filter(pk=instance.pk)).values(
-                "deletion_blocker", "anonymization_blocker", "has_issued_contract",
-            ).first()
-            if flags is None:
+    @staticmethod
+    def prime_retention(rows):
+        # Detail and mutation responses can contain unannotated instances.
+        missing = {p.pk: p for p in rows if not hasattr(p, "deletion_blocker")}
+        if missing:
+            for flags in with_retention(Participant.objects.filter(pk__in=missing)).values(
+                "id", "deletion_blocker", "base_anonymization_blocker", "has_charges", "has_issued_contract",
+            ):
+                member = missing.pop(flags["id"])
+                member.deletion_blocker = flags["deletion_blocker"]
+                member.base_anonymization_blocker = flags["base_anonymization_blocker"]
+                member.has_charges = flags["has_charges"]
+                member.has_issued_contract = flags["has_issued_contract"]
+            if missing:
                 raise NotFound
-            instance.__dict__.update(flags)
+        resolve_anonymization_blockers(rows)
+
+    def to_representation(self, instance):
+        if isinstance(instance, Participant) and not instance._state.adding and not hasattr(instance, "anonymization_blocker"):
+            self.prime_retention([instance])
         return super().to_representation(instance)
 
     def get_roles(self, obj):
@@ -413,6 +432,7 @@ class ParticipantSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Participant
+        list_serializer_class = ParticipantListSerializer
         fields = [
             "id",
             "zev",

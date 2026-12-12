@@ -94,6 +94,7 @@ The viewset uses `[IsAuthenticated, HasZevAccess]` and `ZevScopedQuerySetMixin`,
 |---|---|---|
 | `id` | UUID PK | `default=uuid.uuid4`, not editable |
 | `zev` | FK `Zev` | `on_delete=CASCADE`, `related_name="charges"` |
+| `billing_revision` | UUID | Generated per charge, unique within its ZEV, non-editable |
 | `description` | CharField(200) | required, non-blank after strip; printed on the invoice |
 | `amount_chf` | Decimal(10, 2) | `> 0`; the **total** the ZEV passes on |
 | `charge_date` | DateField | required |
@@ -109,7 +110,7 @@ The viewset uses `[IsAuthenticated, HasZevAccess]` and `ZevScopedQuerySetMixin`,
 The model has no `clean()`: the M2M cannot be validated in `Model.clean`, so `ChargeSerializer.validate`
 carries the rules (§5): `description` stripped and non-empty; every selected participant belongs to
 `zev`; the selection is empty for `all_participants` and non-empty for `selected_participants`. The
-database enforces only the `amount_chf > 0` constraint.
+database enforces positive amounts and unique revisions within each ZEV.
 
 ### 4.2 Who bears a charge
 
@@ -128,7 +129,8 @@ Shares come from `split_charge(amount, split_key, bearers)`. For participant *p*
 - `split_key == weight`: `amount_chf × p.allocation_weight / Σw`; a bearer whose weight is 0 gets
   no line (as zero-weight members of a weight-split shared fee).
 
-A share is quantized to `0.01` with `ROUND_HALF_UP`. A share that rounds to `0.00` yields no line.
+A share is quantized to `0.01` with `ROUND_HALF_UP`. Both billing and anonymisation
+use `lines_for_charge`, which omits shares rounded to `0.00`.
 No bearer (`n == 0`, or `Σw == 0`) yields no line for anybody and is reported by readiness.
 
 ### 4.3 Engine integration (`invoices/engine.py`, `invoices/pricing.py`)
@@ -150,6 +152,7 @@ No bearer (`n == 0`, or `Σw == 0`) yields no line for anybody and is reported b
 | `item_type` | `FEE` |
 | `tariff_category` | `other` |
 | `description` | charge description, plus a translated suffix when more than one participant bears it (`charge_shared` in de/fr/it/en) |
+| `charge_revision` | Snapshot of `Charge.billing_revision`, null on tariff and legacy lines |
 | `quantity_kwh` | `1` |
 | `unit` | `flat` |
 | `unit_price_chf` | the share (the column is `Decimal(13,5)`, migration `invoices.0028`, so a share of CHF 1,000 or more fits) |
@@ -292,9 +295,16 @@ covering the membership on the charge date (400 on `participants`). On write,
 including fields omitted from a PATCH. The form omits archived participants
 from new selections and explains a blocked split. Deletion is blocked for a
 named participant or a member included by date in an all-participant charge.
-Existing splits still use the original membership dates and weights. The departure check uses the paid
-invoice period, generation time and `CHARGE_SORT_ORDER` line as evidence of
-settlement because invoice items have no foreign key to charges.
+Existing splits include archived bearers. The recipient check still applies
+when a share rounded to zero and no issued invoice locks the date.
+Migration `0033_charge_billing_revision`
+seeds existing charges from their IDs and leaves historical invoice items
+unattributed. API changes to amount, date, allocation, selected bearers, split
+key or VAT treatment generate a new UUID. A title change preserves it. Neither
+revision field appears in the public API. Each generated or regenerated invoice
+line records the applicable revision. A positive paid line proves settlement for the
+same participant and revision if its period covers the charge date. Later weight or language changes
+cannot alter that evidence.
 
 Audit (`AuditActionCategory.INVOICE`): `charge.create`, `charge.update` (with the field diff),
 `charge.delete`, and `charge.update_denied` / `charge.delete_denied` (status `denied`, locked). The
@@ -302,6 +312,7 @@ target display is the description; metadata carries `zev_id` and `charge_date`.
 
 ## 6. Async and integration behavior
 
+The ZEV lock serialises contact removal with charge saves.
 A batch shares one charge snapshot. The first invoice to finish tariff
 pricing loads it, including edits committed while pricing its readings.
 Later edits can miss the snapshot because charge writes do not take the
@@ -311,10 +322,10 @@ can escape those checks. Issued invoices require correction (ADR 0037).
 
 **Transfer archive.** New section `charges` (`SECTION_CHARGES`, file `charges.json`), ordered after
 `tariffs`, depending on `participants`. Row: `{"id", <CHARGE_FIELDS>, "participant_ids": [...]}`,
-`CHARGE_FIELDS = (description, amount_chf, charge_date, allocation, split_key, vat_treatment)`.
+`CHARGE_FIELDS = (billing_revision, description, amount_chf, charge_date, allocation, split_key, vat_treatment)`.
 `FORMAT_VERSION` 7 → 8 (7 and older stay readable; they simply lack the section). The importer
 (`_import_charges`) maps `participant_ids` through the archive-id map, drops ids it did not import with a
-warning (`collector.warn`), and reports a `selected_participants` charge left with no bearer as an error, which rejects
+warning (`collector.warn`) and resets the revision if a bearer is missing. A selected charge with no bearer rejects
 the import as any section error does. Invoices stay independent of charges, so the invoices section
 keeps its `("participants",)` dependency.
 

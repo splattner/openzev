@@ -1,4 +1,5 @@
 from decimal import Decimal
+from uuid import uuid4
 
 from django.db import transaction
 from rest_framework import serializers
@@ -25,7 +26,7 @@ class InvoiceItemSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = InvoiceItem
-        fields = "__all__"
+        exclude = ["charge_revision"]
         read_only_fields = ["id"]
 
 
@@ -504,8 +505,10 @@ class ChargeSerializer(serializers.ModelSerializer):
         if self.instance is not None:
             state.update(
                 zev=self.instance.zev, charge_date=self.instance.charge_date,
-                allocation=self.instance.allocation, participants=list(self.instance.participants.all()),
+                allocation=self.instance.allocation,
             )
+            if "participants" not in attrs:
+                state["participants"] = list(self.instance.participants.all())
         state.update({key: attrs[key] for key in state if key in attrs})
         return state
 
@@ -519,7 +522,7 @@ class ChargeSerializer(serializers.ModelSerializer):
             unavailable = members.filter(pk__in=selected, anonymized_at__isnull=True).count() != len(selected)
         if unavailable:
             raise serializers.ValidationError({
-                "participants": ["A removed or anonymised participant cannot be billed. Choose the participants to charge."],
+                "participants": ["A removed or archived participant cannot be billed. Choose the participants to charge."],
             })
 
     @transaction.atomic
@@ -530,7 +533,19 @@ class ChargeSerializer(serializers.ModelSerializer):
         access.lock_zevs(zev)
         if self.instance:
             self.instance.refresh_from_db()
-        self.check_recipients(self.resolve(self.validated_data))
+        state = self.resolve(self.validated_data)
+        self.check_recipients(state)
+        if self.instance:
+            # Only economic changes invalidate a draft's settlement evidence.
+            fields = ("amount_chf", "charge_date", "allocation", "split_key", "vat_treatment")
+            changed = any(
+                name in self.validated_data and self.validated_data[name] != getattr(self.instance, name)
+                for name in fields
+            )
+            if changed or (
+                "participants" in self.validated_data and set(state["participants"]) != set(self.instance.participants.all())
+            ):
+                kwargs["billing_revision"] = uuid4()
         return super().save(**kwargs)
 
     def validate(self, attrs):

@@ -2,9 +2,11 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
+from decimal import Decimal
 from queue import Queue
 from threading import Event
 from unittest import skipUnless
+from unittest.mock import patch
 
 from django.db import connection, connections, transaction
 from django.test import TransactionTestCase
@@ -13,13 +15,14 @@ from rest_framework.test import APIClient
 from accounts.models import UserRole
 from inbox.test_helpers import make_contract_issue
 from invoices import engine
-from invoices.models import InvoiceStatus
+from invoices.models import InvoiceStatus, Payment
 from invoices.test_helpers import make_invoice
+from invoices.workflow import correct_invoice, delete_payment
 from metering.models import SupplementarySource
 from metering.supplementary.testing import SOURCES_URL, enable_feature
 from testing.helpers import create_managed_zev, make_user
 
-from .models import MeteringPoint, MeteringPointAssignment, Participant
+from .models import MeteringPoint, MeteringPointAssignment, Participant, Zev
 from .test_manager_concurrency import contend, waits_for_lock
 
 
@@ -92,6 +95,62 @@ class RetentionLockTests(TransactionTestCase):
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.data["code"], "already_anonymized")
         self.assertFalse(self.member.invoices.exists())
+
+    def test_archive_waits_for_credit_numbering_and_sees_the_new_balance(self):
+        invoice = make_invoice(self.zev, self.member, InvoiceStatus.PAID, (START, END))
+        Payment.objects.create(invoice=invoice, amount_chf=invoice.total_chf, paid_on=END)
+        allocate = Zev.next_credit_note_number
+        archive_pid = Queue()
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT pg_backend_pid()")
+            holder = cursor.fetchone()[0]
+
+        def archive():
+            with connection.cursor() as cursor:
+                cursor.execute("SELECT pg_backend_pid()")
+                archive_pid.put(cursor.fetchone()[0])
+            return self.anonymize()
+
+        def number_during_archive(zev):
+            nonlocal pending
+            # The correction holds the invoice. Removal must wait before it
+            # locks the ZEV row that allocate() is about to request.
+            pending = self.pool.submit(self.worker, archive)
+            self.assertTrue(waits_for_lock(archive_pid.get(timeout=5), holder, pending))
+            return allocate(zev)
+
+        pending = None
+        with patch.object(Zev, "next_credit_note_number", number_during_archive):
+            correct_invoice(invoice, kind="adjustment", reason="Overcharged", amount_chf=Decimal("30"))
+        response = pending.result(timeout=10)
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual(response.data["code"], "open_credits")
+        self.member.refresh_from_db()
+        self.assertIsNone(self.member.anonymized_at)
+
+    def test_payment_correction_reopening_an_invoice_blocks_departure(self):
+        invoice = make_invoice(self.zev, self.member, InvoiceStatus.PAID, (START, END))
+        payment = Payment.objects.create(invoice=invoice, amount_chf=invoice.total_chf, paid_on=END)
+        locking = Event()
+
+        def signal_invoice_lock(execute, sql, params, many, context):
+            if 'FROM "invoices_invoice"' in sql and "FOR UPDATE" in sql:
+                locking.set()
+            return execute(sql, params, many, context)
+
+        def archive():
+            with connection.execute_wrapper(signal_invoice_lock):
+                return self.anonymize()
+
+        with transaction.atomic():
+            delete_payment(payment)
+            pending = self.pool.submit(self.worker, archive)
+            self.assertTrue(locking.wait(5))
+        response = pending.result(timeout=10)
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual(response.data["code"], "open_invoices")
+        self.member.refresh_from_db()
+        self.assertIsNone(self.member.anonymized_at)
 
     def test_moving_assignment_cannot_remove_archived_history(self):
         other = Participant.objects.create(zev=self.zev, valid_from=START, last_name="Other")

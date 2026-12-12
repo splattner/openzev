@@ -122,7 +122,11 @@ Version 15 adds the nullable `anonymized_at` timestamp to participant rows.
 Older archives without it import as ordinary memberships. Older readers must
 reject version 15 to avoid making a placeholder linkable to an account that
 could then read retained documents. The original documents still travel in
-their selected sections.
+their selected sections. Version 15 also preserves `Charge.billing_revision`
+and nullable `InvoiceItem.charge_revision` UUIDs unchanged, independently of
+remapped row IDs. A charge missing a selected bearer gets a fresh revision.
+Older charges receive fresh UUIDs and older items remain unattributed.
+Import times cannot establish charge settlement.
 
 Version 14 adds the boolean `feed_in_settlement_confirmed` to `TARIFF_FIELDS`.
 The declaration belongs to the transferred tariff version. Without it the model

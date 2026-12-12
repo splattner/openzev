@@ -4,7 +4,7 @@ from decimal import Decimal
 from django.conf import settings
 from django.db import models
 from django.db.models import DecimalField, OuterRef, Subquery, Sum
-from django.db.models.functions import Coalesce
+from django.db.models.functions import Coalesce, Round
 from django.utils import timezone
 from zev.models import Zev, Participant, VatMode
 from tariffs.models import SplitKey, TariffCategory
@@ -256,10 +256,15 @@ class CreditQuerySet(models.QuerySet):
             .values("total")
         )
         money = DecimalField(max_digits=10, decimal_places=2)
+        # SQLite uses floating point for the subtraction. A fraction of a
+        # centime must not leave a settled credit open and block contact removal.
         return self.annotate(
-            remaining_chf=models.F("amount_chf")
-            - Coalesce(Subquery(applied, output_field=money), Decimal("0"), output_field=money)
-            - models.F("refunded_chf")
+            remaining_chf=Round(
+                models.F("amount_chf")
+                - Coalesce(Subquery(applied, output_field=money), Decimal("0"), output_field=money)
+                - models.F("refunded_chf"),
+                precision=2,
+            )
         )
 
     def with_status(self, status: str):
@@ -457,6 +462,8 @@ class InvoiceItem(models.Model):
     unit_price_chf = models.DecimalField(max_digits=13, decimal_places=5, default=0)
     total_chf = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     sort_order = models.PositiveSmallIntegerField(default=0)
+    # Immutable billing evidence. Draft charges can change or disappear independently.
+    charge_revision = models.UUIDField(null=True, blank=True, editable=False)
 
     class Meta:
         ordering = ["sort_order", "item_type", "description", "id"]
@@ -489,6 +496,7 @@ class Charge(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     zev = models.ForeignKey(Zev, on_delete=models.CASCADE, related_name="charges")
     description = models.CharField(max_length=200)
+    billing_revision = models.UUIDField(default=uuid.uuid4, editable=False)
     # The total passed on, before it is split between the participants.
     amount_chf = models.DecimalField(max_digits=10, decimal_places=2)
     charge_date = models.DateField()
@@ -508,6 +516,7 @@ class Charge(models.Model):
         indexes = [models.Index(fields=["zev", "charge_date"], name="charge_zev_date_idx")]
         constraints = [
             models.CheckConstraint(condition=models.Q(amount_chf__gt=0), name="charge_amount_positive"),
+            models.UniqueConstraint(fields=["zev", "billing_revision"], name="charge_revision_per_zev"),
         ]
 
     def __str__(self):

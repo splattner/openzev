@@ -29,7 +29,7 @@ from .serializers import (
 )
 from . import access_tokens
 from .engine import (
-    DynamicTariffError, InvoiceNotReplaceableError, InvoiceParticipantUnavailable, generate_invoice, 
+    DynamicTariffError, InvoiceNotReplaceableError, InvoiceParticipantUnavailable, generate_invoice,
     preflight_invoice_generation,
 )
 from .pdf import InvoicePdfSupersededError, save_invoice_pdf
