@@ -502,10 +502,9 @@ part of production consumed in the ZEV at the same timestamp):
 
 ### Data model
 
-Three columns on `Invoice` (migration `invoices/0021_invoice_local_sale_feed_in`),
-written by `generate_invoice` in both producer loops (personal and
-community-allocated, so a participant's weighted share of community production
-counts):
+`generate_invoice` stores three `price_invoice` totals for personal production
+and the participant's share of community production (migration
+`invoices/0021_invoice_local_sale_feed_in`).
 
 | Field | Type | Meaning |
 |---|---|---|
@@ -513,14 +512,14 @@ counts):
 | `local_sale_chf` | `Decimal(10,2)`, default 0 | The producer-credit groups (`producer_credit`, `shared_producer_credit`) as a positive amount; the same sum that is kept out of the VAT base (tariffs spec §4.8) |
 | `local_sale_feed_in_chf` | `Decimal(10,2)`, nullable | The benchmark, `ROUND_HALF_UP` to 0.01. `0.00` when nothing was sold locally; `null` when it cannot be priced |
 
-`local_sale_feed_in_chf` is `null` when **any** locally sold interval has no
-feed-in tariff in force on its day, or falls in a gap of a fetched feed-in
-series (`DynamicPriceGapError`, caught in `_feed_in_value`). A partial sum would
-understate the benchmark and inflate the uplift. Billing is unaffected: the
-sale is credited at the local price and the invoice is generated; only the
-comparison is unknown. Invoices issued before the columns existed are `null`
-too (no backfill: it would reprice old readings with today's tariffs, which is
-not the figure that was billed). Regenerating a draft fills it in.
+A single unpriced local sale makes the entire comparison `null`. A partial
+sum would inflate the uplift. For local-only sales, a missing tariff or
+`DynamicTariffError` leaves the local credit intact. If the same reading
+also includes exports, `TariffResolver.feed_in_rates` supplies both values
+and a gap in an active dynamic tariff stops generation.
+
+Invoices issued before these columns existed keep a null comparison.
+Regenerating a draft recalculates it.
 
 The columns are read-only in `InvoiceSerializer`, listed in the transfer
 archive's `INVOICE_FIELDS` (additive and optional on import, no format bump:

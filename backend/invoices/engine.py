@@ -9,11 +9,13 @@ Algorithm:
 5. Build invoice totals and line items.
 """
 import logging
+from collections.abc import Iterable, Iterator
+from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 from functools import lru_cache
-from typing import Iterable, NamedTuple
+from typing import NamedTuple
 from uuid import UUID
 
 from django.db import connection, models, transaction
@@ -40,7 +42,6 @@ from allocation.validity import (
     period_window,
     wall_clock,
 )
-from allocation.split import split_consumption, split_production
 from allocation.windows import AssignmentWindows
 from zev.models import AllocationMode, Zev, Participant, MeteringPoint, MeteringPointAssignment, VatMode
 from tariffs.dynamic.evidence import fetch_sources, record_invoice_evidence
@@ -62,22 +63,24 @@ from tariffs.pricing import (
 from metering.models import MeterReading, ReadingDirection, ReadingResolution
 from .band_labels import band_description, translations_for as band_translations_for
 from .document_parties import build_issuer, build_recipient
-from .charges import CHARGE_SORT_ORDER, ChargeLine, charge_lines_by_participant, pass_through_total
+from .charges import CHARGE_SORT_ORDER, ChargeLine, charge_lines_by_participant
 from .models import Invoice, InvoiceItem, InvoiceStatus
 from .overlap import first_replacement_blocker, load_overlaps
-from .rounding import rounding_difference, rounding_step
+from .pricing import (
+    BillableReading,
+    ChargeAmount,
+    EnergyRate,
+    FixedFee,
+    PercentageRate,
+    TariffTreatment,
+    price_invoice,
+)
+from .rounding import rounding_step
 from .workflow import apply_open_credits
 from metering.locks import lock_billing_inputs
 from .reading_impact import settle_regeneration
 
 logger = logging.getLogger(__name__)
-
-
-# ─── Allocation ───────────────────────────────────────────────────────────────
-#
-# How the community's solar output is divided between its members at a single
-# timestamp lives in ``allocation.split`` (ADR 0013); the imports above keep
-# existing importers working.
 
 
 # ─── Gathering ────────────────────────────────────────────────────────────────
@@ -116,6 +119,11 @@ class InvoiceGenerationContext:
             _zev_id, period_start, period_end = self.scope
             self._charge_lines = charge_lines_by_participant(zev, period_start, period_end)
         return self._charge_lines.get(participant_id, [])
+
+    def charge_amounts(self, zev: Zev, participant_id: UUID) -> Iterator[ChargeAmount]:
+        # Defer the first batch snapshot until after tariff pricing.
+        for line in self.charge_lines(zev, participant_id):
+            yield ChargeAmount(line.total_chf, line.pass_through)
 
     def dynamic_series(self, source_id: UUID) -> DynamicSeries:
         series = self._dynamic_series_cache.get(source_id)
@@ -160,21 +168,11 @@ class InvoiceGenerationContext:
 
 
 class PeriodReadings(NamedTuple):
-    """Everything the pricing loops need to read, fetched once per invoice.
+    """Personal and community reading streams with physical totals and daily weights.
 
-    The two ``*_by_ts`` maps are community-wide totals per timestamp; the four
-    querysets are the individual participant's own readings and the ZEV's
-    community-allocated readings. ``assignment_windows`` is ZEV-wide (not
-    participant-scoped) so it can resolve *any* window at a given timestamp —
-    the participant's own, another participant's, or a community one — which
-    is what lets the pricing loops tell a true gap apart from energy that
-    simply belongs to somebody, or something, else (§7.3).
-
-    ``weight_sum_by_date`` is the community's date-granular allocation-weight
-    denominator for the invoice period, used to turn a community reading's
-    price into this participant's share. There is deliberately no month-
-    granular twin here: the fixed-fee denominators are clamped to each
-    tariff's own validity and cached per tariff by ``InvoiceGenerationContext``.
+    ZEV-wide assignment windows distinguish gaps from readings assigned to
+    another participant. Monthly fee denominators depend on tariff validity
+    and stay in InvoiceGenerationContext.
     """
 
     participant_consumption: models.QuerySet
@@ -235,18 +233,20 @@ def _reading_rows(readings: models.QuerySet, assignment_windows: AssignmentWindo
     """
     assignments: dict[tuple[str, date], object] = {}
     day_end = None
-    for reading_id, ts, point, energy_kwh, reading_resolution in readings.order_by("timestamp").values_list(
+    rows = readings.order_by("timestamp").values_list(
         Cast("id", models.TextField()), "timestamp",
         Cast("metering_point_id", models.TextField()), "energy_kwh", "resolution",
-    ).iterator():
-        if day_end is None or ts >= day_end:  # oldest first: a new civil day starts here
-            day = civil_date(ts)
-            day_end = period_end_exclusive_dt(day)
-        try:
-            assignment = assignments[point, day]
-        except KeyError:
-            assignment = assignments[point, day] = assignment_windows.assignment_at(UUID(point), ts)
-        yield reading_id, ts, day, assignment, energy_kwh, reading_resolution
+    ).iterator()
+    with closing(rows):
+        for reading_id, ts, point, energy_kwh, reading_resolution in rows:
+            if day_end is None or ts >= day_end:  # oldest first: a new civil day starts here
+                day = civil_date(ts)
+                day_end = period_end_exclusive_dt(day)
+            try:
+                assignment = assignments[point, day]
+            except KeyError:
+                assignment = assignments[point, day] = assignment_windows.assignment_at(UUID(point), ts)
+            yield reading_id, ts, day, assignment, energy_kwh, reading_resolution
 
 
 def _gather_period_readings(
@@ -290,12 +290,57 @@ def _gather_period_readings(
         zev_consumption_by_ts=zev_consumption_by_ts,
         zev_production_by_ts=zev_production_by_ts,
         weight_sum_by_date=generation_context.weight_sum_by_date,
-        # ZEV-wide, not participant-scoped: the personal loops must be able to
-        # resolve *any* window at a reading's timestamp — another
-        # participant's, or a community one — to tell a true gap apart from
-        # energy that simply belongs to somebody, or something, else (§7.3).
         assignment_windows=AssignmentWindows.for_zev(zev, period_start, period_end),
     )
+
+
+@dataclass
+class _ReadingGap:
+    count: int = 0
+    kwh: Decimal = Decimal("0")
+
+
+@dataclass
+class _ReadingGaps:
+    personal_consumption: _ReadingGap = field(default_factory=_ReadingGap)
+    personal_production: _ReadingGap = field(default_factory=_ReadingGap)
+    community_consumption: _ReadingGap = field(default_factory=_ReadingGap)
+    community_production: _ReadingGap = field(default_factory=_ReadingGap)
+
+
+def _billable_readings(
+    participant: Participant, readings: PeriodReadings, gaps: _ReadingGaps,
+) -> Iterator[BillableReading]:
+    """Resolve the four reading sets in the order used to accumulate invoice items."""
+    # A meter that switches modes can return the same gap in both queries.
+    personal_gap_ids: set[str] = set()
+    share_by_date = {
+        day: participant.allocation_weight / weight_sum
+        for day, weight_sum in readings.weight_sum_by_date.items()
+        if weight_sum and _overlaps(participant.valid_from, participant.valid_to, day, day)
+    }
+
+    for queryset, is_production, is_community, gap in (
+        (readings.participant_consumption, False, False, gaps.personal_consumption),
+        (readings.participant_production, True, False, gaps.personal_production),
+        (readings.community_consumption, False, True, gaps.community_consumption),
+        (readings.community_production, True, True, gaps.community_production),
+    ):
+        with closing(_reading_rows(queryset, readings.assignment_windows)) as rows:
+            for reading_id, ts, day, assignment, kwh, reading_resolution in rows:
+                if assignment is None:
+                    if is_community and reading_id in personal_gap_ids:
+                        continue
+                    if not is_community:
+                        personal_gap_ids.add(reading_id)
+                    gap.count += 1
+                    gap.kwh += kwh
+                elif is_community:
+                    share = share_by_date.get(day)
+                    if assignment.allocation_mode == AllocationMode.COMMUNITY and share is not None:
+                        yield BillableReading(ts, day, kwh, is_production, reading_resolution, share)
+                elif assignment.allocation_mode == AllocationMode.PERSONAL and assignment.holder_id == participant.id:
+                    yield BillableReading(ts, day, kwh, is_production, reading_resolution)
 
 
 class InvoiceNotReplaceableError(ValueError):
@@ -747,14 +792,21 @@ class TariffResolver:
             return price, None
         return price_at(tariff, ts, band=self._band(tariff, ts))
 
+    def _energy_rates(
+        self, energy_type: str, ts: datetime, day: date, *, reading_resolution: str,
+    ) -> tuple[EnergyRate, ...]:
+        rates = []
+        for tariff in self.energy(energy_type, day):
+            price, period = self.price_at(tariff, ts, reading_resolution=reading_resolution)
+            rates.append(EnergyRate(tariff.pk, price, period.pk if period is not None else None))
+        return tuple(rates)
+
     def rates(
         self, energy_type: str, ts: datetime, day: date, *, reading_resolution: str,
-    ) -> tuple[tuple, tuple]:
+    ) -> tuple[tuple[EnergyRate, ...], tuple[PercentageRate, ...]]:
         """Every per-kWh rate that prices ``energy_type`` at ``ts``, memoised.
 
-        Returns ``(energy, percentage)``: ``(tariff, price, band)`` for each
-        energy tariff and ``(tariff, effective_price, grid_base, band)`` for
-        each percentage tariff that charges something at ``ts``. A rate does
+        Returns energy and percentage rates with tariff and band IDs. A rate does
         not depend on the quantity, so it is computed once per instant and
         reading resolution when a dynamic tariff takes part, otherwise per set
         of tariffs in force and band key (see ``_band``).
@@ -773,10 +825,7 @@ class TariffResolver:
         key = (ts, reading_resolution) if dynamic else _band_key(ts)
         if key in cache:
             return cache[key]
-        energy = tuple(
-            (tariff, *self.price_at(tariff, ts, reading_resolution=reading_resolution))
-            for tariff in self.energy(energy_type, day)
-        )
+        energy = self._energy_rates(energy_type, ts, day, reading_resolution=reading_resolution)
         # A 0% band at ts produces nothing and does not resolve the grid base, so the
         # base is only computed once at least one band charges something at ts.
         pct_prices = []
@@ -786,27 +835,33 @@ class TariffResolver:
                 pct_prices.append((tariff, pct, period))
         percentage = []
         if pct_prices:
-            # A dynamic grid tariff flows into the percentage base through the same
-            # funnel a direct energy line uses, so a levy charged as a % of the grid
-            # rate follows the fetched series.
             net_base = Decimal("0")
             gross_base = Decimal("0")
             for t in self.energy(EnergyType.GRID, day):
                 price = self.price_at(t, ts, reading_resolution=reading_resolution)[0]
                 net_base += price
-                # The same classifier the engine grosses lines with, so the base is
-                # exactly what a participant would otherwise be billed.
                 gross_base += with_input_vat(t, price, self.input_vat_rate)
-            # A percentage line that itself bears input VAT is grossed afterwards
-            # in _build_item_payloads, so its base stays net here (grossing both
-            # would apply the VAT twice). The usual line (local energy) is never
-            # grossed, so it takes the grossed base. Credits (sign=-1) take the
-            # same base, so a producer's credit and the charges still net to zero.
+            # VAT-bearing lines use the net base because pricing adds VAT later.
+            # Charges and credits under the same tariff use the same base.
             for tariff, pct, period in pct_prices:
                 grid_base = percentage_base(tariff, net_base, gross_base)
-                percentage.append((tariff, grid_base * (pct / Decimal("100")), grid_base, period))
+                percentage.append(PercentageRate(
+                    tariff.pk, grid_base * (pct / Decimal("100")), grid_base,
+                    period.pk if period is not None else None,
+                ))
         rates = cache[key] = (energy, tuple(percentage))
         return rates
+
+    def feed_in_rates(
+        self, ts: datetime, day: date, *, reading_resolution: str, required: bool,
+    ) -> tuple[EnergyRate, ...] | None:
+        """Look up the direct feed-in tariffs for export or the local-sale comparison."""
+        try:
+            return self._energy_rates(EnergyType.FEED_IN, ts, day, reading_resolution=reading_resolution)
+        except DynamicTariffError:
+            if required:
+                raise
+            return None
 
     def percentage_at(self, tariff: Tariff, ts: datetime) -> tuple[Decimal, "TariffPeriod | None"]:
         """The percentage-of-energy tariff's band percentage at ``ts``, and the band.
@@ -818,83 +873,6 @@ class TariffResolver:
         """
         period = self._band(tariff, ts)
         return (period.percentage if period is not None else Decimal("0")), period
-
-
-class ItemAccumulator:
-    """Collects priced quantities per tariff until the invoice is written.
-
-    One tariff can produce more than one invoice line: a participant with a
-    bidirectional meter is charged for what they drew and credited for what
-    they sold under the same tariff, which is what ``bucket`` separates.
-
-    With ``itemize_bands`` the band that priced each reading splits the line
-    further, so a three-band tariff bills as three lines at their real rates
-    instead of one at the blended average (``Zev.itemize_tariff_bands``).
-    Entries still carry ``group_key`` — the tariff-and-bucket they belong to —
-    because the money is rounded per group, not per band.
-
-    Iteration yields entries in the order they were first seen, which the
-    caller's stable sort relies on to break ties.
-    """
-
-    def __init__(self, *, itemize_bands: bool = False):
-        self._entries: dict[str, dict] = {}
-        self._itemize_bands = itemize_bands
-        # (tariff id, bucket, period id) -> (entry key, group key, split)
-        self._slots: dict[tuple, tuple] = {}
-
-    def add(
-        self,
-        *,
-        tariff: Tariff,
-        quantity: Decimal,
-        total: Decimal,
-        unit: str,
-        base_total: Decimal | None = None,
-        bucket: str = "default",
-        period=None,
-    ) -> None:
-        if quantity == 0 and total == 0:
-            return
-        slot_key = (tariff.id, bucket, period.id if period is not None else None)
-        slot = self._slots.get(slot_key)
-        if slot is None:
-            group_key = f"{tariff.id}:{bucket}"
-            # A tariff with one band has nothing to split: keying it by that band
-            # would only add a redundant name to a line that already reads right.
-            split = (
-                self._itemize_bands
-                and period is not None
-                and len(tariff.periods.all()) > 1
-            )
-            key = f"{group_key}:{period.id}" if split else group_key
-            slot = self._slots[slot_key] = (key, group_key, split)
-        key, group_key, split = slot
-        entry = self._entries.get(key)
-        if entry is None:
-            entry = self._entries[key] = {
-                "tariff": tariff,
-                "quantity": Decimal("0"),
-                "total": Decimal("0"),
-                "unit": unit,
-                "base_total": Decimal("0"),
-                "base_signs": set(),
-                "bucket": bucket,
-                "group_key": group_key,
-                "period": period if split else None,
-            }
-        entry["quantity"] += quantity
-        entry["total"] += total
-        if base_total is not None:
-            entry["base_total"] += base_total
-            if base_total:
-                entry["base_signs"].add(base_total > 0)
-
-    def __iter__(self):
-        return iter(self._entries.values())
-
-    def __len__(self) -> int:
-        return len(self._entries)
 
 
 CATEGORY_SORT_ORDER = {
@@ -921,17 +899,6 @@ def _band_key(ts: datetime) -> tuple:
     """
     local = wall_clock(ts)
     return local.month, local.weekday(), local.time()
-
-
-def _resolve_vat_rate(zev: Zev, period_end: date) -> Decimal:
-    """The rate charged *on top of* the subtotal — REGISTERED only.
-
-    NOT_REGISTERED bills prices as entered; INCLUSIVE folds VAT into the line
-    totals instead of adding a line, so both return 0 here.
-    """
-    if zev.vat_mode != VatMode.REGISTERED:
-        return Decimal("0")
-    return invoice_vat_rate(period_end)
 
 
 def _month_start(day: date) -> date:
@@ -1474,29 +1441,15 @@ def _build_sort_order(tariff: Tariff) -> int:
 
 
 def _price_fixed_fees(
-    participant, tariffs, period_start, period_end, accumulator,
+    participant, tariffs, period_start, period_end,
     *,
     generation_context: InvoiceGenerationContext,
-) -> None:
-    """Charge the tariffs that bill by time rather than by energy.
+) -> Iterator[FixedFee]:
+    """Bill whole months, with yearly prices divided by twelve.
 
-    Counted once per invoice, not once per reading: a fee applies to every
-    calendar month the period touches, and the per-metering-point variants
-    multiply that by how many points the participant held in those months.
-    Yearly fees are charged as twelfths.
-
-    The ``SHARED_*`` modes divide one community-wide amount between the
-    members active in each month, so their total is built month by month
-    rather than as ``quantity * unit_price``. The per-metering-point modes
-    bill personal and community metering points separately (§7.5): month
-    ownership (``_last_overlapping_window``) makes the two counts disjoint
-    even when a mode switch or holder change falls inside a month, and each
-    community-owned meter-month contributes a weight-split ``bucket="shared"``
-    share — ``split_key`` plays no part here, since a community meter's cost
-    always allocates by weight.
-
-    The call-scoped ``InvoiceGenerationContext`` caches each tariff's
-    community-wide denominator on first use.
+    The last assignment in a month determines who pays each meter fee.
+    Community meters always use allocation weights. Only shared fees use
+    the tariff's split key. Cache monthly denominators per tariff.
     """
     def weight_sums_for(tariff: Tariff) -> dict[date, Decimal]:
         if tariff.pk not in generation_context.weight_sums_by_tariff:
@@ -1547,16 +1500,10 @@ def _price_fixed_fees(
             unit_price = unit_price / Decimal("12")
 
         if per_metering_point:
-            # Personal and community metering points are counted, and billed,
-            # separately (§7.5): the split_key mechanism above is only for
-            # SHARED_* fees, since the cost being divided here belongs to a
-            # community *meter*, which always allocates by weight.
             quantity = Decimal(_count_billable_metering_points_by_month(
                 participant, tariff, period_start, period_end))
             if quantity > 0:
-                accumulator.add(
-                    tariff=tariff, quantity=quantity, total=quantity * unit_price, unit="month",
-                )
+                yield FixedFee(tariff.pk, quantity, quantity * unit_price)
 
             community_counts = _count_community_metering_points_by_month(
                 participant.zev, tariff, period_start, period_end)
@@ -1574,23 +1521,12 @@ def _price_fixed_fees(
                     shared_total += unit_price * Decimal(count) * participant.allocation_weight / denominator
                     shared_months += 1
                 if shared_months > 0 and not _is_zero_chf(shared_total):
-                    accumulator.add(
-                        tariff=tariff, quantity=Decimal(shared_months), total=shared_total,
-                        unit="month", bucket="shared",
-                    )
+                    yield FixedFee(tariff.pk, Decimal(shared_months), shared_total, bucket="shared")
             continue
 
         quantity = Decimal(month_count)
 
         if shared:
-            # split_key picks the denominator: WEIGHT normalizes by
-            # allocation_weight (community-meter allocation always uses
-            # weight; this is what lets a SHARED_* fee opt into the same
-            # key). EQUAL is today's headcount split — the numerator is 1
-            # and the denominator is the same participant count, so it is
-            # arithmetically identical to the pre-split_key behaviour.
-            # Both branches clamp their months to this tariff's validity, so
-            # the two keys agree exactly when every weight is 1.
             if tariff.split_key == SplitKey.WEIGHT:
                 shares = weight_sums_for(tariff)
                 numerator = participant.allocation_weight
@@ -1601,220 +1537,25 @@ def _price_fixed_fees(
             charged_months = 0
             for month, billed_from, billed_to in _billable_months(tariff, period_start, period_end):
                 denominator = shares.get(month)
-                # Only the months this participant was actually a member of:
-                # the denominator is community-wide, but the numerator is not.
-                # Charging every month the fee was live would bill a mid-period
-                # joiner for the months before they arrived.
                 if not denominator or not _overlaps(
                     participant.valid_from, participant.valid_to, billed_from, billed_to
                 ):
                     continue
                 total += unit_price * numerator / denominator
                 charged_months += 1
-            # Skip months without membership, and shares that round to
-            # CHF 0.00 — a zero-weight member of a WEIGHT-split fee would
-            # otherwise get a "N Monate / CHF 0.00" line, and a shared fee
-            # configured at CHF 0.00 (either split key) would print a zero
-            # share of nothing (§4.6.3).  Plain, non-shared fees keep their
-            # CHF 0.00 line: there the point of the line is to show the fee
-            # exists, and they never reach this branch.
+            # Omit zero shares. A plain fee of CHF 0.00 keeps its line.
             if charged_months == 0 or _is_zero_chf(total):
                 continue
-            # Quantity is the months this participant is charged for, so
-            # the line reads "2 months" and the derived unit price comes
-            # out as their average monthly share — the figure they want
-            # to see.
             quantity = Decimal(charged_months)
         else:
             total = quantity * unit_price
 
-        accumulator.add(
-            tariff=tariff,
-            quantity=quantity,
-            total=total,
-            unit="month",
-        )
-
-
-def _round_to_group_total(raw_totals: list[Decimal], target: Decimal) -> list[Decimal]:
-    """Round each line to the centime so the lines sum exactly to ``target``.
-
-    Rounding each band on its own would let a tariff's lines add up to a
-    centime or two either side of what that tariff actually costs, and the
-    invoice would show a total nobody can reproduce from the lines above it.
-    So the tariff's total is rounded once and the difference is handed to the
-    lines that lost the most in their own rounding — largest first, ties
-    broken by magnitude and then position, so the same invoice always
-    distributes it the same way.
-    """
-    quantized = [total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) for total in raw_totals]
-    drift = target - sum(quantized)
-    if drift == 0 or not quantized:
-        return quantized
-
-    step = Decimal("0.01") if drift > 0 else Decimal("-0.01")
-    order = sorted(
-        range(len(raw_totals)),
-        key=lambda i: (-abs(raw_totals[i] - quantized[i]), -abs(raw_totals[i]), i),
-    )
-    centimes = int((abs(drift) / Decimal("0.01")).to_integral_value(rounding=ROUND_HALF_UP))
-    for position in range(centimes):
-        quantized[order[position % len(order)]] += step
-    return quantized
-
-
-# What the ZEV pays a producer for their solar electricity; kept out of the
-# VAT base (#957, tariffs spec §4.8).
-PRODUCER_CREDIT_BUCKETS = frozenset({"producer_credit", "shared_producer_credit"})
-
-
-def _build_item_payloads(
-    accumulator, *, gross_rate: Decimal = Decimal("0")
-) -> tuple[list, Decimal, Decimal]:
-    """Turn accumulated totals into rounded line-item payloads plus the subtotal.
-
-    Lines are rounded per tariff-and-bucket group rather than one by one, so a
-    tariff split into band lines still costs what that tariff costs and the
-    subtotal is the sum of what is printed. A group is a single line unless
-    the ZEV itemises bands, in which case the group is that tariff's bands.
-
-    ``gross_rate`` is non-zero only for a ZEV on ``VatMode.INCLUSIVE``: each
-    positive VAT-bearing line (grid energy, grid fees, levies, metering) has its raw
-    total multiplied by ``1 + gross_rate`` before rounding, so the derived
-    unit price comes out gross too. The third return value is the
-    non-recoverable VAT thus folded in, summed over those lines.
-    """
-    groups: dict[str, list[dict]] = {}
-    for entry in accumulator:
-        if Decimal(entry["quantity"]) == 0 and Decimal(entry["total"]) == 0:
-            continue
-        groups.setdefault(entry["group_key"], []).append(entry)
-
-    payloads = []
-    subtotal = Decimal("0")
-    embedded_vat = Decimal("0")
-    for entries in groups.values():
-        # Grossing is decided per line, as it was when a group was always one
-        # line: the classifier reads the tariff, and a credit (a negative
-        # total) carries no input VAT to fold in.
-        grossed_flags = [
-            bool(gross_rate)
-            and Decimal(entry["total"]) > 0
-            and bears_input_vat(entry["tariff"])
-            for entry in entries
-        ]
-        raw_totals = [
-            Decimal(entry["total"]) * (Decimal("1") + gross_rate) if grossed else Decimal(entry["total"])
-            for entry, grossed in zip(entries, grossed_flags)
-        ]
-        group_total = sum(raw_totals).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        line_totals = _round_to_group_total(raw_totals, group_total)
-        subtotal += group_total
-
-        for entry, raw_total, line_total, grossed in zip(
-            entries, raw_totals, line_totals, grossed_flags
-        ):
-            if grossed:
-                net = (line_total / (Decimal("1") + gross_rate)).quantize(
-                    Decimal("0.01"), rounding=ROUND_HALF_UP
-                )
-                embedded_vat += line_total - net
-
-            quantity = Decimal(entry["quantity"])
-            # The unit price stays the band's real rate, derived from the
-            # unrounded total: the centime a line may have taken from the
-            # group's rounding belongs on the total, not on the rate.
-            unit_price = (
-                (raw_total / quantity).quantize(Decimal("0.00001"), rounding=ROUND_HALF_UP)
-                if quantity != 0
-                else Decimal("0")
-            )
-            raw_base_total = entry.get("base_total", Decimal("0"))
-            # The blended percentage a multi-band, unitemised percentage line
-            # actually billed at — derived from what was billed before
-            # grossing, not from the (VAT-inclusive) rounded total, so it
-            # reads as the tariff's own rate rather than a VAT artefact. Its
-            # magnitude, so credits and negative bases stay positive; None when
-            # the bases had both signs (+0.20 at 50% with -0.19 at 70% reads
-            # 330%, no average of the bands) or sum to zero.
-            effective_percentage = (
-                (abs(Decimal(entry["total"]) / raw_base_total) * Decimal("100")).quantize(
-                    Decimal("0.01"), rounding=ROUND_HALF_UP
-                )
-                if raw_base_total
-                and len(entry["base_signs"]) < 2
-                and entry["tariff"].billing_mode == BillingMode.PERCENTAGE_OF_ENERGY
-                else None
-            )
-            payloads.append({
-                "tariff": entry["tariff"],
-                "quantity": quantity.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP),
-                "unit": str(entry["unit"]),
-                "unit_price": unit_price,
-                "total": line_total,
-                "base_rate": (raw_base_total / quantity).quantize(Decimal("0.00001"), rounding=ROUND_HALF_UP) if quantity and raw_base_total else None,
-                "bucket": entry["bucket"],
-                "period": entry.get("period"),
-                "effective_percentage": effective_percentage,
-            })
-
-    return (
-        payloads,
-        subtotal.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
-        embedded_vat.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP),
-    )
+        yield FixedFee(tariff.pk, quantity, total)
 
 
 def _is_zero_chf(total: Decimal) -> bool:
     """Whether ``total`` renders as CHF 0.00 under §5 rounding."""
     return total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) == 0
-
-
-def _price_energy(acc, tariffs, energy_type, quantity, ts, day, *, sign, reading_resolution, bucket="default"):
-    """Price one (energy_type, quantity) at a timestamp. sign=-1 for credits."""
-    energy, percentage = tariffs.rates(energy_type, ts, day, reading_resolution=reading_resolution)
-    for tariff, price, period in energy:
-        acc.add(
-            tariff=tariff,
-            quantity=quantity,
-            total=sign * (quantity * price),
-            unit="kWh",
-            bucket=bucket,
-            period=period,
-        )
-    for tariff, effective_price, grid_base, period in percentage:
-        acc.add(
-            tariff=tariff,
-            quantity=quantity,
-            total=sign * (quantity * effective_price),
-            unit="kWh",
-            # Keeps the grid base's sign, whether charge or credit.
-            base_total=quantity * grid_base,
-            bucket=bucket,
-            period=period,
-        )
-
-
-def _feed_in_value(tariffs, quantity, ts, day, reading_resolution) -> Decimal | None:
-    """What ``quantity`` kWh would have earned as feed-in at ``ts``.
-
-    Priced through the same funnel as the real feed-in credit, so a fetched
-    series and its minimum apply. None when it cannot be priced: no feed-in
-    tariff covers ``day``, or a fetched series cannot price the reading. The
-    caller treats that as "unknown" rather than failing the invoice, since
-    this figure is informational and the sale itself is billed at the local
-    price.
-    """
-    active = tariffs.energy(EnergyType.FEED_IN, day)
-    if not active:
-        return None
-    try:
-        return sum(
-            (quantity * tariffs.price_at(tariff, ts, reading_resolution=reading_resolution)[0] for tariff in active),
-            Decimal("0"),
-        )
-    except DynamicTariffError:
-        return None
 
 
 @transaction.atomic
@@ -1863,10 +1604,7 @@ def generate_invoice(
     readings = _gather_period_readings(
         participant, period_start, period_end, generation_context=generation_context,
     )
-    zev_consumption_by_ts = readings.zev_consumption_by_ts
-    zev_production_by_ts = readings.zev_production_by_ts
 
-    # ─── 6. Fetch applicable tariffs ─────────────────────────────────────
     tariffs_list = list(
         Tariff.objects.filter(zev=zev).prefetch_related("periods")
     )
@@ -1891,220 +1629,39 @@ def generate_invoice(
     # A previous participant may have rolled back, or maintenance may have run
     # between invoices. Never reuse prices after releasing their source locks.
     generation_context._dynamic_series_cache.clear()
-    # INCLUSIVE folds non-recoverable VAT into the line totals; the other
-    # modes leave prices untouched here (REGISTERED adds a line below).
-    gross_rate = invoice_vat_rate(period_end) if zev.vat_mode == VatMode.INCLUSIVE else Decimal("0")
-    tariffs = TariffResolver(tariffs_list, generation_context, input_vat_rate=gross_rate)
-    # ─── 7. Per-reading HT/NT-aware pricing with timestamp allocation ─────
-    local_kwh_acc = Decimal("0")
-    grid_kwh_acc = Decimal("0")
-
-    skipped_consumption_readings = 0
-    skipped_consumption_kwh = Decimal("0")
-    # Reading ids already counted as personal gaps: a mixed-mode meter is in
-    # both the personal and the community queryset, and its gap readings must
-    # be counted exactly once, so the community loops skip them.  The set
-    # holds only gap readings — bounded by the assignment gaps in the period,
-    # not by the reading volume: even a year-long unassigned stretch at
-    # 15-minute resolution is ~35k UUIDs (~4 MB) — which is why the loops can
-    # stream everything else with ``.iterator()`` and still deduplicate here.
-    personal_gap_reading_ids: set = set()
-
-    items_accumulator = ItemAccumulator(itemize_bands=zev.itemize_tariff_bands)
-    windows = readings.assignment_windows
-
-    for reading_id, ts, day, assignment, energy_kwh, reading_resolution in _reading_rows(
-        readings.participant_consumption, windows,
-    ):
-        if assignment is None:
-            # A true gap: no assignment covers this timestamp. Belongs to
-            # nobody in this billing run.
-            personal_gap_reading_ids.add(reading_id)
-            skipped_consumption_readings += 1
-            skipped_consumption_kwh += energy_kwh
-            continue
-        if assignment.allocation_mode != AllocationMode.PERSONAL or assignment.holder_id != participant.id:
-            # Community energy (billed in the community loop below) or
-            # somebody else's meter (billed on their own invoice) — neither
-            # is a gap, so the skip counters must not count it (§7.3).
-            continue
-        participant_kwh = energy_kwh
-        zev_consumption_at_ts = zev_consumption_by_ts.get(ts, Decimal("0"))
-        zev_production_at_ts = zev_production_by_ts.get(ts, Decimal("0"))
-
-        r_local, r_grid = split_consumption(
-            participant_kwh, zev_consumption_at_ts, zev_production_at_ts
+    gross_rate = invoice_vat_rate(period_end) if zev.vat_mode == VatMode.INCLUSIVE else None
+    vat_rate = invoice_vat_rate(period_end) if zev.vat_mode == VatMode.REGISTERED else None
+    rates = TariffResolver(tariffs_list, generation_context, input_vat_rate=gross_rate or Decimal("0"))
+    treatments = {
+        tariff.pk: TariffTreatment(
+            bears_input_vat=bears_input_vat(tariff),
+            is_percentage=tariff.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY,
+            itemize_bands=zev.itemize_tariff_bands and len(tariff.periods.all()) > 1,
         )
-
-        local_kwh_acc += r_local
-        grid_kwh_acc += r_grid
-
-        for energy_type, quantity in ((EnergyType.LOCAL, r_local), (EnergyType.GRID, r_grid)):
-            if quantity <= 0:
-                continue
-            _price_energy(
-                items_accumulator, tariffs, energy_type, quantity, ts, day,
-                sign=1, reading_resolution=reading_resolution,
-            )
-
-    exported_kwh_acc = Decimal("0")
-    # Locally sold kWh and what they would have earned as feed-in; the latter
-    # stays None once any interval cannot be priced (see _feed_in_value).
-    local_sold_kwh_acc = Decimal("0")
-    local_sale_feed_in_acc: Decimal | None = Decimal("0")
-
-    skipped_production_readings = 0
-    skipped_production_kwh = Decimal("0")
-
-    for reading_id, ts, day, assignment, energy_kwh, reading_resolution in _reading_rows(
-        readings.participant_production, windows,
-    ):
-        if assignment is None:
-            personal_gap_reading_ids.add(reading_id)
-            skipped_production_readings += 1
-            skipped_production_kwh += energy_kwh
-            continue
-        if assignment.allocation_mode != AllocationMode.PERSONAL or assignment.holder_id != participant.id:
-            continue
-        produced_kwh = energy_kwh
-
-        zev_production_at_ts = zev_production_by_ts.get(ts, Decimal("0"))
-        zev_consumption_at_ts = zev_consumption_by_ts.get(ts, Decimal("0"))
-
-        local_sold_kwh, exported_kwh = split_production(
-            produced_kwh, zev_production_at_ts, zev_consumption_at_ts
+        for tariff in tariffs_list
+    }
+    gaps = _ReadingGaps()
+    # A failed price lookup must close open PostgreSQL cursors before the
+    # surrounding atomic block rolls back their savepoint.
+    with closing(_billable_readings(participant, readings, gaps)) as billable_readings:
+        priced = price_invoice(
+            billable_readings,
+            consumption_by_ts=readings.zev_consumption_by_ts,
+            production_by_ts=readings.zev_production_by_ts,
+            rates=rates,
+            tariffs=treatments,
+            fixed_fees=_price_fixed_fees(
+                participant, tariffs_list, period_start, period_end, generation_context=generation_context,
+            ),
+            charges=generation_context.charge_amounts(zev, participant.pk),
+            gross_rate=gross_rate,
+            vat_rate=vat_rate,
+            rounding_step=rounding_step(zev),
         )
-
-        exported_kwh_acc += exported_kwh
-
-        if local_sold_kwh > 0:
-            _price_energy(
-                items_accumulator, tariffs, EnergyType.LOCAL, local_sold_kwh, ts, day,
-                sign=-1, bucket="producer_credit", reading_resolution=reading_resolution,
-            )
-            local_sold_kwh_acc += local_sold_kwh
-            if local_sale_feed_in_acc is not None:
-                value = _feed_in_value(tariffs, local_sold_kwh, ts, day, reading_resolution)
-                local_sale_feed_in_acc = None if value is None else local_sale_feed_in_acc + value
-
-        if exported_kwh > 0:
-            for tariff in tariffs.energy(EnergyType.FEED_IN, day):
-                price, period = tariffs.price_at(tariff, ts, reading_resolution=reading_resolution)
-                items_accumulator.add(
-                    tariff=tariff,
-                    quantity=exported_kwh,
-                    total=-(exported_kwh * price),
-                    unit="kWh",
-                    period=period,
-                )
-
-    # ─── Community-allocated energy (§7.4) ─────────────────────────────────
-    # Price once, allocate second: each community reading is priced with the
-    # ordinary tariff resolution and split against the same physical ZEV
-    # totals used above (which already include community meters), then the
-    # resulting kWh/CHF are divided by this participant's date-granular
-    # weight share. Fed into the same open accumulators as the personal
-    # loops, so total_local_kwh/total_grid_kwh/total_feed_in_kwh include
-    # shared energy.
-    skipped_community_consumption_readings = 0
-    skipped_community_consumption_kwh = Decimal("0")
-    for reading_id, ts, day, assignment, energy_kwh, reading_resolution in _reading_rows(
-        readings.community_consumption, windows,
+    if (
+        gaps.personal_consumption.count or gaps.personal_production.count
+        or gaps.community_consumption.count or gaps.community_production.count
     ):
-        if assignment is None:
-            # A true gap: no assignment covers this timestamp — belongs to
-            # nobody. Counted here only if the personal loops did not already
-            # count it (a mixed-mode meter appears in both querysets).
-            if reading_id not in personal_gap_reading_ids:
-                skipped_community_consumption_readings += 1
-                skipped_community_consumption_kwh += energy_kwh
-            continue
-        if assignment.allocation_mode != AllocationMode.COMMUNITY:
-            continue  # personal window — billed in the personal loop above
-        if not _overlaps(participant.valid_from, participant.valid_to, day, day):
-            continue  # a mid-period joiner/leaver pays no share outside their own membership
-        weight_sum = readings.weight_sum_by_date.get(day)
-        if not weight_sum:
-            continue
-        share = participant.allocation_weight / weight_sum
-
-        zev_consumption_at_ts = zev_consumption_by_ts.get(ts, Decimal("0"))
-        zev_production_at_ts = zev_production_by_ts.get(ts, Decimal("0"))
-        r_local, r_grid = split_consumption(
-            energy_kwh, zev_consumption_at_ts, zev_production_at_ts
-        )
-        shared_local = r_local * share
-        shared_grid = r_grid * share
-
-        local_kwh_acc += shared_local
-        grid_kwh_acc += shared_grid
-
-        for energy_type, quantity in ((EnergyType.LOCAL, shared_local), (EnergyType.GRID, shared_grid)):
-            if quantity <= 0:
-                continue
-            _price_energy(
-                items_accumulator, tariffs, energy_type, quantity, ts, day,
-                sign=1, bucket="shared", reading_resolution=reading_resolution,
-            )
-
-    skipped_community_production_readings = 0
-    skipped_community_production_kwh = Decimal("0")
-    for reading_id, ts, day, assignment, energy_kwh, reading_resolution in _reading_rows(
-        readings.community_production, windows,
-    ):
-        if assignment is None:
-            if reading_id not in personal_gap_reading_ids:
-                skipped_community_production_readings += 1
-                skipped_community_production_kwh += energy_kwh
-            continue
-        if assignment.allocation_mode != AllocationMode.COMMUNITY:
-            continue
-        if not _overlaps(participant.valid_from, participant.valid_to, day, day):
-            continue
-        weight_sum = readings.weight_sum_by_date.get(day)
-        if not weight_sum:
-            continue
-        share = participant.allocation_weight / weight_sum
-
-        zev_production_at_ts = zev_production_by_ts.get(ts, Decimal("0"))
-        zev_consumption_at_ts = zev_consumption_by_ts.get(ts, Decimal("0"))
-        local_sold_kwh, exported_kwh = split_production(
-            energy_kwh, zev_production_at_ts, zev_consumption_at_ts
-        )
-        shared_local_sold = local_sold_kwh * share
-        shared_exported = exported_kwh * share
-
-        exported_kwh_acc += shared_exported
-
-        if shared_local_sold > 0:
-            _price_energy(
-                items_accumulator, tariffs, EnergyType.LOCAL, shared_local_sold, ts, day,
-                sign=-1, bucket="shared_producer_credit", reading_resolution=reading_resolution,
-            )
-            local_sold_kwh_acc += shared_local_sold
-            if local_sale_feed_in_acc is not None:
-                value = _feed_in_value(tariffs, shared_local_sold, ts, day, reading_resolution)
-                local_sale_feed_in_acc = None if value is None else local_sale_feed_in_acc + value
-
-        if shared_exported > 0:
-            for tariff in tariffs.energy(EnergyType.FEED_IN, day):
-                price, period = tariffs.price_at(tariff, ts, reading_resolution=reading_resolution)
-                items_accumulator.add(
-                    tariff=tariff,
-                    quantity=shared_exported,
-                    total=-(shared_exported * price),
-                    unit="kWh",
-                    bucket="shared",
-                    period=period,
-                )
-
-    _price_fixed_fees(
-        participant, tariffs_list, period_start, period_end, items_accumulator,
-        generation_context=generation_context,
-    )
-
-    if skipped_consumption_readings or skipped_production_readings or \
-       skipped_community_consumption_readings or skipped_community_production_readings:
         logger.warning(
             "Invoice for participant %s (period %s..%s) excluded %d personal consumption "
             "reading(s) / %s kWh, %d personal production reading(s) / %s kWh, "
@@ -2114,98 +1671,56 @@ def generate_invoice(
             participant.id,
             period_start,
             period_end,
-            skipped_consumption_readings,
-            skipped_consumption_kwh,
-            skipped_production_readings,
-            skipped_production_kwh,
-            skipped_community_consumption_readings,
-            skipped_community_consumption_kwh,
-            skipped_community_production_readings,
-            skipped_community_production_kwh,
+            gaps.personal_consumption.count, gaps.personal_consumption.kwh,
+            gaps.personal_production.count, gaps.personal_production.kwh,
+            gaps.community_consumption.count, gaps.community_consumption.kwh,
+            gaps.community_production.count, gaps.community_production.kwh,
         )
 
-    local_kwh = local_kwh_acc.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
-    grid_kwh = grid_kwh_acc.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP)
-
-    item_payloads, subtotal, embedded_vat_chf = _build_item_payloads(
-        items_accumulator, gross_rate=gross_rate
-    )
-
-    # One-off charges (#924) are billed as they are entered: no inclusive-mode
-    # grossing, and a pass-through charge stays out of the VAT base below.
-    charge_lines = generation_context.charge_lines(zev, participant.pk)
-    subtotal += sum((line.total_chf for line in charge_lines), Decimal("0"))
-
-    # VAT is charged on the ZEV's own supplies; producer credits only settle (#957).
-    producer_credit_chf = sum(
-        (p["total"] for p in item_payloads if p["bucket"] in PRODUCER_CREDIT_BUCKETS),
-        Decimal("0"),
-    )
-    pass_through_chf = pass_through_total(charge_lines)
-    vat_base_chf = subtotal - producer_credit_chf - pass_through_chf
-    vat_rate = _resolve_vat_rate(zev, period_end)
-    vat_chf = (vat_base_chf * vat_rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-    # Rounding to 5 Rappen is applied to the payable total only: lines and VAT
-    # stay as calculated and the difference is kept apart (invoices.rounding).
-    rounding_chf = rounding_difference(subtotal + vat_chf, rounding_step(zev))
-    total_chf = subtotal + vat_chf + rounding_chf
-
-    # ─── 8. Create invoice ────────────────────────────────────────────────
     invoice_values = dict(
         zev=zev,
         participant=participant,
         period_start=period_start,
         period_end=period_end,
         status=InvoiceStatus.DRAFT,
-        total_local_kwh=local_kwh,
-        total_grid_kwh=grid_kwh,
-        total_feed_in_kwh=exported_kwh_acc.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP),
-        total_local_sold_kwh=local_sold_kwh_acc.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP),
-        local_sale_chf=Decimal("0") - producer_credit_chf,
-        local_sale_feed_in_chf=(
-            None
-            if local_sale_feed_in_acc is None
-            else local_sale_feed_in_acc.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-        ),
-        subtotal_chf=subtotal,
-        vat_rate=vat_rate,
-        vat_base_chf=vat_base_chf if zev.vat_mode == VatMode.REGISTERED else None,
-        pass_through_chf=pass_through_chf if zev.vat_mode == VatMode.REGISTERED else Decimal("0"),
-        vat_chf=vat_chf,
-        embedded_vat_chf=embedded_vat_chf if zev.vat_mode == VatMode.INCLUSIVE else None,
-        rounding_chf=rounding_chf,
-        total_chf=total_chf,
         due_date=timezone.localdate() + timedelta(days=zev.payment_term_days),
         issuer=generation_context.issuer(zev),
         recipient=build_recipient(participant),
+        **priced.totals._asdict(),
     )
     if preview:
         return Invoice(**invoice_values)
     invoice_number = zev.next_invoice_number()
     invoice = Invoice.objects.create(invoice_number=invoice_number, **invoice_values)
-    # ─── 9. Create line items ─────────────────────────────────────────────
+    tariffs_by_id = {tariff.pk: tariff for tariff in tariffs_list}
+    bands_by_id = {
+        band.pk: band
+        for tariff in tariffs_list if treatments[tariff.pk].itemize_bands
+        for band in tariff.periods.all()
+    }
     items = []
-    for payload in sorted(item_payloads, key=lambda entry: (_build_sort_order(entry["tariff"]), entry["tariff"].name.lower())):
-        tariff = payload["tariff"]
-        lang = participant.zev.invoice_language or "de"
+    lang = zev.invoice_language or "de"
+    for line in sorted(priced.lines, key=lambda line: (
+        _build_sort_order(tariffs_by_id[line.tariff_id]), tariffs_by_id[line.tariff_id].name.lower(),
+    )):
+        tariff = tariffs_by_id[line.tariff_id]
         items.append(InvoiceItem(
             invoice=invoice,
             item_type=_get_item_type(tariff),
             tariff_category=tariff.category,
             description=_build_description(
-                tariff, period_start, period_end, payload["quantity"], lang,
-                base_rate=payload.get("base_rate"), bucket=payload["bucket"],
-                period=payload.get("period"),
-                effective_percentage=payload.get("effective_percentage"),
+                tariff, period_start, period_end, line.quantity, lang,
+                base_rate=line.base_rate, bucket=line.bucket,
+                period=bands_by_id.get(line.period_id),
+                effective_percentage=line.effective_percentage,
             ),
-            quantity_kwh=payload["quantity"],
-            unit=payload["unit"],
-            unit_price_chf=payload["unit_price"],
-            total_chf=payload["total"],
+            quantity_kwh=line.quantity,
+            unit=line.unit,
+            unit_price_chf=line.unit_price,
+            total_chf=line.total,
             sort_order=_build_sort_order(tariff),
         ))
-    lang = zev.invoice_language or "de"
-    for line in charge_lines:
+    for line in generation_context.charge_lines(zev, participant.pk):
         description = line.charge.description
         if line.shared:
             marker = DESCRIPTION_TRANSLATIONS.get(lang, DESCRIPTION_TRANSLATIONS["de"])["charge_shared"]
@@ -2231,7 +1746,7 @@ def generate_invoice(
     # Replaced drafts release their credit applications before the new invoice uses them.
     apply_open_credits(invoice)
 
-    logger.info("Generated invoice %s for %s: %s CHF", invoice_number, participant.full_name, total_chf)
+    logger.info("Generated invoice %s for %s: %s CHF", invoice_number, participant.full_name, priced.totals.total_chf)
     return invoice
 
 

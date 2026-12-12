@@ -191,7 +191,7 @@ credit_total = Σ credit(i), rounded once per line group (§6.3)
 | `credit(i)` | CHF | Unrounded |
 | `credit_total` | CHF | `0.01`, `ROUND_HALF_UP` |
 
-Money is rounded once per **line group**: one tariff in one bucket (`group_key = "{tariff.id}:{bucket}"`, rounded in `_build_item_payloads` in `backend/invoices/engine.py`). A producer with personal and community production under one feed-in tariff therefore gets two groups (`default` and `shared` buckets), each rounded once. §10 is a single group.
+Money is rounded once per **line group**, identified by `(tariff_id, bucket)` in `invoices.pricing`. A producer with personal and community production under one feed-in tariff therefore gets two groups (`default` and `shared` buckets), each rounded once. §10 is a single group.
 
 ### 6.4 HKN and VAT
 
@@ -240,7 +240,7 @@ HKN is a separate product (EKZ: opt-in, suspended at negative prices, capped, S1
 | `frontend/src/types/api.ts`, `TariffForm`, `TariffVersionForm` | Extend `Tariff` and `TariffInput` with the §7.1 fields. In premium mode, show the statutory minimum, a market-price selector filtered to `bfe_market_price` sources and an RMP selector filtered to quarterly BFE sources. Phase D specifies the display layout and copy |
 | `tariffs/tasks.py` | Fetch both BFE sources through `refresh_dynamic_tariff_sources` and `fetch_dynamic_prices`, as the period-published `bfe_rmp` source is fetched today (BFE spec §6). Store a market-price quarter only when it covers every interval of the Zurich quarter (§5.3) |
 
-Both feed-in credit loops in `generate_invoice` and `_feed_in_value` read prices through `price_at`, so personal, community and the informational `local_sale_feed_in_chf` pick up the premium. Signed totals already work.
+Personal and community feed-in credits and the informational `local_sale_feed_in_chf` get the premium through `TariffResolver.feed_in_rates`, which looks up prices through `price_at`. Signed totals already work.
 
 ## 8. Meter quantities and reconciliation
 

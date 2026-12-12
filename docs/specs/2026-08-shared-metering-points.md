@@ -119,7 +119,7 @@ Invariants:
 | `tariffs` model | `Tariff.split_key` enum (`equal` \| `weight`, default `equal`); migration. `TariffSerializer` uses `fields = "__all__"`, so no serializer change |
 | `allocation/windows.py` | Window tuples carry the allocation mode; new `assignment_at()` resolution object; `participant_at` / `participant_on` / `is_held_by` unchanged |
 | `allocation/read_model.py` | `AllocatedReading` carries holder + allocation mode so consumers can distribute community readings instead of attributing them |
-| `invoices/engine.py` | Per-timestamp allocation-mode gate in the personal loops, community querysets, date- and month-granular share helpers, price-once-allocate-second, per-metering-point fee changes, bucket plumbed into line items/descriptions, shared kWh in invoice totals |
+| `invoices/engine.py`, `invoices/pricing.py` | Resolve assignments per reading, price each participant's weighted share, and allocate meter fees by month (§7) |
 | ADR 0013 consumers | `invoices/pdf_stats.py`, `invoices/pdf_charts.py`, `invoices/annual_statement.py`, `metering/analytics.py` distribute shares instead of attributing to the holder |
 | `zev/transfer` | Export/import field whitelists (`schema.py`) carry `allocation_mode`, `allocation_weight` and `split_key` so sharing round-trips whole-ZEV export/import (#410) — §6 |
 | Frontend | Mode selector + badge (metering points), weight field + computed-share indicator (participants), split-key selector + hint rewording (tariffs), 4 locales |
@@ -381,87 +381,35 @@ has no tariff of its own until pricing time.
 
 ### 7.3 Personal vs. community is a per-timestamp decision
 
-**This is the load-bearing section.** `_assigned_metering_points` returns
-*metering points*, joined through `assignments` and `.distinct()`-ed;
-`_readings_in_period` then pulls every reading for those meters in the period,
-regardless of which assignment window each reading falls in. A queryset filter
-on `allocation_mode` therefore cannot separate personal from community energy
-for a meter whose mode changes mid-period (§5.1):
+`own_points()` includes both modes because excluding a meter with a
+`COMMUNITY` assignment would also drop its personal readings (§5.1).
+`_reading_rows` caches `assignment_at` by meter and Swiss date.
+`_billable_readings` selects personal readings when the mode is `PERSONAL` and
+`holder_id == participant.id`. Only unassigned readings count as gaps.
+If both queries return a gap, its reading ID counts once on the personal side.
 
-- `.exclude(assignments__allocation_mode=COMMUNITY)` drops the meter entirely,
-  because Django excludes the row when *any* joined assignment matches — the
-  meter's personal readings from the earlier window are never billed.
-- Not filtering at all lets community readings reach `participant_consumption`,
-  where a literal `is_held_by` check returns `True` for the holder, billing
-  them the full community energy personally *on top of* their weighted share.
-
-So `own_points()` gains **no** allocation-mode filter. Instead the per-reading
-gate in the consumption and production loops becomes mode-aware:
-
-```python
-resolution = readings.assignment_windows.assignment_at(reading.metering_point_id, ts)
-if (
-    resolution is None
-    or resolution.allocation_mode != AllocationMode.PERSONAL
-    or resolution.holder_id != participant.id
-):
-    continue  # gap, community energy, or somebody else's meter
-```
-
-Two consequences to implement deliberately:
-
-- **The skip counters must not count community readings.**
-  `skipped_consumption_readings` / `skipped_consumption_kwh` exist to report
-  energy that was billed to nobody; community energy is billed to everybody, so
-  it must be excluded from the counters as well as from personal pricing.
-  Distinguish the three `continue` cases rather than sharing one branch.
-- **A community meter's readings legitimately appear in both querysets** — the
-  personal one (gated out per timestamp) and the ZEV-level community one. The
-  gate is the only thing preventing double counting, which is why §10 asserts
-  both halves of a mixed-window meter.
-
-`PeriodReadings` grows four fields:
-
-| Field | Content |
+| `PeriodReadings` field | Content |
 |---|---|
 | `community_consumption` | ZEV-level readings of metering points with a `COMMUNITY` assignment overlapping the period, direction IN |
 | `community_production` | Same, direction OUT |
 | `weight_sum_by_date` | The §7.1 date helper result |
-| `weight_sum_by_month` | The §7.1 month helper result |
-
-The per-timestamp pool totals continue to come from the read-model's
-`community_totals_by_timestamp`, which covers community meters by construction
-(ADR 0013 physical pool) — **only attribution changes, never the denominator.**
 
 ### 7.4 Pricing
 
-**Price once, allocate second.** The full physical energy cost, levies,
-credits and applicable meter fees of a community meter are calculated exactly
-once with the ordinary tariff and ZEV split logic; the resulting amounts and
-kWh are then allocated among eligible participants by weight. Nothing in the
-community path re-runs tariff resolution per participant, and no
-per-participant rounding happens during allocation (quantization is defined in
-§9).
+`generate_invoice` streams community readings after personal readings.
+Consumption and production use the same daily share (§7.1). The engine skips
+dates outside the participant's inclusive membership window and dates with
+no positive total weight.
 
-In `generate_invoice`, after the personal loops: price each community reading
-once (same tariff resolution, same `split_consumption` / `split_production`
-against the ZEV totals — which already include community meters), then
-allocate the participant's share:
+`invoices.pricing.price_invoice` calls `split_consumption` or `split_production`
+with the physical ZEV totals, including community meters (ADR 0013). It
+multiplies each resulting quantity by the participant's share before looking
+up rates. Allocation preserves full precision until invoice rounding (§9).
+Meter fees follow §7.5.
 
-- membership check at the reading's **date**: the billed participant must
-  overlap the reading's date (participant validity), else skip — a mid-period
-  joiner pays no share of earlier readings, and a leaver's share stops at their
-  leave date;
-- energy/percentage tariffs → `items_accumulator.add(..., bucket="shared")`
-  with `quantity * price * share(date)`;
-- shared kWh also accumulate into `local_kwh_acc` / `grid_kwh_acc` /
-  `exported_kwh_acc` (weighted), so `total_local_kwh` / `total_grid_kwh` /
-  `total_feed_in_kwh` include shared energy;
-- shared production credits: production measured at a community metering point
-  is allocated to eligible participants with the same weights and the same
-  eligibility rule as consumption (explicit decision; a future meter-specific
-  allocation rule could override this default). The existing `producer_credit`
-  mechanism's symmetric bucket handling applies (`bucket="shared"`).
+Consumption charges and export credits use the `shared` bucket. Local-sale
+credits use `shared_producer_credit`. The weighted quantities contribute to
+`total_local_kwh`, `total_grid_kwh`, `total_local_sold_kwh` and `total_feed_in_kwh`.
 
 ### 7.5 Per-metering-point fees
 
@@ -700,13 +648,13 @@ The feature and performance regression coverage is listed below:
 | `test_tiny_weight_bills_almost_nothing` | Negligible-weight member (0.0001 of 1.0001) |
 | `test_an_indivisible_weighted_share_leaves_the_rappen_shortfall` | Rounding convention |
 
-### Backend — `invoices/test_shared_metering.py` (6 classes, 25 tests)
+### Backend — `invoices/test_shared_metering.py` (6 classes, 26 tests)
 
 | Class | Tests |
 |---|---|
 | `SharedConsumptionSplitTests` (4) | `test_shared_consumption_is_billed_to_every_member_by_weight`, `test_the_holder_pays_their_share_like_everyone_else`, `test_sole_participant_carries_the_shared_meter_alone`, `test_shared_energy_conservation_within_rounding` |
 | `SharedProductionSplitTests` (2) | `test_shared_production_credits_every_member_symmetrically`, `test_community_production_uses_same_eligibility_rule` |
-| `MixedWindowAndTimingTests` (5) | `test_shared_meter_part_of_period_only_shares_that_window`, `test_mixed_window_meter_bills_personally_then_shares`, `test_community_readings_are_not_counted_as_skipped`, `test_joiner_does_not_pay_for_community_energy_before_join_date`, `test_leaver_does_not_pay_for_community_energy_after_leave_date` |
+| `MixedWindowAndTimingTests` (6) | `test_shared_meter_part_of_period_only_shares_that_window`, `test_mixed_window_meter_bills_personally_then_shares`, `test_community_readings_are_not_counted_as_skipped`, `test_joiner_does_not_pay_for_community_energy_before_join_date`, `test_community_energy_skips_days_with_no_positive_weight_total`, `test_leaver_does_not_pay_for_community_energy_after_leave_date` |
 | `PerMeteringPointCommunityFeeTests` (8) | `test_per_metering_point_fee_splits_shared_meters_and_excludes_holder`, `test_deactivating_a_shared_meter_does_not_change_the_fee`, `test_ending_the_assignment_is_what_stops_the_shared_fee`, `test_weighted_energy_and_fee_use_their_respective_time_granularity`, `test_mid_month_mode_switch_bills_the_month_once_on_the_last_side`, `test_mid_month_mode_switch_back_bills_the_month_once_personally`, `test_month_boundary_mode_switch_still_bills_both_months`, `test_holder_change_mid_month_bills_the_month_once` |
 | `InvoiceTotalsAndDescriptionTests` (4) | `test_invoice_kwh_totals_include_shared_energy`, `test_single_participant_regeneration_equals_full_run`, `test_generation_context_rejects_a_different_scope`, `test_shared_line_description_carries_the_community_marker` |
 | `CommunityFeeTariffClampTests` (2) | `test_community_meter_fee_is_fully_recovered_when_the_tariff_starts_mid_month`, `test_a_member_inside_the_billed_window_still_shares_the_community_fee` |

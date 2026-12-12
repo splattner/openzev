@@ -9,14 +9,14 @@ and printed as its own line. Rounding is therefore outside the VAT base.
 
 from decimal import ROUND_HALF_UP, Decimal
 
-from zev.models import InvoiceRounding
-
 FIVE_RAPPEN = Decimal("0.05")
 _CENT = Decimal("0.01")
 
 
 def rounding_step(zev) -> Decimal | None:
     """The step a ZEV rounds payable amounts to, or ``None`` for exact amounts."""
+    from zev.models import InvoiceRounding
+
     if zev.invoice_rounding == InvoiceRounding.FIVE_RAPPEN:
         return FIVE_RAPPEN
     return None

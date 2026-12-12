@@ -25,7 +25,8 @@ from tariffs.models import (
 from testing import factories
 
 from .band_labels import band_description, translations_for
-from .engine import _round_to_group_total, generate_invoice
+from .engine import generate_invoice
+from .pricing import _round_to_group_total
 
 pytestmark = pytest.mark.django_db
 

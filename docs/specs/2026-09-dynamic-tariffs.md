@@ -412,18 +412,19 @@ tariff resolves via `tariffs.pricing.DynamicSeries` and
 always returns `period=None`: a 15-minute series must never itemise per
 reading, or a month's invoice would run to thousands of lines.
 
-All four of the engine's price-resolution points read from `price_at`:
+`invoices.pricing.price_invoice` passes each `BillableReading.reading_resolution`
+to the resolver. All of the resolver's price lookups read from `price_at`:
 
 | Site | What it prices |
 |---|---|
-| `_price_energy`'s energy loop | Direct consumption/production at a reading |
-| `_price_energy`'s percentage base | Sum the grid tariff rates for the same reading interval when the percentage band charges a non-zero rate |
-| Personal feed-in credit | Export compensation |
-| Community feed-in credit | Export compensation, shared allocation |
+| `TariffResolver.rates`, energy tariffs | Direct consumption and local-sale credits at a reading |
+| `TariffResolver.rates`, percentage base | Sum the grid tariff rates for the same reading interval when the percentage band charges a non-zero rate |
+| `TariffResolver.feed_in_rates(required=True)` | Export compensation and any local-sale comparison for the same reading |
+| `TariffResolver.feed_in_rates(required=False)` | Informational feed-in value for local-only sales |
 
-The informational feed-in value of energy sold locally uses the same reading
-interval. If the feed-in tariff cannot price it, the comparison is unknown and
-the invoice can still bill the local sale.
+A failed optional lookup leaves the comparison unknown. An export requires
+every active dynamic feed-in tariff to cover the reading, even when some
+of the energy was sold locally.
 
 `DynamicSeries` loads only intervals overlapping the invoice period, once per
 source per participant transaction. It rejects overlapping intervals before
