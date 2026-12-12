@@ -514,6 +514,16 @@ class PdfTemplateOverrideIntegrityTests(TestCase):
         auth(self.client, make_user("override_admin", UserRole.ADMIN))
         self.owner = make_user("override_owner", UserRole.USER)
 
+    def test_saved_invoice_can_still_render_legacy_savings_heading(self):
+        from .pdf import TEMPLATE_NAME, _render_template
+        from .template_context import build_sample_invoice_context
+
+        content = "<p>{{ tr.savings_from }} 42 kWh {{ tr.savings_solar_energy }}</p>"
+        response = self.client.patch("/api/v1/invoices/invoices/pdf-template/", {"content": content}, format="json")
+        self.assertEqual(response.status_code, 200)
+        html = _render_template(TEMPLATE_NAME, build_sample_invoice_context())
+        self.assertIn("Savings from 42 kWh local solar energy", html)
+
     def test_broken_override_is_rejected_and_nothing_is_stored(self):
         url = "/api/v1/invoices/invoices/contract-pdf-template/"
 

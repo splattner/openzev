@@ -208,7 +208,7 @@
 <body>
     <div style="position: running(footer-meta)" class="page-meta page-meta--footer">
         <div class="page-meta-inner">
-            <span class="meta-left">{{ zev.name }} · {{ tr.document_label }}</span>
+            <span class="meta-left">{{ zev.name|truncatechars:40 }} · {{ tr.document_label }}</span>
             <span class="meta-center"></span>
             <span class="meta-right"></span>
         </div>
