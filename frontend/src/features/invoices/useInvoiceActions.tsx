@@ -393,6 +393,7 @@ export function useInvoiceActions({
         const nextAction = invoice ? nextInvoiceWorkflowAction(invoice) : null
 
         if (!invoice || invoice.status === 'cancelled') {
+            if (invoice?.participant_anonymized_at) return null
             const eligibility = row.generation_eligibility
             if (eligibility?.state === 'blocked' && eligibility.invoice_id) {
                 const destination = detailDestination(eligibility.invoice_id)

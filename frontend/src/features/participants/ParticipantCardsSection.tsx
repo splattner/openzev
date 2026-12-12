@@ -17,6 +17,7 @@ import {
     faPen,
     faPlus,
     faTrash,
+    faUserSlash,
 } from '@fortawesome/free-solid-svg-icons'
 import type { TFunction } from 'i18next'
 import type { ReactNode } from 'react'
@@ -63,6 +64,7 @@ type ParticipantCardsSectionProps = {
     onSendOnboardingLink: (participantId: string) => void
     onCopyOnboardingLink: (participantId: string) => void
     onRevokeOnboardingLink: (participantId: string, displayName: string) => void
+    onConfirmAnonymize: (participant: Participant) => void
     onConfirmDelete: (participant: Participant, displayName: string) => void
     /** Admin-only: attach an existing account, or detach the linked one. */
     canLinkAccount: boolean
@@ -71,7 +73,7 @@ type ParticipantCardsSectionProps = {
     onUnlinkAccount: (participant: Participant, displayName: string) => void
     accountActionPending: boolean
     onboardingLinkPending: boolean
-    deletePendingOrDialogLoading: boolean
+    removalPending: boolean
     /** Participant id to highlight (deep link `?focus=`), if still visible. */
     focusParticipantId?: string | null
     /** A viewer reads only (#761): no create, edit, onboarding, linking or delete. */
@@ -153,6 +155,7 @@ export function ParticipantCardsSection({
     onSendOnboardingLink,
     onCopyOnboardingLink,
     onRevokeOnboardingLink,
+    onConfirmAnonymize,
     onConfirmDelete,
     canLinkAccount,
     canUnlinkAccount,
@@ -160,7 +163,7 @@ export function ParticipantCardsSection({
     onUnlinkAccount,
     accountActionPending,
     onboardingLinkPending,
-    deletePendingOrDialogLoading,
+    removalPending,
     focusParticipantId,
     readOnly = false,
 }: ParticipantCardsSectionProps) {
@@ -265,7 +268,8 @@ export function ParticipantCardsSection({
                             )
                             const menuItems: ActionMenuItem[] = []
 
-                            if (!readOnly) {
+                            const archived = !!participant.anonymized_at
+                            if (!readOnly && !archived) {
                                 menuItems.push({
                                     key: 'edit',
                                     label: t('common.edit'),
@@ -329,11 +333,25 @@ export function ParticipantCardsSection({
                                     })
                                 }
 
+                                if (validityState === 'ended') {
+                                    const blocker = participant.anonymization_blocker
+                                    menuItems.push({
+                                        key: 'anonymize',
+                                        label: t('pages.participants.anonymize.action'),
+                                        icon: <FontAwesomeIcon icon={faUserSlash} fixedWidth />,
+                                        disabled: removalPending || !!blocker,
+                                        hint: blocker ? t(`pages.participants.blockers.${blocker}`) : undefined,
+                                        danger: true,
+                                        onClick: () => onConfirmAnonymize(participant),
+                                    })
+                                }
+
                                 menuItems.push({
                                     key: 'delete',
                                     label: t('common.delete'),
                                     icon: <FontAwesomeIcon icon={faTrash} fixedWidth />,
-                                    disabled: deletePendingOrDialogLoading,
+                                    disabled: removalPending || !!participant.deletion_blocker,
+                                    hint: participant.deletion_blocker ? t(`pages.participants.blockers.${participant.deletion_blocker}`) : undefined,
                                     danger: true,
                                     onClick: () => onConfirmDelete(participant, displayName),
                                 })
@@ -349,7 +367,7 @@ export function ParticipantCardsSection({
                                     <td role="cell" className="invoice-row-who">
                                         <span className="invoice-row-name">
                                             {/* Keep the icon inside the button so a long name wraps beside it. */}
-                                            {readOnly ? nameLabel : (
+                                            {readOnly || archived ? nameLabel : (
                                                 <button type="button" className="participant-name-button" onClick={() => onStartEdit(participant)}>
                                                     {nameLabel}
                                                 </button>
@@ -395,7 +413,12 @@ export function ParticipantCardsSection({
                                         </span>
                                     </td>
                                     <td role="cell" className="invoice-row-progress">
-                                        <ol className="invoice-progress" aria-label={t('pages.participants.col.status')}>
+                                        {participant.anonymized_at ? (
+                                            <span>
+                                                <Badge tone="neutral">{t('pages.participants.anonymize.status')}</Badge>
+                                                <span className="muted"> {formatShortDate(participant.anonymized_at, settings)}</span>
+                                            </span>
+                                        ) : <ol className="invoice-progress" aria-label={t('pages.participants.col.status')}>
                                             {steps.map((entry) => (
                                                 <li key={entry.step} className="invoice-progress-step" title={entry.label} data-step={entry.step} data-state={entry.state}>
                                                     {entry.state === 'issue' ? (
@@ -406,7 +429,7 @@ export function ParticipantCardsSection({
                                                     <span className="visually-hidden">{entry.label}</span>
                                                 </li>
                                             ))}
-                                        </ol>
+                                        </ol>}
                                     </td>
                                     <td role="cell" className="numeric invoice-row-total">
                                         <span
@@ -423,10 +446,12 @@ export function ParticipantCardsSection({
                                     </td>
                                     <td role="cell" className="invoice-actions-cell">
                                         <div className="invoice-row-actions">
-                                            <button className="button button-secondary button-compact" type="button" onClick={() => onDownloadContract(participant)}>
-                                                <FontAwesomeIcon icon={faDownload} fixedWidth />
-                                                {t('pages.participants.downloadContract')}
-                                            </button>
+                                            {(!archived || participant.has_issued_contract) && (
+                                                <button className="button button-secondary button-compact" type="button" onClick={() => onDownloadContract(participant)}>
+                                                    <FontAwesomeIcon icon={faDownload} fixedWidth />
+                                                    {t('pages.participants.downloadContract')}
+                                                </button>
+                                            )}
                                             {menuItems.length > 0 && (
                                                 <ActionMenu
                                                     label={t('pages.participants.moreActions')}

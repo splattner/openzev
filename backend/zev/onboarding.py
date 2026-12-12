@@ -15,6 +15,7 @@ from datetime import timedelta
 from urllib.parse import quote
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
@@ -75,6 +76,8 @@ def get_or_create_for_participant(participant: Participant) -> ParticipantOnboar
         try:
             with transaction.atomic():
                 locked = Participant.objects.select_for_update().get(pk=participant.pk)
+                if locked.anonymized_at:
+                    raise ValidationError("An anonymised participant cannot receive an onboarding link.")
                 existing = active_for_participant(locked).first()
                 if existing is not None and not existing.is_expired:
                     return existing
@@ -117,7 +120,7 @@ def resolve(prefix: str, secret: str) -> ParticipantOnboardingToken | None:
     token = (
         ParticipantOnboardingToken.objects
         .select_related("participant__zev")
-        .filter(prefix=prefix, revoked_at__isnull=True)
+        .filter(prefix=prefix, revoked_at__isnull=True, participant__anonymized_at__isnull=True)
         .first()
     )
     if token is None:

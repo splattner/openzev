@@ -76,7 +76,7 @@ def delivery_response(
 
 def _participants_of(zev, ids, field="participant_ids"):
     """The named participants, which must all belong to ``zev``."""
-    rows = list(Participant.objects.filter(zev=zev, pk__in=ids).select_related("zev", "user"))
+    rows = list(Participant.objects.filter(zev=zev, pk__in=ids, anonymized_at__isnull=True).select_related("zev", "user"))
     if len(rows) != len(set(ids)):
         raise ValidationError({field: ["Every participant must belong to this ZEV."]})
     return rows
@@ -254,6 +254,8 @@ class DocumentViewSet(
         participant = issue.participant
         if participant is None:
             raise ValidationError({"contract_issue": ["This contract's participant no longer exists."]})
+        if participant.anonymized_at:
+            raise ValidationError({"contract_issue": ["This participant has been anonymised."]})
         assert_zev_not_disabled(request.user, issue.zev)
         latest = ContractIssue.objects.filter(participant=participant).order_by("-version").first()
         if latest is not None and latest.pk != issue.pk:
@@ -298,7 +300,7 @@ class IssueView(APIView):
                 raise ValidationError({"participant_ids": ["Some participants have nothing to report for this year."]})
         else:
             participants = list(
-                Participant.objects.filter(zev=zev, pk__in=eligible).select_related("zev", "user")
+                Participant.objects.filter(zev=zev, pk__in=eligible, anonymized_at__isnull=True).select_related("zev", "user")
             )
         if not participants:
             raise ValidationError({"detail": "No participant has anything to report for this year."})

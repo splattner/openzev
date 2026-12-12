@@ -485,7 +485,10 @@ class SupplementarySource(models.Model):
         if self.provider == SupplementaryProvider.PUSH and self.provides_forecast:
             errors.setdefault("provides_forecast", "A push source cannot provide a forecast.")
         if self.provider == SupplementaryProvider.SOLAR_MANAGER:
-            if not SOLAR_MANAGER_ID_RE.match(self.external_id or ""):
+            # Anonymisation removes the installation ID. These historical,
+            # disconnected sources must still round-trip with their readings.
+            archived = not self.enabled and not self.external_id and self.participant_id and self.participant.anonymized_at
+            if not archived and not SOLAR_MANAGER_ID_RE.match(self.external_id or ""):
                 errors["external_id"] = "A Solar Manager id (3 to 24 letters or digits) is required."
         elif self.external_id:
             errors["external_id"] = "Only Solar Manager sources have an external id."

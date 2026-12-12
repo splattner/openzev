@@ -2,7 +2,7 @@ import { matchQuery, type Query, type QueryClient, type QueryKey } from '@tansta
 import type { Invoice } from '../../types/api'
 import { queryKeys } from './queryKeys'
 
-export function invalidateParticipantWrite(queryClient: QueryClient, zevId: string, { deleted = false } = {}): void {
+export function invalidateParticipantWrite(queryClient: QueryClient, zevId: string, { deleted = false, anonymized = false } = {}): void {
     const { charges, inbox, invoices, live, metering, zev } = queryKeys
     const prefixes: QueryKey[] = [
         zev.participants(zevId), zev.participants(), zev.parties(zevId),
@@ -13,8 +13,11 @@ export function invalidateParticipantWrite(queryClient: QueryClient, zevId: stri
         metering.dashboardSummary({ zevId }), metering.dashboardSummary({ zevId: undefined }),
         live.ownSeriesForZev(zevId), inbox.list('outbox', { zevId }), charges.preview({ zev: zevId }),
     ]
-    if (deleted) {
-        // Deletion cascades to assignments. Assignment keys have no community segment.
+    if (anonymized) {
+        prefixes.push(queryKeys.auth.users(), metering.supplementarySources(), queryKeys.admin.auditEvents())
+    }
+    if (deleted || anonymized) {
+        // Assignment editability and source status can change. Assignment keys have no community segment.
         prefixes.push(
             metering.points(zevId), metering.points(), metering.pointAssignmentsRoot,
             charges.listsForZev(zevId), charges.listsForZev('all'), inbox.list('mine'),

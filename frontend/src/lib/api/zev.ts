@@ -20,6 +20,7 @@ import type {
   MeteringPointAssignmentInput,
   MeteringPointInput,
   Participant,
+  ParticipantAnonymization,
   ParticipantInput,
   ParticipantOnboardingLinkResult,
   SelfSetupZevInput,
@@ -93,6 +94,11 @@ export async function createParticipant(payload: ParticipantInput): Promise<Part
 
 export async function updateParticipant(id: string, payload: Partial<ParticipantInput>): Promise<Participant> {
   const { data } = await api.patch<Participant>(`/zev/participants/${id}/`, payload)
+  return data
+}
+
+export async function anonymizeParticipant(id: string, confirmName: string): Promise<ParticipantAnonymization> {
+  const { data } = await api.post<ParticipantAnonymization>(`/zev/participants/${id}/anonymize/`, { confirm_name: confirmName })
   return data
 }
 

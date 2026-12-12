@@ -422,7 +422,7 @@ export function MeteringPointRow({
                               {assignment.valid_to ? formatShortDate(assignment.valid_to, settings) : t('pages.meteringPoints.openEnded')}
                             </span>
                           </div>
-                          {canWrite && assignmentsAvailable && (
+                          {canWrite && assignmentsAvailable && !assignment.participant_anonymized_at && (
                             <div className="metering-assignment-actions">
                               <IconActionButton
                                   label={t('common.editNamed', { name: nameOf(assignment) })}

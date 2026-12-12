@@ -713,7 +713,7 @@ def allowed_actions(invoice: Invoice, user) -> list[str]:
         actions.append("approve")
     if status == InvoiceStatus.APPROVED:
         actions.append("mark_sent")
-    if status in EMAILABLE_STATUSES:
+    if status in EMAILABLE_STATUSES and not invoice.participant.anonymized_at:
         actions.append("send_email")
     if status == InvoiceStatus.SENT:
         actions.append("mark_paid")

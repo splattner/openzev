@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
-import { ConfirmDialog, useConfirmDialog } from '../components/ConfirmDialog'
+import { ConfirmDialog, consumeReportedError, useConfirmDialog } from '../components/ConfirmDialog'
 import { FilterSummary } from '../components/ListFilterFeedback'
 import { ParticipantCardsSection } from '../features/participants/ParticipantCardsSection'
 import { ParticipantDataExportModal } from '../features/participants/ParticipantDataExportModal'
@@ -16,6 +16,7 @@ import { useParticipantAccountLinking } from '../features/participants/usePartic
 import { BuildingsMap } from '../features/participants/BuildingsMap'
 import { ParticipantToolbar, type ParticipantReadinessFilter } from '../features/participants/ParticipantToolbar'
 import {
+    anonymizeParticipant,
     createParticipant,
     deleteParticipant,
     downloadIssuedParticipantContractPdf,
@@ -147,16 +148,34 @@ export function ParticipantsPage() {
         },
     })
 
-    const deleteMutation = useMutation({
-        mutationFn: (variables: Submission & { id: string; zevId: string }) => {
+    type Removal = Submission & { id: string; zevId: string } & (
+        { action: 'delete' } | { action: 'anonymize'; confirmName: string }
+    )
+    const removalMutation = useMutation({
+        mutationFn: async (variables: Removal) => {
             assertParticipantWritable(variables)
-            return deleteParticipant(variables.id)
+            if (variables.action === 'anonymize') return anonymizeParticipant(variables.id, variables.confirmName)
+            await deleteParticipant(variables.id)
         },
-        onSuccess: (_, variables) => {
+        onSuccess: (result, variables) => {
             if (!variables.sessionActive()) return
-            invalidateParticipantWrite(queryClient, variables.zevId, { deleted: true })
+            invalidateParticipantWrite(queryClient, variables.zevId, {
+                deleted: variables.action === 'delete', anonymized: variables.action === 'anonymize',
+            })
             if (!isCurrent(variables.scope)) return
-            pushToast(t('pages.participants.messages.deleted'), 'success')
+            setOnboardingNotice(null)
+            if (variables.action === 'anonymize') {
+                pushToast(t(result?.shared_party_preserved ? 'pages.participants.anonymize.shared' : 'pages.participants.anonymize.done'), 'success')
+            } else {
+                pushToast(t('pages.participants.messages.deleted'), 'success')
+            }
+        },
+        onError: (error, variables) => {
+            if (!variables.sessionActive() || !isCurrent(variables.scope)) return
+            const code = apiErrorPayload(error)?.code
+            const fallback = formatApiError(error, t('common.error'))
+            pushToast(typeof code === 'string' ? t(`pages.participants.blockers.${code}`, { defaultValue: fallback }) : fallback, 'error')
+            void refetch()
         },
     })
 
@@ -292,7 +311,7 @@ export function ParticipantsPage() {
         setSearchTerm('')
         setReadinessFilter(getParticipantValidityState(target, todayBusinessIso()) === 'ended' ? 'ended' : 'active')
         setHighlightedId(focusId)
-        if (focusField === 'valid_to' && canWriteSelectedCommunity) {
+        if (focusField === 'valid_to' && canWriteSelectedCommunity && !target.anonymized_at) {
             setEditingId(target.id)
             setModalFocusField('valid_to')
             setShowModal(true)
@@ -416,7 +435,7 @@ export function ParticipantsPage() {
     function downloadContract(participant: Participant) {
         // A viewer may read the issued contract but not issue a new version.
         // Managers of a disabled ZEV keep read access only.
-        const download = canWriteSelectedCommunity ? downloadParticipantContractPdf : downloadIssuedParticipantContractPdf
+        const download = canWriteSelectedCommunity && !participant.anonymized_at ? downloadParticipantContractPdf : downloadIssuedParticipantContractPdf
         void download(
             participant.id,
             `contract_${participant.last_name}_${participant.first_name}.pdf`,
@@ -438,14 +457,39 @@ export function ParticipantsPage() {
             ))
     }
 
+    function confirmAnonymizeParticipant(participant: Participant) {
+        if (!isCurrent(scope) || !scope.canWrite || participant.anonymized_at || participant.anonymization_blocker) return
+        // Use the exact server name, including the original title and organisation.
+        const name = participant.full_name?.trim()
+        if (!name) return
+        confirm({
+            title: t('pages.participants.anonymize.title', { name }),
+            message: t('pages.participants.anonymize.message'),
+            confirmText: t('pages.participants.anonymize.action'),
+            isDangerous: true,
+            confirmation: { expected: name, label: t('pages.participants.anonymize.typeName', { name }) },
+            children: <p className="grid-span-full m-0">{t('pages.participants.anonymize.retained')}</p>,
+            onConfirm: (confirmName: string) => {
+                if (!scope.canWrite || !isCurrent(scope)) return
+                return consumeReportedError(removalMutation.mutateAsync({
+                    ...submission, action: 'anonymize', id: participant.id, zevId: participant.zev, confirmName,
+                }))
+            },
+        })
+    }
+
     function confirmDeleteParticipant(participant: Participant, displayName: string) {
+        if (participant.deletion_blocker || participant.anonymized_at) return
         confirm({
             title: t('pages.participants.deleteTitle'),
             message: t('pages.participants.deleteMessage', { name: displayName }),
             confirmText: t('pages.participants.deleteConfirm'),
             isDangerous: true,
             onConfirm: () => {
-                if (scope.canWrite && isCurrent(scope)) deleteMutation.mutate({ ...submission, id: participant.id, zevId: participant.zev })
+                if (!scope.canWrite || !isCurrent(scope)) return
+                return consumeReportedError(removalMutation.mutateAsync({
+                    ...submission, action: 'delete', id: participant.id, zevId: participant.zev,
+                }))
             },
         })
     }
@@ -538,6 +582,7 @@ export function ParticipantsPage() {
                 onSendOnboardingLink={(participantId) => sendLinkMutation.mutate({ participantId, scope })}
                 onCopyOnboardingLink={(participantId) => copyLinkMutation.mutate({ participantId, scope })}
                 onRevokeOnboardingLink={confirmRevokeOnboardingLink}
+                onConfirmAnonymize={confirmAnonymizeParticipant}
                 onConfirmDelete={confirmDeleteParticipant}
                 canLinkAccount={accountLinking.canLink}
                 canUnlinkAccount={accountLinking.canUnlink}
@@ -546,7 +591,7 @@ export function ParticipantsPage() {
                     accountLinking.confirmUnlink(participant, name, participant.account_username ?? '')}
                 accountActionPending={accountLinking.pending || dialogLoading}
                 onboardingLinkPending={onboardingLinkPending || dialogLoading}
-                deletePendingOrDialogLoading={deleteMutation.isPending || dialogLoading}
+                removalPending={removalMutation.isPending || dialogLoading}
                 focusParticipantId={highlightedId}
                 readOnly={!canWriteSelectedCommunity}
             />

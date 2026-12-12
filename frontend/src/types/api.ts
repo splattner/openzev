@@ -713,8 +713,23 @@ export interface PvPlaneInput {
     azimuth_deg: number
 }
 
+export interface ParticipantAnonymization {
+    id: string
+    anonymized_at: string
+    shared_party_preserved: boolean
+    account_unlinked: boolean
+    onboarding_links_revoked: number
+    invoice_links_revoked: number
+    sources_disconnected: number
+    retained: string
+}
+
 export interface Participant {
     id: string
+    anonymized_at?: string | null
+    deletion_blocker?: 'accounting_history' | 'participant_history' | 'already_anonymized' | null
+    anonymization_blocker?: 'not_ended' | 'open_assignments' | 'open_invoices' | 'managing_role' | 'already_anonymized' | null
+    has_issued_contract?: boolean
     zev: string
     user: number | null
     account_username?: string | null
@@ -1082,6 +1097,7 @@ export interface MeteringPointInput {
 
 export interface MeteringPointAssignment {
     id: string
+    participant_anonymized_at?: string | null
     metering_point: string
     participant: string
     valid_from: string
@@ -1543,6 +1559,7 @@ export type InvoiceAction =
 
 export interface Invoice {
     id: string
+    participant_anonymized_at?: string | null
     /** Server modification time, including payment changes, at microsecond precision. */
     updated_at?: string
     invoice_number: string

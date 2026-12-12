@@ -51,7 +51,7 @@ def _title(translations: dict, zev, key: str, suffix: str = "") -> str:
 
 def current_participants(zev):
     """Participants whose link is current today, the audience of a broadcast."""
-    return Participant.objects.filter(live_participant_q(), zev=zev).select_related("zev", "user")
+    return Participant.objects.filter(live_participant_q(), zev=zev, anonymized_at__isnull=True).select_related("zev", "user")
 
 
 def one_per_person(participants) -> list:

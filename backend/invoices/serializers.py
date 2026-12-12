@@ -182,6 +182,7 @@ class InvoiceListSerializer(serializers.ModelSerializer):
     """
 
     participant_name = serializers.CharField(source="participant.full_name", read_only=True)
+    participant_anonymized_at = serializers.DateTimeField(source="participant.anonymized_at", read_only=True)
     zev_name = serializers.CharField(source="zev.name", read_only=True)
     pdf_url = serializers.SerializerMethodField()
     last_email_status = serializers.SerializerMethodField()

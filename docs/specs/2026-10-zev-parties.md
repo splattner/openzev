@@ -367,6 +367,12 @@ manager access first."` lives in `zev/access.py` (re-exported by `zev/parties.py
 - The changes that take a role manager's account away run inside `keeping_a_manager`:
   - `POST /zev/participants/{id}/unlink-account/` → 400 `{"detail": NO_MANAGER_LEFT}`, the link
     stays;
+  - `POST /zev/participants/{id}/anonymize/` detaches an ended participation
+    to a new placeholder if the original party has another participation, any
+    role or a direct account link. Where a current or future managing role
+    relies on this participation for that login, handover is required first
+    (400 `managing_role`). Reserved placeholder parties are excluded from party
+    selection, edits, new roles and invitations ([retention](2026-12-participant-retention.md)).
   - `DELETE /zev/participants/{id}/` (`ParticipantViewSet.destroy`) → 400 `{"detail":
     NO_MANAGER_LEFT}`, the row stays;
   - `DELETE /auth/users/{id}/` over every ZEV the account manages (`managed_zev_ids`): its manager

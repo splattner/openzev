@@ -140,7 +140,7 @@ convenience. Do not expose navigation as `role="button"`.
 | Named group of fields | `.form-section` + `.form-section-header` |
 | Record shown or edited beside its list | **Detail pane** (**new**, §6.2) |
 | Short self-contained task | `FormModal` with a `size` (§6.1, §7.1) |
-| Confirmation, discard, destructive step | `ConfirmDialog` / `useConfirmDialog` |
+| Confirmation, discard, destructive step | `ConfirmDialog` / `useConfirmDialog`. For typed confirmation pass `confirmation: { expected, label }`. The hook resets input on opening, checks a nonblank trimmed match on dispatch and passes the entered value to `onConfirm`. |
 | Secondary content in a view | `Disclosure` (**new**) or row expansion (§6.3) |
 | Row/page overflow actions | `ActionMenu` |
 | Inline message about state | `Notice` |

@@ -117,7 +117,13 @@ commit — a failed audit must not cause a duplicate import on client retry).
 
 ## 6. Archive format (`backend/zev/transfer/schema.py`)
 
-`FORMAT_VERSION = 14`, `SUPPORTED_FORMAT_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}`.
+`FORMAT_VERSION = 15`, `SUPPORTED_FORMAT_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15}`.
+Version 15 adds the nullable `anonymized_at` timestamp to participant rows.
+Older archives without it import as ordinary memberships. Older readers must
+reject version 15 to avoid making a placeholder linkable to an account that
+could then read retained documents. The original documents still travel in
+their selected sections.
+
 Version 14 adds the boolean `feed_in_settlement_confirmed` to `TARIFF_FIELDS`.
 The declaration belongs to the transferred tariff version. Without it the model
 defaults to false. Floor tariffs still import and clear any confirmation.
@@ -127,7 +133,8 @@ To recover billing history separately, import participants and invoices without
 tariffs. The destination must already have the BFE market-price source (§6).
 `DynamicTariffTransferTests` covers invoice recovery with both evidence rows
 even when market refresh is disabled, the format 13 ordinary tariff import and
-premium refusal, and the format 14 round trip.
+premium refusal, the format 14 import with confirmed tariffs and no participant
+markers, and the current format round trip.
 
 Version 13 adds `feed_in_role` (`base` or `add_on`) to `TARIFF_FIELDS`; older
 archives import every tariff as `base`. Tariff validation, including the
@@ -208,7 +215,7 @@ names its party by archive `party_id` instead of carrying its name, contact and
 address. `PARTY_FIELDS = (kind, title, first_name, last_name, organisation_name,
 name_addition, email, phone, address_line1, address_line2, postal_code, city,
 notes)`; `PARTY_ROLE_FIELDS = (role, valid_from, valid_to)`; `PARTICIPANT_FIELDS =
-(valid_from, valid_to, notes, allocation_weight)`. Importing versions 1–4 reads
+(anonymized_at, valid_from, valid_to, notes, allocation_weight)`. Importing versions 1–4 reads
 `LEGACY_PARTICIPANT_FIELDS` (the party fields flat on each participant, `kind`,
 `organisation_name`, `name_addition` optional) and gives every participant a
 party of its own and no roles. The manifest counts `parties` and `party_roles`
@@ -761,8 +768,8 @@ bad row rolls everything back). `SchemaParityTests` gains `SUPPLEMENTARY_SOURCE_
 
 ### Backend — `backend/zev/test_transfer_invoice_pdfs.py`
 
-`FormatVersionTests`: `FORMAT_VERSION == 14`; `SUPPORTED_FORMAT_VERSIONS ==
-{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}`; `invoice_pdfs` is a known section depending on `invoices`.
+`FormatVersionTests` checks that exports use version 15, that imports support
+versions 1 through 15, and that `invoice_pdfs` is a known section depending on `invoices`.
 `MemberNamingTests`: `pdf_member_name` is deterministic and collision-safe
 (same construction as reading member names), stays under `invoices/pdf/`.
 `RoundTripTests`: a PDF travels when `invoice_pdfs` is selected and does not

@@ -7,7 +7,7 @@
 - Owners: Sebastian Plattner
 - Created: 2026-11-05
 - Target Release: 1.31.0 (all phases)
-- Related Issues: [#862](https://github.com/splattner/openzev/issues/862); see also #761 (parties vs. accounts, shipped), #861 (draft invoices, shipped), #793 (anonymisation, open), #989 (notification center, shipped)
+- Related Issues: [#862](https://github.com/splattner/openzev/issues/862); see also #761 (parties vs. accounts, shipped), #861 (draft invoices, shipped), #793 (anonymisation), #989 (notification center, shipped)
 - Related ADRs: [ADR 0045](../adr/0045-delivered-documents-are-immutable-and-addressed-to-the-participant.md), [ADR 0037](../adr/0037-issued-invoices-are-corrected-not-deleted.md), [ADR 0027](../adr/0027-per-zev-access-grants.md)
 - Impacted Areas: backend | frontend | async jobs | docs
 
@@ -182,7 +182,7 @@ The list for a participant is a single indexed query on `participant__user`. It 
 Validation for `POST`:
 
 - `file`: `%PDF-` magic bytes in the first 5 bytes, size ≤ `INBOX_MAX_UPLOAD_BYTES` (default `10 * 1024 * 1024`), non-empty. The filename is only a suggestion and is sanitised; the content type is set by the server, never taken from the client.
-- `audience="all"`: one row for every **person** in the ZEV whose link is current **now** (`live_participant_q`; anonymisation, #793, does not exist yet and will have to leave its rows out of this set). A person who holds several participant rows (a flat and a parking space) has one account and one inbox, so `issuing.one_per_person` keeps the first row, in the participants' usual order, for each linked user; rows without a linked account are kept, because nothing says two of them are the same person. `selected` is reduced the same way, and `delivered` counts the rows written. No participant to deliver to → 400 on `audience`. A participant who joins later gets nothing (same rule as notification recipients).
+- `audience="all"`: one row for every **person** in the ZEV whose link is current **now** (`live_participant_q`, excluding anonymised memberships). A person who holds several participant rows (a flat and a parking space) has one account and one inbox, so `issuing.one_per_person` keeps the first row, in the participants' usual order, for each linked user; rows without a linked account are kept, because nothing says two of them are the same person. `selected` is reduced the same way, and `delivered` counts the rows written. No participant to deliver to → 400 on `audience`. A participant who joins later gets nothing (same rule as notification recipients).
 - `selected`: every id must belong to `zev`; otherwise 400 naming the field, not the other ZEV.
 - The ZEV must not be disabled (`assert_zev_not_disabled`).
 - Response `201`: `{ batch_id, delivered: <n>, without_account: <m>, emailed: <e>, without_email: <w>, documents: [...] }`. `without_account` counts rows whose participant has no linked account, so the manager sees "3 of 12 will see this once an account is linked". `emailed` and `without_email` are 0 unless `notify` was set: emails queued, and recipients skipped for want of an address (§6.5).
@@ -259,12 +259,15 @@ The two invoice producers live in `inbox/producers.py` (`deliver_sent_invoice`, 
 
 ### 6.3 Interaction with anonymisation (#793)
 
-Decision for this spec, to be honoured by #793:
+The [participant retention workflow](2026-12-participant-retention.md) implements these rules.
 
 - Anonymising a participant **leaves the inbox rows and files untouched**: they are the accounting record, as `ContractIssue` already is.
-- It unlinks the account (`Participant.user = None`), which ends all access, since visibility is `participant__user`.
+- It unlinks the account (`Participant.user = None`), ending access through
+  this membership (`participant__user`). Independently authorised staff keep
+  their access. Exclude the row from all and selected deliveries, report
+  audiences and new contract deliveries.
 - `DeliveredDocument.title` for `operator` rows may contain a name; `title` of invoice, contract and report rows does not (it is a number or a localised type and year).
-- The PDF bytes carry the participant's name. That is stated in #793's response copy; it is not a defect of the inbox.
+- The response, audit summary and confirmation explain that PDF bytes and operator titles may still carry the participant's name.
 
 ### 6.4 Backups, transfer, MCP
 

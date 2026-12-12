@@ -21,7 +21,7 @@
 
 .action-menu-item-hint {
   display: block;
-  max-width: 22rem;
+  max-width: min(22rem, calc(100vw - 5rem));
   font-size: var(--font-size-13);
   color: var(--text-body);
   white-space: normal;

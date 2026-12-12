@@ -20,7 +20,7 @@ A **participant** is a member of a ZEV community:
 
 **Managers** add new participants in **Participants**.
 
-Switching community or losing write access closes open participant forms and delete confirmations. Save your draft before switching. A save already started can still finish in
+Switching community or losing write access closes open participant forms and confirmations. Save your draft before switching. A save already started can still finish in
 the original community; its completion leaves a new draft in another community open.
 
 1. Click **New Participant**, or **Create first participant** if the list is empty.
@@ -314,9 +314,39 @@ them**:
 Past invoices and data remain intact. Invoice periods after **Valid To** skip
 the participant.
 
-> **Warning:** **Delete** (in the **⋯** menu) removes the participant *and every
-> invoice issued to them*, including sent and paid ones. Use it only for a
-> participant created by mistake.
+End the corresponding assignments under **Metering Points** too. Ending a
+membership leaves the former participant's access to past documents in place.
+
+### Deleting an entry made by mistake
+
+Use **⋯ → Delete** only for an entry created by mistake. This permanently
+removes the membership. The contact and login account remain. OpenZEV refuses
+to delete a membership with any invoice (even a draft or a cancelled invoice),
+credit, meter assignment, selected charge, personal energy source, issued
+contract or inbox document. The menu explains what prevents deletion.
+
+### Anonymising a departed participant
+
+A community manager or platform administrator can permanently remove the live
+contact details from one ended membership. **This cannot be undone.** Finish
+all billing first. You will no longer be able to create invoices or change
+assignments for this membership.
+
+1. Wait until the day after **Valid To**. Check that each meter assignment
+   starts and ends within the membership dates.
+2. Resolve every draft, approved and sent invoice. Paid and cancelled invoices
+   can stay. If this membership provides access as issuer or representative,
+   arrange a handover first.
+3. Open **Participants → Ended**, find the correct entry and choose
+   **⋯ → Anonymise**.
+4. Read the information about retained data, type the displayed name exactly
+   and select **Anonymise**.
+
+The row now shows **Anonymised**, a date and a short identifier. OpenZEV
+clears the membership notes, unlinks the account and revokes the participant's
+onboarding and invoice links. Their personal energy connections are disconnected.
+The account loses access through this membership, including to its inbox.
+Separate roles, access grants and other memberships still work.
 
 ## Participant Communication
 
@@ -336,12 +366,24 @@ How often invoices go out depends on your ZEV's
 
 ## Participant Data Retention
 
-Participant records are kept permanently for:
-- Audit trail and history
-- Reproducibility of past invoices
-- Regulatory compliance
+Anonymisation has a limited scope. Review what remains before responding to a
+request to erase personal data.
 
-**Data Privacy:** Only managers, viewers and admins can view participant details. Participants cannot see other members.
+- OpenZEV replaces the name, address and other contact fields with an identifier
+  and clears the contact notes when only this membership uses the contact.
+  If another membership, a dated role or a separate account link uses it,
+  OpenZEV keeps the contact and gives this membership its own placeholder.
+  The login account and its details remain.
+- Membership dates, weights, meter assignments and readings preserve the basis
+  for historical calculations. Invoices, credits, payments and their recorded
+  recipient details preserve the accounting trail.
+- Issued PDFs, contracts, delivered documents and their titles stay as delivered.
+  They can still identify the person. Authorised staff retain access to them.
+- The audit log records who performed the action and when. Earlier logs,
+  messages, exports, backups and copies already sent may still contain names.
+
+OpenZEV does not decide which records you must keep or for how long. Review
+these remaining records and any separate access rights under your own policy.
 
 ## Troubleshooting
 

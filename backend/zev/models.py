@@ -292,9 +292,10 @@ class ParticipantManager(models.Manager):
     def get_queryset(self):
         return super().get_queryset().select_related("party")
 
-    def for_billing_period(self, start: date, end: date):
-        """Return memberships overlapping the inclusive billing period."""
-        return active_during(self, start, end)
+    def for_billing_period(self, start: date, end: date, *, include_archived=False):
+        """Select invoice recipients, or all bearers for historical allocation."""
+        members = active_during(self, start, end)
+        return members if include_archived else members.filter(anonymized_at__isnull=True)
 
 
 class PartyKind(models.TextChoices):
@@ -381,6 +382,11 @@ class Party(models.Model):
     class Meta:
         ordering = ["sort_name", "first_name", "id"]
         verbose_name_plural = "parties"
+
+    @classmethod
+    def available(cls):
+        """Contact and role selection must never reuse an archived placeholder."""
+        return cls.objects.exclude(participations__anonymized_at__isnull=False)
 
     def clean(self):
         super().clean()
@@ -491,6 +497,7 @@ class Participant(models.Model):
     )
     valid_from = models.DateField()
     valid_to = models.DateField(null=True, blank=True)
+    anonymized_at = models.DateTimeField(null=True, blank=True, editable=False)
     notes = models.TextField(blank=True)
     allocation_weight = models.DecimalField(
         max_digits=12,
@@ -510,6 +517,12 @@ class Participant(models.Model):
     class Meta:
         ordering = ["party__sort_name", "party__first_name", "id"]
         base_manager_name = "objects"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(anonymized_at__isnull=True) | models.Q(user__isnull=True),
+                name="anonymized_participant_unlinked",
+            ),
+        ]
 
     for _name in PARTY_FACADE_FIELDS:
         locals()[_name] = _facade_property(_name)
@@ -579,8 +592,9 @@ class Participant(models.Model):
                 pending.setdefault(name, getattr(self._party_or_none(), name, ""))
         with transaction.atomic():
             writes_links = update_fields is None or {"user", "user_id", "party", "party_id"}.intersection(update_fields)
-            if writes_links:
-                previous = lock_participant_account(self, for_save=True, update_fields=update_fields)
+            # A stale partial save (including a facade write) must not restore
+            # contact details after anonymisation, even if the links are unchanged.
+            previous = lock_participant_account(self, for_save=True, update_fields=update_fields)
             if self.party_id is None:
                 party = Party(zev_id=self.zev_id, **pending)
                 party.save()

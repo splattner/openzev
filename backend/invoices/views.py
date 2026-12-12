@@ -143,6 +143,15 @@ def _deny_unless_status(request, invoice: Invoice, allowed, message: str, *, act
     return Response({"error": message}, status=status.HTTP_400_BAD_REQUEST)
 
 
+def _deny_email(request, invoice, allowed, message, *, action_type, denied_verb):
+    if invoice.participant.anonymized_at:
+        return Response({"error": "An archived participant cannot be emailed."}, status=status.HTTP_400_BAD_REQUEST)
+    denial = _deny_if_zev_disabled(request, invoice, action_type=action_type, denied_verb=denied_verb)
+    if denial is not None:
+        return denial
+    return _deny_unless_status(request, invoice, allowed, message, action_type=action_type, denied_verb=denied_verb)
+
+
 def _queue_generated_invoice_pdf(request, invoice):
     """PDF failures leave a committed invoice usable and recoverable."""
     try:
@@ -412,6 +421,9 @@ class InvoiceViewSet(
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        if participant.anonymized_at:
+            return Response({"code": "already_anonymized", "error": "This participant has been anonymised."},
+                            status=status.HTTP_409_CONFLICT)
         try:
             invoice = generate_invoice(
                 participant,
@@ -652,10 +664,7 @@ class InvoiceViewSet(
     def send_email(self, request, pk=None):
         """Queue an invoice PDF email to the participant."""
         invoice = self.get_object()
-        denial = _deny_if_zev_disabled(request, invoice, action_type="invoice.send_email", denied_verb="email send")
-        if denial is not None:
-            return denial
-        denial = _deny_unless_status(
+        denial = _deny_email(
             request, invoice, EMAILABLE_STATUSES, "Only approved or sent invoices can be emailed.",
             action_type="invoice.send_email", denied_verb="email send",
         )
@@ -976,10 +985,7 @@ class InvoiceViewSet(
     def retry_email(self, request, pk=None, email_log_id=None):
         """Retry sending a failed invoice email."""
         invoice = self.get_object()
-        denial = _deny_if_zev_disabled(request, invoice, action_type="invoice.retry_email", denied_verb="email retry")
-        if denial is not None:
-            return denial
-        denial = _deny_unless_status(
+        denial = _deny_email(
             request, invoice, EMAIL_RETRY_STATUSES, "Draft and cancelled invoices cannot be emailed.",
             action_type="invoice.retry_email", denied_verb="email retry",
         )
@@ -1101,7 +1107,7 @@ class InvoiceViewSet(
         if error:
             return error
 
-        approved = list(invoices.filter(status=InvoiceStatus.APPROVED))
+        approved = list(invoices.filter(status=InvoiceStatus.APPROVED, participant__anonymized_at__isnull=True))
         queued = 0
         skipped = 0
         for invoice in approved:

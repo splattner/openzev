@@ -605,6 +605,7 @@ def _dynamic_price_for_reading(
 def _billable_energy_types_by_reading(zev, period_start, period_end):
     """Energy types the batch engine can price for each (timestamp, reading resolution)."""
     start, end = period_window(period_start, period_end)
+    # Preflight needs a live recipient. Pricing still counts archived weights in the historical split.
     participant_rows = list(
         zev.participants.for_billing_period(period_start, period_end)
         .values_list("id", "valid_from", "valid_to", "allocation_weight")
@@ -1143,7 +1144,7 @@ def _participant_weight_windows(
 ) -> list[ParticipantWeightWindow]:
     """Weight windows for participants overlapping the inclusive period."""
     return list(
-        zev.participants.for_billing_period(period_start, period_end)
+        zev.participants.for_billing_period(period_start, period_end, include_archived=True)
         .values_list("valid_from", "valid_to", "allocation_weight")
     )
 
@@ -1568,8 +1569,9 @@ def lock_invoice_generation(zev_id: UUID, participant_id: UUID) -> None:
     # Link changes must wait before locking the ZEV row needed for numbering.
     lock_participant_links(zev_id, shared=True)
     lock_zev_key_share(zev_id)
-    # Lock even without an invoice. Select only the PK to avoid locking a shared party.
-    Participant.objects.select_for_update().values("pk").get(pk=participant_id)
+    # Even a stale batch must recheck the recipient without locking a shared party.
+    if not Participant.objects.filter(pk=participant_id, anonymized_at__isnull=True).select_for_update().exists():
+        raise ValueError("A removed or anonymised participant cannot receive new invoices.")
     lock_billing_inputs(zev_id)
 
 
@@ -1764,12 +1766,14 @@ def generate_invoices_for_zev(zev: Zev, period_start: date, period_end: date) ->
     A failure in the once-per-batch shared setup is reported as one such
     entry per participant, so the task's FAILED audit event is still written.
     """
-    participants = list(zev.participants.for_billing_period(period_start, period_end))
-    if not participants:
-        return BulkGenerationResult([], [])
+    participants = list(zev.participants.for_billing_period(period_start, period_end, include_archived=True))
+    # Archived members still count towards the historical allocation weights.
     weight_windows = [
         (p.valid_from, p.valid_to, p.allocation_weight) for p in participants
     ]
+    participants = [p for p in participants if p.anonymized_at is None]
+    if not participants:
+        return BulkGenerationResult([], [])
     # Shared setup is built once per ZEV-period. If it fails, nobody in the
     # batch can be billed — report that once per participant so the caller
     # and the audit trail see the same shape as N individual failures

@@ -146,6 +146,7 @@ when the capability changes; do not treat them as baselines.
 | Notification center | `2026-11-notification-center.md` |
 | Participant document inbox | `2026-11-participant-document-inbox.md` |
 | Participant data ZIP | [2026-12-participant-data-export.md](2026-12-participant-data-export.md) |
+| Participant retention and anonymisation | [2026-12-participant-retention.md](2026-12-participant-retention.md) |
 | Feasibility participant allocation | `2026-12-feasibility-participant-allocation.md` |
 | Feasibility operating break-even | `2026-12-feasibility-operating-break-even.md` |
 

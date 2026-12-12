@@ -1198,6 +1198,19 @@ class DynamicTariffTransferTests(TestCase):
         evidence = restored.invoices.get(invoice_number=invoice.invoice_number).dynamic_evidence
         self.assertCountEqual(evidence.values_list("source_id", flat=True), [market.pk, reference.pk])
 
+    def test_format_14_preserves_tariff_confirmation_without_anonymisation_markers(self):
+        raw, tariff, *_ = self._premium_archive()
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            participants = json.loads(archive.read("participants.json"))
+        for participant in participants:
+            del participant["anonymized_at"]
+        legacy = as_format_version(raw, 14, replace={"participants.json": participants})
+
+        result = import_archive(io.BytesIO(legacy), owner=self.importer, sections=["participants", "tariffs"])
+        restored = Zev.objects.get(pk=result["zev_id"])
+        self.assertTrue(restored.tariffs.get(name=tariff.name).feed_in_settlement_confirmed)
+        self.assertEqual(restored.participants.filter(anonymized_at__isnull=True).count(), len(participants))
+
     def _format_13(self, raw):
         with zipfile.ZipFile(io.BytesIO(raw)) as archive:
             tariffs = json.loads(archive.read("tariffs.json"))

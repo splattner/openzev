@@ -203,6 +203,7 @@ most 70 characters). Ordering `["sort_name", "first_name", "id"]`.
 | `user` | FK → `User` (`SET_NULL`, nullable) | Linked user account (optional) |
 | `valid_from` | `DateField` | Start of participation |
 | `valid_to` | `DateField` (nullable) | End of participation (open = active) |
+| `anonymized_at` | `DateTimeField` (nullable, non-editable) | Set once on anonymisation. `anonymized_participant_unlinked` requires a null `user` once set. |
 | `notes` | `TextField` | |
 | `allocation_weight` | `DecimalField(12, 4)`, `MinValueValidator(0.0001)` | Default `1`. Unitless relative weight for splitting a `COMMUNITY`-mode metering point's costs and a `weight`-keyed `SHARED_*` tariff (`SPEC-2026-08-shared-metering-points`) — never a percentage, per-mille, or Wertquote |
 | `created_at` | `DateTimeField` (auto) | |
@@ -1350,7 +1351,9 @@ read-only on `ZevSerializer` regardless of disabled state.
 `disabled_reason` are read-only — see §7.1a and
 `2026-03-admin-governance-and-settings.md` §4.3). Retrieve
 uses `ZevDetailSerializer` which nests `participants` (via
-`ParticipantSerializer`, many=True, read-only).
+`ParticipantSerializer`, many=True, read-only). Community detail and the
+participant list batch the same accounts, roles, meters, onboarding tokens
+and retention checks. Link actions read tokens afresh after writing.
 
 **Issuer:** `ZevSerializer` adds read-only `issuer` — `{party, display_name}`
 of the party holding the issuer role today, or `null` — read from the
@@ -1682,6 +1685,14 @@ Viewers retain annual statement exports only among these two job types.
 | Contract PDF (issue) | `/{id}/contract-pdf/` | POST | authenticated (self or admin/owner) | Issue or reuse the persisted versioned contract snapshot and stream it as PDF (see SPEC-2026-08-contract-pdf-redesign) |
 | Link account | `/{id}/link-account/` | POST | admin only | Link an existing non-admin account; it may already hold participant rows here or elsewhere (#761). An admin account → 400 |
 | Unlink account | `/{id}/unlink-account/` | POST | admin only | Detach the account and revoke its onboarding link in one transaction; refused if it would remove the last manager |
+| Anonymise | `/{id}/anonymize/` | POST | admin or `can_manage` | Confirm the full name, remove this ended membership's contact and revoke its access. Keep shared parties, independent accounts, dated roles and accounting history. |
+
+DELETE is reserved for mistaken entries without protected history. Anonymisation
+requires an ended membership with closed assignments and settled or cancelled
+invoices. The [retention spec](2026-12-participant-retention.md) defines
+blockers, the audit payload and restrictions on archived participants.
+These rows remain readable by authorised staff. Issued contracts can be read,
+while editing, linking accounts, onboarding and issuing contracts are refused.
 
 ### 8.4 Participant onboarding links
 
@@ -2092,7 +2103,8 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 | GET | `/grid-operators/` | IsAuthenticated | The official ElCom grid-operator list for the ZEV form picker — static reference data, **unpaginated** (see §3.4a) |
 | GET / POST | `/participants/` | IsAuthenticated, BaseZevScopedPermission | List/create participants |
 | GET | `/participants/geocoding-enabled/` | IsAuthenticated | `{enabled}` plus `tiles: {url, attribution}` only for admins and accounts with a viewable ZEV when enabled and valid ([buildings §7.7](2026-10-buildings-and-sites.md#77-map-participants-page-adr-0012-amended)). |
-| GET / PATCH / PUT / DELETE | `/participants/{id}/` | IsAuthenticated, BaseZevScopedPermission | Participant detail |
+| GET / PATCH / PUT / DELETE | `/participants/{id}/` | IsAuthenticated, BaseZevScopedPermission | Participant detail and guarded deletion (§8.3) |
+| POST | `/participants/{id}/anonymize/` | IsAuthenticated, BaseZevScopedPermission | Anonymise an ended membership (§8.3) |
 | POST | `/participants/{id}/send-onboarding-link/` | admin or `can_manage` | Email onboarding link |
 | POST | `/participants/{id}/onboarding-link/` | admin or `can_manage` | Copy onboarding link |
 | POST | `/participants/{id}/revoke-onboarding-link/` | admin or `can_manage` | Revoke onboarding link |
@@ -2238,6 +2250,8 @@ fields written through — `kind`, `title`, `first_name`, `last_name`,
   `[{id, role, valid_from, valid_to}]`, from the `party__roles` prefetch)
 - `metering_points` (read-only, nested `MeteringPointSerializer`)
 - `has_metering_point_assignment` (read-only, boolean)
+- `anonymized_at` (read-only, nullable datetime) and `has_issued_contract` (read-only, boolean)
+- `deletion_blocker` and `anonymization_blocker` (read-only, nullable reason codes in §8.3)
 
 **Validation:**
 - `user` field cannot be set directly ("Participant accounts are created

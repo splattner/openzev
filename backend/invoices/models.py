@@ -83,7 +83,7 @@ class Invoice(models.Model):
     # Unique per ZEV, not globally — see the Meta constraint below.
     invoice_number = models.CharField(max_length=50)
     zev = models.ForeignKey(Zev, on_delete=models.PROTECT, related_name="invoices")
-    participant = models.ForeignKey(Participant, on_delete=models.CASCADE, related_name="invoices")
+    participant = models.ForeignKey(Participant, on_delete=models.PROTECT, related_name="invoices")
     period_start = models.DateField()
     period_end = models.DateField()
     status = models.CharField(max_length=20, choices=InvoiceStatus.choices, default=InvoiceStatus.DRAFT)
@@ -287,7 +287,7 @@ class Credit(models.Model):
     credit_number = models.CharField(max_length=50)
     # PROTECT like Invoice.zev; ``zev/purge.py`` deletes credits first.
     zev = models.ForeignKey(Zev, on_delete=models.PROTECT, related_name="credits")
-    participant = models.ForeignKey(Participant, on_delete=models.CASCADE, related_name="credits")
+    participant = models.ForeignKey(Participant, on_delete=models.PROTECT, related_name="credits")
     kind = models.CharField(max_length=20, choices=CreditKind.choices)
     # Required for now; nullable so a goodwill credit can come later.
     source_invoice = models.ForeignKey(

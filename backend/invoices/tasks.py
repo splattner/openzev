@@ -42,6 +42,25 @@ def send_invoice_email_task(self, invoice_id: str, recipient_email: str = None):
         )
         return
 
+    def record_archived_skip():
+        record_audit_event(
+            action_category=AuditActionCategory.INVOICE,
+            action_type="invoice.email_task",
+            target_type="invoices.Invoice",
+            target=invoice,
+            target_id=str(invoice.pk),
+            target_display=invoice.invoice_number,
+            summary="Skipped invoice email for an archived membership.",
+            status=AuditEventStatus.DENIED,
+            source=AuditEventSource.CELERY,
+            metadata={"reason": "already_anonymized"},
+        )
+
+    # A queued retry can carry the old address even after the contact was removed.
+    if invoice.participant.anonymized_at:
+        record_archived_skip()
+        return
+
     # Ensure PDF exists
     if not invoice.pdf_file:
         try:
@@ -117,6 +136,12 @@ def send_invoice_email_task(self, invoice_id: str, recipient_email: str = None):
 
     subject = render_with_fallback(subject_tpl, defaults["subject"], template_ctx, on_error=_log_fallback)
     body = render_with_fallback(body_tpl, defaults["body"], template_ctx, on_error=_log_fallback)
+
+    # PDF rendering can take long enough for the membership to be archived.
+    # Dispatch starts here. Never hold a database lock across SMTP.
+    if Invoice.objects.filter(pk=invoice.pk, participant__anonymized_at__isnull=False).exists():
+        record_archived_skip()
+        return
 
     log = EmailLog.objects.create(
         invoice=invoice,

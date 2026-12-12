@@ -105,7 +105,7 @@ def _history_anchor(zev) -> date:
 
 def _billing_participant_ids(participants: Iterable[Participant], start: date, end: date) -> set[UUID]:
     """In-memory equivalent of participants.for_billing_period for the preloaded history."""
-    return {p.id for p in participants if is_active_during(p, start, end)}
+    return {p.id for p in participants if p.anonymized_at is None and is_active_during(p, start, end)}
 
 
 def resolve_cockpit_period(zev, today: date | None = None) -> tuple[date, date] | None:
@@ -122,7 +122,7 @@ def resolve_cockpit_period(zev, today: date | None = None) -> tuple[date, date] 
 
     participants = list(
         zev.participants.for_billing_period(anchor, today)
-        .select_related(None).only("id", "zev_id", "valid_from", "valid_to").order_by()
+        .select_related(None).only("id", "zev_id", "valid_from", "valid_to", "anonymized_at").order_by()
     )
 
     # Invoices cover only their exact (start, end) — a January invoice must
@@ -559,7 +559,7 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
     participants = {
         p.id: p
         for p in Participant.objects.filter(zev=zev).only(
-            "id", "valid_from", "valid_to", "allocation_weight", "party",
+            "id", "valid_from", "valid_to", "allocation_weight", "party", "anonymized_at",
             *(f"party__{name}" for name in PARTY_NAME_FIELDS),
         )
     }
