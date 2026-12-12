@@ -125,6 +125,7 @@ class ChargeViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScopedQuer
         serializer.is_valid(raise_exception=True)
         data = serializer.validated_data
         self.assert_within_scope(data)
+        serializer.check_recipients(serializer.resolve(data))
         zev = data["zev"]
         bearers = charge_rules.bearers_for(
             zev, data["charge_date"], data.get("allocation", "all_participants"), data.get("participants", []),

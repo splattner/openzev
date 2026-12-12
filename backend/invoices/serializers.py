@@ -1,6 +1,8 @@
 from decimal import Decimal
 
+from django.db import transaction
 from rest_framework import serializers
+from allocation.validity import active_on
 from zev import access
 from zev.models import Participant
 from . import charges as charge_rules
@@ -506,6 +508,30 @@ class ChargeSerializer(serializers.ModelSerializer):
             )
         state.update({key: attrs[key] for key in state if key in attrs})
         return state
+
+    def check_recipients(self, state):
+        members = state["zev"].participants
+        if state["allocation"] == ChargeAllocation.ALL_PARTICIPANTS:
+            unavailable = active_on(members, state["charge_date"]).filter(anonymized_at__isnull=False).exists()
+        else:
+            # A previously selected member can also have been deleted while we waited.
+            selected = {p.pk for p in state["participants"]}
+            unavailable = members.filter(pk__in=selected, anonymized_at__isnull=True).count() != len(selected)
+        if unavailable:
+            raise serializers.ValidationError({
+                "participants": ["A removed or anonymised participant cannot be billed. Choose the participants to charge."],
+            })
+
+    @transaction.atomic
+    def save(self, **kwargs):
+        # The departure workflow holds this same ZEV lock while checking
+        # outstanding shares. Resolve PATCH defaults again after waiting.
+        zev = self.instance.zev if self.instance else self.validated_data["zev"]
+        access.lock_zevs(zev)
+        if self.instance:
+            self.instance.refresh_from_db()
+        self.check_recipients(self.resolve(self.validated_data))
+        return super().save(**kwargs)
 
     def validate(self, attrs):
         state = self.resolve(attrs)

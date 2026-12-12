@@ -728,7 +728,7 @@ export interface Participant {
     id: string
     anonymized_at?: string | null
     deletion_blocker?: 'accounting_history' | 'participant_history' | 'already_anonymized' | null
-    anonymization_blocker?: 'not_ended' | 'open_assignments' | 'open_invoices' | 'managing_role' | 'already_anonymized' | null
+    anonymization_blocker?: 'not_ended' | 'open_assignments' | 'open_invoices' | 'unbilled_charges' | 'managing_role' | 'already_anonymized' | null
     has_issued_contract?: boolean
     zev: string
     user: number | null
@@ -960,6 +960,7 @@ export interface SupplementarySource {
     /** `null` for a ZEV-held source. */
     participant: string | null
     participant_name: string | null
+    participant_anonymized_at?: string | null
     provides_history: boolean
     provides_live: boolean
     provides_forecast: boolean

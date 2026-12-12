@@ -1,10 +1,14 @@
 """Rules for removing a mistaken entry or anonymising one ended membership."""
 
+from datetime import date
+
 from django.db.models import Case, CharField, Exists, F, OuterRef, Q, Value, When
+from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from inbox.models import DeliveredDocument
-from invoices.models import Charge, ContractIssue, Credit, Invoice, InvoiceAccessToken, InvoiceStatus
+from invoices.charges import CHARGE_SORT_ORDER
+from invoices.models import Charge, ChargeAllocation, ContractIssue, Credit, Invoice, InvoiceAccessToken, InvoiceStatus
 from metering.models import SupplementarySource
 
 from . import onboarding
@@ -18,6 +22,7 @@ REFUSALS = {
     "not_ended": "Anonymisation requires an ended membership. The last day is inclusive.",
     "open_assignments": "Close all meter assignments within the membership dates first.",
     "open_invoices": "Resolve all draft, approved and sent invoices before anonymising this participant.",
+    "unbilled_charges": "Settle the participant's one-off charges or correct their allocation first.",
     "managing_role": "This account manages the community through this membership. Arrange the role handover first.",
     "confirmation_mismatch": "Type the participant's current full name to confirm anonymisation.",
 }
@@ -35,6 +40,21 @@ def with_retention(queryset):
     today = timezone.localdate()
     invoices = Invoice.objects.filter(participant_id=participant)
     assignments = MeteringPointAssignment.objects.filter(participant_id=participant)
+    # A cancelled invoice or a draft generated before the charge changed
+    # cannot establish settlement. Charge lines are frozen at generation.
+    settled = Invoice.objects.filter(
+        participant_id=OuterRef(OuterRef("pk")), status=InvoiceStatus.PAID,
+        period_start__lte=OuterRef("charge_date"), period_end__gte=OuterRef("charge_date"),
+        created_at__gte=OuterRef("updated_at"), items__sort_order=CHARGE_SORT_ORDER,
+    )
+    # All-participant charges have no explicit participant links. Removing a
+    # bearer would quietly redistribute their share to the others.
+    during_membership = Charge.objects.filter(
+        zev_id=OuterRef("zev_id"), charge_date__gte=OuterRef("valid_from"),
+        charge_date__lte=Coalesce(OuterRef("valid_to"), date.max),
+    )
+    everyone = Q(allocation=ChargeAllocation.ALL_PARTICIPANTS)
+    unbilled = during_membership.filter(everyone | Q(participants=participant)).filter(~Exists(settled))
     managing_role = ZevPartyRole.objects.filter(
         party_id=OuterRef("party_id"), role__in=MANAGING_ROLES,
     ).exclude(valid_to__lt=today)
@@ -49,6 +69,7 @@ def with_retention(queryset):
                  then=Value("accounting_history")),
             When(
                 Exists(assignments) | Exists(Charge.participants.through.objects.filter(participant_id=participant))
+                | Exists(during_membership.filter(everyone))
                 | Exists(SupplementarySource.objects.filter(participant_id=participant))
                 | Q(has_issued_contract=True)
                 | Exists(DeliveredDocument.objects.filter(participant_id=participant)),
@@ -65,6 +86,7 @@ def with_retention(queryset):
             )), then=Value("open_assignments")),
             When(Exists(invoices.exclude(status__in=[InvoiceStatus.PAID, InvoiceStatus.CANCELLED])),
                  then=Value("open_invoices")),
+            When(Exists(unbilled), then=Value("unbilled_charges")),
             When(
                 Q(user__isnull=False) & ~Q(party__user=F("user")) & Exists(managing_role) & ~Exists(other_link),
                 then=Value("managing_role"),

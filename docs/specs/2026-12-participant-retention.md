@@ -66,22 +66,19 @@ applicable reason for each action wins.
 |---|---|---|
 | `already_anonymized` | Both | `anonymized_at` is set |
 | `accounting_history` | Delete | Any invoice or credit |
-| `participant_history` | Delete | Any meter assignment, selected charge, personal energy source, issued contract or delivered document |
+| `participant_history` | Delete | Any meter assignment, selected charge, all-participant charge dated during membership, personal energy source, issued contract or delivered document |
 | `not_ended` | Anonymise | Missing, current, future or invalid end date |
 | `open_assignments` | Anonymise | An assignment has no end or extends outside the membership |
 | `open_invoices` | Anonymise | Any invoice outside paid and cancelled |
+| `unbilled_charges` | Anonymise | A one-off charge applies on a membership date without a settled share (§6) |
 | `managing_role` | Anonymise | A current or future issuer or representative role derives the linked user's access only through this membership. Preserve a direct party link or another participation linking the same account to that party |
 | `confirmation_mismatch` | Anonymise request only | Missing or incorrect confirmation |
 
 - `DELETE /api/v1/zev/participants/{id}/` returns 204 for a mistaken entry
-  without history. Refuse invoices or credits, assignments, selected charges,
-  supplementary sources, contract issues, delivered documents and archived rows.
+  without history.
 - `POST /api/v1/zev/participants/{id}/anonymize/` requires `confirm_name`
   as a nonempty string matching the current `full_name` after trimming outer
-  whitespace, case sensitive. Require a valid inclusive end date
-  before today in Zurich, assignments ending within the membership and no
-  draft, approved or sent invoices. Settle or cancel open invoices first.
-  Paid and cancelled records remain. Refuse a second request.
+  whitespace, case sensitive. The end date is inclusive in Zurich.
 - The listed refusals return 400 with `code` and an English `detail` fallback.
   Independent permission, concurrency and last-manager guards retain their
   existing error responses. Anonymisation returns 200 with `id` (UUID),
@@ -105,12 +102,23 @@ in these records, including operator document titles
 Do not render replacement PDFs or change delivered titles. The old printed QR
 links stop resolving. Existing staff access, grants and any separate login
 remain. Anonymisation cannot recall messages already in transit. Prevent
-new drafts, public access, retries and new manager deliveries. Keep historical
-allocation weights in batch pricing even when skipping archived recipients.
-Assignment writes lock both old and new holders and refuse archived rows. The
-assignment and invoice serializers expose `participant_anonymized_at` so clients
-can hide the corresponding controls. Whole-community purge and the independent
-invoice workflow retain their own permissions and confirmation rules.
+new drafts, public access, retries and new manager deliveries.
+
+- Keep historical allocation weights and [one-off charge](2026-10-variable-charges.md)
+  splits. For every all-participant or selected charge in the membership window,
+  require a paid invoice covering its date, generated since the charge's last
+  change and carrying a charge line. A cancellation alone leaves the share open.
+  Charge writes take the same ZEV lock as removal before checking recipients.
+- [Contract issuance](2026-08-contract-pdf-redesign.md) rechecks the membership
+  under the ZEV lock. Manager deliveries lock recipients before writing or
+  superseding inbox rows. Source updates and token changes read the holder
+  after locking the source and cannot reconnect an archived membership.
+- [Assignment writes and meter deletion](2026-03-metering-point-management.md)
+  lock holders before assignments. Deleting a meter cannot
+  cascade into an archived assignment, even without readings. The assignment,
+  source and invoice serializers expose `participant_anonymized_at` so clients
+  can hide the corresponding controls. Whole-community purge and the independent
+  invoice workflow retain their own permissions and confirmation rules.
 
 ## 7. Frontend
 
@@ -127,7 +135,8 @@ all four locales and the user guide.
   queryset and API boundaries, credits without invoices, mistaken entries,
   assignments and deliveries, dates and draft rules, confirmation, stale
   writes, audit rollback, shared identities and roles, permissions, billing,
-  source disconnection, archived documents, bearer links and transfer.
+  charge shares, source disconnection, archived documents, stale recipients,
+  meter deletion, replacement previews, bearer links and transfer.
 - `test_purge_removes_protected_invoice_and_payments` covers intentional
   disabled-community purge.
 - `participant-row-menu.test.ts` covers the two independent actions, reasons

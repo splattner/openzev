@@ -481,7 +481,7 @@ export function useInvoiceActions({
         }
 
         // Cancelled rows already offer generation or conflict review as primary.
-        if (invoice.status === 'draft') {
+        if (invoice.status === 'draft' && !invoice.participant_anonymized_at) {
             const eligibility = row.generation_eligibility
             const destination =
                 eligibility && eligibility.state !== 'eligible' ? eligibility.invoice_id : null

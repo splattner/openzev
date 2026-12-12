@@ -61,6 +61,12 @@ async function click(node: HTMLButtonElement) {
 }
 
 describe('invoice correction resolution', () => {
+    it('does not preview or offer a replacement after anonymisation', async () => {
+        const { container } = await mount({ ...base, status: 'cancelled', participant_anonymized_at: '2026-03-01T12:00:00Z' })
+        expect(api.preview).not.toHaveBeenCalled()
+        expect(container.querySelector('button')).toBeNull()
+    })
+
     it('replaces an unpaid issued invoice with one confirmation and one request', async () => {
         const replacement = { ...base, id: 'inv-2', status: 'draft', needs_data_review: false }
         api.replace.mockResolvedValue(replacement)

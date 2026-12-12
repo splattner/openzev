@@ -160,6 +160,7 @@ class AuditSummaryParityTests(TestCase):
 
     def test_participant_destroy_summary(self):
         auth(self.client, self.admin)
+        self.assignment.delete()  # Only a mistaken entry without history can be deleted.
         participant_id = self.participant.id
         full_name = self.participant.full_name
         resp = self.client.delete(f"/api/v1/zev/participants/{participant_id}/")

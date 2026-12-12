@@ -11,18 +11,23 @@ from django.db import transaction
 from django.db.models import ProtectedError
 from django.test import TestCase
 from django.utils import timezone
+from rest_framework.exceptions import ValidationError as ApiValidationError
 from rest_framework.test import APIClient
 
 from accounts.models import UserRole
 from audit.models import AuditEvent
 from inbox.issuing import current_participants
+from inbox.models import DocumentKind
+from inbox.services import deliver, supersede
 from inbox.test_helpers import PDF, deliver_operator_document, make_contract_issue
 from invoices import access_tokens
+from invoices.contract_pdf import issue_contract_pdf
 from invoices.engine import generate_invoice, generate_invoices_for_zev
-from invoices.models import Credit, Invoice, InvoiceItem, InvoiceStatus, Payment
+from invoices.models import Charge, ChargeAllocation, Credit, Invoice, InvoiceItem, InvoiceStatus, Payment
 from invoices.tasks import send_invoice_email_task
 from invoices.test_helpers import make_invoice
 from metering.models import MeterReading, SupplementarySource
+from metering.supplementary.testing import SOURCES_URL, enable_feature
 from testing.helpers import authenticate, create_managed_zev, make_user
 
 from . import access, onboarding
@@ -37,6 +42,7 @@ from .transfer import import_archive
 PARTICIPANTS = "/api/v1/zev/participants/"
 ASSIGNMENTS = "/api/v1/zev/metering-point-assignments/"
 DOCUMENTS = "/api/v1/inbox/documents/"
+CHARGES = "/api/v1/invoices/charges/"
 START, END = date(2025, 1, 1), date(2025, 1, 31)
 
 
@@ -105,6 +111,7 @@ class ParticipantRetentionTests(TestCase):
         self.refused(self.client.delete(self.url), "accounting_history")
 
     def test_mistaken_entry_can_be_deleted(self):
+        Charge.objects.create(zev=self.zev, description="Later", amount_chf=100, charge_date=END + timedelta(days=1))
         self.assertIsNone(self.client.get(self.url).json()["deletion_blocker"])
         self.assertEqual(self.client.delete(self.url).status_code, 204)
         self.assertFalse(Participant.objects.filter(pk=self.member.pk).exists())
@@ -116,6 +123,15 @@ class ParticipantRetentionTests(TestCase):
         assignment.delete()
         deliver_operator_document(self.member)
         self.refused(self.client.delete(self.url), "participant_history")
+
+    def test_meter_without_readings_cannot_cascade_into_an_archived_assignment(self):
+        assignment = self.assignment()
+        meter = assignment.metering_point
+        self.assertEqual(self.anonymize().status_code, 200)
+        self.assertEqual(self.client.delete(f"/api/v1/zev/metering-points/{meter.pk}/").status_code, 400)
+        with self.assertRaises(ValidationError), transaction.atomic():
+            MeteringPoint.objects.filter(pk=meter.pk).delete()
+        self.assertTrue(MeteringPointAssignment.objects.filter(pk=assignment.pk).exists())
 
     def test_must_end_membership_and_assignments_before_anonymizing(self):
         for end in (None, timezone.localdate(), timezone.localdate() + timedelta(days=1)):
@@ -140,6 +156,46 @@ class ParticipantRetentionTests(TestCase):
         self.assertEqual(self.anonymize().status_code, 200)
         self.assertTrue(Invoice.objects.filter(pk=invoice.pk).exists())
 
+    def test_archived_cancelled_invoice_cannot_be_previewed_or_replaced(self):
+        invoice = self.invoice(InvoiceStatus.CANCELLED)
+        self.assertEqual(self.anonymize().status_code, 200)
+        for action in ("calculation-preview", "replace"):
+            response = self.client.post(f"/api/v1/invoices/invoices/{invoice.pk}/{action}/")
+            self.assertEqual(response.status_code, 409, response.content)
+            self.assertEqual(response.json()["code"], "already_anonymized")
+        self.assertEqual(self.member.invoices.get().status, InvoiceStatus.CANCELLED)
+
+    def test_all_and_selected_shares_require_settlement_and_keep_the_historical_split(self):
+        other = Participant.objects.create(zev=self.zev, valid_from=START, last_name="Meier")
+        charge = Charge.objects.create(zev=self.zev, description="Repair", amount_chf=100, charge_date=END)
+        self.refused(self.client.delete(self.url), "participant_history")
+        self.refused(self.client.delete(f"{PARTICIPANTS}{other.pk}/"), "participant_history")
+        self.assertEqual(self.client.get(self.url).json()["anonymization_blocker"], "unbilled_charges")
+        self.refused(self.anonymize(), "unbilled_charges")
+        charge.allocation = ChargeAllocation.SELECTED_PARTICIPANTS
+        charge.save()
+        charge.participants.set([self.member, other])
+        self.refused(self.anonymize(), "unbilled_charges")
+        invoice = generate_invoice(self.member, START, END)
+        self.assertEqual(invoice.items.get().total_chf, 50)
+        Invoice.objects.filter(pk=invoice.pk).update(status=InvoiceStatus.CANCELLED)
+        self.refused(self.anonymize(), "unbilled_charges")
+        Invoice.objects.filter(pk=invoice.pk).update(status=InvoiceStatus.PAID)
+        self.assertEqual(self.anonymize().status_code, 200)
+        self.assertEqual(generate_invoice(other, START, END).items.get().total_chf, 50)
+
+    def test_new_charges_cannot_allocate_to_an_archived_member(self):
+        self.assertEqual(self.anonymize().status_code, 200)
+        payload = {"zev": self.zev.pk, "description": "Repair", "amount_chf": "100.00", "charge_date": END}
+        for selection in ({}, {"allocation": "selected_participants", "participants": [self.member.pk]}):
+            for url in (CHARGES, CHARGES + "preview/"):
+                response = self.client.post(url, {**payload, **selection}, format="json")
+                self.assertEqual(response.status_code, 400, response.content)
+                self.assertIn("participants", response.json())
+        later = self.client.post(CHARGES, {**payload, "charge_date": END + timedelta(days=1)}, format="json")
+        self.assertEqual(later.status_code, 201, later.content)
+        self.assertEqual(self.client.patch(f"{CHARGES}{later.data['id']}/", {"charge_date": END}).status_code, 400)
+
     def test_confirmation_required_and_repeat_or_reactivation_refused(self):
         for payload in ({}, {"confirm_name": True}, {"confirm_name": "Someone else"}):
             self.refused(self.client.post(self.url + "anonymize/", payload, format="json"), "confirmation_mismatch")
@@ -160,8 +216,11 @@ class ParticipantRetentionTests(TestCase):
             self.member.save()
         with self.assertRaises(ValidationError):
             self.member.save(update_fields=["email"])
+        with self.assertRaises(ValidationError):
+            self.member.save(update_fields=["notes"])
         self.member.refresh_from_db()
         self.assertIsNone(self.member.user_id)
+        self.assertEqual(self.member.notes, "")
 
     def test_anonymization_keeps_evidence_revokes_links_and_audits_without_old_identity(self):
         member = self.member
@@ -301,6 +360,42 @@ class ParticipantRetentionTests(TestCase):
         with patch("invoices.tasks.EmailMessage") as message:
             send_invoice_email_task(str(invoice.pk), self.account.email)
             message.assert_not_called()
+
+    def test_previously_loaded_recipient_cannot_receive_a_contract_or_supersede_a_report(self):
+        report = dict(participant=self.member, kind=DocumentKind.TARIFF_OVERVIEW, title="Tariffs", body=PDF)
+        original, _ = deliver(**report)
+        letter = deliver_operator_document(self.member)
+        self.assertEqual(self.anonymize().status_code, 200)
+        # All three callers loaded the recipient before the departure.
+        with self.assertRaises(ValidationError):
+            issue_contract_pdf(self.member, issued_by=self.manager)
+        with self.assertRaises(ApiValidationError):
+            deliver(**report)
+        with self.assertRaises(ApiValidationError):
+            supersede(original, letter)
+        with self.assertRaises(ApiValidationError):
+            deliver_operator_document(self.member)
+        original.refresh_from_db()
+        self.assertIsNone(original.superseded_at)
+        self.assertEqual(original.file.read(), PDF)
+        self.assertFalse(self.member.contract_issues.exists())
+
+    def test_archived_source_cannot_be_reenabled_edited_or_issued_a_new_token(self):
+        enable_feature()
+        source = SupplementarySource.objects.create(
+            metering_point=self.assignment().metering_point, participant=self.member, provider="push", label="Mila",
+        )
+        source.issue_push_token()
+        source.save()
+        self.assertEqual(self.anonymize().status_code, 200)
+        url = f"{SOURCES_URL}{source.pk}/"
+        self.assertTrue(self.client.get(url).json()["participant_anonymized_at"])
+        self.assertEqual(self.client.patch(url, {"enabled": True}, format="json").status_code, 400)
+        authenticate(self.client, self.admin)
+        self.assertEqual(self.client.patch(url, {"label": "Mila"}).status_code, 400)
+        self.assertEqual(self.client.post(url + "rotate-push-token/").status_code, 400)
+        source.refresh_from_db()
+        self.assertFalse(source.enabled or source.push_token_hash or source.label)
 
     def test_disconnected_solar_manager_source_is_valid_without_its_installation_id(self):
         point = self.assignment().metering_point

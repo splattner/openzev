@@ -20,6 +20,7 @@ from django.http import Http404
 from rest_framework import mixins, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
+from rest_framework.generics import get_object_or_404
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -134,6 +135,17 @@ class SupplementarySourceViewSet(
     def _refuse_if_zev_disabled(self, source):
         self.assert_target_not_disabled(source)
 
+    def _locked_connection(self):
+        # Anonymisation disconnects the source under this row lock. Read the
+        # holder separately after any wait, not from a pre-lock joined snapshot.
+        rows = self.filter_queryset(self.get_queryset()).select_related(None).select_for_update(of=("self",))
+        source = get_object_or_404(rows, pk=self.kwargs["pk"])
+        self.check_object_permissions(self.request, source)
+        self._refuse_if_zev_disabled(source)
+        if source.participant_id and source.participant.anonymized_at:
+            raise ValidationError({"detail": "This source belongs to an archived membership and can no longer be changed."})
+        return source
+
     # ---- create / update / delete ----
 
     def create(self, request, *args, **kwargs):
@@ -166,15 +178,14 @@ class SupplementarySourceViewSet(
             raise ValidationError({"detail": "This ZEV is disabled. Ask an admin to re-enable it first."})
 
     def partial_update(self, request, *args, **kwargs):
-        source = self.get_object()
-        self._refuse_if_zev_disabled(source)
-        serializer = self.get_serializer(source, data=request.data, partial=True)
-        serializer.is_valid(raise_exception=True)
-        before = build_instance_snapshot(source, TRACKED_FIELDS)
-        was_enabled = source.enabled
-        had_history = source.provides_history
-        had_forecast = source.provides_forecast
         with transaction.atomic():
+            source = self._locked_connection()
+            serializer = self.get_serializer(source, data=request.data, partial=True)
+            serializer.is_valid(raise_exception=True)
+            before = build_instance_snapshot(source, TRACKED_FIELDS)
+            was_enabled = source.enabled
+            had_history = source.provides_history
+            had_forecast = source.provides_forecast
             source = serializer.save()
             changes = build_diff(before, build_instance_snapshot(source, TRACKED_FIELDS), TRACKED_FIELDS)
             _audit(
@@ -333,9 +344,8 @@ class SupplementarySourceViewSet(
     @action(detail=True, methods=["post"])
     def disconnect(self, request, pk=None):
         """Stop syncing and drop the credential or token; the readings are kept."""
-        source = self.get_object()
-        self._refuse_if_zev_disabled(source)
         with transaction.atomic():
+            source = self._locked_connection()
             source.disconnect()
             source.save()
             _audit(
@@ -457,11 +467,10 @@ class SupplementarySourceViewSet(
     @action(detail=True, methods=["post"], url_path="rotate-push-token")
     def rotate_push_token(self, request, pk=None):
         """Issue a new push token, returned once. The old one stops working at once."""
-        source = self.get_object()
-        self._refuse_if_zev_disabled(source)
-        if source.provider != "push":
-            raise ValidationError({"detail": "Only push sources have a push token."})
         with transaction.atomic():
+            source = self._locked_connection()
+            if source.provider != "push":
+                raise ValidationError({"detail": "Only push sources have a push token."})
             token = source.issue_push_token()
             if not source.enabled:
                 # Asking for a fresh token is asking to receive again.
@@ -476,14 +485,13 @@ class SupplementarySourceViewSet(
     @action(detail=True, methods=["post"], url_path="revoke-push-token")
     def revoke_push_token(self, request, pk=None):
         """Drop the push token. The source and its readings stay; rotate issues a new token."""
-        source = self.get_object()
-        self._refuse_if_zev_disabled(source)
-        if source.provider != "push":
-            raise ValidationError({"detail": "Only push sources have a push token."})
-        if not source.push_token_prefix:
-            raise ValidationError({"detail": "This source has no push token."})
-        prefix = source.push_token_prefix
         with transaction.atomic():
+            source = self._locked_connection()
+            if source.provider != "push":
+                raise ValidationError({"detail": "Only push sources have a push token."})
+            if not source.push_token_prefix:
+                raise ValidationError({"detail": "This source has no push token."})
+            prefix = source.push_token_prefix
             source.revoke_push_token()
             source.save()
             _audit(

@@ -2369,6 +2369,7 @@ export const fr = {
                 not_ended: 'La participation doit être terminée. Le dernier jour est inclus.',
                 open_assignments: 'Clôturez toutes les affectations de points de mesure dans les dates de participation.',
                 open_invoices: 'Réglez ou annulez d’abord les factures en brouillon, approuvées et envoyées.',
+                unbilled_charges: 'Réglez d’abord les frais supplémentaires de ce participant ou corrigez leur répartition.',
                 managing_role: 'Transférez d’abord le rôle d’émetteur ou de représentant.',
                 confirmation_mismatch: 'Le nom ne correspond pas. Vérifiez le nom actuel et réessayez.',
             },
@@ -2467,6 +2468,7 @@ export const fr = {
             },
             errors: {
                 dateOutside: 'Choisissez une date dans la période.',
+                archivedParticipant: 'Cette répartition inclut un participant anonymisé. Choisissez qui doit payer.',
                 description: 'Saisissez une description.',
                 amount: 'Saisissez un montant supérieur à zéro.',
                 participants: 'Choisissez au moins un participant.',
@@ -3228,6 +3230,7 @@ export const fr = {
             removeAssignmentFor: 'Supprimer l’affectation de {{name}}',
             moreActionsFor: 'Autres actions pour {{meterId}}',
             deleteNeedsNoHistory: 'Impossible tant qu’il contient des mesures ou une source d’énergie connectée.',
+            deleteArchivedAssignment: 'Ce point de mesure est lié à un participant anonymisé. Il est conservé pour l’historique de facturation.',
             summary: {
                 total: 'Tous',
                 active: 'Actifs',
@@ -4878,6 +4881,7 @@ export const fr = {
         ownSystemValue: 'Système propre : {{value}}',
         never: 'jamais',
         disconnectedNote: 'Cette source est déconnectée : plus aucune nouvelle donnée n\'arrive et l\'accès enregistré est supprimé. Les données déjà collectées sont conservées.',
+        archivedNote: 'Le participant a été anonymisé. La source reste déconnectée et les mesures sont conservées.',
         status: {
             pending: 'En attente des premières données',
             error: 'Problème',

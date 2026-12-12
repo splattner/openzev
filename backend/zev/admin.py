@@ -87,7 +87,9 @@ class MeteringPointAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return super().has_delete_permission(request, obj) and (
-            obj is None or not obj.has_reading_history()
+            obj is None or not (
+                obj.has_reading_history() or obj.assignments.filter(participant__anonymized_at__isnull=False).exists()
+            )
         )
 
     def get_readonly_fields(self, request, obj=None):

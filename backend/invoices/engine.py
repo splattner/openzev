@@ -334,6 +334,22 @@ def _billable_readings(
                     yield BillableReading(ts, day, kwh, is_production, reading_resolution)
 
 
+class InvoiceParticipantUnavailable(ValueError):
+    def as_dict(self):
+        return {"code": "already_anonymized", "error": str(self)}
+
+
+def require_invoice_recipient(participant_id, *, preview=False):
+    # Even a stale batch or replacement must recheck the marker under lock.
+    # A calculation preview is read-only and does not reserve the participant.
+    rows = Participant.objects.filter(pk=participant_id, anonymized_at__isnull=True)
+    if not preview:
+        # Exclude the manager's party join so other memberships can be billed concurrently.
+        rows = rows.select_related(None).select_for_update()
+    if not rows.exists():
+        raise InvoiceParticipantUnavailable("A removed or anonymised participant cannot receive new invoices.")
+
+
 class InvoiceNotReplaceableError(ValueError):
     """An overlapping invoice keeps the period from being generated."""
 
@@ -1569,9 +1585,7 @@ def lock_invoice_generation(zev_id: UUID, participant_id: UUID) -> None:
     # Link changes must wait before locking the ZEV row needed for numbering.
     lock_participant_links(zev_id, shared=True)
     lock_zev_key_share(zev_id)
-    # Even a stale batch must recheck the recipient without locking a shared party.
-    if not Participant.objects.filter(pk=participant_id, anonymized_at__isnull=True).select_for_update().exists():
-        raise ValueError("A removed or anonymised participant cannot receive new invoices.")
+    require_invoice_recipient(participant_id)
     lock_billing_inputs(zev_id)
 
 
@@ -1598,6 +1612,7 @@ def generate_invoice(
         generation_context.validate_for(participant, period_start, period_end)
     if preview:
         lock_zev_key_share(participant.zev_id)
+        require_invoice_recipient(participant.pk, preview=True)
         # Price the same readings whose intervals the preview validates.
         lock_billing_inputs(participant.zev_id)
     else:

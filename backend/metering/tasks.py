@@ -387,6 +387,10 @@ def disable_orphaned_supplementary_sources() -> dict:
                 continue
             reason, text = "assignment_ended", "the tenancy has ended"
         with transaction.atomic():
+            # A concurrent departure may already have scrubbed the source.
+            source = SupplementarySource.objects.select_for_update().filter(pk=source.pk, enabled=True).first()
+            if source is None:
+                continue
             source.disconnect()
             source.save()
             _audit_best_effort(

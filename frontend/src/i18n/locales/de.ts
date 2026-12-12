@@ -2369,6 +2369,7 @@ export const de = {
                 not_ended: 'Die Teilnahme muss beendet sein. Der letzte Tag zählt noch dazu.',
                 open_assignments: 'Beenden Sie alle Messpunktzuweisungen innerhalb der Teilnahmedauer.',
                 open_invoices: 'Schliessen Sie Entwürfe sowie freigegebene und versendete Rechnungen zuerst ab oder stornieren Sie diese.',
+                unbilled_charges: 'Rechnen Sie zuerst die Zusatzkosten für diese Teilnahme ab oder korrigieren Sie die Aufteilung.',
                 managing_role: 'Übergeben Sie zuerst die Rolle des Rechnungsstellers oder der Vertretung.',
                 confirmation_mismatch: 'Der Name stimmt nicht überein. Prüfen Sie den aktuellen Namen und versuchen Sie es erneut.',
             },
@@ -2467,6 +2468,7 @@ export const de = {
             },
             errors: {
                 dateOutside: 'Wählen Sie ein Datum innerhalb der Periode.',
+                archivedParticipant: 'Die Aufteilung umfasst eine anonymisierte Teilnahme. Wählen Sie aus, wer die Kosten trägt.',
                 description: 'Beschreibung eingeben.',
                 amount: 'Betrag grösser als null eingeben.',
                 participants: 'Mindestens einen Teilnehmenden wählen.',
@@ -3228,6 +3230,7 @@ export const de = {
             removeAssignmentFor: 'Zuweisung für {{name}} entfernen',
             moreActionsFor: 'Aktionen für {{meterId}}',
             deleteNeedsNoHistory: 'Nicht möglich, solange Messwerte oder eine verbundene Energiequelle vorhanden sind.',
+            deleteArchivedAssignment: 'Dieser Messpunkt ist einer anonymisierten Teilnahme zugewiesen und bleibt für die Abrechnungshistorie erhalten.',
             summary: {
                 total: 'Alle',
                 active: 'Aktiv',
@@ -4878,6 +4881,7 @@ export const de = {
         ownSystemValue: 'Eigenes System: {{value}}',
         never: 'nie',
         disconnectedNote: 'Diese Quelle ist getrennt: Es kommen keine neuen Daten und der gespeicherte Zugang ist gelöscht. Bereits gesammelte Daten bleiben erhalten.',
+        archivedNote: 'Die Teilnahme wurde anonymisiert. Die Quelle bleibt getrennt und die Messwerte bleiben erhalten.',
         status: {
             pending: 'Wartet auf erste Daten',
             error: 'Problem',

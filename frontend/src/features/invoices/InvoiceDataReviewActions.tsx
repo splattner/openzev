@@ -35,9 +35,10 @@ export function InvoiceDataReviewActions({ invoice, canManage, onChanged }: {
     const { scope, assertWritable, isCurrent } = useWriteScope({
         selectedZevId: invoice.zev, accountId: user?.id, scopeKey: invoice.id, canWrite: canManage,
     }, t('common.error'))
-    const canReplace = (invoice.status === 'approved' || invoice.status === 'sent')
+    const canReplace = !invoice.participant_anonymized_at && (invoice.status === 'approved' || invoice.status === 'sent')
         && invoice.payments?.length === 0 && Number(invoice.paid_chf ?? 0) === 0
-    const canGenerate = invoice.status === 'draft' || (invoice.status === 'cancelled' && !invoice.replaced_by)
+    const canGenerate = !invoice.participant_anonymized_at
+        && (invoice.status === 'draft' || (invoice.status === 'cancelled' && !invoice.replaced_by))
     const preview = useQuery({
         queryKey: queryKeys.invoices.calculationPreview(invoice.id),
         queryFn: ({ signal }) => previewInvoiceCalculation(invoice.id, signal),

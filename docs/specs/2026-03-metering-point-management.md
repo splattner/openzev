@@ -395,12 +395,20 @@ The `MeteringPointAssignmentViewSet` queryset uses `select_related("metering_poi
 | `id`, `created_at`, `updated_at` | Read-only | Auto-generated |
 | `participant_anonymized_at` | Read-only | Nullable `participant.anonymized_at` |
 
-The assignment API locks the old and new participant on changes and refuses
+The assignment API locks both holders in primary-key order, then locks and
+reloads the assignment. A concurrent move or removal returns 400. It refuses
 creation, reassignment, edits or deletion involving an anonymised membership
 (400). The form omits these participants and the meter row hides assignment
 edit and removal controls. A participant with any assignment cannot be deleted
 via the participant API. [Anonymisation](2026-12-participant-retention.md)
-preserves assignment windows and readings.
+preserves assignment windows and readings. The meter menu and Django admin
+disable deletion for a meter with an archived assignment. On instance or bulk
+meter deletion, `protect_archived_assignments` locks holders in primary-key
+order before their assignments, matching the assignment API. It refuses the
+cascade if the holder set changed while waiting or any holder is archived
+(API 400), even without readings.
+Community restore already cleared assignments, so it needs no additional row
+locks. Whole-community purge still cascades from the ZEV.
 
 The serializer's `validate()` method enforces all four assignment validation
 rules from §3.4. This runs on both create and update, resolving fields from the
@@ -842,4 +850,4 @@ participant who personally holds it ([2026-10-supplementary-energy-data.md](2026
 `null` while the feature flag is off, without a source, and for anyone who could not read the
 source themselves. Clearing the flag is refused while a source exists. The community's sources are managed in
 [ZEV settings → Energy data](2026-10-supplementary-energy-data.md#72-owner-the-energy-data-tab).
-Deleting a metering point deletes its source and readings.
+An existing source or readings prevent ordinary metering point deletion.

@@ -472,6 +472,10 @@ history. Reviewing it does not clear the invoice's flag.
 | **Approved / Sent** | With no payments, **Create replacement invoice** cancels the original and creates a new draft in one confirmed operation. A sent invoice with payments needs **Correct invoice → Reverse the invoice** first. |
 | **Paid** | Use **Correct invoice → Reverse the invoice**, then **Create replacement invoice**. Payments and partial credits leave the review flag open. |
 
+Finish corrections before [anonymising a departed participant](03-participant-management.md#anonymising-a-departed-participant).
+Afterwards you can still view the original invoice, but you cannot preview
+a new calculation, regenerate the invoice or create a replacement.
+
 Before **Regenerate invoice** or **Create replacement invoice**, the detail page
 shows the expected total and energy changes using current readings and tariffs,
 beside the button on wide screens and above it on phones. The current amount,

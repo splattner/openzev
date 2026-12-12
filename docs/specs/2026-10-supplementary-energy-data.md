@@ -607,8 +607,14 @@ Result stored in `SupplementarySource.reconciliation` (the on-demand view adds `
   sources and clears credentials, labels, external IDs, last errors and the
   creator link if it points at the unlinked account. A disabled Solar Manager
   source belonging to an anonymised participant can have a blank installation
-  ID, including during archive import. The source and its readings remain. Meter and community deletion still remove
-  their sources and readings (`CASCADE`).
+  ID, including during archive import. The source and its readings remain.
+  PATCH, disconnect and push-token actions lock the source before reading
+  its holder and refuse archived memberships (400). Creation rechecks the
+  holder under lock before saving. The nullable read-only
+  `participant_anonymized_at` hides reconnection and token actions, leaving
+  authorised data deletion and source removal available. Ordinary meter
+  deletion refuses connected sources and archived assignments. Community
+  purge still removes its sources and readings.
 
 ## 7. Frontend
 

@@ -75,7 +75,12 @@ function ChargeForm({ isPending, zevId, charge, participants, minDate, maxDate, 
 
     const errors = chargeFieldErrors(values)
     const dateOutside = !!values.chargeDate && (values.chargeDate < minDate || values.chargeDate > maxDate)
-    const input = dateOutside ? null : chargeInputFrom(values, zevId)
+    const includesArchived = participants.some(p => p.anonymized_at && (
+        values.allocation === 'selected_participants'
+            ? values.participants.includes(p.id)
+            : values.chargeDate && p.valid_from <= values.chargeDate && (!p.valid_to || p.valid_to >= values.chargeDate)
+    ))
+    const input = dateOutside || includesArchived ? null : chargeInputFrom(values, zevId)
     const settledInput = useSettled(input)
     const preview = useQuery({
         queryKey: queryKeys.charges.preview(settledInput),
@@ -172,7 +177,7 @@ function ChargeForm({ isPending, zevId, charge, participants, minDate, maxDate, 
             {values.allocation === 'selected_participants' ? (
                 <fieldset className="grid-span-full">
                     <legend>{t('pages.charges.fields.participants')}</legend>
-                    {participants.map((participant) => (
+                    {participants.filter(p => !p.anonymized_at || values.participants.includes(p.id)).map((participant) => (
                         <label key={participant.id} className="checkbox-row">
                             <input
                                 type="checkbox"
@@ -213,7 +218,9 @@ function ChargeForm({ isPending, zevId, charge, participants, minDate, maxDate, 
 
             <section className="grid-span-full" aria-live="polite" aria-label={t('pages.charges.preview.title')}>
                 <h3 className="m-0">{t('pages.charges.preview.title')}</h3>
-                {!settledInput ? (
+                {includesArchived ? (
+                    <Notice tone="error">{t('pages.charges.errors.archivedParticipant')}</Notice>
+                ) : !settledInput ? (
                     <p className="muted">{t('pages.charges.preview.incomplete')}</p>
                 ) : preview.isError ? (
                     <Notice tone="error">{formatApiError(preview.error, t('pages.charges.preview.failed'))}</Notice>
@@ -257,6 +264,7 @@ function ChargeForm({ isPending, zevId, charge, participants, minDate, maxDate, 
             <FormModalFooter
                 onCancel={onClose}
                 isPending={isPending}
+                disabled={includesArchived}
                 submitIcon={<FontAwesomeIcon icon={charge ? faFloppyDisk : faPlus} fixedWidth />}
                 submitLabel={charge ? t('common.save') : t('pages.charges.create')}
             />

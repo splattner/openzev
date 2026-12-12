@@ -134,7 +134,9 @@ class PurgeServiceTests(_FullyWiredZev):
 
     def test_purge_removes_protected_invoice_and_payments(self):
         payment = Payment.objects.create(invoice=self.invoice, amount_chf="42", paid_on=date(2026, 2, 1))
+        Participant.objects.filter(pk=self.participant.pk).update(anonymized_at=timezone.now())
         purge_zev(self.zev)
+        self.assertFalse(MeteringPointAssignment.objects.filter(pk=self.assignment.pk).exists())
         self.assertFalse(Payment.objects.filter(pk=payment.pk).exists())
         self.assertFalse(Invoice.objects.filter(pk=self.invoice.pk).exists())
 

@@ -2380,6 +2380,7 @@ export const en = {
                 not_ended: 'The membership must have ended. The last day still counts.',
                 open_assignments: 'End all meter assignments within the membership dates first.',
                 open_invoices: 'Settle or cancel draft, approved and sent invoices first.',
+                unbilled_charges: 'Settle the one-off charges for this participant or correct the split first.',
                 managing_role: 'Arrange the handover of the issuer or representative role first.',
                 confirmation_mismatch: 'The name does not match. Check the current name and try again.',
             },
@@ -2478,6 +2479,7 @@ export const en = {
             },
             errors: {
                 dateOutside: 'Choose a date within the period.',
+                archivedParticipant: 'This split includes an anonymised participant. Select who should pay.',
                 description: 'Enter a description.',
                 amount: 'Enter an amount greater than zero.',
                 participants: 'Choose at least one participant.',
@@ -3239,6 +3241,7 @@ export const en = {
             removeAssignmentFor: 'Remove assignment for {{name}}',
             moreActionsFor: 'More actions for {{meterId}}',
             deleteNeedsNoHistory: 'Not possible while it has readings or a connected energy source.',
+            deleteArchivedAssignment: 'This meter has an assignment to an anonymised participant. Keep it for the billing history.',
             summary: {
                 total: 'All',
                 active: 'Active',
@@ -4889,6 +4892,7 @@ export const en = {
         ownSystemValue: 'Own system: {{value}}',
         never: 'never',
         disconnectedNote: 'This source is disconnected: no new data arrives and the stored credential is gone. The data already collected is kept.',
+        archivedNote: 'The participant was anonymised. This source stays disconnected and its readings are retained.',
         status: {
             pending: 'Waiting for first data',
             error: 'Problem',

@@ -469,6 +469,12 @@ credits and the counter remain unchanged; no audit event or PDF task is created.
 The billing-input lock prevents an import between resolution validation and pricing.
 Preview bypasses overlap replacement guards because it does not replace anything;
 the real generation/replacement still checks eligibility and recalculates.
+Preview, generation and replacement
+all return 409 with `code: already_anonymized` for an archived membership.
+Preview checks the current marker without locking the recipient. Writes
+recheck it under lock before touching the original invoice. The list and
+detail page omit generation and replacement for these invoices, including
+unreplaced cancellations. The detail page skips the calculation preview.
 
 The response has exactly four decimal strings: `total_chf` (2 decimal places),
 `total_local_kwh`, `total_grid_kwh`, `total_feed_in_kwh` (4 each). Manager/admin
@@ -748,8 +754,10 @@ recipient copy frozen on an issued invoice; the PDF keeps the billed copy.
 exact-period invoices. They are excluded from missing-invoice work and new
 draft generation. `InvoiceSerializer` includes the nullable read-only
 `participant_anonymized_at` timestamp. Email actions and retries are unavailable
-for these invoices. The worker skips queued email when it loads an archived
-membership. Original PDFs and recipient snapshots remain unchanged.
+for these invoices. The worker checks the membership at load and again before
+creating the delivery log. An archived recipient produces a denied `invoice.email_task`
+event without the old email address. SMTP delivery already in progress cannot
+be recalled. Original PDFs and recipient snapshots remain unchanged.
 
 The overview lists the [batch members](2026-03-tariffs-and-billing-engine.md#43a-community-allocated-energy-shared-metering-points)
 and anyone with an exact-period invoice. Membership edits preserve existing

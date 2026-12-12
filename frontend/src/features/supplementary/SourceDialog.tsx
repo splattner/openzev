@@ -85,6 +85,7 @@ export function SourceDetails({ source, sources, eligible = NO_CAPABILITY, confi
     const isPush = source.provider === 'push'
     const isForecastSolar = source.provider === 'forecast_solar'
     const disconnected = !source.enabled
+    const archived = !!source.participant_anonymized_at
     const hasHistory = source.provides_history
     const dateTime = (value: string | null) => (value ? formatDateTime(value, settings) : t('supplementary.never'))
 
@@ -108,7 +109,7 @@ export function SourceDetails({ source, sources, eligible = NO_CAPABILITY, confi
 
     // Promote the action that keeps the connection working right now.
     const limited = !!onBehalfOf
-    const needsNewKey = !limited && isSolar && (disconnected || source.status === 'reconnect_required')
+    const needsNewKey = !archived && !limited && isSolar && (disconnected || source.status === 'reconnect_required')
     const canSync = !limited && (isSolar || isForecastSolar) && !disconnected && (hasHistory || source.provides_forecast) && source.status !== 'reconnect_required'
     const blocked = busy || isImpersonating
     const section = {
@@ -280,7 +281,8 @@ export function SourceDetails({ source, sources, eligible = NO_CAPABILITY, confi
             }),
         },
     ]
-    const menu = limited ? limitedMenu : fullMenu
+    const actions = limited ? limitedMenu : fullMenu
+    const menu = archived ? actions.filter(item => item.key === 'delete-data' || item.key === 'remove') : actions
 
     const capabilities = { history: source.provides_history, live: source.provides_live }
     const hasTechnical = !limited && (isSolar || (isPush && !!source.push_token_prefix))
@@ -301,8 +303,8 @@ export function SourceDetails({ source, sources, eligible = NO_CAPABILITY, confi
                     <p className="m-0">{source.last_error}</p>
                 </div>
             )}
-            {disconnected && <p className="muted m-0">{t('supplementary.disconnectedNote')}</p>}
-            {onBehalfOf && (
+            {disconnected && <p className="muted m-0">{t(archived ? 'supplementary.archivedNote' : 'supplementary.disconnectedNote')}</p>}
+            {onBehalfOf && !archived && (
                 <p className="muted m-0">
                     {onBehalfOf.own
                         ? <Link to="/me/metering-points">{t('supplementary.owner.manageOwn')}</Link>
@@ -333,9 +335,9 @@ export function SourceDetails({ source, sources, eligible = NO_CAPABILITY, confi
             )}
             {canManage && isImpersonating && <small className="muted">{t('account.impersonationRestrictions')}</small>}
 
-            {token && <PushTokenPanel token={token} onDismiss={() => setToken(null)} capabilities={capabilities} />}
+            {token && !archived && <PushTokenPanel token={token} onDismiss={() => setToken(null)} capabilities={capabilities} />}
 
-            {replacing && canManage && (
+            {replacing && canManage && !archived && (
                 <form
                     className="form-grid form-grid-start"
                     onSubmit={(event) => {

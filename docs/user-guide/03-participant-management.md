@@ -322,8 +322,9 @@ membership leaves the former participant's access to past documents in place.
 Use **⋯ → Delete** only for an entry created by mistake. This permanently
 removes the membership. The contact and login account remain. OpenZEV refuses
 to delete a membership with any invoice (even a draft or a cancelled invoice),
-credit, meter assignment, selected charge, personal energy source, issued
-contract or inbox document. The menu explains what prevents deletion.
+credit, meter assignment, personal energy source, issued contract or inbox
+document. A charge also prevents deletion if it names the participant or
+applies to everyone on a date during their membership.
 
 ### Anonymising a departed participant
 
@@ -334,8 +335,10 @@ assignments for this membership.
 
 1. Wait until the day after **Valid To**. Check that each meter assignment
    starts and ends within the membership dates.
-2. Resolve every draft, approved and sent invoice. Paid and cancelled invoices
-   can stay. If this membership provides access as issuer or representative,
+2. Resolve every draft, approved and sent invoice. Check [one-off charges](07-tariff-configuration.md#one-off-charges)
+   too. Each share needs a paid invoice covering the charge date. Cancelling
+   the invoice leaves the share open. Correct an incorrect split before
+   approval. If this membership provides access as issuer or representative,
    arrange a handover first.
 3. Open **Participants → Ended**, find the correct entry and choose
    **⋯ → Anonymise**.
@@ -344,7 +347,7 @@ assignments for this membership.
 
 The row now shows **Anonymised**, a date and a short identifier. OpenZEV
 clears the membership notes, unlinks the account and revokes the participant's
-onboarding and invoice links. Their personal energy connections are disconnected.
+onboarding and invoice links. Their personal energy connections stay disconnected.
 The account loses access through this membership, including to its inbox.
 Separate roles, access grants and other memberships still work.
 

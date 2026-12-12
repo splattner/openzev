@@ -285,6 +285,17 @@ names an invoice or participant of it), participants belong to the ZEV, particip
 (read-only), `created_at`, `updated_at`. `zev` is writable only on create and must be one the user
 can access.
 
+For [anonymised memberships](2026-12-participant-retention.md), preview,
+create and update refuse an explicit selection or an all-participant split
+covering the membership on the charge date (400 on `participants`). On write,
+`ChargeSerializer.save` locks the ZEV and rechecks the effective selection,
+including fields omitted from a PATCH. The form omits archived participants
+from new selections and explains a blocked split. Deletion is blocked for a
+named participant or a member included by date in an all-participant charge.
+Existing splits still use the original membership dates and weights. The departure check uses the paid
+invoice period, generation time and `CHARGE_SORT_ORDER` line as evidence of
+settlement because invoice items have no foreign key to charges.
+
 Audit (`AuditActionCategory.INVOICE`): `charge.create`, `charge.update` (with the field diff),
 `charge.delete`, and `charge.update_denied` / `charge.delete_denied` (status `denied`, locked). The
 target display is the description; metadata carries `zev_id` and `charge_date`.

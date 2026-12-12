@@ -97,11 +97,11 @@ it('marks revoking the link as destructive and hands over the name for its confi
     expect(onRevokeOnboardingLink).toHaveBeenCalledWith('anna', 'Anna Example')
 })
 
-it('explains both refusals on a departed participant with a sent invoice', async () => {
+it.each(['open_invoices', 'unbilled_charges'] as const)('explains both refusals on a departed participant with %s', async blocker => {
     const onConfirmDelete = vi.fn()
     const onConfirmAnonymize = vi.fn()
     render({
-        ...card({ deletion_blocker: 'accounting_history', anonymization_blocker: 'open_invoices' }),
+        ...card({ deletion_blocker: 'accounting_history', anonymization_blocker: blocker }),
         validityState: 'ended',
     }, { onConfirmDelete, onConfirmAnonymize })
     const item = await openMenu()
@@ -110,7 +110,7 @@ it('explains both refusals on a departed participant with a sent invoice', async
     expect(unavailable(remove)).toBe(true)
     expect(remove.textContent).toContain(i18n.t('pages.participants.blockers.accounting_history'))
     expect(unavailable(anonymize)).toBe(true)
-    expect(anonymize.textContent).toContain(i18n.t('pages.participants.blockers.open_invoices'))
+    expect(anonymize.textContent).toContain(i18n.t(`pages.participants.blockers.${blocker}`))
     await act(async () => { remove.click(); anonymize.click() })
     expect(onConfirmDelete).not.toHaveBeenCalled()
     expect(onConfirmAnonymize).not.toHaveBeenCalled()

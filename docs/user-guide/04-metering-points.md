@@ -390,6 +390,10 @@ data** first when removal is intended. Reading deletion flags affected invoices
 for review. To retire a meter while preserving its history, end its assignment
 and deactivate it as described below.
 
+An [anonymised participant’s](03-participant-management.md#anonymising-a-departed-participant)
+past assignment stays on the meter for billing history. You cannot edit or
+remove that assignment or delete the meter, even if it has no readings.
+
 ### Decommissioning a Meter
 
 To stop billing a meter:

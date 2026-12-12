@@ -2369,6 +2369,7 @@ export const it = {
                 not_ended: 'La partecipazione deve essere terminata. L’ultimo giorno è incluso.',
                 open_assignments: 'Concludi tutte le assegnazioni dei punti di misura entro il periodo di partecipazione.',
                 open_invoices: 'Prima salda o annulla le fatture in bozza, approvate e inviate.',
+                unbilled_charges: 'Prima salda i costi aggiuntivi di questo partecipante o correggi la ripartizione.',
                 managing_role: 'Prima trasferisci il ruolo di emittente o rappresentante.',
                 confirmation_mismatch: 'Il nome non corrisponde. Verifica il nome attuale e riprova.',
             },
@@ -2467,6 +2468,7 @@ export const it = {
             },
             errors: {
                 dateOutside: 'Scegliete una data all’interno del periodo.',
+                archivedParticipant: 'La ripartizione include un partecipante anonimizzato. Seleziona chi deve pagare.',
                 description: 'Inserite una descrizione.',
                 amount: 'Inserite un importo maggiore di zero.',
                 participants: 'Scegliete almeno un partecipante.',
@@ -3228,6 +3230,7 @@ export const it = {
             removeAssignmentFor: 'Rimuovi assegnazione per {{name}}',
             moreActionsFor: 'Altre azioni per {{meterId}}',
             deleteNeedsNoHistory: 'Non possibile finché ha misure o una fonte di energia collegata.',
+            deleteArchivedAssignment: 'Questo punto di misura è associato a un partecipante anonimizzato e va conservato per lo storico delle fatture.',
             summary: {
                 total: 'Tutti',
                 active: 'Attivi',
@@ -4878,6 +4881,7 @@ export const it = {
         ownSystemValue: 'Sistema proprio: {{value}}',
         never: 'mai',
         disconnectedNote: 'Questa fonte è scollegata: non arrivano più nuovi dati e l\'accesso salvato è eliminato. I dati già raccolti vengono conservati.',
+        archivedNote: 'Il partecipante è stato anonimizzato. La fonte rimane scollegata e le misure vengono conservate.',
         status: {
             pending: 'In attesa dei primi dati',
             error: 'Problema',

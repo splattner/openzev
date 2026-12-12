@@ -28,7 +28,10 @@ from .serializers import (
     RecordPaymentSerializer, RefundCreditSerializer,
 )
 from . import access_tokens
-from .engine import DynamicTariffError, InvoiceNotReplaceableError, generate_invoice, preflight_invoice_generation
+from .engine import (
+    DynamicTariffError, InvoiceNotReplaceableError, InvoiceParticipantUnavailable, generate_invoice, 
+    preflight_invoice_generation,
+)
 from .pdf import InvoicePdfSupersededError, save_invoice_pdf
 from .replacement import replace_invoice
 from .tasks import (
@@ -421,15 +424,14 @@ class InvoiceViewSet(
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        if participant.anonymized_at:
-            return Response({"code": "already_anonymized", "error": "This participant has been anonymised."},
-                            status=status.HTTP_409_CONFLICT)
         try:
             invoice = generate_invoice(
                 participant,
                 s.validated_data["period_start"],
                 s.validated_data["period_end"],
             )
+        except InvoiceParticipantUnavailable as exc:
+            return Response(exc.as_dict(), status=status.HTTP_409_CONFLICT)
         except ValueError as exc:
             _record_invoice_event(
                 request=request,
@@ -935,7 +937,7 @@ class InvoiceViewSet(
             calculation = generate_invoice(
                 invoice.participant, invoice.period_start, invoice.period_end, preview=True,
             )
-        except DynamicTariffError as exc:
+        except (DynamicTariffError, InvoiceParticipantUnavailable) as exc:
             return Response(exc.as_dict(), status=status.HTTP_409_CONFLICT)
         except (ValueError, AllocationError) as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
@@ -951,6 +953,8 @@ class InvoiceViewSet(
             return denial
         try:
             replacement, before = replace_invoice(original)
+        except InvoiceParticipantUnavailable as exc:
+            return Response(exc.as_dict(), status=status.HTTP_409_CONFLICT)
         except DynamicTariffError as exc:
             _record_invoice_event(
                 request=request, action_type="invoice.replace", invoice=original,

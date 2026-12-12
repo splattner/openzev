@@ -266,6 +266,12 @@ The [participant retention workflow](2026-12-participant-retention.md) implement
   this membership (`participant__user`). Independently authorised staff keep
   their access. Exclude the row from all and selected deliveries, report
   audiences and new contract deliveries.
+- Before a manager delivery or report supersession, lock the recipient and
+  recheck its ZEV and `anonymized_at` in the write transaction. A stale audience
+  returns 400 on `participant_ids`, leaving the current report in place. For
+  individually rendered batches, lock the entire audience in primary-key
+  order before storing the first file. Invoice and credit-note producers
+  still record accounting events under §6.2.
 - `DeliveredDocument.title` for `operator` rows may contain a name; `title` of invoice, contract and report rows does not (it is a number or a localised type and year).
 - The response, audit summary and confirmation explain that PDF bytes and operator titles may still carry the participant's name.
 

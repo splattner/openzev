@@ -772,9 +772,10 @@ class ParticipantViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScope
         from invoices.contract_pdf import issue_contract_pdf
 
         self.assert_target_not_disabled(participant)
-        if participant.anonymized_at:
-            return Response({"detail": REFUSALS["already_anonymized"]}, status=status.HTTP_400_BAD_REQUEST)
-        issue, created = issue_contract_pdf(participant, issued_by=request.user)
+        try:
+            issue, created = issue_contract_pdf(participant, issued_by=request.user)
+        except DjangoValidationError as exc:
+            raise django_validation_error(exc) from exc
         if created:
             record_audit_event(
                 request=request,
@@ -1208,11 +1209,19 @@ class MeteringPointAssignmentViewSet(AuditedCreateDestroyMixin, AuditedUpdateMix
 
     @staticmethod
     def _lock_holders(*ids):
-        # Serialize assignment changes with the departure check, including
-        # moving an existing assignment away from a former participant.
-        rows = Participant.objects.select_for_update().filter(pk__in=ids).order_by("pk").values("anonymized_at")
-        if any(row["anonymized_at"] for row in rows):
-            raise serializers.ValidationError({"participant": "An anonymised participant's assignments are read-only."})
+        rows = Participant.objects.select_for_update().filter(pk__in=ids).order_by("pk")
+        markers = list(rows.values_list("anonymized_at", flat=True))
+        if len(markers) != len(set(ids)) or any(markers):
+            raise serializers.ValidationError({"participant": "A removed or anonymised participant cannot be assigned."})
+
+    def _lock_assignment(self, instance, new_holder=None):
+        # A move may have committed since validation. Never overwrite or delete
+        # an assignment unless its current holder is among the locked rows.
+        self._lock_holders(instance.participant_id, new_holder or instance.participant_id)
+        current = MeteringPointAssignment.objects.select_for_update().filter(pk=instance.pk).first()
+        if current is None or current.participant_id != instance.participant_id:
+            raise serializers.ValidationError({"detail": "The assignment changed. Refresh and try again."})
+        return current
 
     @transaction.atomic
     def perform_create(self, serializer):
@@ -1221,14 +1230,14 @@ class MeteringPointAssignmentViewSet(AuditedCreateDestroyMixin, AuditedUpdateMix
 
     @transaction.atomic
     def perform_update(self, serializer):
-        participant = serializer.validated_data.get("participant", serializer.instance.participant)
-        self._lock_holders(serializer.instance.participant_id, participant.pk)
+        participant = serializer.validated_data.get("participant")
+        serializer.instance = self._lock_assignment(serializer.instance, participant.pk if participant else None)
+        serializer.validate(serializer.validated_data)
         return super().perform_update(serializer)
 
     @transaction.atomic
     def perform_destroy(self, instance):
-        self._lock_holders(instance.participant_id)
-        return super().perform_destroy(instance)
+        return super().perform_destroy(self._lock_assignment(instance))
 
     def get_audit_create_summary(self, instance):
         return f"Created metering point assignment for {instance.metering_point.meter_id}."

@@ -782,8 +782,10 @@ The contract is no longer a throwaway render of mutable state:
   the latest stored snapshot (unchanged content — same bytes, no new
   version) or mints a new version. `generate_contract_pdf` stays as the pure
   render for tests/previews.
-- **Concurrency.** Number minting and issue creation share one transaction;
-  the per-ZEV counter lock (`select_for_update(no_key=True)`) serializes concurrent
+- **Concurrency.** Before rendering, lock the ZEV and reload the participant.
+  A removed or anonymised recipient stops issuance (400) before a number is
+  reserved. GET still serves the last issued snapshot to authorised readers.
+  The per-ZEV counter lock (`select_for_update(no_key=True)`) serializes concurrent
   issuances while allowing foreign-key inserts referencing the ZEV (e.g. audit
   events). `latest` is re-read and re-compared under that lock — before
   minting and again after the counter bump — so a competing issuance that

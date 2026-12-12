@@ -669,7 +669,8 @@ before locking invoices. PostgreSQL holds the locks until the transaction ends.
 4. The community's billing-input advisory lock, shared with SDAT/CSV writes and reading deletions, before reading prices or metering inputs ([ADR 0041](../adr/0041-billing-input-advisory-lock.md)).
 5. Overlapping invoice rows `FOR UPDATE`, ordered by primary key, before checking their status or deleting them. Approval uses the same invoice-row lock.
 
-A calculation preview takes only locks 2 and 4 so it prices the same readings whose intervals it validates.
+A calculation preview checks the same recipient without locking it. It takes
+only locks 2 and 4 so it prices the same readings whose intervals it validates.
 
 Pricing and numbering may still serialize on shared dynamic-price sources and the ZEV row.
 

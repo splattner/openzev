@@ -300,11 +300,16 @@ describe('MeteringPointsList', () => {
         expect(view.querySelector('.metering-point-detail')).not.toBeNull()
     })
 
-    it('says why a point with reading history cannot be deleted, and asks first otherwise', async () => {
+    it('protects reading history and archived assignments, and asks first otherwise', async () => {
         const confirm = vi.fn()
-        const view = render({ points: [point('m1', { history_protected: true }), point('m2')], groups: null, confirm })
+        const view = render({
+            points: [point('m1', { history_protected: true }), point('m2'), point('m3')], groups: null, confirm,
+            assignmentsByMeteringPoint: new Map([['m2', [assignment('past', 'm2', 'p2', {
+                valid_to: '2024-12-31', participant_anonymized_at: '2025-01-01T09:00:00Z',
+            })]]]),
+        })
         const triggers = Array.from(view.querySelectorAll<HTMLButtonElement>('button[aria-haspopup="menu"]'))
-        expect(triggers).toHaveLength(2)
+        expect(triggers).toHaveLength(3)
         const deleteItem = async (trigger: HTMLButtonElement) => {
             await act(async () => trigger.click())
             await waitForCondition(() => document.querySelector('[role="menuitem"]') !== null, 'menu items')
@@ -320,7 +325,13 @@ describe('MeteringPointsList', () => {
         await act(async () => triggers[0].click())
         await waitForCondition(() => document.querySelector('[role="menuitem"]') === null, 'menu closed')
 
-        const plainDelete = await deleteItem(triggers[1])
+        const archivedDelete = await deleteItem(triggers[1])
+        expect(archivedDelete.getAttribute('aria-disabled')).toBe('true')
+        expect(archivedDelete.textContent).toContain('pages.meteringPoints.deleteArchivedAssignment')
+        await act(async () => triggers[1].click())
+        await waitForCondition(() => document.querySelector('[role="menuitem"]') === null, 'menu closed')
+
+        const plainDelete = await deleteItem(triggers[2])
         expect(plainDelete.getAttribute('aria-disabled')).toBeNull()
         await act(async () => plainDelete.click())
         expect(confirm).toHaveBeenCalledWith(expect.objectContaining({ isDangerous: true }))

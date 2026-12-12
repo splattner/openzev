@@ -87,6 +87,7 @@ export function PeriodCharges({ zevId, periodStart, periodEnd, periodLocked }: P
 
     const invalidate = () => {
         void queryClient.invalidateQueries({ queryKey: queryKeys.charges.lists() })
+        void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(zevId) })
         // A charge changes what the period's readiness reports (stale drafts).
         void queryClient.invalidateQueries({ queryKey: ['invoices'] })
     }
