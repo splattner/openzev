@@ -1,7 +1,5 @@
 # Metering Points
 
-This guide covers metering point types, configuration, and maintenance in OpenZEV.
-
 ## What is a Metering Point?
 
 A **metering point** identifies where an energy flow is measured, independently

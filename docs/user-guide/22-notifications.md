@@ -4,14 +4,17 @@ The bell at the top right shows your unread count. Select it to see recent notif
 
 ## What you are told
 
-Notifications are events, not warnings. The things that are wrong right now (a missing price, a gap in the data) stay on the **Billing** overview and the data quality page.
+The bell reports events. For current issues such as missing prices or readings,
+check the **Billing** overview and the data quality page.
 
 | You are | You are told when |
 |---|---|
 | Participant | an invoice is sent to you, a document is delivered to you (an annual statement, a notice, your contract…), an invoice of yours is paid, new data arrived for one of your metering points |
 | Manager | an import finished or failed (not the one you started yourself), invoices were generated for a period or the generation failed |
 
-A participant is only notified when they have an OpenZEV account linked to their participation. Opening an *invoice sent* or *document delivered* notification takes you to **My documents**. The notification is for current participants: a former participant finds what was delivered to them under **My documents**, not in the bell. New data is combined: if several imports arrive for the same metering point on one day, you see one line, with the days it covers.
+Participant notifications require a current participation linked to your
+account. Invoice and document notifications open **My documents**. Unread
+notifications for imports on the same meter and day combine the dates covered.
 
 ## Using the bell
 
@@ -20,8 +23,10 @@ A participant is only notified when they have an OpenZEV account linked to their
 - If you belong to more than one community, each line shows which one it is about.
 - The count updates about once a minute while the page is open.
 
-Notifications stop showing when you lose access: when your participation ends, your manager access is withdrawn, or the community is disabled. They do not contain amounts or names.
+Notifications disappear when the relevant participation or management access
+ends or the community is disabled. Restoring access makes any retained
+notifications visible again.
 
 ## How long they are kept
 
-Read notifications are deleted 30 days after you read them, unread ones after 180 days. An administrator can change this, see [Platform Administration](14-admin-console.md).
+By default, OpenZEV deletes read notifications 30 days after you read them and unread ones after 180 days. See [Platform Administration](14-admin-console.md) for retention settings.

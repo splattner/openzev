@@ -1,9 +1,5 @@
 # Getting Started with OpenZEV
 
-This guide covers installing OpenZEV — as a demo, for development, or for
-production with Docker Compose or Kubernetes — creating the first admin
-account, and a first tour of the interface.
-
 ## Choose an Installation
 
 | You want to… | Use | Section |
@@ -32,17 +28,17 @@ installing, [create the first admin account](#creating-the-first-admin-account).
 
 ## Demo and local development
 
-Keep frontend, backend, and worker separated for cleaner scaling and easier operations. To start the stack and seed the full demo dataset in one step:
+From the repository root, start the demo and load the sample data.
+For Podman, prefix the command with `COMPOSE_CMD="podman compose"`.
 
 ```bash
 scripts/start-demo-environment.sh
 ```
 
-The script creates `backend/.env` from `backend/.env.example` (development
-defaults) when it does not exist yet, and refuses to run when `backend/.env`
-disables `DEBUG` (a production configuration) instead of seeding it.
-For day-to-day development with live
-reload, use the dev stack instead:
+The script creates `backend/.env` from the development example if needed.
+It refuses to seed a configuration with `DEBUG=False`.
+
+For development with live reload, use the dev stack.
 
 ```bash
 cd /path/to/openzev
@@ -52,7 +48,7 @@ docker compose -f docker-compose.dev.yml up -d --build
 Wait a few seconds for services to start, then access:
 
 - **Frontend (UI):** http://localhost:8080 (dev stack: http://localhost:5173)
-- **Backend API:** http://localhost:8080/api/v1/ (dev stack: http://localhost:8001)
+- **Backend API:** http://localhost:8080/api/v1/ (dev stack: http://localhost:8001/api/v1/)
 - **Database:** localhost:5432 (PostgreSQL, dev stack only)
 - **Message Broker:** localhost:6379 (Valkey, dev stack only)
 
@@ -462,10 +458,9 @@ Then:
 3. Create the other people's accounts in **Platform → Accounts → Users**, or
    create a community and its first manager with the wizard in **Platform → ZEVs** —
    see [Platform Administration](14-admin-console.md).
-4. Decide whether strangers may sign up. **Self-registration is on by
-   default**: anyone who can reach the login page can register an account
-   and create a community, which makes them its issuer and manager. On a public instance you run only for your
-   own community, turn it off under **Platform → Settings → Functions**,
+4. **Self-registration is on by default.** Anyone who can reach the sign-in page
+   can register, verify their email and create a community as its issuer and manager.
+   To limit sign-up, turn it off under **Platform → Settings → Functions**,
    or set `FEATURE_ZEV_SELF_REGISTRATION_ENABLED=false` in `.env`.
 
 Use `createsuperuser` again whenever you need another admin and cannot sign in
@@ -473,15 +468,10 @@ Use `createsuperuser` again whenever you need another admin and cannot sign in
 
 ## Demo Accounts
 
-A demo dataset is available for testing. It is loaded by starting the stack
-with `scripts/start-demo-environment.sh`, or by running `seed_demo` on an
-already-running stack (see below). It contains two communities with the
-same issuer — the flagship **ZEV STWEG Sonnenhof** and the smaller
-**ZEV Sonnenfirma AG** — so both sides of the community choice have real
-data to show. It also has a viewer of the flagship community and a property
-manager who manages both, to show per-community access.
-
-Seeded demo users:
+Run `scripts/start-demo-environment.sh` or [reload the demo data](#resetting-demo-data)
+to try these accounts. ZEV 1 is **ZEV STWEG Sonnenhof** and ZEV 2 is
+**ZEV Sonnenfirma AG**. Sign in as the issuer or property manager to switch
+between them.
 
 - Admin: `admin@openzev.local` / `admin1234`
 - Issuer and manager: `owner@openzev.local` / `owner1234`
@@ -510,12 +500,24 @@ Seeded demo users:
 - **Landowners:** each house of the second ZEV has its own (Paula, Clara, Lukas). The
   role grants no access.
 
-The seed command creates two communities owned by the same demo owner, so the community switcher can be exercised:
+The communities use different billing settings.
 
-- **ZEV STWEG Sonnenhof** — the flagship, a single-building condominium (`zev`) with quarterly billing, German invoices and VAT folded into its prices. Carries participants, metering points, tariffs and hourly readings from 1 January of the previous year through the seed window, with 15-minute readings only for its latest 14 days. The previous year is billed quarter by quarter as paid invoices, except when its final quarter overlaps the open prior quarter; that prior quarter has draft, approved and sent invoices.
-- **ZEV Sonnenfirma AG** — a smaller property-company (`vzev`) with monthly billing, English invoices, VAT-registered with a UID, shared grid-connection and per-metering-point fees, and itemized tariff bands. Carries its own participants, metering points, tariffs and readings, plus two invoice periods: the prior complete month in draft/approved/sent and the month before it closed (paid/cancelled).
+- **ZEV STWEG Sonnenhof** is a condominium with quarterly billing, German invoices
+  and VAT included in prices. Readings start on 1 January of the previous year.
+  The last 14 days have 15-minute readings and earlier days have hourly readings.
+  Invoices from the previous year are paid except where the last complete
+  quarter is still open, with draft, approved and sent invoices.
+- **ZEV Sonnenfirma AG** is a VAT-registered vZEV with monthly billing, English
+  invoices, itemised tariff bands and shared grid-connection and meter fees.
+  The last complete month includes draft, approved and sent invoices. The
+  preceding month has paid and cancelled invoices.
 
-The standard Swiss VAT ranges (7.7 % from 2018 and 8.1 % from 2024) are added only when no existing rate overlaps each range; existing VAT timelines are preserved. The operational/log pages are seeded too — metering import logs (CSV + SDAT-CH, with CSV provenance on a real meter month), invoice email logs, two issued contract snapshots (Anna and Clara), stored PDFs for Anna's sent and paid invoices, and audit events (including one denied) — and one meter on the flagship carries an intentional ~12-day reading gap in the current quarter so the data-quality page has a real issue to show.
+The demo adds the Swiss VAT ranges (7.7% from 2018 and 8.1% from 2024) only
+where no existing rate overlaps. It also includes CSV and SDAT-CH import logs,
+CSV source data for one meter month, email logs, issued contracts for Anna
+and Clara, PDFs for Anna’s sent and paid invoices, and audit events including
+a denied action. Look for a gap of about 12 days on one Sonnenhof meter in
+the current quarter to try the data quality view.
 
 The flagship also carries **Netznutzung dynamisch**, linked to a synthetic price
 source with quarter-hourly prices from the start of the quarter containing
@@ -529,7 +531,8 @@ records their before/after values. Affected invoices are flagged for review, so
 replacement invoices can show the recalculated amounts; issued originals keep
 their original totals.
 
-Re-running `seed_demo` refreshes the demo readings, invoices and Anna's PDFs, import/email logs and audit events, while retaining contract snapshots. If the seed transaction rolls back, existing invoice rows and PDFs remain unchanged. PDF generation and cleanup run after commit and are best-effort. Screenshot captures explicitly select ZEV STWEG Sonnenhof so they consistently show the same community.
+If the seed transaction fails, existing invoices and PDFs remain unchanged.
+PDF generation and cleanup run separately after the database commit.
 
 ### Resetting Demo Data
 
@@ -539,8 +542,8 @@ To reload the demo dataset:
 docker compose exec backend python manage.py seed_demo
 ```
 
-This refreshes demo readings, invoices, import/email logs and audit events for
-both communities, and fills the synthetic dynamic-price series through tomorrow.
+This refreshes readings, invoices, Anna’s PDFs, import and email logs and audit events.
+It extends the synthetic price series through the day after `--end-date`.
 Its stored price history and issued contract snapshots are retained.
 
 By default, `--end-date` is today and `--start-date` is the start of the
@@ -796,29 +799,20 @@ All three compose files (`docker-compose.yml`, `docker-compose.dev.yml`,
 `/var/lib/postgresql/data`, with `PGDATA` pinned to the `pgdata` subdirectory —
 so switching between them keeps one database.
 
-Older revisions mounted that volume at different paths in different files, which
-gave each stack a cluster the others could not see: starting one, then the
-other, looked like the database had been wiped. If you are coming from such a
-setup, the first start after upgrading initialises an empty cluster. Dump
-anything you want to keep from the old volume first, then restore it into the
-new one:
+Older revisions used different mount paths, so each stack could see a
+different cluster. If the database appears empty after switching stacks,
+return to the original configuration and check which database contains
+your data. Back up that database and its media before migrating to a fresh
+volume. Keep the original volumes until you have verified the restore.
+See [Database backup](12-troubleshooting.md#database-backup).
 
-```bash
-docker compose up -d db
-docker compose exec db pg_dump -U openzev openzev > backup.sql
-docker compose down -v          # discards the old volume
-docker compose up -d --build
-docker compose exec -T db psql -U openzev openzev < backup.sql
-```
-
-For demo data, `scripts/start-demo-environment.sh` reseeds from scratch and no
-dump is needed.
+For a disposable demo, run `scripts/start-demo-environment.sh` to reload the sample data.
 
 See [Troubleshooting](12-troubleshooting.md) for more help.
 
 ## Disclaimer
 
-OpenZEV is built for personal use and self-hosting by tinkerers who enjoy running their own stack. **Please double-check your data and billing outputs**—we do not take responsibility for incorrect imports, calculations, invoices, or invoicing workflows.
+OpenZEV is self-hosted and comes without warranty. You are responsible for checking imports, calculations and invoices before sending them to participants.
 
 Before using in production:
 - Test thoroughly with sample data
