@@ -111,8 +111,14 @@
     height: calc(100dvh - var(--shell-banner-height));
     z-index: 200;
     transform: translateX(-100%);
-    transition: transform 0.25s ease;
     padding: 1rem 0.75rem 0.75rem;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .sidebar,
+    .sidebar.collapsed {
+      transition: transform 0.25s ease;
+    }
   }
 
   .sidebar.mobile-open {
@@ -125,7 +131,7 @@
     display: none;
     position: fixed;
     inset: 0;
-    background: color-mix(in srgb, var(--brand-ink) 45%, transparent);
+    background: color-mix(in srgb, var(--brand-ink) var(--scrim-opacity), transparent);
     z-index: 199;
   }
 
@@ -222,6 +228,18 @@
     overflow-x: auto;
   }
 
+  /* Use the dialog scrim as the outer gutter on small screens. */
+  .form-modal,
+  .card.confirm-dialog {
+    width: 100%;
+    max-height: calc(100dvh - 2rem);
+  }
+
+  .dialog-actions {
+    flex-wrap: wrap;
+    gap: var(--space-8);
+  }
+
   /* Two-column form grids collapse to single column */
   .form-grid:where(:not(.form-grid--fit)) {
     grid-template-columns: 1fr;
@@ -262,6 +280,11 @@
 
   .page-header h1 {
     font-size: var(--font-size-24);
+  }
+
+  .page-stack,
+  .app-tabs {
+    gap: var(--space-16);
   }
 
   .metering-assignment-actions {

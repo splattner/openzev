@@ -9,8 +9,6 @@ export type PageHeaderProps = {
     /** The eyebrow names the selected community: it opens the community list
      * when the account has more than one. */
     communitySwitch?: boolean
-    /** A plain eyebrow that names the selected community. */
-    plainCommunityScope?: boolean
     /** Access label beside the community (a viewer's read-only access); excluded from the browser title. */
     scopeNote?: string
     /** Plain text: it also names the browser tab. */
@@ -22,7 +20,7 @@ export type PageHeaderProps = {
     actions?: ReactNode
 }
 
-export function PageHeader({ eyebrow, communitySwitch, plainCommunityScope, scopeNote, title, documentTitle, description, actions }: PageHeaderProps) {
+export function PageHeader({ eyebrow, communitySwitch, scopeNote, title, documentTitle, description, actions }: PageHeaderProps) {
     useDocumentTitle(documentTitle ?? title, typeof eyebrow === 'string' ? eyebrow : undefined)
     const notificationSlot = useContext(NotificationBellSlot)
     // Focus lands on the h1 after navigation; it describes itself by the scope line.
@@ -36,7 +34,7 @@ export function PageHeader({ eyebrow, communitySwitch, plainCommunityScope, scop
                         {communitySwitch ? <CommunitySwitcher name={eyebrow} /> : eyebrow}
                         {scopeNote ? <span className="eyebrow-note"> · {scopeNote}</span> : null}
                     </p>
-                    {notificationSlot && (communitySwitch || plainCommunityScope)
+                    {notificationSlot
                         ? <div className="page-header-bell" ref={notificationSlot} />
                         : null}
                 </div>

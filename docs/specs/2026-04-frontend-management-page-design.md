@@ -123,7 +123,7 @@ defined by shared frontend primitives and CSS contracts.
 #### Dialog behavior
 
 - `FormModal` sizes are `xs` (480px), `sm` (600px, default), `md` (760px),
-  `lg` (960px), and `xl` (1080px), under the 90% width bound.
+  `lg` (960px), and `xl` (1080px), within the responsive bounds below.
 - Close, Escape, scrim click, Cancel, and in-app navigation under a data router
   ask before discarding unsaved input. The browser handles reload and tab close.
   `useUnsavedInput` snapshots controls on the first interaction and compares them
@@ -282,7 +282,7 @@ language and should be reused instead of ad hoc page-local CSS when possible:
 | `IssueText` (`components/IssueText.tsx`, `.issue-text--error`/`--warning`) | A concrete problem as short red or amber text with a warning icon and no capsule (interaction treatment: ui-patterns §10.1). With `to` it is a link, with `onClick` a button, with neither plain text: a read-only user gets the same words without a click affordance. Use it instead of `.badge-danger`/`.badge-warning` for something the user can act on; a `.badge` stays for a state (failed job, running work, classification). |
 | `.error-banner`, `.warning-banner`, `.info-banner`, `.success-banner` | Notice surfaces used by `Notice`; toasts and log blocks follow the shared treatments in SPEC-2026-08 §15. Import and invoice containers use `.plain-feedback` without changing roles or recovery actions. |
 | `.actions-row`, `.actions-row-wrap`, `.actions-row-end`, `.actions-row-gap-lg` | Inline action layouts; the large gap preserves 1rem between confirmation buttons |
-| `.app-tabs`, `.app-tabs-list`, `.app-tabs-tab`, `.app-tabs-panel` | Token styling for Mantine `Tabs`: root grid rhythm (1.5rem gap), 1rem tab gap, muted labels with a 2px `--interactive` underline when active, panels as a 1rem-gap grid; applied by `AppTabs`. |
+| `.app-tabs`, `.app-tabs-list`, `.app-tabs-tab`, `.app-tabs-panel` | The root grid gap is 1.5rem (1rem at ≤640px). Panels use a 1rem gap. The default tab gap is 1rem (0.5rem at ≤40rem). Labels stay at weight 550, or 500 in the wrapping templates hub. The active tab uses `--text-heading` and a 2px `--accent-rule` underline. |
 | `.disclosure`, `.disclosure-sm`, `.disclosure-toggle`, `.disclosure-toggle-icon` | `components/disclosure.css`: the +/− section disclosure and the shared show-more / row-expansion toggle (see `Disclosure`). |
 | `.empty-state` | Empty-state layout (`display:grid; gap:0.75rem` inside `.card`); retired inline-style version from `InvoicesEmptyState` |
 | `.skeleton-block` | Skeleton item radius/spacing bound to tokens, capped at `max-width: 100%` so fixed-width placeholders shrink with the page; `prefers-reduced-motion: reduce` disables Mantine shimmer via `useReducedMotion() → animate={false}` + `.skeleton-block` CSS |
@@ -300,7 +300,7 @@ language and should be reused instead of ad hoc page-local CSS when possible:
 | `.data-table-footer` | Pagination footer (`TablePaginationFooter`) of `DataTable` / `RawMeteringTable` / `HeldReadingsPanel` |
 | `.visually-hidden` | Text for assistive technology only (clipped 1px box), e.g. per-step state text in icon rows |
 | `.participant-*`, `.metering-*`, `.tariff-*`, `.invoice-*` | Page-family-specific structural patterns that are already in active use |
-| `.dialog-scrim`, `.form-modal`, `.card.confirm-dialog` | Shared fixed scrim and opaque scrollable panels (90% width, 90dvh maximum height); `FormModal` takes a named size (`.form-modal-xs`…`-xl`, default `sm` = 600px) and confirmation is 400px. Panels use 2rem padding above 768px and 1rem at/below 768px. Sizes come from the `.form-modal-<size>` classes; components set stack z-index. |
+| `.dialog-scrim`, `.form-modal`, `.card.confirm-dialog` | Above 768px, scrollable panels use 90% width and at most 90dvh, with 1.75rem horizontal padding in forms and 2rem in confirmations. At ≤768px they fill the space inside the scrim’s 1rem gutter up to their width cap, use 1rem horizontal padding and wrap actions. Form widths follow `.form-modal-<size>` (default `sm`, 600px). Confirmations cap at 400px. Components set stack z-index. |
 | `.email-log*` | Delivery history cards with wrapping text and status rows. |
 | `.balance-chart-grid` | Dashboard consumption/production pair, independent of form layout. Auto-fit columns require 24rem each plus a 2rem gap; panels with less space stack, and the minimum track width is capped at 100% of the panel. |
 
@@ -318,7 +318,7 @@ default presentation with Mantine field controls (`TextInput`,
 field tokens (`design/tokens.json` → `fields`): 2.5rem (40px) height — the
 buttons' height, so fields and buttons on one line align — 1rem value
 type at 1.5 line height (native selects retain platform line-height behavior),
-0.5rem radius, 0.95rem base inline padding, 0.875rem/500 labels in
+0.5rem radius, 0.95rem base inline padding, 0.875rem/550 labels in
 `--text-body`, 0.8125rem helpers, and 0.4rem label/control/helper gaps. Native rules live in `styles/base.css` and
 `styles/native-controls.css`; the text-field rule in `base.css` skips Mantine's own inputs
 (`[class*='mantine-']`, plus the input-type exclusions in `:where()`) so their state and section rules keep working. Native helpers (`label > small.muted`) use the shared
@@ -753,7 +753,7 @@ These pages define the current management-page reference set.
 - Retired scope copy: `npx vitest run tests/retired-scope-copy.test.ts` — prevents retired selection advice from returning.
 - Page primitives: `npx vitest run tests/page-primitives.test.ts` — notice roles, loading/error precedence and fallback text, initial/cached scope failures and retry, toolbar clusters, and toggle markup.
 - Browser behavior: `frontend/screenshots/page-anatomy.spec.ts`, via `npm run test:browser`, covers page states, scope transitions, retained drafts, keyboard filtering and narrow layouts. Fixtures validate scoped requests; removal scenarios explicitly allow old-scope requests during reconciliation, then require the remaining scope. Captured images are manual-review artifacts, not baseline comparisons.
-- Shared pieces (UI patterns phase 2): `frontend/tests/form-modal.test.ts` (size classes, the dirty guard on X, Escape, scrim and footer Cancel, keep/discard, undone change, explicit `dirty`, `beforeunload`, router blocker), `tariff-draft-guard.test.ts` (the router-free and router halves of `useDraftGuard`), `disclosure.test.ts` and `app-tabs.test.ts` (class mapping and merge, Mantine keyboard, ref); browser: `screenshots/dialog-modality.spec.ts` asserts the guard over Mantine select and calendar controls.
+- Shared pieces (UI patterns phase 2): `frontend/tests/form-modal.test.ts` (size classes, the dirty guard on X, Escape, scrim and footer Cancel, keep/discard, undone change, explicit `dirty`, `beforeunload`, router blocker), `tariff-draft-guard.test.ts` (the router-free and router halves of `useDraftGuard`), `disclosure.test.ts` and `app-tabs.test.ts` (class mapping, keyboard, refs, scrolling and observer cleanup); browser: `screenshots/app-shell.spec.ts` covers tab scrolling, template rows, bell placement and backdrop gutters. `screenshots/dialog-modality.spec.ts` asserts the guard over Mantine select and calendar controls.
 - Meter drafts: `frontend/tests/metering-draft-scope.test.ts` — dialog retention/reset, original-community cache invalidation after remount or navigation, and suppression after account/session cache resets.
 - Email history/retry: `frontend/tests/billing-email-history.test.ts` — request ordering, close/reopen, obsolete read/write completions across account/community changes, and the two empty states (nothing emailed yet, no match with **Show all**).
 - Dialogs and paired charts: unit tests cover ownership and focus; browser tests cover inertness, popups, operation feedback, and chart sizing (`confirm-dialog`, `modal-stack`, `form-modal`, `typed-confirmation`, `dialog-behavior`, `dialog-modality`, `confirmation-operations`, `balance-chart-layout`).

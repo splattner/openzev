@@ -461,6 +461,7 @@ describe('role navigation (see docs/specs/2026-03-community-and-access.md §9.3)
         Object.assign(mockAuth().user, { first_name: '', last_name: '', username: 'marina' })
         const page = await renderLayout()
         expect(page.container.querySelector('.sidebar-user .user-meta strong')?.textContent).toBe('marina')
+        expect(page.container.querySelector('.user-initials')?.textContent).toBe('m')
         page.unmount()
     })
 
@@ -717,7 +718,9 @@ describe('role navigation (see docs/specs/2026-03-community-and-access.md §9.3)
             mockSession('admin')
             const page = await renderLayout()
             const trigger = page.container.querySelector('.sidebar-footer .sidebar-user .user-menu-trigger') as HTMLElement
-            // Collapsed, the trigger is the selector mark alone and names the account.
+            expect(trigger.getAttribute('aria-label')).toBe('Test User')
+            expect(trigger.querySelector('.user-initials')?.textContent).toBe('TU')
+            expect(trigger.querySelector('.user-initials')?.getAttribute('aria-hidden')).toBe('true')
             expect(trigger.getAttribute('title')).toBe('Test User')
             await act(async () => trigger.click())
             expect(page.container.querySelector('.shell.shell-collapsed')).toBe(null)

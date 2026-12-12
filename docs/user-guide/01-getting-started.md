@@ -608,12 +608,23 @@ if that happens, restart sign-in from the login page. An attempt whose callback
 has already been accepted can still finish.
 
 The interface follows your browser's language (German, French, Italian or
-English). To change it, open the account menu at the foot of the sidebar
-(your name) and pick a **Language**; the choice is remembered in this browser.
-The same menu leads to **Account** settings and **Log out**, and its last line shows the OpenZEV version with a link to the source code. Invoice and
-contract PDFs use the community's own **Invoice language** instead.
+English). Select your name or initials at the foot of the sidebar to change
+the **Language**, open **Account** or choose **Logout**. The menu also shows
+the OpenZEV version and links to the source code. This browser remembers
+your choice of language. Invoice and contract PDFs use the community’s
+**Invoice language**.
 
 ![Login page](screenshots/01-login.png)
+
+The community name above the page title shows where you're working. If you
+have access to several communities, select the name to switch. A check mark
+identifies the current community. A viewer sees **Viewer (read only)** beside
+the name. The [notification bell](22-notifications.md) sits on the right
+of this row, or in the top bar on a phone.
+
+If the tabs don’t fit, swipe sideways or use the scrollbar. With a tab
+focused, use **Left** and **Right** to move between tabs. In Reports,
+press **Enter** or **Space** to open the focused document.
 
 Overview, Energy balance, Reports, Billing, community Settings and Metering
 offer **Retry** if the community list fails to load. A failed refresh keeps
@@ -628,7 +639,6 @@ If logged in as admin:
 - Go to **Platform → Overview** to see system-wide KPIs
 - View **ZEVs**, **Accounts**, **Invoices**, and **Settings** (regional/VAT)
 - To work inside a community: open **Platform → Overview → ZEVs** and click **Manage** on a row — this selects the ZEV and takes you to its operational Overview. (Under `/admin` pages show **Platform administration** above the title instead of a community.)
-- The community name above the page title shows where you’re working. If you can switch communities, select the name and choose another. A check mark identifies the current community, which cannot be selected again. With read-only access, the heading shows, for example, *Sonnenhof · Viewer (read only)*.
 - For keyboard access, open the community name or the account button with Enter or Space, move through the options with the arrow keys (community list) or Tab (account menu), and press Escape to close it. After choosing a community, focus returns to its name. On mobile, Escape closes the navigation drawer and returns focus to its menu button.
 - Once signed in, the first Tab on a page reaches **Skip to main content**, which jumps past the navigation. After you open another page, focus starts at its title; switching tabs or changing filters keeps focus where it was. The browser tab shows the page and the community, e.g. *Billing · Muster ZEV – OpenZEV*.
 

@@ -19,19 +19,43 @@ beforeEach(() => {
 afterEach(() => {
     act(() => root.unmount())
     container.remove()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
 })
 
-function render(props: Record<string, unknown> = {}) {
+function render(props: Record<string, unknown> = {}, { withExtraTab = false } = {}) {
     act(() => root.render(createElement(MantineProvider, null,
         createElement(AppTabs, { defaultValue: 'a', ...props },
             createElement(AppTabs.List, { 'aria-label': 'Views' },
                 createElement(AppTabs.Tab, { value: 'a' }, 'A'),
+                withExtraTab ? createElement(AppTabs.Tab, { value: 'x' }, 'X') : null,
                 createElement(AppTabs.Tab, { value: 'b' }, 'B'),
             ),
             createElement(AppTabs.Panel, { value: 'a' }, 'panel a'),
             createElement(AppTabs.Panel, { value: 'b' }, 'panel b'),
         ),
     )))
+}
+
+// Give jsdom a row of 100px tabs, offset from the left edge of the page.
+function measureStrip(width: number, scrollbarHeight = 0) {
+    const list = container.querySelector<HTMLElement>('[role=tablist]')!
+    Object.defineProperties(list, {
+        clientWidth: { value: width, configurable: true },
+        clientHeight: { value: 36, configurable: true },
+        offsetHeight: { value: 36 + scrollbarHeight, configurable: true },
+        scrollWidth: { get: () => list.childElementCount * 100, configurable: true },
+    })
+    list.getBoundingClientRect = () => new DOMRect(40, 300, width, 36)
+    const tabs = Array.from(list.querySelectorAll<HTMLElement>('[role=tab]'))
+    for (const tab of tabs) {
+        tab.getBoundingClientRect = () => {
+            const index = Array.from(list.children).indexOf(tab)
+            return new DOMRect(40 + index * 100 - list.scrollLeft, 300, 100, 36)
+        }
+        tab.scrollIntoView = vi.fn()
+    }
+    return { list, tabs }
 }
 
 describe('AppTabs', () => {
@@ -76,34 +100,81 @@ describe('AppTabs', () => {
         expect(container.textContent).not.toContain('panel b')
     })
 
-    it('forwards its ref to the root element', () => {
-        const ref = createRef<HTMLDivElement>()
-        render({ ref })
-        expect(ref.current).toBe(container.querySelector('.app-tabs'))
+    it('forwards root and list refs and releases them on unmount', () => {
+        const rootRef = createRef<HTMLDivElement>()
+        const listRef = createRef<HTMLDivElement>()
+        act(() => root.render(createElement(MantineProvider, null,
+            createElement(AppTabs, { ref: rootRef },
+                createElement(AppTabs.List, { ref: listRef },
+                    createElement(AppTabs.Tab, { value: 'a' }, 'A'),
+                ),
+            ),
+        )))
+        expect(rootRef.current).toBe(container.querySelector('.app-tabs'))
+        expect(listRef.current).toBe(container.querySelector('.app-tabs-list'))
+        act(() => root.render(null))
+        expect(rootRef.current).toBeNull()
+        expect(listRef.current).toBeNull()
     })
 
-    it('keeps the active tab in view, also when a tab is added after the first render', async () => {
-        const scrolled: string[] = []
-        const original = HTMLElement.prototype.scrollIntoView
-        HTMLElement.prototype.scrollIntoView = function scrollIntoView(this: HTMLElement) { scrolled.push(this.textContent ?? '') }
-        try {
-            const view = (extra: boolean) => createElement(MantineProvider, null,
-                createElement(AppTabs, { value: 'b' },
-                    createElement(AppTabs.List, { 'aria-label': 'Views' },
-                        createElement(AppTabs.Tab, { value: 'a' }, 'A'),
-                        extra ? createElement(AppTabs.Tab, { value: 'x' }, 'X') : null,
-                        createElement(AppTabs.Tab, { value: 'b' }, 'B'),
-                    ),
-                    createElement(AppTabs.Panel, { value: 'b' }, 'panel b'),
-                ))
-            act(() => root.render(view(false)))
-            expect(scrolled).toEqual(['B'])
-            // A tab appearing shifts the strip; the active one is revealed again.
-            await act(async () => { root.render(view(true)); await new Promise((resolve) => setTimeout(resolve, 0)) })
-            expect(scrolled.length).toBeGreaterThan(1)
-            expect(scrolled.every((label) => label === 'B')).toBe(true)
-        } finally {
-            HTMLElement.prototype.scrollIntoView = original
-        }
+    it('moves only the strip and only by the clipped part of the newly selected tab', async () => {
+        render()
+        const { list, tabs: [a, b] } = measureStrip(160)
+        await act(async () => b.click())
+        expect(list.scrollLeft).toBe(40)
+        expect(b.scrollIntoView).not.toHaveBeenCalled()
+        await act(async () => a.click())
+        expect(list.scrollLeft).toBe(0)
+        expect(a.scrollIntoView).not.toHaveBeenCalled()
+    })
+
+    it('leaves visible tabs alone and reveals a selection displaced by a late tab', async () => {
+        render({ value: 'a' })
+        const { list, tabs: [, b] } = measureStrip(220)
+        await act(async () => render({ value: 'b' }))
+        expect(b.scrollIntoView).not.toHaveBeenCalled()
+        expect(list.scrollLeft).toBe(0)
+        expect(list.hasAttribute('data-overlay-scrollbar')).toBe(false)
+        await act(async () => render({ value: 'b' }, { withExtraTab: true }))
+        expect(list.hasAttribute('data-overlay-scrollbar')).toBe(true)
+        expect(list.scrollLeft).toBe(80)
+        measureStrip(220) // Give the new tab its own bounding box.
+        await act(async () => render({ value: 'x' }, { withExtraTab: true }))
+        expect(list.scrollLeft).toBe(80)
+    })
+
+    it('uses the space provided by a classic scrollbar when revealing a clipped tab', async () => {
+        render()
+        const { list, tabs: [, b] } = measureStrip(160, 10)
+        await act(async () => b.click())
+        expect(list.scrollLeft).toBe(40)
+        expect(list.hasAttribute('data-overlay-scrollbar')).toBe(false)
+    })
+
+    it('watches the row and labels for changes in available space', () => {
+        let notify!: () => void
+        const observe = vi.fn()
+        const disconnect = vi.fn()
+        vi.stubGlobal('ResizeObserver', class {
+            constructor(callback: () => void) { notify = callback }
+            observe = observe
+            disconnect = disconnect
+        })
+        render({ value: 'b' })
+        const { list, tabs } = measureStrip(130)
+        expect(observe).toHaveBeenCalledWith(list)
+        for (const tab of tabs) expect(observe).toHaveBeenCalledWith(tab)
+        notify()
+        expect(list.scrollLeft).toBe(70)
+        expect(list.hasAttribute('data-overlay-scrollbar')).toBe(true)
+        measureStrip(240)
+        notify()
+        expect(list.hasAttribute('data-overlay-scrollbar')).toBe(false)
+
+        const stopChanges = vi.spyOn(MutationObserver.prototype, 'disconnect')
+        disconnect.mockClear()
+        act(() => root.render(null))
+        expect(stopChanges).toHaveBeenCalled()
+        expect(disconnect).toHaveBeenCalled()
     })
 })

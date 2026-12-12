@@ -25,12 +25,9 @@
   flex: 1 1 auto;
   flex-wrap: wrap;
   min-width: 0;
-  /* Keep the 1rem column gap from .app-tabs-list, but wrapped tab lines
-     should sit close together instead of a full gap apart. */
   row-gap: 0.25rem;
 }
 
-/* Keep wrapping tab widths stable when selection changes. */
 .template-tabs-row .app-tabs-tab {
   font-weight: 500;
 }

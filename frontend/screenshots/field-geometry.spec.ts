@@ -56,7 +56,6 @@ test('settings general tab matches native and Mantine geometry', async ({ page }
   const { natives, mantine } = await heights(page.locator('main'))
   expectUniform('settings', natives, mantine)
 
-  // Shared contract: 16px values, 14px/500 labels, 13px helpers, 8px radius.
   const css = await page.evaluate(() => {
     const cs = (sel: string, prop: keyof CSSStyleDeclaration) => {
       const el = document.querySelector(sel) as HTMLElement | null
@@ -72,7 +71,7 @@ test('settings general tab matches native and Mantine geometry', async ({ page }
   })
   expect(css, 'field contract').toEqual({
     labelFz: '14px',
-    labelFw: '500',
+    labelFw: '550',
     valueFz: '16px',
     descFz: '13px',
     radius: '8px',

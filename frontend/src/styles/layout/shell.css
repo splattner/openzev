@@ -1,6 +1,16 @@
 /* ── App shell: forest sidebar + paper workspace ───────────────────────────
    The sidebar is deep forest: sage text, white for what is current. */
 
+/* Short panels and loading states must leave the same width for the tab row. */
+html:has(.shell) {
+  scrollbar-gutter: stable;
+}
+
+/* Fixed backdrops stop at the inner edge of a classic scrollbar gutter. */
+html:has(.shell):has(.dialog-scrim, .sidebar-overlay.visible) {
+  background-color: color-mix(in srgb, var(--brand-ink) var(--scrim-opacity), var(--app-bg));
+}
+
 .shell {
   --shell-banner-height: 0px;
   --shell-mobile-bar-height: 0px;
@@ -8,7 +18,6 @@
   display: grid;
   grid-template-columns: 14rem minmax(0, 1fr);
   min-height: 100dvh;
-  transition: grid-template-columns 0.2s ease;
 }
 
 .shell:has(> .impersonation-banner) {
@@ -25,9 +34,8 @@
   justify-content: space-between;
   gap: 0.75rem;
   padding: 1rem 0.75rem 0.75rem;
-  background: var(--sidebar-bg);
+  background: linear-gradient(180deg, var(--brand-ink), var(--sidebar-bg) 40%, var(--brand));
   color: var(--sidebar-text);
-  transition: padding 0.2s ease;
   height: calc(100dvh - var(--shell-banner-height));
   position: sticky;
   top: var(--shell-banner-height);
@@ -182,6 +190,11 @@
   color: var(--white);
 }
 
+/* Inset focus stays clear of the scrollport edges on both the rail and drawer. */
+.nav-link:focus-visible {
+  outline-offset: -2px;
+}
+
 /* Current page: a pale row in deep forest. */
 
 .nav-link.active {
@@ -300,6 +313,21 @@
   color: var(--brand-deep);
 }
 
+/* The round initials stand in for the name only in the collapsed rail. */
+.user-initials {
+  display: none;
+  flex: none;
+  width: 2rem;
+  height: 2rem;
+  place-items: center;
+  border-radius: var(--radius-pill);
+  color: var(--brand-deep);
+  background: var(--brand-light);
+  text-transform: uppercase;
+  font-weight: 700;
+  font-size: var(--font-size-12);
+}
+
 .sidebar-user .user-meta {
   flex: 1;
   min-width: 0;
@@ -325,8 +353,11 @@
   height: 1rem;
 }
 
-/* Collapsed rail: the selector mark alone. */
+.shell-collapsed .sidebar-user .user-initials {
+  display: grid;
+}
 
+.shell-collapsed .sidebar-user .user-menu-caret,
 .shell-collapsed .sidebar-user .user-meta {
   display: none;
 }
@@ -344,6 +375,9 @@
   bottom: calc(100% + 0.375rem);
   left: 0;
   min-width: 0;
+  /* Leave room for the trigger and bottom inset on short landscape screens. */
+  max-height: calc(100dvh - var(--shell-banner-height) - 5rem);
+  overflow-y: auto;
   --focus-ring: var(--brand-mid);
 }
 
@@ -419,7 +453,7 @@
   display: flex;
   flex-direction: column;
   min-height: calc(100dvh - var(--shell-banner-height));
-  padding: 2rem 2rem 2.5rem;
+  padding: var(--space-24) clamp(1.25rem, 2.5vw, 2.75rem) 2.5rem;
 }
 
 .content-main {
@@ -598,5 +632,15 @@
     forced-color-adjust: none;
     background: var(--sidebar-bg);
     border-radius: var(--radius-sm);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .shell {
+    transition: grid-template-columns 0.2s ease;
+  }
+
+  .sidebar {
+    transition: padding 0.2s ease;
   }
 }

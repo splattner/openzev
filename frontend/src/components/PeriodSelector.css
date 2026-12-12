@@ -1,6 +1,5 @@
-/* Period selector: previous / range / next as one group, kept on one line; the
-   range gives way (ellipsis) before the arrows wrap. The compact variant (the
-   dashboards) follows below. */
+/* The arrows flank the range even when the dates wrap on a phone.
+   The compact dashboard variant follows below. */
 
 .period-selector {
   display: flex;
@@ -160,6 +159,16 @@
 @media (max-width: 640px) {
   .period-selector-dropdown {
     flex-direction: column;
+  }
+
+  .period-selector:not(.period-selector--compact) .period-selector-trigger {
+    padding-inline: var(--space-8);
+    gap: var(--space-8);
+  }
+
+  .period-selector:not(.period-selector--compact) :is(.period-selector-range, .period-selector-interval) {
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 

@@ -200,7 +200,7 @@ several communities can tell them apart.
 
 **File:** `frontend/src/components/NotificationBell.tsx`, owned by `Layout.tsx`.
 
-- Above 768px, the bell follows the height of the selected community's scope row in `PageHeader`. Other desktop pages use a dedicated bell row. At 768px and below it sits in the sticky app bar.
+- Above 768px, the bell sits at the right of the `PageHeader` scope row, including a plain community or platform label. Pages without that row use a dedicated bell row. At 768px and below it sits in the sticky app bar.
 - Count: `useQuery({ queryKey: queryKeys.notifications.unreadCount(), queryFn: fetchUnreadNotificationCount, refetchInterval: 60_000, refetchIntervalInBackground: false })`.
 - The unread badge uses `--danger-700` fill and `--surface-card` counter text.
 - Panel: a popover with dialog semantics. Moving focus out or clicking outside closes it. Escape

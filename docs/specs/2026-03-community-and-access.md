@@ -1912,22 +1912,21 @@ to the visible equivalent (the drawer's menu button ↔ the sidebar's collapse
 button). Focus elsewhere is preserved.
 The shell's skip link, `main` landmark and focus after navigation follow
 SPEC-2026-04 §7.1. The account disclosure is the sidebar's last control
-(`.sidebar-footer .sidebar-user`; trigger with the name and the
-up/down selector mark; panel `#user-menu-list` opens upward with the login's
-email as its first line, then Account, Privacy notice, the
-language choices, Logout and, as its last line, the source-code link
-`.user-menu-about` — GitHub mark, "OpenZEV" and the app version, opening in a
-new tab). Opening it focuses the Account link; Escape closes it and returns
-focus to the trigger; tabbing out or clicking outside closes it; its language
-choices are ordinary buttons, and selecting a language leaves it open. Account
-settings deliberately live behind the account row, not in the main navigation
-(which stays about the community's work); on `/account` the trigger carries
-`is-current` (the current nav row's pale forest), so the sidebar still shows
-where the user is. In the collapsed rail the trigger shows only the selector
-mark (the name as its tooltip) and expands the sidebar before opening. The
-account control lives in the sidebar.
-On desktop community pages, the notification bell aligns with the community
-name even when it is plain text. During impersonation,
+(`.sidebar-footer .sidebar-user`). It shows the display name and an
+up/down selector. The panel `#user-menu-list` opens upward. It shows the login
+email, Account, Privacy notice, language choices, Logout and the OpenZEV
+version linking to the source code in a new tab. Opening the panel focuses
+Account. Escape closes it and returns focus to the trigger. Tabbing out or
+clicking outside closes it. Selecting a language leaves it open.
+On `/account` the trigger carries `is-current`.
+
+In the collapsed sidebar the button shows first and last initials, falling
+back to the first character of the username. Its accessible name and tooltip
+retain the full display name. Activating it expands the sidebar before
+opening the panel.
+
+On desktop the notification bell aligns with the scope line, including on
+platform pages. Pages without a scope line keep a separate bell row. During impersonation,
 a sticky gold strip spans the full viewport above both sidebar and content,
 identifies the account in use, and keeps the stop button at the right. The phone
 navigation scrim dims the strip while it is inert. Sticky detail panes and the
@@ -2467,7 +2466,7 @@ prior readings for that community, including rows outside the new seed window.
 - `ProtectedRoute` handles loading, unauthenticated, forced password change,
   redirects for accounts without community access, and shell-role gating.
 - `frontend/tests/layout-nav.test.ts` — role navigation, scoped link names,
-  the account row's name, the email in the account panel, active state (including the account row on `/account`),
+  the account row's name and initials, the email in the account panel, active state (including the account row on `/account`),
   no scope in the sidebar, the account panel's keyboard behaviour and source
   link, and mobile presentation independent of desktop collapse.
 - `frontend/tests/community-switcher.test.ts` — the scope-line community

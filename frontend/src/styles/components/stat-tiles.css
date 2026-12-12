@@ -6,8 +6,9 @@
   flex-direction: column;
   align-items: flex-start;
   gap: 0.25rem;
-  overflow-wrap: break-word;
-  padding: 0.95rem 1.1rem 1rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  padding: 1rem;
   border-radius: var(--radius-md);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
@@ -38,6 +39,7 @@
 }
 
 .stat-unit {
+  white-space: nowrap;
   font-size: var(--font-size-13);
   font-weight: 500;
   letter-spacing: 0;
@@ -151,7 +153,8 @@
 }
 
 .stat-card--interactive:hover {
-  border-color: var(--border-strong);
+  border-color: var(--brand-accent);
+  box-shadow: var(--shadow-raised);
 }
 
 .stat-card--interactive[aria-pressed='true'] {
