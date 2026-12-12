@@ -1,14 +1,7 @@
-"""``?zev_id=`` on the ZEV-scoped list endpoints.
+"""Verify the exact rows returned by ``?zev_id=`` (#411).
 
-Every one of these accepted the parameter and ignored it, answering 200 with
-every ZEV the caller could see (#411) — while the custom actions beside them
-honoured it, so a caller had every reason to assume it worked. The sharp case
-was ``/metering/readings/?zev_id=X``, which returned the whole instance's
-readings to an admin and looked scoped.
-
-The failure mode is *returning too much*, so an assertion on a non-empty result
-proves nothing. Each case pins the exact set, and every endpoint is checked
-against a ZEV that exists but is not the one asked for.
+Include a second visible ZEV so an ignored filter cannot pass by returning
+all rows the caller can read.
 """
 
 from datetime import date, datetime, timezone

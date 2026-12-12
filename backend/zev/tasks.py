@@ -1,4 +1,3 @@
-"""Celery tasks for the zev app."""
 import logging
 
 from celery import shared_task
@@ -9,7 +8,7 @@ logger = logging.getLogger(__name__)
 
 @shared_task(bind=True, max_retries=2)
 def warm_building_geocode_cache_task(self, building_id: str):
-    """Best-effort: geocode a building's address and cache the building bbox."""
+    """Look up the building’s current address and cache its footprint."""
     from .geocoding import warm_geocode_cache
     from .models import Building
 
@@ -26,15 +25,10 @@ def warm_building_geocode_cache_task(self, building_id: str):
 
 
 def trigger_building_geocode_if_address_present(building) -> None:
-    """Enqueue a best-effort cache warm-up for a building's address (#890).
+    """Queue a lookup after commit if the building has a street and city.
 
-    Safe to call unconditionally on every create/update: the task itself is a
-    no-op once the address is cached, so this never causes repeated Nominatim
-    calls for an unchanged address. Also a no-op while
-    ``FeatureFlag.PARTICIPANT_GEOCODING_ENABLED`` is off — checked here too
-    (on top of the check inside ``warm_geocode_cache``) purely so a disabled
-    instance doesn't churn the Celery queue with tasks that would just return
-    immediately.
+    Check the flag here as well as in the worker to avoid queueing disabled
+    lookups. The worker skips addresses with a cached result.
     """
     from accounts.models import FeatureFlag
 

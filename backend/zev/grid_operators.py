@@ -1,36 +1,13 @@
-"""The official ElCom list of Swiss distribution grid operators (VNB).
+"""Suggest Swiss grid operators and tariff URLs from ElCom data.
 
-``Zev.grid_operator`` is free text, which meant the same operator reached the
-database as "EKZ", "Elektrizitätswerke des Kantons Zürich", or a typo — and the
-value is printed on contracts and invoices via ``{{ zev.grid_operator }}``.
+``manage.py fetch_grid_operators`` refreshes the checked-in LINDAS fixture
+each tariff year (TermsOfUse/Open-Use). The setup wizard can use it even
+when the SPARQL service is unavailable.
 
-ElCom publishes its electricity-tariff data as Linked Data on the federal
-LINDAS platform under `TermsOfUse/Open-Use`. The operator list is derived from
-it by ``manage.py fetch_grid_operators`` and checked in as a fixture rather
-than queried at request time: it changes on a tariff-year cadence, it is a few
-hundred kilobytes, and the ZEV-creation wizard must not fail because an
-external SPARQL endpoint is unreachable.
-
-The list is a *suggestion source*, never a constraint. A small utility missing
-from the tariff cube — a recent merger, a municipal works with no published
-tariff — must still be enterable, so ``grid_operator`` stays free text and
-``grid_operator_elcom_id`` is simply null when the name was typed by hand.
-
-The fixture also carries, per operator, ElCom's ``urltr`` dimension — "URL for
-machine-readable tariffs", the Art. 7b address the VSE importer consumes — and
-a postal-code-to-operator-id map, so a ZEV can be offered a suggested operator
-and tariff URL from its own postal code (``Zev.postal_code``) instead of a
-flat list.
-
-Both are offered, never written automatically. A postal code resolving to one
-operator is still only a suggestion — a small utility missing from the cube
-would otherwise be silently overridden — and the URL doubly so: it is free
-text an operator typed into a form, and it drifts between an operator's
-re-upload and ElCom's next refresh. One operator's registered URL was found
-to 404 while this feature was being built, with the live file sitting at a
-different address entirely (see #691). A suggested URL must be fetched and
-confirmed to work before anything is saved from it — never trusted on the
-strength of appearing in this fixture alone.
+A postal code can suggest an operator, but the list can miss small or merged
+utilities. Keep ``Zev.grid_operator`` editable and ``grid_operator_elcom_id``
+nullable. ElCom's ``urltr`` values are supplied by operators and can go stale
+(#691). Fetch and verify a suggested tariff URL before saving it.
 """
 
 from __future__ import annotations

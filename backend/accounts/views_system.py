@@ -1,12 +1,4 @@
-"""Admin-only platform health reporting (nav-regroup phase 3).
-
-Backs the "System health" tab of the admin Overview hub: a read-only snapshot
-of database, Celery worker/broker, and email-backend status. Every probe is
-best-effort — a probe that cannot run (no broker in a test/dev environment,
-unreachable broker) reports ``status: "unknown"`` with the reason instead
-of failing the whole endpoint, so the tab degrades gracefully the same way
-the readiness cockpit does.
-"""
+"""Admin health probes report failures individually so the other results stay visible."""
 
 from __future__ import annotations
 

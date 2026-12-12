@@ -116,7 +116,7 @@ links there (§4.1), never from the role.
 | `tariff_source_url` | `URLField(500)`, blank | Where this operator publishes its machine-readable tariffs (Art. 7b StromVV); used by the tariff import — see `2026-09-vse-tariff-import.md` |
 | `billing_interval` | `CharField(20)` | `monthly`, `quarterly`, `semi_annual`, `annual` |
 | `disabled_at` | `DateTimeField`, null, indexed | Set when the ZEV is disabled (retired, not deleted); `null` = active. Read-only on `ZevSerializer` — only `disable`/`enable` may change it (§7.1a) |
-| `disabled_by` | FK → `User` (`SET_NULL`), null | Who disabled it (owner or admin); `related_name="+"` |
+| `disabled_by` | FK → `User` (`SET_NULL`), null | Who disabled it (manager or admin); `related_name="+"` |
 | `disabled_reason` | `CharField(500)`, blank | Free-text reason passed to `disable` |
 | `created_at` | `DateTimeField` (auto) | |
 | `updated_at` | `DateTimeField` (auto) | |
@@ -271,49 +271,45 @@ per-view checks driven through a real request.
 
 ## 4. Roles and permission classes
 
-Since #761 phase 1 (SPEC-2026-10-zev-access-grants, ADR 0027, which
-supersedes ADR 0003) access is decided **per ZEV**, from what the account
-holds there, and an account gets the union of everything it holds. Every
-"may this account view/manage this ZEV" decision goes through
-`backend/zev/access.py` (`can_manage`, `can_view`, `managed_zev_ids`,
-`viewable_zev_ids`, `participant_zev_ids`, `live_participant_q`).
+Accounts combine their relationships within each ZEV (ADR 0027, superseding
+ADR 0003). `backend/zev/access.py` resolves management and read access through
+`can_manage`, `can_view`, `managed_zev_ids` and `viewable_zev_ids`.
+`participant_zev_ids` and `live_participant_q` cover participant links.
 
 ### 4.1 Relationships and the platform role
 
-```
-admin                 →  global access, all CRUD, configuration, impersonation (User.role)
-manager grant         →  that ZEV: everything today's owner may do (ZevAccessGrant, role "manager")
-viewer grant          →  that ZEV: read everything a manager reads, change nothing (role "viewer")
-issuer/representative →  that ZEV as a manager, while a party the account belongs to (Party.user
-                         or one of its participations) holds the role — derived, not a grant
-participant link      →  own rows through Participant.user while the row is current
-                         (valid_to null or ≥ today); sent invoices stay visible afterwards
-no relationship       →  authenticated, no domain access
-```
+`User.role` is either `admin` or `user`. Admins have platform-wide access,
+including configuration and impersonation. Other accounts get access as follows.
 
-`User.role` is `admin` or `user` (#761 step 7); nothing but `is_admin` reads
-it. An account without a grant passes no management gate (403), whatever it
-did before. `ZevViewSet.self_setup` is gated by `User.may_create_zev`. In the
-reports rule (`invoices/views_reports.py _is_participant_call`; since the document inbox, #862, a participant
-call is answered 404 and the participant reads the issued document from the inbox) an
-account with no current participant row also gets 404 when it has an ended one,
-and is served as a manager (400 without ids) when it never took part.
-`User.is_zev_owner` no longer exists.
+| Relationship | Access |
+|---|---|
+| Active `ZevAccessGrant` with role `manager` | Manage that ZEV |
+| Active grant with role `viewer` | Read the same data as a manager |
+| Active issuer or representative role | Manage the ZEV through `Party.user` or a linked participation |
+| Landowner role alone | No management access |
+| Participant link (`Participant.user`) | Read own rows where permitted (§4.4). Rows with no `valid_to` or an end date of today or later count, even before `valid_from`. |
+| No relationship | No access to community records |
 
-A ZEV has no owner account (`Zev.owner` was removed in #761 phase 2,
-migration `zev.0037_remove_zev_owner`, SPEC-2026-10-zev-parties §4.6). Whoever
-creates a ZEV through the wizard or self-setup becomes its issuer and
-landowner and manages it through that role, without a grant (a ZEV starting
-later bridges the days before with `zev.access.grant_manager_until_role`); a
-transfer import gives the importing account a manager grant from
-`zev.access.grant_manager(zev, user)` (an existing open grant is promoted, an
-active manager grant kept); a ZEV an admin creates through `POST /zevs/` gets
-no grant. Whom its documents are from is the dated
-issuer role (SPEC-2026-10-zev-parties §4.4), and the accounts of the issuer
-and the representative manage the ZEV through that role
-(`zev.access.role_holdings`, SPEC-2026-10-zev-parties §5.5): `managed_zev_ids`
-and `viewable_zev_ids` include those ZEVs, memberships carry `roles`, and the
-last-manager rule counts them.
+`User.is_zev_owner` and `Zev.owner` were removed (#761, `zev.0037_remove_zev_owner`).
+The dated issuer role identifies the issuer on documents. Active issuer and
+representative roles count towards the last-manager rule and appear in
+`memberships` under `roles` (SPEC-2026-10-zev-parties §5.5).
+
+- The wizard and self-setup make the designated account’s party issuer and
+  landowner. `grant_manager_until_role` covers the days before a future start
+  date. Self-setup requires an admin or `User.may_create_zev` and checks for
+  existing active communities (§7.3).
+- A transfer import calls `grant_manager(zev, user)` for the importer. It keeps
+  an active manager grant, promotes an open grant or creates a new one.
+- Direct admin creation via `POST /zevs/` creates no grant.
+
+For annual statements and financial summaries, `_is_participant_call` in
+`invoices/views_reports.py` checks community access first. A caller who can
+view the named ZEV can request a report. A caller with community access elsewhere
+is treated as a participant only for a named ZEV where they currently participate.
+For accounts without community access, any participation, even an ended one,
+counts. Participant calls return `404` because issued documents are in the inbox
+(ADR 0045). Other calls still require the appropriate IDs and ZEV access.
 
 Concurrent manager removal and waiting-request authorization follow
 SPEC-2026-10-zev-access-grants §7.1; regressions are listed in its §13.
@@ -325,7 +321,7 @@ Defined in `accounts/permissions.py` and `zev/permissions.py`.
 | Class | Location | Logic |
 |---|---|---|
 | `IsAdmin` | `accounts` | `user.is_authenticated AND user.is_admin` |
-| `HasZevAccess` | `accounts` | Coarse gate. Authenticated, and admin, or `may_hold_management_access(user)`, or (read → `viewable_zev_ids(user)` non-empty; write → `managed_zev_ids(user)` non-empty). A request is a read when its method is safe or its `view.action` is in the view's `viewer_allowed_actions`. Which ZEV is decided by the scoped queryset or an explicit `can_manage`/`can_view` in the view. Replaces `IsZevOwnerOrAdmin` |
+| `HasZevAccess` | `accounts` | Requires authentication. Admins pass. Other accounts need a non-empty `viewable_zev_ids(user)` for safe methods and `viewer_allowed_actions`, or `managed_zev_ids(user)` for writes. The scoped queryset or an explicit `can_view` or `can_manage` check restricts access to the target ZEV. |
 | `HasZevReadAccess` | `accounts` | `HasZevAccess` that treats every request as a read — for the MCP endpoint, POST-only but read-only (ADR 0025), so a viewer may use it |
 | `BaseZevScopedPermission` | `zev` | Base class for ZEV-tenant-aware permissions; `has_permission` (coarse gate) and `has_object_permission` (per-ZEV decision), §4.3 |
 | `ZevManagementPermission` | `zev` | Extends `BaseZevScopedPermission`; POST restricted to admin only (DELETE is not a supported method on `ZevViewSet` at all); write methods on an already-disabled ZEV also require admin (`has_object_permission`) |
@@ -335,45 +331,33 @@ Defined in `accounts/permissions.py` and `zev/permissions.py`.
 
 ### 4.3 BaseZevScopedPermission detail
 
-**`has_permission(request, view)`:**
-1. Not authenticated → deny.
-2. `admin` or `may_hold_management_access(user)` → allow.
-3. Safe method → allow if `allow_participant_safe_methods`, or if the account
-   holds an active manager or viewer grant anywhere.
-4. Unsafe method → allow if the account holds an active manager grant anywhere.
+`has_permission(request, view)` checks the account before loading any object.
 
-**`has_object_permission(request, view, obj)`:**
-1. `admin` → allow.
-2. Resolve `zev` from the object graph (Zev, Participant, MeteringPoint,
-   MeteringPointAssignment).
-3. **Disabled ZEV, non-safe method** → deny unless `admin`. A disabled ZEV
-   stays readable to its managers, viewers (and, where the queryset admits
-   them, nobody else — participants never see it); only `admin` may still
-   write to it (ZEV lifecycle phase 2 — see §7.1a). `Tariff`/`TariffPeriod`/
-   `Invoice`/`MeterReading` use `HasZevAccess`, which has no
-   `has_object_permission`, so they don't inherit this rule — see §4.5's
-   `assert_target_not_disabled` (`Tariff`/`TariffPeriod`/`MeterReading`) and
-   `invoices.views._deny_if_zev_disabled` (`Invoice`).
-4. Unsafe method → allow if `can_manage(user, zev)`.
-5. Safe method → allow if `can_view(user, zev)`; else, if
-   `allow_participant_safe_methods`, allow if
-   `zev.participants.filter(user=user).exists()`.
-6. Else → deny.
+1. Reject anonymous requests. Allow admins.
+2. For safe methods, allow requests if `allow_participant_safe_methods` is set
+   or `viewable_zev_ids(user)` is non-empty.
+3. For other methods, require a non-empty `managed_zev_ids(user)`.
 
-`ZevViewSet.disable` deliberately does **not** go through this rule: its
-permission is `ZevDisablePermission` (`can_manage`, without step 3), so
-calling `disable` on an already-disabled ZEV is a `400` ("already disabled")
-from the view rather than a `403` from the permission layer — the caller is
-not being denied permission to touch their own ZEV, the request is just
-redundant.
+`has_object_permission(request, view, obj)` checks the individual record.
+
+1. Allow admins.
+2. Resolve the ZEV from the object itself (`Zev`), from `obj.zev` (`Participant`,
+   `Party`, `ZevPartyRole`, `Building`, `MeteringPoint`), or from
+   `obj.metering_point.zev` (`MeteringPointAssignment`, `PvPlane`). Deny access
+   if the ZEV cannot be resolved.
+3. For writes, require an enabled ZEV and `can_manage(user, zev)`.
+4. For safe methods, require `can_view(user, zev)` or both
+   `allow_participant_safe_methods` and `zev.participants.filter(user=user).exists()`.
+   The queryset applies the participant visibility restrictions in §4.4.
+
+`ZevViewSet.disable` uses `ZevDisablePermission` so managers can reach the
+action on an already disabled ZEV. The view returns `400` ("already disabled")
+instead of a permission error (`403`).
 
 ### 4.4 Read scoping and the `zev_id` filter (`ZevScopedQuerySetMixin`)
 
-`scope_queryset` returns the relation-scoped queryset (`_scope_by_relation`),
-then narrows it by the optional `?zev_id=` query parameter. Both live here
-because every ZEV-scoped viewset already funnels its `get_queryset` through
-this method; leaving the parameter to each viewset is how it came to be
-accepted and silently ignored on six of them (#411).
+`scope_queryset` applies `_scope_by_relation` before the optional `?zev_id=`
+filter. An explicit ID can only narrow the caller's access (#411).
 
 Class attributes each viewset declares:
 
@@ -383,40 +367,39 @@ Class attributes each viewset declares:
 | `participant_path` | ORM path from the model to its `Participant` (`""` for `ParticipantViewSet`); `None` = a participant link reveals nothing |
 | `participant_distinct` | `True` when the participant path crosses a to-many relation |
 | `participant_visible` | optional `Q` a row must also match to be visible through a participant link |
-| `participant_access_survives_end` | `True` when ended participant rows still count (invoices) |
+| `participant_access_survives_end` | `True` when ended participant rows still count (document inbox) |
 | `participant_survives_disabled_zev` | `True` when a participant keeps seeing the rows although their ZEV is disabled; default `False`, set only by the document inbox (`inbox.views.DocumentViewSet`, ADR 0045) |
 | `viewer_allowed_actions` | unsafe-method actions that only read (`InvoiceViewSet`: `{"download_pdfs"}`) |
 | `scope_parent_path` | write-scoping path, §4.5 |
 
 | Viewset | `zev_lookup` | `participant_path` | Notes |
 |---|---|---|---|
-| `ZevViewSet` | `""` | `None` | a ZEV record (settings, bank details) is readable only through a grant, also for an account that rents in it |
+| `ZevViewSet` | `""` | `None` | Participants need separate community read access to see settings and bank details |
 | `ParticipantViewSet` | `zev` | `""` | |
 | `MeteringPointViewSet` | `zev` | `assignments__participant` | distinct |
 | `MeteringPointAssignmentViewSet` | `metering_point__zev` | `participant` | |
 | `TariffViewSet` / `TariffPeriodViewSet` | `zev` / `tariff__zev` | `None` | |
 | `InvoiceViewSet` | `zev` | `None` (since #862 a participant reads their invoices from the document inbox) | `viewer_allowed_actions = {"download_pdfs"}` |
 | `CreditViewSet` | `zev` | `None` (as above) | |
-| `MeterReadingViewSet` | `metering_point__zev` | (custom `_participant_q`) | readings inside the window of an assignment the caller holds, on a current participant row |
+| `MeterReadingViewSet` | `metering_point__zev` | `metering_point__assignments__participant` | Custom `_participant_q` requires a current participant row and an assignment covering the reading’s Swiss calendar date. |
+| `PvPlaneViewSet` | `metering_point__zev` | `metering_point__assignments__participant` | distinct |
+| `PartyViewSet`, `BuildingViewSet`, `ZevPartyRoleViewSet` | `zev` | `None` | |
+| `inbox.views.DocumentViewSet` | `zev` | `participant` | Exclude withdrawn documents from participant access. Keep delivered copies accessible after participation ends or the ZEV is disabled. |
 
-**Read rule** (safe methods, and `viewer_allowed_actions`): admin → every
-row. Otherwise the union of
-- every row of a ZEV in `viewable_zev_ids(user)` (manager or viewer grant),
-  disabled ZEVs included (read-only), and
-- the rows reached through the caller's own participant rows
-  (`<participant_path>__user = user`), excluding disabled ZEVs, only while
-  the row is current (`live_participant_q`, unless
-  `participant_access_survives_end`), and narrowed by `participant_visible`.
+**Reads.** Safe methods and `viewer_allowed_actions` include all rows for
+admins. Other accounts see the union of two sets.
 
-`participant_visible` narrows only the participant branch: a manager who is
-also a participant of the same ZEV sees its unsent invoices through the grant.
+- Rows from `viewable_zev_ids(user)`, including disabled communities.
+- Rows linked by `<participant_path>__user = user`. By default, these require
+  a current participant record and an enabled ZEV. The inbox overrides both
+  conditions and applies `participant_visible = Q(withdrawn_at__isnull=True)`
+  to this set only.
 
-**Write rule (default-deny).** For any other unsafe request the queryset is
-just the rows of `managed_zev_ids(user)`, with no participant branch. A write
-by a viewer or participant to a detail route — custom actions included —
-therefore resolves to 404 in `get_object()` before view code runs.
-`zev/test_access_scoping.py ViewerWriteRouterWalkTests` walks every unsafe
-route to keep it that way.
+**Writes.** For other methods, non-admin querysets include only rows from
+`managed_zev_ids(user)`. A detail lookup outside that scope returns `404`
+if the request reaches `get_object()`. A permission class can reject the
+request earlier (§4.2). `ViewerWriteRouterWalkTests` in `zev/test_access_scoping.py`
+checks that write attempts leave the viewed ZEV unchanged.
 
 | `?zev_id=` | Result |
 |---|---|
@@ -425,58 +408,34 @@ route to keep it that way.
 | a ZEV outside the caller's scope | empty list (never that ZEV's data) |
 | a non-UUID value | `400` with `zev_id` in the body |
 
-The filter can only narrow: it adds a conjunctive `filter()` to the
-already-scoped queryset, so it is not a route to another tenant's data.
-
-**Participant-only narrowing (`participant_visible`):** no live viewset uses it for invoices
-any more. Until #862 `InvoiceViewSet` set it to `invoices.models.sent_to_participant()` (a participant
-saw an invoice only once it was sent, #861, and kept it after leaving the ZEV); a participant now
-reads those from the document inbox (`inbox.DeliveredDocumentViewSet`, which sets
-`participant_visible = Q(withdrawn_at__isnull=True)`, `participant_access_survives_end` and
-`participant_survives_disabled_zev`), and `InvoiceViewSet` / `CreditViewSet` have no participant path,
-so a participant gets an empty list and 404 on every detail route.
-`sent_to_participant()` remains: it decides which invoices the inbox backfill and the annual statement count.
+`InvoiceViewSet` and `CreditViewSet` have no participant path (#862).
+Participant-only accounts get empty lists and `404` for individual records.
+They read delivered copies in the inbox. `sent_to_participant()` still
+filters invoices for the inbox backfill and participant annual statements.
 
 ### 4.5 Write scoping (`ZevScopedQuerySetMixin`)
 
-`has_object_permission` runs on detail routes only — DRF has no object to
-check on create, so it is never consulted there. A permission class alone
-therefore governs *which existing rows* a caller may touch, not *which ZEV a
-new row may be filed under*. Until #424 a `zev_owner` could post a payload
-naming another community's ZEV and have it accepted on every ZEV-scoped
-endpoint, and could move one of their own rows into a foreign ZEV with a
-`PATCH`.
-
-`ZevScopedQuerySetMixin` closes both directions, alongside the read scoping it
-already owned. Each viewset declares `scope_parent_path`: the attribute chain
-from a write payload to the ZEV the row would belong to.
+DRF checks object permissions on existing rows. On creation or reassignment,
+the mixin also checks the **destination** ZEV (#424). Each viewset declares
+the path from the submitted relation to that ZEV.
 
 | Viewset | `scope_parent_path` |
 |---|---|
-| `ParticipantViewSet` | `("zev",)` |
-| `MeteringPointViewSet` | `("zev",)` |
-| `MeteringPointAssignmentViewSet` | `("metering_point", "zev")` |
-| `TariffViewSet` | `("zev",)` |
+| `ParticipantViewSet`, `PartyViewSet`, `BuildingViewSet`, `MeteringPointViewSet`, `TariffViewSet` | `("zev",)` |
+| `MeteringPointAssignmentViewSet`, `PvPlaneViewSet` | `("metering_point", "zev")` |
 | `TariffPeriodViewSet` | `("tariff", "zev")` |
-| `MeterReadingViewSet` | `("metering_point", "zev")` |
 
-**`assert_within_scope(validated_data)`**, run from `perform_create` and
-`perform_update` before the save:
-1. Resolve the target ZEV via `scope_parent_path`. Not present in the payload
-   (a `PATCH` that leaves the relation alone) → nothing to check, allow.
-2. `admin` → allow.
-3. `not zev.access.can_manage(user, zev)` (no active manager grant on it) → `ValidationError` on the relation field (HTTP 400).
-4. `zev.disabled_at is not None` → `ValidationError` on the relation field,
-   a different message ("This ZEV is disabled…") (ZEV lifecycle phase 2).
-   This is the create-time counterpart of `has_object_permission`'s
-   disabled-ZEV rule (§4.3) — DRF never consults object permissions on
-   create, which is the reason this whole mixin exists, so the same rule
-   needs its own check here. It runs for every viewset in the
-   `scope_parent_path` table above, independent of which permission class
-   that viewset uses — this is what closes the create-side of the gap
-   `has_object_permission` leaves open for `Tariff`/`TariffPeriod`/
-   `Invoice`/`MeterReading` (§4.3 point 3).
-5. Else → allow.
+`MeterReadingViewSet` and `ZevPartyRoleViewSet` declare paths but are
+read-only. They expose no standard create, update or delete routes.
+
+`perform_create` and `perform_update` call `assert_within_scope(validated_data)`
+before saving.
+
+1. Resolve the destination via `scope_parent_path`. Skip this check if the
+   payload omits the relation or the caller is an admin.
+2. If `can_manage(user, zev)` is false, return `400` on the relation field.
+3. If `zev.disabled_at` is set, return `400` on the same field with the
+   disabled-ZEV message. Otherwise allow the write.
 
 Rejection is a field validation error rather than a permission denial so it
 reads like DRF's other related-field errors and names the offending field
@@ -1310,32 +1269,18 @@ participants (`ParticipantCardsSection`, `useParticipantAccountLinking`,
 **URL prefix:** `/api/v1/zev/zevs/`
 **Permission:** `[IsAuthenticated, ZevManagementPermission]`
 
-**Queryset scoping:**
-- `admin` → all ZEVs.
-- otherwise → the ZEVs the account holds a manager or viewer grant on
-  (`zev.access.viewable_zev_ids`). A participant link alone does not expose
-  the ZEV record.
+Admins can read and write every ZEV. For other accounts, reads use
+`zev.access.viewable_zev_ids` and writes use `managed_zev_ids`. These include
+access through active grants and managing party roles (§4). A participant
+link alone grants no access to the ZEV record.
 
-**Create (POST):** admin only (enforced in `create()` and
-`ZevManagementPermission.has_permission`).
+Only admins can create a ZEV with `POST /api/v1/zev/zevs/`.
+`ZevViewSet.http_method_names` excludes `DELETE`. Permanent removal requires
+disabling the ZEV and confirming its name in the admin-only purge action (§7.1b).
 
-**Delete (DELETE): not a supported method.** `ZevViewSet.http_method_names`
-excludes `delete`, so any `DELETE /api/v1/zev/zevs/{id}/` gets a `405`
-regardless of caller — including an admin. This used to be an admin-only hard
-delete (`ZevManagementPermission.has_permission`), but a bare
-`instance.delete()` collides with `Invoice.zev`'s `on_delete=PROTECT` the
-moment a ZEV has any invoice, and it skipped the disable-first safety step
-the lifecycle (§7.1a) is built around. The only supported way to permanently
-remove a ZEV is disable, then the admin-only `purge` action (§7.1b), which
-deletes the `PROTECT`-guarded rows in the right order and requires
-confirming the ZEV's exact name.
-
-**Disabled ZEVs are read-only to non-admins** (`ZevManagementPermission.
-has_object_permission`): any non-safe method on a ZEV whose `disabled_at` is
-set is rejected unless the caller is an admin. The owner still sees it (their
-`owner == user` queryset scope is unaffected by `disabled_at`) but cannot
-write to it — not even re-clear `disabled_at` itself, since that field is
-read-only on `ZevSerializer` regardless of disabled state.
+Managers and viewers retain read access to a disabled ZEV.
+`ZevManagementPermission.has_object_permission` blocks non-admin edits.
+The serializer keeps all three disable fields read-only even for admins.
 
 **Serializer:** `ZevSerializer` (all model fields; `id`, `created_at`, `updated_at`,
 `invoice_counter`, `contract_counter`, and `disabled_at`/`disabled_by`/
@@ -1344,79 +1289,45 @@ read-only on `ZevSerializer` regardless of disabled state.
 uses `ZevDetailSerializer` which nests `participants` (via
 `ParticipantSerializer`, many=True, read-only).
 
-**Issuer:** `ZevSerializer` adds read-only `issuer` — `{party, display_name}`
-of the party holding the issuer role today, or `null` — read from the
-`issuer_roles` prefetch (`Prefetch("party_roles", ZevPartyRole issuer rows
-with select_related("party"))`) that `ZevViewSet.get_queryset` adds, so a
-list costs one query for all ZEVs. There is no `owner` field (#761).
+The read-only `issuer` contains today's issuer as `{party, display_name}`
+or `null`. `ZevViewSet.get_queryset` prefetches issuer roles with their
+parties into `issuer_roles` to avoid a query per ZEV. There is no `owner` field.
 
 ### 7.1a Disable and enable (ZEV lifecycle, phases 1–2)
 
-Disable is retirement, not deletion: nothing under the ZEV is touched, and it
-is reversible via `enable`. This is the ZEV lifecycle issue's three-state
-model (`active → disabled → gone`) — the state, its two entry points, and (as
-of phase 2) cutting off access to what is under a disabled ZEV. Still not
-done, tracked on that issue: the dynamic-tariff/invoice Celery tasks skipping
-a disabled ZEV; the admin purge; and any frontend UI — nothing calls either
-action yet, so this remains API-only.
+Disabling a ZEV preserves its data. `ZevViewSet.get_permissions()` selects the
+permission for each action. Both require authentication, return the updated
+`ZevDetailSerializer` on success and record a governance event.
 
-**`POST /api/v1/zev/zevs/{id}/disable/`** — the ZEV's owner, or an admin.
-Permission is `ZevDisablePermission` (not `ZevManagementPermission`, which
-would otherwise sweep this POST into its admin-only rule, and deliberately
-not the ordinary `BaseZevScopedPermission` either — see §4.3) via a
-`get_permissions()` override keyed on `self.action`. Body: `{"reason": "..."}`
-(optional, defaults to `""`). Sets `disabled_at = now()`, `disabled_by =
-request.user`, `disabled_reason = reason`; `400` if already disabled. Returns
-the updated `ZevDetailSerializer` representation. Records `zev.disable`
-(category `governance`), with `metadata.reason` when a reason was given.
+- **`POST /api/v1/zev/zevs/{id}/disable/`** — `ZevDisablePermission` allows managers
+  and admins. Set `disabled_at` to the current time, `disabled_by` to the caller
+  and `disabled_reason` to the trimmed optional `reason` (default `""`).
+  The `zev.disable` event includes `metadata.reason` when non-empty.
+  An already disabled ZEV returns `400`.
+- **`POST /api/v1/zev/zevs/{id}/enable/`** — `IsAdmin` only. Clear `disabled_at`
+  and `disabled_by` to `null`, reset the reason to `""` and record `zev.enable`.
+  An active ZEV returns `400`.
 
-**`POST /api/v1/zev/zevs/{id}/enable/`** — admin only (`IsAdmin`, via the same
-`get_permissions()` override) — the owner cannot self-serve this. Clears
-`disabled_at`/`disabled_by`/`disabled_reason`; `400` if not currently
-disabled. Records `zev.enable`.
+**Access while disabled**
 
-**Access cutoff (phase 2):** once disabled —
-
-- A participant loses read access to everything under that ZEV that
-  `ZevScopedQuerySetMixin` scopes for them: metering points, invoices, and
-  readings via the metering `raw-data`/`chart-data` actions (§4.4). Not
-  `Participant`/`MeteringPointAssignment` rows specifically — a participant
-  already gets `403` from every method on those two regardless of ZEV state
-  (§12.1), so there was nothing for this change to alter there.
-- Annual statements and financial summaries are no longer served to a participant (#862): the
-  participant call is a 404 whether or not the ZEV is disabled, and the issued document is read
-  from the inbox (which stays readable for a disabled ZEV, ADR 0045). Management access to that ZEV
-  still permits reports. Data-quality status excludes disabled ZEVs only from its
-  participant-assignment branch, preserving manager/viewer/admin visibility.
-- Managers and viewers keep read access everywhere (the grant branch of the
-  scoping is untouched by the disabled-ZEV rules) but lose write access to every ZEV-scoped model —
-  `Zev`/`Participant`/`MeteringPoint`/`MeteringPointAssignment` via
-  `has_object_permission` (§4.3), `Tariff`/`TariffPeriod`/`MeterReading` via
-  `assert_target_not_disabled` (§4.5), `Invoice` via its own
-  `_deny_if_zev_disabled` — and to creating any new row under the ZEV
-  (`assert_within_scope`, §4.5, plus `Invoice`'s `generate`/`generate-all`,
-  below). `revoke-access` and both PDF downloads are deliberately exempt:
-  revoking reduces exposure, and downloads are reads.
-- The public unauthenticated routes reject a disabled ZEV exactly like their
-  existing "not valid" cases, so a bearer of an old link cannot tell a
-  disabled ZEV apart from a wrong secret or an opted-out one:
-  `invoices.access_tokens.resolve()` (invoice QR links, and the magic-link
-  request/consume flow built on it — see
-  `2026-09-participant-invoice-access.md`) and `zev.onboarding.resolve()`
-  (onboarding links — see `2026-09-participant-onboarding-link.md`) both
-  return `None` for a disabled ZEV's token, same as every other failure.
-- Generating a new invoice for a disabled ZEV — `POST /invoices/generate/`
-  and `/invoices/generate-all/` — is refused (`400`, non-admin only). These
-  two bypass `ZevScopedQuerySetMixin` entirely (a direct `Participant`/`Zev`
-  lookup, not a `ModelViewSet` create), so `assert_within_scope` never
-  reaches them; each carries its own copy of the same rule instead. See
-  `2026-03-invoice-lifecycle-and-communication.md` §5.2 for the full list of
-  invoice write actions and which are blocked.
-
-**Self-setup guard, updated:** `self_setup`'s "you already have a ZEV" check
-(§7.3) now excludes disabled ZEVs (`disabled_at__isnull=True`), so an owner
-who disables their only community is not permanently locked out of creating a
-replacement through that endpoint.
+- Participants lose access through their assignments to metering points and
+  readings, including `raw-data` and `chart-data` (§4.4). Data-quality status
+  excludes disabled ZEVs from its participant-assignment branch.
+- A participant link alone never grants access to live invoices, annual
+  statements or financial summaries (#862). The inbox keeps delivered,
+  unwithdrawn copies accessible after disablement or the end of participation
+  (ADR 0045). Management access still permits reports.
+- Managers and viewers retain read access. Non-admin writes to existing rows
+  are blocked through object permissions (§4.3), `assert_target_not_disabled`
+  (§4.5) or explicit invoice checks. Managers can still revoke invoice access
+  links. PDF downloads are reads.
+- `assert_within_scope` rejects new rows (§4.5). Invoice generation looks up the
+  participant or ZEV directly, so `generate` and `generate-all` each reject
+  non-admin requests with `400` (invoice lifecycle spec §5.2).
+- `invoices.access_tokens.resolve()` and `zev.onboarding.resolve()` return
+  `None` for disabled ZEVs, just as for invalid invoice QR and onboarding links.
+- The `self_setup` check for an existing managed community (§7.3) counts only
+  active ZEVs (`disabled_at__isnull=True`).
 
 The ZEV list awaits enable/disable requests, reports failures through the
 operation's mutation, and disables repeat actions while pending. Confirmations
@@ -1424,56 +1335,34 @@ follow the [dialog contract](2026-04-frontend-management-page-design.md#dialog-b
 
 ### 7.1b Purge (ZEV lifecycle, phase 4)
 
-The terminal transition (`active → disabled → gone`). Implemented in
-`zev.purge.purge_zev()`, called from `POST /api/v1/zev/zevs/{id}/purge/`
-(`IsAdmin`, via the same `get_permissions()` override as `enable` — the
-owner cannot self-serve this either). Body: `{"confirm_name": "<exact ZEV
-name>"}`; a mismatch is `400` and nothing is touched. Refuses (`400`,
-`ZevPurgeError`) unless the ZEV is already disabled — purge is never a
-shortcut from active.
+`POST /api/v1/zev/zevs/{id}/purge/` requires `IsAuthenticated` and `IsAdmin`.
+The view compares the trimmed `confirm_name` with the ZEV’s exact name.
+A mismatch returns `400`. `zev.purge.purge_zev()` raises `ZevPurgeError` for
+an active ZEV, also returned as `400`. Neither failure deletes data.
 
-The frontend validates and captures the ZEV id and typed confirmation at
-submission. Purge follows the
+`ZevListPage` enables confirmation only when the trimmed names match and
+captures the ZEV ID and confirmation on submission. See the
 [dialog contract](2026-04-frontend-management-page-design.md#dialog-behavior).
 
-**What is deleted.** Every model that hangs off a ZEV is `CASCADE` from
-`Zev` directly or from a row that is itself `CASCADE` from it —
-`Participant` (→ `MeteringPointAssignment`, `ParticipantOnboardingToken`),
-`MeteringPoint` (→ `MeterReading`, `MeteringPointAssignment`), `Tariff`
-(→ `TariffPeriod`), `metering.ImportLog` — so Django's delete collector
-walks all of that from one `zev.delete()`. Two relations are `PROTECT`
-instead and are deleted explicitly first, in their own step:
-`invoices.Invoice` (whose own `CASCADE` children —
-`InvoiceItem`/`InvoiceDynamicSourceEvidence`/`InvoiceAccessToken`/
-`EmailLog` — then follow automatically) and `exports.ExportJob`. Everything
-runs inside one `transaction.atomic()` block.
+Purge is irreversible and takes no automatic backup. For a recovery copy,
+export a transfer archive or run `openzev_backup` first.
 
-**What survives**, via `SET_NULL`: `audit.AuditEvent.zev`,
-`invoices.ContractIssue.zev`/`.participant`, `backups.BackupJob.zev`,
-`accounts.User.preferred_zev`. `ContractIssue` is documented as an immutable
-archive; the audit trail (including the `zev.purge` event itself) is the
-record that the purge happened, not something the purge should erase.
+1. Collect the storage paths for invoice and credit PDFs, delivered documents
+   and export files. Deduplicate shared inbox files.
+2. In one `transaction.atomic()` block, delete export jobs, credit applications,
+   credits and invoices in that order to satisfy `PROTECT` relations. Then
+   delete the ZEV. Django cascades to dependent rows, including participants,
+   meters, readings, assignments, tariffs, invoice items and delivered documents.
+3. `SET_NULL` preserves audit events, contract issues and backup jobs. It clears
+   their ZEV references, the contract issue’s participant reference and any
+   matching `User.preferred_zev`.
+4. After the database block succeeds, delete the collected files from storage.
 
-**Media files.** `Invoice.pdf_file` and `ExportJob.result_file` are not
-touched by `on_delete` at all — Django never deletes `FileField` bytes on
-row delete — so their storage paths are collected before the transaction
-and the files removed from storage only after it commits (a rolled-back
-transaction must not have already destroyed files a rollback cannot bring
-back).
-
-**Response:** `{"detail", "deleted_counts": {export_jobs, invoices,
-participants, metering_points, tariffs}, "media_files_deleted"}`. Records
-`zev.purge` (category `governance`) the same way `zev.delete` does — by
-`target_id`/`target_display` only, no `target=`/`zev=`, since the row is
-already gone — with the same counts in `metadata`.
-
-**Deliberately not done**, tracked on the ZEV lifecycle issue: an automatic
-pre-purge safety backup. The backups feature already takes one before a
-per-ZEV *restore* (`backups.tasks._take_safety_backup`), but that helper is
-shaped around a `RestoreJob` and a configured `BackupDestination` — wiring
-an equivalent into this synchronous request/response flow is its own piece
-of work. An admin who wants that safety net today can export a transfer
-archive or run `openzev_backup` before purging. No frontend UI yet either.
+The response contains `detail`, `media_files_deleted` and `deleted_counts`.
+The counts cover `export_jobs`, `delivered_documents`, `invoices`,
+`credit_applications`, `credits`, `participants`, `metering_points` and `tariffs`.
+The `zev.purge` governance event uses the deleted ZEV’s ID and display name
+and includes both count fields in its metadata.
 
 ### 7.2 Create-with-owner wizard
 
@@ -2067,12 +1956,12 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 | Method | URL | Permission | Description |
 |---|---|---|---|
 | GET / POST | `/zevs/` | IsAuthenticated, ZevManagementPermission (create: admin only) | List/create ZEVs |
-| GET / PATCH / PUT / DELETE | `/zevs/{id}/` | IsAuthenticated, ZevManagementPermission (delete: admin only; write on a disabled ZEV: admin only) | ZEV detail (retrieve uses ZevDetailSerializer with nested participants) |
+| GET / PATCH / PUT | `/zevs/{id}/` | IsAuthenticated, ZevManagementPermission (only admins may edit a disabled ZEV) | Retrieve with nested participants or update settings (§7.1) |
 | POST | `/zevs/create-with-owner/` | IsAuthenticated, ZevManagementPermission (admin only) | Wizard: create ZEV + owner + metering points |
 | POST | `/zevs/self-setup/` | IsAuthenticated | Self-setup: create ZEV for self-registered owner |
-| POST | `/zevs/{id}/disable/` | IsAuthenticated, ZevDisablePermission (owner of that ZEV, or admin) | Disable a ZEV — reversible, touches nothing else (§7.1a) |
+| POST | `/zevs/{id}/disable/` | IsAuthenticated, ZevDisablePermission (manager of that ZEV or admin) | Disable a ZEV — reversible, touches nothing else (§7.1a) |
 | POST | `/zevs/{id}/enable/` | IsAuthenticated, IsAdmin | Re-enable a disabled ZEV — admin only (§7.1a) |
-| POST | `/zevs/{id}/purge/` | IsAuthenticated, IsAdmin | Permanently delete a disabled ZEV and everything under it — irreversible, admin only (§7.1b) |
+| POST | `/zevs/{id}/purge/` | IsAuthenticated, IsAdmin | Purge a disabled ZEV after name confirmation (§7.1b) |
 | GET | `/grid-operators/` | IsAuthenticated | The official ElCom grid-operator list for the ZEV form picker — static reference data, **unpaginated** (see §3.4a) |
 | GET / POST | `/participants/` | IsAuthenticated, BaseZevScopedPermission | List/create participants |
 | GET / PATCH / PUT / DELETE | `/participants/{id}/` | IsAuthenticated, BaseZevScopedPermission | Participant detail |
@@ -2098,11 +1987,11 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 All domain viewsets enforce tenant scoping at the queryset level. This is the
 backend's primary access control mechanism.
 
-Columns: "grant" = an active manager or viewer grant on the row's ZEV (reads;
-writes need a manager grant, §4.4); "participant link" = the caller's own
-current participant row (ended rows count only where noted). An account gets
-the union of the columns it holds. Rows of a disabled ZEV stay visible through
-a grant and disappear through a participant link.
+The grant column includes active manager and viewer grants and access through
+issuer or representative roles (§4.4). Writes require management access. A
+participant link refers to the caller’s own current participation unless stated
+otherwise. Reads combine both forms of access. Managers and viewers can still
+read disabled ZEVs. Participants keep delivered documents in the inbox.
 
 | Resource | admin | grant on the ZEV | participant link | nothing |
 |---|---|---|---|---|
@@ -2261,7 +2150,9 @@ the authenticated user and password provenance to `complete_sign_in` (§5.1).
 
 ## 14. Frontend TypeScript types
 
-Key types in `frontend/src/types/api.ts`:
+Selected fields from `frontend/src/types/api.ts`. The server sets session
+cookies. The client’s `LoginResult` in `frontend/src/lib/api/auth.ts` indicates
+whether a second factor is required (§5.1).
 
 ```typescript
 type UserRole = 'admin' | 'user'
@@ -2270,24 +2161,42 @@ interface User {
     id: number; username: string; email: string;
     first_name: string; last_name: string;
     role: UserRole; must_change_password: boolean;
+    preferred_zev: string | null;
+    has_usable_password?: boolean; can_change_email?: boolean;
+    password_recovery_expires_at?: string | null;
+    impersonated_by?: User; memberships?: Membership[]; may_create_zev?: boolean;
 }
 
-interface AuthTokens { access: string; refresh: string }
-interface ImpersonationTokens extends AuthTokens {
-    impersonated_user: User; impersonator: User
+interface ImpersonationResult { impersonated_user: User; impersonator: User }
+interface RegisterInput { email: string }
+interface SelfSetupZevInput {
+    name: string; start_date: string; zev_type: 'zev' | 'vzev';
+    billing_interval: 'monthly' | 'quarterly' | 'semi_annual' | 'annual';
+    postal_code?: string; grid_operator?: string; grid_operator_elcom_id?: number | null;
+    bank_name?: string; bank_iban?: string;
+    owner_address_line1?: string; owner_address_line2?: string;
+    owner_postal_code?: string; owner_city?: string;
 }
 
-interface RegisterInput { username: string; email: string }
-interface SelfSetupZevInput { name: string; start_date: string; zev_type: 'zev'|'vzev'; billing_interval: string; grid_operator?: string; grid_operator_elcom_id?: number|null; bank_name?: string; bank_iban?: string; owner_address_line1?: string; owner_address_line2?: string; owner_postal_code?: string; owner_city?: string }
-
-interface Zev { id: string; name: string; owner: number; /* + many fields */ }
-interface ZevInput { name: string; start_date: string; owner?: number; zev_type: 'zev'|'vzev'; billing_interval: string; /* + optional fields */ }
-interface ZevWizardInput extends Omit<ZevInput, 'owner'> {
+interface Zev {
+    id: string; updated_at: string; name: string; start_date: string;
+    issuer?: { party: string; display_name: string } | null;
+    disabled_at?: string | null; disabled_by?: number | null; disabled_reason?: string;
+}
+interface ZevInput {
+    name: string; start_date: string; zev_type: 'zev' | 'vzev';
+    billing_interval: 'monthly' | 'quarterly' | 'semi_annual' | 'annual';
+}
+interface ZevWizardInput extends ZevInput {
     owner: ZevOwnerInput; metering_points: OwnerMeteringPointInput[]
 }
-interface ZevWizardResult { zev: {id, name}; owner: {id, username, temporary_password}; owner_participant_id: string; metering_points: {id, meter_id}[] }
+interface ZevWizardResult {
+    zev: { id: string; name: string };
+    owner: { id: number; username: string; temporary_password: string | null; existing_account: boolean };
+    owner_participant_id: string; metering_points: { id: string; meter_id: string }[];
+}
 
-interface Participant { id: string; zev: string; user: number|null; /* + contacts, validity, metering_points */ }
+interface Participant { id: string; zev: string; user: number | null }
 interface ParticipantOnboardingLinkResult { onboarding_url: string; onboarding_expires_at: string; participant: Participant }
 ```
 
@@ -2428,16 +2337,16 @@ prior readings for that community, including rows outside the new seed window.
 |---|---|---|---|
 | `test_scoping.py` | 1 | 4 | `ZevScopedQuerySetMixin` read scoping (admin, grant, participant link, manager-only resource) |
 | `test_access_regression.py` | 2 | 17 | #761: pins what an account with one relationship sees and may change (lists, cross-ZEV detail, reports, dashboard, statements, MCP, main writes); unchanged by the per-ZEV rewrite |
-| `test_access.py` | 4 | 24 | #761: `ZevAccessGrant` model, `zev.access` helpers, owner-grant invariant, migration 0031 (SPEC-2026-10-zev-access-grants §13) |
-| `test_access_api.py` | 3 | 38 | #761 step 5: the grant API (`/zev/zevs/{id}/access/`: list, give, change, revoke, last-manager rule, audit), email invitations (inactive account, 7-day link, accept via verify-email, resend, revoke, failed send, templates), `/auth/me` memberships, `may_create_zev`, grant holders' logins protected |
-| `test_manager_concurrency.py` | 0 | 63 | PostgreSQL concurrency contract and regressions: access-grants §7.1 and §13 |
+| `test_access.py` | 5 | 29 | Access grants, relationship helpers, manager availability, creator grants and migration 0031 (§4) |
+| `test_access_api.py` | 3 | 44 | Grant lifecycle, last-manager checks, invitations, membership reporting and independent sign-in |
+| `test_manager_concurrency.py` | 0 | 64 | PostgreSQL concurrency contract and regressions: access-grants §7.1 and §13 |
 | `test_access_scoping.py` | 4 | 14 | #761: viewers read what managers read and write nothing (`ViewerWriteRouterWalkTests` tries every unsafe route); accounts with several relationships get the union; former participants keep sent invoices only |
 | `test_write_scoping.py` | 5 | 19 | Write scoping: foreign create refused, move-via-PATCH refused, legit writes and admin bypass still work, audit retained; DELETE on a ZEV is `405` for every role, since the only supported removal path is disable then purge |
-| `test_disable_enable.py` | 4 | 17 | ZEV lifecycle phase 1: owner/admin can disable, only admin can enable, both audited, guarded against double-disable/double-enable; a disabled ZEV is read-only to its owner (admin can still write); the self-setup "already have a ZEV" guard excludes disabled ZEVs |
-| `test_disabled_zev_scoping.py` | 5 | 28 | ZEV lifecycle phase 2 (§7.1a): creating into a disabled ZEV refused for every `scope_parent_path` model, admin exempt; PATCH/DELETE on an existing `Participant`/`MeteringPoint`/`MeteringPointAssignment` row blocked for the owner, admin exempt, reads unaffected; PATCH/DELETE on an existing `Tariff`/`TariffPeriod`/`MeterReading` row blocked the same way via `assert_target_not_disabled`, including a field unrelated to the ZEV relation (which `assert_within_scope` alone would miss); `test_admin_guard_does_not_fetch_the_parent_zev` preserves the admin fast path; a participant loses read access to metering points, invoices and readings under a disabled ZEV while the owner keeps it; access returns in full after `enable` |
-| `test_purge.py` | 3 | 8 | ZEV lifecycle phase 4 (§7.1b): refuses an active ZEV; a full purge deletes the ZEV and every `CASCADE` child (including both `PROTECT` relations, `Invoice` and `ExportJob`) and removes their media files from storage; `SET_NULL` rows (`AuditEvent`, `ContractIssue`, `BackupJob`) survive with their ZEV link cleared; the endpoint is admin-only, requires the exact ZEV name, refuses an active ZEV, and is audited |
+| `test_disable_enable.py` | 4 | 17 | Disable and enable permissions, audits, write protection and self-setup (§7.1a) |
+| `test_disabled_zev_scoping.py` | 5 | 28 | Creation, existing-row writes, participant visibility and reactivation (§7.1a) |
+| `test_purge.py` | 2 | 9 | Purge eligibility, name confirmation, audit, protected rows, retained history and shared document files (§7.1b) |
 | `test_zev_id_filter.py` | 5 | 19 | ZEV narrowing and metering UUID filters on lists and detail routes |
-| `test_transfer.py` | 15 | 119 | Whole-ZEV archive shape, round-trip, rejected archives, schema parity, transfer endpoints, percentage-band/dynamic-source/party/building sections |
+| `test_transfer.py` | 15 | 120 | Whole-ZEV archive shape, round-trip, rejected archives, schema parity, transfer endpoints, percentage-band/dynamic-source/party/building sections |
 | `test_geocoding.py` | 5 | 24 | Building footprint cache, warm tasks for buildings, trigger-on-save dispatches after the surrounding transaction commits, feature flag |
 | `test_iban.py` | 4 | 13 | `normalize_iban`/`is_valid_iban` vectors plus shared recipient-address validation: whitespace/case normalization, MOD-97 accept/reject, blank-means-absent, and required address completeness when an IBAN is configured |
 
@@ -2537,6 +2446,11 @@ prior readings for that community, including rows outside the new seed window.
 12. Frontend `ProtectedRoute` enforces role-based route access; navigation
     visibility matches role capabilities.
 13. `ManagedZevProvider` scopes all management pages to the selected ZEV.
-14. Shared frontend helpers keep pages deduplicated: `frontend/src/lib/clipboard.ts` (`copyToClipboard`) consolidates direct `navigator.clipboard.writeText` calls and is used by `ApiKeysSection` and `ZevListPage`; `frontend/src/lib/participantTitle.ts` (`getTitleLabelMap`) is the single source of title (Mr/Ms/…) label maps used by `ParticipantsPage`; `frontend/src/lib/options.ts` exports `BILLING_INTERVAL_OPTIONS`, `ZEV_TYPE_OPTIONS`, `METER_TYPE_OPTIONS` (validated by `frontend/tests/options.test.ts`). `ZevListPage` stores its copy-feedback timeout in a ref and clears it on unmount/close so repeated copies don't race.
+14. `CopyButton` and `ImportsPage` use `copyToClipboard` from `frontend/src/lib/clipboard.ts`.
+    `ZevListPage` uses `CopyButton` for the generated username. The button reports success
+    or failure through a toast. `ParticipantsPage` uses `getTitleLabelMap` from
+    `frontend/src/lib/participantTitle.ts` for translated titles. `frontend/src/lib/options.ts`
+    exports `BILLING_INTERVAL_OPTIONS`, `ZEV_TYPE_OPTIONS` and `METER_TYPE_OPTIONS`,
+    checked by `frontend/tests/options.test.ts`.
 15. Full RBAC matrix (list, create, update, delete, unauthenticated) is covered
     by automated tests.

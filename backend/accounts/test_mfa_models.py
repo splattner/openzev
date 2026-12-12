@@ -1,10 +1,4 @@
-"""Model-level tests for TotpDevice and MfaRecoveryCode.
-
-Not named in spec 2026-09-two-factor-authentication.md's own test plan (§9
-lists API-level tests, which need the enrolment/login endpoints landing in
-PR2) — but the replay-protection logic in TotpDevice.verify() ships now, so
-it is unit-tested now rather than left uncovered until the endpoints exist.
-"""
+"""TOTP replay protection and recovery codes at the model level."""
 
 import secrets
 from datetime import datetime, timedelta, timezone as dt_timezone

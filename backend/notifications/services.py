@@ -1,9 +1,7 @@
-"""``notify()``: the one way a notification is raised (SPEC-2026-11-notification-center §4.2).
+"""Schedule notifications for the supplied recipients after commit.
 
-Called from the place where the event already happens. It resolves nothing
-itself (callers pass the recipients, see ``recipients.py``), writes after the
-surrounding transaction commits, and never lets a failure to write reach the
-caller: a bell must not make an invoice fail to send.
+Delivery is best effort. A failed notification must not fail the action
+that triggered it, such as sending an invoice.
 """
 
 from __future__ import annotations

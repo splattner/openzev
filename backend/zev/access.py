@@ -1,25 +1,17 @@
-"""Who may view or manage a ZEV — the one place that question is answered.
+"""Access combines an account's relationships in each ZEV (ADRs 0027 and 0028).
 
-Access is per ZEV (ADR 0027, SPEC-2026-10-zev-access-grants §5): an account
-manages a ZEV through an active ``manager`` grant, views it through an active
-``manager`` or ``viewer`` grant, and reaches its own rows as a participant
-through ``Participant.user``. An account also manages a ZEV while a party it
-belongs to — through ``Party.user`` or one of the party's participations —
-holds the issuer or representative role there (``MANAGING_ROLES``, ADR 0028
-amended, SPEC-2026-10-zev-parties §5.5). That access is derived from the dated
-role, never stored as a grant, so it starts and ends with the role. An admin may do everything and needs no grant;
-``can_manage``/``can_view`` say so, while the id-set helpers return only what
-the account holds itself, so a caller that filters by them checks
-``user.is_admin`` first (as every scoping branch already does).
+An active manager grant permits writes. A viewer grant permits reads.
+An issuer or representative role also confers management while active,
+through the party's account or a linked participation. Participant access
+to individual rows follows ``Participant.user``.
 
-"Today" is the Swiss civil date (``timezone.localdate()``, ADR 0026). Grant
-lookups are memoised on the user instance, so a request costs one grant query,
-one role query and one participant query however often it asks. The memo also
-carries the day and a generation that every save or delete of a grant,
-participant, party or party role bumps
-(``bump_generation``, wired in ``ZevConfig.ready``), so a user object that lives
-longer than one request — a test client's forced user, a task — never answers
-from stale rows; ``invalidate`` drops it outright.
+``can_manage`` and ``can_view`` include admins. The ID sets contain only the
+account's own relationships, so callers filtering by ID must handle admins
+separately.
+
+The per-user cache expires on the next Swiss civil date (ADR 0026) or when
+a grant, participant, party or role change increments the process generation
+(see ``ZevConfig.ready``). ``invalidate`` clears one user's cache directly.
 """
 
 from __future__ import annotations
@@ -43,7 +35,7 @@ _generation = 0
 
 
 def bump_generation(**_kwargs) -> None:
-    """Invalidate every memo: a grant or participant row changed."""
+    """Invalidate cached access decisions in this process."""
     global _generation
     _generation += 1
 
