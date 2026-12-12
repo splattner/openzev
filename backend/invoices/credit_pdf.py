@@ -17,6 +17,7 @@ from zev.models import VatMode
 
 from .document_parties import template_parties
 from .pdf import _format_date_value, _render_template, delete_stored_pdf
+from .pdf_origin import rendered_pdf_name
 from .pdf_render import render_pdf
 from .pdf_translations import CREDIT_TRANSLATIONS
 
@@ -89,7 +90,7 @@ def save_credit_pdf(credit) -> bytes:
     pdf_bytes = generate_credit_pdf(credit)
     storage = credit.pdf_file.storage
     previous_name = credit.pdf_file.name
-    credit.pdf_file.save(f"credit_{credit.credit_number}.pdf", ContentFile(pdf_bytes), save=False)
+    credit.pdf_file.save(rendered_pdf_name(credit.pk, pdf_bytes), ContentFile(pdf_bytes), save=False)
     stored_name = credit.pdf_file.name
     try:
         updated = Credit.objects.filter(pk=credit.pk).update(

@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useState } from 'r
 import { useSearchParams } from 'react-router-dom'
 import { ConfirmDialog, useConfirmDialog } from '../components/ConfirmDialog'
 import { ParticipantCardsSection } from '../features/participants/ParticipantCardsSection'
+import { ParticipantDataExportModal } from '../features/participants/ParticipantDataExportModal'
 import { participantIssues } from '../features/participants/participantIssues'
 import type { ParticipantValidityState } from '../features/participants/types'
 import {
@@ -92,6 +93,7 @@ export function ParticipantsPage() {
     })
     const [editingId, setEditingId] = useState<string | null>(null)
     const [showModal, setShowModal] = useState(false)
+    const [exportId, setExportId] = useState<string | null>(null)
     const [searchTerm, setSearchTerm] = useState('')
     const [readinessFilter, setReadinessFilter] = useState<ParticipantReadinessFilter>('active')
     const [onboardingNotice, setOnboardingNotice] = useState<ParticipantOnboardingNoticeData | null>(null)
@@ -260,6 +262,7 @@ export function ParticipantsPage() {
 
     useLayoutEffect(() => {
         setShowModal(false)
+        setExportId(null)
         setEditingId(null)
         setModalFocusField(null)
         setOnboardingNotice(null)
@@ -348,6 +351,7 @@ export function ParticipantsPage() {
 
     const participants = (data ?? []).filter((participant) => !isManagedScope || participant.zev === selectedZevId)
     const editingParticipant = participants.find((participant) => participant.id === editingId)
+    const exportParticipant = participants.find((participant) => participant.id === exportId)
     const todayIso = todayBusinessIso()
     const participantCards = [...participants]
         .map((participant) => {
@@ -497,6 +501,11 @@ export function ParticipantsPage() {
                     : undefined}
                 onStartEdit={startEdit}
                 onDownloadContract={downloadContract}
+                onExportData={(participant) => {
+                    if (isCurrent(scope) && isCurrentSession()) {
+                        setExportId(participant.id)
+                    }
+                }}
                 onDeliverContract={deliverContractToInbox}
                 onSendOnboardingLink={(participantId) => sendLinkMutation.mutate({ participantId, scope })}
                 onCopyOnboardingLink={(participantId) => copyLinkMutation.mutate({ participantId, scope })}
@@ -513,6 +522,17 @@ export function ParticipantsPage() {
                 focusParticipantId={highlightedId}
                 readOnly={!canWriteSelectedCommunity}
             />
+
+            {exportParticipant && user && canWriteSelectedCommunity && exportParticipant.zev === selectedZevId && (
+                <ParticipantDataExportModal
+                    key={exportParticipant.id}
+                    participant={exportParticipant}
+                    displayName={formatParticipantNameWithTitle(exportParticipant)}
+                    accountId={user.id}
+                    isCurrent={() => isCurrent(scope) && isCurrentSession()}
+                    onClose={() => setExportId(null)}
+                />
+            )}
 
             {accountLinking.linkModal}
 

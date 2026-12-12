@@ -855,7 +855,9 @@ rolls the restore back. A dry run does not promote accounts. Rules, in the order
    immutable archive"*), `delivered_document_deleted` (a document already delivered to a
    participant that the backup lacks, SPEC-2026-11-participant-document-inbox §6.4). *Hard* (never forceable): `meter_id_owned_by_other_zev`,
    `referenced_row_missing` (a price source the backup points at that is gone),
-   `export_in_progress`, `restore_in_progress`, `login_setup_required` (an account the
+   `export_in_progress` (a queued or running annual statement or
+   [participant data export](2026-12-participant-data-export.md) in this community),
+   `restore_in_progress`, `login_setup_required` (an account the
    backup links to an issuer/representative party has no password, enabled social login
    or passkey and no pending invitation; the write transaction repeats the check). (`owner_not_found` went with
    `Zev.owner` in #761 phase 2: no row of a community requires an account.) Each kind lists up to 20

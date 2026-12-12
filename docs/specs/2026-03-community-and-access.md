@@ -1658,6 +1658,13 @@ is saved (SPEC-2026-10-buildings-and-sites §7.7). `ParticipantSerializer` no lo
 
 ### 8.3 Participant actions
 
+The row action **Export participant data** uses the separate
+[export jobs API](2026-12-participant-data-export.md). An active admin or
+current manager of an enabled community can request one membership, including
+an ended one. Admins can also request one in a disabled community. Only the
+requester can see the job or download its result while still authorised.
+Viewers retain annual statement exports only among these two job types.
+
 | Action | URL | Method | Permission | Description |
 |---|---|---|---|---|
 | Send onboarding link | `/{id}/send-onboarding-link/` | POST | admin or `can_manage` | Email an eligible participant's sign-in link |

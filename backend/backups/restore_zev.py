@@ -300,7 +300,7 @@ def evaluate(facts: ArchiveFacts, *, force: bool, exclude_job=None) -> dict:
 
     export_model = apps.get_model("exports.ExportJob")
     if export_model._base_manager.filter(zev_id=facts.zev_id, status__in=("queued", "running")).exists():
-        conflicts.append(_conflict("export_in_progress", "an annual-statement export is running", overridable=False))
+        conflicts.append(_conflict("export_in_progress", "an export is queued or running", overridable=False))
 
     restore_model = apps.get_model("backups.RestoreJob")
     busy = restore_model._base_manager.filter(target_zev_id=facts.zev_id, status__in=("queued", "running"))

@@ -33,6 +33,7 @@ from .pdf_charts import (
     _build_energy_flow_svg,
     _build_hourly_profile_chart_svg,
 )
+from .pdf_origin import rendered_pdf_name
 from .pdf_render import render_pdf
 from .pdf_stats import (
     _build_energy_summary,
@@ -542,7 +543,7 @@ def save_invoice_pdf(
     storage = invoice.pdf_file.storage
     for _ in range(2):
         pdf_bytes = generate_pdf(invoice, period_context=period_context)
-        filename = f"invoice_{invoice.invoice_number}.pdf"
+        filename = rendered_pdf_name(invoice.pk, pdf_bytes)
         # Write the file without saving the (possibly stale) model instance.
         invoice.pdf_file.save(filename, ContentFile(pdf_bytes), save=False)
         stored_name = invoice.pdf_file.name

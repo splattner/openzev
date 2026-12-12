@@ -232,11 +232,16 @@ Managers and admins keep every route. `participant_visible` and `participant_acc
 
 ### 6.1 `inbox.services`
 
-- `deliver(*, participant, kind, title, body=None, stored=None, file_name="", delivered_by=None, batch_id=None, invoice=None, contract_issue=None, period=None, document_number="", delivered_at=None) -> (DeliveredDocument, created)`. Give exactly one of `body` (bytes, stored under a server-chosen name) and `stored` (a `StoredFile` from `store_file()`, so a broadcast writes one file for many rows); a contract takes neither and a `contract_issue`. Computes `sha256`, creates the row and records the audit event in one transaction. Idempotent for an invoice and a contract version: the second call returns `(existing, False)`. A report kind with a current row for the period supersedes it. A lost race on a constraint returns the winner.
+- `deliver(*, participant, kind, title, body=None, stored=None, file_name="", delivered_by=None, batch_id=None, invoice=None, contract_issue=None, period=None, document_number="", delivered_at=None, local_billing_pdf=False) -> (DeliveredDocument, created)`. Give exactly one of `body` (bytes, stored under a server-chosen name) and `stored` (a `StoredFile` from `store_file()`, so a broadcast writes one file for many rows); a contract takes neither and a `contract_issue`. Computes `sha256`, creates the row and records the audit event in one transaction. Idempotent for an invoice and a contract version: the second call returns `(existing, False)`. A report kind with a current row for the period supersedes it. A lost race on a constraint returns the winner.
 - `store_file(zev, body, file_name)`, `discard_file(name)`, `remove_file_if_unreferenced(name)`.
 - `supersede(old, new, *, user=None)` links two delivered documents. It is idempotent and refuses a self-link. Report re-issuance is handled in `deliver()`: it sets `old.superseded_at`, inserts `new`, then sets `old.superseded_by`; setting the flag first is what lets the `inbox_one_current_report` constraint hold.
 - `withdraw(document, by)`.
 - `deliver()` writes the file **before** the row and removes it again if the row insert fails, so an orphaned file cannot outlive a failed delivery (the `save_invoice_pdf` pattern). A file passed in as `stored` stays the caller's to discard. Audit events use category `participant` and action types `inbox.document.delivered`, `.superseded` and `.withdrawn`; no new audit category is added, so no audit migration or filter change.
+
+Billing producers record `local_billing_pdf: true` on the delivery event
+only for a fresh inbox render or bytes matching a local render name. This
+preserves provenance for [participant exports](2026-12-participant-data-export.md)
+even after the source file changes.
 
 ### 6.2 Producers
 

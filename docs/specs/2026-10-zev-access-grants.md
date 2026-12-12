@@ -85,6 +85,7 @@ union. "Today" is `django.utils.timezone.localdate()` (Swiss civil date, ADR 002
 | See ZEV-wide data (participants, metering points, readings, tariffs, all invoices, readiness, audit log, reports) | all ZEVs | that ZEV | that ZEV | — | — |
 | Write anything in the ZEV (CRUD, imports, invoice workflow, contract issue, settings, onboarding links, disable) | all ZEVs | that ZEV | — | — | — |
 | Downloads/exports (invoice PDFs ZIP, annual statements export, transfer archive, contract PDF GET) | yes | yes | yes | own only, as today | — |
+| [Participant data ZIP](2026-12-participant-data-export.md) | any ZEV | that ZEV while enabled | — | — | — |
 | Grant / change / revoke manager & viewer access | yes | that ZEV | — | — | — |
 | Own participant data (own metering points within assignment windows, dashboard, statement, financial summary) | — | — | — | yes | — |
 | Own invoices | — | — | — | sent ones (#861) | sent ones |
@@ -386,7 +387,7 @@ from the management endpoints, and its shell shows nothing to manage.
 | `invoices/views_readiness.py` `_resolve_zev` | `zev.owner_id != user.id` | `can_view` |
 | `invoices/views_reports.py` `_get_authorised_zev` | `zev.owner != user` | `can_view` |
 | `invoices/views_reports.py` `_is_self_service` / `_own_participant` | `role == PARTICIPANT` | `_self_service(request) -> (bool, participant)`, §7.8 |
-| `exports/views.py` create, status, download, list | `zev.owner != user`, `zev__owner=user` | `can_view` / `zev_id__in=viewable_zev_ids` (exports are reads) |
+| `exports/views.py` create, status, download, list | `zev.owner != user`, `zev__owner=user` | Annual statements use `can_view` / `viewable_zev_ids`. Participant data requires current management authority and an enabled ZEV for non-admins (ADR 0050). |
 | `tariffs/views_import.py` | `zev.owner_id != user.id` | `can_manage` |
 | `tariffs/views.py` `DynamicTariffSourceViewSet._require_source_reader` (price history) | `tariffs.filter(zev__owner=user)` | `tariffs.filter(zev_id__in=viewable_zev_ids)` (a read; source writes stay admin-only) |
 | `metering/views.py` `_resolve_import_target_zev` (import, preview) | `zev.owner != user` | `can_manage` |
@@ -867,12 +868,12 @@ overview downloads) when the account has more than one entry.
 
 ### 9.5 Viewer read-only
 
-Write affordances are hidden (not disabled) when `canManage` is false; reads,
-downloads and exports stay:
+When `canManage` is false, hide write actions and participant data export.
+Other downloads and exports remain available.
 
 | Page / component | Hidden for a viewer | Kept |
 |---|---|---|
-| `ParticipantsPage` → `ParticipantToolbar`, `ParticipantCardsSection` (`readOnly`) | New participant, the name as edit link, the fix controls on missing details, the whole row menu (edit, onboarding links, link/unlink account, delete), the empty state's create action | Contract PDF — through `downloadIssuedParticipantContractPdf` (GET of the latest issued version, 404 before the first) instead of the issuing POST |
+| `ParticipantsPage` → `ParticipantToolbar`, `ParticipantCardsSection` (`readOnly`) | New participant, the name as edit link, the fix controls on missing details, the whole row menu (edit, contract delivery, participant data export, onboarding links, link/unlink account, delete), the empty state's create action | Contract PDF — through `downloadIssuedParticipantContractPdf` (GET of the latest issued version, 404 before the first) instead of the issuing POST |
 | `MeteringPointsPage` → `MeteringPointsToolbar`, `MeteringPointsList`, `MeteringPointsEmptyState` (`readOnly`; `canManageMeteringPoints` keeps its meaning of "management view") | New metering point, assign, point and assignment edit/delete menus | assignment history, summary stats, chart links |
 | `TariffsPage` → `TariffActions`, `TariffEmptyState`, `TariffDetailPane` (`readOnly`; the list rows carry no write actions) | New tariff, VSE import, Edit, new version / rename / duplicate, version edit/delete, add/edit/delete band | tariff overview PDF, version history |
 | `InvoicesPage` | the row's primary action, every row menu item except navigation (`review-conflict`), the batch recommended action and batch menu | Download all PDFs |
@@ -1089,7 +1090,7 @@ Alpha) and `acc_viewer_manager` (viewer of Alpha, manager of Beta).
 the regression suite; readiness/period overview of its ZEV only, and the
 community dashboard; it cannot file a row under Alpha (403 at the gate for a
 pure viewer, 400 on the payload for one that manages Beta); `download-pdfs`
-(200) and export creation (202) are open to it; it may use the MCP server
+(200) and annual statement export creation (202) are open to it. It may use the MCP server
 (`list_zevs` = Alpha); a disabled Alpha stays readable, refuses writes (viewer
 and manager 403) and disappears for its participants.
 

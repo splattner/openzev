@@ -7,7 +7,7 @@ import type { ExportJob } from '../../types/api'
 import { downloadBlob } from '../../lib/downloadBlob'
 import {
     createAnnualStatementsExport,
-    downloadAnnualStatementsExport,
+    downloadExportJob,
     fetchAnnualStatementExports,
     fetchExportJob,
 } from '../../lib/api/exports'
@@ -147,7 +147,7 @@ export function AnnualStatementsExportCard({
     const download = async (completedJob: ExportJob) => {
         setActionFailed(false)
         try {
-            const blob = await downloadAnnualStatementsExport(completedJob.id)
+            const blob = await downloadExportJob(completedJob.id)
             downloadBlob(blob, `annual-statements-${year}.zip`)
         } catch {
             // A download can fail after the card showed it as ready (e.g. the

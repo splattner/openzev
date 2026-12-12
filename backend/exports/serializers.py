@@ -1,6 +1,6 @@
 from rest_framework import serializers
 
-from .models import ExportJob
+from .models import ExportJob, ExportType
 
 
 class ExportJobSerializer(serializers.ModelSerializer):
@@ -31,3 +31,9 @@ class ExportJobSerializer(serializers.ModelSerializer):
         read_only_fields = fields
 
     expired = serializers.BooleanField(read_only=True)
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        if instance.export_type == ExportType.PARTICIPANT_DATA:
+            data.update(error_code=instance.error_code, redacted_count=instance.redacted_count)
+        return data

@@ -139,9 +139,14 @@ def main():
                        "import django; django.setup(); from invoices.pdf_render import render_pdf; "
                        "from django.core.files.storage import default_storage; "
                        "from django.core.files.base import ContentFile; "
+                       "assert default_storage.save('exports/private.zip', ContentFile(b'private-archive')) == 'exports/private.zip'; "
                        "default_storage.save('smoke.pdf', ContentFile(render_pdf('<p>Smoke</p>')))")
                 if component == "fullstack":
                     assert docker("exec", name, "cat", "/app/media/existing.txt") == "existing"
+
+        # A proxy can serve the SPA at this URL. It must never return the ZIP.
+        for name in containers:
+            assert b"private-archive" not in request(name, "/media/exports/private.zip")[2], name
 
         for image in ("backend", "fullstack"):
             worker = f"{prefix}-{image}-worker"

@@ -1071,8 +1071,9 @@ class ZevAccessGrant(models.Model):
 
     Replaces the platform-wide ``zev_owner`` role and the former ``Zev.owner`` as the
     answer to "may this account act on this ZEV" (ADR 0027). A ``manager`` has
-    today's owner rights; a ``viewer`` sees everything a manager sees and
-    changes nothing. The window is inclusive at both ends, like
+    today's owner rights. A ``viewer`` reads community data and reports.
+    Participant data exports require management access (ADR 0050).
+    The window is inclusive at both ends, like
     ``MeteringPointAssignment`` (ADR 0001); ``valid_to`` null is open-ended.
     Revoking ends the window yesterday (or deletes a grant that never took
     effect), and a role change ends one grant and opens another, so the rows

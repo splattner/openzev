@@ -12,6 +12,7 @@ from datetime import timedelta
 from billiard.exceptions import SoftTimeLimitExceeded
 from celery import shared_task
 from django.conf import settings
+from django.core.files import File
 from django.core.files.base import ContentFile
 from django.db import models
 from django.utils import timezone as djtimezone
@@ -19,7 +20,8 @@ from django.utils import timezone as djtimezone
 from audit.models import AuditEventSource, AuditEventStatus
 from audit.services import record_audit_event
 from .exporters import EXPORT_DEFINITIONS, ExportNotPossibleError, render_export
-from .models import ExportJob, ExportJobStatus
+from .models import ExportJob, ExportJobStatus, ExportType
+from .scope import still_authorized
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +29,7 @@ logger = logging.getLogger(__name__)
 _STALE_RUNNING_MESSAGE = (
     "The export did not finish. Prepare a new export to try again."
 )
+_ACCESS_LOST = "This participant export is no longer available."
 
 # ── Time budgets ────────────────────────────────────────────────────────────
 # These decorate the Celery task, so they must be import-time constants: a
@@ -76,19 +79,15 @@ def _delete_orphaned_file(job, stored_name) -> None:
         logger.exception("Orphaned export file could not be removed: %s", stored_name)
 
 
-def _mark_failed(job, message: str, *, guard=None) -> bool:
-    """Mark the job failed with a single-row UPDATE.
-
-    The update keys only on the primary key (plus an optional ``guard``
-    filter), never on the in-memory instance, so it cannot write a state the
-    caller did not itself observe. Returns whether a row was updated.
-    """
+def _mark_failed(job, message: str, *, code="", guard=None) -> bool:
+    """Fail only the running job or a row that still meets the sweep cutoff."""
     queryset = ExportJob.objects.filter(pk=job.pk)
-    if guard is not None:
-        queryset = queryset.filter(guard)
-    return queryset.update(
+    if guard is None:
+        guard = models.Q(status=ExportJobStatus.RUNNING)
+    return queryset.filter(guard).update(
         status=ExportJobStatus.FAILED,
         error_message=message[:500],
+        error_code=code,
     ) == 1
 
 
@@ -108,8 +107,6 @@ def execute_export_job(job_id: str) -> dict | None:
     if not claimed:
         return None
 
-    # Claim first, then sweep: the sweep must not fail this job (already
-    # claimed and fresh) while it is about to run.
     try:
         sweep_export_jobs_impl()
     except Exception:  # noqa: BLE001 - cleanup must never abort the job
@@ -119,11 +116,42 @@ def execute_export_job(job_id: str) -> dict | None:
     definition = EXPORT_DEFINITIONS[job.export_type]
     action_prefix = definition.audit_prefix
     category = definition.audit_category
+    personal = job.export_type == ExportType.PARTICIPANT_DATA
+    stored_name = None
     try:
+        if personal and not still_authorized(job):
+            raise ExportNotPossibleError(_ACCESS_LOST, code="access_lost")
         result = render_export(job)
+        storage_name = f"{job.export_type}-{job.pk}.zip"
+        payload = result.payload
+        content = ContentFile(payload) if isinstance(payload, bytes) else File(payload)
+        with content:
+            job.result_file.save(storage_name, content, save=False)
+            stored_name = job.result_file.name
+
+        # A grant can disappear during rendering. A sweep can also win
+        # before publication, so only a running job can claim the file.
+        completed_at = djtimezone.now()
+        if personal and not still_authorized(job):
+            raise ExportNotPossibleError(_ACCESS_LOST, code="access_lost")
+        published = ExportJob.objects.filter(
+            pk=job.pk, status=ExportJobStatus.RUNNING,
+        ).update(
+            status=ExportJobStatus.COMPLETED,
+            completed_at=completed_at,
+            file_expires_at=completed_at + timedelta(
+                hours=int(getattr(settings, "EXPORT_RETENTION_HOURS", 24))
+            ),
+            result_file=stored_name,
+            generated_count=result.generated_count,
+            omitted_count=result.omitted_count,
+            redacted_count=result.redacted_count,
+            error_code="",
+            omitted_participant_ids=result.omitted_ids,
+            error_message="",
+        )
     except SoftTimeLimitExceeded:
-        # Soft limit reached: record the failure, then re-raise so the pool
-        # replaces the process.
+        _delete_orphaned_file(job, stored_name)
         logger.exception("Export job %s hit its soft time limit", job_id)
         _mark_failed(job, _STALE_RUNNING_MESSAGE)
         _audit_best_effort(
@@ -133,8 +161,9 @@ def execute_export_job(job_id: str) -> dict | None:
         )
         raise
     except ExportNotPossibleError as exc:
+        _delete_orphaned_file(job, stored_name)
         logger.error("Export job %s failed: %s", job_id, exc)
-        _mark_failed(job, str(exc))
+        _mark_failed(job, str(exc), code=exc.code)
         _audit_best_effort(
             job, action_type=f"{action_prefix}.failed", category=category,
             summary=f"Export failed for ZEV {job.zev.name}: {exc}.",
@@ -142,6 +171,7 @@ def execute_export_job(job_id: str) -> dict | None:
         )
         raise
     except Exception:
+        _delete_orphaned_file(job, stored_name)
         # Unknown failure: log the traceback; only a generic message is
         # user-safe.
         logger.exception("Export job %s failed unexpectedly", job_id)
@@ -153,51 +183,6 @@ def execute_export_job(job_id: str) -> dict | None:
         )
         raise
 
-    storage_name = f"{job.export_type}-{job.pk}.zip"
-    stored_name = None
-    try:
-        job.result_file.save(storage_name, ContentFile(result.payload), save=False)
-        stored_name = job.result_file.name
-    except Exception:
-        _delete_orphaned_file(job, stored_name)
-        logger.exception("Export job %s could not store its result", job_id)
-        _mark_failed(job, "Could not generate the export.")
-        _audit_best_effort(
-            job, action_type=f"{action_prefix}.failed", category=category,
-            summary=f"Export failed for ZEV {job.zev.name}.",
-            status=AuditEventStatus.FAILED,
-        )
-        raise
-
-    # Publish only after the file is stored; the UPDATE is guarded on
-    # still-``running``, so a sweep that already failed the job cannot be
-    # overwritten by the late completion.
-    completed_at = djtimezone.now()
-    try:
-        published = ExportJob.objects.filter(
-            pk=job.pk, status=ExportJobStatus.RUNNING,
-        ).update(
-            status=ExportJobStatus.COMPLETED,
-            completed_at=completed_at,
-            file_expires_at=completed_at + timedelta(
-                hours=int(getattr(settings, "EXPORT_RETENTION_HOURS", 24))
-            ),
-            result_file=stored_name,
-            generated_count=result.generated_count,
-            omitted_count=len(result.omitted_ids),
-            omitted_participant_ids=result.omitted_ids,
-            error_message="",
-        )
-    except Exception:
-        _delete_orphaned_file(job, stored_name)
-        logger.exception("Export job %s could not publish its result", job_id)
-        _mark_failed(job, "Could not generate the export.")
-        _audit_best_effort(
-            job, action_type=f"{action_prefix}.failed", category=category,
-            summary=f"Export failed for ZEV {job.zev.name}.",
-            status=AuditEventStatus.FAILED,
-        )
-        raise
     if not published:
         # A sweep already failed the job while the render ran on — discard the
         # artifact and do not resurrect the job.
@@ -208,10 +193,10 @@ def execute_export_job(job_id: str) -> dict | None:
         _delete_orphaned_file(job, stored_name)
         return None
 
-    partial = bool(result.omitted_ids)
+    partial = bool(result.omitted_count or result.redacted_count)
     logger.info(
         "Export job %s completed for ZEV %s: %d generated, %d omitted",
-        job_id, job.zev.name, result.generated_count, len(result.omitted_ids),
+        job_id, job.zev.name, result.generated_count, result.omitted_count,
     )
     _audit_best_effort(
         job,
@@ -221,14 +206,15 @@ def execute_export_job(job_id: str) -> dict | None:
         status=AuditEventStatus.SUCCESS,
         metadata={
             "generated_count": result.generated_count,
-            "omitted_count": len(result.omitted_ids),
+            "omitted_count": result.omitted_count,
             "partial": partial,
+            **({"redacted_count": result.redacted_count} if personal else {}),
             "omitted_participant_ids": result.omitted_ids,
         },
     )
     return {
         "generated_count": result.generated_count,
-        "omitted_count": len(result.omitted_ids),
+        "omitted_count": result.omitted_count,
     }
 
 
@@ -253,8 +239,9 @@ def sweep_export_jobs_impl() -> dict:
     now = djtimezone.now()
 
     expired_jobs = ExportJob.objects.filter(
+        models.Q(file_expires_at__lte=now)
+        | models.Q(export_type=ExportType.PARTICIPANT_DATA, file_expires_at__isnull=True),
         status=ExportJobStatus.COMPLETED,
-        file_expires_at__lte=now,
     ).exclude(result_file="").exclude(result_file__isnull=True)
     files_deleted = 0
     for job in expired_jobs:

@@ -34,6 +34,7 @@ function render(participantCards: Card[], filteredParticipants = participantCard
         participantCards, filteredParticipants,
         settings: { date_format_short: 'yyyy-MM-dd', date_format_long: 'yyyy-MM-dd', date_time_format: 'yyyy-MM-dd HH:mm', updated_at: '' },
         onOpenCreateModal: vi.fn(), onClearFilters: vi.fn(), onStartEdit: vi.fn(),
+        onExportData: vi.fn(), onDeliverContract: vi.fn(),
         onDownloadContract: vi.fn(), onSendOnboardingLink: vi.fn(), onCopyOnboardingLink: vi.fn(),
         onRevokeOnboardingLink: vi.fn(), onConfirmDelete: vi.fn(), onLinkAccount: vi.fn(), onUnlinkAccount: vi.fn(),
         canLinkAccount: false, canUnlinkAccount: false, accountActionPending: false,

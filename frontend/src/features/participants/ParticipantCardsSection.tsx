@@ -9,6 +9,7 @@ import {
     faDownload,
     faEllipsis,
     faEnvelope,
+    faFileZipper,
     faLink,
     faLinkSlash,
     faLocationDot,
@@ -53,6 +54,7 @@ type ParticipantCardsSectionProps = {
     onShowEnded?: () => void
     onStartEdit: (participant: Participant) => void
     onDownloadContract: (participant: Participant) => void
+    onExportData: (participant: Participant) => void
     /** Hand the latest issued contract to the participant's document inbox. */
     onDeliverContract: (participant: Participant) => void
     onSendOnboardingLink: (participantId: string) => void
@@ -142,6 +144,7 @@ export function ParticipantCardsSection({
     onShowEnded,
     onStartEdit,
     onDownloadContract,
+    onExportData,
     onDeliverContract,
     onSendOnboardingLink,
     onCopyOnboardingLink,
@@ -268,6 +271,12 @@ export function ParticipantCardsSection({
                                     label: t('inbox.deliverContract.action'),
                                     icon: <FontAwesomeIcon icon={faPaperPlane} fixedWidth />,
                                     onClick: () => onDeliverContract(participant),
+                                })
+                                menuItems.push({
+                                    key: 'export-data',
+                                    label: t('pages.participants.dataExport.action'),
+                                    icon: <FontAwesomeIcon icon={faFileZipper} fixedWidth />,
+                                    onClick: () => onExportData(participant),
                                 })
                                 menuItems.push({
                                     key: 'send-onboarding-link',
