@@ -106,6 +106,7 @@ defined by shared frontend primitives and CSS contracts.
 | `frontend/src/components/YearPicker.tsx` | `YearPicker` | Native year control with `years`, `value`, `onChange`, optional `disabled`, required translated `label`, optional `id`, `visibleLabel` (default true), and `className`. It generates an associated id when omitted; hidden labels use `aria-label`. Range/default/rollover policy stays with the caller. |
 | `frontend/src/components/tableSorting.tsx` | `SortableHeader`, `ResponsiveTableHead`, `useTableSorting` | Shared accessible headings and raw-value TanStack sorting for record tables with custom row/card markup; contract and coverage in §7.2. |
 | `frontend/src/components/TablePaginationFooter.tsx` | `TablePaginationFooter` | Paging footer shared by `DataTable`, `RawMeteringTable` and `HeldReadingsPanel`: `common.pagination.range` label (`aria-live="polite"`), previous/next `‹`/`›` buttons (`common.pagination.previous`/`next` aria-labels, disabled at the first/last page) and a `page / pageCount` indicator. Props `pageIndex` (zero-based), `pageSize`, `rowCount`, `onPrevious`, `onNext`; renders nothing when the rows fit on one page. Callers own the page state (TanStack pagination in `DataTable`, local state in `RawMeteringTable`, the server page in `HeldReadingsPanel`, which passes its one-based page as `page - 1`); no rows-per-page choice. |
+| `frontend/src/components/ListFilterFeedback.tsx` | `FilterSummary`, `NoMatches` | `FilterSummary` pairs a live result summary with a reset. `NoMatches` uses `EmptyState` for filtered lists, with an optional action that keeps a search and relaxes other filters when doing so reveals a match. |
 | `frontend/src/components/InvoicePresentation.tsx` | `InvoiceLink`, `InvoiceStatusBadge`, `InvoiceAmount`, `InvoicePdfCell`, `InvoiceActionButton`, `InvoiceRowActions` | Typed invoice cells/actions shared by period rows, own invoices, and the admin DataTable. `InvoiceStatusBadge` supports `variant="plain"` for the detail header; its default badge presentation remains for tables. `InvoiceActionButton`/`InvoiceRowActions` take `variant` (`primary` default, `secondary` outlined where a page-level primary action leads). `InvoiceAmount` takes `currency` (default true); `false` drops "CHF" for a column whose header names it. Callers own row models, eligibility and permission checks, and page state. |
 | `frontend/src/components/PageHeader.tsx` | `PageHeader` | Page title (`h1`, `tabIndex={-1}`: the focus target after navigation, not a tab stop), a plain-text `title`, optional `eyebrow`, `scopeNote` (access label after the eyebrow, e.g. a viewer's read-only access; not in the tab title), `description` and `actions`. Sets `document.title` through `useDocumentTitle` (`frontend/src/lib/useDocumentTitle.ts`): `app.documentTitleScoped` ("Billing · Muster ZEV – OpenZEV") when the eyebrow is text, else `app.documentTitle`. Keep it outside data/scope state branches. Embedded pages use the host page title. |
 | `frontend/src/components/Notice.tsx` | `Notice` | Errors use `alert`, warnings use `status`; optional role override and retry with busy feedback. |
@@ -635,14 +636,17 @@ These pages define the current management-page reference set.
 - File: `frontend/src/pages/ParticipantsPage.tsx`
 - Route: `/participants`
 - Query keys: `queryKeys.zev.participants(selectedZevId)` and `queryKeys.zev.buildingMapTiles()`; scope comes from `queryKeys.zev.list()`.
-- Pattern: summary toolbar, filters, participant rows, primary/secondary/overflow actions, badges, invitation handling.
+- Pattern: counted tabs, [search and empty lists](2026-03-metering-point-management.md#88-search-and-empty-lists),
+  participant rows, badges, invitation and overflow actions.
 
 #### `MeteringPointsPage`
 
 - File: `frontend/src/pages/MeteringPointsPage.tsx`
 - Route: `/metering/points` (`/metering-points` stays as alias)
 - Query keys: `queryKeys.zev.participants(selectedZevId)`, `queryKeys.metering.points(selectedZevId)`, `queryKeys.metering.pointAssignments()` and `queryKeys.metering.qualityStatus(...)`.
-- Pattern: `ScopeGuard` mounts the query-owning view; `PageState` blocks initial list loading/failure, while cached list failures show a warning. Summary toolbar, filters, metering-point cards, nested assignment rows, direct and overflow actions, confirm flows.
+- Pattern: `ScopeGuard` mounts the query-owning view. `PageState` handles initial
+  loading and errors. Cached list failures show a warning. The toolbar filters
+  meter cards with nested assignment rows. See [search and empty lists](2026-03-metering-point-management.md#88-search-and-empty-lists).
 
 #### `InvoicesPage`
 

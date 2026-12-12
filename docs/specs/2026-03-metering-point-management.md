@@ -642,6 +642,34 @@ for eligibility, filtering, formatting and billing rules.
 The [operator export](2026-12-participant-data-export.md) includes assignment
 history and readings within personal assignment and membership dates.
 
+### 8.8 Search and empty lists
+
+`createSearch` matches every term as a substring of one scoped record, in any
+order across fields. `normalizeSearch` folds case and accents, trims and
+collapses whitespace. An empty normalized query applies no search filter.
+
+- **Participants** search display name, email and formatted address. Counts
+  use the selected tab as the total. When only other tabs have matches,
+  the shortcut keeps the query and prefers **Current & upcoming** over
+  **Ended** if both have matches. Reset clears the query and selects
+  **Current & upcoming**, or **Ended** if all participations have ended.
+- **Metering points** search primary and secondary meter IDs, location,
+  building name and names on all available assignments. Counts use the
+  scoped inventory as the total. When filters hide all search matches, the
+  shortcut removes `view`, `type` and `building`. Reset also removes `search`.
+  Both preserve `sort`, unrelated parameters and the hash.
+
+While search is available, `FilterSummary` keeps a status region mounted.
+It reports the count, including zero, for participant searches and active
+meter filters. `NoMatches` provides the reset when no rows match. Reset and
+recovery return focus to search.
+
+Empty inventories omit search and reserve creation guidance and actions for
+writers. The empty participant list links to metering points. Unfiltered
+meter lists keep empty building headers. Without groups, writers can create
+a meter, add a building or open Participants. A filtered bookmark with no
+meters offers only **Clear filters** and focuses the main content on reset.
+
 ## 9. Observability, auditability, and security
 
 - **Timestamps:** `created_at` and `updated_at` on both models provide
@@ -723,9 +751,11 @@ python -m pytest -q
 - Assignment date-range picker with overlap/containment feedback
 - The Needs attention count includes missing assignments and incomplete/no data,
   not only severe errors; its presentation follows SPEC-2026-08 §15.
-- Lists support status, attention, search, type and building filters, with sort and filters stored
-  in the URL, including same-page navigation. Clear filters is available for empty results
-  (SPEC-2026-08 §15.3). Clickable Meter, Assignment and Last reading
+- Metering point lists support status, attention, search, type and building filters, with sort
+  and filters stored in the URL, including same-page navigation. Search recovery (§8.8)
+  is covered by `search.test.ts`, `metering-draft-scope.test.ts`,
+  `participant-write-scope.test.ts` and `page-anatomy.spec.ts`.
+  Clickable Meter, Assignment and Last reading
   headings share the menu's `sort` parameter: `meter_id`, `location`, `holder`, `last_reading`,
   or a `-` prefix to reverse direction. Without a valid explicit `sort`, rows use
   ascending meter-ID order but headers have no arrow or `aria-sort`. The first header

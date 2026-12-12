@@ -203,6 +203,7 @@ export const fr = {
         needsAttention: 'À vérifier',
         clearFilter: 'Effacer le filtre',
         noMeteringPoints: 'Cette communauté n’a aucun point de mesure.',
+        matchesOutsideFilters: 'D’autres filtres masquent les résultats.',
         copy: 'Copier',
         copied: 'Copié dans le presse-papiers.',
         copyFailed: "La copie n'a pas fonctionné. Sélectionnez le texte et copiez-le manuellement.",
@@ -2232,6 +2233,7 @@ export const fr = {
                 createAction: 'Créer le premier participant',
                 meteringPointsAction: 'Aller aux points de mesure',
             },
+            filteredCount: '{{shown}} sur {{total}} dans cette vue',
             noCurrent: {
                 title: 'Aucun participant actuel ou à venir',
                 description: 'Toutes les participations de cette communauté sont terminées.',
@@ -2239,7 +2241,8 @@ export const fr = {
             },
             noResults: {
                 title: 'Aucun participant ne correspond à ces filtres',
-                description: 'Essayez un autre terme de recherche ou filtre de préparation.',
+                description: 'Modifiez la recherche ou le filtre.',
+                showActive: 'Afficher les participants actuels et à venir',
             },
             map: {
                 title: 'Bâtiments',
@@ -3210,6 +3213,7 @@ export const fr = {
             noResults: {
                 title: 'Aucun point de mesure ne correspond à ces filtres',
                 description: 'Essayez un autre statut, type ou terme de recherche.',
+                showMatches: 'Afficher les points de mesure correspondants',
             },
             noAssignments: 'Aucune attribution de participant pour le moment.',
             noLocation: 'Aucun emplacement défini',

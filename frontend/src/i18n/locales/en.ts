@@ -212,6 +212,7 @@ export const en = {
         needsAttention: 'Needs attention',
         clearFilter: 'Clear filter',
         noMeteringPoints: 'This community has no metering points.',
+        matchesOutsideFilters: 'Other filters hide matching results.',
         copy: 'Copy',
         copied: 'Copied to the clipboard.',
         copyFailed: "Couldn't copy. Select the text and copy it manually.",
@@ -2243,6 +2244,7 @@ export const en = {
                 createAction: 'Create first participant',
                 meteringPointsAction: 'Go to metering points',
             },
+            filteredCount: '{{shown}} of {{total}} in this view',
             noCurrent: {
                 title: 'No current or upcoming participants',
                 description: 'Every participation in this community has ended.',
@@ -2250,7 +2252,8 @@ export const en = {
             },
             noResults: {
                 title: 'No participants match these filters',
-                description: 'Try a different search term or readiness filter.',
+                description: 'Try a different search or filter.',
+                showActive: 'Show current and upcoming',
             },
             map: {
                 title: 'Buildings',
@@ -3221,6 +3224,7 @@ export const en = {
             noResults: {
                 title: 'No metering points match these filters',
                 description: 'Try a different status, type, or search term.',
+                showMatches: 'Show matching metering points',
             },
             noAssignments: 'No participant assignments yet.',
             noLocation: 'No location set',

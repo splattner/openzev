@@ -1,7 +1,9 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faPlus } from '@fortawesome/free-solid-svg-icons'
+import type { Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FilterTabs } from '../../components/FilterTabs'
+import { SearchInput } from '../../components/SearchInput'
 import { Toolbar } from '../../components/Toolbar'
 
 export type ParticipantReadinessFilter = 'active' | 'attention' | 'noMetering' | 'ended'
@@ -13,6 +15,7 @@ type ParticipantToolbarProps = {
   warningCount: number
   noMeteringCount: number
   searchTerm: string
+  searchRef?: Ref<HTMLInputElement>
   readinessFilter: ParticipantReadinessFilter
   onSearchTermChange: (value: string) => void
   onReadinessFilterChange: (value: ParticipantReadinessFilter) => void
@@ -26,6 +29,7 @@ export function ParticipantToolbar({
   warningCount,
   noMeteringCount,
   searchTerm,
+  searchRef,
   readinessFilter,
   onSearchTermChange,
   onReadinessFilterChange,
@@ -35,7 +39,7 @@ export function ParticipantToolbar({
   const { t } = useTranslation()
 
   return (
-    <section className="page-toolbar">
+    <section className="page-toolbar participant-toolbar">
       <Toolbar
         actions={!readOnly ? (
           <button className="button button-primary" type="button" onClick={onOpenCreateModal}>
@@ -57,7 +61,8 @@ export function ParticipantToolbar({
             onChange={onReadinessFilterChange}
           />
           {/* Nothing else narrows participants, so the search shares the row. */}
-          <input
+          <SearchInput
+            ref={searchRef}
             value={searchTerm}
             onChange={(event) => onSearchTermChange(event.target.value)}
             placeholder={t('pages.participants.filters.searchPlaceholder')}

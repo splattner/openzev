@@ -26,6 +26,7 @@ import { invalidateReadingQueries } from '../../lib/api/invalidateReadingQueries
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { todayBusinessIso } from '../../lib/dates'
 import { formatParticipantName } from '../../lib/participantFormat'
+import { createSearch } from '../../lib/search'
 import { useToast } from '../../lib/toast'
 import { useAuth } from '../../lib/auth'
 import { usePageNavigation } from '../../lib/usePageNavigation'
@@ -98,26 +99,28 @@ export function getScopedAndFilteredMeteringPoints(
         (point) => !isManagedScope || point.zev === selectedZevId,
     )
 
-    const normalizedSearch = searchTerm.trim().toLowerCase()
-    const meteringPoints = scopedMeteringPoints.filter((point) => {
+    const search = createSearch(searchTerm)
+    const searchMatches = search.text ? scopedMeteringPoints.filter(point => search.matches(
+        point.meter_id,
+        point.secondary_meter_id,
+        point.location_description,
+        point.building_name,
+        participantNamesByMeteringPoint?.get(point.id),
+    )) : scopedMeteringPoints
+    const meteringPoints = searchMatches.filter((point) => {
         const matchesView = view === 'all'
             || (view === 'active' && point.is_active)
             || (view === 'inactive' && !point.is_active)
             || (view === 'unassigned' && isAssignedByMeteringPoint?.get(point.id) === false)
             || (view === 'attention' && !!needsAttentionByMeteringPoint.get(point.id))
         const matchesType = typeFilter === 'all' || point.meter_type === typeFilter
-        const matchesSearch = !normalizedSearch
-            || point.meter_id.toLowerCase().includes(normalizedSearch)
-            || (point.secondary_meter_id ?? '').toLowerCase().includes(normalizedSearch)
-            || (point.location_description ?? '').toLowerCase().includes(normalizedSearch)
-            || (point.building_name ?? '').toLowerCase().includes(normalizedSearch)
-            || (participantNamesByMeteringPoint?.get(point.id) ?? '').toLowerCase().includes(normalizedSearch)
         const matchesBuilding = buildingFilter === 'all' || point.building === buildingFilter
 
-        return matchesView && matchesType && matchesSearch && matchesBuilding
+        return matchesView && matchesType && matchesBuilding
     })
 
-    return { scopedMeteringPoints, meteringPoints }
+    const hasHiddenMatches = !!search.text && searchMatches.length > 0 && meteringPoints.length === 0
+    return { scopedMeteringPoints, meteringPoints, hasHiddenMatches, hasSearch: !!search.text }
 }
 
 export type MeteringPointCounts = {
@@ -243,6 +246,14 @@ export function useMeteringPointActions({
 
     function clearFilters() {
         updateParams(params => Object.values(FILTER).forEach(key => params.delete(key)))
+    }
+
+    function showSearchMatches() {
+        updateParams(params => {
+            params.delete(FILTER.view)
+            params.delete(FILTER.type)
+            params.delete(FILTER.building)
+        })
     }
 
     const participantsQuery = useQuery({
@@ -752,7 +763,7 @@ export function useMeteringPointActions({
         return map
     }, [assignmentsByMeteringPoint, participantNameById])
 
-    const { scopedMeteringPoints, meteringPoints: filteredMeteringPoints } = getScopedAndFilteredMeteringPoints(meteringPointsQuery.data ?? [], {
+    const { scopedMeteringPoints, meteringPoints: filteredMeteringPoints, hasHiddenMatches, hasSearch } = getScopedAndFilteredMeteringPoints(meteringPointsQuery.data ?? [], {
         selectedZevId,
         isManagedScope,
         searchTerm,
@@ -790,7 +801,7 @@ export function useMeteringPointActions({
         needsAttentionByMeteringPoint,
     )
 
-    const hasFilters = !!searchTerm.trim()
+    const hasFilters = hasSearch
         || view !== 'all'
         || typeFilter !== 'all'
         || buildingFilter !== 'all'
@@ -869,6 +880,7 @@ export function useMeteringPointActions({
         confirmDeleteBuilding,
         openCreateMpModalInBuilding,
         clearFilters,
+        showSearchMatches: hasHiddenMatches ? showSearchMatches : undefined,
         // Form handlers
         openCreateMpModal,
         openEditMpModal,

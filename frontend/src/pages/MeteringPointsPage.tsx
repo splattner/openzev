@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { FilterSummary } from '../components/ListFilterFeedback'
 import { PageHeader } from '../components/PageHeader'
 import { PageState } from '../components/PageState'
 import { Notice } from '../components/Notice'
@@ -55,10 +56,11 @@ function MeteringPointsView({ canWrite, canDeleteData }: { canWrite: boolean; ca
     const { settings } = useAppSettings()
     const { t } = useTranslation()
     const { isZevScope: isManagedScope } = useCommunityAccess()
-    const readOnly = !canWrite
+    const canCreate = isManagedScope && canWrite
     // The roof planes of a plant are for the forecast, which exists while the live view is on.
     const liveOn = useLiveEnabled({ enabled: isManagedScope }).data === true
     const [planesPoint, setPlanesPoint] = useState<MeteringPoint | null>(null)
+    const searchRef = useRef<HTMLInputElement>(null)
 
     const {
         meteringPointsQuery,
@@ -111,6 +113,7 @@ function MeteringPointsView({ canWrite, canDeleteData }: { canWrite: boolean; ca
         confirmDeleteBuilding,
         openCreateMpModalInBuilding,
         clearFilters,
+        showSearchMatches,
         openCreateMpModal,
         openEditMpModal,
         closeMpModal,
@@ -151,6 +154,14 @@ function MeteringPointsView({ canWrite, canDeleteData }: { canWrite: boolean; ca
 
     // An empty building still shows its header, so the page is not "empty".
     const hasGroups = !!groups && groups.length > 0
+    const hasInventory = scopedMeteringPoints.length > 0
+
+    function resetFilters() {
+        clearFilters()
+        // A bookmarked filter can be active even before the first meter exists.
+        const target = searchRef.current ?? document.getElementById('main-content')
+        target?.focus()
+    }
 
     const typeCounts: Partial<Record<MeteringPoint['meter_type'], number>> = {}
     for (const point of scopedMeteringPoints) typeCounts[point.meter_type] = (typeCounts[point.meter_type] ?? 0) + 1
@@ -184,9 +195,9 @@ function MeteringPointsView({ canWrite, canDeleteData }: { canWrite: boolean; ca
                 ) : assignmentsQuery.data === undefined && (
                     <p className="muted" role="status">{t('pages.meteringPoints.assignmentsLoading')}</p>
                 ))}
-                <MeteringPointsToolbar
+                {(hasInventory || (hasGroups && canCreate)) && <MeteringPointsToolbar
                     isManagedScope={isManagedScope}
-                    readOnly={readOnly}
+                    canCreate={canCreate}
                     totalCount={scopedMeteringPoints.length}
                     filteredCount={meteringPoints.length}
                     activeCount={activeCount}
@@ -194,6 +205,7 @@ function MeteringPointsView({ canWrite, canDeleteData }: { canWrite: boolean; ca
                     unassignedCount={unassignedCount}
                     needsAttentionCount={needsAttentionCount}
                     searchTerm={searchTerm}
+                    searchRef={searchRef}
                     view={view}
                     sort={sort}
                     typeFilter={typeFilter}
@@ -209,7 +221,7 @@ function MeteringPointsView({ canWrite, canDeleteData }: { canWrite: boolean; ca
                     onOpenCreateBuildingModal={openCreateBuildingModal}
                     bulk={bulk}
                     inventoryExport={inventoryExport}
-                />
+                />}
                 {isManagedScope && (
                     <BuildingFormModal
                         isOpen={showBuildingModal}
@@ -246,21 +258,28 @@ function MeteringPointsView({ canWrite, canDeleteData }: { canWrite: boolean; ca
                     submitLabel={editingAssignId ? t('pages.meteringPoints.saveAssignment') : t('pages.meteringPoints.assignParticipant')}
                 />
 
-                {hasFilters && meteringPoints.length > 0 && (
-                    <p className="muted metering-filtered-count">
-                        {t('pages.meteringPoints.filteredCount', { shown: meteringPoints.length, total: scopedMeteringPoints.length })}
-                    </p>
+                {hasInventory && (
+                    <FilterSummary
+                        countKey="pages.meteringPoints.filteredCount"
+                        shown={hasFilters ? meteringPoints.length : null}
+                        total={scopedMeteringPoints.length}
+                        clearLabelKey="pages.meteringPoints.filters.clear"
+                        onClear={resetFilters}
+                    />
                 )}
                 {meteringPoints.length === 0 && !hasGroups ? (
-                    <div className="table-card">
-                        <MeteringPointsEmptyState
-                            isManagedScope={isManagedScope}
-                            readOnly={readOnly}
-                            hasFilters={hasFilters}
-                            onOpenCreateModal={openCreateMpModal}
-                            onClearFilters={clearFilters}
-                        />
-                    </div>
+                    <MeteringPointsEmptyState
+                        canCreate={canCreate}
+                        hasFilters={hasFilters}
+                        hasInventory={hasInventory}
+                        onOpenCreateModal={openCreateMpModal}
+                        onOpenCreateBuildingModal={openCreateBuildingModal}
+                        onClearFilters={resetFilters}
+                        onShowMatches={showSearchMatches && (() => {
+                            showSearchMatches()
+                            searchRef.current?.focus()
+                        })}
+                    />
                 ) : (
                     <MeteringPointsList
                         settings={settings}
@@ -286,7 +305,7 @@ function MeteringPointsView({ canWrite, canDeleteData }: { canWrite: boolean; ca
                                 onAddMeteringPoint={(building) => openCreateMpModalInBuilding(building.id)}
                             />
                         )}
-                        readOnly={readOnly}
+                        readOnly={!canWrite}
                         canDeleteData={canDeleteData}
                         deleteMeteringPointPending={deleteMpMutation.isPending}
                         deleteAssignmentPending={deleteAssignMutation.isPending}
