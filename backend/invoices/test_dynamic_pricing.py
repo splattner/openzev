@@ -22,6 +22,7 @@ from typing import NamedTuple
 import pytest
 from django.core.files.uploadedfile import SimpleUploadedFile
 
+from accounts.models import VatRate
 from allocation.errors import AllocationError
 from metering.importers.csv_importer import import_csv
 from metering.models import MeterReading, ReadingDirection, ReadingResolution
@@ -35,7 +36,8 @@ from tariffs.models import (
 )
 from tariffs.pricing import DynamicSeries
 from testing import factories
-from zev.models import MeteringPointType
+from testing.helpers import clear_vat_rates
+from zev.models import MeteringPointType, VatMode
 
 from .engine import (
     DynamicPriceGapError,
@@ -718,6 +720,26 @@ def test_floor_and_spot_only_tariffs_bill_without_a_reference(premium_invoice_in
     invoice = generate_invoice(participant, *PERIOD)
     assert invoice.items.get().total_chf == total
     assert invoice.dynamic_evidence.get().source_id == tariff.dynamic_source_id
+
+
+def test_negative_feed_in_charge_has_no_input_vat(premium_invoice_inputs):
+    participant, tariff = premium_invoice_inputs
+    clear_vat_rates()
+    VatRate.objects.create(rate=Decimal("0.0810"), valid_from=date(2027, 1, 1))
+    participant.zev.vat_mode = VatMode.INCLUSIVE
+    participant.zev.save(update_fields=["vat_mode"])
+    tariff.category = TariffCategory.LEVIES
+    tariff.save(update_fields=["category"])
+    # VAT would round this charge up to CHF 0.08.
+    meter_id = participant.metering_point_assignments.get().metering_point_id
+    MeterReading.objects.filter(metering_point_id=meter_id).exclude(timestamp=SPEC_READINGS[2].ts).delete()
+
+    invoice = generate_invoice(participant, *PERIOD)
+
+    item = invoice.items.get()
+    assert item.unit_price_chf == Decimal("0.02085")
+    assert item.total_chf == Decimal("0.07")
+    assert invoice.embedded_vat_chf == Decimal("0.00")
 
 
 def test_billed_quarterly_reference_cannot_be_revised(premium_invoice_inputs):

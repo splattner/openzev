@@ -188,6 +188,10 @@ BFE and the cited tariffs quote net prices (S11, S13, S21, S27). In `inclusive` 
 
 ESTV distinguishes the energy-law ZEV from the taxable entity. A taxable community's domestic electricity sale to the DSO is taxable at the standard rate. Example 3 describes a producer's supply to the community and separate supplies between the community and the DSO (S29). Check who contracts, sells and receives each credit and each party's VAT status. The example does not decide every agency or pass-through arrangement. Producer-side VAT remains unmodelled. The settlement confirmation cannot establish tax treatment.
 
+In `inclusive` mode this holds in every tariff category, including when a
+negative rate turns the line into a charge. For `registered` mode, see the
+[billing spec §4.8](2026-03-tariffs-and-billing-engine.md#48-vat-resolution).
+
 ## 7. Integration points
 
 ### 7.1 Tariff fields and API
@@ -361,7 +365,7 @@ Encode §10 as fixtures with exact figures:
 |---|---|
 | Premium added | #1, #4: `rate = spot + premium`; `local_sale_feed_in_chf` uses the same rate |
 | Premium lifts negative spot | #2: `rate = 0.00590` |
-| Negative final rate | #3: `rate = −0.02085`, invoice line is a charge |
+| Negative final rate | #3 alone yields a CHF 0.07 charge at `rate = −0.02085`. Even under `levies` in `inclusive` mode, embedded VAT is zero. |
 | Quarter boundary | #4 carries the Q1 premium; #5: `rate = 0.08870` (Q2) |
 | Zero premium | #6, #7: `rate = spot` |
 | Invoice across Q1→Q2 | One line group, total `0.19` (unrounded `0.194118000`) |
