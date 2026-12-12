@@ -1,7 +1,5 @@
 # Invoice Management
 
-This guide covers generating, reviewing, and managing invoices for participants.
-
 ## Billing Work by Period (Overview)
 
 The manager **Overview** groups billing work by period, oldest open period

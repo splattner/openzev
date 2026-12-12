@@ -1,12 +1,10 @@
 # Contributing to OpenZEV
 
-Thanks for taking an interest. OpenZEV grew out of billing a real ZEV, and
-contributions are welcome. For anything larger than a small fix, open an issue
-first so we can agree on the direction before you spend time on it.
+[Open an issue](https://github.com/splattner/openzev/issues) before starting
+large changes so we can agree on the direction. Check the [roadmap](docs/ROADMAP.md)
+for planned work.
 
-- **Found a bug or have an idea?** [Open an issue](https://github.com/splattner/openzev/issues).
-- **Found a vulnerability?** Do not open an issue; follow [SECURITY.md](SECURITY.md).
-- **Want to know what is planned?** See the [roadmap](docs/ROADMAP.md).
+Report vulnerabilities privately using [SECURITY.md](SECURITY.md).
 
 ## Repository layout
 
@@ -62,12 +60,16 @@ Frontend, with the Node version pinned in `.node-version`:
 ```bash
 cd frontend
 cp .env.example .env
-npm install
-npm run dev
+npm ci
+VITE_DEV_PROXY_TARGET=http://localhost:8000 npm run dev
 ```
 
-Async work (invoice emails, PDF generation, dynamic-tariff refreshes) needs
-Valkey or Redis, a Celery worker and exactly one Beat scheduler:
+Vite normally proxies API requests to the Compose service `backend`. The
+override above points it at the local Django server.
+
+For invoice emails, PDF generation and dynamic tariff refreshes, run Valkey
+or Redis. Start the Celery worker and a single Beat scheduler in separate
+terminals with the backend environment active.
 
 ```bash
 cd backend
@@ -93,7 +95,8 @@ Backend, from `backend/` with the venv active:
 ```bash
 ruff check .
 python manage.py check
-python -m pytest -q          # parallel; -n 0 for serial, -m "not slow" skips the PDF tests
+python manage.py makemigrations --check --dry-run
+python -m pytest -q          # -n 0 runs serially, -m "not slow" skips slow PDF tests
 ```
 
 CI also runs the tests on PostgreSQL. To do the same locally, prefix the command
@@ -105,7 +108,9 @@ Frontend, from `frontend/`:
 ```bash
 npm run lint
 npm run lint:style
-node ../scripts/check-frontend-hex.mjs   # raw colours belong in the design tokens
+node ../scripts/check-frontend-hex.mjs
+node ../scripts/generate-tokens.mjs --check
+node --test ../design/tokens.test.mjs
 npm run test:unit
 npm run build
 ```
@@ -240,10 +245,9 @@ CI checks both for drift.
 
 ## Using AI coding agents
 
-Agents working in this repository should read [`AGENTS.md`](AGENTS.md), which
-holds the working agreements and spec-maintenance rules. A large share of
-OpenZEV was written with AI assistance. That is fine for contributions too, as
-long as you have read and tested what you submit.
+AI-assisted contributions are welcome. Read and test what you submit.
+Point coding agents to [AGENTS.md](AGENTS.md) for the project’s working
+agreements and spec maintenance rules.
 
 When changing the [review skill](.claude/skills/pr-review/SKILL.md), try
 the [review examples](.claude/skills/pr-review/references/examples.md).

@@ -72,13 +72,9 @@ interpreting low totals.
 
 ## Data Visualization
 
-OpenZEV provides charts of consumption and production per metering point.
+Open **Metering** to chart consumption and production for each metering point.
 
 ![Metering data charts](screenshots/05-metering-data.png)
-
-### Accessing Metering Charts
-
-Navigate to **Metering** to see charts.
 
 ### Filtering Your View
 
@@ -86,19 +82,17 @@ Use the selectors above the chart:
 
 | Selector | Purpose | Default |
 | --- | --- | --- |
-| **Metering Point** | Single meter, or (admins, managers and viewers) **Whole ZEV total** to sum every meter in the selected ZEV into one series | **Whole ZEV total** for admins, managers and viewers; a participant's only meter; none when a participant has several |
+| **Metering Point** | One meter or **Community total (all meters)** | Community total for admins, managers and viewers. Participants with one meter see it automatically. |
 | **Date Range** | Period to display | Current billing period (matches the ZEV's billing interval) |
 | **Resolution** | Aggregation level (`Hourly`, `Daily`, `Monthly`) | Daily |
 
-Admins, managers and viewers start on **Whole ZEV total**. Choose a
-metering point to see its readings below the chart. If the community has
-none yet, follow the **Metering points** link.
-
 Participants with one meter see its ID and type under **Metering point**.
-Those with several can select one.
+Participants with several meters must select one. If the community has no
+meters yet, admins, managers and viewers see a link to **Metering points**.
+The raw readings table appears only for individual meters.
 
-Bookmark or share the chart URL to retain its exact date range and selected
-meter, including **Whole ZEV total** while the community is loading. Links use
+Bookmark or share the chart URL to keep the date range and meter selection,
+including the community total. Links use
 `period_start` and `period_end`; older `from`/`to` links still
 open, and choosing a new period updates them to the current format. Custom
 ranges survive reload, browser Back, and changes between Chart and Data

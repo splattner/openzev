@@ -1,7 +1,5 @@
 # Troubleshooting
 
-Common issues and solutions for OpenZEV.
-
 ## General Issues
 
 ### Application Won't Start
@@ -46,7 +44,7 @@ Development stack (`docker-compose.dev.yml`) uses port 8001 instead.
 
 ## Authentication & Access
 
-### Can't Login
+### Can’t Sign In {#cant-login}
 
 | Symptom | Likely Cause | Solution |
 | --- | --- | --- |
@@ -86,7 +84,7 @@ to activate the account, use the original verification or invitation email.
 
 ### "Unauthorized" / "403 Forbidden" Errors
 
-**Problem:** Accessing feature you shouldn't see (permission issue).
+**Problem:** You cannot open a page or perform an action.
 
 **Cause:** Your access to this community doesn't allow it (for example, you are a viewer).
 
@@ -254,13 +252,13 @@ not include the invoice PDFs**, which are files in the media volume
 leaves every invoice pointing at a document that is not there.
 
 ```bash
-docker compose exec db pg_dump -U openzev openzev > backup_$(date +%Y%m%d).sql
+docker compose exec -T db pg_dump -U openzev openzev > backup_$(date +%Y%m%d).sql
 ```
 
-To restore a dump:
+To restore into an empty database, replace the example filename with your dump.
 
 ```bash
-docker compose exec -T db psql -U openzev openzev < backup_YYYYMMDD.sql
+docker compose exec -T db psql -v ON_ERROR_STOP=1 -U openzev openzev < backup_YYYYMMDD.sql
 ```
 
 ## Email & Async Jobs
