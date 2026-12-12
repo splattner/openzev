@@ -25,16 +25,20 @@ import { queryKeys } from '../../lib/api/queryKeys'
 import { invalidateReadingQueries } from '../../lib/api/invalidateReadingQueries'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { todayBusinessIso } from '../../lib/dates'
+import { formatParticipantName } from '../../lib/participantFormat'
 import { useToast } from '../../lib/toast'
 import { useAuth } from '../../lib/auth'
 import { usePageNavigation } from '../../lib/usePageNavigation'
 import { useWriteScope } from '../../lib/useWriteScope'
+import { useMeteringPointExport } from './useMeteringPointExport'
+import { useMeteringPointBulk } from './useMeteringPointBulk'
 import {
     defaultAssignmentForm,
     defaultMeteringPointForm,
     getMeteringPointHealth,
     getMeteringPointHealthWindow,
     getNextAssignmentGuidance,
+    groupMeteringPointsByBuilding,
     isAssignmentCurrent,
     isMeteringPointHolderLess,
     METERING_POINT_FILTER_KEYS,
@@ -161,7 +165,8 @@ export function useMeteringPointActions({
     const { dialog, confirm, handleConfirm, handleCancel, isLoading: dialogLoading } = useConfirmDialog()
 
     const { user } = useAuth()
-    const { scope, isCurrent, assertWritable } = useWriteScope({ selectedZevId, canWrite, accountId: user?.id }, t('common.error'))
+    const writeScope = useWriteScope({ selectedZevId, canWrite, accountId: user?.id }, t('common.error'))
+    const { scope, isCurrent, assertWritable } = writeScope
 
     function ownsCurrentSession(submittedScope: { selectedZevId: string | null }) {
         // AuthProvider clears the mutation cache on account/session changes.
@@ -684,9 +689,11 @@ export function useMeteringPointActions({
     const participantNameById = useMemo(
         () =>
             new Map(
-                (participantsQuery.data ?? []).map((p) => [p.id, `${p.first_name} ${p.last_name}`]),
+                (participantsQuery.data ?? [])
+                    .filter(p => p.zev === selectedZevId)
+                    .map(p => [p.id, formatParticipantName(p).trim()]),
             ),
-        [participantsQuery.data],
+        [participantsQuery.data, selectedZevId],
     )
 
     const assignParticipants = useMemo(() => {
@@ -757,14 +764,18 @@ export function useMeteringPointActions({
         participantNamesByMeteringPoint,
     })
 
-    // Sorted after filtering; the building groups keep this order within each group.
+    // The same latest-starting current assignment supplies the sort key and the CSV.
+    const currentByPoint = new Map<string, MeteringPointAssignment>()
     const holderNames = new Map<string, string>()
-    for (const [id, assignments] of assignmentsByMeteringPoint) {
-        const current = assignments.filter(assignment => isAssignmentCurrent(assignment, todayIso))
-            .sort((a, b) => b.valid_from.localeCompare(a.valid_from))
-        if (current[0]) holderNames.set(id, participantNameById.get(current[0].participant) ?? current[0].participant)
+    for (const { id } of filteredMeteringPoints) {
+        const current = assignmentsByMeteringPoint.get(id)
+            ?.filter(assignment => isAssignmentCurrent(assignment, todayIso))
+            .sort((a, b) => b.valid_from.localeCompare(a.valid_from))[0]
+        if (!current) continue
+        currentByPoint.set(id, current)
+        holderNames.set(id, participantNameById.get(current.participant) ?? current.participant)
     }
-    const meteringPoints = sortMeteringPoints(filteredMeteringPoints, sort, holderNames, i18n?.language)
+    const sorted = sortMeteringPoints(filteredMeteringPoints, sort, holderNames, i18n?.language)
 
     const filteredAssignmentsByMeteringPoint = new Map(
         Array.from(assignmentsByMeteringPoint.entries()).filter(([meteringPointId]) =>
@@ -783,6 +794,24 @@ export function useMeteringPointActions({
         || view !== 'all'
         || typeFilter !== 'all'
         || buildingFilter !== 'all'
+
+    const groups = isManagedScope && buildings.length > 0
+        ? groupMeteringPointsByBuilding(buildings, sorted, { filtersActive: hasFilters })
+        : null
+    const meteringPoints = groups?.flatMap(group => group.points) ?? sorted
+    const canManageInventory = isManagedScope && canWrite && !!selectedZevId
+    const bulk = useMeteringPointBulk(canManageInventory ? meteringPoints : [], writeScope, ownsCurrentSession, confirm)
+
+    const inventoryExport = useMeteringPointExport({
+        points: canManageInventory ? meteringPoints : [],
+        currentByPoint,
+        participantNameById,
+        assignmentsQuery,
+        participantsQuery,
+        listError: meteringPointsQuery.isError,
+        canDownload: () => isCurrent(scope) && !bulk.isPending,
+        todayIso,
+    })
 
     return {
         // Queries
@@ -859,6 +888,9 @@ export function useMeteringPointActions({
         scopedMeteringPoints,
         filteredAssignmentsByMeteringPoint,
         meteringPoints,
+        groups,
+        bulk: canManageInventory ? bulk : undefined,
+        inventoryExport,
         activeCount,
         inactiveCount,
         unassignedCount,

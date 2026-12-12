@@ -5,10 +5,12 @@ import { todayBusinessIso } from '../../lib/dates'
 import type { AppSettings, MeteringPoint, MeteringPointAssignment } from '../../types/api'
 import { MeteringPointRow, type ConfirmOptions } from './MeteringPointRow'
 import { MeteringPointTypeLegend } from './MeteringPointTypeLegend'
+import type { MeteringPointSelection } from './useMeteringPointBulk'
 import type { BuildingGroup, MeteringPointHealth, MeteringPointSort, MeteringPointSortColumn } from './useMeteringPointForms'
 
 type MeteringPointsListProps = {
   meteringPoints: MeteringPoint[]
+  selection?: MeteringPointSelection
   sort?: MeteringPointSort
   onChangeSort?: (sort: MeteringPointSort) => void
   assignmentsByMeteringPoint: Map<string, MeteringPointAssignment[]>
@@ -42,6 +44,7 @@ type MeteringPointsListProps = {
 
 export function MeteringPointsList({
   meteringPoints,
+  selection,
   sort,
   onChangeSort,
   assignmentsByMeteringPoint,
@@ -75,6 +78,7 @@ export function MeteringPointsList({
     <MeteringPointRow
       key={point.id}
       point={point}
+      selection={selection}
       assignments={assignmentsByMeteringPoint.get(point.id) ?? []}
       participantNameById={participantNameById}
       settings={settings}

@@ -31,6 +31,7 @@ management feature from scratch.
 | Area | Details |
 |---|---|
 | MeteringPoint CRUD | Create, edit, soft-deactivate metering points within scoped ZEVs |
+| Inventory (#626) | Select visible points, activate or deactivate in bulk, export the filtered list as CSV |
 | Meter types | `consumption`, `production`, `bidirectional` |
 | MeteringPointAssignment | Temporal ownership windows linking meters to participants |
 | Assignment validation | Overlap prevention, ZEV-scope enforcement, participant-validity containment |
@@ -272,6 +273,8 @@ The optional `?building=<uuid>` filter narrows the list and object lookups,
 including delete-readings. Omit it or pass it empty to skip filtering.
 A malformed UUID returns 400 with `{"building": ["Must be a valid UUID."]}`.
 A valid filter that excludes the requested object returns 404.
+The shared `?zev_id=<uuid>` filter also constrains detail lookups. The inventory
+action uses it on each status PATCH, including for an admin managing several ZEVs.
 
 #### Delete readings request
 
@@ -435,9 +438,10 @@ operational history must be preserved:
   assignment holder and still feed the physical community pool.
 - Deactivation does **not** affect billing either, as of #408. `is_active` is
   a present-state boolean and the billing engine reasons per billed month, so
-  consulting it let a deactivation today rewrite what a past period cost. It is
-  now purely an inventory status: the grey row, grey Inactive pill and active/inactive filter, and
-  the Django admin filter. See `SPEC-2026-tariffs-billing` §4.6.5.
+  consulting it let a deactivation today rewrite what a past period cost.
+  See `SPEC-2026-tariffs-billing` §4.6.5.
+- Inactive points appear grey in the inventory. Live snapshots and
+  production forecasts exclude them.
 - **To stop billing a meter, close its assignment** (`valid_to`) rather than
   deactivating it. That is the field that carries a date, so the fee stops from
   the right month onward instead of retroactively for every period ever
@@ -453,6 +457,52 @@ setting an end date to retain the relationship instead.
 
 **Guidance:** prefer soft deactivation when a meter has historical readings or
 invoices.  Use hard deletion only for meters created in error with no data.
+
+### 7.1 Filtered inventory actions (#626)
+
+Both actions require visible rows and write access to the selected ZEV.
+Admins retain access in disabled communities. Viewers and participants
+have neither action. Changing account, ZEV or write access clears selection,
+pending confirmations and failure details.
+
+**Selection.** Label each checkbox with its meter ID. Select all covers
+visible rows across buildings, shows a mixed state for partial selection
+and announces the count. Sorting preserves selection. Hidden rows lose it.
+Offer activation for inactive selections and deactivation for active ones.
+Confirm the number that would change. Cancel preserves selection. Reject
+changed, hidden or deselected targets before dispatch, including after an
+offline pause. There is no bulk delete.
+
+**Status updates.** Disable inventory controls during the batch. Send at
+most one sequential `PATCH /api/v1/zev/metering-points/{id}/?zev_id={zevId}`
+per affected UUID, with only `is_active` (boolean). A 401 refreshes credentials
+for later requests without replaying the failed request. Scope loss stops
+unsent requests. A request in progress can still finish in its original ZEV.
+Continue after individual failures and invalidate the original ZEV’s point
+list once under the session guard in §8.2. Report results only in the
+original scope. Show the success count, failed IDs and reasons. Keep only
+visible failures selected for retry.
+
+**Export CSV.** Download `metering-points-YYYY-MM-DD.csv` (Swiss date) with
+every visible row in display order regardless of selection. Use UTF-8 with
+a BOM, commas, CRLF and this header.
+
+```csv
+meter_id,type,active,location,current_holder,valid_from,valid_to,allocation_mode
+```
+
+Use the primary ID, meter type, lowercase boolean and location description.
+Choose today's latest-starting assignment (inclusive dates, Europe/Zurich).
+Use the person or organisation name from this ZEV, configured short dates
+and `personal` or `community`. Leave missing values blank, including the last
+four fields without a current holder. Disable export while required data
+loads or after a failed list, assignment, required name or settings refresh,
+even with cached data. Offer retry on failure.
+
+Double quotes within fields and quote fields containing quotes, commas,
+semicolons or line breaks. Prefix formula-like values (including hidden or
+full-width operators) and leading tabs or line breaks with an apostrophe.
+This precaution targets initial import. Spreadsheet re-saves can remove it.
 
 ---
 
@@ -503,7 +553,7 @@ Write controls and mutation dispatch require management access and an active
 community; admins may write to disabled communities. Account, community or
 effective write-access changes reset create/edit, assignment and deletion
 dialogs. Losing admin access also closes reading deletion. Meter submissions
-retain the draft's original ZEV and reject a selection mismatch. All five
+retain the draft's original ZEV and reject a selection mismatch. All
 metering mutations carry the submitting `scope` in their variables and use it
 for dispatch-time write guards, mutation context and error notifications.
 An offline queued write cannot dispatch after scope replacement, even if the
@@ -644,6 +694,7 @@ Tests are distributed across `metering/tests.py` and the invoice test suite.
 | CRUD operations | Create/update/delete for metering points and assignments with permission checks |
 | Reading deletion | `MeteringPointReadingsDeletionTests` (11 methods): admin whole-meter and inclusive-range deletion; false JSON/form values and omission remain bounded; invalid booleans and invalid/incomplete/reversed ranges return 400 without writes; owners are denied; held-only/mixed deletion response and audit counts match both streams |
 | Soft deactivation | `is_active = False` preserves history; meter remains queryable |
+| Inventory status | `zev/test_meter_inventory.py` (3 methods) covers viewer, participant and mixed-grant refusal, a mismatched ZEV even for admins, disabled communities and preserving assignments |
 | Billing integration | Engine resolves assignments for period; only overlapping assignments contribute readings |
 | Period overview | Assignment-aware gap detection, no-assignment exclusion |
 
@@ -654,6 +705,8 @@ python -m pytest -q
 
 ### Frontend
 
+- Inventory actions (#626) are covered by `metering-point-inventory.test.ts`,
+  `metering-point-csv.test.ts`, `api-zev.test.ts` and `screenshots/metering-points.spec.ts`.
 - Form validation and error rendering for metering-point create/edit
 - Secondary meter ID editing in the existing form (`MeteringPointFormModal`):
   blank clears the alias (payload normalizes to `null`, mirroring

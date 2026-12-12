@@ -418,7 +418,7 @@ Account and dynamic-source overflow use an ellipsis.
 
 **File:** `frontend/src/lib/appSettings.tsx`
 
-- `useAppSettings()` provides `{ settings, isLoading, isError, applySettings }`. Authenticated fetch failures set `isError`, including failed refreshes with cached settings.
+- `useAppSettings()` provides `{ settings, isLoading, isError, applySettings }`. For authenticated users the initial load stays pending while offline. Authenticated fetch failures set `isError`, including failed refreshes with cached settings.
 - Regional, MFA, analytics and privacy saves call `applySettings(data)`. It checks `isCurrentSession()` before writing the admin response to `queryKeys.auth.appSettings()`. A late response after a session change returns `false` and leaves the new session's cache untouched.
 - `DEFAULT_APP_SETTINGS`: `date_format_short: 'dd.MM.yyyy'`, `date_format_long: 'd MMMM yyyy'`, `date_time_format: 'dd.MM.yyyy HH:mm'`. Defaults omit MFA policy fields.
 - `SHORT_DATE_FORMAT_OPTIONS`, `LONG_DATE_FORMAT_OPTIONS`, `DATE_TIME_FORMAT_OPTIONS` — arrays of `{ value, label }` for dropdowns.

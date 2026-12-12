@@ -1,10 +1,14 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faBuilding, faPlus } from '@fortawesome/free-solid-svg-icons'
+import { faBuilding, faDownload, faPlus, faToggleOff, faToggleOn, faXmark } from '@fortawesome/free-solid-svg-icons'
 import { useTranslation } from 'react-i18next'
 import { FilterTabs, type FilterTab } from '../../components/FilterTabs'
+import { IconActionButton } from '../../components/IconActionButton'
+import { Notice } from '../../components/Notice'
 import { Toolbar } from '../../components/Toolbar'
 import { METER_TYPE_OPTIONS } from '../../lib/options'
 import type { Building, MeteringPoint } from '../../types/api'
+import type { InventoryExport } from './useMeteringPointExport'
+import type { MeteringPointBulk } from './useMeteringPointBulk'
 import type {
   MeteringPointBuildingFilter,
   MeteringPointSort,
@@ -38,6 +42,8 @@ type MeteringPointsToolbarProps = {
   onOpenCreateModal: () => void
   /** Managers: add a building (secondary action next to adding a metering point). */
   onOpenCreateBuildingModal?: () => void
+  bulk?: MeteringPointBulk
+  inventoryExport?: InventoryExport
 }
 
 const SORT_OPTIONS: Array<{ value: MeteringPointSort; labelKey: string }> = [
@@ -70,8 +76,13 @@ export function MeteringPointsToolbar({
   onChangeTypeFilter,
   onOpenCreateModal,
   onOpenCreateBuildingModal,
+  bulk,
+  inventoryExport,
 }: MeteringPointsToolbarProps) {
   const { t } = useTranslation()
+  const selectionStatus = bulk?.isPending
+    ? t('common.processing')
+    : bulk?.selected.size ? t('pages.meteringPoints.bulk.selected', { count: bulk.selected.size }) : null
   // Assignments are a manager's concern: participants only see their own meters.
   const tabs: Array<FilterTab<MeteringPointView>> = [
     { value: 'all', label: t('pages.meteringPoints.summary.total'), count: totalCount },
@@ -147,6 +158,69 @@ export function MeteringPointsToolbar({
           </select>
         )}
       </div>
+
+      {bulk && inventoryExport && (
+        <Toolbar actions={(
+          <button
+            className="button button-secondary button-compact"
+            type="button"
+            disabled={bulk.isPending || inventoryExport.status !== 'ready'}
+            aria-busy={inventoryExport.status === 'loading'}
+            onClick={inventoryExport.status === 'ready' ? inventoryExport.download : undefined}
+          >
+            <FontAwesomeIcon icon={faDownload} fixedWidth />
+            {t('pages.meteringPoints.bulk.export')}
+            {inventoryExport.status === 'loading' && <span role="status">{t('common.loading')}</span>}
+          </button>
+        )}>
+          <div className="actions-row actions-row-wrap">
+            <label className="checkbox-row">
+              <input
+                type="checkbox"
+                className="metering-point-select"
+                checked={bulk.allSelected}
+                ref={input => { if (input) input.indeterminate = !bulk.allSelected && bulk.selected.size > 0 }}
+                disabled={bulk.isPending}
+                onChange={bulk.toggleAll}
+              />
+              {t('pages.meteringPoints.bulk.selectAll')}
+            </label>
+            <span role="status" className="muted">{selectionStatus}</span>
+            {bulk.canActivate && (
+              <button type="button" className="button button-secondary button-compact" disabled={bulk.isPending} onClick={() => bulk.confirmChange(true)}>
+                <FontAwesomeIcon icon={faToggleOn} fixedWidth />
+                {t('pages.meteringPoints.bulk.activate')}
+              </button>
+            )}
+            {bulk.canDeactivate && (
+              <button type="button" className="button button-secondary button-compact" disabled={bulk.isPending} onClick={() => bulk.confirmChange(false)}>
+                <FontAwesomeIcon icon={faToggleOff} fixedWidth />
+                {t('pages.meteringPoints.bulk.deactivate')}
+              </button>
+            )}
+          </div>
+        </Toolbar>
+      )}
+      {inventoryExport?.status === 'unavailable' && inventoryExport.retry && (
+        <Notice tone="warning" onRetry={inventoryExport.retry}>
+          {t('pages.meteringPoints.bulk.exportUnavailable')}
+        </Notice>
+      )}
+      {bulk?.failure && (
+        <Notice tone="error" actions={
+          <IconActionButton label={t('common.close')} onClick={bulk.dismissFailure}>
+            <FontAwesomeIcon icon={faXmark} fixedWidth />
+          </IconActionButton>
+        }>
+          <span className="metering-bulk-failure">
+            {t('pages.meteringPoints.bulk.failed', {
+              updated: bulk.failure.total - bulk.failure.meters.length,
+              total: bulk.failure.total,
+              meters: bulk.failure.meters.join(', '),
+            })}
+          </span>
+        </Notice>
+      )}
     </section>
   )
 }

@@ -868,13 +868,13 @@ overview downloads) when the account has more than one entry.
 
 ### 9.5 Viewer read-only
 
-When `canManage` is false, hide write actions and participant data export.
+When `canManage` is false, hide write actions, participant data export and metering point inventory CSV export.
 Other downloads and exports remain available.
 
 | Page / component | Hidden for a viewer | Kept |
 |---|---|---|
 | `ParticipantsPage` → `ParticipantToolbar`, `ParticipantCardsSection` (`readOnly`) | New participant, the name as edit link, the fix controls on missing details, the whole row menu (edit, contract delivery, participant data export, onboarding links, link/unlink account, delete), the empty state's create action | Contract PDF — through `downloadIssuedParticipantContractPdf` (GET of the latest issued version, 404 before the first) instead of the issuing POST |
-| `MeteringPointsPage` → `MeteringPointsToolbar`, `MeteringPointsList`, `MeteringPointsEmptyState` (`readOnly`; `canManageMeteringPoints` keeps its meaning of "management view") | New metering point, assign, point and assignment edit/delete menus | assignment history, summary stats, chart links |
+| `MeteringPointsPage` → `MeteringPointsToolbar`, `MeteringPointsList`, `MeteringPointsEmptyState` (`readOnly`) | New metering point, assign, point and assignment edit/delete menus, selection, bulk activation/deactivation and inventory CSV export | assignment history, summary stats, chart links |
 | `TariffsPage` → `TariffActions`, `TariffEmptyState`, `TariffDetailPane` (`readOnly`; the list rows carry no write actions) | New tariff, VSE import, Edit, new version / rename / duplicate, version edit/delete, add/edit/delete band | tariff overview PDF, version history |
 | `InvoicesPage` | the row's primary action, every row menu item except navigation (`review-conflict`), the batch recommended action and batch menu | Download all PDFs |
 | `InvoiceDetailPage` (decided by the invoice's own ZEV, `shellRoleForZev`) | Generate PDF, revoke access link | the PDF, back link |
