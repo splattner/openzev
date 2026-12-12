@@ -13,7 +13,7 @@ export const NEXT_ACTION_STEP_KEYS: Record<string, string[]> = {
     send: ['sent'],
     track_payments: ['paid'],
 }
-export function stepDetailText(step: ReadinessStep, t: TFunction): string | null {
+export function stepDetailText(step: ReadinessStep, t: TFunction, format = (date: string) => date): string | null {
     const d = (key: string, vars: Record<string, unknown> = {}) =>
         t(`pages.dashboard.cockpit.stepDetails.${key}`, vars)
     switch (step.key) {
@@ -29,11 +29,23 @@ export function stepDetailText(step: ReadinessStep, t: TFunction): string | null
         case 'tariffs':
             if (step.status === 'todo') return d('tariffsTodo')
             if (step.status === 'warn') {
+                const problems: string[] = []
+                const overlap = step.detail_data?.premium_overlap
+                if (overlap) {
+                    problems.push(t('pages.invoices.messages.premiumBaseOverlap', {
+                        tariff: overlap.tariff_name,
+                        other: overlap.other_name,
+                        timestamp: format(overlap.overlap_from),
+                    }))
+                }
+                const tariff = step.detail_data?.missing_feed_in_bands
+                if (tariff) problems.push(d('missingFeedInBands', { tariff }))
                 const issues = step.detail_data?.price_issues ?? []
+                if (!issues.length && problems.length) return problems.join(' ')
                 const summary = d(issues.length ? 'tariffPricingWarn' : 'tariffsWarn', {
                     days: step.count, total: step.total ?? 0,
                 })
-                return [summary, ...issues.map(issue => d(`priceIssues.${issue}`))].join(' ')
+                return [summary, ...problems, ...issues.map(issue => d(`priceIssues.${issue}`))].join(' ')
             }
             return null
         case 'generated':

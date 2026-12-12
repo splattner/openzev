@@ -72,7 +72,11 @@ export function InvoiceDataReviewActions({ invoice, canManage, onChanged }: {
             } })
         },
         onError: (error, { submittedScope }) => {
-            if (isCurrent(submittedScope)) pushToast(formatApiError(error, t('common.error')), 'error')
+            if (!isCurrent(submittedScope)) return
+            const problem = invoiceTariffProblem(error)
+            const message = problem ? formatInvoiceTariffProblem(problem, t, settings ?? undefined).message
+                : formatApiError(error, t('common.error'))
+            pushToast(message, 'error')
         },
     })
     if (!canManage) return null

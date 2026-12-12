@@ -244,6 +244,7 @@ def test_feed_in_role_is_written_through_the_tariff_api(admin_client, sent, role
 
 @pytest.mark.parametrize("fields", [
     pytest.param({"energy_type": EnergyType.GRID}, id="grid-energy"),
+    pytest.param({"billing_mode": BillingMode.PERCENTAGE_OF_ENERGY}, id="percentage-of-grid"),
     pytest.param(
         {"billing_mode": BillingMode.MONTHLY_FEE, "energy_type": None, "fixed_price_chf": Decimal("5.00")},
         id="monthly-fee",
@@ -271,18 +272,22 @@ def test_premium_tariff_cannot_be_an_add_on(premium_tariff, admin_client):
     assert ("feed_in_role", "premium_add_on") in error_codes(response)
 
 
-def test_base_feed_in_tariff_may_not_overlap_a_premium_tariff(premium_tariff, admin_client):
+@pytest.mark.parametrize("billing_mode", [BillingMode.ENERGY, BillingMode.PERCENTAGE_OF_ENERGY])
+def test_base_feed_in_tariff_may_not_overlap_a_premium_tariff(premium_tariff, admin_client, billing_mode):
     payload = {
         "zev": str(premium_tariff.zev_id), "name": "Fixed feed-in", "category": TariffCategory.ENERGY,
-        "billing_mode": BillingMode.ENERGY, "energy_type": EnergyType.FEED_IN,
+        "billing_mode": billing_mode, "energy_type": EnergyType.FEED_IN,
         "valid_from": "2026-07-01", "valid_to": "2027-01-01",
     }
+    if billing_mode == BillingMode.PERCENTAGE_OF_ENERGY:
+        payload["initial_percentage"] = "50"
 
     refused = admin_client.post("/api/v1/tariffs/tariffs/", payload, format="json")
     assert refused.status_code == 400, refused.data
     assert ("valid_from", "premium_base_overlap") in error_codes(refused)
     entry = next(e for e in refused.json()["validation_errors"] if e["code"] == "premium_base_overlap")
     assert entry["params"] == {"name": premium_tariff.name, "date": "2027-01-01"}
+    assert ("as an add-on" in entry["message"]) == (billing_mode == BillingMode.ENERGY)
 
     # Ending the day before the premium starts leaves one base remuneration per day.
     accepted = admin_client.post("/api/v1/tariffs/tariffs/", {**payload, "valid_to": "2026-12-31"}, format="json")
@@ -296,9 +301,13 @@ def test_base_feed_in_tariff_may_not_overlap_a_premium_tariff(premium_tariff, ad
     assert ("valid_from", "premium_base_overlap") in error_codes(extended)
 
 
-def test_premium_tariff_may_not_overlap_a_base_feed_in_tariff(sources):
+@pytest.mark.parametrize("billing_mode", [BillingMode.ENERGY, BillingMode.PERCENTAGE_OF_ENERGY])
+def test_premium_tariff_may_not_overlap_a_base_feed_in_tariff(sources, billing_mode):
     zev = factories.ZevFactory()
-    static_feed_in(zev, "Fixed feed-in", valid_from=date(2026, 1, 1))
+    Tariff.objects.create(
+        zev=zev, name="Fixed feed-in", valid_from=date(2026, 1, 1),
+        billing_mode=billing_mode, energy_type=EnergyType.FEED_IN, category=TariffCategory.ENERGY,
+    )
 
     with pytest.raises(ValidationError) as error:
         feed_in_tariff(*sources, zev=zev)
@@ -306,7 +315,16 @@ def test_premium_tariff_may_not_overlap_a_base_feed_in_tariff(sources):
     refused = error.value.error_dict["valid_from"][0]
     assert refused.code == "premium_base_overlap"
     assert refused.params["name"] == "Fixed feed-in"
+    assert ("as an add-on" in refused.messages[0]) == (billing_mode == BillingMode.ENERGY)
     assert not Tariff.objects.filter(zev=zev, feed_in_pricing_mode=FeedInPricingMode.STATUTORY_PREMIUM).exists()
+
+
+def test_second_premium_cannot_be_suggested_as_an_add_on(premium_tariff, sources):
+    with pytest.raises(ValidationError) as error:
+        feed_in_tariff(*sources, name="Another premium", zev=premium_tariff.zev)
+    refused = error.value.error_dict["valid_from"][0]
+    assert refused.code == "premium_base_overlap"
+    assert "add-on" not in refused.messages[0]
 
 
 def test_add_on_overlaps_a_premium_tariff_until_it_claims_the_base(premium_tariff, admin_client):

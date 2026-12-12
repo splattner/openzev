@@ -72,6 +72,7 @@ from .pricing import (
     BillableReading,
     ChargeAmount,
     EnergyRate,
+    FeedInRates,
     FixedFee,
     PercentageRate,
     TariffTreatment,
@@ -401,8 +402,36 @@ class DynamicTariffError(ValueError):
         return {
             "code": self.code, "error": str(self),
             "tariff_id": str(self.tariff_id), "tariff_name": self.tariff_name,
-            "source_id": str(self.source_id),
+            **({"source_id": str(self.source_id)} if self.source_id else {}),
         }
+
+
+class MissingFeedInGridBaseError(DynamicTariffError):
+    code = "missing_feed_in_grid_base"
+
+    def __init__(self, *, tariff: Tariff, missing_at: datetime):
+        self.missing_at = missing_at
+        super().__init__(tariff=tariff, message=(
+            f'"{tariff.name}" needs a priced grid tariff for exports at {missing_at.isoformat()}.'
+        ))
+
+    def as_dict(self) -> dict:
+        return {**super().as_dict(), "missing_at": self.missing_at.isoformat()}
+
+
+class PremiumBaseOverlapError(DynamicTariffError):
+    code = "premium_base_overlap"
+
+    def __init__(self, *, tariff: Tariff, other: Tariff, overlap_from: date):
+        self.other_name = other.name
+        self.overlap_from = overlap_from
+        super().__init__(tariff=tariff, message=(
+            f'Base feed-in tariffs "{tariff.name}" and "{other.name}" overlap from {overlap_from}. '
+            "Change their validity dates."
+        ))
+
+    def as_dict(self) -> dict:
+        return {**super().as_dict(), "other_name": self.other_name, "overlap_from": self.overlap_from.isoformat()}
 
 
 class DynamicPriceGapError(DynamicTariffError):
@@ -525,14 +554,17 @@ def _validate_dynamic_tariff(tariff):
         )
 
 
-def _validate_premium_meter_resolution(tariff, period_start, period_end, resolutions):
-    if (
-        tariff.feed_in_pricing_mode != FeedInPricingMode.STATUTORY_PREMIUM
-        or resolutions <= {ReadingResolution.FIFTEEN_MIN}
-    ):
+def _validate_premium_inputs(tariff, tariffs, period_start, period_end, resolutions):
+    if tariff.feed_in_pricing_mode != FeedInPricingMode.STATUTORY_PREMIUM:
         return
     start = max(period_start, tariff.valid_from)
     end = min(period_end, tariff.valid_to or period_end)
+    # Saved tariffs can predate the base overlap guard.
+    for other in tariffs:
+        if other.pk != tariff.pk and other.is_feed_in_base() and is_active_during(other, start, end):
+            raise PremiumBaseOverlapError(tariff=tariff, other=other, overlap_from=max(start, other.valid_from))
+    if resolutions <= {ReadingResolution.FIFTEEN_MIN}:
+        return
     if (start, end) != (period_start, period_end):
         readings = community_allocation_readings(tariff.zev_id, *period_window(start, end))
         if not readings.exclude(resolution=ReadingResolution.FIFTEEN_MIN).exists():
@@ -542,7 +574,7 @@ def _validate_premium_meter_resolution(tariff, period_start, period_end, resolut
     )
 
 
-def _validate_billing_readings(zev, period_start, period_end, dynamic_tariffs):
+def _validate_billing_readings(zev, period_start, period_end, dynamic_tariffs, tariffs):
     """The exact-timestamp split requires one supported resolution in the pool."""
     readings = community_allocation_readings(zev, *period_window(period_start, period_end))
     resolutions = set(readings.order_by().values_list("resolution", flat=True).distinct())
@@ -553,7 +585,7 @@ def _validate_billing_readings(zev, period_start, period_end, dynamic_tariffs):
     # Premium errors take precedence over mixed intervals.
     for tariff in dynamic_tariffs:
         _validate_dynamic_tariff(tariff)
-        _validate_premium_meter_resolution(tariff, period_start, period_end, resolutions)
+        _validate_premium_inputs(tariff, tariffs, period_start, period_end, resolutions)
 
     if len(resolutions) > 1:
         raise AllocationError(
@@ -683,31 +715,24 @@ def preflight_invoice_generation(zev, period_start, period_end):
         Tariff.objects.filter(zev=zev), period_start, period_end,
     ).select_related("dynamic_source", "rmp_source").prefetch_related("periods"))
     dynamic_tariffs = [tariff for tariff in tariffs if tariff.dynamic_source_id]
-    _validate_billing_readings(zev, period_start, period_end, dynamic_tariffs)
-    if not dynamic_tariffs:
+    _validate_billing_readings(zev, period_start, period_end, dynamic_tariffs, tariffs)
+    if not dynamic_tariffs and not any(
+        t.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY and t.energy_type == EnergyType.FEED_IN
+        and any(b.percentage for b in t.periods.all()) for t in tariffs
+    ):
         return
 
     start, end = period_window(period_start, period_end)
     requirements = sorted(_billable_energy_types_by_reading(zev, period_start, period_end).items())
-    percentage_tariffs = [
-        tariff for tariff in tariffs
-        if tariff.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY
-        and tariff.energy_type in {EnergyType.LOCAL, EnergyType.GRID}
-        and len(tariff.periods.all()) > 0
-    ]
-    def _bills_nonzero_percentage_at(tariff, timestamp) -> bool:
-        band = resolve_band(tariff.periods.all(), timestamp)
-        return band is not None and bool(band.percentage)
+    resolver = TariffResolver(tariffs)
+    grid_base_required = set()
+    for reading, energy_types in requirements:
+        timestamp, _ = reading
+        day = civil_date(timestamp)
+        for energy_type in energy_types:
+            if resolver.percentage_bands(energy_type, timestamp, day):
+                grid_base_required.add(reading)
 
-    grid_base_required = {
-        (timestamp, reading_resolution) for (timestamp, reading_resolution), energy_types in requirements
-        if any(
-            tariff.energy_type in energy_types
-            and is_active(tariff, civil_date(timestamp))
-            and _bills_nonzero_percentage_at(tariff, timestamp)
-            for tariff in percentage_tariffs
-        )
-    }
     @lru_cache(maxsize=None)
     def load_series(source_id):
         return DynamicSeries.load(source_id, start=start, end=end)
@@ -751,11 +776,16 @@ class TariffResolver:
         self.input_vat_rate = input_vat_rate
         self._energy: dict[str, list[Tariff]] = {}
         self._percentage: dict[str, list[Tariff]] = {}
+        self._bandless_feed_in: list[Tariff] = []
         for tariff in tariffs:
             if tariff.billing_mode == BillingMode.ENERGY:
                 self._energy.setdefault(tariff.energy_type, []).append(tariff)
-            elif tariff.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY and len(tariff.periods.all()) > 0:
-                self._percentage.setdefault(tariff.energy_type, []).append(tariff)
+            elif tariff.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY:
+                if tariff.periods.all():
+                    self._percentage.setdefault(tariff.energy_type, []).append(tariff)
+                elif tariff.energy_type == EnergyType.FEED_IN:
+                    self._bandless_feed_in.append(tariff)
+        self._feed_in_by_id = {t.pk: t for t in self._percentage.get(EnergyType.FEED_IN, [])}
         self._active_cache: dict[tuple[str, str, date], list[Tariff]] = {}
         self._band_cache: dict[tuple[UUID, tuple], "TariffPeriod | None"] = {}
         # (energy_type, day) -> (its rates, whether a dynamic tariff takes part); days
@@ -795,6 +825,24 @@ class TariffResolver:
     def percentage(self, energy_type: str, day: date) -> list[Tariff]:
         """Tariffs charging a percentage of the grid rate, valid on ``day``."""
         return self._active("pct", self._percentage, energy_type, day)
+
+    def has_feed_in_benchmark(self, day: date) -> bool:
+        if any(is_active(t, day) for t in self._bandless_feed_in):
+            return False
+        return bool(self.energy(EnergyType.FEED_IN, day) or self.percentage(EnergyType.FEED_IN, day))
+
+    def percentage_bands(self, energy_type: str, ts: datetime, day: date) -> list[tuple[Tariff, TariffPeriod]]:
+        """Resolve non-zero bands for billing and preflight. A priced zero is a valid grid base."""
+        bands = []
+        for tariff in self.percentage(energy_type, day):
+            band = self._band(tariff, ts)
+            if band is not None and band.percentage:
+                bands.append((tariff, band))
+        if bands and energy_type == EnergyType.FEED_IN and not any(
+            t.dynamic_source_id or self._band(t, ts) is not None for t in self.energy(EnergyType.GRID, day)
+        ):
+            raise MissingFeedInGridBaseError(tariff=bands[0][0], missing_at=ts)
+        return bands
 
     def price_at(
         self, tariff: Tariff, ts: datetime, *, reading_resolution: str,
@@ -849,15 +897,9 @@ class TariffResolver:
         if key in cache:
             return cache[key]
         energy = self._energy_rates(energy_type, ts, day, reading_resolution=reading_resolution)
-        # A 0% band at ts produces nothing and does not resolve the grid base, so the
-        # base is only computed once at least one band charges something at ts.
-        pct_prices = []
-        for tariff in self.percentage(energy_type, day):
-            pct, period = self.percentage_at(tariff, ts)
-            if pct:
-                pct_prices.append((tariff, pct, period))
+        bands = self.percentage_bands(energy_type, ts, day)
         percentage = []
-        if pct_prices:
+        if bands:
             net_base = Decimal("0")
             gross_base = Decimal("0")
             for t in self.energy(EnergyType.GRID, day):
@@ -866,36 +908,36 @@ class TariffResolver:
                 gross_base += with_input_vat(t, price, self.input_vat_rate)
             # VAT-bearing lines use the net base because pricing adds VAT later.
             # Charges and credits under the same tariff use the same base.
-            for tariff, pct, period in pct_prices:
+            for tariff, period in bands:
                 grid_base = percentage_base(tariff, net_base, gross_base)
                 percentage.append(PercentageRate(
-                    tariff.pk, grid_base * (pct / Decimal("100")), grid_base,
-                    period.pk if period is not None else None,
+                    tariff.pk, grid_base * (period.percentage / Decimal("100")), grid_base, period.pk,
                 ))
         rates = cache[key] = (energy, tuple(percentage))
         return rates
 
     def feed_in_rates(
         self, ts: datetime, day: date, *, reading_resolution: str, required: bool,
-    ) -> tuple[EnergyRate, ...] | None:
-        """Look up the direct feed-in tariffs for export or the local-sale comparison."""
+    ) -> FeedInRates | None:
+        """Resolve export lines and the optional local-sale benchmark together."""
         try:
-            return self._energy_rates(EnergyType.FEED_IN, ts, day, reading_resolution=reading_resolution)
+            energy, percentage = self.rates(EnergyType.FEED_IN, ts, day, reading_resolution=reading_resolution)
         except DynamicTariffError:
             if required:
                 raise
             return None
 
-    def percentage_at(self, tariff: Tariff, ts: datetime) -> tuple[Decimal, "TariffPeriod | None"]:
-        """The percentage-of-energy tariff's band percentage at ``ts``, and the band.
-
-        Resolved through the same ``resolve_band`` memo as
-        ``price_at`` — a percentage tariff is bucketed by band exactly like an
-        energy tariff (§5.1), there is no separate rule for it. ``(0, None)``
-        for a tariff with no band.
-        """
-        period = self._band(tariff, ts)
-        return (period.percentage if period is not None else Decimal("0")), period
+        # A configured 0% band counts even though rates() omits it.
+        if not self.has_feed_in_benchmark(day):
+            return FeedInRates(energy, percentage, None)
+        benchmark = sum((rate.price for rate in energy), Decimal("0"))
+        for rate in percentage:
+            price = rate.effective_price
+            # A negative export rate becomes a positive charge on the invoice.
+            if price < 0:
+                price = with_input_vat(self._feed_in_by_id[rate.tariff_id], price, self.input_vat_rate)
+            benchmark += price
+        return FeedInRates(energy, percentage, benchmark)
 
 
 CATEGORY_SORT_ORDER = {
@@ -1643,7 +1685,7 @@ def generate_invoice(
         if tariff.rmp_source_id:
             tariff.rmp_source = sources_by_id[tariff.rmp_source_id]
     # Imports can commit between batch participants. Recheck under each invoice's lock.
-    _validate_billing_readings(zev, period_start, period_end, dynamic_tariffs)
+    _validate_billing_readings(zev, period_start, period_end, dynamic_tariffs, tariffs_list)
     readings = _gather_period_readings(
         participant, period_start, period_end, generation_context=generation_context,
     )

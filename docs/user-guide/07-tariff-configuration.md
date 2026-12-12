@@ -660,6 +660,16 @@ otherwise pay — so 65% of a CHF 0.2000/kWh net grid price bills CHF 0.1405/kWh
 not CHF 0.1300/kWh. The local line itself gets no VAT added, and the invoice
 line shows the base with VAT (for example "65% von CHF 0.2162/kWh").
 
+With **Feed-in**, 50% of a CHF 0.20/kWh grid price gives a CHF 1.00 credit
+for 10 exported kWh. The grid price and percentage band at each reading apply
+to personal exports and your share of community exports. Negative rates
+produce charges. In the **Energy** category, VAT-inclusive communities use
+the grid price including VAT.
+
+Set a grid price for each export interval with a non-zero percentage.
+A percentage feed-in tariff cannot be an add-on or overlap a statutory
+premium tariff. Adjust the validity dates if they overlap.
+
 **Configuration:**
 - **Billing Mode** — Select `Percentage of energy tariffs`
 - **Energy Type** — `Local Energy`, `Grid Energy`, or `Feed-in` (determines which energy stream the tariff applies to)

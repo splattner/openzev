@@ -825,14 +825,14 @@ default is the last completed year.
   a participant without invoices for the year shows no savings.
 - **Local sales vs. feed-in tariff** — for producers: what selling electricity
   inside the ZEV earned, what the same kWh would have earned as grid feed-in,
-  and the difference (the **uplift**). The feed-in figure uses the feed-in
-  tariff in force at the time, interval by interval, including a contractual
-  minimum price and fetched prices such as the BFE reference price. A negative
+  and the difference (the **uplift**). The comparison uses all applicable
+  feed-in rates for each interval, including percentage bands based on the
+  grid price, contractual minimums and fetched prices. A negative
   uplift means the ZEV price was below the feed-in tariff. A **—** means the
   comparison is not available for that producer: an invoice for the year was
   issued before this figure was stored (regenerate draft invoices to add it),
-  or a period has no feed-in tariff or gaps in its fetched prices. Invoices
-  and PDFs are not changed by this.
+  or a required tariff, percentage band or price was missing. Missing prices
+  needed only for the comparison do not block billing.
 
 The rates use the same definitions as **Energy balance**, so the figures
 match. A year without metering data shows a short notice instead.

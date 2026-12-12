@@ -42,6 +42,7 @@ from tariffs.dynamic.models import DynamicPricePoint, DynamicTariffSource
 from tariffs.models import (
     BillingMode, EnergyType, FeedInPricingMode, FeedInRole, PeriodType, Tariff, TariffCategory, TariffPeriod,
 )
+from testing import factories
 from testing.helpers import authenticate as auth
 from zev.models import MeteringPoint, MeteringPointAssignment, MeteringPointType
 
@@ -1425,6 +1426,28 @@ class PremiumTariffPricingCoverageTests(ReadinessTestCase):
 
         self.assertEqual(self._tariffs_step(date(2026, 1, 1), date(2026, 1, 31))["status"], "ok")
 
+    def test_preexisting_percentage_overlap_flags_only_the_conflicting_day(self):
+        _store_series(self.reference, datetime(2026, 1, 1, tzinfo=ZURICH), datetime(2026, 4, 1, tzinfo=ZURICH))
+        factories.flat_tariff(self.zev, energy_type=EnergyType.GRID)
+        percentage = factories.percentage_tariff(
+            self.zev, valid_from=date(2026, 1, 31), valid_to=date(2026, 1, 31),
+        )
+        # Reproduce a saved configuration from before the overlap guard.
+        Tariff.objects.filter(pk=percentage.pk).update(energy_type=EnergyType.FEED_IN)
+        step = self._tariffs_step(date(2026, 1, 1), date(2026, 1, 31))
+        self.assertEqual((step["status"], step["count"]), ("warn", 1))
+        self.assertEqual(step["detail_data"]["premium_overlap"], {
+            "tariff_name": "Statutory feed-in", "other_name": percentage.name, "overlap_from": "2026-01-31",
+        })
+
+    def test_static_base_outside_energy_still_conflicts_with_a_premium(self):
+        _store_series(self.reference, datetime(2026, 1, 1, tzinfo=ZURICH), datetime(2026, 4, 1, tzinfo=ZURICH))
+        other = factories.flat_tariff(self.zev, category=TariffCategory.LEVIES)
+        Tariff.objects.filter(pk=other.pk).update(energy_type=EnergyType.FEED_IN)
+        step = self._tariffs_step(date(2026, 1, 1), date(2026, 1, 31))
+        self.assertEqual((step["status"], step["count"]), ("warn", 31))
+        self.assertEqual(step["detail_data"]["premium_overlap"]["other_name"], other.name)
+
     def test_a_missing_quarterly_reference_leaves_the_period_uncovered(self):
         # The market price alone covers January; the engine would refuse
         # every reading with quarterly_rmp_missing.
@@ -1794,6 +1817,57 @@ class TariffPercentageCoverageTests(ReadinessTestCase):
             for s in compute_readiness(self.zev, period_start, period_end)["steps"]
             if s["key"] == "tariffs"
         )
+
+    def _assert_january_coverage(self, status, count):
+        start = date(2026, 1, 1)
+        step = self._tariffs_step(start, date(2026, 1, 31))
+        self.assertEqual((step["status"], step["count"]), (status, count))
+        bulk = compute_readiness_many(self.zev, [start])[0]
+        self.assertEqual(self._steps_by_key(bulk)["tariffs"], step)
+        return step
+
+    def test_an_expired_grid_fee_alone_does_not_provide_coverage(self):
+        self.tariff.delete()
+        factories.flat_tariff(
+            self.zev, energy_type=EnergyType.GRID, category=TariffCategory.GRID_FEES,
+            valid_from=date(2025, 1, 1), valid_to=date(2025, 12, 31),
+        )
+        self._assert_january_coverage("warn", 31)
+
+    def test_percentage_levy_also_needs_a_priced_grid_base(self):
+        factories.percentage_tariff(self.zev, energy_type=EnergyType.LOCAL, category=TariffCategory.LEVIES)
+        self._assert_january_coverage("warn", 31)
+        factories.flat_tariff(self.zev, energy_type=EnergyType.GRID, category=TariffCategory.GRID_FEES)
+        self._assert_january_coverage("ok", 0)
+
+    def test_fixed_feed_in_cannot_hide_a_missing_percentage_grid_base(self):
+        factories.flat_tariff(self.zev, energy_type=EnergyType.FEED_IN, price="0.02")
+        factories.percentage_tariff(self.zev, energy_type=EnergyType.FEED_IN, category=TariffCategory.LEVIES)
+        self._assert_january_coverage("warn", 31)
+        factories.flat_tariff(self.zev, energy_type=EnergyType.GRID, category=TariffCategory.GRID_FEES)
+        self._assert_january_coverage("ok", 0)
+
+    def test_percentage_feed_in_requires_bands_and_grid_coverage(self):
+        percentage = factories.percentage_tariff(
+            self.zev, energy_type=EnergyType.FEED_IN, category=TariffCategory.ENERGY,
+        )
+        _, source = _dynamic_tariff(self.zev)
+        self._assert_january_coverage("warn", 31)
+        _store_series(source, datetime(2026, 1, 1, tzinfo=ZURICH), datetime(2026, 2, 1, tzinfo=ZURICH))
+        self._assert_january_coverage("ok", 0)
+        percentage.periods.all().delete()
+        factories.flat_tariff(self.zev, energy_type=EnergyType.FEED_IN)
+        step = self._assert_january_coverage("warn", 31)
+        self.assertEqual(step["detail_data"]["missing_feed_in_bands"], percentage.name)
+
+    def test_percentage_feed_in_cannot_hide_a_direct_feed_in_gap(self):
+        self._grid_direct()
+        factories.percentage_tariff(self.zev, energy_type=EnergyType.FEED_IN, category=TariffCategory.ENERGY)
+        _, source = _dynamic_tariff(
+            self.zev, energy_type=EnergyType.FEED_IN, tariff_type="feed_in", label="Dynamic export",
+        )
+        _store_series(source, datetime(2026, 1, 2, tzinfo=ZURICH), datetime(2026, 2, 1, tzinfo=ZURICH))
+        self._assert_january_coverage("warn", 1)
 
     def test_expired_percentage_tariff_leaves_its_energy_type_uncovered(self):
         self.tariff.energy_type = EnergyType.GRID

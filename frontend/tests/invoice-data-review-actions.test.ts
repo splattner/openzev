@@ -149,6 +149,18 @@ describe('invoice correction resolution', () => {
         expect(api.replace).not.toHaveBeenCalled()
     })
 
+    it('names both overlapping feed-in tariffs and the affected date in the preview', async () => {
+        api.preview.mockRejectedValue({ isAxiosError: true, response: { data: {
+            code: 'premium_base_overlap', tariff_name: 'Premium', other_name: 'Export', overlap_from: '2026-02-07',
+        } } })
+        const { container } = await mount()
+        expect(container.textContent).toContain('pages.invoices.messages.premiumBaseOverlap')
+        expect(container.textContent).toContain('"tariff":"Premium"')
+        expect(container.textContent).toContain('"other":"Export"')
+        expect(container.textContent).toContain(formatDateTime('2026-02-07'))
+        expect(button('pages.invoices.emptyState.tariffsAction', container)).toBeTruthy()
+    })
+
     it('shows the first price change in the preview and links to reading imports for the invoice community', async () => {
         const readingAt = '2026-02-01T11:00:00Z'
         const changedAt = '2026-02-01T11:15:00Z'
