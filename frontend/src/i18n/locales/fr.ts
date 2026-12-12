@@ -3651,7 +3651,7 @@ export const fr = {
                 heldRecorded: 'Enregistrée',
                 heldDeliveryCreated: 'Livraison créée',
                 heldNoAccepted: 'Aucun relevé accepté',
-                unavailableForZevTotal: 'Les données brutes par relevé ne sont pas disponibles pour le total du (v)ZEV — sélectionnez un point de mesure spécifique pour les consulter.',
+                unavailableForZevTotal: 'Sélectionnez un point de mesure pour voir les relevés individuels.',
             },
         },
         zevSettings: {
@@ -4687,6 +4687,7 @@ export const fr = {
         },
     },
     meteringDataQuality: {
+        noAssignment: 'Sans attribution',
         meterId: 'Identifiant du compteur',
         participant: 'Participant',
         dataCompleteness: 'Complétude des données',

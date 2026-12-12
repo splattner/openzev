@@ -22,14 +22,12 @@ Use the selectors above the chart:
 | **Date Range** | Period to display | Current billing period (matches the ZEV's billing interval) |
 | **Resolution** | Aggregation level (`Hourly`, `Daily`, `Monthly`) | Daily |
 
-The chart selects a default automatically: admins, managers and viewers see
-the **Whole ZEV total**, and a participant with one metering point sees that
-meter. A participant with several metering points picks one from the
-selector; until then the chart area shows a prompt. If the community has no
-metering points yet, the page says so instead of showing a chart — admins,
-managers and viewers get a link to **Metering points**. Selecting the **Whole
-ZEV total** hides the Raw Readings Table below, since raw readings only make
-sense for one physical meter.
+Admins, managers and viewers start on **Whole ZEV total**. Choose a
+metering point to see its readings below the chart. If the community has
+none yet, follow the **Metering points** link.
+
+Participants with one meter see its ID and type under **Metering point**.
+Those with several can select one.
 
 Bookmark or share the chart URL to retain its exact date range and selected
 meter, including **Whole ZEV total** while the community is loading. Links use
@@ -209,7 +207,7 @@ order for when the filter is cleared.
 | Column | Shows |
 | --- | --- |
 | **Meter ID** | Equipment identifier — click it to jump to that meter's Chart tab with the same period |
-| **Participant** | The most recent holder within the selected period — not necessarily today's holder, if the meter has since changed hands |
+| **Participant** | The most recent holder within the selected period, or **No assignment** if nobody held the point during that period |
 | **Data Completeness** | Percentage of days in the period with at least one reading |
 | **Status** | 🟢 Complete, 🟡 Partial, 🔴 Missing |
 | **Missing Days** | The number of missing days; click it to open a dialog with the missing date ranges and their duration |

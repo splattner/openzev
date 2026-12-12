@@ -3662,7 +3662,7 @@ export const en = {
                 heldRecorded: 'Recorded',
                 heldDeliveryCreated: 'Delivery created',
                 heldNoAccepted: 'No accepted reading',
-                unavailableForZevTotal: 'Raw per-reading data isn\'t available for the whole-ZEV total — select a specific metering point to see it.',
+                unavailableForZevTotal: 'Choose a metering point to see individual readings.',
             },
         },
         zevSettings: {
@@ -4698,6 +4698,7 @@ export const en = {
         },
     },
     meteringDataQuality: {
+        noAssignment: 'No assignment',
         meterId: 'Meter ID',
         participant: 'Participant',
         dataCompleteness: 'Data Completeness',

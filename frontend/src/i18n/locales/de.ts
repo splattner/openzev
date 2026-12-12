@@ -3651,7 +3651,7 @@ export const de = {
                 heldRecorded: 'Erfasst',
                 heldDeliveryCreated: 'Lieferung erstellt',
                 heldNoAccepted: 'Kein anerkannter Messwert',
-                unavailableForZevTotal: 'Rohdaten pro Messwert sind für die gesamte (v)ZEV nicht verfügbar — wählen Sie einen bestimmten Messpunkt aus, um sie zu sehen.',
+                unavailableForZevTotal: 'Wählen Sie einen Messpunkt, um einzelne Messwerte zu sehen.',
             },
         },
         zevSettings: {
@@ -4687,6 +4687,7 @@ export const de = {
         },
     },
     meteringDataQuality: {
+        noAssignment: 'Ohne Zuweisung',
         meterId: 'Messpunkt-ID',
         participant: 'Teilnehmer',
         dataCompleteness: 'Datenquote',

@@ -1103,6 +1103,7 @@ export interface MeteringPointDataQuality {
     id: string
     meter_id: string
     participant_name: string
+    has_period_assignment: boolean
     severity: DataQualitySeverity
     data_completeness: number
     days_with_data: number

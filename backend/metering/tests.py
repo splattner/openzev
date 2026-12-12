@@ -1322,6 +1322,7 @@ class DataQualityStatusTests(TestCase):
 		self.assertEqual(resp.status_code, 200)
 		mp_status = resp.data["metering_points"][0]
 		self.assertEqual(mp_status["participant_name"], "Carol Successor")
+		self.assertTrue(mp_status["has_period_assignment"])
 
 	def test_participant_name_unassigned_when_no_assignment_overlaps_period(self):
 		auth(self.client, self.owner)
@@ -1343,6 +1344,7 @@ class DataQualityStatusTests(TestCase):
 		self.assertEqual(resp.status_code, 200)
 		mp_status = resp.data["metering_points"][0]
 		self.assertEqual(mp_status["participant_name"], "Unassigned")
+		self.assertFalse(mp_status["has_period_assignment"])
 
 	def _reading(self, metering_point, ts):
 		MeterReading.objects.create(

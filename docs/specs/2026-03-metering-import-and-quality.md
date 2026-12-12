@@ -1201,6 +1201,7 @@ Management requests require a participant selection to compute a profile.
       "id": "...",
       "meter_id": "CH-12345",
       "participant_name": "Alice Muster",
+      "has_period_assignment": true,
       "severity": "yellow",
       "data_completeness": 85,
       "days_with_data": 26,
@@ -1258,8 +1259,16 @@ length of the period. Tests: `test_readings_are_read_in_one_query_regardless_of_
 
 **Participant resolution:** the displayed holder is the assignment with the
 latest `valid_from` among those overlapping the reviewed period — the most
-recent holder within the period, not today's (one batched query); meters with
-no assignment in the period show `"Unassigned"`.
+recent holder within the period, not today's (one batched query).
+Each point returns `has_period_assignment` (boolean), true if at least one
+assignment overlaps the period. `compute_data_quality_status` derives it from
+membership in `period_holder_by_mp`. With no match the API keeps the legacy
+`participant_name` value `"Unassigned"`. Only an explicit false flag replaces
+that field in the UI, preserving real names and compatibility with older
+responses. The quality table, its sorting and the gap dialog share the display
+value **No assignment** / **Ohne Zuweisung** / **Sans attribution** /
+**Nessuna assegnazione** (EN/DE/FR/IT). This describes the entire period.
+A partly assigned meter can still have individual unassigned readings.
 
 **Unassigned-holder detection:** a reading whose metering point has no
 assignment active at the reading's civil date is billed to nobody but
@@ -1377,6 +1386,14 @@ selected. A resolved empty meter list replaces the chart with `noMeters`
 hides the meter selector and stops the chart query. An explicit
 `metering_point` always wins; Data Quality keeps "all metering points" when none
 is given.
+
+For a participant with a single point, the chart shows **Metering point**
+and its value as a definition list. The value wraps and includes the same
+ID, type and inactive indication as an option. Several points keep
+the selector. Management readers can still switch between a single point
+and the total. For a total with available points the selector references the
+adjacent raw-readings hint via `aria-describedby`. A single point replaces
+the hint with the raw table below the chart.
 
 Import history is the third tab of the same hub —
 `/metering/imports` renders `MeteringChartPage tab="imports"`, which
@@ -1707,11 +1724,15 @@ interface MeteringPointDataQuality {
   id: string
   meter_id: string
   participant_name: string
+  has_period_assignment: boolean
   severity: DataQualitySeverity
   data_completeness: number
   days_with_data: number
   total_days: number
   gaps: Array<{ start_date: string; end_date: string; duration_days: number }>
+  unassigned_days: number
+  unassigned_readings: number
+  assignment_overlap: boolean
 }
 
 // Dashboard responses discriminated by summary_kind:
