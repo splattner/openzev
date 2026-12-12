@@ -489,7 +489,7 @@ class QuarterlyRmpMissingError(DynamicTariffError):
         self.missing_at = missing_at
         super().__init__(tariff=tariff, message=(
             f'"{tariff.name}" has no BFE reference price for the quarter containing '
-            f"{missing_at.isoformat()}. Bill after BFE publishes it."
+            f"{missing_at.isoformat()}. Check publication and refresh the reference source."
         ))
 
     def as_dict(self) -> dict:

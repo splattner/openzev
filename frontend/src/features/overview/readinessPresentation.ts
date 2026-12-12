@@ -29,7 +29,11 @@ export function stepDetailText(step: ReadinessStep, t: TFunction): string | null
         case 'tariffs':
             if (step.status === 'todo') return d('tariffsTodo')
             if (step.status === 'warn') {
-                return d('tariffsWarn', { days: step.count, total: step.total ?? 0 })
+                const issues = step.detail_data?.price_issues ?? []
+                const summary = d(issues.length ? 'tariffPricingWarn' : 'tariffsWarn', {
+                    days: step.count, total: step.total ?? 0,
+                })
+                return [summary, ...issues.map(issue => d(`priceIssues.${issue}`))].join(' ')
             }
             return null
         case 'generated':

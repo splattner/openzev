@@ -1845,6 +1845,8 @@ export interface ReadinessStepDetailData {
     /** tariffs warn: uncovered stretches (first four). */
     ranges?: Array<{ from: string; to: string }>
     more_ranges?: number
+    price_issues?: Array<'tariff_missing' | 'dynamic_price_gap' | 'quarterly_rmp_missing' | 'bfe_publication_pending'
+        | 'premium_reading_resolution' | 'premium_settlement_required'>
     /** generated todo. */
     missing?: number
     missing_participants?: string[]

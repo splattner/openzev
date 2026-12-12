@@ -41,6 +41,19 @@ function render(entry: Parameters<typeof BillingPeriodCard>[0]['entry']) {
 }
 
 describe('Overview period cards', () => {
+    it('links to imports first and keeps the missing reference visible', () => {
+        const readiness = period()
+        readiness.steps = [{
+            key: 'tariffs', status: 'warn', count: 1, total: 30, link: '/metering/imports',
+            detail_data: { price_issues: ['premium_reading_resolution', 'quarterly_rmp_missing'] },
+        }]
+        readiness.next_action = 'fix_tariffs'
+        const card = render({ period: readiness.period, readiness, alerts: [] })
+        expect(card.querySelector('a[href="/metering/imports"]')?.textContent).toContain('pages.invoices.messages.importReadings')
+        expect(card.textContent).toContain('priceIssues.premium_reading_resolution')
+        expect(card.textContent).toContain('priceIssues.quarterly_rmp_missing')
+    })
+
     it.each<[ReadinessStep['key'], ReadinessStep['status'], string, ReadinessPeriod['next_action']]>([
         ['data_corrections', 'warn', 'caution', 'review_data_corrections'],
         ['metering', 'warn', 'caution', 'fix_metering'],

@@ -15,6 +15,7 @@ that enough periods have elapsed since a hard-coded start date.
 """
 
 from datetime import date, datetime, timedelta, timezone
+from unittest.mock import patch
 from zoneinfo import ZoneInfo
 from decimal import Decimal
 
@@ -1431,6 +1432,51 @@ class PremiumTariffPricingCoverageTests(ReadinessTestCase):
 
         self.assertEqual((step["status"], step["count"]), ("warn", 31))
 
+    @patch("invoices.readiness.localdate", return_value=date(2026, 8, 15))
+    def test_open_quarter_waits_for_publication_but_ended_quarter_identifies_both_gaps(self, _today):
+        self.market.points.all().delete()
+        step = self._tariffs_step(date(2026, 7, 1), date(2026, 7, 31))
+        self.assertEqual(step["detail_data"]["price_issues"], ["bfe_publication_pending"])
+        step = self._tariffs_step(date(2026, 6, 1), date(2026, 6, 30))
+        self.assertEqual(step["detail_data"]["price_issues"], ["dynamic_price_gap", "quarterly_rmp_missing"])
+
+    def test_unconfirmed_settlement_and_missing_reference_are_both_reported(self):
+        Tariff.objects.filter(zev=self.zev).update(feed_in_settlement_confirmed=False)
+        step = self._tariffs_step(date(2026, 1, 1), date(2026, 1, 31))
+        self.assertEqual(step["detail_data"]["price_issues"], ["premium_settlement_required", "quarterly_rmp_missing"])
+
+    def test_missing_static_tariff_and_reference_share_one_day_count(self):
+        self.tariff.valid_to = date(2026, 1, 15)
+        self.tariff.save()
+        step = self._tariffs_step(date(2026, 1, 1), date(2026, 1, 31))
+        self.assertEqual(step["count"], 31)
+        self.assertEqual(step["detail_data"]["price_issues"], ["quarterly_rmp_missing", "tariff_missing"])
+
+    def test_coarse_readings_take_priority_without_hiding_a_missing_reference(self):
+        MeterReading.objects.create(
+            metering_point=self.mp, timestamp=datetime(2026, 1, 2, tzinfo=ZURICH),
+            energy_kwh=Decimal("1"), direction=ReadingDirection.IN, resolution=ReadingResolution.HOURLY,
+        )
+        step = self._tariffs_step(date(2026, 1, 1), date(2026, 1, 2))
+        self.assertEqual((step["count"], step["link"]), (2, "/metering/imports"))
+        self.assertEqual(step["detail_data"]["price_issues"], ["premium_reading_resolution", "quarterly_rmp_missing"])
+
+    def test_only_coarse_community_readings_block_their_zurich_day(self):
+        _store_series(
+            self.reference, datetime(2026, 1, 1, tzinfo=ZURICH), datetime(2026, 4, 1, tzinfo=ZURICH),
+            price="0.04210",
+        )
+        for direction, hour in [(ReadingDirection.IN, 23), (ReadingDirection.OUT, 22)]:
+            MeterReading.objects.create(
+                metering_point=self.mp, timestamp=datetime(2026, 1, 1, hour, tzinfo=timezone.utc),
+                energy_kwh=Decimal("1"), direction=direction, resolution=ReadingResolution.HOURLY,
+            )
+
+        step = self._tariffs_step(date(2026, 1, 1), date(2026, 1, 31))
+        self.assertEqual((step["status"], step["count"], step["link"]), ("warn", 1, "/metering/imports"))
+        self.assertEqual(step["detail_data"]["price_issues"], ["premium_reading_resolution"])
+        self.assertEqual(step["detail_data"]["ranges"], [{"from": "2026-01-02", "to": "2026-01-02"}])
+
     def test_a_reference_point_spanning_only_a_month_is_not_the_quarter(self):
         # Gap-free for January, yet billing refuses a point that is not the quarter's.
         _store_series(
@@ -1465,6 +1511,7 @@ class PremiumTariffPricingCoverageTests(ReadinessTestCase):
         step = self._tariffs_step(date(2026, 6, 1), date(2026, 6, 30))
 
         self.assertEqual((step["status"], step["count"]), ("warn", 10))
+        self.assertEqual(step["detail_data"]["price_issues"], ["dynamic_price_gap"])
 
     def test_a_priced_add_on_does_not_mask_a_missing_reference(self):
         self._hkn_add_on()

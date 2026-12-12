@@ -224,7 +224,7 @@ New market-price links require an enabled feed-in source (`market_source_disable
 | `tariffs/pricing.py:DynamicSeries` | Also serves the quarterly RMP lookup (a BFE point spans a quarter) |
 | `invoices/engine.py:TariffResolver.price_at` | `quarterly_rmp_missing` for a missing quarterly RMP and `dynamic_price_gap` for a missing market price |
 | `invoices/engine.py:InvoiceGenerationContext.dynamic_series` | Caches the second (BFE) source |
-| `invoices/engine.py:preflight_invoice_generation`, `invoices/readiness.py` | Both require both sources. Preflight also checks the declaration and the resolution of contributing readings. |
+| `invoices/engine.py:preflight_invoice_generation`, `invoices/readiness.py` | Check both sources, the operator declaration and the resolution of all community readings contributing during premium validity. Readiness preserves the date ranges and reports `detail_data.price_issues` ([dynamic tariff spec](2026-09-dynamic-tariffs.md) §9.3). An HKN add-on cannot hide a gap. |
 | `tariffs/dynamic/evidence.py:record_invoice_evidence` | Write one row per source: `dynamic_source` and, in premium mode, `rmp_source` |
 | `invoices/models.py:InvoiceDynamicSourceEvidence` | Widen `unique_invoice_dynamic_tariff_evidence` from `(invoice, tariff_id_snapshot)` to `(invoice, tariff_id_snapshot, source)`, with a migration. Existing rows already satisfy it; the transfer archive already carries one entry per row with its source |
 | `tariffs/dynamic/services.py:tariff_has_dynamic_billing_evidence` and its callers in `TariffSerializer` and `TariffViewSet.perform_destroy` | Also check `rmp_source`, so a billed premium tariff refuses a change of `rmp_source` (`billed_source_change`) and deletion |
@@ -373,24 +373,25 @@ Encode §10 as fixtures with exact figures:
 | Quarter coverage on import (Phase C) | A market-price file missing one interval of a quarter stores nothing for that quarter and fails the fetch; a complete quarter with a DST change is stored |
 | Displayed rate period | A displayed rate pairs market price and RMP of the same quarter; a pending quarter shows the previous quarter's rate labelled with that quarter |
 | Missing RMP vs. missing market price | Each refused with its own code |
-| Settlement declaration | Refuse missing or false confirmation at save, on import, in preflight and generation. Copies require renewed confirmation. Switching to floor clears it. |
+| Settlement declaration | Refuse missing or false confirmation at save, on import, in readiness, preflight and generation. Copies require renewed confirmation. Switching to floor clears it. |
 | Coarse reading | Only readings contributing to community totals in the premium window cause `premium_reading_resolution`. Include unassigned meters. The recovery link opens meter imports. |
+| Publication and coverage | When both prices are missing for an open quarter, readiness reports `bfe_publication_pending`. After close it identifies each gap separately. A gap in a single series always names that series. |
 | Partial market-price coverage | A market-price point covering only the first five minutes of a reading triggers `dynamic_price_gap` |
 | Base overlap | Reject conflicting base payments, allow supplements and verify PostgreSQL serialization alongside invoice numbering (§6.1) |
 | Dual-source evidence | A premium invoice stores one evidence row per source; changing a billed tariff's `rmp_source` is refused with `billed_source_change` |
 | Billed RMP revision | Changing the RMP of an already billed quarter is rejected (`BilledPriceChanged`); the invoice keeps its frozen evidence for both sources |
 | Premium forms (`frontend/tests/tariff-feed-in-premium-form.test.ts`, `tariff-form-mapping.test.ts`, `dynamic-sources.test.ts`) | Source loading and retry, disabled or stale sources, guarded reference creation, mode and role transitions, positive minimum and payload inheritance (§7.2) |
-| User guide (`frontend/screenshots/capture.spec.ts`) | `07h-tariff-feed-in-premium` captures a solar tariff with a market price, quarterly PV reference and statutory minimum. The browser supplies both source options for this capture only. |
+| User guide (`frontend/screenshots/capture.spec.ts`) | `07h-tariff-feed-in-premium` captures a solar tariff with a market price, quarterly PV reference and statutory minimum. The browser supplies both source options for this capture only, then enters 24 kWp and expects CHF 0.06000/kWh without saving the tariff. |
 | Changing the pricing model (`tariff-feed-in-premium-form.test.ts`) | A new version or duplicate from static bands or an operator series requires an explicit BFE market source and omits bands in premium mode; a reference from another technology cannot carry the previous minimum over |
 | Calculator and declaration (`feed-in-pricing.test.ts`, `tariff-feed-in-premium-form.test.ts`) | Exact PV thresholds, decimal comma, half-up rounding (including 64 kWp → 0.02813), self-consumption, hydro, manual override and translated confirmation errors in both forms |
-| Frontend codes (`tariff-errors.test.ts`, `invoice-actions-hook.test.ts`, `invoice-data-review-actions.test.ts`) | Every §6.1/§7.1 code is translated in four languages, `premium_base_overlap` with the tariff name and a formatted date (its advice: change the dates, or mark the tariff without the premium as an add-on); `quarterly_rmp_missing` shows its own message with the tariffs action in single and bulk generation and the correction preview |
+| Frontend codes (`tariff-errors.test.ts`, `invoice-actions-hook.test.ts`, `invoice-data-review-actions.test.ts`, `invoice-data-review.test.ts`) | Readiness keeps the day count and lists multiple causes. Every §6.1/§7.1 code is translated in four languages, `premium_base_overlap` with the tariff name and a formatted date (its advice: change the dates, or mark the tariff without the premium as an add-on); `quarterly_rmp_missing` shows its own message with the tariffs action in single and bulk generation and the correction preview |
 
 ### Acceptance criteria
 
 - [ ] The ZEV receives the payment by agreement. Operators confirm a common premium and an agreed allocation that pays each producer once.
 - [ ] Premium-mode feed-in tariff credits `spot + premium(quarter)` per interval from BFE's market prices and RMP, and reproduces §10 to the centime.
 - [ ] Existing floor tariffs bill unchanged.
-- [ ] A missing price for a billable interval blocks generation and batch preflight.
+- [ ] A missing price for a billable interval blocks generation and batch preflight. Readiness names the missing input or reports both prices missing during an open quarter.
 - [ ] Readings coarser than `15min` are refused in premium mode.
 - [ ] Where a premium-mode tariff is active, at most one `base` feed-in tariff applies per day; `add_on` tariffs still credit.
 - [ ] Final premium invoices run only after the release gate (§5.3): first import and sample settlement signed off in staging, then the production source created.

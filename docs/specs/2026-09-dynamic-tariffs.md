@@ -462,7 +462,9 @@ applicable tariff compatible with its readings. Statutory premium billing
 has its own quarter-hour and reference-price requirements.
 
 The single-invoice and bulk APIs return HTTP 409 with `code`, `error`,
-`tariff_id`, `tariff_name` and `source_id`. The ordinary reading failures add:
+`tariff_id`, `tariff_name` and `source_id`. For a resolution or agreement
+failure, `source_id` identifies the tariff’s primary price series. The
+error code determines which input needs attention.
 
 | Code | Extra fields | Resolution |
 |---|---|---|
@@ -475,10 +477,10 @@ The single-invoice and bulk APIs return HTTP 409 with `code`, `error`,
 
 A statutory premium tariff whose reference source has no point spanning the
 reading's Zurich quarter returns `quarterly_rmp_missing` with `missing_at`, and
-its `source_id` is the reference source
-([feed-in premium spec](2026-11-feed-in-spot-premium.md) §7.1). Both single and
-bulk frontend actions and the correction preview show each code with its own
-message, timestamps in the user locale
+`source_id` identifies the reference source
+([feed-in premium spec](2026-11-feed-in-spot-premium.md) §7.1).
+Single and bulk actions and the correction preview show a distinct message
+for each code with timestamps in the user locale
 (`frontend/src/features/invoices/invoiceTariffProblem.ts`).
 
 A coverage gap takes precedence over a price change within the same reading.
@@ -510,6 +512,7 @@ is "priced" on a given day now branches on `tariff.dynamic_source_id`:
 - **Statutory premium** (a tariff with `rmp_source`): additionally, its
   `rmp_source` has a point spanning the full Zurich calendar quarter of the
   day, the rule billing applies (`tariffs.pricing.quarterly_reference_price`).
+  The operator must also confirm the settlement and each contributing reading must be quarter-hourly.
   A gap-free monthly series therefore leaves every day uncovered, as billing
   would refuse it with `quarterly_rmp_missing`
   ([feed-in premium spec](2026-11-feed-in-spot-premium.md) §7.2).
@@ -525,17 +528,38 @@ whole span** inside `_load_bulk` (one bounded gap calculation per source, not
 per day and not per period), stored on `BulkData.dynamic_uncovered` so
 `compute_readiness_many` — which reuses one `BulkData` across many periods —
 does not recompute it. `_quarterly_reference_missing_days` does the same for
-premium reference sources, once per quarter, into `BulkData.reference_missing`. Reported through the existing
-`tariffs` step (`_tariffs_step_from_list`); no new `ReadinessStepKey`, so no
-frontend or locale changes were needed for this part. Readiness does not check
-the premium's quarter-hour reading requirement; single generation and batch
-preflight refuse coarser readings.
+premium reference sources, once per quarter, into `BulkData.reference_missing`.
+When a reference source is present, a single additional span-wide query
+uses `community_allocation_readings` and groups non-quarter-hour readings
+by Zurich day in `BulkData.coarse_days`. It includes unassigned meters in
+the physical pool. Only active premium days are affected.
+
+The existing `tariffs` warning keeps its day count and date ranges.
+`detail_data.price_issues` lists distinct, sorted codes for the period.
+
+- `tariff_missing` identifies a separate coverage or band problem alongside a dynamic pricing issue.
+- `dynamic_price_gap` identifies missing intervals in the primary series.
+- `quarterly_rmp_missing` identifies a missing full-quarter reference.
+- `bfe_publication_pending` replaces those two codes for a premium day missing
+  both inputs before the end of the Zurich quarter. This describes expected
+  timing. Readiness cannot tell whether BFE has published a missing price.
+  After quarter-end, report each gap separately so the operator can check
+  publication and refresh the affected source.
+- `premium_settlement_required` flags a missing declaration.
+- `premium_reading_resolution` links to `/metering/imports` and takes priority
+  over the usual `/tariffs` link. All applicable messages remain visible.
+
+Bulk readiness checks coarse readings once across the requested span if
+any quarterly reference tariff overlaps it, even when its series is complete.
+Only days within the tariff's validity contribute to its warning.
+
+Purely static gaps have no `price_issues`. No configured energy tariff still
+gives a `todo` step. The warning itself never starts a fetch.
 
 Coverage uses stored intervals over civil-day windows (Europe/Zurich), never a fixed
 number of readings. The existing continuous-interval test demonstrates coverage
 across a DST date; parser fixtures separately verify offset normalization.
-Readiness reports source coverage. Generation and bulk preflight check
-reading-to-price compatibility.
+Generation and bulk preflight additionally check interval-by-interval price compatibility.
 
 `_load_energy_tariffs` still restricts a **static** tariff to
 `category=TariffCategory.ENERGY` — a static grid-fee or levy tariff is priced
@@ -1009,7 +1033,7 @@ accepts version 1 static archives and legacy adapter-based dynamic descriptors.
 | `tariffs/test_feed_in_premium_api.py` | Statutory premium configuration: field errors through the tariff API, feed-in-only mode, the market-price source gate, writing and correcting the reference source, billed reference-source and delete guards, version and duplicate copies in both modes; `feed_in_role` written, limited to feed-in energy, refused on a premium tariff and kept by copies; the base-overlap guard from both sides, add-ons exempt, stacking unchanged without a premium tariff; fresh settlement confirmation, changed-reference minima and switching static or dynamic copies to premium |
 | `tariffs/test_tariff_save_concurrency.py` | PostgreSQL tariff and band writes ([billing spec §3.1](2026-03-tariffs-and-billing-engine.md)) |
 | `invoices/test_readiness.py::DynamicTariffPricingCoverageTests` | Full/partial/no coverage, type-masking, a priced static tariff not masking an unpriced dynamic one of its type, percentage-tariff coupling, DST, static→dynamic series versioning, and coverage checked regardless of category (a dynamic tariff filed under `grid_fees`) |
-| `invoices/test_readiness.py::PremiumTariffPricingCoverageTests` | A premium tariff needs both sources: covered with both, uncovered without a quarterly reference or with only a monthly point, only the unpublished quarter uncovered across a quarter boundary, market-price gaps still counted, neither gap masked by a priced HKN add-on, bulk readiness matching single periods across a quarter boundary |
+| `invoices/test_readiness.py::PremiumTariffPricingCoverageTests` | A premium tariff needs both sources: covered with both, uncovered without a quarterly reference or with only a monthly point, only the unpublished quarter uncovered across a quarter boundary, market-price gaps still counted, neither gap masked by a priced HKN add-on, bulk readiness matching single periods across a quarter boundary, open-quarter gaps, settlement confirmation and coarse community readings alongside a missing reference |
 | `invoices/test_dynamic_tariff_pricing.py` | Duration weighting, bounded batches, version-specific dates, off-page grid lookup, flat/HT/NT/band fallback, nonpositive and unavailable bases, and static multi-band flags; `TestStatutoryPremiumSummary`: the last published quarter with its premium while the next is pending, market prices waiting for their quarter's reference price, a zero premium, a monthly reference refused as unavailable, a quarter missing inside the reference series not skipped, a reference price without market prices carrying no premium, missing market prices giving a partial average, a tariff starting mid-quarter, no published quarter within validity, and `quarter`/`premium_chf_per_kwh` in the tariff response |
 | `invoices/test_tariff_overview.py::TariffOverviewDynamicTariffTests` | Unfetched tariff prints an unavailable row, fetched average with its footnote, floored feed-in minimum, statutory premium formula and quarter in all four languages, the partial premium footnote, premium without a reference price, percentage-tariff footnote and amount |
 | `tariffs/test_dynamic_components.py` | Per-version aggregate composition, recursive v2 expansion, `dso` excludes electricity, `integrated` certain/possible split, plain/unknown types empty |
