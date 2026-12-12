@@ -3,15 +3,8 @@ import { mantineTheme } from '../src/lib/mantineTheme'
 import { Z_MODAL, Z_POPOVER, Z_TOAST } from '../src/lib/zLayers'
 
 /**
- * Our `FormModal` is a plain fixed div at `Z_MODAL`, while Mantine portals its
- * overlays to `document.body` at its own default of 300. A dropdown opened
- * inside a modal therefore renders *behind* it unless the theme lifts it —
- * which is how the create-tariff date picker became impossible to use: the
- * calendar opened, but the modal was painted on top of it.
- *
- * The values are only correct relative to each other, and a component missing
- * from the theme is invisible until someone opens that dropdown inside a
- * modal. So both are asserted here rather than left to manual QA.
+ * Check both stacking order and theme coverage. A portalled Mantine dropdown with its default
+ * z-index opens behind FormModal, hiding controls such as the date picker.
  */
 describe('z-layer ordering', () => {
   it('puts overlays above modals, and toasts above both', () => {

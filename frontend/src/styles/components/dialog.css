@@ -1,5 +1,4 @@
-/* z-index is set inline from lib/zLayers.ts, which owns the stacking order.
-   The scrim is the forest at half strength, not a grey veil. */
+/* The inline z-index comes from lib/zLayers.ts. */
 
 .dialog-scrim {
   position: fixed;
@@ -27,8 +26,7 @@
   background-color: var(--surface-card);
 }
 
-/* A dialog is a sheet lifted off the page; its header carries the documents'
-   hairline and forest rule and stays put while a long form scrolls. */
+/* Keep the dialog header visible while a long form scrolls. */
 
 .form-modal {
   border-radius: var(--radius-xl);

@@ -1,19 +1,9 @@
-/*
- * Entry point. The cascade layers are declared once, below; a rule in a later layer
- * beats one in an earlier layer whatever its selector specificity.
+/* For normal rules, later layers win regardless of selector specificity.
+ * Keep native defaults below vendor styles and app styles above both.
+ * Unlayered styles override every layer, so import library CSS here in vendor.
  *
- *   native  native element defaults that a component library's class must beat
- *   vendor  third-party CSS (Mantine, Leaflet), so our own rules win without selector tricks
- *   tokens … utilities  everything we write, one layer per kind of rule (see README.md)
- *
- * Inside a layer the order of these imports is the cascade order — later files win ties,
- * so keep it. Anything left outside a layer beats every layer, so third-party CSS is
- * imported here into `vendor`, never bare from a component.
- *
- * The `pages` block also imports the stylesheets that sit next to the page or component
- * they style (`../features/…`, `../pages/…`, `../components/…`); they are imported here,
- * not from the component, so their place in the cascade does not depend on which lazy
- * route loaded first. Add a new one at the end of the block.
+ * Import order breaks ties within a layer. Append page and component styles
+ * to the pages block so lazy route loading cannot change their precedence.
  */
 @layer native, vendor, tokens, base, layout, components, pages, responsive, utilities;
 

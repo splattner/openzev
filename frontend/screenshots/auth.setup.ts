@@ -1,13 +1,6 @@
 /**
- * One-time authentication for the whole capture run.
- *
- * Runs as the `setup` project before the capture project (see
- * screenshots.config.ts) and saves the admin's authenticated storage state —
- * the httpOnly JWT cookies — plus the sidebar preference to
- * `screenshots/.auth/admin.json`. Every capture test then starts logged in
- * from that state instead of performing its own login: the backend throttles
- * `auth/token/` per IP at 40/hour, which a login-per-test suite burns through
- * in a single run.
+ * Save the admin cookies and sidebar preference once. Reusing this state keeps parallel captures
+ * below the per-IP login limit.
  */
 import { expect, test as setup } from '@playwright/test'
 import fs from 'fs'
@@ -20,8 +13,7 @@ setup('authenticate as admin', async ({ request }) => {
   })
   expect(resp.ok(), `Login failed (${resp.status()})`).toBeTruthy()
 
-  // No page was opened, so the state has cookies only — add the sidebar
-  // preference the captures used to set per context via addInitScript.
+  // The API login sets cookies but opens no page, so add the sidebar preference explicitly.
   const state = await request.storageState()
   expect(state.cookies.some(cookie => cookie.name === 'openzev_access'),
     'openzev_access cookie missing after login').toBe(true)

@@ -1,6 +1,5 @@
-/* The footer flows after the split instead of being absolutely positioned:
-   an absolute footer floats over the card whenever the split fills the
-   viewport, because grid centering lets the split eat the reserved space. */
+/* Keep the footer in normal flow. Absolute positioning lets it overlap a centred card on short
+   screens. */
 
 .login-shell {
   display: flex;
@@ -15,8 +14,6 @@
 .login-shell>.app-footer {
   margin-top: 2rem;
 }
-
-/* Two-column login split layout */
 
 .login-split {
   display: grid;

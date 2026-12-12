@@ -36,10 +36,6 @@ export const MISSING_DEMO_ZEV = 'Demo ZEV not found — run seed_demo before cap
 /** Seeded participant the participant-side captures show. */
 const DEMO_PARTICIPANT_EMAIL = 'anna@openzev.local'
 
-// ---------------------------------------------------------------------------
-// Helpers
-// ---------------------------------------------------------------------------
-
 export function collectBrowserErrors(page: Page) {
   const errors: string[] = []
   page.on('pageerror', error => errors.push(error.message))
@@ -59,13 +55,8 @@ export async function navigateTo(page: Page, urlPath: string) {
 }
 
 /**
- * Step back one billing period.
- *
- * Dashboard and chart pages open on the *current* period; `seed_demo` fills the
- * last complete quarter, so those captures step back once. Matches the arrow
- * icon rather than the button label, which is translated. The invoices overview
- * must NOT use this: it already opens on the last complete period by design
- * (InvoicesPage), so stepping back would land on an empty one.
+ * The demo data covers the last complete quarter. Step back on dashboards and charts only.
+ * Invoices already open on the previous period. Match the icon across languages.
  */
 export async function goToPreviousPeriod(page: Page) {
   await page.locator('button:has(svg[data-icon="arrow-left"])').first().click()
@@ -73,14 +64,8 @@ export async function goToPreviousPeriod(page: Page) {
 }
 
 /**
- * Return a bearer access token for direct API calls from Playwright helpers.
- *
- * The token is the `openzev_access` cookie set by the login endpoint, and the
- * suite authenticates each context via the setup project's storage state — so
- * in the common case this only reads the cookie jar. Only when the cookie is
- * missing (a context that skipped the shared auth state) do we log in here.
- * Every avoidable POST counts: the backend throttles `auth/token/` per IP at
- * 40/hour, and all captures share one IP.
+ * Reuse the access cookie as a bearer token. Log in only if the context lacks the shared
+ * session, since all workers share the same login rate limit.
  */
 export async function getAdminToken(page: Page): Promise<string> {
   // CookieJWTAuthentication also accepts the value as an Authorization bearer
@@ -222,21 +207,12 @@ const MAX_MEASURE_STEPS = 4
 const SETTLE_MS = 400
 
 /**
- * Capture the whole page by growing the viewport to the content height.
+ * Resize before capture. Playwright's fullPage mode leaves the sidebar at its original 100dvh
+ * and Chromium paints only the visible part of embedded PDFs.
  *
- * `fullPage: true` is not usable here: it captures beyond the viewport without
- * re-resolving `100dvh`, so the sticky sidebar stops at the original viewport
- * height while the main column continues, and Chromium's PDF plugin (which
- * only paints surfaces inside the viewport) leaves embedded PDF viewers blank.
- * Resizing first fixes both, because every surface ends up inside the viewport.
- *
- * Content height can itself depend on viewport height (the PDF embeds are
- * 70–72vh), so after growing, re-measure; if the target moved, solve the
- * linear model c(h) = base + factor·h from both samples and jump straight to
- * its fixed point c(h) = h instead of creeping toward it.
- *
- * Tables stay uncapped through the capture (see below); a slope above
- * MAX_SLOPE fails loudly instead of committing a half-blank capture.
+ * PDF height also scales with the viewport. Measure content height twice to estimate c(h) = base
+ * + slope × h, then solve c(h) = h. Keep tables uncapped and reject slopes above MAX_SLOPE to
+ * avoid incomplete captures.
  */
 export async function screenshotFull(page: Page, dir: string, name: string) {
   // Visible ones only: a hidden, kept-mounted tab panel (the account page) may

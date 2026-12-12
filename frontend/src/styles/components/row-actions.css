@@ -12,8 +12,7 @@
   min-height: 100%;
 }
 
-/* In a row, the main action is a forest outline: one solid button per page
-   (the page's own primary action), not one per record. */
+/* Reserve solid buttons for the page's primary action. */
 
 :is(td, .actions-cell-content) > .button:not(.button-secondary, .button-ghost, .button-danger, .button-outline) {
   background: transparent;
@@ -26,8 +25,6 @@
   background: var(--brand-pale);
   color: var(--brand-deep);
 }
-
-/* A destructive row action is quiet, as in the compact rule below. */
 
 :is(td, .actions-cell-content) > .button-danger {
   background: var(--surface-card);
