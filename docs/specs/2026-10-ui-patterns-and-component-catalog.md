@@ -700,7 +700,8 @@ committed work, not a backlog of optional migrations. With each phase, update
 the affected baseline specs (`2026-03-tariffs-and-billing-engine`,
 `2026-04-frontend-management-page-design`, `2026-08-ui-redesign-pdf-style`, and
 `2026-03-community-and-access` if URL or history behaviour changes) and the
-matching user-guide chapter; regenerate guide screenshots as a set.
+matching user-guide chapter. Regenerate [affected guide screenshots](../../CONTRIBUTING.md#user-guide-screenshots)
+across chapters. Reserve a full run for widespread visual changes.
 
 | Phase | Work | Exit criterion |
 |---|---|---|

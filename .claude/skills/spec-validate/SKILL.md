@@ -5,18 +5,9 @@ description: Verify that a spec in docs/specs/ still tells the truth about the c
 
 # Validate a spec
 
-`docs/specs/README.md` sets the bar: someone must be able to **re-implement the
-feature from the spec alone, without reading the code**. A spec meets that bar
-on the day it is written and then quietly stops meeting it, because the code
-keeps moving and the prose does not. Nothing in CI checks this.
-
-Validation is the step `AGENTS.md` already requires and nobody performs: *verify
-every claim against the actual code — field names, types, defaults, permission
-classes, endpoint paths, serializer fields, test method names, and test counts.*
-
-This skill reports drift. It only edits the spec when asked, and only where the
-code is the authority — see below, because getting that backwards turns a real
-bug into a "documentation fix".
+Check whether someone could **re-implement the feature from the spec alone**
+as required by the [spec guide](../../../docs/specs/README.md). Report drift.
+Edit only when asked and only where the code is authoritative.
 
 ## Which way the truth runs
 
@@ -42,9 +33,14 @@ Validating all of it on every run is not useful work.
 |---|---|
 | `<spec file>` | That spec, sections chosen as below |
 | `<area>` (e.g. "invoices", "tariffs") | Resolve via the scope-mapping table in `docs/specs/README.md` |
-| *(none)* | The spec(s) owning what the current diff touches — `git diff origin/main...HEAD --name-only` |
+| *(none)* | The spec(s) owning the changes under review |
 | `--section 4.2` | Only that section |
 | `--full` | Every section, reported section by section |
+
+For a PR, compare the spec and code at the reviewed head. For
+[local changes](../pr-review/SKILL.md#local-changes), use `--name-only` on the
+requested diff and include relevant untracked files when reviewing the working
+tree. Compare code and spec in the same state.
 
 Default scope is **the sections covering what changed**, plus the mechanical
 pre-pass over the whole file — that is cheap and catches drift anywhere. Say
@@ -72,8 +68,7 @@ for i, line in enumerate(pathlib.Path(SPEC).read_text().splitlines(), 1):
 ```
 
 Then count the truth. Test modules are named **both** `test_*.py` and `tests.py` —
-globbing only `test_*.py` misses `backend/exports/tests.py` and reports every class
-in it as "not found", which looks like catastrophic drift and is not:
+globbing only `test_*.py` misses `backend/exports/tests.py`.
 
 ```bash
 grep -cE '^\s+def test_' backend/<app>/<file>.py      # methods in a file
@@ -81,7 +76,7 @@ awk '/^class <Name>/{f=1;next} /^class /{f=0} f&&/def test_/{c++} END{print c}' 
 grep -cE '\b(it|test)\(' frontend/tests/<file>.test.ts
 ```
 
-Three failure modes, all of which produce false drift if you skip the read:
+Avoid these false positives.
 
 - One line names several classes with per-class counts **and** a total —
   `` `A` (7), `B` (5) and `C` (2) — 28 tests`` — the total is not any one class's
@@ -182,6 +177,8 @@ not ready to report.
 ```
 
 Keep empty headings and write *None.* An empty category is a result.
+In PR findings, report drift introduced or made relevant by the change.
+Explain the new consequence when the mismatch already existed.
 
 If scope was partial, **Not checked** is mandatory. A validation report that
 looks complete but covered a third of the file is worse than none.
