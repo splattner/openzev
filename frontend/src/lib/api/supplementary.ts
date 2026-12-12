@@ -12,7 +12,7 @@ import { fetchAllPages } from './pagination'
 
 const BASE = '/metering/supplementary/sources/'
 
-/** Rows of a reconciliation the owner can open (the newest comparable days, per day). */
+/** Daily reconciliation rows for the most recent comparable days. */
 export interface SupplementaryReconciliationDetail {
   checked_at: string
   days_compared: number

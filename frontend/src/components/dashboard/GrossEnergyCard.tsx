@@ -14,7 +14,7 @@ import { StatCard } from '../StatCard'
 
 interface Props {
     gross: GrossEnergy
-    /** Whose figures: the signed-in participant's own, or a participant the owner selected. */
+    /** Show the signed-in participant's figures or those of the selected participant. */
     whose: 'own' | 'participant'
     participantName?: string
     formatBucketLabel: (value: string) => string
@@ -27,9 +27,8 @@ const isMidnight = (bucket: string) => zonedParts(new Date(bucket)).hours === 0
 const dayTick = (bucket: string) => formatBusinessWeekday(new Date(bucket))
 
 /**
- * What a net-metered participant's own system measured: production, consumption, import, export and
- * the two rates the meter alone cannot give. Labelled as reported by that system and never used for
- * billing. A rate with too little data behind it is a dash with the reason, not a low number.
+ * Show reported production, consumption and grid exchange separately from billing data. If
+ * coverage is insufficient for a rate, show a dash and explain why.
  */
 export function GrossEnergyCard({ gross, whose, participantName, formatBucketLabel, formatBucketTooltipLabel, dayAxis = false }: Props) {
     const { t } = useTranslation()

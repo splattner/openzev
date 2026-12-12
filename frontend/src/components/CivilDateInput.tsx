@@ -13,7 +13,6 @@ interface CivilDateInputProps {
     clearable?: boolean
     /** Ref to the focusable trigger, e.g. to focus the field from a deep link. */
     inputRef?: Ref<HTMLButtonElement>
-    /** Disabled-ZEV owner view: value stays visible but cannot change. */
     disabled?: boolean
     /** Validation message and stable id for the focusable date trigger. */
     error?: string
@@ -27,12 +26,8 @@ interface CivilDateInputProps {
 }
 
 /**
- * The app's single date-picker for form fields (ADR 0007 data contract).
- *
- * Mantine's DatePickerInput natively works in `YYYY-MM-DD` civil-date strings
- * (`toDateString` formats via local dayjs), so values pass through unchanged:
- * no `Date` round-trip, no timezone shift in either direction. Only the
- * visible label is formatted to the user's short date format.
+ * Keep civil dates as YYYY-MM-DD strings from API to picker. Converting to Date could shift the
+ * day across time zones. Only the displayed label uses the user's date format.
  */
 export function CivilDateInput({ value, onChange, minDate, maxDate, clearable = true, inputRef, disabled = false, error, errorId, announceError = true, ariaLabel, placeholder }: CivilDateInputProps) {
     const { settings } = useAppSettings()

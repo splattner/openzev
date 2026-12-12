@@ -253,7 +253,7 @@ export function SourceDetails({ source, sources, eligible = NO_CAPABILITY, confi
         }),
     })
 
-    // Somebody else's source: the manager's own rights only (switch off or on, delete the data, remove).
+    // The manager menu omits Disconnect for another participant's source, even though the API allows it.
     const name = onBehalfOf?.name ?? ''
     const limitedMenu: ActionMenuItem[] = [
         {

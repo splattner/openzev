@@ -67,12 +67,9 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
         prefSaveRef.current = { userId: null, seq: 0, tail: Promise.resolve() }
     }
 
-    // Most query keys (invoices, metering data, ...) aren't partitioned by
-    // user identity, so a response still in flight for the outgoing account
-    // can otherwise land in the cache the incoming one reads from (#573).
-    // Cancelling first makes react-query discard that late resolution
-    // instead of it repopulating the cache clear() just emptied. Call at
-    // every session boundary: login, logout, and each impersonation edge.
+    // Cancel in-flight queries before clearing on login, logout and both impersonation
+    // transitions. Most keys omit the account ID, so late responses could expose the previous
+    // account's data (#573).
     const resetQueryCache = useCallback(async () => {
         await queryClient.cancelQueries()
         queryClient.clear()

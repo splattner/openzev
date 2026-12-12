@@ -85,19 +85,12 @@ type MeteringPointError = 'missing' | 'duplicate'
 
 let meteringPointKeySeed = 0
 
-/**
- * Stable per-row identity for wizard metering points. Row indexes shift when an
- * earlier row is deleted, so the active editor is tracked by key instead.
- */
+// Row indexes shift on deletion. Use stable keys for edits and focus.
 function createMeteringPointKey(): string {
     meteringPointKeySeed += 1
     return `metering-point-${meteringPointKeySeed}`
 }
 
-/**
- * Per-row problems on the metering point step: a missing meter ID, or one
- * already used by an earlier row. Keyed by row index.
- */
 function getMeteringPointErrors(points: OwnerMeteringPointInput[]): Record<number, MeteringPointError> {
     const errors: Record<number, MeteringPointError> = {}
     const seen = new Set<string>()
@@ -113,10 +106,6 @@ function getMeteringPointErrors(points: OwnerMeteringPointInput[]): Record<numbe
     return errors
 }
 
-/**
- * `embedded` drops the page header (mounted inside an admin hub tab since
- * phase 3).
- */
 export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
     const { user } = useAuth()
     const { settings } = useAppSettings()
@@ -154,7 +143,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
         queryFn: fetchUsers,
         enabled: showCreateModal && ownerMode === 'existing',
     })
-    // An admin already sees every ZEV and cannot be an owner; the server refuses the rest with a reason.
+    // The server checks for independent sign-in or a pending invitation.
     const ownerAccounts = (accountsQuery.data ?? []).filter((account) => account.role !== 'admin')
     const selectedOwnerAccount = ownerAccounts.find((account) => account.id === createForm.owner.account)
     const accountName = (account: { first_name: string; last_name: string; username: string }) =>
@@ -356,7 +345,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
         createMutation.mutate({
             ...createForm,
             bank_iban: normalizeIban(createForm.bank_iban ?? ''),
-            // The server uses an existing account as it is and ignores the new-person identity fields.
+            // The server ignores new-person identity fields for an existing account.
             owner: { ...createForm.owner, account: ownerMode === 'existing' ? createForm.owner.account : undefined },
         })
     }
@@ -395,7 +384,6 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
         setMeteringPointKeys((previous) => previous.filter((existingKey) => existingKey !== key))
     }
 
-    // Move the cursor into a freshly added row so it can be typed into right away.
     useEffect(() => {
         if (!focusMeteringPointKey) return
         document.getElementById(`wizard-meter-id-${focusMeteringPointKey}`)?.focus()

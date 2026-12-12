@@ -55,13 +55,13 @@ export async function updateZev(id: string, payload: Partial<ZevInput>): Promise
   return data
 }
 
-/** Disable a ZEV — reversible, touches nothing under it. The ZEV's own owner or an admin may call this. */
+/** Managers and admins can disable a ZEV without losing its data. */
 export async function disableZev(id: string, reason?: string): Promise<Zev> {
   const { data } = await api.post<Zev>(`/zev/zevs/${id}/disable/`, { reason: reason ?? '' })
   return data
 }
 
-/** Re-enable a disabled ZEV. Admin only — its owner cannot self-serve this. */
+/** Only admins can re-enable a ZEV. */
 export async function enableZev(id: string): Promise<Zev> {
   const { data } = await api.post<Zev>(`/zev/zevs/${id}/enable/`)
   return data
@@ -73,11 +73,7 @@ export interface ZevPurgeResult {
   media_files_deleted: number
 }
 
-/**
- * Permanently delete a disabled ZEV and everything under it. Admin only,
- * irreversible. `confirmName` must match the ZEV's exact name, the same
- * friction the backend requires.
- */
+/** Admins must confirm the disabled ZEV’s exact name. Purging is irreversible. */
 export async function purgeZev(id: string, confirmName: string): Promise<ZevPurgeResult> {
   const { data } = await api.post<ZevPurgeResult>(`/zev/zevs/${id}/purge/`, { confirm_name: confirmName })
   return data
@@ -175,10 +171,8 @@ export async function fetchGridOperators(): Promise<GridOperatorList> {
 }
 
 /**
- * Operator suggestion(s) for a postal code — zero, one, or a short list.
- * Looked up server-side against the same checked-in fixture as
- * `fetchGridOperators`, so an unrecognised or foreign postal code simply
- * resolves to `{ operators: [] }` rather than an error.
+ * Uses the same data as `fetchGridOperators`. Unknown or foreign postal codes
+ * return `{ operators: [] }`.
  */
 export async function fetchGridOperatorSuggestions(postalCode: string): Promise<GridOperatorSuggestion> {
   const { data } = await api.get<GridOperatorSuggestion>('/zev/grid-operators/suggest/', {

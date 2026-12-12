@@ -3,15 +3,8 @@ import type { Tariff, TariffSeries, TariffVersion } from '../../types/api'
 export type ValidityState = 'active' | 'scheduled' | 'expired'
 
 /**
- * Where a tariff sits relative to `today`.
- *
- * Compared as ISO strings rather than `Date` objects: `new Date('2026-01-01')`
- * parses as UTC midnight, which reintroduces the offset that
- * `lib/dates.todayBusinessIso` exists to avoid. Lexicographic comparison of two
- * `YYYY-MM-DD` strings is exact.
- *
- * Both bounds are inclusive, so a tariff whose window opens or closes today is
- * active.
+ * Both validity bounds are inclusive. Compare YYYY-MM-DD strings directly to avoid the UTC
+ * conversion of date-only strings.
  */
 export function validityState(tariff: Tariff, today: string): ValidityState {
     if (tariff.valid_from > today) return 'scheduled'
@@ -56,12 +49,9 @@ export type TariffOverview = {
 }
 
 /**
- * The overview's three groups, one row per tariff series: in force (with its
- * next version, the nearest to start — `versions` are newest first, so the
- * last scheduled one); not in force yet (the nearest to start); and, in
- * History, ended with nothing in force or coming (the most recently ended
- * version). The older ended versions of a tariff are reached from the detail's
- * version history, not as rows of their own.
+ * Show one row per tariff series. Prefer the active version and its next change, then the
+ * nearest scheduled version, then the most recently ended one. Earlier versions stay in the
+ * detail pane.
  */
 export function tariffOverview(series: TariffSeries[], today: string): TariffOverview {
     const overview: TariffOverview = { current: [], upcoming: [], history: [] }

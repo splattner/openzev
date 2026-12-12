@@ -25,11 +25,8 @@ export function accountDisplayName(account: Pick<AdminUser, 'first_name' | 'last
 }
 
 /**
- * Accounts matching the filters, ordered by name.
- *
- * The community filter matches *any* membership, owner or participant: "who
- * is in this community" is the question it answers, and an owner is in it.
- * Search is a case-insensitive substring over the name, username and email.
+ * Match any community membership and search names, usernames and email addresses
+ * case-insensitively. Sort matches by name.
  */
 export function filterAccounts(accounts: AdminUser[], filters: AccountFilters): AdminUser[] {
     const needle = filters.search.trim().toLowerCase()

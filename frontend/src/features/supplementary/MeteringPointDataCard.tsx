@@ -30,11 +30,8 @@ interface Props {
 }
 
 /**
- * The energy data of one metering point the participant holds, in one card: a row per capability the
- * point can have (history, live) with the source that provides it, a Connect on each row that has none and,
- * while several are missing, one primary that starts them together. Everything about a
- * source is in its pane, which the page owns. The figures are only shown (live) or used for statistics (history), never
- * for billing.
+ * Show history and live data for one held meter. Offer a single setup flow for missing
+ * capabilities. Neither source contributes to billing.
  */
 export function MeteringPointDataCard({ point, description, sources, sourcesUnavailable, onRetrySources, retryingSources, onOpenSource, selectedSourceId, onConnected }: Props) {
     const { t } = useTranslation()

@@ -57,12 +57,8 @@ export function compactHistoryTicks(dateFrom: string, dateTo: string): number[] 
 }
 
 /**
- * The last civil date a tariff's own prices should be shown for.
- *
- * An open-ended tariff (`valid_to` null) is bounded at "today", since nothing
- * is published beyond it yet — except for a not-yet-started tariff, where
- * "today" would sit *before* `valid_from` and invert the range; there, the
- * bound is `valid_from` itself, an intentionally empty one-day window.
+ * End at the earlier of today and valid_to. A future tariff starts and ends at valid_from to
+ * avoid an inverted range.
  */
 function validityUpperBound(tariff: TariffValidityContext, today: string): string {
   const openEndedBound = tariff.valid_from > today ? tariff.valid_from : today
@@ -70,13 +66,8 @@ function validityUpperBound(tariff: TariffValidityContext, today: string): strin
 }
 
 /**
- * Clip a range to a tariff's own validity window.
- *
- * A dynamic source is shared globally (ADR 0018) — its stored series can run
- * years before a given tariff ever linked to it, and past any date the
- * tariff was closed on. Opened from the tariff page, "price history" means
- * this tariff's prices, so neither end belongs in view: showing them reads
- * as the tariff having billed at a price it never charged anyone at.
+ * Shared sources can outlive individual tariffs (ADR 0018). Show only prices within this
+ * tariff's validity.
  */
 function clampToValidity(
   range: { dateFrom: string, dateTo: string },
@@ -87,25 +78,16 @@ function clampToValidity(
   const dateFrom = range.dateFrom < tariff.valid_from ? tariff.valid_from : range.dateFrom
   const dateTo = range.dateTo > upperBound ? upperBound : range.dateTo
   if (dateFrom <= dateTo) return { dateFrom, dateTo }
-  // The default can miss the validity entirely: a closed tariff, or one that
-  // starts after a BFE source's last published day. Keep the default's length,
-  // ending on the tariff's last day: its whole validity can exceed the history cap.
+  // If the ranges miss, end on the tariff's last day and preserve the requested length where
+  // possible. The entire validity may exceed the request cap.
   const start = shiftIsoDate(upperBound, 1 - daysInPeriod(range.dateFrom, range.dateTo))
   return { dateFrom: start < tariff.valid_from ? tariff.valid_from : start, dateTo: upperBound }
 }
 
 /**
- * The date range a freshly opened history view should start on.
- *
- * A quarter-hourly VSE source defaults to the last week, which is a
- * reasonable recent slice. Opened for a tariff it defaults to the last 30
- * days instead (within the 31-day request cap): a week is too short to
- * surface a hole that opened earlier in the month. A BFE reference-price source publishes one point
- * per quarter (or month), so the same default almost always lands on an
- * unpublished period and looks like nothing was ever fetched — default to
- * the source's own covered range instead. BFE market prices are published
- * quarterly too, so their window ends on the last covered day, not today.
- * Opened for a tariff, the range is then clipped to its validity.
+ * Start with a week of prices, or 30 days for a tariff to expose recent gaps. BFE reference
+ * prices arrive monthly or quarterly, so use the full published range when known. Cap BFE market
+ * prices at the last covered day. Clip tariff views to their validity.
  */
 export function defaultHistoryDateRange(
   source: DynamicTariffSource,
@@ -121,12 +103,7 @@ export function defaultHistoryDateRange(
   return tariff ? clampToValidity(base, tariff, today) : base
 }
 
-/**
- * Floor each point at the tariff's minimum, the same way
- * `TariffResolver.price_at` bills it (`backend/invoices/engine.py`) — a
- * fetched price below the floor is displayed at the floor, not at what the
- * series actually published.
- */
+/** Apply the same price floor as TariffResolver.price_at so displayed and billed prices agree. */
 export function applyMinimumPrice(
   points: DynamicPricePoint[],
   minimumPriceChfPerKwh: string | null | undefined,

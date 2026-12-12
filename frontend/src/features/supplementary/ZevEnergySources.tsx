@@ -29,10 +29,8 @@ interface Props {
 }
 
 /**
- * Every energy data source of the community in one list, with the source beside it (SPEC-2026-live-energy-data §7.3):
- * what a manager has to look after that is not theirs to connect. The community's own sources (a meter nobody holds
- * personally, the grid connection point) are connected here; a participant's source is theirs, and a manager only
- * switches it off, deletes its data or removes it.
+ * Managers connect community sources, including the grid connection. For participant
+ * sources the menu lets them switch the source on or off, delete history or remove it.
  */
 export function ZevEnergySources({ zevId, canManage }: Props) {
     const { t } = useTranslation()

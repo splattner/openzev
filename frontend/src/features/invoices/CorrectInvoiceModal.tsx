@@ -12,7 +12,7 @@ export type CorrectInvoiceValues = { kind: CreditKind; reason: string; amount_ch
 type CorrectInvoiceModalProps = {
     isOpen: boolean
     isPending: boolean
-    /** What was received in cash for the invoice and not yet credited; a partial credit may not exceed it. */
+    /** Maximum partial credit in CHF (payments less previous credits). */
     creditableChf: string
     /** Credit applied to the invoice that a reversal releases again (CHF); `0.00` when none. */
     creditAppliedChf: string

@@ -38,14 +38,8 @@ import { PageSkeleton } from '../../components/PageSkeleton'
 const POLL_MS = 3000
 
 /**
- * Restore one community from a backup: preview first, then confirm.
- *
- * The preview is a real job (a dry run), so what is shown is exactly what the
- * backend would do, computed against the live database. Applying is a separate
- * step with its own guards — issued invoices or contracts that would be lost
- * need an explicit switch, and the community's name has to be typed — because
- * this is the one action on the page that destroys current data.
- * Restoring the whole instance is not offered here; it is a command on the server.
+ * Preview a single-community restore against live data. To proceed, type the community
+ * name and confirm any losses flagged by the preview. Whole-instance restores use the CLI.
  */
 export function BackupRestoreSection({ status }: { status?: BackupStatus } = {}) {
     const { t } = useTranslation()
