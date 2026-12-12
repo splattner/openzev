@@ -1350,6 +1350,9 @@ permission for each action. Both require authentication, return the updated
 - The `self_setup` check for an existing managed community (§7.3) counts only
   active ZEVs (`disabled_at__isnull=True`).
 
+The ZEV list and Settings share the disable warning. It explains that managers
+and viewers keep read access and participants can still open delivered documents.
+
 The ZEV list awaits enable/disable requests, reports failures through the
 operation's mutation, and disables repeat actions while pending. Confirmations
 follow the [dialog contract](2026-04-frontend-management-page-design.md#dialog-behavior).

@@ -50,7 +50,7 @@ Development stack (`docker-compose.dev.yml`) uses port 8001 instead.
 
 | Symptom | Likely Cause | Solution |
 | --- | --- | --- |
-| "Login failed. Check your credentials." | Incorrect email address or password | Sign in with the email address, not the username. Check the [demo accounts](01-getting-started.md#demo-accounts); on a new production instance, [create the first admin account](01-getting-started.md#creating-the-first-admin-account) |
+| "Sign-in failed. Check your email address and password." | Incorrect email address or password | Sign in with the email address, not the username. Check the [demo accounts](01-getting-started.md#demo-accounts); on a new production instance, [create the first admin account](01-getting-started.md#creating-the-first-admin-account) |
 | Participant never set a password | The onboarding link was not used, or has expired | For a participant-only account, a manager of the community sends a new onboarding link from the **⋯** menu on the participant's row. If manager/viewer access was added, use the access invitation instead |
 | Participant forgot a chosen password | The current password is unknown | Sign in through an onboarding or invoice sign-in link, complete any two-factor check, then open **Account → Security → Reset password** within 15 minutes. See [password recovery](03-participant-management.md#a-participant-forgot-their-password) |
 | Password recovery expired | More than 15 minutes since completed link sign-in | Sign in through a participant link again and retry. Accounts with independent access must use their normal login |

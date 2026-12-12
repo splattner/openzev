@@ -965,7 +965,10 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                                                         disabled={disableMutation.isPending || dialogLoading}
                                                         onClick={() => confirm({
                                                             title: t('pages.zevs.disableTitle'),
-                                                            message: t('pages.zevs.disableMessage', { name: zev.name }),
+                                                            message: [
+                                                                t('pages.zevSettings.lifecycle.disableQuestion', { name: zev.name }),
+                                                                t('pages.zevSettings.lifecycle.disableEffects'),
+                                                            ].join(' '),
                                                             confirmText: t('pages.zevs.disableConfirm'),
                                                             isDangerous: true,
                                                             onConfirm: () => consumeReportedError(disableMutation.mutateAsync(zev.id)),
