@@ -490,7 +490,7 @@ def premium_sources():
     """A BFE market-price source and the quarterly PV reference price."""
     market = DynamicTariffSource(
         label="Synthetic BFE day-ahead prices", url="https://example.invalid/bfe-market-prices",
-        api_version=DynamicApiVersion.BFE_MARKET_PRICE, tariff_type="feed_in", enabled=False,
+        api_version=DynamicApiVersion.BFE_MARKET_PRICE, tariff_type="feed_in", enabled=True,
     )
     # Only the BFE importer (Phase C) may create this source; tests bypass the gate.
     DynamicTariffSource.objects.bulk_create([market])
@@ -504,6 +504,7 @@ def premium_sources():
 def make_premium(zev, market, reference):
     return make(
         zev, "Einspeisung", [], energy_type=EnergyType.FEED_IN, valid_from=date(2027, 1, 1),
+        feed_in_settlement_confirmed=True,
         dynamic_source=market, feed_in_pricing_mode=FeedInPricingMode.STATUTORY_PREMIUM,
         rmp_source=reference, minimum_price_chf_per_kwh=D("0.06"),
     )

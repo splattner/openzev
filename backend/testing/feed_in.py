@@ -23,7 +23,7 @@ def reference_source(technology="pv", url=QUARTERLY_URL) -> DynamicTariffSource:
 def make_premium_sources():
     market = DynamicTariffSource(
         label="Synthetic BFE day-ahead prices", url="https://example.invalid/bfe-market-prices",
-        api_version=DynamicApiVersion.BFE_MARKET_PRICE, tariff_type=EnergyType.FEED_IN, enabled=False,
+        api_version=DynamicApiVersion.BFE_MARKET_PRICE, tariff_type=EnergyType.FEED_IN, enabled=True,
     )
     # Only the BFE importer (Phase C) may create this source; tests bypass the gate.
     DynamicTariffSource.objects.bulk_create([market])
@@ -33,7 +33,7 @@ def make_premium_sources():
 def feed_in_tariff(market, reference, *, premium=True, **fields) -> Tariff:
     pricing = (
         {"dynamic_source": market, "feed_in_pricing_mode": FeedInPricingMode.STATUTORY_PREMIUM,
-         "rmp_source": reference}
+         "rmp_source": reference, "feed_in_settlement_confirmed": True}
         if premium
         # A transitional plant (Art. 80c EnV): the quarterly reference with a floor.
         else {"dynamic_source": reference}

@@ -1387,7 +1387,7 @@ class PremiumTariffPricingCoverageTests(ReadinessTestCase):
         super().setUp()
         self.market = DynamicTariffSource(
             label="Synthetic BFE day-ahead prices", url="https://example.invalid/bfe-market-prices",
-            api_version=DynamicApiVersion.BFE_MARKET_PRICE, tariff_type=EnergyType.FEED_IN, enabled=False,
+            api_version=DynamicApiVersion.BFE_MARKET_PRICE, tariff_type=EnergyType.FEED_IN, enabled=True,
         )
         # Only the BFE importer (Phase C) may create this source; tests bypass the gate.
         DynamicTariffSource.objects.bulk_create([self.market])
@@ -1399,6 +1399,7 @@ class PremiumTariffPricingCoverageTests(ReadinessTestCase):
             zev=self.zev, name="Statutory feed-in", category=TariffCategory.ENERGY,
             billing_mode=BillingMode.ENERGY, energy_type=EnergyType.FEED_IN, valid_from=date(2026, 1, 1),
             dynamic_source=self.market, rmp_source=self.reference,
+            feed_in_settlement_confirmed=True,
             feed_in_pricing_mode=FeedInPricingMode.STATUTORY_PREMIUM, minimum_price_chf_per_kwh=Decimal("0.06000"),
         )
         _store_series(

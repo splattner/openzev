@@ -12,13 +12,22 @@ from .dynamic.services import tariff_has_dynamic_billing_evidence
 from .models import BillingMode, EnergyType, PeriodType, Tariff, TariffPeriod, validate_month_list
 from .periods import has_window, is_catch_all, months_of, weekdays_of
 from .errors import TariffValidationMixin, error_detail, model_validation_error
-from .dynamic.protocol import V2_PRODUCT_REQUIRED
+from .dynamic.protocol import BFE_MARKET_PRICE_UNAVAILABLE, V2_PRODUCT_REQUIRED
 
 
 SUPPORTED_SOURCE_VERSIONS = [
     (value, label) for value, label in DynamicApiVersion.choices
     if value != DynamicApiVersion.BFE_MARKET_PRICE
 ]
+
+
+class SupportedSourceVersionField(serializers.ChoiceField):
+    """Explain why the reserved protocol cannot be selected."""
+
+    def to_internal_value(self, data):
+        if data == DynamicApiVersion.BFE_MARKET_PRICE:
+            raise serializers.ValidationError(error_detail(*BFE_MARKET_PRICE_UNAVAILABLE))
+        return super().to_internal_value(data)
 
 
 class TariffPeriodSerializer(TariffValidationMixin, serializers.ModelSerializer):
@@ -126,6 +135,15 @@ class InitialTariffPeriodSerializer(TariffPeriodSerializer):
             "period_type", "label", "price_chf_per_kwh", "percentage",
             "time_from", "time_to", "weekdays", "months",
         ]
+
+
+def apply_tariff_changes(tariff: Tariff, changes: dict) -> None:
+    """A different quarterly reference needs an explicit minimum for its technology."""
+    reference = changes.get("rmp_source")
+    if reference and reference.pk != tariff.rmp_source_id:
+        tariff.minimum_price_chf_per_kwh = None
+    for field, value in changes.items():
+        setattr(tariff, field, value)
 
 
 class TariffSerializer(TariffValidationMixin, serializers.ModelSerializer):
@@ -345,9 +363,9 @@ class TariffSerializer(TariffValidationMixin, serializers.ModelSerializer):
         return tariff
 
     def update(self, instance, validated_data):
-        for field_name, value in validated_data.items():
-            setattr(instance, field_name, value)
-
+        # Never carry an earlier declaration into a changed tariff through PATCH.
+        instance.feed_in_settlement_confirmed = False
+        apply_tariff_changes(instance, validated_data)
         self._save_model(instance)
         return instance
 
@@ -554,7 +572,7 @@ class DynamicTariffSourceSerializer(serializers.ModelSerializer):
 class DynamicTariffSourceWriteSerializer(TariffValidationMixin, serializers.ModelSerializer):
     """Configuration accepted for manual source creation and admin correction."""
 
-    api_version = serializers.ChoiceField(
+    api_version = SupportedSourceVersionField(
         choices=SUPPORTED_SOURCE_VERSIONS
     )
     tariff_name = serializers.CharField(
@@ -599,7 +617,7 @@ class DynamicTariffSourceWriteSerializer(TariffValidationMixin, serializers.Mode
 
 class DynamicSourceDiscoverySerializer(TariffValidationMixin, serializers.Serializer):
     url = serializers.URLField(max_length=500)
-    api_version = serializers.ChoiceField(
+    api_version = SupportedSourceVersionField(
         choices=SUPPORTED_SOURCE_VERSIONS, required=False, allow_null=True
     )
 

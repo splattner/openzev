@@ -29,6 +29,7 @@ export type TariffFormValues = {
   rmp_source: string
   /** Feed-in only: the base remuneration, or an add-on (HKN) credited beside it. */
   feed_in_role: NonNullable<TariffInput['feed_in_role']>
+  feed_in_settlement_confirmed: boolean
   /** Internal only, never sent to the API: whether this is a create form. */
   is_new: boolean
 }
@@ -75,6 +76,7 @@ export const tariffFormSchema = z
     feed_in_pricing_mode: z.enum(['floor', 'statutory_premium']),
     rmp_source: z.string(),
     feed_in_role: z.enum(['base', 'add_on']),
+    feed_in_settlement_confirmed: z.boolean(),
     is_new: z.boolean(),
   })
   .superRefine((values, ctx) => {
@@ -86,6 +88,9 @@ export const tariffFormSchema = z
       ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['minimum_price_chf_per_kwh'] })
     }
     if (premium) {
+      if (!values.feed_in_settlement_confirmed) {
+        ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['feed_in_settlement_confirmed'] })
+      }
       for (const field of ['dynamic_source', 'rmp_source'] as const) {
         if (!values[field].trim()) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [field] })
       }
@@ -227,6 +232,7 @@ export const defaultTariffFormValues: TariffFormValues = {
   feed_in_pricing_mode: 'floor',
   rmp_source: '',
   feed_in_role: 'base',
+  feed_in_settlement_confirmed: false,
   is_new: true,
 }
 
@@ -265,6 +271,7 @@ export function mapTariffToFormValues(tariff: Tariff): TariffFormValues {
     feed_in_pricing_mode: tariff.feed_in_pricing_mode ?? 'floor',
     rmp_source: tariff.rmp_source ?? '',
     feed_in_role: tariff.feed_in_role ?? 'base',
+    feed_in_settlement_confirmed: false,
     is_new: false,
   }
 }
@@ -309,6 +316,7 @@ export function mapTariffFormValuesToInput(values: TariffFormValues, zevId: stri
     // Sent in full, so an edit that leaves feed-in pricing also leaves the
     // premium: a reference price only goes with premium mode, and a premium
     // tariff is always the base remuneration.
+    feed_in_settlement_confirmed: premium && values.feed_in_settlement_confirmed,
     feed_in_pricing_mode: premium ? 'statutory_premium' : 'floor',
     rmp_source: premium ? (values.rmp_source || null) : null,
     feed_in_role: isFeedInEnergy(values) && !premium ? values.feed_in_role : 'base',

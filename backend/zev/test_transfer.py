@@ -1146,7 +1146,7 @@ class DynamicTariffTransferTests(TestCase):
         zev = build_populated_zev(self.owner, meter_prefix="PREMIUM")
         market = DynamicTariffSource(
             label="Synthetic BFE day-ahead prices", url="https://example.invalid/market-prices",
-            api_version=DynamicApiVersion.BFE_MARKET_PRICE, tariff_type=EnergyType.FEED_IN, enabled=False,
+            api_version=DynamicApiVersion.BFE_MARKET_PRICE, tariff_type=EnergyType.FEED_IN, enabled=True,
         )
         # Only the BFE importer (Phase C) may create this source; tests bypass the gate.
         DynamicTariffSource.objects.bulk_create([market])
@@ -1159,6 +1159,7 @@ class DynamicTariffTransferTests(TestCase):
             zev=zev, name="Statutory feed-in", category=TariffCategory.ENERGY,
             billing_mode=BillingMode.ENERGY, energy_type=EnergyType.FEED_IN,
             valid_from=invoice.period_start, dynamic_source=market, rmp_source=reference,
+            feed_in_settlement_confirmed=True,
             feed_in_pricing_mode=FeedInPricingMode.STATUTORY_PREMIUM,
             minimum_price_chf_per_kwh=Decimal("0.06000"),
         )
@@ -1173,6 +1174,7 @@ class DynamicTariffTransferTests(TestCase):
 
         imported = Zev.objects.get(pk=result["zev_id"])
         restored = imported.tariffs.get(name=tariff.name)
+        self.assertTrue(restored.feed_in_settlement_confirmed)
         self.assertEqual(restored.feed_in_pricing_mode, FeedInPricingMode.STATUTORY_PREMIUM)
         self.assertEqual(restored.minimum_price_chf_per_kwh, Decimal("0.06000"))
         self.assertEqual((restored.dynamic_source_id, restored.rmp_source_id), (market.pk, reference.pk))
@@ -1181,6 +1183,50 @@ class DynamicTariffTransferTests(TestCase):
             {tariff.name: FeedInRole.BASE, "HKN": FeedInRole.ADD_ON},
         )
         evidence = imported.invoices.get(invoice_number=invoice.invoice_number).dynamic_evidence
+        self.assertCountEqual(evidence.values_list("source_id", flat=True), [market.pk, reference.pk])
+
+    def test_disabled_market_source_blocks_tariff_restore_but_preserves_invoice_history(self):
+        raw, tariff, market, reference, invoice = self._premium_archive()
+        DynamicTariffSource.objects.filter(pk=market.pk).update(enabled=False)
+        with self.assertRaises(ImportFailed) as ctx:
+            import_archive(io.BytesIO(raw), owner=self.importer)
+        failed = next(entry for entry in ctx.exception.errors if entry["label"] == tariff.name)
+        self.assertIn("dynamic_source", failed["errors"])
+
+        result = import_archive(io.BytesIO(raw), owner=self.importer, sections=["participants", "invoices"])
+        restored = Zev.objects.get(pk=result["zev_id"])
+        evidence = restored.invoices.get(invoice_number=invoice.invoice_number).dynamic_evidence
+        self.assertCountEqual(evidence.values_list("source_id", flat=True), [market.pk, reference.pk])
+
+    def _format_13(self, raw):
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            tariffs = json.loads(archive.read("tariffs.json"))
+        for entry in tariffs:
+            del entry["feed_in_settlement_confirmed"]
+        return as_format_version(raw, 13, replace={"tariffs.json": tariffs})
+
+    def test_format_13_imports_ordinary_tariffs_without_confirmation(self):
+        zev, source = self._zev_with_dynamic_tariff()
+        self._hkn_tariff(zev)
+        raw = self._format_13(export_and_clear(zev))
+        result = import_archive(io.BytesIO(raw), owner=self.importer)
+        tariffs = Tariff.objects.filter(zev_id=result["zev_id"])
+        self.assertTrue(tariffs.filter(dynamic_source=source).exists())
+        self.assertEqual(tariffs.get(name="HKN").feed_in_role, FeedInRole.ADD_ON)
+        self.assertFalse(tariffs.filter(feed_in_settlement_confirmed=True).exists())
+
+    def test_format_13_rejects_unconfirmed_premium_but_preserves_invoice_history(self):
+        raw, tariff, market, reference, invoice = self._premium_archive()
+        legacy = self._format_13(raw)
+        with self.assertRaises(ImportFailed) as ctx:
+            import_archive(io.BytesIO(legacy), owner=self.importer)
+        failed = next(entry for entry in ctx.exception.errors if entry["label"] == tariff.name)
+        self.assertIn("feed_in_settlement_confirmed", failed["errors"])
+
+        result = import_archive(io.BytesIO(legacy), owner=self.importer, sections=["participants", "invoices"])
+        restored = Zev.objects.get(pk=result["zev_id"])
+        self.assertFalse(restored.tariffs.exists())
+        evidence = restored.invoices.get(invoice_number=invoice.invoice_number).dynamic_evidence
         self.assertCountEqual(evidence.values_list("source_id", flat=True), [market.pk, reference.pk])
 
     def test_premium_tariff_with_a_monthly_reference_is_rejected(self):

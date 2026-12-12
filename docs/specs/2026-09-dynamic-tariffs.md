@@ -467,6 +467,8 @@ The single-invoice and bulk APIs return HTTP 409 with `code`, `error`,
 | Code | Extra fields | Resolution |
 |---|---|---|
 | `dynamic_price_gap` | `missing_at` (first uncovered instant in the reading) | Refresh the source or wait for the missing data |
+| `premium_reading_resolution` | No timestamp | Import 15-minute consumption and production readings for the community |
+| `premium_settlement_required` | No timestamp | Check the payment and allocation agreements and confirm them on the tariff |
 | `dynamic_price_overlap` | `overlap_at` (start of the conflicting point) | Ask an administrator to review the source |
 | `dynamic_reading_price_change` | `reading_at`, `price_changed_at` (first effective price change) | Import shorter readings if available or use a compatible tariff |
 | `dynamic_reading_interval_invalid` | `reading_at`, `reason` (`daily_start`, `unsupported_resolution`, or `outside_billing_window`) | Correct the reading start or resolution, or review invoice and tariff dates |
@@ -867,9 +869,8 @@ positive coverage and maintenance-link permissions.
   as complete or zero.
   `TariffVersionForm` also hides both the band editor and the fixed-price editor
   for a dynamic energy version. A feed-in version can also set a minimum.
-  It cannot change that source, but in statutory premium mode it offers the
-  same *Add quarterly reference* section for the quarterly reference price
-  ([feed-in premium spec](2026-11-feed-in-spot-premium.md) §7.2).
+  For the pricing model, source choices and settlement confirmation see
+  [feed-in premium spec §7](2026-11-feed-in-spot-premium.md).
 - **`VseTariffImportModal`** — a dynamic candidate's price cell shows a
   "Dynamic" badge, URL and explicit product input instead of a period list; the result view shows "Dynamic" in place of a billing-mode label for
   a tariff the apply step linked to a source.
@@ -975,7 +976,9 @@ its surrogate id, which means nothing on another instance. The importer
 get-or-creates the matching global source. A disabled source stays disabled
 when newly created on import (no backfill is queued for it). Reused sources
 keep destination settings; mismatches and disabled/failing state produce
-nonfatal warnings displayed in the transfer result. Price points and the
+warnings displayed in the transfer result. A restored tariff must meet
+[market-price eligibility rules](2026-11-feed-in-spot-premium.md) (§7.1).
+Price points and the
 `recovery_from` retry cursor never travel.
 
 The price **points do not travel**: they are a global series of tens of thousands
@@ -1003,8 +1006,8 @@ accepts version 1 static archives and legacy adapter-based dynamic descriptors.
 | `invoices/test_dynamic_evidence.py` | Frozen provenance after tariff mutation/deletion; legacy-refund refusal; migration backfill, interval-overlap, and exact-URL capability preflights; PostgreSQL barriers verify concurrent clear/overwrite waits for committed evidence or proceeds after rollback; equivalent billed-resolution no-op; price-use-timestamp bulk preflight including static-only resolution checks without price requirements, unused tariff types, non-zero percentage bases, and zero-percentage exclusion; UTC permissions; bounded migration batches |
 | `invoices/test_dynamic_pricing.py` | `DynamicSeries` bisection, `TariffResolver.price_at` (static and dynamic), the gap refusal, end-to-end `generate_invoice` (consumption, negative prices, percentage base, feed-in); statutory feed-in premium billing: the feed-in premium spec §10 example, reference and market-price coverage, coarse readings in the community totals, floor and spot-only modes, billed reference revision, local-sale value, an HKN add-on crediting beside the premium |
 | `invoices/test_dynamic_reading_coverage.py` | Single and bulk pricing of hourly CSV and Excel uploads, rate changes, missing tails, interior gaps, positive grid remainders, missing export prices, zero quantities and weights, assignment gaps, valid hourly and quarter-hour coverage, contractual floor equivalence in personal and community feed-in, dynamic grid percentage bases, informational feed-in comparison, cache isolation by resolution, Swiss DST daily intervals and tariff boundaries, misaligned daily starts and unrecognised resolutions refused by the pool check before pricing. |
-| `tariffs/test_feed_in_premium_api.py` | Statutory premium configuration: field errors through the tariff API, feed-in-only mode, the market-price source gate, writing and correcting the reference source, billed reference-source and delete guards, version and duplicate copies in both modes; `feed_in_role` written, limited to feed-in energy, refused on a premium tariff and kept by copies; the base-overlap guard from both sides, add-ons exempt, stacking unchanged without a premium tariff |
-| `tariffs/test_tariff_save_concurrency.py` | PostgreSQL overlap serialization ([premium spec](2026-11-feed-in-spot-premium.md) §6.1) |
+| `tariffs/test_feed_in_premium_api.py` | Statutory premium configuration: field errors through the tariff API, feed-in-only mode, the market-price source gate, writing and correcting the reference source, billed reference-source and delete guards, version and duplicate copies in both modes; `feed_in_role` written, limited to feed-in energy, refused on a premium tariff and kept by copies; the base-overlap guard from both sides, add-ons exempt, stacking unchanged without a premium tariff; fresh settlement confirmation, changed-reference minima and switching static or dynamic copies to premium |
+| `tariffs/test_tariff_save_concurrency.py` | PostgreSQL tariff and band writes ([billing spec §3.1](2026-03-tariffs-and-billing-engine.md)) |
 | `invoices/test_readiness.py::DynamicTariffPricingCoverageTests` | Full/partial/no coverage, type-masking, a priced static tariff not masking an unpriced dynamic one of its type, percentage-tariff coupling, DST, static→dynamic series versioning, and coverage checked regardless of category (a dynamic tariff filed under `grid_fees`) |
 | `invoices/test_readiness.py::PremiumTariffPricingCoverageTests` | A premium tariff needs both sources: covered with both, uncovered without a quarterly reference or with only a monthly point, only the unpublished quarter uncovered across a quarter boundary, market-price gaps still counted, neither gap masked by a priced HKN add-on, bulk readiness matching single periods across a quarter boundary |
 | `invoices/test_dynamic_tariff_pricing.py` | Duration weighting, bounded batches, version-specific dates, off-page grid lookup, flat/HT/NT/band fallback, nonpositive and unavailable bases, and static multi-band flags; `TestStatutoryPremiumSummary`: the last published quarter with its premium while the next is pending, market prices waiting for their quarter's reference price, a zero premium, a monthly reference refused as unavailable, a quarter missing inside the reference series not skipped, a reference price without market prices carrying no premium, missing market prices giving a partial average, a tariff starting mid-quarter, no published quarter within validity, and `quarter`/`premium_chf_per_kwh` in the tariff response |
@@ -1052,7 +1055,7 @@ Tests: `zev/test_seed_dynamic_tariff.py` and `zev/tests.py::SeedDemoEndToEndTest
 |---|---|
 | `screenshots/dynamic-fetch-errors.spec.ts` | Translated source summary, list issue tooltip and source administration (German); legacy fallback with the “Technical details” disclosure, a language switch without refetching, desktop/400px screenshots and console checks |
 | `tests/dynamic-sources.test.ts` | Source/energy-type helpers; discovery; paginated list; manual create; bounded history query; fetch queueing; typed clear request; typed source delete; the statutory premium's market-price and quarterly reference source filters; every API version named in every language (the aggregate expansion is served by the backend — see `test_dynamic_components.py`) |
-| `tests/tariff-feed-in-premium-form.test.ts` | Premium configuration and inheritance ([premium spec](2026-11-feed-in-spot-premium.md) §7.2) |
+| `tests/tariff-feed-in-premium-form.test.ts`, `tests/feed-in-pricing.test.ts` | Premium configuration and inheritance, capacity thresholds, rounding and settlement confirmation ([premium spec](2026-11-feed-in-spot-premium.md) §7.2) |
 | `tests/dynamic-source-form-modal.test.ts` | Two-step rendering, version-only choices, absence of provider choices, and discovered component/product selection |
 | `tests/vse-tariff-import.test.ts` (extended) | A dynamic candidate is selectable, offers no billing-mode choice, can be the pre-selected recommendation |
 | `tests/tariff-form-mapping.test.ts` (extended) | `dynamic_source` round-trips through the form, is dropped when billing mode is not energy, defaults to blank. Premium mode sends both sources and the base role. Floor mode clears the quarterly reference |
@@ -1060,7 +1063,8 @@ Tests: `zev/test_seed_dynamic_tariff.py` and `zev/tests.py::SeedDemoEndToEndTest
 Frontend `tests/import-warning-modals.test.ts` verifies that applied VSE
 warnings stay under their created tariff and transfer warnings remain visible
 until the result is closed. `tests/invoice-actions-hook.test.ts` covers
-structured single/bulk generation refusals, including `quarterly_rmp_missing`.
+structured single/bulk generation refusals, including `quarterly_rmp_missing`,
+`premium_settlement_required` and `premium_reading_resolution`.
 The source wizard test covers required product entry for empty v2 endpoints.
 
 ## 13. Risks and mitigations

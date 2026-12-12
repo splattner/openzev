@@ -14,6 +14,7 @@ from .vse_v2 import BILLABLE_UNIT as V2_BILLABLE_UNIT
 from .vse_v2 import TARIFF_TYPES as V2_TARIFF_TYPES
 from .vse_v2 import parse_tariff_response as parse_v2
 
+BFE_MARKET_PRICE_UNAVAILABLE = ("BFE day-ahead price import is not supported yet.", "bfe_market_price_unavailable")
 V2_PRODUCT_REQUIRED = "Version 2 price sources require a product name. Select or enter the operator's product name."
 
 @dataclass(frozen=True, order=True)

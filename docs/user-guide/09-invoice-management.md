@@ -421,7 +421,8 @@ For older hourly imports, see
 Concurrent generation requests for the same participant run in sequence.
 The regeneration rules below apply to overlapping billing periods.
 
-Price-source errors offer **Review tariffs**. Processing timeouts offer a status
+Price-source and settlement errors offer **Review tariffs**. Incompatible
+premium readings offer **Import meter readings**. Processing timeouts offer a status
 refresh. A batch with a known [dynamic pricing problem](07-tariff-configuration.md#reading-a-dynamic-tariffs-price)
 is stopped before it is queued.
 

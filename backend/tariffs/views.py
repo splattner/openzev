@@ -35,7 +35,7 @@ from .dynamic.services import (
 )
 from .importers.remote import TariffFetchError
 from .dynamic.vse_v1 import DynamicTariffResponseError
-from .models import BillingMode, EnergyType, Tariff, TariffPeriod, lock_tariff_writes
+from .models import BillingMode, EnergyType, FeedInPricingMode, Tariff, TariffPeriod, lock_tariff_writes
 from zev.scoping import ZevScopedQuerySetMixin
 from .serializers import (
     DynamicPriceHistoryQuerySerializer,
@@ -47,6 +47,7 @@ from .serializers import (
     TariffPeriodSerializer,
     TariffProgressionQuerySerializer,
     TariffSerializer,
+    apply_tariff_changes,
 )
 from .series import active_version, find_gaps, plan_new_version, series_key, sort_versions
 from .tasks import fetch_dynamic_prices
@@ -122,26 +123,23 @@ def _save_or_400(tariff) -> None:
 
 
 def _apply_price_overrides(tariff, data: dict) -> None:
-    """Carry explicit price overrides onto a copied tariff.
-
-    Absent keys leave the copied value in place; a new version that only shifts
-    its validity window should not have to restate its price. A percentage
-    tariff has no price of its own any more — only its bands do, which
-    ``_copy_or_replace_periods`` carries over — so ``percentage`` is no longer
-    read here even if a caller still sends it (``request.data`` is read
-    explicitly by this view, so DRF's own key-dropping does not apply).
-    """
-    for field in ('fixed_price_chf', 'minimum_price_chf_per_kwh'):
-        if field in data:
-            setattr(tariff, field, data[field])
+    """Apply explicit prices to a copy. Omitted fields keep their source values."""
+    changes = {key: data[key] for key in ('fixed_price_chf', 'minimum_price_chf_per_kwh') if key in data}
     fields = TariffSerializer().fields
-    for field in ('feed_in_pricing_mode', 'rmp_source', 'feed_in_role'):
+    overrides = ['feed_in_pricing_mode', 'rmp_source', 'feed_in_role', 'feed_in_settlement_confirmed', 'dynamic_source']
+    for field in overrides:
         if field in data:
             try:
-                value = fields[field].run_validation(data[field])
+                changes[field] = fields[field].run_validation(data[field])
             except DRFValidationError as exc:
                 raise DRFValidationError({field: exc.detail}) from exc
-            setattr(tariff, field, value)
+    mode = changes.get('feed_in_pricing_mode', tariff.feed_in_pricing_mode)
+    if mode == FeedInPricingMode.FLOOR and 'dynamic_source' in changes:
+        if getattr(changes['dynamic_source'], 'pk', None) != tariff.dynamic_source_id:
+            raise DRFValidationError({'dynamic_source': [error_detail(
+                "A floor copy keeps the original price source.", "floor_source_inherited",
+            )]})
+    apply_tariff_changes(tariff, changes)
 
 
 def _copied_feed_in_pricing(source) -> dict:

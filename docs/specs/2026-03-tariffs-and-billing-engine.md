@@ -191,9 +191,17 @@ Only what this spec's own algorithm needs to know:
 - Tariff create, update, and response fields include `feed_in_pricing_mode`
   (`floor` by default or `statutory_premium`) and nullable `rmp_source` (source
   UUID). Premium mode requires a positive minimum, a reserved BFE day-ahead
-  source and the quarterly PV or hydropower reference series. Tariff version
-  and duplication carry the mode, reference source and minimum in both modes. Public market-price
-  source configuration awaits the official importer (#804).
+  source and the quarterly PV or hydropower reference series. See the
+  [premium spec §7.1](2026-11-feed-in-spot-premium.md) for source eligibility,
+  inheritance and the production gate.
+- `feed_in_settlement_confirmed` is a boolean defaulting to false. Every
+  premium create, update, version or duplicate must affirm the agreement
+  for this ZEV to receive and distribute one common premium
+  (`premium_settlement_required`). Other modes clear the flag. A new
+  quarterly reference requires an explicit minimum. Premium copies accept
+  a BFE market source in `dynamic_source` and leave the original price
+  bands on the predecessor. The tariff API never carries confirmation
+  over to an edit or copy.
 - `feed_in_role` (`base` by default, or `add_on` for a supplement such as HKN,
   §4.5.2) is accepted only on feed-in energy tariffs (`add_on_feed_in_only`)
   and never on a premium tariff (`premium_add_on`). Version and duplication
@@ -882,6 +890,9 @@ during the premium tariff’s validity: consumption-meter imports and
 production-meter exports of every ZEV meter, assigned or not (ADR 0013).
 The period's resolution set answers this check for a full-period tariff or
 when all readings are quarter-hourly. Otherwise the tariff window is checked.
+Coarse readings yield `premium_reading_resolution`. A premium tariff without confirmed settlement
+yields `premium_settlement_required`, including an older record whose
+declaration defaults to false. Both abort generation and batch preflight.
 
 Generation records `InvoiceDynamicSourceEvidence` for each price source of
 every applicable dynamic tariff before committing. Premium tariffs retain
@@ -1505,8 +1516,10 @@ effective write capability, including for admins.
 For a feed-in energy tariff, the tariff form and the schedule/duplicate form
 also carry the statutory premium's pricing model, quarterly BFE reference price,
 statutory minimum and remuneration type (`feed_in_pricing_mode`, `rmp_source`,
-`minimum_price_chf_per_kwh`, `feed_in_role`). These controls stay hidden until a
-`bfe_market_price` source exists; their visibility, source filtering and payloads
+`minimum_price_chf_per_kwh`, `feed_in_role`). Both forms also offer a
+capacity-based minimum suggestion and require a fresh settlement declaration
+(`feed_in_settlement_confirmed`) in premium mode. The first switch to premium
+requires a `bfe_market_price` source. Visibility, filtering and payloads
 are specified in the [feed-in premium spec](2026-11-feed-in-spot-premium.md) §7.2,
 and their validation codes are translated like every other tariff code below.
 

@@ -203,6 +203,11 @@ class Tariff(models.Model):
         DynamicTariffSource, on_delete=models.PROTECT, null=True, blank=True,
         related_name="premium_tariffs", help_text="Quarterly reference price for the feed-in premium.",
     )
+    feed_in_settlement_confirmed = models.BooleanField(
+        default=False,
+        help_text="The grid operator pays the ZEV by agreement, all plants share the premium terms, "
+                  "and the agreed allocation pays each producer only once.",
+    )
     feed_in_role = models.CharField(max_length=10, choices=FeedInRole.choices, default=FeedInRole.BASE)
     # In floor mode, a floor under a fetched series, not a price of its own —
     # the greater of this and the fetched price is billed. Restricted to
@@ -241,21 +246,37 @@ class Tariff(models.Model):
         # percentage band carries a percentage. A band of one mode is
         # meaningless under the other, so switching modes with bands already
         # attached has to be rejected rather than leave bands nobody can price.
+        previous = None
         if not self._state.adding and self.pk:
-            try:
-                previous_mode = Tariff.objects.only("billing_mode").get(pk=self.pk).billing_mode
-            except Tariff.DoesNotExist:
-                previous_mode = None
-            if previous_mode is not None and previous_mode != self.billing_mode and self.periods.exists():
+            previous = Tariff.objects.only("billing_mode", "zev_id", "dynamic_source_id", "feed_in_pricing_mode").filter(
+                pk=self.pk,
+            ).first()
+            if previous and previous.billing_mode != self.billing_mode and self.periods.exists():
                 errors["billing_mode"] = model_error(
                     "Remove this tariff's bands before changing its billing mode.",
                     "remove_bands_for_mode",
                 )
 
+        if self.feed_in_pricing_mode != FeedInPricingMode.STATUTORY_PREMIUM:
+            self.feed_in_settlement_confirmed = False
+
         for field, message in (
             self._dynamic_source_errors() | self._feed_in_premium_errors() | self._feed_in_role_errors()
         ).items():
             errors.setdefault(field, message)
+
+        # Check eligibility when linking. Historical billing can still use stored prices.
+        retained = (
+            previous and previous.zev_id == self.zev_id and previous.dynamic_source_id == self.dynamic_source_id
+            and (self.feed_in_pricing_mode == FeedInPricingMode.FLOOR
+                 or previous.feed_in_pricing_mode == FeedInPricingMode.STATUTORY_PREMIUM)
+        )
+        if self.dynamic_source_id and not retained and DynamicTariffSource.objects.filter(
+            pk=self.dynamic_source_id, api_version=DynamicApiVersion.BFE_MARKET_PRICE, enabled=False,
+        ).exists():
+            errors["dynamic_source"] = model_error(
+                "Select an active BFE market price source.", "market_source_disabled",
+            )
 
         if self.dynamic_source_id and not self._state.adding and self.periods.exists():
             errors.setdefault(
@@ -347,6 +368,10 @@ class Tariff(models.Model):
             source = self.dynamic_source
         except DynamicTariffSource.DoesNotExist:
             return {"dynamic_source": model_error("This price series no longer exists.", "source_missing")}
+        if source.api_version == DynamicApiVersion.BFE_MARKET_PRICE and source.tariff_type != EnergyType.FEED_IN:
+            return {"dynamic_source": model_error(
+                "Select the BFE day-ahead market-price source.", "premium_market_source",
+            )}
         if source.api_version == DynamicApiVersion.V2_0_0 and not source.tariff_name.strip():
             return {"dynamic_source": model_error(V2_PRODUCT_REQUIRED, "product_required")}
         expected = ENERGY_TYPE_BY_DYNAMIC_TARIFF_TYPE.get(source.tariff_type)
@@ -377,6 +402,11 @@ class Tariff(models.Model):
             )} if self.rmp_source_id else {}
 
         errors = {}
+        if not self.feed_in_settlement_confirmed:
+            errors["feed_in_settlement_confirmed"] = model_error(
+                "Confirm the agreed community settlement and common eligibility for all installations.",
+                "premium_settlement_required",
+            )
         if self.billing_mode != BillingMode.ENERGY or self.energy_type != EnergyType.FEED_IN:
             errors["feed_in_pricing_mode"] = model_error(
                 "The statutory premium only applies to feed-in energy.", "premium_feed_in_only",

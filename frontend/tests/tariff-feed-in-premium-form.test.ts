@@ -37,7 +37,8 @@ const source = (id: string, overrides: Partial<DynamicTariffSource> = {}): Dynam
     ...overrides,
 })
 const operator = source('operator')
-const market = source('market', { api_version: 'bfe_market_price', url: 'https://www.bfe.admin.ch/market-prices', tariff_name: '' })
+const market = source('market', { api_version: 'bfe_market_price', url: 'https://example.invalid/market', tariff_name: '' })
+const disabledMarket = { ...market, enabled: false }
 const pv = source('rmp-pv', { api_version: 'bfe_rmp', url: QUARTERLY, tariff_name: 'pv' })
 const hydro = source('rmp-hydro', { api_version: 'bfe_rmp', url: QUARTERLY, tariff_name: 'wasserkraft' })
 const wind = source('rmp-wind', { api_version: 'bfe_rmp', url: QUARTERLY, tariff_name: 'windenergie' })
@@ -59,12 +60,11 @@ const premium = version({
 const cleanups: (() => void)[] = []
 afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
 
-async function render(element: ReactElement, sources: DynamicTariffSource[] | undefined) {
+function render(element: ReactElement, sources: DynamicTariffSource[] | undefined) {
     if (sources) vi.mocked(fetchDynamicTariffSources).mockResolvedValue(sources)
-    const { container } = await renderWithProviders(element, cleanups, client => {
+    return renderWithProviders(element, cleanups, client => {
         if (sources) client.setQueryData(queryKeys.tariffs.dynamicSources(), sources)
     })
-    return container
 }
 
 /** The field whose label reads `key`, the translation key under the identity `t`. */
@@ -83,6 +83,19 @@ async function choose(select: HTMLSelectElement, value: string) {
         select.value = value
         select.dispatchEvent(new Event('change', { bubbles: true }))
     })
+}
+
+async function selectPremiumSources(container: HTMLElement, reference: DynamicTariffSource) {
+    await choose(control(container, 'pages.tariffs.form.feedInPricingMode', 'select'), 'statutory_premium')
+    await choose(control(container, 'pages.tariffs.form.marketPriceSource', 'select'), market.id)
+    await choose(control(container, 'pages.tariffs.form.rmpSource', 'select'), reference.id)
+}
+
+async function confirmSettlement(container: HTMLElement) {
+    const checkbox = control<HTMLInputElement>(container, 'pages.tariffs.form.settlementConfirmation', 'input')
+    expect(checkbox.required).toBe(true)
+    expect(checkbox.checked).toBe(false)
+    await act(async () => { checkbox.click() })
 }
 
 async function submit(container: HTMLElement) {
@@ -123,18 +136,45 @@ async function createSource(container: HTMLElement, created: DynamicTariffSource
 
 async function tariffForm(sources: DynamicTariffSource[] | undefined, tariff: TariffVersion | null = version()) {
     const onSubmit = vi.fn()
-    const container = await render(createElement(TariffForm, {
+    const { container } = await render(createElement(TariffForm, {
         initialTariff: tariff ?? undefined, selectedZevId: 'z', onSubmit, onCancel: vi.fn(), onDirtyChange: vi.fn(),
     }), sources)
     return { container, onSubmit }
 }
 
 describe('TariffForm: statutory premium', () => {
-    it('shows neither the pricing model nor the remuneration type before a BFE market-price source exists', async () => {
-        const { container } = await tariffForm([operator, pv, hydro])
+    it('hides the premium and add-on options without an enabled market source', async () => {
+        const { container } = await tariffForm([operator, disabledMarket, pv, hydro])
+        expect(options(control(container, 'pages.tariffs.form.dynamicSource', 'select')).map(([id]) => id)).not.toContain(market.id)
         expect(field(container, 'pages.tariffs.form.feedInPricingMode')).toBeUndefined()
         expect(field(container, 'pages.tariffs.form.feedInRole')).toBeUndefined()
         expect(field(container, 'pages.tariffs.form.minimumPrice')).toBeDefined()
+    })
+
+    it('keeps the linked market and reference for a correction and warns about disabled refresh', async () => {
+        const { container, onSubmit } = await tariffForm([disabledMarket, { ...pv, enabled: false }], premium)
+        for (const key of ['marketPriceSource', 'rmpSource']) {
+            expect(field(container, `pages.tariffs.form.${key}`)?.textContent).toContain('importDiagnostics.source_disabled')
+        }
+        await confirmSettlement(container)
+        await submit(container)
+        await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+        expect(onSubmit.mock.calls[0][0]).toMatchObject({ dynamic_source: market.id, rmp_source: pv.id })
+    })
+
+    it('clears incompatible pricing when a draft leaves feed-in', async () => {
+        const { container } = await tariffForm(allSources, null)
+        const energyType = control<HTMLSelectElement>(container, 'pages.tariffs.form.energyType', 'select')
+        await choose(energyType, 'feed_in')
+        await choose(control(container, 'pages.tariffs.form.feedInRole', 'select'), 'add_on')
+        await selectPremiumSources(container, pv)
+        await choose(energyType, 'grid')
+        expect(control<HTMLSelectElement>(container, 'pages.tariffs.form.dynamicSource', 'select').value).toBe('')
+        await choose(energyType, 'feed_in')
+        expect(control<HTMLSelectElement>(container, 'pages.tariffs.form.feedInPricingMode', 'select').value).toBe('floor')
+        expect(control<HTMLSelectElement>(container, 'pages.tariffs.form.feedInRole', 'select').value).toBe('base')
+        await choose(control(container, 'pages.tariffs.form.feedInPricingMode', 'select'), 'statutory_premium')
+        expect(control<HTMLSelectElement>(container, 'pages.tariffs.form.rmpSource', 'select').value).toBe('')
     })
 
     it('puts the pricing model before the source picker and offers only BFE sources for the premium', async () => {
@@ -162,24 +202,25 @@ describe('TariffForm: statutory premium', () => {
 
     it('sends the premium with both BFE sources and the statutory minimum', async () => {
         const { container, onSubmit } = await tariffForm(allSources)
-        await choose(control(container, 'pages.tariffs.form.feedInPricingMode', 'select'), 'statutory_premium')
-        await choose(control(container, 'pages.tariffs.form.marketPriceSource', 'select'), 'market')
-        await choose(control(container, 'pages.tariffs.form.rmpSource', 'select'), 'rmp-hydro')
-        await act(async () => setInputValue(control(container, 'pages.tariffs.form.statutoryMinimum', 'input'), '0.06000'))
+        await selectPremiumSources(container, hydro)
+        await act(async () => setInputValue(control(container, 'pages.tariffs.form.hydroCapacity', 'input'), '12'))
+        expect(control<HTMLInputElement>(container, 'pages.tariffs.form.statutoryMinimum', 'input').value).toBe('0.12000')
+        await confirmSettlement(container)
         await submit(container)
 
         await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
         expect(onSubmit.mock.calls[0][0]).toMatchObject({
             dynamic_source: 'market', feed_in_pricing_mode: 'statutory_premium', rmp_source: 'rmp-hydro',
-            minimum_price_chf_per_kwh: '0.06000', feed_in_role: 'base',
+            minimum_price_chf_per_kwh: '0.12000', feed_in_role: 'base', feed_in_settlement_confirmed: true,
         })
     })
 
     it('does not save a premium without its reference price', async () => {
         const { container, onSubmit } = await tariffForm(allSources, { ...premium, rmp_source: null })
         expect(control<HTMLSelectElement>(container, 'pages.tariffs.form.rmpSource', 'select').required).toBe(true)
+        await confirmSettlement(container)
         await submit(container)
-        expect(container.querySelector('[role="alert"]')?.textContent).toBe('Wählen Sie einen vierteljährlichen BFE-Referenzmarktpreis.')
+        expect(container.querySelector('[role="alert"]')?.textContent).toBe(de.pages.tariffs.apiErrors.premiumQuarterlySource)
         expect(onSubmit).not.toHaveBeenCalled()
     })
 
@@ -187,6 +228,7 @@ describe('TariffForm: statutory premium', () => {
         const { container, onSubmit } = await tariffForm([operator, market], { ...premium, rmp_source: null })
         expect(field(container, 'pages.tariffs.form.rmpSource')?.textContent).toContain('pages.tariffs.form.rmpSourceMissing')
         await createSource(container, pv)
+        await confirmSettlement(container)
         // The market price it is priced from stays.
         expect(control<HTMLSelectElement>(container, 'pages.tariffs.form.marketPriceSource', 'select').value).toBe('market')
         await submit(container)
@@ -203,12 +245,13 @@ describe('TariffForm: statutory premium', () => {
         await choose(control(container, 'pages.tariffs.form.feedInPricingMode', 'select'), 'floor')
         expect(field(container, 'pages.tariffs.form.rmpSource')).toBeUndefined()
         expect(container.textContent).not.toContain('pages.tariffs.form.feedInAddOnHint')
+        expect(field(container, 'pages.tariffs.form.settlementConfirmation')).toBeUndefined()
         expect(control<HTMLSelectElement>(container, 'pages.tariffs.form.dynamicSource', 'select').value).toBe('market')
         await submit(container)
 
         await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
         expect(onSubmit.mock.calls[0][0]).toMatchObject({
-            dynamic_source: 'market', feed_in_pricing_mode: 'floor', rmp_source: null, minimum_price_chf_per_kwh: '0.06000',
+            feed_in_settlement_confirmed: false, dynamic_source: 'market', feed_in_pricing_mode: 'floor', rmp_source: null, minimum_price_chf_per_kwh: '0.06000',
         })
     })
 
@@ -234,21 +277,65 @@ async function versionForm(sources: DynamicTariffSource[] | undefined, from: Tar
     const onSubmitDuplicate = vi.fn()
     const series: TariffSeries = { zev: 'z', name: from.name, category: 'energy', billing_mode: 'energy', energy_type: 'feed_in',
         version_count: 1, active_version_id: from.id, gaps: [], versions: [from] }
-    const container = await render(createElement(TariffVersionForm, {
+    const { container, client } = await render(createElement(TariffVersionForm, {
         dialog: { kind, series, source: from }, settings, isPending: false, onCancel: vi.fn(), onDirtyChange: vi.fn(),
         onSubmitNewVersion, onSubmitDuplicate, onSubmitRename: vi.fn(),
     }), sources)
-    return { container, onSubmitNewVersion, onSubmitDuplicate }
+    return { container, client, onSubmitNewVersion, onSubmitDuplicate }
 }
 
 describe('TariffVersionForm: statutory premium', () => {
+    it('does not silently inherit a disabled market price on a new version', async () => {
+        const { container, onSubmitNewVersion } = await versionForm([disabledMarket, pv], premium)
+        expect(container.textContent).toContain('pages.tariffs.form.marketPriceUnavailable')
+        expect(container.textContent).not.toContain('common.retry')
+        const mode = control<HTMLSelectElement>(container, 'pages.tariffs.form.feedInPricingMode', 'select')
+        expect(mode.matches(':disabled')).toBe(false)
+        await confirmSettlement(container)
+        await submit(container)
+        expect(onSubmitNewVersion).not.toHaveBeenCalled()
+        await choose(mode, 'floor')
+        expect(container.textContent).toContain(de.pages.tariffs.apiErrors.marketSourceDisabled)
+        await submit(container)
+        expect(onSubmitNewVersion).not.toHaveBeenCalled()
+    })
+
+    it('requires an explicit active replacement when duplicating a disabled premium source', async () => {
+        const replacement = { ...market, id: 'other', label: 'Other' }
+        const { container, onSubmitDuplicate } = await versionForm([disabledMarket, replacement, pv], premium, 'duplicate')
+        await act(async () => setInputValue(control(container, 'pages.tariffs.form.name', 'input'), 'Copy'))
+        const picker = control<HTMLSelectElement>(container, 'pages.tariffs.form.marketPriceSource', 'select')
+        expect(options(picker).map(([id]) => id)).toEqual(['', replacement.id])
+        expect(picker.value).toBe('')
+        await confirmSettlement(container)
+        await submit(container)
+        expect(onSubmitDuplicate).not.toHaveBeenCalled()
+        await choose(picker, replacement.id)
+        await confirmSettlement(container)
+        await submit(container)
+        expect(onSubmitDuplicate.mock.calls[0][1]).toMatchObject({ dynamic_source: replacement.id, rmp_source: pv.id })
+    })
+
+    it('keeps a draft add-on visible after the last market source disappears', async () => {
+        const { container, client, onSubmitNewVersion } = await versionForm(allSources, version())
+        await choose(control(container, 'pages.tariffs.form.feedInRole', 'select'), 'add_on')
+        await act(async () => { client.setQueryData(queryKeys.tariffs.dynamicSources(), [operator, pv]) })
+        await waitForCondition(() => !field(container, 'pages.tariffs.form.feedInPricingMode'), 'source refresh')
+        expect(control<HTMLSelectElement>(container, 'pages.tariffs.form.feedInRole', 'select').value).toBe('add_on')
+        await submit(container)
+        expect(onSubmitNewVersion.mock.calls[0][1]).toMatchObject({ feed_in_role: 'add_on' })
+    })
+
     it('schedules the premium on a tariff priced from BFE’s market price', async () => {
         const from = version({ id: 'spot', dynamic_source: 'market', minimum_price_chf_per_kwh: '0.06000' })
         const { container, onSubmitNewVersion } = await versionForm(allSources, from)
         await choose(control(container, 'pages.tariffs.form.feedInPricingMode', 'select'), 'statutory_premium')
         expect(options(control(container, 'pages.tariffs.form.rmpSource', 'select')).map(([value]) => value)).toEqual(['', 'rmp-pv', 'rmp-hydro'])
         await choose(control(container, 'pages.tariffs.form.rmpSource', 'select'), 'rmp-pv')
+        expect(control<HTMLInputElement>(container, 'pages.tariffs.form.statutoryMinimum', 'input').value).toBe('')
+        await act(async () => setInputValue(control(container, 'pages.tariffs.form.pvCapacity', 'input'), '24'))
         expect(field(container, 'pages.tariffs.form.feedInRole')).toBeUndefined()
+        await confirmSettlement(container)
         await submit(container)
 
         expect(onSubmitNewVersion).toHaveBeenCalledOnce()
@@ -263,11 +350,14 @@ describe('TariffVersionForm: statutory premium', () => {
         await choose(control(container, 'pages.tariffs.form.feedInPricingMode', 'select'), 'statutory_premium')
         expect(field(container, 'pages.tariffs.form.rmpSource')?.textContent).toContain('pages.tariffs.form.rmpSourceMissing')
         await createSource(container, hydro)
+        await act(async () => setInputValue(control(container, 'pages.tariffs.form.hydroCapacity', 'input'), '24'))
+        await confirmSettlement(container)
         await submit(container)
 
         expect(onSubmitNewVersion).toHaveBeenCalledOnce()
         expect(onSubmitNewVersion.mock.calls[0]).toEqual(['spot', expect.objectContaining({
-            feed_in_pricing_mode: 'statutory_premium', rmp_source: 'rmp-hydro',
+            dynamic_source: market.id, feed_in_pricing_mode: 'statutory_premium', rmp_source: 'rmp-hydro',
+            minimum_price_chf_per_kwh: '0.12000',
         })])
     })
 
@@ -286,18 +376,50 @@ describe('TariffVersionForm: statutory premium', () => {
         })
     })
 
-    it('offers no premium on an operator series, but the remuneration type once BFE’s market price exists', async () => {
-        const { container, onSubmitNewVersion } = await versionForm([operator, market], version())
-        expect(field(container, 'pages.tariffs.form.feedInPricingMode')).toBeUndefined()
+    it.each(['new-version', 'duplicate'] as const)('switches a static or operator tariff to BFE on %s', async kind => {
+        const from = kind === 'duplicate' ? version({ minimum_price_chf_per_kwh: '0.05000' }) : version({
+            dynamic_source: null,
+            periods: [{ id: 'band', tariff: 'feed-in', period_type: 'flat', price_chf_per_kwh: '0.05000' }],
+        })
+        const { container, onSubmitNewVersion, onSubmitDuplicate } = await versionForm(allSources, from, kind)
+        const onSubmit = kind === 'duplicate' ? onSubmitDuplicate : onSubmitNewVersion
+        if (kind === 'duplicate') await act(async () => setInputValue(control(container, 'pages.tariffs.form.name', 'input'), 'Solar'))
+        await choose(control(container, 'pages.tariffs.form.feedInPricingMode', 'select'), 'statutory_premium')
+        const picker = control<HTMLSelectElement>(container, 'pages.tariffs.form.marketPriceSource', 'select')
+        expect(options(picker).map(([id]) => id)).toEqual(['', market.id])
+        expect(picker.value).toBe('')
+        expect(container.querySelector('.tariff-version-price-list')).toBeNull()
+        await choose(control(container, 'pages.tariffs.form.rmpSource', 'select'), pv.id)
+        await act(async () => setInputValue(control(container, 'pages.tariffs.form.pvCapacity', 'input'), '12'))
+        await confirmSettlement(container)
+        await submit(container)
+        expect(onSubmit).not.toHaveBeenCalled()
+
+        await choose(picker, market.id)
+        await confirmSettlement(container)
+        await submit(container)
+        const payload = onSubmit.mock.calls[0][1]
+        expect(payload).toMatchObject({
+            dynamic_source: market.id, rmp_source: pv.id, minimum_price_chf_per_kwh: '0.06000',
+            feed_in_pricing_mode: 'statutory_premium', feed_in_role: 'base', feed_in_settlement_confirmed: true,
+        })
+        expect(payload).not.toHaveProperty('periods')
+    })
+
+    it('restores the operator price and leaves its source untouched when switching back', async () => {
+        const { container, onSubmitNewVersion } = await versionForm(allSources, version({ minimum_price_chf_per_kwh: '0.05000' }))
+        await selectPremiumSources(container, hydro)
+        await act(async () => setInputValue(control(container, 'pages.tariffs.form.hydroCapacity', 'input'), '24'))
+        await choose(control(container, 'pages.tariffs.form.feedInPricingMode', 'select'), 'floor')
         await choose(control(container, 'pages.tariffs.form.feedInRole', 'select'), 'add_on')
         await submit(container)
 
-        expect(onSubmitNewVersion).toHaveBeenCalledOnce()
         const payload = onSubmitNewVersion.mock.calls[0][1]
-        expect(payload.feed_in_role).toBe('add_on')
-        // Omitted, so the copy keeps the source version's pricing model.
-        expect(payload).not.toHaveProperty('feed_in_pricing_mode')
-        expect(payload).not.toHaveProperty('rmp_source')
+        expect(payload).toMatchObject({
+            feed_in_role: 'add_on', feed_in_pricing_mode: 'floor', rmp_source: null,
+            feed_in_settlement_confirmed: false, minimum_price_chf_per_kwh: '0.05000',
+        })
+        expect(payload).not.toHaveProperty('dynamic_source')
     })
 
     it('leaves the version form as it was before BFE’s market price exists', async () => {
@@ -375,4 +497,90 @@ it('lets a duplicate inherit pricing when no market source is configured', async
     await act(async () => setInputValue(control(container, 'pages.tariffs.form.name', 'input'), 'Copy'))
     await submit(container)
     expect(onSubmitDuplicate.mock.calls[0][1]).not.toHaveProperty('feed_in_pricing_mode')
+})
+
+const savedPremium = version({
+    dynamic_source: market.id, rmp_source: pv.id, minimum_price_chf_per_kwh: '0.06000',
+    feed_in_pricing_mode: 'statutory_premium', feed_in_settlement_confirmed: true,
+})
+
+describe('Feed-in settlement', () => {
+    it('puts the energy type before the pricing model and calculates a new tariff with a manual override', async () => {
+        const { container, onSubmit } = await tariffForm(allSources, null)
+        await act(async () => setInputValue(control(container, 'pages.tariffs.form.name', 'input'), 'Solar'))
+        await choose(control(container, 'pages.tariffs.form.energyType', 'select'), 'feed_in')
+        const labels = [...container.querySelectorAll('label > span')].map(span => span.textContent)
+        expect(labels.indexOf('pages.tariffs.form.energyType')).toBeLessThan(labels.indexOf('pages.tariffs.form.feedInPricingMode'))
+        await selectPremiumSources(container, pv)
+        await act(async () => setInputValue(control(container, 'pages.tariffs.form.pvCapacity', 'input'), '70'))
+        await choose(control(container, 'pages.tariffs.form.selfConsumption', 'select'), 'yes')
+        const minimum = control<HTMLInputElement>(container, 'pages.tariffs.form.statutoryMinimum', 'input')
+        expect(minimum.value).toBe('0.02571')
+        await submit(container)
+        expect(onSubmit).not.toHaveBeenCalled()
+        expect(container.querySelector('[role="alert"]')?.textContent).toBe(de.pages.tariffs.apiErrors.premiumSettlementRequired)
+        await confirmSettlement(container)
+        await act(async () => setInputValue(minimum, '0.02572'))
+        await confirmSettlement(container)
+        await submit(container)
+        await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledOnce())
+        expect(onSubmit.mock.calls[0][0]).toMatchObject({
+            minimum_price_chf_per_kwh: '0.02572', feed_in_settlement_confirmed: true, feed_in_role: 'base',
+        })
+    })
+
+    it('keeps decimal capacity boundaries exact and rejects ineligible installations', async () => {
+        const { container, onSubmit } = await tariffForm(allSources, savedPremium)
+        const capacity = control<HTMLInputElement>(container, 'pages.tariffs.form.pvCapacity', 'input')
+        const minimum = control<HTMLInputElement>(container, 'pages.tariffs.form.statutoryMinimum', 'input')
+        await act(async () => setInputValue(capacity, '29.99999999999999999'))
+        expect(minimum.value).toBe('0.06000')
+        expect(field(container, 'pages.tariffs.form.selfConsumption')).toBeUndefined()
+        await act(async () => setInputValue(capacity, '30'))
+        await choose(control(container, 'pages.tariffs.form.selfConsumption', 'select'), 'no')
+        expect(minimum.value).toBe('0.06200')
+        await choose(control(container, 'pages.tariffs.form.selfConsumption', 'select'), 'yes')
+        expect(minimum.value).toBe('0.06000')
+        await act(async () => setInputValue(capacity, '150'))
+        expect(capacity.validationMessage).toBe('pages.tariffs.form.capacityIneligible')
+        expect(minimum.value).toBe('')
+        await act(async () => setInputValue(minimum, '0.06'))
+        await confirmSettlement(container)
+        await submit(container)
+        expect(onSubmit).not.toHaveBeenCalled()
+    })
+
+    it.each(['edit', 'new-version', 'duplicate'] as const)('requires fresh confirmation for %s', async kind => {
+        const form = kind === 'edit' ? await tariffForm(allSources, savedPremium) : await versionForm(allSources, savedPremium, kind)
+        const { container } = form
+        const submitAction = 'onSubmit' in form ? form.onSubmit : kind === 'duplicate' ? form.onSubmitDuplicate : form.onSubmitNewVersion
+        if (kind === 'duplicate') await act(async () => setInputValue(control(container, 'pages.tariffs.form.name', 'input'), 'Solar'))
+        await submit(container)
+        expect(submitAction).not.toHaveBeenCalled()
+        expect(document.activeElement).toBe(control(container, 'pages.tariffs.form.settlementConfirmation', 'input'))
+        expect(container.querySelector('[role="alert"]')?.textContent).toBe(de.pages.tariffs.apiErrors.premiumSettlementRequired)
+        await confirmSettlement(container)
+        expect(container.querySelector('[role="alert"]')).toBeNull()
+        await submit(container)
+        await vi.waitFor(() => expect(submitAction).toHaveBeenCalledOnce())
+        expect(submitAction.mock.calls[0].at(-1)).toMatchObject({ feed_in_settlement_confirmed: true })
+    })
+
+    it('keeps the add-on role but asks again for confirmation when a version leaves premium mode', async () => {
+        const { container, onSubmitNewVersion } = await versionForm(allSources, version({ dynamic_source: market.id, feed_in_role: 'add_on' }))
+        await choose(control(container, 'pages.tariffs.form.feedInPricingMode', 'select'), 'statutory_premium')
+        await confirmSettlement(container)
+        await choose(control(container, 'pages.tariffs.form.feedInPricingMode', 'select'), 'floor')
+        await submit(container)
+        expect(onSubmitNewVersion.mock.calls[0][1]).toMatchObject({ feed_in_role: 'add_on', feed_in_settlement_confirmed: false })
+    })
+
+    it('prevents a prior PV minimum from carrying over to hydro via floor mode', async () => {
+        const { container } = await tariffForm(allSources, savedPremium)
+        await choose(control(container, 'pages.tariffs.form.feedInPricingMode', 'select'), 'floor')
+        await choose(control(container, 'pages.tariffs.form.feedInPricingMode', 'select'), 'statutory_premium')
+        await choose(control(container, 'pages.tariffs.form.rmpSource', 'select'), hydro.id)
+        expect(control<HTMLInputElement>(container, 'pages.tariffs.form.statutoryMinimum', 'input').value).toBe('')
+    })
+
 })

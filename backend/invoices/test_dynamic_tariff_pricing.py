@@ -421,7 +421,7 @@ class TestStatutoryPremiumSummary:
     def sources(self):
         market = DynamicTariffSource(
             label="Synthetic BFE day-ahead prices", url="https://example.invalid/bfe-market-prices",
-            api_version=DynamicApiVersion.BFE_MARKET_PRICE, tariff_type=EnergyType.FEED_IN, enabled=False,
+            api_version=DynamicApiVersion.BFE_MARKET_PRICE, tariff_type=EnergyType.FEED_IN, enabled=True,
         )
         # Only the BFE importer (Phase C) may create this source; tests bypass the gate.
         DynamicTariffSource.objects.bulk_create([market])
@@ -435,6 +435,7 @@ class TestStatutoryPremiumSummary:
     def premium_tariff(market, reference, valid_from=date(2026, 10, 1), **overrides) -> Tariff:
         return dynamic_tariff(
             factories.ZevFactory(), market, name="Export", energy_type=EnergyType.FEED_IN,
+            feed_in_settlement_confirmed=True,
             valid_from=valid_from, feed_in_pricing_mode=FeedInPricingMode.STATUTORY_PREMIUM,
             rmp_source=reference, minimum_price_chf_per_kwh=Decimal("0.06000"), **overrides,
         )

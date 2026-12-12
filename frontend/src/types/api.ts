@@ -1165,6 +1165,7 @@ export interface Tariff {
     rmp_source?: string | null
     /** Feed-in energy only: `add_on` (e.g. HKN) credits beside the base remuneration. */
     feed_in_role?: FeedInRole
+    feed_in_settlement_confirmed?: boolean
     /** Bounded, duration-weighted display summary for the fetched series. */
     dynamic_price_summary?: DynamicPriceSummary | null
     /** Shared document/display grid base at today clamped to this version's validity. */
@@ -1204,6 +1205,7 @@ export interface TariffInput {
     feed_in_pricing_mode?: 'floor' | 'statutory_premium'
     rmp_source?: string | null
     feed_in_role?: FeedInRole
+    feed_in_settlement_confirmed?: boolean
 }
 
 /**
@@ -1455,12 +1457,15 @@ export interface TariffProgression {
  */
 export interface TariffVersionInput {
     valid_from: string
+    /** Set the BFE market price when switching a feed-in tariff to the premium. */
+    dynamic_source?: string
     fixed_price_chf?: string | null
     minimum_price_chf_per_kwh?: string | null
     /** Omitted mode, reference source and role are copied from the source version. */
     feed_in_pricing_mode?: 'floor' | 'statutory_premium'
     rmp_source?: string | null
     feed_in_role?: FeedInRole
+    feed_in_settlement_confirmed?: boolean
     periods?: Array<Omit<TariffPeriodInput, 'tariff'>>
 }
 
