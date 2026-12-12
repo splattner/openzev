@@ -271,6 +271,7 @@ export const fr = {
     invoice: {
         totalRevenue: 'Revenu total',
         statusBreakdown: 'Répartition du statut des factures',
+        statusShareHint: 'Part de toutes les factures, y compris les factures annulées.',
         status: {
             label: 'Statut',
             draft: 'Brouillon',
