@@ -18,7 +18,8 @@
 This document is the accepted reference for UI patterns and usability rules.
 Acceptance establishes the design contract; it does not mean every existing
 screen already complies. The usability rules in §10.3 apply to new and changed
-UI, with the remaining existing-screen audit tracked in §11 phase 9. They
+UI. The [phase 9 audit](2026-12-usability-audit.md) records the existing
+screens reviewed, applicable rules, exceptions and outstanding checks. The rules
 supersede conflicting general guidance in the management-page reference spec.
 Baseline specs and the user guide continue to describe shipped behaviour until
 the relevant implementation changes land.
@@ -301,9 +302,7 @@ persist every form by default.
 Reopen the decision when a caller needs to deep-link into "start an import", or
 when a flow gains state that outlives one request (a queued import job, a
 retained file). That case needs the recovery specification this section asks
-for, and a page only if the storage or the URL calls for one. The import
-wizard's `xl` width has not been re-checked by screenshot at desktop and ~400px
-for this decision.
+for, and a page only if the storage or the URL calls for one.
 
 ## 7. Shared components
 
@@ -713,7 +712,7 @@ matching user-guide chapter; regenerate guide screenshots as a set.
 | 6 | **Label and count sweep:** overview status decoration, decorative counts, generic pills, actionable issues, billing's narrow labels | §10.1 holds on every screen audited |
 | 7 | **Buttons and inline styles:** stray variants, missing `button` class, static `style={{}}` into CSS | Two stray forms gone; no static presentation in `style` where a class exists |
 | 8 | **Invoice labels** ([spec](2026-10-audience-specific-invoice-labels.md)) | Per that spec |
-| 9 | **Usability audit (planned):** audit existing screens against all twelve rules in §10.3, including icon labels, legends, terminology and ineffective controls; migrate in scoped UI changes | Each audited screen records applicable rules and any justified exception; affected baseline specs and user-guide chapters reflect the shipped changes; desktop, narrow-layout and keyboard checks pass |
+| 9 | [Usability audit](2026-12-usability-audit.md) across all twelve rules in §10.3. The audit records desktop, narrow-layout and keyboard evidence and remaining limits. | Each audited screen records applicable rules and any justified exception; affected baseline specs and user-guide chapters reflect the shipped changes; desktop, narrow-layout and keyboard checks pass |
 
 ### Risks
 

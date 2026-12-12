@@ -1257,11 +1257,11 @@ contracts are unchanged.
   secondary. The PDF frame's bars (`.pdf-preview-actions`,
   `.pdf-preview-link`) are paper strips around the document.
 - Metering points (`features/meteringPoints/*`): buildings are sheets, meters
-  are rows. Named issue badges appear beside the affected facts; full data-health
-  details remain in the expanded row.
+  are rows. Named issues sit beside the affected facts. Expanded rows show
+  data-health details. Only management readers get links to Data quality.
   - **Building sheet** (`.metering-sheet` + `.building-group`; one per building, for one
     building as for several): a plain header on the sheet with a hairline below it
-    (`BuildingHeader`): name, address, EGID, landowners and the meter count.
+    (`BuildingHeader`) with the name, address, EGID and landowners, without a decorative icon.
     Managers can edit the building, add a metering point or delete an empty building.
     The header is not a toggle: buildings do not fold. A role that has no buildings loaded
     (participants), or a community whose buildings have not arrived yet, gets one plain sheet
@@ -1276,7 +1276,8 @@ contracts are unchanged.
     meter type only as a muted icon before the ID (`.metering-point-type`; its
     name is the tooltip and the `aria-label`; one quiet legend line below the
     sheets, `MeteringPointTypeLegend`, pairs each icon with its name for the types
-    on the page, `pages.meteringPoints.typeLegend` labelling the list), the holder (name, "+N" for further current
+    on the page and explains the triangle when an issue appears,
+    `pages.meteringPoints.typeLegend` labelling the list), the holder (name, "+N" for further current
     holders, "since", Community badge, "N earlier"; an upcoming-only holder
     shows its Upcoming badge), the last reading's date ("Never") and a compact
     action cluster of standard outlined square secondary controls: Chart link, `⋯` menu (Assign participant, Edit, Delete data,
@@ -1316,14 +1317,22 @@ contracts are unchanged.
   - Narrow sheets (container width ≤43rem, independent of viewport/sidebar width): the row is two columns (title, actions) with
     the holder and last reading beneath; the details stack. Sortable headings stay
     visible; the Actions header remains visually hidden and available to assistive technology.
-- Imports: the start sheet uses `.card-header` (title + actions) with the
-  description below; "Delete imports" is the quiet destructive button.
+- Import history uses a single filter and action toolbar above the table.
+  **Delete imports** is the quiet destructive button. An empty history
+  offers **New Import** once, in the empty state, to writers.
+- Repeated warning indicators have a visible **Needs attention** key.
+  Put the list and its key in one `.issue-scope`. The scope sets
+  `--issue-legend-display` to `inline-flex` when it contains `.issue-text`
+  outside hidden elements and closed disclosures, otherwise `none`.
+  `IssueLegend` and the metering type key use this same visibility rule.
+  Each message names the specific problem.
 - Feasibility: the system sheet's mode select moved out of the `h3` into a
   `.card-header` (`select.select-compact`, labelled by the new
   `pages.feasibility.form.energyInputModeLabel` key in all four locales); chart
   titles use `.section-title`.
-- Admin accounts: the filter panel is no longer a sheet. Admin invoices: the
-  delete action is compact (quiet destructive).
+- Admin accounts use inline filters. The admin credentials list hides filters
+  when the unfiltered inventory is empty. The admin invoice delete control
+  is a compact danger icon with the invoice number and community in its name and tooltip.
 - Overview: period cards (`.overview-period-card`) are plain sheets like the
   current-period row, without a coloured top edge or status pill. Warning colours
   follow the [invoice lifecycle severity rules](2026-03-invoice-lifecycle-and-communication.md#94-manager-overview-and-billing-email-delivery).
