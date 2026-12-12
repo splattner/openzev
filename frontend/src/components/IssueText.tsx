@@ -1,8 +1,20 @@
 import type { ReactNode } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
+import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import './IssueText.css'
+
+/** Place the key and the rows it describes in one issue-scope. */
+export function IssueLegend() {
+    const { t } = useTranslation()
+    return (
+        <span className="issue-legend muted">
+            <FontAwesomeIcon icon={faTriangleExclamation} fixedWidth aria-hidden="true" />
+            {t('common.needsAttention')}
+        </span>
+    )
+}
 
 export type IssueTextProps = {
     children: ReactNode

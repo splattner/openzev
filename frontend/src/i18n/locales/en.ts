@@ -204,6 +204,7 @@ export const en = {
         participantDescription: 'Your consumption and your share from the ZEV.',
     },
     common: {
+        needsAttention: 'Needs attention',
         clearFilter: 'Clear filter',
         copy: 'Copy',
         copied: 'Copied to the clipboard.',
@@ -2191,7 +2192,6 @@ export const en = {
             summaryLabel: 'Participant summary',
             summary: {
                 active: 'Current & upcoming',
-                attention: 'Needs attention',
                 noMetering: 'No metering point',
             },
             filters: {
@@ -3113,7 +3113,6 @@ export const en = {
             moreActionsFor: 'More actions for {{meterId}}',
             deleteNeedsNoHistory: 'Not possible while it has readings or a connected energy source.',
             summary: {
-                attention: 'Needs attention',
                 total: 'All',
                 active: 'Active',
                 inactive: 'Inactive',
@@ -3236,7 +3235,7 @@ export const en = {
                 behindMeterGeneration: 'Generation behind the meter (surplus metering)',
                 behindMeterGenerationHelp: 'Tick this when a PV system sits behind this meter, so the meter only records the surplus fed in and the grid draw.',
             },
-            typeLegend: 'Meter type',
+            typeLegend: 'Metering point symbols',
             meterTypes: {
                 consumption: 'Consumption',
                 production: 'Production',

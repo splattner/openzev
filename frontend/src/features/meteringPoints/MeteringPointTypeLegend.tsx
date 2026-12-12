@@ -1,11 +1,12 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { faTriangleExclamation } from '@fortawesome/free-solid-svg-icons'
 import { useTranslation } from 'react-i18next'
 import type { MeteringPoint } from '../../types/api'
 import { METER_TYPE_ICON } from './MeteringPointRow'
 
 const LEGEND_ORDER: MeteringPoint['meter_type'][] = ['consumption', 'production', 'bidirectional']
 
-/** Names the type icons in front of the meter IDs; lists only the types the page shows. */
+/** Name the icons in the current result. CSS follows the rendered warnings, including expanded rows. */
 export function MeteringPointTypeLegend({ meteringPoints }: { meteringPoints: MeteringPoint[] }) {
   const { t } = useTranslation()
   const present = LEGEND_ORDER.filter((type) => meteringPoints.some((point) => point.meter_type === type))
@@ -20,6 +21,10 @@ export function MeteringPointTypeLegend({ meteringPoints }: { meteringPoints: Me
           {t(`pages.meteringPoints.meterTypes.${type}`)}
         </li>
       ))}
+      <li className="metering-warning-key">
+        <FontAwesomeIcon icon={faTriangleExclamation} fixedWidth aria-hidden="true" />
+        {t('common.needsAttention')}
+      </li>
     </ul>
   )
 }

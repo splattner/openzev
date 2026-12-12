@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { ConfirmDialog, useConfirmDialog } from '../../components/ConfirmDialog'
 import { EmptyState } from '../../components/EmptyState'
+import { IssueLegend } from '../../components/IssueText'
 import { Notice } from '../../components/Notice'
 import { PageSkeleton } from '../../components/PageSkeleton'
 import { queryKeys } from '../../lib/api/queryKeys'
@@ -113,7 +114,7 @@ export function ZevEnergySources({ zevId, canManage }: Props) {
                 data-layout={fitsTwoPanes ? 'wide' : 'narrow'}
                 data-pane={selected ? 'open' : 'closed'}
             >
-                <div className="detail-split-list" hidden={listHidden}>
+                <div className="detail-split-list issue-scope" hidden={listHidden}>
                     {sources.length === 0 ? (
                         <EmptyState
                             titleKey="supplementary.zev.empty.title"
@@ -149,6 +150,7 @@ export function ZevEnergySources({ zevId, canManage }: Props) {
                             ))}
                         </ul>
                     )}
+                    <IssueLegend />
                 </div>
 
                 {selected && (

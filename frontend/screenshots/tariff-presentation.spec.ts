@@ -122,6 +122,41 @@ for (const [stored, displayed] of [['0.08000', '0.080'], ['0.08455', '0.08455']]
   })
 }
 
+test('the tariff symbol key explains warnings only when one appears', async ({ page }) => {
+  const uncovered = { ...current, periods: [band('high', '0.295', { period_type: 'high', time_from: '07:00', time_to: '21:00' })] }
+  await tariffs(page, [{ ...grid, versions: [uncovered], version_count: 1 }])
+  await page.goto('/tariffs')
+  await expect(page.locator('.tariff-overview .issue-text')).toBeVisible()
+  await expect(page.locator('.tariff-overview-key .issue-legend')).toHaveText('Needs attention')
+  await expect(page.locator('.tariff-overview-key .issue-legend')).toBeVisible()
+})
+
+test('warnings confined to tariff history follow the disclosure', async ({ page }) => {
+  const ended = { ...current, id: 'past', valid_from: '2025-01-01', valid_to: '2025-12-31' }
+  await tariffs(page, [{ ...grid, active_version_id: null, versions: [ended], version_count: 1,
+    gaps: [{ start: '2024-12-01', end: '2024-12-31' }] }])
+  await page.goto('/tariffs')
+  const history = page.locator('.tariff-overview-history summary')
+  const key = page.locator('.tariff-overview-key .issue-legend')
+  for (const width of [1440, 400]) {
+    await page.setViewportSize({ width, height: 900 })
+    await expect(history).toBeVisible()
+    await expect(key).toBeHidden()
+    await history.click()
+    await expect(page.locator('.tariff-overview-history .issue-text')).toBeVisible()
+    await expect(key).toBeVisible()
+    await history.click()
+    await expect(key).toBeHidden()
+  }
+})
+
+test('a fully priced tariff needs no warning key', async ({ page }) => {
+  await tariffs(page, [grid])
+  await page.goto('/tariffs')
+  await expect(page.locator('.tariff-type-legend')).toBeVisible()
+  await expect(page.locator('.tariff-overview-key .issue-legend')).toBeHidden()
+})
+
 test('band and version Delete buttons use the same danger color before hover', async ({ page }) => {
   await tariffs(page, [{ ...grid, versions: [current], version_count: 1 }])
   await page.goto('/tariffs?tariff=42%3AGrid&version=current')

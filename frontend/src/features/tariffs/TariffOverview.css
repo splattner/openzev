@@ -40,3 +40,13 @@
 .tariff-page-actions > .actions-row {
   margin-left: auto;
 }
+
+.tariff-overview-key {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+
+.tariff-overview-key:not(:has(.tariff-type-legend)) {
+  display: var(--issue-legend-display);
+}

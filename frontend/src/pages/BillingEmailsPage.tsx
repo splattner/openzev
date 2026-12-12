@@ -17,7 +17,7 @@ import { useManagedZev } from '../lib/managedZev'
 import { useAuth } from '../lib/auth'
 import { useToast } from '../lib/toast'
 import type { EmailLog, Invoice } from '../types/api'
-import { IssueText } from '../components/IssueText'
+import { IssueLegend, IssueText } from '../components/IssueText'
 import { EmptyState } from '../components/EmptyState'
 
 /** Cross-period email delivery state and its canonical delivery history. */
@@ -148,7 +148,7 @@ function BillingEmailsContent() {
     const content = deliveryInvoices.length === 0 ? (
         <EmptyState titleKey="pages.billingEmails.emptyTitle" descriptionKey="pages.billingEmails.emptyDescription" />
     ) : (
-        <div className="page-stack">
+        <div className="page-stack issue-scope">
             {failedCount > 0 && (
                 <Notice tone="error" role="status">{t('pages.billingEmails.failedBanner', { count: failedCount })}</Notice>
             )}
@@ -234,6 +234,8 @@ function BillingEmailsContent() {
                     </table>
                 </div>
             </section>
+
+            <IssueLegend />
 
             <EmailLogsModal
                 invoiceNumber={historyInvoice?.invoice_number ?? ''}

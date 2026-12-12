@@ -81,6 +81,7 @@ describe('MyConnections', () => {
         const { container } = await mount([source({ live_state: 'stale' }), second({ status: 'reconnect_required', provides_live: false, live_state: null })])
 
         const stale = container.querySelector('li[data-source="src-1"]')!
+        expect(stale.closest('.issue-scope')?.querySelector('.issue-legend')?.textContent).toContain('common.needsAttention')
         expect(stale.querySelectorAll('.issue-text--warning')).toHaveLength(1)
         expect(stale.querySelector('[class~="connection-capability"]:nth-of-type(2)')?.textContent).toContain('live.state.stale')
         const reconnect = container.querySelector('li[data-source="src-2"]')!

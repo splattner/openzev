@@ -15,7 +15,7 @@ import { ActionMenu, type ActionMenuItem } from '../../components/ActionMenu'
 import { ConfirmDialog, consumeReportedError, useConfirmDialog } from '../../components/ConfirmDialog'
 import { Disclosure } from '../../components/Disclosure'
 import { EmptyState } from '../../components/EmptyState'
-import { IssueText } from '../../components/IssueText'
+import { IssueLegend, IssueText } from '../../components/IssueText'
 import { PageState } from '../../components/PageState'
 import {
     assignPartyRole,
@@ -435,6 +435,8 @@ export function ZevPartiesSection({ zevId, canManage }: Props) {
                 </table>
             </section>
         )}
+
+        <IssueLegend />
 
         {canManage && givingAccessTo !== undefined && (
             <GiveAccessModal

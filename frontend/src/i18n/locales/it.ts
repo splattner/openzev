@@ -195,6 +195,7 @@ export const it = {
         participantDescription: 'Il tuo consumo e la tua quota dal RCP.',
     },
     common: {
+        needsAttention: 'Da verificare',
         clearFilter: 'Cancella filtro',
         copy: 'Copia',
         copied: 'Copiato negli appunti.',
@@ -2180,7 +2181,6 @@ export const it = {
             summaryLabel: 'Riepilogo partecipanti',
             summary: {
                 active: 'Attuali e futuri',
-                attention: 'Da controllare',
                 noMetering: 'Senza punto di misura',
             },
             filters: {
@@ -3102,7 +3102,6 @@ export const it = {
             moreActionsFor: 'Altre azioni per {{meterId}}',
             deleteNeedsNoHistory: 'Non possibile finché ha misure o una fonte di energia collegata.',
             summary: {
-                attention: 'Da verificare',
                 total: 'Tutti',
                 active: 'Attivi',
                 inactive: 'Inattivi',
@@ -3225,7 +3224,7 @@ export const it = {
                 behindMeterGeneration: 'Produzione dietro il contatore (misurazione del surplus)',
                 behindMeterGenerationHelp: 'Attivare quando dietro questo contatore si trova un impianto fotovoltaico, così il contatore registra solo il surplus immesso e il prelievo dalla rete.',
             },
-            typeLegend: 'Tipo di contatore',
+            typeLegend: 'Simboli dei punti di misurazione',
             meterTypes: {
                 consumption: 'Consumo',
                 production: 'Produzione',

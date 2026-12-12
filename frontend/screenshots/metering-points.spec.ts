@@ -33,6 +33,12 @@ for (const width of [1440, 400]) {
     const pointMenu = row.getByRole('button', { name: `Aktionen für ${meterId}`, exact: true })
     await pointMenu.focus()
     await pointMenu.press('Enter')
+    const menu = page.getByRole('menu')
+    await expect(menu).toBeVisible()
+    await expect.poll(() => menu.evaluate(element => {
+      const bounds = element.getBoundingClientRect()
+      return bounds.left >= 0 && bounds.right <= document.documentElement.clientWidth
+    })).toBe(true)
     const pointEdit = page.getByRole('menuitem', { name: 'Bearbeiten', exact: true })
     await pointEdit.focus()
     await pointEdit.press('Enter')

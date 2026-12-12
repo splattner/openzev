@@ -187,6 +187,7 @@ describe('ZevPeopleSection', () => {
         ])
         const container = await render()
         const books = rowOf(container, 'books@example.com')
+        expect(books.closest('.issue-scope')?.querySelector('.issue-legend')?.textContent).toContain('common.needsAttention')
         expect(books.querySelector('.issue-text--warning')?.textContent).toContain('pages.zevSettings.access.pending')
         expect(books.querySelector('.badge-warning')).toBeNull()
         await openMenu(books, 'pages.zevSettings.access.resend')

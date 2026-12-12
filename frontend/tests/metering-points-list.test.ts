@@ -400,6 +400,18 @@ describe('MeteringPointsList', () => {
         const view = render({ points })
         expect(view.querySelector('.dot')).toBeNull()
         expect(view.querySelector('.building-rollup')).toBeNull()
+        expect(view.querySelector('.building-header-icon')).toBeNull()
+    })
+
+    it('keeps data issues readable without linking a participant to the management-only quality tab', () => {
+        const view = render({ points: [point('m1')], groups: null, isManagedScope: false,
+            healthByMeteringPoint: new Map([['m1', 'yellow']]),
+        })
+        expect(view.querySelector('.metering-point-last .issue-text')?.textContent).toContain('pages.meteringPoints.health.yellow')
+        expect(view.querySelector('.metering-warning-key')?.textContent).toContain('common.needsAttention')
+        act(() => view.querySelector<HTMLButtonElement>('.metering-point-expand')!.click())
+        expect(view.querySelector('a[href*="tab=quality"]')).toBeNull()
+        expect(view.querySelector('a[href*="/metering/chart"]')).not.toBeNull()
     })
 
     it.each([
@@ -459,7 +471,7 @@ describe('MeteringPointsList', () => {
         const view = render({ points: [...points, point('m4', { building: 'b2', meter_type: 'production' })] })
         const legend = view.querySelectorAll('.metering-type-legend')
         expect(legend).toHaveLength(1)
-        expect(Array.from(legend[0].querySelectorAll('li')).map((item) => item.textContent)).toEqual([
+        expect(Array.from(legend[0].querySelectorAll('li:not(.metering-warning-key)')).map((item) => item.textContent)).toEqual([
             'pages.meteringPoints.meterTypes.consumption',
             'pages.meteringPoints.meterTypes.production',
         ])

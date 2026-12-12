@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Disclosure } from '../../components/Disclosure'
+import { IssueLegend } from '../../components/IssueText'
 import type { AppSettings, TariffSeries } from '../../types/api'
 import { TariffCategorySections } from './TariffCategorySections'
 import { TariffTypeLegend } from './TariffTypeIcon'
@@ -35,7 +36,7 @@ export function TariffOverview({ groups, settings, selected, onOpenDetail }: Tar
     const types = [...groups.current, ...groups.upcoming, ...(historyOpen ? groups.history : [])].map((row) => row.series.energy_type)
 
     return (
-        <div className="tariff-overview">
+        <div className="tariff-overview issue-scope">
             <section aria-labelledby="tariff-overview-current">
                 <h2 id="tariff-overview-current" className="visually-hidden">{t('pages.tariffs.overview.current')}</h2>
                 {groups.current.length > 0 ? (
@@ -62,7 +63,10 @@ export function TariffOverview({ groups, settings, selected, onOpenDetail }: Tar
                     <TariffCategorySections rows={groups.history} kind="history" settings={settings} selected={selected} onOpenDetail={onOpenDetail} />
                 </Disclosure>
             )}
-            <TariffTypeLegend types={types} />
+            <div className="tariff-overview-key">
+                <TariffTypeLegend types={types} />
+                <IssueLegend />
+            </div>
         </div>
     )
 }

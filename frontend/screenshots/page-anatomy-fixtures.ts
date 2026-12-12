@@ -31,10 +31,11 @@ export type ApiState = {
   /** Metering points per community in the populated list (default 1). */
   meterCount?: number
   periodRows?: InvoicePeriodParticipantRow[]
+  overdueMfa?: boolean
   invoices?: Array<{
     id: string; invoice_number: string; zev: string; zev_name: string;
     participant: string; participant_name: string; status: string;
-    total_chf: string; pdf_url?: string | null
+    total_chf: string; pdf_url?: string | null; last_email_status?: string; open_data_impact_count?: number
   }>
   endpoint?: string
   failed?: boolean
@@ -216,7 +217,7 @@ export async function mockApi(page: Page, state: ApiState = {}) {
     const names = new Map(ids.map(id => [id, `Participant ${id === '42' ? 'A' : 'B'}`]))
     const invoice = { id: '1', invoice_number: 'R-1', zev: scope ?? '42', zev_name: 'Review ZEV',
       participant: `p${scope ?? '42'}`, participant_name: names.get(scope ?? '42'),
-      period_start: invoiceFrom, period_end: invoiceTo, status: 'sent', total_chf: '10.00', pdf_url: null,
+      period_start: invoiceFrom, period_end: invoiceTo, status: 'sent', total_chf: '10.00', pdf_url: null, open_data_impact_count: 0,
     }
     if (path.endsWith('/invoices/invoices/1/')) return route.fulfill({ json: invoice })
     if (path.endsWith('/invoices/invoices/period-overview/')) return route.fulfill({ json: {
@@ -262,12 +263,12 @@ export async function mockApi(page: Page, state: ApiState = {}) {
         invoice: entry.id, invoice_status: entry.status, contract_issue: null, credit_figures: null,
         invoice_figures: {
           status: entry.status, due_date: null, total_chf: entry.total_chf, credit_applied_chf: '0.00',
-          amount_due_chf: entry.total_chf, paid_chf: '0.00', outstanding_chf: entry.total_chf, open_data_impact_count: 0,
+          amount_due_chf: entry.total_chf, paid_chf: '0.00', outstanding_chf: entry.total_chf, open_data_impact_count: entry.open_data_impact_count ?? 0,
         },
       })),
       '/metering/import-logs/': [],
       '/auth/users/': [{ ...user(), id: 2, username: 'account@example.test', email: 'account@example.test',
-        is_active: true, mfa_methods: [], mfa_compliance: null, last_login: null, date_joined: '2026-01-01T00:00:00Z',
+        is_active: true, mfa_methods: [], mfa_compliance: state.overdueMfa ? { status: 'overdue', deadline: '2026-01-01' } : null, last_login: null, date_joined: '2026-01-01T00:00:00Z',
       }],
     }
     const endpoint = Object.keys(lists).find(endpoint => path.endsWith(endpoint))

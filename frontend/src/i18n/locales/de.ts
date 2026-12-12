@@ -195,6 +195,7 @@ export const de = {
         participantDescription: 'Ihr Verbrauch und Ihr Anteil aus dem ZEV.',
     },
     common: {
+        needsAttention: 'Handlungsbedarf',
         clearFilter: 'Filter zurücksetzen',
         copy: 'Kopieren',
         copied: 'In die Zwischenablage kopiert.',
@@ -2180,7 +2181,6 @@ export const de = {
             summaryLabel: 'Zusammenfassung Teilnehmende',
             summary: {
                 active: 'Aktuell & künftig',
-                attention: 'Benötigt Aufmerksamkeit',
                 noMetering: 'Ohne Messpunkt',
             },
             filters: {
@@ -3102,7 +3102,6 @@ export const de = {
             moreActionsFor: 'Aktionen für {{meterId}}',
             deleteNeedsNoHistory: 'Nicht möglich, solange Messwerte oder eine verbundene Energiequelle vorhanden sind.',
             summary: {
-                attention: 'Handlungsbedarf',
                 total: 'Alle',
                 active: 'Aktiv',
                 inactive: 'Inaktiv',
@@ -3225,7 +3224,7 @@ export const de = {
                 behindMeterGeneration: 'Erzeugung hinter dem Zähler (Überschussmessung)',
                 behindMeterGenerationHelp: 'Aktivieren, wenn hinter diesem Zähler eine PV-Anlage liegt, sodass der Zähler nur den eingespeisten Überschuss und den Netzbezug erfasst.',
             },
-            typeLegend: 'Typ',
+            typeLegend: 'Symbole der Messpunkte',
             meterTypes: {
                 consumption: 'Verbrauch',
                 production: 'Produktion',

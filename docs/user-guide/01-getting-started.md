@@ -656,7 +656,15 @@ consumption and your weighted community-meter share, even without a personal
 meter. When several current records have consumption, the flow combines them
 into a **Total consumption** node. Disabled communities contribute no consumption.
 
+Choose **Account** from the user menu. **Profile** opens directly on your
+personal details. Use **Security** to manage sign-in and **Tokens & keys**
+to manage your credentials.
+
 ![Account profile](screenshots/16-account-profile.png)
+
+When a list shows warning triangles, the **Needs attention** key explains
+the symbol. The message beside each triangle identifies the issue. An
+underlined message opens the place where you can address it.
 
 ## Dialogs and actions
 

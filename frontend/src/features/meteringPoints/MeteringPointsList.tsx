@@ -129,7 +129,7 @@ export function MeteringPointsList({
 
   if (groups && renderGroupHeader) {
     return (
-      <div className="building-groups">
+      <div className="building-groups issue-scope">
         {groups.map((group) => (
           <section key={group.building.id} className={`building-group ${sheetClass}`}>
             {renderGroupHeader(group)}
@@ -146,7 +146,7 @@ export function MeteringPointsList({
   }
 
   return (
-    <div className="building-groups">
+    <div className="building-groups issue-scope">
       <div className={sheetClass}>
         {renderTable(meteringPoints)}
       </div>

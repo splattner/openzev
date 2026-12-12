@@ -195,6 +195,7 @@ export const fr = {
         participantDescription: 'Votre consommation et votre part issue du RCP.',
     },
     common: {
+        needsAttention: 'À vérifier',
         clearFilter: 'Effacer le filtre',
         copy: 'Copier',
         copied: 'Copié dans le presse-papiers.',
@@ -2180,7 +2181,6 @@ export const fr = {
             summaryLabel: 'Résumé des participants',
             summary: {
                 active: 'Actuels et à venir',
-                attention: 'À vérifier',
                 noMetering: 'Sans point de mesure',
             },
             filters: {
@@ -3102,7 +3102,6 @@ export const fr = {
             moreActionsFor: 'Autres actions pour {{meterId}}',
             deleteNeedsNoHistory: 'Impossible tant qu’il contient des mesures ou une source d’énergie connectée.',
             summary: {
-                attention: 'À vérifier',
                 total: 'Tous',
                 active: 'Actifs',
                 inactive: 'Inactifs',
@@ -3225,7 +3224,7 @@ export const fr = {
                 behindMeterGeneration: 'Production derrière le compteur (comptage du surplus)',
                 behindMeterGenerationHelp: 'Cochez cette case lorsqu’une installation photovoltaïque se trouve derrière ce compteur, qui n’enregistre alors que le surplus injecté et le soutirage du réseau.',
             },
-            typeLegend: 'Type de compteur',
+            typeLegend: 'Symboles des points de mesure',
             meterTypes: {
                 consumption: 'Consommation',
                 production: 'Production',

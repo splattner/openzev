@@ -287,7 +287,8 @@ mid-period joiner pays nothing towards community energy measured before their
 join date, and a leaver's share stops on their leave date.
 
 Data-health messages such as **No readings** and **Data gaps** use
-plain text with a warning icon; select them to open data quality.
+a warning triangle. Managers, admins and viewers can select an underlined
+message to open **Data quality**. Participants see the message as plain text.
 
 > **Note:** **Active** is an inventory status. Deactivating a community or personal
 > metering point does not stop its energy billing or per-point fees. Assignment
@@ -301,7 +302,8 @@ Each meter on the **Metering Points** page is one row that shows, at a glance
 - The **meter ID**, an icon for its **type**, its **location** within the building
   (or "No location set"). A legend below the list names the icons: a bolt is
   *Consumption*, a solar panel *Production*, left-right arrows *Bidirectional*
-  (only the types you have are listed)
+  (only the types you have are listed). When a warning appears, the same
+  legend explains the triangle as **Needs attention**.
 - Labels only for what is unusual: **Inactive** (grey pill), **No current assignment** (the meter
   has readings but nobody is assigned to it), **Surplus metering** when
   [Generation behind the meter](#generation-behind-the-meter) is ticked, and the

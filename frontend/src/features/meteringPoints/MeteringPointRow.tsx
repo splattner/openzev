@@ -127,6 +127,8 @@ export function MeteringPointRow({
   const lastReadingDate = point.last_reading_at ? formatShortDate(formatBusinessIsoDate(new Date(point.last_reading_at)), settings) : null
   const needsAttention = meteringPointNeedsAttention(point, health, holderLess)
   const showDataIssue = needsAttention && health !== 'green' && health !== 'unknown'
+  // Participants can inspect their own readings, but the quality tab is management-only.
+  const qualityLink = isManagedScope ? `/metering-data?metering_point=${point.id}&tab=quality` : undefined
   const dataIssueLabel = t(health === 'no_data' ? 'pages.meteringPoints.health.noReadings' : `pages.meteringPoints.health.${health}`)
 
   function confirmRemoveAssignment(assignment: MeteringPointAssignment) {
@@ -329,9 +331,9 @@ export function MeteringPointRow({
           {showDataIssue && (
             <IssueText
               tone={health === 'red' ? 'error' : 'warning'}
-              to={`/metering-data?metering_point=${point.id}&tab=quality`}
-              aria-label={t('pages.meteringPoints.health.issueFor', { meterId: point.meter_id, status: dataIssueLabel })}
-              title={t('pages.meteringPoints.health.linkHint')}
+              to={qualityLink}
+              aria-label={qualityLink ? t('pages.meteringPoints.health.issueFor', { meterId: point.meter_id, status: dataIssueLabel }) : undefined}
+              title={qualityLink ? t('pages.meteringPoints.health.linkHint') : undefined}
             >
               {dataIssueLabel}
             </IssueText>
@@ -452,17 +454,17 @@ export function MeteringPointRow({
                 <div>
                   <dt>{t('pages.meteringPoints.detail.dataQuality')}</dt>
                   <dd>
-                    {health === 'yellow' || health === 'red' ? (
+                    {!qualityLink ? t(`pages.meteringPoints.health.${health}`) : health === 'yellow' || health === 'red' ? (
                       <IssueText
                         tone={health === 'red' ? 'error' : 'warning'}
-                        to={`/metering-data?metering_point=${point.id}&tab=quality`}
+                        to={qualityLink}
                         title={t('pages.meteringPoints.health.linkHint')}
                       >
                         {t(`pages.meteringPoints.health.${health}`)}
                       </IssueText>
                     ) : (
                       <Link
-                        to={`/metering-data?metering_point=${point.id}&tab=quality`}
+                        to={qualityLink}
                         title={t('pages.meteringPoints.health.linkHint')}
                       >
                         {t(`pages.meteringPoints.health.${health}`)}

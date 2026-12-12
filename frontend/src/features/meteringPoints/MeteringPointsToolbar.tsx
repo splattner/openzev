@@ -77,7 +77,7 @@ export function MeteringPointsToolbar({
     { value: 'all', label: t('pages.meteringPoints.summary.total'), count: totalCount },
     { value: 'active', label: t('pages.meteringPoints.summary.active'), count: activeCount },
     { value: 'inactive', label: t('pages.meteringPoints.summary.inactive'), count: inactiveCount },
-    { value: 'attention', label: t('pages.meteringPoints.summary.attention'), count: needsAttentionCount, attention: true },
+    { value: 'attention', label: t('common.needsAttention'), count: needsAttentionCount, attention: true },
     ...(isManagedScope
       ? [{ value: 'unassigned' as const, label: t('pages.meteringPoints.summary.unassigned'), count: unassignedCount }]
       : []),

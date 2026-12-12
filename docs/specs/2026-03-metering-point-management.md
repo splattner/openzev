@@ -680,8 +680,10 @@ python -m pytest -q
   results remain usable and failed requests offer retry. Inactive points can remain billable through
   dated assignments.
 - Named row issues use the same attention predicate as filtering/counts: data
-  issues link to data quality in Last reading, and missing current assignments
-  are marked in Assignment. Healthy, unknown-only and inactive points carry no
+  issues in Last reading and the expanded details link to Data quality for
+  management readers, including viewers. Participants see the same issue
+  as text without a link or navigation hint because the destination requires
+  management scope. Missing current assignments are marked in Assignment. Healthy, unknown-only and inactive points carry no
   data-quality warning. Inactive rows use the neutral grey background and readable
   grey text of ended tariff rows, with the shared grey `badge-neutral` Inactive
   pill; their actions and expanded details remain available. Covered by
@@ -693,6 +695,11 @@ python -m pytest -q
   Expanded assignment rows show Edit and Remove icons. The building header
   offers **Delete building** when the building is empty. Metering actions follow
   the [shared icon contract](2026-04-frontend-management-page-design.md#43-icon-contract).
+- Building headings use the name and metadata without a decorative icon.
+  `MeteringPointTypeLegend` below the last sheet names just the displayed
+  meter types and adds the warning triangle for **Needs attention** when
+  the list contains an `IssueText`, including in an expanded row. This key
+  explains the symbol. The filter count retains its own predicate above.
 - Buildings group the list; see [building operations](2026-10-buildings-and-sites.md).
 - See [UI interaction and accessibility](2026-08-ui-redesign-pdf-style.md#154-pages) for list
   presentation and verification.
