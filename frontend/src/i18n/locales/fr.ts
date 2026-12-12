@@ -531,7 +531,6 @@ export const fr = {
         impersonationRestrictions: 'La modification de la sécurité du compte et la création d’identifiants sont indisponibles pendant la simulation du compte.',
         title: 'Compte',
         titleDescription: 'Gérez votre profil, votre mot de passe, vos comptes liés ainsi que vos jetons et clés.',
-        profileSection: 'Profil',
         passwordSection: 'Changer le mot de passe',
         username: 'Nom d\'utilisateur',
         usernameReadOnly: 'Votre nom d\'utilisateur ne peut pas être modifié',
@@ -651,7 +650,6 @@ export const fr = {
             removeConfirmMessage: '« {{name}} » ne pourra plus servir à se connecter.',
         },
         tokens: {
-            section: 'Jetons et clés',
             description: 'Identifiants qui permettent à un script ou à un outil d’utiliser OpenZEV pour vous. Les clés API agissent avec vos droits, les jetons d’analyse ne lisent que les données d’analyse d’une communauté ou les vôtres, et les jetons de données énergétiques ne livrent que des relevés pour un compteur.',
             filterLabel: 'Filtrer par type',
             filterAll: 'Tous',

@@ -50,7 +50,6 @@ export function ProfileCard() {
 
     return (
         <div className="card">
-            <h2>{t('account.profileSection')}</h2>
             <form onSubmit={handleSubmit}>
                 <label>
                     <span>{t('account.username')}</span>

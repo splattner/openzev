@@ -126,7 +126,6 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
 
     return (
         <div className="card">
-            <h2>{t('account.tokens.section')}</h2>
             <p className="muted mb-15">{t('account.tokens.description')}</p>
 
             {fresh?.kind === 'api_key' && (

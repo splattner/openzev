@@ -197,7 +197,7 @@ the old `?tab=api-keys` to `tokens`, so existing links keep working. `AccountPro
 ### 7.2 `features/account/TokensSection.tsx` (replaces `ApiKeysSection.tsx`)
 
 - Query `queryKeys.auth.credentials()` → `fetchMyCredentials()`.
-- Header, one-time secret panel, "New" buttons, `FilterTabs` (`All`, `API key`, `Analytics token`,
+- The selected tab names the panel. It starts with the description, one-time secret panel, "New" buttons, `FilterTabs` (`All`, `API key`, `Analytics token`,
   `Energy data token`), then the list. Filter recovery follows SPEC-2026-08 §15.3.
 - Load states follow the [component catalogue §10.2](2026-10-ui-patterns-and-component-catalog.md#102-feedback-and-wording).
   The list shows a `tableRows` skeleton on first load, `account.tokens.loadError` if that load fails,
@@ -250,7 +250,9 @@ route `admin/accounts/tokens`, with `admin/accounts/api-keys` and `admin/api-key
 revoked) unchanged in meaning; labelled selects filter by user, type and status. The table gains
 type, scope and owner, with Revoke per
 row through the kind's admin endpoint (energy tokens: `revoke-push-token`).
-The stat cards render only once the list has loaded. Load states follow the catalogue (§10.2): a `table` skeleton,
+Show counts only for non-empty results. Show filters when credentials are
+present or a filter is active, including a search with no matches. An initial
+load, error or empty inventory has neither counts nor filters. Load states follow the catalogue (§10.2): a `table` skeleton,
 `pages.adminCredentials.loadError` for a failed first load, and the refresh warning above a loaded list. An empty
 result is an `EmptyState`: with any filter set, *Nothing matches these filters* (`noMatchesTitle`) with **Clear
 filters** (`clearFilters`, resets all three); with none, *No tokens or keys yet* (`emptyTitle`, with
@@ -288,7 +290,7 @@ Frontend (`frontend/tests/`):
 | `tokens-section.test.ts` | 18 | list rows with type, access, scope and prefix; filter chips; expiring badge; empty state; a failed load says so with a retry instead of the empty state; rotate and manage link only on energy tokens; revoke through confirmation and the kind's endpoint; rotate shows the new token once; create API key and analytics token (scope options, participant scope, ready-made command); an administrator can pick any community and an ordinary account triggers no community lookup; impersonation shows disabled creation/rotation with explanatory tooltips, including stale creation capabilities, and preserves revocation; link to the energy data page; a ZEV-held push token is marked as operated by the community |
 | `credentials-helpers.test.ts` | 6 | counts and filters; `analyticsScopeOptions` for grants, roles, participant records, ended rows, disabled communities, the administrator's extra communities, no memberships |
 | `secret-reveal.test.ts` | 3 | shows, copies and dismisses; copy failure; caller wording and test id |
-| `admin-credentials-page.test.ts` | 8 | complete scope ordering; every kind with owner and counts; a ZEV-held push token shows the community as owner; revoke only for non-revoked; revoke as admin through the kind after confirmation; type filter reaches the server; a failed load shows the error, no counts, and retries; an empty inventory without filters versus a filter matching nothing, with Clear filters |
+| `admin-credentials-page.test.ts` | 10 | complete scope ordering; every kind with owner and counts; a ZEV-held push token shows the community as owner; revoke only for non-revoked; revoke as admin through the kind after confirmation; type filter reaches the server; initial load and error hide filters and counts, with retry on error; an empty inventory without filters versus a filter matching nothing, with Clear filters |
 | `account-tabs.test.ts` (14) | – | `tokens` tab, the old `?tab=api-keys` still opens it; `route-guard-matrix.test.ts` gains `/admin/accounts/tokens` |
 
 Validation: backend `ruff check .`, `manage.py check`, `makemigrations --check`, `pytest -q`; frontend `npm run lint`,

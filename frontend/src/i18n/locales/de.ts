@@ -531,7 +531,6 @@ export const de = {
         impersonationRestrictions: 'Während des Identitätswechsels können Kontosicherheit und Zugangsdaten nicht eingerichtet oder geändert werden.',
         title: 'Konto',
         titleDescription: 'Verwalten Sie Ihr Profil, Ihr Passwort, verknüpfte Konten sowie Token und Schlüssel.',
-        profileSection: 'Profil',
         passwordSection: 'Passwort ändern',
         username: 'Benutzername',
         usernameReadOnly: 'Ihr Benutzername kann nicht geändert werden',
@@ -651,7 +650,6 @@ export const de = {
             removeConfirmMessage: '«{{name}}» kann nicht mehr zur Anmeldung verwendet werden.',
         },
         tokens: {
-            section: 'Token & Schlüssel',
             description: 'Zugangsdaten, mit denen ein Skript oder ein Werkzeug OpenZEV für Sie nutzt. API-Schlüssel handeln mit Ihren Berechtigungen, Analyse-Token lesen nur die Analysedaten einer Gemeinschaft oder von Ihnen, und Energiedaten-Token liefern nur Messwerte für einen Zähler.',
             filterLabel: 'Nach Typ filtern',
             filterAll: 'Alle',

@@ -531,7 +531,6 @@ export const it = {
         impersonationRestrictions: 'Durante l’impersonificazione non è possibile modificare la sicurezza dell’account o creare credenziali.',
         title: 'Account',
         titleDescription: 'Gestisci profilo, password, account collegati, token e chiavi.',
-        profileSection: 'Profilo',
         passwordSection: 'Cambia password',
         username: 'Nome utente',
         usernameReadOnly: 'Il tuo nome utente non può essere modificato',
@@ -651,7 +650,6 @@ export const it = {
             removeConfirmMessage: '«{{name}}» non potrà più essere usata per accedere.',
         },
         tokens: {
-            section: 'Token e chiavi',
             description: 'Credenziali che permettono a uno script o a uno strumento di usare OpenZEV per te. Le chiavi API agiscono con i tuoi permessi, i token di analisi leggono solo i dati di analisi di una comunità o i tuoi, e i token dei dati energetici consegnano solo letture per un contatore.',
             filterLabel: 'Filtra per tipo',
             filterAll: 'Tutti',

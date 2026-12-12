@@ -331,12 +331,14 @@ best-effort — a failing probe never breaks the page.
 Automated integrations (imports, monitoring scripts) authenticate with per-user
 API keys.
 
-- **Account Profile → API Keys** — a user manages their own keys (create with a
+- **Account → Tokens & keys** — a user manages their own keys (create with a
   name and expiry, and revoke). See [API Keys](16-api-keys.md).
 - **Platform → Accounts → Tokens & keys** (`/admin/accounts/tokens`) — admins can
   filter credentials by user, type or status above the list and **revoke** any
-  of them. Credential owners create their own credentials. The older API key
-  routes redirect here.
+  of them. An empty inventory has no counts or filters. If your filters
+  exclude every credential, choose **Clear filters** to restore the list.
+  Credential owners create their own credentials. The older API key routes
+  redirect here.
 
 > **Security:** API keys grant the same access as the owning account. Treat them
 > like passwords, and revoke unused or exposed keys promptly.

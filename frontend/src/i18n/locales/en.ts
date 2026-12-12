@@ -540,7 +540,6 @@ export const en = {
         impersonationRestrictions: 'Account security changes and credential creation are unavailable while impersonating.',
         title: 'Account',
         titleDescription: 'Manage your profile, password, linked accounts, and tokens and keys.',
-        profileSection: 'Profile',
         passwordSection: 'Change Password',
         username: 'Username',
         usernameReadOnly: 'Your username cannot be changed',
@@ -660,7 +659,6 @@ export const en = {
             removeConfirmMessage: '"{{name}}" will no longer work for signing in.',
         },
         tokens: {
-            section: 'Tokens & keys',
             description: 'Credentials that let a script or a tool use OpenZEV for you. API keys act with your permissions, analytics tokens only read the analytics data of one community or of you, and energy data tokens only deliver readings for one meter.',
             filterLabel: 'Filter by type',
             filterAll: 'All',
