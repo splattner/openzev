@@ -19,7 +19,7 @@ import {
     downloadIssuedParticipantContractPdf,
     downloadParticipantContractPdf,
     fetchBuildings,
-    fetchParticipantGeocodingEnabled,
+    fetchBuildingMapTiles,
     fetchParticipants,
     getOnboardingLink,
     revokeOnboardingLink,
@@ -76,19 +76,19 @@ export function ParticipantsPage() {
         queryFn: fetchParticipants,
         enabled: !!selectedZevId && selectedZev?.id === selectedZevId,
     })
-    // Off by default (#796) — the map section renders only once this is
-    // confirmed true, rather than rendering with no data while loading or on
-    // error, since a cached building footprint from before the flag was
-    // turned off could otherwise still surface on a disabled instance.
-    const geocodingEnabledQuery = useQuery({
-        queryKey: queryKeys.zev.participantGeocodingEnabled(),
-        queryFn: fetchParticipantGeocodingEnabled,
+    // A refetch can disable the map or change providers. Suspend the old layer while it runs.
+    const mapQuery = useQuery({
+        queryKey: queryKeys.zev.buildingMapTiles(),
+        queryFn: fetchBuildingMapTiles,
+        enabled: isManagedScope,
     })
+    const tiles = isManagedScope && mapQuery.isFetchedAfterMount && mapQuery.isSuccess && mapQuery.fetchStatus === 'idle'
+        ? mapQuery.data : null
     // The map draws the community's buildings, not billing addresses (#890).
     const buildingsQuery = useQuery({
         queryKey: queryKeys.zev.buildings(selectedZevId || ''),
         queryFn: () => fetchBuildings(selectedZevId || ''),
-        enabled: geocodingEnabledQuery.data === true && isManagedScope && !!selectedZevId,
+        enabled: !!tiles && !!selectedZevId,
     })
     const [editingId, setEditingId] = useState<string | null>(null)
     const [showModal, setShowModal] = useState(false)
@@ -479,10 +479,10 @@ export function ParticipantsPage() {
                 focusField={modalFocusField}
             />
 
-            {geocodingEnabledQuery.data === true && isManagedScope && (
+            {tiles && (
                 <section className="card">
                     <h3 className="mt-0">{t('pages.participants.map.title')}</h3>
-                    <BuildingsMap buildings={buildingsQuery.data ?? []} />
+                    <BuildingsMap buildings={buildingsQuery.data ?? []} tiles={tiles} />
                 </section>
             )}
 

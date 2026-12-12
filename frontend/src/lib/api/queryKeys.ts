@@ -4,6 +4,9 @@ export const queryKeys = {
     unreadCount: () => ['notifications', 'unread-count'] as const,
     list: () => ['notifications', 'list'] as const,
   },
+  public: {
+    privacyNotice: () => ['public', 'privacy-notice'] as const,
+  },
   auth: {
     me: () => ['auth', 'me'] as const,
     appSettings: () => ['auth', 'app-settings'] as const,
@@ -30,7 +33,7 @@ export const queryKeys = {
     transferSections: () => ['zev', 'transfer-sections'] as const,
     gridOperators: () => ['zev', 'grid-operators'] as const,
     gridOperatorSuggestions: (postalCode: string) => ['zev', 'grid-operators', 'suggest', postalCode] as const,
-    participantGeocodingEnabled: () => ['zev', 'participant-geocoding-enabled'] as const,
+    buildingMapTiles: () => ['zev', 'building-map-tiles'] as const,
     accessForZev: (zevId: string) => ['zev', 'access', zevId] as const,
     access: (zevId: string, includeEnded = false) => [...queryKeys.zev.accessForZev(zevId), includeEnded] as const,
     parties: (zevId: string) => ['zev', 'parties', zevId] as const,

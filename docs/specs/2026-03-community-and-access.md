@@ -1771,6 +1771,7 @@ reaches every ZEV-scope route and sees its pages read-only
 | `/me/metering-points` | `participant`, `manager`, `viewer`, `admin` | `MyMeteringPointsPage` (the participant's own metering points and the energy data setup of those with generation behind the meter; a management shell shows only the flagged meters the user holds personally; see [supplementary energy data §7.1](2026-10-supplementary-energy-data.md)) |
 | `/reports` | ZEV scope, `participant` | `ReportsPage` (participants: own downloads; owners/admins: annual ZEV report, tax overview, and annual-statement ZIP) |
 | `/login` | public | `LoginPage` |
+| `/privacy` | public | `PrivacyPage` (operator notice, linked from `AppFooter` and the signed-in account menu) |
 | `/verify-email` | public | `VerifyEmailPage` |
 | `/confirm-email-change` | public | `ConfirmEmailChangePage` |
 | `/oauth/callback` | public | `OAuthCallbackPage` |
@@ -1898,7 +1899,7 @@ The shell's skip link, `main` landmark and focus after navigation follow
 SPEC-2026-04 §7.1. The account disclosure is the sidebar's last control
 (`.sidebar-footer .sidebar-user`; trigger with the name and the
 up/down selector mark; panel `#user-menu-list` opens upward with the login's
-email as its first line, then Account, the
+email as its first line, then Account, Privacy notice, the
 language choices, Logout and, as its last line, the source-code link
 `.user-menu-about` — GitHub mark, "OpenZEV" and the app version, opening in a
 new tab). Opening it focuses the Account link; Escape closes it and returns
@@ -2054,7 +2055,8 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 | PATCH / DELETE | `/me/passkeys/{id}/` | IsAuthenticated | Rename / remove own passkey (`409` if the role's policy would be left unmet) |
 | DELETE | `/users/{id}/mfa/` | IsAdmin | Remove all of a user's second factors and recovery codes; audited as `auth.mfa.reset` |
 | POST | `/users/{user_id}/impersonate/` | IsAuthenticated (admin only) | Impersonate participant/owner |
-| GET / PATCH | `/app-settings/` | IsAuthenticated (update: admin only) | Application settings singleton: date formats for everyone, the two-factor policy `mfa_required` / `mfa_grace_period_days` for admins only (see `SPEC-2026-09-two-factor-authentication` §4.4) |
+| GET / PATCH | `/app-settings/` | IsAuthenticated (update: admin only) | Date formats and update time for all accounts. Admins also get the two-factor policy, analytics threshold, tile settings and public notice translations ([admin settings §4.1](2026-03-admin-governance-and-settings.md#41-appsettings-global-singleton)). |
+| GET | `/privacy-notice/` | AllowAny, no authentication | Only the four public texts keyed by `en`, `de`, `fr`, `it`. |
 | GET | `/system-health/` | IsAuthenticated, IsAdmin | Platform health snapshot for the admin Overview hub's System-health tab: `{database: {status, engine, size_bytes}, celery: {status, workers_responding, queue_depth, broker_configured, detail?}, mfa: {status, encryption_key_configured}, email: {status, mode, backend}, backups: {status, destinations_enabled?, schedule_enabled?, last_successful_at?, age_hours?, stale?, encrypted?, encryption_required?, encryption_key_problem?}, checked_at}`. Best-effort probes: DB failure and zero responding workers are `degraded`; an unavailable broker ping or an unset `MFA_ENCRYPTION_KEYS` (ADR 0021, `SPEC-2026-09-two-factor-authentication` §4.5) is `unknown` — an expected state on an instance that hasn't opted into two-factor auth, not a fault. Email reports configuration only. The backups probe is `unknown` without an enabled destination or when its probe fails; it reports whether encryption is required and whether a configured key was rejected, so the health card distinguishes blocked creation from permitted plaintext backups. Broker connection and Valkey/Redis socket timeouts are one second with connection retries disabled; worker replies have a one-second timeout; the ping returns once every worker queue bound to the control exchange has replied (no limit when none is bound). A dedicated Kombu mailbox publishes on that same connection without the application producer pool and with publication retries disabled. Queue depth (Redis transport, which Valkey shares) uses passive queue declaration for the configured default queue, including its priority buckets. Optional `detail` contains only an exception class, never a raw exception message or broker credentials. |
 | GET / POST | `/vat-rates/` | IsAdmin | VAT rate management |
 | GET / PATCH / DELETE | `/vat-rates/{id}/` | IsAdmin | VAT rate detail |
@@ -2075,6 +2077,7 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 | POST | `/zevs/{id}/purge/` | IsAuthenticated, IsAdmin | Permanently delete a disabled ZEV and everything under it — irreversible, admin only (§7.1b) |
 | GET | `/grid-operators/` | IsAuthenticated | The official ElCom grid-operator list for the ZEV form picker — static reference data, **unpaginated** (see §3.4a) |
 | GET / POST | `/participants/` | IsAuthenticated, BaseZevScopedPermission | List/create participants |
+| GET | `/participants/geocoding-enabled/` | IsAuthenticated | `{enabled}` plus `tiles: {url, attribution}` only for admins and accounts with a viewable ZEV when enabled and valid ([buildings §7.7](2026-10-buildings-and-sites.md#77-map-participants-page-adr-0012-amended)). |
 | GET / PATCH / PUT / DELETE | `/participants/{id}/` | IsAuthenticated, BaseZevScopedPermission | Participant detail |
 | POST | `/participants/{id}/send-onboarding-link/` | admin or `can_manage` | Email onboarding link |
 | POST | `/participants/{id}/onboarding-link/` | admin or `can_manage` | Copy onboarding link |

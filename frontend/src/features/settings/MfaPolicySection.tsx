@@ -17,7 +17,7 @@ export function MfaPolicySection() {
     const { t } = useTranslation()
     const { pushToast } = useToast()
     const queryClient = useQueryClient()
-    const { settings, isError } = useAppSettings()
+    const { settings, isError, applySettings } = useAppSettings()
     const [isRetrying, setIsRetrying] = useState(false)
 
     const healthQuery = useQuery({ queryKey: queryKeys.auth.systemHealth(), queryFn: fetchSystemHealth })
@@ -38,7 +38,7 @@ export function MfaPolicySection() {
     const saveMutation = useMutation({
         mutationFn: updateAppSettings,
         onSuccess: (data) => {
-            queryClient.setQueryData(queryKeys.auth.appSettings(), data)
+            if (!applySettings(data)) return
             void queryClient.invalidateQueries({ queryKey: queryKeys.auth.mfa() })
             pushToast(t('adminSystemSettings.mfaPolicy.saved'), 'success')
         },

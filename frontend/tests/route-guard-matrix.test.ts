@@ -95,6 +95,7 @@ vi.mock('../src/pages/VerifyEmailPage', () => ({ VerifyEmailPage: marker('verify
 vi.mock('../src/pages/ConfirmEmailChangePage', () => ({ ConfirmEmailChangePage: marker('confirm-email-change') }))
 vi.mock('../src/pages/OAuthCallbackPage', () => ({ OAuthCallbackPage: marker('oauth') }))
 vi.mock('../src/pages/ParticipantOnboardingPage', () => ({ ParticipantOnboardingPage: marker('join') }))
+vi.mock('../src/pages/PrivacyPage', () => ({ PrivacyPage: marker('privacy') }))
 vi.mock('../src/pages/MagicSignInPage', () => ({ MagicSignInPage: marker('sign-in') }))
 vi.mock('../src/pages/PublicInvoicePage', () => ({ PublicInvoicePage: marker('public-invoice') }))
 vi.mock('../src/pages/NotFoundPage', () => ({ NotFoundPage: marker('not-found') }))
@@ -245,6 +246,7 @@ describe('route guard matrix (tests AppRoutes, not the guard in isolation)', () 
 
     it.each([
         { path: '/login', marker: 'login' },
+        { path: '/privacy', marker: 'privacy' },
         { path: '/verify-email?token=example', marker: 'verify-email' },
         { path: '/confirm-email-change?token=example', marker: 'confirm-email-change' },
         { path: '/oauth/callback', marker: 'oauth' },

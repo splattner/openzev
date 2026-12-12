@@ -13,6 +13,7 @@ import type { ComponentProps } from 'react'
 
 const state = vi.hoisted(() => ({
     zevId: 'A', userId: 1, session: 0, relation: 'manager', write: vi.fn(), remove: vi.fn(), onboardingWrite: vi.fn(), toast: vi.fn(),
+    mapTiles: vi.fn().mockResolvedValue(null),
     form: null as ComponentProps<typeof ParticipantFormModal> | null,
     cards: null as ComponentProps<typeof ParticipantCardsSection> | null,
     toolbar: null as ComponentProps<typeof ParticipantToolbar> | null,
@@ -31,7 +32,10 @@ vi.mock('../src/lib/appSettings', () => ({ useAppSettings: () => ({ settings: {}
 vi.mock('../src/lib/api/zev', async importOriginal => ({
     ...await importOriginal(), createParticipant: state.write, updateParticipant: state.write, deleteParticipant: state.remove,
     sendOnboardingLink: state.onboardingWrite, getOnboardingLink: state.onboardingWrite, revokeOnboardingLink: state.onboardingWrite,
-    fetchParticipants: async () => participants, fetchParticipantGeocodingEnabled: async () => false,
+    fetchParticipants: async () => participants, fetchBuildingMapTiles: state.mapTiles, fetchBuildings: async () => [],
+}))
+vi.mock('../src/features/participants/BuildingsMap', () => ({
+    BuildingsMap: ({ tiles }: { tiles: { host: string } }) => createElement('div', { 'data-host': tiles.host }),
 }))
 vi.mock('../src/features/participants/useParticipantAccountLinking', () => ({ useParticipantAccountLinking: () => ({}) }))
 vi.mock('../src/features/participants/ParticipantFormModal', () => ({
@@ -81,6 +85,25 @@ beforeEach(async () => {
     await render()
 })
 afterEach(() => { act(() => root.unmount()); client.clear(); container.remove() })
+
+it('suspends a mounted map during refresh and respects a new provider or disabled map', async () => {
+    const key = queryKeys.zev.buildingMapTiles()
+    const host = () => container.querySelector<HTMLElement>('[data-host]')?.dataset.host
+    state.mapTiles.mockResolvedValueOnce({ host: 'old.example' })
+    await act(async () => { await client.invalidateQueries({ queryKey: key }) })
+    await waitForCondition(() => host() === 'old.example', 'first provider')
+
+    const refresh = Promise.withResolvers<{ host: string }>()
+    state.mapTiles.mockReturnValueOnce(refresh.promise)
+    act(() => { void client.invalidateQueries({ queryKey: key }) })
+    await waitForCondition(() => !host(), 'old provider removed while refreshing')
+    await act(async () => refresh.resolve({ host: 'new.example' }))
+    await waitForCondition(() => host() === 'new.example', 'replacement provider')
+
+    await act(async () => { await client.invalidateQueries({ queryKey: key }) })
+    await waitForCondition(() => !host(), 'disabled map')
+    expect(client.getQueryData(key)).toBeNull()
+})
 
 it.each([
     ['create', 'success'], ['update', 'success'], ['create', 'error'], ['update', 'error'],

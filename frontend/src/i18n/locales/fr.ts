@@ -16,6 +16,11 @@ export const fr = {
         documentTitle: '{{page}} – {{app}}',
         documentTitleScoped: '{{page}} · {{scope}} – {{app}}',
     },
+    privacyNotice: {
+        title: 'Avis de confidentialité',
+        empty: 'Aucun avis de confidentialité publié. Pour toute question, contactez le gestionnaire de votre communauté.',
+        loadError: 'Impossible de charger l’avis de confidentialité.',
+    },
     nav: {
         dashboard: 'Tableau de bord',
         overview: 'Vue d\'ensemble',
@@ -2208,6 +2213,7 @@ export const fr = {
                 empty: 'Aucune adresse de bâtiment n\'a encore pu être localisée.',
                 notShown_one: '{{count}} bâtiment non affiché (adresse introuvable).',
                 notShown_other: '{{count}} bâtiments non affichés (adresses introuvables).',
+                tilePrivacy: 'Votre navigateur transmet votre adresse IP et la zone affichée sur la carte à {{host}}.',
                 popupParticipants: 'Participants :',
                 popupNoParticipants: 'Aucun participant n\'a de compteur ici',
             },
@@ -2315,7 +2321,8 @@ export const fr = {
             mfaPrompt: 'L’authentification à deux facteurs est activée pour ce compte. Saisissez votre code d’authentification ou un code de récupération pour terminer la connexion.',
             signingIn: 'Connexion en cours …',
             welcomeTitle: 'Bienvenue dans {{zevName}}',
-            welcomeBody: 'Vous êtes connecté. Redirection vers votre compte …',
+            welcomeBody: 'Vous êtes connecté.',
+            openAccount: 'Ouvrir mon compte',
             errorTitle: 'Ce lien n\u2019est plus valable',
             errorBody: 'Il a peut-être été révoqué. Demandez à la personne qui vous a ajouté de vous en envoyer un nouveau.',
         },
@@ -3172,7 +3179,7 @@ export const fr = {
                 locate: 'Localiser depuis l\'adresse',
                 locating: 'Localisation…',
                 locateFailed: 'L\'adresse n\'a pas pu être localisée.',
-                locationHint: 'Facultatif. Nécessaire seulement pour la prévision de production ; envoyé arrondi à environ un kilomètre. « Localiser depuis l\'adresse » envoie l\'adresse à OpenStreetMap (Nominatim).',
+                locationHint: 'Facultatif. La prévision utilise une position arrondie à environ un kilomètre. « Localiser depuis l’adresse » envoie la rue, le code postal et la ville à Nominatim, même si la carte est désactivée.',
                 locationInvalid: 'Saisissez les deux coordonnées en degrés décimaux (latitude -90 à 90, longitude -180 à 180) ou laissez les deux vides.',
                 egidInvalid: 'L\'EGID est un nombre entier d\'au plus 9 chiffres.',
                 egidBadge: 'EGID {{egid}}',
@@ -5122,6 +5129,7 @@ export const fr = {
         zevNote: 'Certains points de mesure ont une installation photovoltaïque derrière le compteur. Pour ceux-ci, la production correspond au surplus injecté, et les taux décrivent l\'énergie échangée aux points de raccordement, pas l\'autoconsommation propre de l\'installation.',
     },
     features: {
+        geocoding: 'Le géocodage automatique envoie les adresses des bâtiments à OpenStreetMap (Nominatim).',
         title: 'Fonctionnalités',
         description: 'Activer ou désactiver les fonctionnalités de l\'application.',
         loadError: 'Impossible de charger les fonctionnalités.',
@@ -5145,7 +5153,7 @@ export const fr = {
     },
     adminSystemSettings: {
         title: 'Paramètres système',
-        description: 'Gérez au même endroit les formats de date globaux, les fonctionnalités, les fournisseurs OAuth et les taux de TVA.',
+        description: 'S’applique à toutes les communautés.',
         tabs: {
             regional: {
                 label: 'Paramètres régionaux',
@@ -5159,12 +5167,31 @@ export const fr = {
             security: {
                 label: 'Sécurité',
             },
+            privacy: {
+                label: 'Confidentialité',
+            },
             vat: {
                 label: 'TVA',
             },
             backup: {
                 label: 'Sauvegarde',
             },
+        },
+        privacy: {
+            description: 'Cet avis est public. Indiquez le responsable du traitement, ses coordonnées, les finalités et les destinataires. Pour les transferts à l’étranger, précisez les pays de destination et les garanties ou exceptions applicables.',
+            fallback: 'Texte brut, 4 000 caractères maximum par langue. Si une traduction manque, OpenZEV cherche dans l’ordre anglais, allemand, français, italien.',
+            tiles: 'Tuiles de la carte des bâtiments',
+            tileDescription: 'Le fournisseur voit l’adresse IP du lecteur et la zone affichée. Laissez les deux champs vides pour OpenStreetMap.',
+            url: 'Modèle d’URL des tuiles',
+            urlHint: 'HTTPS avec {z}, {x} et {y}. Les lecteurs de la carte voient l’URL. N’y incluez aucune clé secrète.',
+            attribution: 'Crédit du fournisseur de tuiles',
+            attributionHint: 'Indiquez le crédit exigé par le fournisseur en texte brut.',
+            invalidUrl: 'Indiquez un modèle HTTPS valide avec {z}, {x} et {y}.',
+            missingCredit: 'Indiquez le crédit de ce fournisseur.',
+            resetTiles: 'Utiliser OpenStreetMap',
+            loadError: 'Impossible de charger les paramètres de confidentialité.',
+            saveError: 'Impossible d’enregistrer les paramètres de confidentialité.',
+            saved: 'Paramètres de confidentialité enregistrés.',
         },
         analyticsPrivacy: {
             title: 'Confidentialité des analyses',

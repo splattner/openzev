@@ -27,7 +27,7 @@ Global settings (date formats, VAT rates) and ZEV-level configuration (billing i
 
 | Area | Details |
 |---|---|
-| Global AppSettings singleton | Date format choices (short, long, datetime), the two-factor policy, the analytics privacy threshold |
+| Global AppSettings singleton | Date formats, two-factor policy, analytics privacy threshold, map tile provider and localized public privacy notice |
 | VAT rate table | Non-overlapping validity windows, `active_for_day()` lookup |
 | Admin dashboard | ZEV, participant, invoice, and email statistics |
 | User account management | Admin-only CRUD with linked-account safety |
@@ -52,7 +52,7 @@ Global settings (date formats, VAT rates) and ZEV-level configuration (billing i
 | `participant` | Read only | No access | No access | No access | No access | No access | No access |
 | `guest` | Read only | No access | No access | No access | No access | No access | No access |
 
-"Read only" for AppSettings means GET `/api/v1/auth/app-settings/` is allowed for any authenticated user; a non-admin gets the date formats but not the two-factor policy fields (§5.1). The frontend `AppSettingsProvider` loads it at boot for date formatting everywhere.
+The frontend `AppSettingsProvider` loads `GET /api/v1/auth/app-settings/` after sign-in. Non-admins receive only date formats and the update time. Anonymous readers use the separate notice endpoint (§5.1).
 
 Admin-only frontend routes are wrapped in `<ProtectedRoute allowedRoles={['admin']}>`. On the backend, VAT rates, the invoice dashboard, PDF templates, the email-template list, and email-template mutations use `IsAdmin`. The invoice-email detail `GET` is the one exception: `EmailTemplateView.get_permissions()` returns `HasZevAccess` for `invoice_email` GET, allowing ZEV owners to read their effective global fallback and catalog; other global email-template details remain admin-only. This intentional read exception exposes only global template text and static catalog metadata needed for the per-ZEV editor, not per-ZEV overrides, recipient data, credentials, or other communities' data. Participants receive `403` and unauthenticated callers `401`. The `app_settings` endpoint uses `IsAuthenticated` with a manual `request.user.is_admin` check in the view body.
 
@@ -71,11 +71,16 @@ Singleton pattern with `pk=1` enforced by `save()` plus a `singleton_enforcer = 
 | `date_format_short` | CharField(20) | `dd.MM.yyyy` | `dd.MM.yyyy`, `dd/MM/yyyy`, `MM/dd/yyyy`, `yyyy-MM-dd` |
 | `date_format_long` | CharField(20) | `d MMMM yyyy` | `d MMMM yyyy`, `d. MMMM yyyy`, `MMMM d, yyyy`, `yyyy-MM-dd` |
 | `date_time_format` | CharField(25) | `dd.MM.yyyy HH:mm` | `dd.MM.yyyy HH:mm`, `dd/MM/yyyy HH:mm`, `MM/dd/yyyy HH:mm`, `yyyy-MM-dd HH:mm` |
+| `map_tile_url` | CharField(2048) | `""` | Optional HTTPS tile template |
+| `map_tile_attribution` | CharField(250) | `""` | Plain-text credit, required with a custom URL |
+| `privacy_notice_en`, `privacy_notice_de`, `privacy_notice_fr`, `privacy_notice_it` | TextField(max_length=4000) each | `""` | Optional, public plain text |
 | `updated_at` | DateTimeField | auto_now | — |
 
 **Key methods:**
 - `save()` — Forces `pk=1` and `singleton_enforcer=True` before calling `super().save()`.
-- `load()` (classmethod) — `get_or_create(pk=1, defaults={…})`, returns the singleton.
+- `load(*, for_update=False)` returns the singleton via `get_or_create(pk=1)` using model defaults. Admin PATCH calls `load(for_update=True)` inside a transaction to lock the row through validation, save and audit. On PostgreSQL this serializes concurrent updates from different settings tabs.
+- Migration `accounts.0032_appsettings_map_and_privacy` adds the six optional fields. Blank tile fields select `https://tile.openstreetmap.org/{z}/{x}/{y}.png` with OpenStreetMap credit.
+- Model `clean()` and DRF share `validate_map_tiles`. A custom provider requires a nonblank credit and an HTTPS URL with `{z}`, `{x}` and `{y}` outside the authority. Allow a leading `{s}.` subdomain and `{r}` for retina tiles. Reject credentials, fragments, whitespace, control characters, backslashes, double quotes, angle brackets and other or unmatched braces. Validate a sample URL with Django's `URLValidator` without contacting the provider. Partial updates use the stored value of the omitted field.
 
 The two-factor policy fields `mfa_required`, `mfa_grace_period_days` and `mfa_policy_changed_at` live on the same singleton; they are specified in `2026-09-two-factor-authentication.md` §4.4.
 
@@ -83,7 +88,7 @@ The two-factor policy fields `mfa_required`, `mfa_grace_period_days` and `mfa_po
 
 **Serializers:**
 - `PublicAppSettingsSerializer` — what a non-admin reads: `date_format_short`, `date_format_long`, `date_time_format`, `updated_at`, all read-only.
-- `AppSettingsSerializer` — the admin read and the write serializer: the date formats plus `mfa_required`, `mfa_grace_period_days`, `analytics_min_participants_for_aggregate`, the read-only `analytics_min_participants_default` and `analytics_min_participants_floor`, and `updated_at` (read-only). `validate_mfa_required` delegates to `AppSettings.validate_mfa_required`.
+- `AppSettingsSerializer` reads and writes the date formats, both tile fields, the four notice fields, `mfa_required`, `mfa_grace_period_days` and `analytics_min_participants_for_aggregate` for admins. `analytics_min_participants_default`, `analytics_min_participants_floor` and `updated_at` are read-only. `validate_mfa_required` delegates to `AppSettings.validate_mfa_required`.
 
 ### 4.2 VatRate
 
@@ -186,8 +191,9 @@ Django admin can still write counters directly.
 
 | Endpoint | Method | Permission | Behaviour |
 |---|---|---|---|
-| `/api/v1/auth/app-settings/` | GET | `IsAuthenticated` | Returns the singleton via `AppSettings.load()`: `AppSettingsSerializer` (date formats + two-factor policy) for an admin, `PublicAppSettingsSerializer` (date formats + `updated_at` only) for anyone else |
-| `/api/v1/auth/app-settings/` | PATCH | `IsAdmin` | Partial update of the date format and two-factor policy fields. Returns the updated singleton through `AppSettingsSerializer`. |
+| `/api/v1/auth/app-settings/` | GET | `IsAuthenticated` | Returns the singleton via `AppSettings.load()` using `AppSettingsSerializer` for an admin and `PublicAppSettingsSerializer` (date formats + `updated_at` only) for anyone else |
+| `/api/v1/auth/app-settings/` | PATCH | `IsAuthenticated`, manual admin check | Partial update through `AppSettingsSerializer` (§4.1), returning the updated singleton. The `app_settings.update` audit event lists changed tile and notice field names in `metadata_json.changed_fields` without copying their values. |
+| `/api/v1/auth/privacy-notice/` | GET | `AllowAny`, empty authentication classes | `accounts.views.privacy_notice` selects only the four notice columns and returns `{en, de, fr, it}` strings. Missing singleton gives four empty strings without creating a row. No link or session required. |
 
 **View:** `accounts.views.app_settings` — function-based view decorated with `@api_view(["GET", "PATCH"])` and `@permission_classes([IsAuthenticated])`. GET picks the serializer by `request.user.is_admin`. Admin check for PATCH: `if not request.user.is_admin: raise PermissionDenied(…)` — produces a DRF `{"detail": "…"}` 403 response.
 
@@ -412,7 +418,8 @@ Account and dynamic-source overflow use an ellipsis.
 
 **File:** `frontend/src/lib/appSettings.tsx`
 
-- `AppSettingsContext` with `useAppSettings()` hook providing `{ settings, isLoading, isError }`. Authenticated fetch failures set `isError`, including failed refreshes with cached settings.
+- `useAppSettings()` provides `{ settings, isLoading, isError, applySettings }`. Authenticated fetch failures set `isError`, including failed refreshes with cached settings.
+- Regional, MFA, analytics and privacy saves call `applySettings(data)`. It checks `isCurrentSession()` before writing the admin response to `queryKeys.auth.appSettings()`. A late response after a session change returns `false` and leaves the new session's cache untouched.
 - `DEFAULT_APP_SETTINGS`: `date_format_short: 'dd.MM.yyyy'`, `date_format_long: 'd MMMM yyyy'`, `date_time_format: 'dd.MM.yyyy HH:mm'`. Defaults omit MFA policy fields.
 - `SHORT_DATE_FORMAT_OPTIONS`, `LONG_DATE_FORMAT_OPTIONS`, `DATE_TIME_FORMAT_OPTIONS` — arrays of `{ value, label }` for dropdowns.
 - `formatDateByPattern(value, pattern)` — Formats ISO dates using the configured pattern. Month names use the app's Swiss locale.
@@ -437,7 +444,7 @@ The admin console is organized into four hubs with routed sections; legacy URLs 
 | `/admin/accounts/users` · `/admin/accounts/api-keys` | `AdminAccountsHubPage tab=…` | Embedded `AdminAccountsPage` / `AdminApiKeysPage` |
 | `/admin/templates` | `AdminTemplatesHubPage` | Templates hub (default category `pdf`) |
 | `/admin/templates/pdf` · `/admin/templates/email` | `AdminTemplatesHubPage tab=…` | Embedded `AdminPdfTemplatesPage` / `AdminEmailTemplatesPage` |
-| `/admin/system-settings` | `AdminSystemSettingsPage` | System settings on the standard tab strip (`.app-tabs`) for date formats, feature flags, OAuth providers, and VAT rates |
+| `/admin/system-settings` | `AdminSystemSettingsPage` | Standard settings tabs including privacy (§9.4) |
 
 Legacy routes `/admin/settings/regional`, `/admin/settings/vat`, `/admin/features`,
 `/admin/oauth`, `/admin/audit-logs`, `/admin/api-keys`, `/admin/pdf-templates`,
@@ -495,19 +502,22 @@ link the invoice breakdown to `/admin/invoices` and email statistics to
 **File:** `frontend/src/pages/AdminSystemSettingsPage.tsx`
 
 - Canonical route: `/admin/system-settings`
-- Uses query-param tabs: `regional`, `features`, `oauth`, `vat`
+- The `tab` query parameter selects the panel.
 - Renders one standard Mantine `Tabs` strip (`.app-tabs` contract, bare under the
   page header — no wrapping card, no strip-level description) with one
   `Tabs.Panel` per tab; `keepMounted={false}` unmounts inactive panels. Each
   panel is full-width and carries its own title and description.
-- `TAB_ORDER = ['regional', 'features', 'oauth', 'vat']`; `getValidTab()` falls back to `regional`.
-- Covered by `frontend/tests/system-settings-tabs.test.ts` (strip contract, panel
-  switching, invalid-tab default).
+- `TAB_ORDER = ['regional', 'features', 'oauth', 'security', 'privacy', 'vat', 'backup']`. `getValidTab()` falls back to `regional`.
+- `system-settings-tabs.test.ts` covers tab switching, invalid-tab fallback, privacy edits, field errors, provider reset, the discard prompt and query invalidation.
 - **Regional tab:**
     - Loads current settings from `useAppSettings()`.
     - Form with 3 dropdowns: short date format, long date format, date & time format.
     - Live preview section showing formatted output for a sample date (`2026-03-18`) and datetime (`2026-03-18T14:35:00Z`).
-    - Saves via `updateAppSettings` mutation. On success, updates the query cache directly: `queryClient.setQueryData(['app-settings'], data)`.
+    - Saves via `updateAppSettings` and applies the response through the provider (§9.1).
+- **Privacy tab** (#796)
+    - `PrivacySettingsSection` edits four public texts, tile template and credit. Explain foreign transfers and tile visibility. Show localized errors beside the affected field. **Use OpenStreetMap** clears both tile inputs in the draft. `useDraftGuard` protects unsaved edits and pending saves. Send changed fields via `updateAppSettings`, apply the response (§9.1) and invalidate the public notice and map configuration.
+    - `PrivacyNotice` calls `fetchPrivacyNotice()` without credentials or referrer. Render plain text with line breaks. Prefer the page language (document language on valid invoices), then the first nonblank translation in `APP_LANGUAGES` order (EN, DE, FR, IT). Mark the text's language. Show a localized placeholder if all four fields are blank. Request failures offer a retry in the page language without blocking the document.
+    - `PrivacyPage` at `/privacy` is public with a language selector. Both the login footer and the signed-in sidebar account menu link to it. Invitation and invoice links render the notice inline, including invalid links.
 - **Features tab:**
     - Uses `fetchFeatureFlags` with query key `queryKeys.auth.featureFlags()` (`['auth', 'feature-flags']`).
     - Displays the registered feature flags in a table with toggle switches inside the shared `.table-scroll` wrapper. Load states follow the catalogue (§10.2 of SPEC-2026-ui-patterns-and-component-catalog): a `tableRows` `PageSkeleton`, `Notice tone="error"` (`features.loadError`) with **Retry**, and an `EmptyState` titled `features.emptyTitle` when none is registered.
@@ -703,21 +713,28 @@ type ShortDateFormat = 'dd.MM.yyyy' | 'dd/MM/yyyy' | 'MM/dd/yyyy' | 'yyyy-MM-dd'
 type LongDateFormat = 'd MMMM yyyy' | 'd. MMMM yyyy' | 'MMMM d, yyyy' | 'yyyy-MM-dd'
 type DateTimeFormat = 'dd.MM.yyyy HH:mm' | 'dd/MM/yyyy HH:mm' | 'MM/dd/yyyy HH:mm' | 'yyyy-MM-dd HH:mm'
 
-interface AppSettings {
+type PrivacyNotices = Record<'en' | 'de' | 'fr' | 'it', string>
+type PrivacySettings = Partial<Record<`privacy_notice_${keyof PrivacyNotices}` | 'map_tile_url' | 'map_tile_attribution', string>>
+
+interface AppSettings extends PrivacySettings {
     date_format_short: ShortDateFormat
     date_format_long: LongDateFormat
     date_time_format: DateTimeFormat
     mfa_required?: boolean          // admin-only; absent for everyone else
     mfa_grace_period_days?: number  // admin-only; absent for everyone else
+    analytics_min_participants_for_aggregate?: number | null
+    analytics_min_participants_default?: number
+    analytics_min_participants_floor?: number
     updated_at: string
 }
 
-interface AppSettingsInput {
+interface AppSettingsInput extends PrivacySettings {
     date_format_short?: ShortDateFormat
     date_format_long?: LongDateFormat
     date_time_format?: DateTimeFormat
     mfa_required?: boolean
     mfa_grace_period_days?: number
+    analytics_min_participants_for_aggregate?: number | null
 }
 
 interface VatRate {
@@ -768,6 +785,7 @@ type EmailTemplateMutationResponse = Omit<EmailTemplateResponse, 'fields'> & { d
 | Function | Method | Endpoint |
 |---|---|---|
 | `fetchAppSettings()` | GET | `/auth/app-settings/` |
+| `fetchPrivacyNotice()` in `lib/api/public.ts` | GET | `/auth/privacy-notice/` |
 | `updateAppSettings(payload)` | PATCH | `/auth/app-settings/` |
 | `fetchVatRates()` | GET | `/auth/vat-rates/` |
 | `createVatRate(payload)` | POST | `/auth/vat-rates/` |
@@ -842,6 +860,8 @@ Changing date formats does NOT retroactively modify already-generated PDF files 
 | `test_admin_can_update_settings` | Admin PATCH all 3 format fields → 200, response includes the policy fields, `AppSettings.load()` reflects new values |
 | `test_non_admin_cannot_update_settings` | ZEV owner PATCH → 403 |
 
+`accounts/test_map_privacy.py` covers the public projection without writes, expired credentials, admin-only changes, audit metadata, the role and flag gates, template validation, partial updates and reset to OpenStreetMap.
+
 **`VatRateSettingsTests`** (4 tests — `setUp` clears the migration-installed defaults so the class owns its VAT fixtures):
 | Test | Asserts |
 |---|---|
@@ -901,7 +921,7 @@ ignored counter input on create/update, timestamps, and concurrent VAT edits.
 - AdminSystemSettingsPage: tab selector switches between regional settings, feature flags, OAuth providers, and VAT rates. Regional format selector renders all 4 options per format type, preview updates live, and save mutation calls `updateAppSettings`.
 - `frontend/tests/analytics-privacy-section.test.ts` (11 tests): platform default as placeholder and the floor as `min`, a stored value, save payload, clearing sends `null`, six out-of-range inputs refused client-side without a request, disabled until the admin settings load. The card sits under the Security tab below the two-factor policy.
 - `frontend/tests/mfa-policy-section.test.ts` (4 tests): disabled controls before loading, initial fetch-error recovery (including `false` and `0`), preserved local edits and the Save payload after a failed refresh, and a polite missing-key warning with disabled controls.
-- `frontend/tests/app-settings-provider.test.ts` (3 tests): authenticated fetch-error propagation and recovery, retained policy data with an error after a failed refresh, and in-place Retry through the real provider (busy feedback, repeated failure, then recovery).
+- `frontend/tests/app-settings-provider.test.ts` covers four cases including late admin saves after a session change, initial fetch failure and recovery, retained policy after a failed refresh and in-place retry.
 - VatSettingsSection (VAT tab): the dialog validates percentage 0–100, converts
   to a fraction, and retains the draft on save errors. Edit pre-fills the rate.
 - `frontend/tests/settings-load-states.test.ts` covers the VAT list's load

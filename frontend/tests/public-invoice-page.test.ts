@@ -21,8 +21,8 @@ const changeLanguage = vi.fn()
 const loadLanguages = vi.fn(() => Promise.resolve())
 
 vi.mock('react-i18next', () => ({
-    useTranslation: () => ({
-        t: (key: string) => `browser:${key}`,
+    useTranslation: (_ns?: unknown, options?: { lng?: string }) => ({
+        t: options?.lng ? (key: string) => `${options.lng}:${key}` : (key: string) => `browser:${key}`,
         i18n: { language: 'en', getFixedT, changeLanguage, loadLanguages },
     }),
 }))
@@ -37,8 +37,10 @@ vi.mock('react-router-dom', () => ({
 
 const fetchPublicInvoice = vi.fn()
 const fetchPublicInvoiceCharts = vi.fn()
+const fetchPrivacyNotice = vi.fn()
 
 vi.mock('../src/lib/api/public', () => ({
+    fetchPrivacyNotice: () => fetchPrivacyNotice(),
     fetchPublicInvoice: (...args: unknown[]) => fetchPublicInvoice(...args),
     fetchPublicInvoiceCharts: (...args: unknown[]) => fetchPublicInvoiceCharts(...args),
     publicInvoicePdfUrl: () => '/pdf',
@@ -105,10 +107,30 @@ beforeEach(() => {
     fixedT.mockImplementation((key: string) => key)
     getFixedT.mockReturnValue(fixedT)
     fetchPublicInvoice.mockResolvedValue(invoice())
+    fetchPrivacyNotice.mockResolvedValue({ en: 'English notice', de: '', fr: 'Avis en français', it: '' })
     fetchPublicInvoiceCharts.mockResolvedValue({ title: '', intro: '', charts: [] })
 })
 
 describe('PublicInvoicePage language', () => {
+    it('shows the document translation and marks the fallback text with its own language', async () => {
+        const french = await renderPage()
+        expect(french.container.querySelector('.privacy-notice p[lang="fr"]')?.textContent).toBe('Avis en français')
+        french.unmount()
+        fetchPublicInvoice.mockResolvedValue(invoice({ language: 'it' }))
+        const fallback = await renderPage()
+        expect(fallback.container.querySelector('.privacy-notice p[lang="en"]')?.textContent).toBe('English notice')
+        fallback.unmount()
+    })
+
+    it('keeps the invoice readable if the operator notice fails', async () => {
+        fetchPrivacyNotice.mockRejectedValue(new Error('offline'))
+        const { container, unmount } = await renderPage()
+        expect(container.textContent).toContain('ZEV Musterweg')
+        expect(container.textContent).toContain('fr:privacyNotice.loadError')
+        expect(container.querySelector('.privacy-notice button')?.textContent).toBe('fr:common.retry')
+        unmount()
+    })
+
     it('renders in the language the invoice was issued in', async () => {
         const { unmount } = await renderPage()
 
@@ -207,6 +229,7 @@ describe('PublicInvoicePage rendering', () => {
         const { container, unmount } = await renderPage()
 
         expect(container.textContent).toContain('invalidTitle')
+        expect(container.textContent).toContain('English notice')
         unmount()
     })
 })

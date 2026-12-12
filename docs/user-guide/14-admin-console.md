@@ -10,7 +10,7 @@ The Platform group has four entries (hubs with tabs-as-routes):
 - **Overview** (`/admin`) — KPIs · ZEVs · All invoices · Dynamic price sources · Platform audit log · System health
 - **Accounts** (`/admin/accounts`) — Users · API keys
 - **Templates** (`/admin/templates`) — PDF templates · Email templates
-- **Settings** (`/admin/system-settings`) — Regional Settings · Functions · OAuth · Security · VAT · Backup
+- **Settings** (`/admin/system-settings`) — Regional Settings · Functions · OAuth · Security · Privacy · VAT · Backup
 
 The existing `/admin/zevs` and `/admin/invoices` addresses open their matching
 Overview tabs. Legacy routes (`/admin/audit-logs`, `/admin/api-keys`,
@@ -219,6 +219,47 @@ period they get, in **Platform → Settings → Security**. See
 [Roles and Permissions → Requiring it for everyone](11-roles-and-permissions.md#requiring-it-for-everyone-administrators).
 
 If the policy cannot be loaded initially, the controls stay disabled. Choose **Retry** in the error notice to load it again without reloading the page.
+
+### Privacy
+
+Appendix B of the standard [participation contract](03-participant-management.md#participation-contract)
+covers membership, metering and billing. Use **Platform → Settings → Privacy**
+to explain how the portal handles data for sign-in, security logs and any
+external services you use. Keep both notices consistent. Editing the public
+notice leaves the contract unchanged.
+
+Tell readers who is responsible, how to get in touch, why you use their data
+and who receives it. Anyone can read the notice. Leave out account details
+and credentials.
+
+If your installation runs in Switzerland, you can write “Diese Plattform
+wird in der Schweiz betrieben.” Check external services separately. If you
+share personal data abroad, name the destination countries and any applicable
+safeguards or exceptions.
+
+Enter up to 4,000 characters of plain text per language and choose **Save**.
+Invitations use the reader's language and invoices use the invoice language.
+If a translation is missing, OpenZEV tries English, German, French, then Italian.
+If all fields are empty, readers see that the operator has yet to publish a notice.
+Review each translation via **Privacy notice** in the login footer or account menu.
+
+Under **Building map tiles**, enter an HTTPS template such as
+`https://tiles.example.org/{z}/{x}/{y}.png` and the provider's credit.
+The `{s}.` subdomain and `{r}` suffix are optional. Viewers can see the URL,
+so omit secret keys. The provider sees the viewer's IP address and map area.
+Choose a provider that accepts plain-text credit on the map alongside
+OpenStreetMap. Custom links and logos are unsupported.
+
+To restore the default, choose **Use OpenStreetMap** to clear both fields,
+then **Save**. Open maps pick up changes on their next settings refresh.
+Reload the participants page to refresh immediately.
+
+Enable the [participants map](03-participant-management.md#map) under **Functions**.
+When enabled, automatic lookup sends the building's street, postcode and city
+to OpenStreetMap Nominatim regardless of tile provider. **Locate from address**
+sends the same data even when the map is off. Enter coordinates manually to
+avoid this request. Keep personal and confidential data out of
+[public Nominatim queries](https://operations.osmfoundation.org/policies/nominatim/).
 
 ### VAT
 

@@ -441,9 +441,9 @@ A forecast needs three things, set up in three places:
    menu of the producing metering point and choose **Roof planes**; a plant on an east and a west roof has
    two. Direction is 0 for south, 90 for west, -90 for east and 180 for north. Each plane has an edit
    (pencil) and a delete (bin) button; deleting asks you to confirm first.
-2. **The building's location**, in the building's settings (latitude and longitude; **Locate from
-   address** fills them in, and sends the address to OpenStreetMap's Nominatim service to do so). The
-   roof planes dialog tells you while the location is still missing, with a button to the building.
+2. **The building's location**. Enter latitude and longitude in the building settings or choose
+   **Locate from address** for an [external lookup](14-admin-console.md#privacy).
+   If the location is missing, the roof planes dialog links to the building.
 3. **A forecast source** on the producing metering point: **Connect forecast** uses the free public
    service forecast.solar, with nothing to sign in to. Only the location, rounded to about one kilometre,
    and the roof planes' size, tilt and direction are sent. If the plant already has a Solar Manager

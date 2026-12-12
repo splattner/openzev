@@ -330,7 +330,8 @@ are, not where invoices go.
   `warm_participant_geocode_cache_task` and their calls (participant serializer create/update,
   wizard) are removed, and `ParticipantSerializer.building_footprint` is dropped. Sending billing
   addresses to Nominatim is no longer needed for anything.
-- The flag description reads "…building addresses… for the map".
+- `GET /api/v1/zev/participants/geocoding-enabled/` returns `{enabled: boolean}` for authenticated accounts. Only while enabled and for an admin or a user with `access.viewable_zev_ids` does it also return `tiles: {url: string, attribution: string}` from [AppSettings §4.1](2026-03-admin-governance-and-settings.md#41-appsettings-global-singleton). Invalid stored configuration omits `tiles`.
+- The flag defaults off and gates automatic lookups and the map. The explicit building form lookup remains independent ([live energy §4.3](2026-10-live-energy-data.md)).
 
 **Frontend:**
 
@@ -343,6 +344,8 @@ are, not where invoices go.
   building name, its address, and its current participants (or "No participant has meters
   here"). The note below the map counts buildings that could not be located.
 - Title "Buildings" / "Gebäude" etc.; user guide 03 "Map" section rewritten accordingly.
+- `fetchBuildingMapTiles` reads the flag and provider together and extracts the display host without the optional `{s}.` prefix. In management scope, mount Leaflet only after a successful read on this visit and with at least one footprint. Suspend the map during refetches. A disabled, failed or missing configuration leaves it hidden. Other sessions pick up changes on their next refresh, including when returning to a hidden tab.
+- Send only the origin as referrer. Name the host and explain the IP and map area transfer. Escape custom credit as text in Leaflet's on-map attribution before the fixed OpenStreetMap copyright link for building outlines.
 
 ### 7.6 i18n
 

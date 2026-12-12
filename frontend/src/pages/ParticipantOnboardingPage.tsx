@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 
@@ -8,25 +8,15 @@ import { consumeOnboardingLink } from '../lib/api/public'
 import { submitMfaChallenge } from '../lib/api/auth'
 import { challengeInput } from '../lib/mfaChallenge'
 import { Notice } from '../components/Notice'
+import { PrivacyNotice } from '../components/PrivacyNotice'
 
 type Step = 'signing-in' | 'mfa-required' | 'welcome' | 'error'
 
-/**
- * Land a newly (or returning) onboarded participant in their account.
- *
- * Unlike `MagicSignInPage`, this link is not spent by being used — see
- * `ParticipantOnboardingToken` for why — so there is no risk in visiting it
- * more than once. The guard against a duplicate POST on mount is here purely
- * to avoid firing the request twice under React 18 StrictMode, not because a
- * second call would be unsafe.
- *
- * A participant may have enrolled in two-factor authentication (spec
- * 2026-09-two-factor-authentication.md §5.4 door 6) — the link is still
- * honoured, but a code is required before it hands over a session.
- */
+/** A reusable invitation can sign in directly or require a second factor. */
 export function ParticipantOnboardingPage() {
     const { t } = useTranslation()
     const navigate = useNavigate()
+    const { state } = useLocation()
     const { prefix = '' } = useParams<{ prefix: string }>()
     const [searchParams] = useSearchParams()
     const secret = searchParams.get('s') ?? ''
@@ -39,11 +29,18 @@ export function ParticipantOnboardingPage() {
     const [mfaError, setMfaError] = useState<string | null>(null)
     const [mfaLoading, setMfaLoading] = useState(false)
 
+    // StrictMode replays the effect, but each visit should consume the link only once.
     const consumed = useRef(false)
 
     useEffect(() => {
-        if (!prefix || !secret || consumed.current) {
-            if (!prefix || !secret) setStep('error')
+        if (consumed.current) return
+        // Reloading the welcome screen goes through the normal account access checks.
+        if (!secret && state?.onboardingComplete) {
+            navigate('/', { replace: true })
+            return
+        }
+        if (!prefix || !secret) {
+            setStep('error')
             return
         }
         consumed.current = true
@@ -59,10 +56,11 @@ export function ParticipantOnboardingPage() {
                 setZevName(result.zev_name)
                 await refreshUser()
                 setStep('welcome')
-                window.setTimeout(() => navigate('/', { replace: true }), 1500)
+                // Give people time to read the notice without leaving the reusable secret in the URL.
+                navigate({ search: '' }, { replace: true, state: { onboardingComplete: true } })
             })
             .catch(() => setStep('error'))
-    }, [prefix, secret, refreshUser, navigate])
+    }, [prefix, secret, refreshUser, navigate, state])
 
     async function handleMfaSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
@@ -90,21 +88,15 @@ export function ParticipantOnboardingPage() {
             error: 'pages.onboarding.errorTitle',
         }[step]))
 
-    if (step === 'error') {
-        return (
-            <div className="center-screen">
-                <div className="card public-invoice-card">
+    return (
+        <div className="center-screen">
+            <div className="card public-invoice-card">
+                {step === 'signing-in' && <p className="muted">{t('pages.onboarding.signingIn')}</p>}
+                {step === 'error' && <>
                     <h2>{t('pages.onboarding.errorTitle')}</h2>
                     <p className="muted">{t('pages.onboarding.errorBody')}</p>
-                </div>
-            </div>
-        )
-    }
-
-    if (step === 'mfa-required') {
-        return (
-            <div className="center-screen">
-                <form className="card public-invoice-card" onSubmit={handleMfaSubmit}>
+                </>}
+                {step === 'mfa-required' && <form onSubmit={handleMfaSubmit}>
                     <h2>{t('auth.mfa.title')}</h2>
                     <p className="muted">
                         {t(recoveryOnly ? 'auth.mfa.recoveryOnlyHint' : 'pages.onboarding.mfaPrompt')}
@@ -124,26 +116,15 @@ export function ParticipantOnboardingPage() {
                     <button className="button button-primary" type="submit" disabled={mfaLoading}>
                         {mfaLoading ? t('common.loading') : t('auth.submit')}
                     </button>
-                </form>
-            </div>
-        )
-    }
-
-    if (step === 'welcome') {
-        return (
-            <div className="center-screen">
-                <div className="card public-invoice-card">
+                </form>}
+                {step === 'welcome' && <>
                     <h2>{t('pages.onboarding.welcomeTitle', { zevName })}</h2>
                     <p className="muted">{t('pages.onboarding.welcomeBody')}</p>
-                </div>
-            </div>
-        )
-    }
-
-    return (
-        <div className="center-screen">
-            <div className="card public-invoice-card">
-                <p className="muted">{t('pages.onboarding.signingIn')}</p>
+                    <Link className="button button-primary" to="/" replace>
+                        {t('pages.onboarding.openAccount')}
+                    </Link>
+                </>}
+                <PrivacyNotice />
             </div>
         </div>
     )

@@ -8,7 +8,7 @@ from django.core.cache import cache
 from django.test import TestCase
 from rest_framework.test import APIClient
 
-from accounts.models import UserRole
+from accounts.models import FeatureFlag, UserRole
 from audit.models import AuditEvent
 from testing import factories
 from testing.helpers import authenticate, make_user
@@ -141,11 +141,13 @@ class BuildingCoordinatesTests(TestCase):
         self.assertEqual(client.patch(url, {"longitude": "-181"}, format="json").status_code, 400)
 
     def test_locate_returns_the_centre_of_the_outline_without_saving(self):
+        self.assertFalse(FeatureFlag.is_enabled(FeatureFlag.PARTICIPANT_GEOCODING_ENABLED))
         footprint = {"type": "Polygon", "coordinates": [[[8.5, 47.3], [8.6, 47.3], [8.6, 47.4], [8.5, 47.4], [8.5, 47.3]]]}
-        with mock.patch("zev.views.geocode_building_footprint", return_value=footprint):
+        with mock.patch("zev.views.geocode_building_footprint", return_value=footprint) as lookup:
             response = client_for(self.manager).post(
                 BUILDINGS + "locate/", {"address_line1": "Bahnhofstrasse 1", "postal_code": "8001", "city": "Zürich"}, format="json"
             )
+        lookup.assert_called_once_with(address_line1="Bahnhofstrasse 1", postal_code="8001", city="Zürich")
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(response.json(), {"latitude": 47.35, "longitude": 8.55})
         self.building.refresh_from_db()

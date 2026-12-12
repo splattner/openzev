@@ -609,6 +609,7 @@ describe('role navigation (see docs/specs/2026-03-community-and-access.md §9.3)
         expect(trigger.textContent).not.toContain('admin@example.com')
         await act(async () => trigger.click())
         expect(page.container.querySelector('#user-menu-list .user-menu-email')?.textContent).toBe('admin@example.com')
+        expect(page.container.querySelector('#user-menu-list a[href="/privacy"]')).not.toBeNull()
         page.unmount()
     })
 

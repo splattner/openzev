@@ -1,8 +1,8 @@
 import i18n, { type BackendModule, type ResourceKey } from 'i18next'
 import { initReactI18next } from 'react-i18next'
+import { APP_LANGUAGES as langs } from '../lib/options'
 import { en } from './locales/en'
 
-const langs = ['en', 'de', 'fr', 'it'] as const
 type Lang = (typeof langs)[number]
 
 const normalize = (lang?: string | null): Lang =>

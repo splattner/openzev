@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { createElement } from 'react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { api } from '../src/lib/api/client'
+import { fetchBuildingMapTiles } from '../src/lib/api/zev'
+import { renderWithProviders } from './helpers/render'
 import {
+  BuildingsMap,
   buildingMapAddress,
   countUnlocated,
   groupBuildingsByFootprint,
@@ -7,6 +12,23 @@ import {
   type BuildingMapEntry,
 } from '../src/features/participants/BuildingsMap'
 import type { Building } from '../src/types/api'
+
+vi.mock('react-i18next', () => ({ useTranslation: () => ({
+  t: (key: string, args?: { host?: string }) => args?.host ?? key,
+}) }))
+vi.mock('react-leaflet', () => ({
+  MapContainer: ({ children }: { children: React.ReactNode }) => children,
+  TileLayer: ({ url, attribution, referrerPolicy }: { url: string; attribution: string; referrerPolicy: string }) =>
+    createElement('div', { 'data-url': url, 'data-credit': attribution, 'data-referrer': referrerPolicy }),
+  GeoJSON: () => null,
+  useMap: () => ({ fitBounds: vi.fn() }),
+}))
+
+const cleanups: (() => void)[] = []
+afterEach(() => {
+  cleanups.splice(0).forEach(cleanup => cleanup())
+  vi.restoreAllMocks()
+})
 
 const footprintA = {
   type: 'Polygon' as const,
@@ -68,5 +90,35 @@ describe('toMapEntries', () => {
 
   it('leaves a building without an address with an empty address', () => {
     expect(buildingMapAddress({ ...building, address_line1: '', postal_code: '', city: '' })).toBe('')
+  })
+
+  it('uses only the configured URL, keeps outline credit and renders provider credit as text', async () => {
+    const tiles = { url: 'https://{s}.tiles.example.org:8443/{z}/{x}/{y}{r}.png?key=browser-key', attribution: 'A & B <img src="bad">' }
+    vi.spyOn(api, 'get').mockResolvedValue({ data: { enabled: true, tiles } })
+    const config = await fetchBuildingMapTiles()
+    expect(config).toEqual({ ...tiles, host: 'tiles.example.org:8443' })
+    const { container } = await renderWithProviders(createElement(BuildingsMap, { buildings: [building], tiles: config! }), cleanups)
+    const layer = container.querySelector<HTMLElement>('[data-url]')!
+    expect(layer.dataset.url).toBe(tiles.url)
+    expect(layer.dataset.referrer).toBe('origin')
+    expect(layer.dataset.credit).toContain('openstreetmap.org/copyright')
+    expect(layer.dataset.credit).toContain('A &amp; B &lt;img src="bad"&gt;')
+    expect(container.textContent).toContain('tiles.example.org:8443')
+    expect(container.textContent).not.toContain('browser-key')
+  })
+
+  it('never renders a tile layer without a footprint', async () => {
+    const tiles = { url: 'https://tiles.example.org/{z}/{x}/{y}.png', host: 'tiles.example.org', attribution: 'Example' }
+    const { container } = await renderWithProviders(createElement(BuildingsMap, { buildings: [], tiles }), cleanups)
+    expect(container.querySelector('[data-url]')).toBeNull()
+  })
+
+  it.each([
+    { enabled: false, tiles: { url: 'https://tiles.example.org/{z}/{x}/{y}.png' } },
+    { enabled: true }, { enabled: true, tiles: { url: 'javascript:alert(1)', attribution: 'Bad' } },
+    { enabled: true, tiles: { url: 'https://[broken', attribution: 'Bad' } },
+  ])('never chooses a provider for a disabled or unavailable configuration', async data => {
+    vi.spyOn(api, 'get').mockResolvedValue({ data })
+    expect(await fetchBuildingMapTiles()).toBeNull()
   })
 })

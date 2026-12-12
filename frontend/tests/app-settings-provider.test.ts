@@ -9,7 +9,8 @@ import { MfaPolicySection } from '../src/features/settings/MfaPolicySection'
 import type { AppSettings } from '../src/types/api'
 import { waitForCondition } from './helpers/waitForCondition'
 
-vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ isAuthenticated: true }) }))
+const isCurrentSession = vi.hoisted(() => vi.fn(() => true))
+vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ isAuthenticated: true, isCurrentSession }) }))
 vi.mock('../src/lib/api/auth', () => ({ fetchAppSettings: vi.fn(), fetchSystemHealth: vi.fn(), updateAppSettings: vi.fn() }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast: vi.fn() }) }))
@@ -53,6 +54,21 @@ async function mountProvider(settings?: AppSettings, withSection = false) {
 }
 
 describe('AppSettingsProvider', () => {
+    it('ignores a late admin save after the account changes', async () => {
+        const { client, context } = await mountProvider(POLICY)
+        const { applySettings } = context()
+        const admin = { ...POLICY, map_tile_url: 'https://tiles.example.org/{z}/{x}/{y}.png' }
+        act(() => { expect(applySettings(admin)).toBe(true) })
+        const key = queryKeys.auth.appSettings()
+        expect(client.getQueryData(key)).toEqual(admin)
+
+        isCurrentSession.mockReturnValueOnce(false)
+        const incoming = { date_format_short: POLICY.date_format_short }
+        act(() => { client.setQueryData(key, incoming) })
+        expect(applySettings(admin)).toBe(false)
+        expect(client.getQueryData(key)).toEqual(incoming)
+    })
+
     it('exposes an authenticated fetch failure and recovers after a successful refetch', async () => {
         vi.mocked(fetchAppSettings).mockRejectedValueOnce(new Error('Settings unavailable'))
         const { client, context } = await mountProvider()

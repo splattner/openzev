@@ -25,6 +25,11 @@ export const en = {
         documentTitle: '{{page}} – {{app}}',
         documentTitleScoped: '{{page}} · {{scope}} – {{app}}',
     },
+    privacyNotice: {
+        title: 'Privacy notice',
+        empty: 'No privacy notice has been published. Contact your community manager with questions.',
+        loadError: 'Couldn’t load the privacy notice.',
+    },
     nav: {
         dashboard: 'Dashboard',
         overview: 'Overview',
@@ -2219,6 +2224,7 @@ export const en = {
                 empty: 'No building addresses could be located yet.',
                 notShown_one: '{{count}} building not shown (address could not be located).',
                 notShown_other: '{{count}} buildings not shown (addresses could not be located).',
+                tilePrivacy: 'Your browser sends your IP address and the area shown on the map to {{host}}.',
                 popupParticipants: 'Participants:',
                 popupNoParticipants: 'No participant has meters here',
             },
@@ -2326,7 +2332,8 @@ export const en = {
             mfaPrompt: 'This account has two-factor authentication enabled. Enter your authenticator code or a recovery code to finish signing in.',
             signingIn: 'Signing you in …',
             welcomeTitle: 'Welcome to {{zevName}}',
-            welcomeBody: 'You are signed in. Taking you to your account …',
+            welcomeBody: 'You are signed in.',
+            openAccount: 'Open my account',
             errorTitle: 'This link is no longer valid',
             errorBody: 'It may have been revoked. Ask whoever added you to send a new one.',
         },
@@ -3183,7 +3190,7 @@ export const en = {
                 locate: 'Locate from address',
                 locating: 'Locating…',
                 locateFailed: 'The address could not be located.',
-                locationHint: 'Optional. Only needed for the production forecast; sent rounded to about one kilometre. "Locate from address" sends the address to OpenStreetMap (Nominatim).',
+                locationHint: 'Optional. The forecast uses a location rounded to about one kilometre. “Locate from address” sends the street, postcode and city to Nominatim even when the map is off.',
                 locationInvalid: 'Enter both coordinates as decimal degrees (latitude -90 to 90, longitude -180 to 180), or leave both empty.',
                 egidInvalid: 'The EGID is a whole number of up to 9 digits.',
                 egidBadge: 'EGID {{egid}}',
@@ -5133,6 +5140,7 @@ export const en = {
         zevNote: "Some metering points have a PV system behind them. For those, production means the surplus fed in, and the rates describe energy exchanged at the connection points, not the plant's own self-consumption.",
     },
     features: {
+        geocoding: 'Automatic geocoding sends building addresses to OpenStreetMap (Nominatim).',
         title: 'Feature Flags',
         description: 'Enable or disable application features.',
         loadError: 'Failed to load feature flags.',
@@ -5156,7 +5164,7 @@ export const en = {
     },
     adminSystemSettings: {
         title: 'System Settings',
-        description: 'Manage global date formats, feature flags, OAuth provider configuration, and VAT rates from one place.',
+        description: 'Applies to all communities.',
         tabs: {
             regional: {
                 label: 'Regional Settings',
@@ -5170,12 +5178,31 @@ export const en = {
             security: {
                 label: 'Security',
             },
+            privacy: {
+                label: 'Privacy',
+            },
             vat: {
                 label: 'VAT',
             },
             backup: {
                 label: 'Backup',
             },
+        },
+        privacy: {
+            description: 'This notice is public. Identify the controller and give contact details, purposes and recipients. For transfers abroad, list countries and any applicable safeguards or exceptions.',
+            fallback: 'Plain text, up to 4,000 characters per language. Missing translations fall back to English, German, French, then Italian.',
+            tiles: 'Building map tiles',
+            tileDescription: 'The provider sees viewers’ IP addresses and the map area. Leave both fields blank for OpenStreetMap.',
+            url: 'Tile URL template',
+            urlHint: 'HTTPS with {z}, {x} and {y}. Map viewers can see the URL, so omit secret keys.',
+            attribution: 'Tile provider credit',
+            attributionHint: 'Enter the provider’s required credit as plain text.',
+            invalidUrl: 'Enter a valid HTTPS template with {z}, {x} and {y}.',
+            missingCredit: 'Enter a credit for this provider.',
+            resetTiles: 'Use OpenStreetMap',
+            loadError: 'Could not load the privacy settings.',
+            saveError: 'Could not save the privacy settings.',
+            saved: 'Privacy settings saved.',
         },
         analyticsPrivacy: {
             title: 'Analytics privacy',

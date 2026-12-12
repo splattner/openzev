@@ -72,8 +72,9 @@ select:where(:not([multiple]):not([class*='mantine-'])) {
   line-height: var(--field-line-height);
 }
 
-/* Shared ZEV editors use the field tokens in the settings page and edit modal. */
+/* Multiline settings editors share the field tokens. */
 
+.privacy-settings textarea,
 .zev-general-settings-fields textarea,
 .zev-email-field textarea {
   width: 100%;

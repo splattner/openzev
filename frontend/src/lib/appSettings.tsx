@@ -1,5 +1,5 @@
 import { createContext, useContext, useMemo, type ReactNode } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { fetchAppSettings } from './api/auth'
 import { queryKeys } from './api/queryKeys'
 import { useAuth } from './auth'
@@ -38,6 +38,7 @@ interface AppSettingsContextValue {
     settings: AppSettings
     isLoading: boolean
     isError: boolean
+    applySettings: (data: AppSettings) => boolean
 }
 
 const AppSettingsContext = createContext<AppSettingsContextValue | undefined>(undefined)
@@ -160,7 +161,8 @@ export function toDayJsDateFormat(pattern: ShortDateFormat): string {
 }
 
 export function AppSettingsProvider({ children }: { children: ReactNode }) {
-    const { isAuthenticated } = useAuth()
+    const { isAuthenticated, isCurrentSession } = useAuth()
+    const queryClient = useQueryClient()
     const settingsQuery = useQuery({
         queryKey: queryKeys.auth.appSettings(),
         queryFn: fetchAppSettings,
@@ -172,8 +174,14 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
             settings: settingsQuery.data ?? DEFAULT_APP_SETTINGS,
             isLoading: isAuthenticated ? settingsQuery.isLoading : false,
             isError: isAuthenticated ? settingsQuery.isError : false,
+            // Every PATCH returns admin-only fields. Ignore late saves after a session change.
+            applySettings(data) {
+                if (!isCurrentSession()) return false
+                queryClient.setQueryData(queryKeys.auth.appSettings(), data)
+                return true
+            },
         }),
-        [isAuthenticated, settingsQuery.data, settingsQuery.isLoading, settingsQuery.isError],
+        [isAuthenticated, isCurrentSession, queryClient, settingsQuery.data, settingsQuery.isLoading, settingsQuery.isError],
     )
 
     return <AppSettingsContext.Provider value={value}>{children}</AppSettingsContext.Provider>

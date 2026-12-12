@@ -3,3 +3,32 @@
   text-align: center;
 }
 
+.privacy-page {
+  width: min(100%, 42rem);
+}
+
+.privacy-page .language-selector-label {
+  color: var(--text-body);
+}
+
+.privacy-notice {
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.privacy-notice-inline {
+  margin-top: var(--space-24);
+  padding-top: var(--space-16);
+  border-top: 1px solid var(--border-default);
+  font-size: var(--font-size-14);
+}
+
+.privacy-notice h2 {
+  margin: 0 0 0.5rem;
+  font-size: var(--font-size-16);
+}
+
+.privacy-notice > p {
+  margin: 0;
+  white-space: pre-wrap;
+}

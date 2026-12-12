@@ -130,7 +130,15 @@ export type ShortDateFormat = 'dd.MM.yyyy' | 'dd/MM/yyyy' | 'MM/dd/yyyy' | 'yyyy
 export type LongDateFormat = 'd MMMM yyyy' | 'd. MMMM yyyy' | 'MMMM d, yyyy' | 'yyyy-MM-dd'
 export type DateTimeFormat = 'dd.MM.yyyy HH:mm' | 'dd/MM/yyyy HH:mm' | 'MM/dd/yyyy HH:mm' | 'yyyy-MM-dd HH:mm'
 
-export interface AppSettings {
+export type PrivacyNotices = Record<'en' | 'de' | 'fr' | 'it', string>
+export type PrivacySettings = Partial<Record<`privacy_notice_${keyof PrivacyNotices}` | 'map_tile_url' | 'map_tile_attribution', string>>
+
+export interface MapTiles {
+    url: string
+    attribution: string
+}
+
+export interface AppSettings extends PrivacySettings {
     date_format_short: ShortDateFormat
     date_format_long: LongDateFormat
     date_time_format: DateTimeFormat
@@ -146,7 +154,7 @@ export interface AppSettings {
     updated_at: string
 }
 
-export interface AppSettingsInput {
+export interface AppSettingsInput extends PrivacySettings {
     date_format_short?: ShortDateFormat
     date_format_long?: LongDateFormat
     date_time_format?: DateTimeFormat
