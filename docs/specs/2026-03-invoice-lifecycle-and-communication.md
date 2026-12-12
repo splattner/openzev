@@ -1329,6 +1329,10 @@ Computes how much the participant saved by consuming local ZEV energy vs grid:
 - Returns `None` if: no local energy, no grid energy, local rate ≥ grid rate, or either total is ≤ 0.
 - Otherwise: `saved_chf = local_kwh × (avg_grid_rp - avg_local_rp) / 100`.
 
+The card compares the billed cost of local solar energy with the cost of the
+same kWh at the average grid rate. Saved templates can still use
+`tr.savings_from` and `tr.savings_solar_energy`.
+
 ### 8.9 Description cleanup
 
 Line-item descriptions may contain legacy period suffixes (e.g. `"Grid fee 2026-01-01 – 2026-01-31"`).
@@ -1660,6 +1664,7 @@ visibility, restored access, and strict selection with a second membership.
 | `PeriodParticipantStatsTests` | §8.6: per-timestamp participant stats — mid-period transfer splits readings between both holders, gap readings appear on no participant, stats reconcile with engine invoice totals |
 | `SaveInvoicePdfConcurrencyTests` | §8.1: concurrent workflow changes survive the PDF save (only `pdf_file`/`pdf_status`/`updated_at` written back); concurrent delete raises instead of resurrecting the row; database-update failure cleans up the output, and cleanup errors preserve the original failure |
 | `AnnualStatementMonthlyDataTests` | Annual-statement monthly data: per-timestamp attribution across assignment changes, gap readings excluded |
+| `PdfLabelLayoutTests` | Savings rows, running margins, annual statement pagination and translated tax headings |
 | `InvoicePdfRenderingTests` | Full WeasyPrint rendering: short invoice → 2 pages, long invoice → 3 pages, savings + many items → 3 pages, all four languages render without error; recipient address-line rendering, escaping and frozen-copy preservation; long-recipient wrapping and QR fallback; inline QR and separate payment slip geometry (106 mm height, bottom-aligned with page bottom) via PDF content-stream inspection; no QR clip rect on the insights page. Regression coverage for the render-time guard: wrapping multi-line descriptions that overflow the inline height estimate still produce exactly one slip (`_count_qr_slips`), and a long dedicated-payment invoice keeps a single bottom-aligned slip on its payment page; a realistic EVU-style invoice with ~5 Abgaben across all four cost categories (energy, grid fees, levies, metering) paginates to ≥3 pages with exactly one slip |
 | `TranslationParityTests` | §8.3: all four locales have identical, non-empty translation keys and identical `status_values` keys |
 | `PaletteConsistencyTests` | Chart color constants in `pdf_charts.py` match the CSS variables in the default template |

@@ -480,7 +480,7 @@
        document header lives in the flow of page 1.{% endcomment %}
     <div style="position: running(footer-meta)" class="page-meta page-meta--footer">
       <div class="page-meta-inner">
-        <span class="meta-left">{{ zev.name }} · {{ document_id }}</span>
+        <span class="meta-left">{{ zev.name|truncatechars:40 }} · {{ document_id }}</span>
         <span class="meta-center"></span>
         <span class="meta-right">{{ tr.contract_date_label }} {{ contract_date }}</span>
       </div>

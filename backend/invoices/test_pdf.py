@@ -10,7 +10,7 @@ import pytest
 
 from accounts.models import AppSettings, User, UserRole
 from django.conf import settings
-from django.test import TestCase
+from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 from tariffs.models import TariffCategory
 from metering.models import MeterReading, ReadingDirection
@@ -42,7 +42,7 @@ from .pdf_charts import (
 )
 from .pdf_stats import _build_energy_summary, _build_savings_data
 from .pdf_translations import INVOICE_TRANSLATIONS
-from .template_context import build_sample_invoice_context
+from .template_context import build_sample_annual_statement_context, build_sample_invoice_context
 from zev.parties import ensure_initial_roles
 
 
@@ -1449,6 +1449,114 @@ class InvoicePdfRenderingTests(TestCase):
             page_h - (top_y + height_css), self._TOLERANCE_CSS,
             msg="Slip on the payment page must be bottom-aligned",
         )
+
+
+@pytest.mark.slow
+class PdfLabelLayoutTests(SimpleTestCase):
+    def _pages(self, template, context):
+        from django.template.loader import render_to_string
+        from weasyprint import HTML
+
+        return HTML(string=render_to_string(template, context)).render().pages
+
+    def _text(self, box):
+        return " ".join(b.text for b in box.descendants() if hasattr(b, "text"))
+
+    def _assert_text_fits(self, card):
+        right = card.content_box_x() + card.width
+        for box in card.descendants():
+            if hasattr(box, "text"):
+                self.assertLessEqual(box.position_x + box.width, right + 0.1, box.text)
+
+    def test_savings_labels_leave_room_for_the_whole_chf_value(self):
+        for lang, tr in INVOICE_TRANSLATIONS.items():
+            with self.subTest(lang=lang):
+                context = build_sample_invoice_context()
+                context["invoice"].zev.invoice_language = lang
+                context["tr"] = tr
+                savings = context["savings_data"]
+                savings.update(local_chf="12345.67", hypothetical_chf="14691.35", saved_chf="2345.68")
+                page = self._pages("invoices/invoice_pdf.html", context)[0]
+                card = _boxes_with_class(page._page_box, "amount-card")[0]
+                self._assert_text_fits(card)
+                rows = _boxes_with_class(card, "savings-row")
+                self.assertEqual(len(rows), 3)
+                for row, key in zip(rows, ("local_chf", "hypothetical_chf", "saved_chf"), strict=True):
+                    lines = [box for box in _boxes_with_class(row, "savings-label") if hasattr(box, "text")]
+                    values = [box for box in _boxes_with_class(row, "savings-value") if hasattr(box, "text")]
+                    self.assertEqual([box.text for box in values], [f"CHF {savings[key]}"])
+                    self.assertEqual(len(lines), 1, key)
+                    value = values[0]
+                    self.assertLessEqual(lines[0].position_x + lines[0].width, value.position_x)
+
+    def test_long_invoice_keeps_identifiers_in_running_margins_and_amounts_in_card(self):
+        context = build_sample_invoice_context()
+        context["zev"].name = ("Energiegenossenschaft Sonnenhof am Zürichsee " * 5)[:200]
+        context["qr_svg"] = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 210 106"></svg>'
+        context["tr"] = dict(context["tr"], savings_grid_label="Cost of the same energy from the grid")
+        context["savings_data"].update(local_kwh="99999999.99", hypothetical_chf="1234567.89")
+        pages = self._pages(TEMPLATE_NAME, context)
+        first = pages[0]._page_box
+        card = _boxes_with_class(first, "amount-card")[0]
+        self._assert_text_fits(card)
+        self.assertIn("99999999.99 kWh", self._text(card))
+        self.assertIn("CHF 1234567.89", [b.text for b in card.descendants() if hasattr(b, "text")])
+        issuer = _boxes_with_class(first, "company-name")[0]
+        self.assertEqual(self._text(issuer), context["zev"].name)
+        footer = _boxes_with_class(first, "page-meta--footer")[0]
+        header = _boxes_with_class(pages[1]._page_box, "page-meta--header")[0]
+        self.assertGreaterEqual(footer.position_y, pages[0].height - first.margin_bottom)
+        self.assertLessEqual(footer.position_y + footer.height, pages[0].height)
+        self.assertGreaterEqual(header.position_y, 0)
+        self.assertLessEqual(header.position_y + header.height, pages[1]._page_box.margin_top)
+        for meta in (header, footer):
+            self.assertIn(context["invoice"].invoice_number, self._text(meta))
+
+    def test_tax_headings_wrap_between_words(self):
+        from .financial_summary import FINANCIAL_SUMMARY_TRANSLATIONS
+
+        for lang in ("de", "fr"):
+            with self.subTest(lang=lang):
+                tr = FINANCIAL_SUMMARY_TRANSLATIONS[lang]
+                context = build_sample_invoice_context()
+                amounts = dict.fromkeys(("local_sold", "local_consumed", "net_local", "feed_in", "total"), "1234.56")
+                context.update(
+                    lang=lang, tr=tr, has_data=True, year=2026,
+                    monthly_rows=[dict(amounts, month=m) for m in tr["months"]],
+                )
+                page = self._pages("invoices/financial_summary_pdf.html", context)[0]
+                table = _boxes_with_class(page._page_box, "doc-table")[0]
+                headings = self._text(next(b for b in table.descendants() if b.element_tag == "thead"))
+                for key in ("net_local", "feed_in"):
+                    self.assertIn(tr[key].upper(), headings)
+
+    def test_annual_statement_tables_fit_before_the_footer_on_their_own_pages(self):
+        from .annual_statement import ANNUAL_TRANSLATIONS, _build_monthly_chart_svg
+
+        for lang, tr in ANNUAL_TRANSLATIONS.items():
+            with self.subTest(lang=lang):
+                context = build_sample_annual_statement_context()
+                context["totals"]["total_consumed_kwh"] = "99999999.99"
+                context.update(lang=lang, tr=tr)
+                for row, month in zip(context["monthly_data"], tr["months"], strict=True):
+                    row["month_label"] = month
+                context["monthly_chart_svg"] = _build_monthly_chart_svg(context["monthly_data"], tr)
+                pages = self._pages("invoices/annual_statement_pdf.html", context)
+                self.assertEqual(len(pages), 2)
+                cards = _boxes_with_class(pages[0]._page_box, "kpi-card")
+                self.assertEqual(len(cards), 4)
+                for card in cards:
+                    self._assert_text_fits(card)
+                self.assertTrue(_boxes_with_class(pages[1]._page_box, "statement-ledger"))
+                for page in pages:
+                    body = _boxes_with_class(page._page_box, "statement-page")[0]
+                    table = _boxes_with_class(page._page_box, "doc-table")[0]
+                    footer = _boxes_with_class(page._page_box, "page-meta--footer")[0]
+                    self.assertGreaterEqual(table.position_x, body.content_box_x())
+                    self.assertLessEqual(table.position_x + table.width, body.content_box_x() + body.width + 0.1)
+                    self.assertGreaterEqual(footer.position_y, page.height - page._page_box.margin_bottom)
+                    self.assertLessEqual(table.position_y + table.height, footer.position_y + 0.1)
+                    self.assertLessEqual(footer.position_y + footer.height, page.height + 0.1)
 
 
 class TranslationParityTests(TestCase):
