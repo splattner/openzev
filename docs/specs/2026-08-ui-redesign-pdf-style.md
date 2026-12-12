@@ -1342,8 +1342,14 @@ contracts are unchanged.
 - Admin accounts use inline filters. The admin credentials list hides filters
   when the unfiltered inventory is empty. The admin invoice delete control
   is a compact danger icon with the invoice number and community in its name and tooltip.
-- Overview: period cards (`.overview-period-card`) are plain sheets like the
-  current-period row, without a coloured top edge or status pill. Warning colours
+- Overview cards use the width of `.billing-periods`. The grid grows from one
+  column to two at 39rem and to three at 59rem when there are at least three
+  cards. Four shared rows align headers, summaries, actions and disclosures.
+  A single card spans the grid. From 59rem its header, summary and action
+  sit side by side, vertically centred, with disclosures below. Actions keep
+  their natural width. The current period sits below open work in a sage band
+  (`--brand-pale`). The setup checklist uses as many 24rem columns as fit,
+  shrinking to one column on narrow screens. Warning colours
   follow the [invoice lifecycle severity rules](2026-03-invoice-lifecycle-and-communication.md#94-manager-overview-and-billing-email-delivery).
   Routine and resolved workflow steps stay neutral; warning links stay underlined.
 - Login: §7.5.

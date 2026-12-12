@@ -4228,11 +4228,10 @@ export const de = {
                     conflictsWarn_other: 'Überschneidende Rechnungen verhindern die Abrechnung für {{count}} Personen ({{names}}).',
                     correctionsWarn_one: '{{count}} Rechnung braucht nach einer Messwertkorrektur Prüfung: {{invoices}}',
                     correctionsWarn_other: '{{count}} Rechnungen brauchen nach Messwertkorrekturen Prüfung: {{invoices}}',
-                    approvedTodo: 'Ausstehende Freigaben: {{count}}',
-                    chargesTodo: 'Entwürfe mit veralteten Zusatzkosten: {{count}}',
+                    approvedTodo: 'Ausstehende Freigaben · {{count}}',
+                    chargesTodo: 'Entwürfe mit veralteten Zusatzkosten · {{count}}',
                     chargesWarn: 'Zusatzkosten ohne Empfänger ({{count}}) · {{names}}',
-                    sentTodo: 'Ausstehender Versand: {{count}}',
-                    emailFailedTodo: '{{failed}} fehlgeschlagene(s) E-Mail-Versand',
+                    sentTodo: 'Ausstehender Versand · {{count}}',
                     paidTodo: 'Offene Rechnungen · {{unpaid}} von {{total}}',
                 },
                 statusLabels: {
@@ -4253,7 +4252,6 @@ export const de = {
                     track_payments: 'Zahlungen verfolgen',
                     none: 'Alles erledigt',
                 },
-                openStep: 'Öffnen',
             },
             attention: {
                 failed: 'Periodenübergreifende Hinweise konnten nicht geladen werden.',

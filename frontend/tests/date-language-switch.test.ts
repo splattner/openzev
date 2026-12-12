@@ -29,11 +29,11 @@ describe('date labels on a language switch', () => {
         const root = createRoot(container)
         act(() => root.render(createElement(MemoryRouter, null, createElement(BillingPeriodCard, { entry }))))
         const heading = container.querySelector('h3')
-        expect(heading?.textContent).toBe('Juni')
+        expect(heading?.textContent).toBe('Juni 2026')
 
         await act(() => i18n.changeLanguage('fr'))
         expect(container.querySelector('h3')).toBe(heading)
-        expect(heading?.textContent).toBe('juin')
+        expect(heading?.textContent).toBe('Juin 2026')
 
         act(() => root.unmount())
         container.remove()

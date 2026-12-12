@@ -62,10 +62,12 @@ function SetupStep({ complete, to, labelKey }: { complete: boolean; to: string; 
     const { t } = useTranslation()
     return (
         <li data-complete={complete}>
-            <FontAwesomeIcon icon={complete ? faCircleCheck : faCircle} fixedWidth className="setup-guidance-icon" />
             <Link to={to}>
-                <span className="visually-hidden">{t(complete ? 'pages.dashboard.cockpit.setupDone' : 'pages.dashboard.cockpit.setupTodo')} </span>
-                {t(labelKey)}
+                <FontAwesomeIcon icon={complete ? faCircleCheck : faCircle} fixedWidth className="setup-guidance-icon" />
+                <span>
+                    <span className="visually-hidden">{t(complete ? 'pages.dashboard.cockpit.setupDone' : 'pages.dashboard.cockpit.setupTodo')} </span>
+                    {t(labelKey)}
+                </span>
             </Link>
         </li>
     )
@@ -90,7 +92,7 @@ export function SetupGuidance({
     if (readiness.awaiting_first_period || !readiness.setup) {
         return (
             <section className="card">
-                <h3 className="mt-0">{t('pages.dashboard.cockpit.title')}</h3>
+                <h2>{t('pages.dashboard.cockpit.title')}</h2>
                 <p className="muted">{t('pages.dashboard.cockpit.awaitingFirstPeriod')}</p>
                 <SetupWarnings setup={readiness.setup} />
             </section>
@@ -99,7 +101,7 @@ export function SetupGuidance({
 
     return (
         <section className="card">
-            <h3 className="mt-0">{t('pages.dashboard.cockpit.firstRunTitle')}</h3>
+            <h2>{t('pages.dashboard.cockpit.firstRunTitle')}</h2>
             <SetupChecklist setup={readiness.setup} />
         </section>
     )

@@ -4228,11 +4228,10 @@ export const fr = {
                     conflictsWarn_other: 'Des factures qui se chevauchent bloquent la facturation pour {{count}} participants ({{names}}).',
                     correctionsWarn_one: '{{count}} facture à revoir après une correction de comptage : {{invoices}}',
                     correctionsWarn_other: '{{count}} factures à revoir après des corrections de comptage : {{invoices}}',
-                    approvedTodo: '{{count}} facture(s) en attente d\'approbation',
-                    chargesTodo: 'Brouillons avec des frais obsolètes : {{count}}',
+                    approvedTodo: 'En attente d’approbation · {{count}}',
+                    chargesTodo: 'Brouillons avec des frais obsolètes · {{count}}',
                     chargesWarn: 'Frais sans destinataire ({{count}}) · {{names}}',
-                    sentTodo: '{{count}} facture(s) en attente d\'envoi',
-                    emailFailedTodo: '{{failed}} échec(s) d\'envoi d\'e-mail',
+                    sentTodo: 'En attente d’envoi · {{count}}',
                     paidTodo: 'Factures impayées · {{unpaid}} sur {{total}}',
                 },
                 statusLabels: {
@@ -4253,7 +4252,6 @@ export const fr = {
                     track_payments: 'Suivre les paiements',
                     none: 'Tout est terminé',
                 },
-                openStep: 'Ouvrir',
             },
             attention: {
                 failed: 'Impossible de charger les alertes couvrant plusieurs périodes.',

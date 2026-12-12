@@ -1,30 +1,29 @@
+/* Align the date, task and action across a row, even when labels wrap.
+   Both disclosures occupy one track so they can expand independently. */
 .overview-period-card {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  display: grid;
+  grid-template-rows: subgrid;
+  grid-row: span 4;
+  row-gap: 0;
   min-width: 0;
-  min-height: 19rem;
-}
-
-.overview-period-card header {
-  width: 100%;
-  margin-bottom: 1.25rem;
-}
-
-.overview-period-card h3 {
-  margin: 0.3rem 0;
-  font-size: 1.4rem;
-  text-transform: capitalize;
   overflow-wrap: anywhere;
 }
 
-.overview-period-card .eyebrow,
-.overview-period-range {
-  margin: 0;
+.overview-period-card header {
+  padding-bottom: var(--space-16);
+  border-bottom: 1px solid var(--border-default);
+}
+
+.overview-period-card h3 {
+  font-size: var(--font-size-24);
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+  text-wrap: balance;
 }
 
 .overview-period-range {
-  font-size: var(--font-size-12);
+  margin: 0.25rem 0 0;
+  font-size: var(--font-size-13);
   font-variant-numeric: tabular-nums;
 }
 
@@ -32,19 +31,14 @@
   display: grid;
   align-content: start;
   gap: 0.35rem;
-  flex: 0 0 auto;
-  width: 100%;
-  /* Includes two text lines, their gap, and the vertical padding because the
-     global border-box rule counts padding inside min-height. */
-  min-height: 4.7rem;
-  padding: 0.75rem 0 1rem;
+  padding-block: var(--space-16);
 }
 
 .overview-period-lead {
   margin: 0;
-  font-size: 0.95rem;
+  font-size: var(--font-size-15);
   font-weight: 600;
-  line-height: 1.35;
+  line-height: 1.45;
 }
 
 .overview-period-issue {
@@ -62,56 +56,34 @@
 
 .overview-period-issue a,
 .overview-period-caution a,
-.overview-step-link {
+.overview-period-pending a {
   text-decoration: underline;
   text-decoration-thickness: 1px;
   text-underline-offset: 0.18em;
 }
 
 .overview-period-warning {
-  font-size: 0.8rem;
+  font-size: var(--font-size-14);
   margin: 0;
 }
 
 .overview-period-card > .button {
-  width: 100%;
-  justify-content: center;
-  white-space: normal;
+  justify-self: start;
+  align-self: start;
+  max-width: 100%;
   text-align: center;
 }
 
-.overview-step-heading {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 0.4rem;
+.overview-period-card footer:not(:empty) {
+  margin-top: var(--space-16);
 }
 
 .overview-step-link {
+  justify-self: start;
   font-weight: 700;
 }
 
-.overview-step-action {
-  width: fit-content;
-  font-weight: 600;
-}
-
-.overview-period-pending:empty {
-  display: none;
-}
-
-.overview-period-verified {
-  margin-top: 0.75rem;
-}
-
-.overview-period-verified ul {
-  display: grid;
-  margin: 0;
-}
-
 .overview-period-verified li {
-  display: grid;
   grid-template-columns: 1rem minmax(0, 1fr);
   align-items: center;
   gap: 0.45rem;
@@ -124,8 +96,32 @@
   font-weight: 700;
 }
 
-@media (width <= 700px) {
-  .overview-period-card {
-    min-height: 0;
+.overview-period-card:only-child {
+  grid-column: 1 / -1;
+}
+
+@container periods (width >= 59rem) {
+  .overview-period-card:only-child {
+    grid-template: auto auto / 1fr 1.4fr 1fr;
+    grid-row: auto;
+    align-items: center;
+    column-gap: var(--space-24);
+  }
+
+  .overview-period-card:only-child header {
+    padding-bottom: 0;
+    border: 0;
+  }
+
+  .overview-period-card:only-child .overview-period-work {
+    padding-block: 0;
+  }
+
+  .overview-period-card:only-child > .button {
+    align-self: center;
+  }
+
+  .overview-period-card:only-child footer {
+    grid-column: 1 / -1;
   }
 }

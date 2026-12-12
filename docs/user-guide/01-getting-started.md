@@ -616,7 +616,9 @@ If logged in as a community's manager:
 
 ![Manager Overview](screenshots/02-dashboard.png)
 
-Expand **Checked and complete** to view completed checks:
+**Overview** lists [billing work by period](09-invoice-management.md#billing-work-by-period-overview),
+oldest first.
+Expand **Checked and complete** to see which checks have passed.
 
 ![Completed billing checks expanded](screenshots/02d-dashboard-completed-checks.png)
 

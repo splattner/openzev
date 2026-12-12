@@ -214,6 +214,8 @@ describe('Billing hub interactions', () => {
         }))
         await waitForCondition(() => !!container.querySelector('.overview-caught-up'), 'completed periods')
         expect(container.querySelector('details')?.open).toBe(false)
+        const history = container.querySelector('.overview-period-history')!
+        expect(history.querySelector('a')?.getAttribute('aria-describedby')).toBe(history.querySelector('.overview-history-range')?.id)
     })
 
     it('renders one status filter and narrows the email rows', async () => {
@@ -294,6 +296,12 @@ describe('Billing hub interactions', () => {
         const { container } = await mount(BillingPeriodsPage, '/billing/periods')
         const rows = container.querySelectorAll('.overview-period-card')
         expect(rows).toHaveLength(2)
+        for (const row of rows) {
+            const heading = row.querySelector('h3')!
+            const range = row.querySelector('.overview-period-range')!
+            expect(document.getElementById(row.getAttribute('aria-labelledby')!)).toBe(heading)
+            expect(document.getElementById(row.querySelector(':scope > a.button')!.getAttribute('aria-describedby')!)).toBe(range)
+        }
         const hrefs = [...container.querySelectorAll('.overview-period-card a')]
             .map((link) => link.getAttribute('href'))
         expect(hrefs).toContain('/billing/invoices?period_start=2026-01-01&period_end=2026-01-31')

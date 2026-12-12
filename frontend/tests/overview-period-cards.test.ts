@@ -217,12 +217,14 @@ describe('Overview period cards', () => {
             { key: 'assignments', status: 'done', count: 0 },
         ]
         const container = render(groupPeriodCards([readiness], []).open[0])
-        const linkedSteps = [...container.querySelectorAll<HTMLAnchorElement>('.overview-step-link')]
+        const linkedSteps = [...container.querySelectorAll<HTMLAnchorElement>('.overview-period-pending a')]
         expect(linkedSteps.map((link) => link.textContent)).toEqual([
             'pages.dashboard.cockpit.stepLabels.sent',
             'pages.dashboard.cockpit.stepLabels.paid',
         ])
         expect(linkedSteps.every((link) => link.getAttribute('href') === invoicesLink)).toBe(true)
+        const rangeId = container.querySelector('.overview-period-range')!.id
+        expect(linkedSteps.every((link) => link.getAttribute('aria-describedby') === rangeId)).toBe(true)
         expect(container.querySelectorAll('.overview-period-verified li')).toHaveLength(2)
         const pending = container.querySelector<HTMLDetailsElement>('details:not(.overview-period-verified)')!
         const verified = container.querySelector<HTMLDetailsElement>('.overview-period-verified')!
@@ -246,8 +248,19 @@ describe('Overview period cards', () => {
         readiness.next_action = 'send'
         readiness.steps = [{ key: 'sent', status: 'todo', count: 0, failed: 1, link: '/billing/invoices' }]
         const container = render(groupPeriodCards([readiness], [alert('email_failed')]).open[0])
-        expect(container.querySelector('.overview-period-work')?.textContent).toContain('pages.overview.cards.failed:1')
-        expect(container.textContent).not.toContain('stepDetails.emailFailedTodo')
+        expect(container.querySelector('.overview-period-work')?.textContent).toBe('pages.overview.cards.failed:1')
+        expect(container.querySelector('.overview-period-card > a')?.textContent).toBe('pages.dashboard.cockpit.nextActionLabels.send')
+    })
+
+    it('keeps the unsent count alongside a separate delivery failure count', () => {
+        const readiness = period()
+        readiness.next_action = 'send'
+        readiness.steps = [{ key: 'sent', status: 'todo', count: 3, failed: 1, link: '/billing/invoices' }]
+        const container = render(groupPeriodCards([readiness], []).open[0])
+        expect([...container.querySelectorAll('.overview-period-lead')].map((p) => p.textContent)).toEqual([
+            'pages.dashboard.cockpit.stepDetails.sentTodo:3',
+            'pages.overview.cards.failed:1',
+        ])
     })
 
     it('shows collapsed completed checks without pending details and omits zero-count charges', () => {
