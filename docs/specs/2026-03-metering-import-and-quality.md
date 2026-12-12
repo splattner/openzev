@@ -1722,6 +1722,16 @@ type MeteringDashboardSummary =
 
 ### 8.4 Import protocol and deletion UI
 
+`ImportHistoryTable` has one **New Import** entry for a writer. It is the
+empty-state action when there are no logs. Once there are logs, a single
+toolbar holds filename and source filters, **New Import** and the quieter
+**Delete imports**. A filter matching nothing leaves the controls in place
+and shows `pages.imports.noRows`. Bulk deletion still uses the selected
+community and deletion interval independently of those table filters.
+A viewer can filter and open a protocol but gets neither write action.
+`ImportWizardModal` stays `xl`, with the six-column preview in its own
+scrolling area ([sizing decision](2026-10-ui-patterns-and-component-catalog.md#64-pages-and-longer-workflows)).
+
 `ImportProtocolModal` renders SDAT-CH logs from the structured contract
 only (`frontend/src/features/imports/sdatOutcome.ts`): the outcome text
 from `result_status` (`accepted` / `held` / `unchanged` / `rejected`, plus

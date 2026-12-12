@@ -1000,16 +1000,13 @@ export const it = {
         imports: {
             title: 'Importazioni dati di misurazione',
             description: 'Procedura guidata di importazione con anteprima e protocollo di import.',
-            startTitle: 'Avvia una nuova importazione',
-            startDescription: 'Flusso passo dopo passo con mappatura colonne e controlli di anteprima.',
             loadFailed: 'Impossibile caricare i registri di importazione.',
             requestedImportMissing: 'Questa importazione non è disponibile o non hai accesso.',
             emptyState: {
                 title: 'Ancora nessuna importazione',
                 description: "Qui compaiono i protocolli d’importazione di questa comunità.",
-                createAction: 'Avvia importazione',
             },
-            noRows: 'Nessun registro di importazione ancora.',
+            noRows: 'Nessuna importazione corrisponde a questi filtri.',
             columns: {
                 created: 'Creato',
                 source: 'Fonte',

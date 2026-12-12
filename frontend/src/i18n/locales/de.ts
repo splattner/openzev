@@ -1000,16 +1000,13 @@ export const de = {
         imports: {
             title: 'Messdaten-Importe',
             description: 'Geführter Importassistent mit Vorschau und Importprotokoll.',
-            startTitle: 'Neuen Import starten',
-            startDescription: 'Schrittweiser Ablauf mit Spaltenzuordnung und Vorschauprüfung.',
             loadFailed: 'Importprotokolle konnten nicht geladen werden.',
             requestedImportMissing: 'Dieser Import ist nicht verfügbar oder Sie haben keinen Zugriff.',
             emptyState: {
                 title: 'Noch keine Importe',
                 description: "Hier erscheinen die Importprotokolle dieses ZEVs.",
-                createAction: 'Import starten',
             },
-            noRows: 'Noch keine Importprotokolle.',
+            noRows: 'Keine Importe entsprechen diesen Filtern.',
             columns: {
                 created: 'Erstellt',
                 source: 'Quelle',

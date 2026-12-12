@@ -588,7 +588,8 @@ test.describe('User Guide Screenshots', () => {
   // 09 — Imports
   test('09-imports', async ({ page }) => {
     await navigateTo(page, '/metering/imports')
-    await page.waitForSelector('.card', { timeout: 10_000 })
+    await expect(page.getByRole('button', { name: /^(Neuer Import|New Import)$/i })).toHaveCount(1)
+    await expect(page.locator('tbody tr', { hasText: 'e66-correction' })).toBeVisible()
     await screenshotFull(page, '09-imports')
   })
 

@@ -1000,16 +1000,13 @@ export const fr = {
         imports: {
             title: 'Importations de données de mesure',
             description: 'Assistant d’import guidé avec aperçu et protocole d’import.',
-            startTitle: 'Démarrer une nouvelle importation',
-            startDescription: 'Flux pas à pas avec mappage des colonnes et contrôles d’aperçu.',
             loadFailed: 'Impossible de charger les journaux d’import.',
             requestedImportMissing: 'Cet import est indisponible ou vous n’y avez pas accès.',
             emptyState: {
                 title: 'Aucune importation pour l’instant',
                 description: "Les protocoles d’import de cette communauté apparaissent ici.",
-                createAction: 'Démarrer l’importation',
             },
-            noRows: 'Aucun journal d’import pour le moment.',
+            noRows: 'Aucun import ne correspond à ces filtres.',
             columns: {
                 created: 'Créé',
                 source: 'Source',

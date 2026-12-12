@@ -684,7 +684,7 @@ These pages define the current management-page reference set.
 - File: `frontend/src/pages/ImportsPage.tsx`
 - Route: `/metering/imports` (`/imports` stays as alias)
 - Query key: `queryKeys.metering.importLogs()`; history is filtered by selected community.
-- Pattern: header-free `ImportsContent` is mounted in the Metering hub beneath its scope guard; the standalone `ImportsPage` wrapper adds `PageHeader`. The body owns the action card, import-log `DataTable`, protocol/delete actions, destructive bulk-delete modal and import wizard.
+- Pattern: header-free `ImportsContent` is mounted in the Metering hub beneath its scope guard; the standalone `ImportsPage` wrapper adds `PageHeader`. The body owns the import wizard, protocol and deletion dialogs. `ImportHistoryTable` groups filters and writer actions in a `Toolbar` above the `DataTable`. The empty state replaces the toolbar and offers only **New Import** to a writer.
 
 ### 7.6 I18n rules
 

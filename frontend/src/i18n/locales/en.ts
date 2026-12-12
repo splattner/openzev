@@ -1009,16 +1009,13 @@ export const en = {
         imports: {
             title: 'Metering Imports',
             description: 'Guided import wizard with preview and import protocol.',
-            startTitle: 'Start new import',
-            startDescription: 'Step-by-step flow with column mapping and preview checks.',
             loadFailed: 'Failed to load import logs.',
             requestedImportMissing: 'This import is unavailable or you do not have access.',
             emptyState: {
                 title: 'No imports yet',
                 description: "Import logs for this community appear here.",
-                createAction: 'Start import',
             },
-            noRows: 'No import logs yet.',
+            noRows: 'No imports match these filters.',
             columns: {
                 created: 'Created',
                 source: 'Source',
