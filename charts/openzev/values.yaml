@@ -20,8 +20,7 @@ x-securityContext: &defaultSecurityContext
     drop: [ALL]
   readOnlyRootFilesystem: false # nginx and PDF rendering need writable runtime paths.
 
-# Public frontend base URL used by backend-generated links/redirects
-# (verification emails and OAuth callback redirects).
+# Public base URL for verification links and OAuth redirects.
 frontendUrl: "http://localhost:5173"
 
 secretKey:
@@ -65,11 +64,8 @@ integrationEncryptionKeys:
     name: ""
     key: INTEGRATION_ENCRYPTION_KEYS
 
-# Passkeys (WebAuthn) relying-party identity. It must match what the browser
-# sees: rpId is the bare domain users open OpenZEV on (no scheme, no port),
-# origin the full origin the frontend is served from. Leave empty for local
-# development (the backend defaults to localhost); set both in production or
-# every passkey ceremony fails with an opaque browser error.
+# For passkeys, set rpId to the public domain without scheme or port.
+# Set origin to the full frontend origin. Empty values use localhost for development.
 webauthn:
   rpId: ""
   rpName: ""
@@ -142,8 +138,7 @@ worker:
   affinity: {}
   extraEnv: {}
 
-# Exactly one Beat scheduler must run for a release. Multiple replicas would
-# enqueue every periodic task more than once at each tick.
+# Multiple Beat schedulers would enqueue each periodic task more than once.
 beat:
   enabled: true
   replicaCount: 1

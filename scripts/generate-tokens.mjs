@@ -20,9 +20,7 @@ const OUTPUTS = {
 }
 
 const HEX_RE = /^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{4}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/
-// Contains-check for "no raw hex anywhere in this value" — deliberately NOT
-// g-flagged: a global regex is stateful across .test() calls (lastIndex),
-// which makes results order-dependent.
+// A global regex would carry lastIndex across calls and make the result depend on token order.
 const HEX_CONTAINS = /#[0-9a-fA-F]{3,8}\b/
 const VAR_RE = /^var\(--[a-z0-9-]+\)$/
 
@@ -228,8 +226,7 @@ function generatePdfTokensCss(tokens) {
 }
 
 function generateMantineTheme(tokens) {
-  // Build a 10-step brand ramp. Mantine expects colors.brand[0..9], primaryShade 6.
-  // Derived purely from tokens — no hex literals may live in this file.
+  // Mantine uses a ten-step ramp with the interactive shade at index 6.
   const p = tokens.primitives
   const ramp = [
     p['--brand-pale'],                 // 0 lightest
@@ -245,8 +242,7 @@ function generateMantineTheme(tokens) {
   ]
   for (const v of ramp) assert(HEX_RE.test(v), `Brand ramp entry must be hex, got: ${v}`)
 
-  // Luminance monotonicity: the ramp goes pale (bright) → ink (dark),
-  // so each step must be strictly lower luminance than the previous.
+  // Each shade must be darker than the one before it.
   for (let i = 1; i < ramp.length; i++) {
     const lumPrev = relativeLuminance(ramp[i - 1])
     const lumCurr = relativeLuminance(ramp[i])
