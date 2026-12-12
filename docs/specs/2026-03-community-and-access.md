@@ -1366,20 +1366,22 @@ and includes both count fields in its metadata.
 
 ### 7.2 Create-with-owner wizard
 
-**Frontend:** `ZevListPage` runs a four-step modal (ZEV details, responsible
-person + payment details, metering points, review). Step 3 lists every
-metering point as an inline-editable row (meter ID, meter type, location
-description) — there is no separate editor or draft, so what is on screen is
-exactly what gets sent. It starts with one empty row; "Add metering point"
-appends a row and focuses its meter ID; a row can be deleted while more than
-one remains. "Next" requires a non-blank, unique (after trimming) meter ID on
-every row; on failure the banner names the problem and each offending row
-shows its own error. Step 2 offers "New person" or "Existing account" (#1009):
-the latter is a select of the non-admin accounts from `GET /auth/users/`, and
-hides the username, name and email fields. For a new owner, step 5
-shows the username (with Copy) and the temporary password in `SecretReveal`.
-For an existing account it states that no password was created or changed. Done closes the
-wizard in either case.
+The `ZevListPage` wizard has four steps. Footer buttons wrap on narrow screens
+(`actions-row-wrap`).
+
+1. Enter ZEV details.
+2. Enter payment details and choose the responsible person. “Existing account”
+   lists non-admin accounts from `GET /auth/users/` and hides the username,
+   name and email fields shown for “New person” (#1009).
+3. Edit meter IDs, types and location descriptions inline. The list starts
+   with one empty row. Adding a row focuses its meter ID. At least one row
+   must remain. “Next” requires nonblank, unique IDs after trimming whitespace.
+   A banner summarizes errors and each missing or repeated ID is flagged in place.
+4. Review the entries and create the ZEV.
+
+The confirmation screen (step 5) shows a new owner’s username with a Copy
+button and the temporary password in `SecretReveal`. For an existing account
+it confirms that the password is unchanged. “Done” closes the wizard.
 
 **Endpoint:** `POST /api/v1/zev/zevs/create-with-owner/` (admin only)
 
