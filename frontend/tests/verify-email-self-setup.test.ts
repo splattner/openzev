@@ -1,183 +1,140 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { createElement } from 'react'
+import { afterEach, describe, it, expect, vi } from 'vitest'
+import { act, createElement, StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
-import { act } from 'react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, Route, Routes } from 'react-router-dom'
 import { MantineProvider } from '@mantine/core'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { VerifyEmailPage } from '../src/pages/VerifyEmailPage'
+import { setInitialPassword, verifyEmail } from '../src/lib/api/auth'
+import { setInputValue } from './helpers/render'
+import { waitForCondition } from './helpers/waitForCondition'
 
-/** Self-registration ZEV creation — bank fields. */
 vi.mock('react-i18next', () => ({
     useTranslation: () => ({
-        t: (k: string) => k,
+        t: (key: string, options?: { step: number }) => options?.step ? `Step ${options.step} of 2` : key,
         i18n: { language: 'en', changeLanguage: vi.fn() },
     }),
 }))
 
-const refreshUserMock = vi.fn()
 vi.mock('../src/lib/auth', () => ({
-    useAuth: () => ({ refreshUser: refreshUserMock }),
+    useAuth: () => ({ user: { email: 'test@example.test' }, refreshUser: vi.fn().mockResolvedValue({}) }),
 }))
 
 vi.mock('../src/lib/api/auth', () => ({
-    verifyEmail: vi.fn(() => Promise.resolve({})),
-    setInitialPassword: vi.fn(() => Promise.resolve({})),
+    verifyEmail: vi.fn().mockResolvedValue('signup'),
+    setInitialPassword: vi.fn().mockResolvedValue(undefined),
 }))
 
 const createSelfSetupZevMock = vi.fn()
 vi.mock('../src/lib/api/zev', async (importOriginal) => ({
     ...(await importOriginal<Record<string, unknown>>()),
     createSelfSetupZev: (...args: unknown[]) => createSelfSetupZevMock(...args),
-    // GridOperatorField is rendered on the card and queries the operator list.
     fetchGridOperators: () => Promise.resolve({ operators: [], source: '', cube: '', licence: '', period: '', fetched_on: '' }),
 }))
 
-const mockNavigate = vi.fn()
-vi.mock('react-router-dom', async (importOriginal) => ({
-    ...(await importOriginal<typeof import('react-router-dom')>()),
-    useNavigate: () => mockNavigate,
-}))
+const cleanups: (() => void)[] = []
+afterEach(() => {
+    cleanups.splice(0).forEach(cleanup => cleanup())
+    vi.clearAllMocks()
+})
 
-/** React 19 tracks input values, so assignments must go through the native setter. */
-function setInputValue(input: HTMLInputElement, value: string) {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-}
-
-async function flush() {
-    await act(async () => {
-        await new Promise((resolve) => setTimeout(resolve, 0))
-    })
-}
-
-async function renderAtCreateZevStep(token = 'tok') {
+async function renderVerification(url = '/verify-email?token=tok') {
     const container = document.createElement('div')
     document.body.appendChild(container)
     const root = createRoot(container)
-    await act(async () => {
-        root.render(
-            createElement(
-                MemoryRouter,
-                { initialEntries: [`/verify-email?token=${token}`] },
-                createElement(
-                    MantineProvider,
-                    null,
-                    createElement(
-                        QueryClientProvider,
-                        { client: new QueryClient({ defaultOptions: { queries: { retry: false } } }) },
-                        createElement(VerifyEmailPage),
-                    ),
-                ),
-            ),
-        )
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    cleanups.push(() => {
+        act(() => root.unmount())
+        client.clear()
+        container.remove()
     })
-    // Mount auto-verifies → set-password step; drive it to reach create-zev.
-    for (let i = 0; i < 20 && !container.querySelector('input[type="password"]'); i++) {
-        await flush()
-    }
-    const passwordForm = container.querySelector('form')
-    expect(passwordForm).not.toBe(null)
-    const passwordInputs = container.querySelectorAll<HTMLInputElement>('input[type="password"]')
-    expect(passwordInputs.length).toBe(2)
-    await act(async () => {
-        setInputValue(passwordInputs[0], 'Str0ngPassphrase!')
-        setInputValue(passwordInputs[1], 'Str0ngPassphrase!')
-    })
-    await act(async () => {
-        passwordForm!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))
-    })
-    // Wait until the create-ZEV card (with its bank fields) is on screen.
-    for (let i = 0; i < 20 && !container.querySelector('input[name="bank_iban"]'); i++) {
-        await flush()
-    }
-    expect(container.querySelector('input[name="bank_iban"]')).not.toBe(null)
-    return { container, root }
+    const routes = createElement(Routes, null,
+        createElement(Route, { path: '/verify-email', element: createElement(VerifyEmailPage) }),
+        createElement(Route, { path: '/', element: createElement('main', null, 'Home') }),
+    )
+    await act(async () => root.render(
+        createElement(StrictMode, null,
+            createElement(MemoryRouter, { initialEntries: [url] },
+                createElement(MantineProvider, null, createElement(QueryClientProvider, { client }, routes)))),
+    ))
+    return container
 }
 
-function clickCreateButton(container: HTMLElement) {
-    const button = Array.from(container.querySelectorAll('button')).find((b) =>
-        b.textContent?.includes('auth.verify.zevSubmit'),
-    )
-    expect(button).not.toBe(undefined)
-    return (button as HTMLButtonElement).click()
+async function submitPassword(container: HTMLElement) {
+    const inputs = container.querySelectorAll<HTMLInputElement>('input[type="password"]')
+    expect(inputs).toHaveLength(2)
+    act(() => {
+        for (const input of inputs) setInputValue(input, 'Str0ngPassphrase!')
+    })
+    await act(async () => container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
+    expect(setInitialPassword).toHaveBeenCalledTimes(1)
+}
+
+describe('VerifyEmailPage', () => {
+    it.each(['/verify-email', '/verify-email?token='])('explains incomplete links without verifying %s', async url => {
+        const container = await renderVerification(url)
+        expect(verifyEmail).not.toHaveBeenCalled()
+        expect(container.querySelector('[role="alert"]')?.textContent).toBe('auth.verify.missingToken')
+    })
+
+    it('verifies once under Strict Mode and focuses both signup steps', async () => {
+        const pending = Promise.withResolvers<'signup'>()
+        vi.mocked(verifyEmail).mockReturnValueOnce(pending.promise)
+        const container = await renderVerification()
+        expect(verifyEmail).toHaveBeenCalledTimes(1)
+        expect(verifyEmail).toHaveBeenCalledWith('tok')
+        expect(container.querySelector('main [role="status"]')?.textContent).toBe('auth.verify.verifying')
+        await act(async () => pending.resolve('signup'))
+        expect(container.querySelector('main h1')?.textContent).toBe('auth.verify.passwordTitle')
+        expect(document.activeElement).toBe(container.querySelector('h1'))
+        expect(container.textContent).toContain('Step 1 of 2')
+        expect(container.querySelector<HTMLInputElement>('[autocomplete="username"]')?.value).toBe('test@example.test')
+        await submitPassword(container)
+        expect(container.querySelector('main h1')?.textContent).toBe('auth.verify.zevTitle')
+        expect(document.activeElement).toBe(container.querySelector('h1'))
+        expect(container.textContent).toContain('Step 2 of 2')
+    })
+
+    it('takes invitees directly to the app after setting a password', async () => {
+        vi.mocked(verifyEmail).mockResolvedValueOnce('invitation')
+        const container = await renderVerification()
+        expect(container.querySelector('main h1')?.textContent).toBe('auth.verify.passwordTitle')
+        expect(container.textContent).not.toContain('Step 1 of 2')
+        await submitPassword(container)
+        expect(container.querySelector('main')?.textContent).toBe('Home')
+        expect(createSelfSetupZevMock).not.toHaveBeenCalled()
+    })
+})
+
+async function createCommunity(fields: Record<string, string>) {
+    createSelfSetupZevMock.mockResolvedValue({ zev: { id: 'z1' }, owner_participant_id: 'p1' })
+    const container = await renderVerification()
+    await submitPassword(container)
+    await waitForCondition(() => !!container.querySelector('input[name="bank_iban"]'), 'community setup')
+    act(() => {
+        for (const [name, value] of Object.entries(fields)) {
+            setInputValue(container.querySelector<HTMLInputElement>(`input[name="${name}"]`)!, value)
+        }
+    })
+    await act(async () => container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
+    expect(createSelfSetupZevMock).toHaveBeenCalledTimes(1)
+    return createSelfSetupZevMock.mock.calls[0][0]
 }
 
 describe('VerifyEmailPage self-setup — bank fields', () => {
-    beforeEach(() => {
-        createSelfSetupZevMock.mockClear()
-    })
-
     it('sends bank_iban and bank_name with the self-setup payload', async () => {
-        createSelfSetupZevMock.mockResolvedValue({
-            zev: { id: 'z1', name: 'Self ZEV' },
-            owner_participant_id: 'p1',
-        })
-        const { container, root } = await renderAtCreateZevStep()
-        try {
-            const nameInput = container.querySelector<HTMLInputElement>('input[name="name"]')!
-            setInputValue(nameInput, 'Self ZEV')
-            setInputValue(
-                container.querySelector<HTMLInputElement>('input[name="bank_iban"]')!,
-                'CH93 0076 2011 6238 5295 7',
-            )
-            setInputValue(
-                container.querySelector<HTMLInputElement>('input[name="bank_name"]')!,
-                'Demo Bank',
-            )
-            setInputValue(
-                container.querySelector<HTMLInputElement>('input[name="owner_address_line1"]')!,
-                'Example 1',
-            )
-            setInputValue(
-                container.querySelector<HTMLInputElement>('input[name="owner_postal_code"]')!,
-                '8000',
-            )
-            setInputValue(
-                container.querySelector<HTMLInputElement>('input[name="owner_city"]')!,
-                'Zurich',
-            )
-
-            await act(async () => {
-                clickCreateButton(container)
-            })
-            await flush()
-
-            expect(createSelfSetupZevMock).toHaveBeenCalledTimes(1)
-            const payload = createSelfSetupZevMock.mock.calls[0][0]
-            expect(payload.bank_iban).toBe('CH9300762011623852957')
-            expect(payload.bank_name).toBe('Demo Bank')
-            expect(payload.owner_address_line1).toBe('Example 1')
-            expect(payload.owner_postal_code).toBe('8000')
-            expect(payload.owner_city).toBe('Zurich')
-        } finally {
-            act(() => root.unmount())
-            container.remove()
+        const fields = {
+            bank_name: 'Demo Bank',
+            owner_address_line1: 'Example 1',
+            owner_postal_code: '8000',
+            owner_city: 'Zurich',
         }
+        const payload = await createCommunity({ name: 'Self ZEV', ...fields, bank_iban: 'CH93 0076 2011 6238 5295 7' })
+        expect(payload).toMatchObject({ ...fields, bank_iban: 'CH9300762011623852957' })
     })
 
     it('sends empty bank fields when left blank — no client-side required', async () => {
-        createSelfSetupZevMock.mockResolvedValue({
-            zev: { id: 'z2', name: 'Blank ZEV' },
-            owner_participant_id: 'p2',
-        })
-        const { container, root } = await renderAtCreateZevStep()
-        try {
-            const nameInput = container.querySelector<HTMLInputElement>('input[name="name"]')!
-            setInputValue(nameInput, 'Blank ZEV')
-
-            await act(async () => {
-                clickCreateButton(container)
-            })
-            await flush()
-
-            expect(createSelfSetupZevMock).toHaveBeenCalledTimes(1)
-            const payload = createSelfSetupZevMock.mock.calls[0][0]
-            expect(payload.bank_iban).toBe('')
-            expect(payload.bank_name).toBe('')
-        } finally {
-            act(() => root.unmount())
-            container.remove()
-        }
+        const payload = await createCommunity({ name: 'Blank ZEV' })
+        expect(payload).toMatchObject({ bank_iban: '', bank_name: '' })
     })
 })

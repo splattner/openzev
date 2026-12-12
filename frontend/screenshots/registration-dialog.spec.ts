@@ -1,25 +1,13 @@
-import { expect, test, type Route } from '@playwright/test'
+import { expect, test, type Page, type Route } from '@playwright/test'
 
 test.use({ storageState: { cookies: [], origins: [] }, locale: 'en-CH' })
 
-test('public registration retains a pending request across dismissal', async ({ page }, testInfo) => {
-  const registrationPath = '/api/v1/auth/register/'
-  const address = 'signup@example.test'
-  const requests: (string | null)[][] = []
-  const errors: string[] = []
+async function openLogin(page: Page, enabled: boolean, errors: string[]) {
   const publicResponses: Record<string, unknown> = {
     '/api/v1/auth/me/': null,
     '/api/v1/auth/oauth/providers/': [],
-    '/api/v1/auth/registration-enabled/': { enabled: true },
+    '/api/v1/auth/registration-enabled/': { enabled },
   }
-
-  page.on('pageerror', error => errors.push(error.message))
-  page.on('console', message => {
-    if (message.type() === 'error' && !message.location().url.endsWith(registrationPath)) errors.push(message.text())
-  })
-  page.on('request', request => {
-    if (new URL(request.url()).pathname === registrationPath) requests.push([request.method(), request.postData()])
-  })
   await page.route(url => url.pathname.startsWith('/api/'), route => {
     const path = new URL(route.request().url()).pathname
     if (Object.hasOwn(publicResponses, path)) return route.fulfill({ json: publicResponses[path] })
@@ -28,6 +16,48 @@ test('public registration retains a pending request across dismissal', async ({ 
   })
 
   await page.goto('/login')
+}
+
+for (const enabled of [true, false]) {
+  test(`tab order follows email, password and recovery with registration ${enabled ? 'on' : 'off'}`, async ({ page }) => {
+    const errors: string[] = []
+    await openLogin(page, enabled, errors)
+    const email = page.getByLabel('Email address', { exact: true })
+    const password = page.getByLabel('Password', { exact: true })
+    const recovery = page.getByRole('link', { name: 'Forgot your password?' })
+    const register = page.getByRole('button', { name: 'Create account', exact: true })
+    for (const width of [1440, 721, 400, 320]) {
+      await page.setViewportSize({ width, height: 800 })
+      await email.focus()
+      await page.keyboard.press('Tab')
+      await expect(password).toBeFocused()
+      await page.keyboard.press('Tab')
+      await expect(recovery).toBeFocused()
+      await expect(recovery).toBeInViewport({ ratio: 1 })
+      await page.keyboard.press('Shift+Tab')
+      await expect(password).toBeFocused()
+      await page.keyboard.press('Shift+Tab')
+      await expect(email).toBeFocused()
+      await expect(register).toHaveCount(enabled ? 1 : 0)
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+    }
+    expect(errors).toEqual([])
+  })
+}
+
+test('public registration retains a pending request across dismissal', async ({ page }, testInfo) => {
+  const registrationPath = '/api/v1/auth/register/'
+  const address = 'signup@example.test'
+  const requests: (string | null)[][] = []
+  const errors: string[] = []
+  page.on('pageerror', error => errors.push(error.message))
+  page.on('console', message => {
+    if (message.type() === 'error' && !message.location().url.endsWith(registrationPath)) errors.push(message.text())
+  })
+  page.on('request', request => {
+    if (new URL(request.url()).pathname === registrationPath) requests.push([request.method(), request.postData()])
+  })
+  await openLogin(page, true, errors)
   const opener = page.getByRole('button', { name: 'Create account', exact: true })
   const dialog = page.getByRole('dialog', { name: 'Create your account' })
   const discard = page.getByRole('dialog', { name: 'Discard changes?' })
@@ -38,6 +68,9 @@ test('public registration retains a pending request across dismissal', async ({ 
   const close = dialog.getByRole('button', { name: 'Close', exact: true })
   const focusInside = () => dialog.evaluate(node => node.contains(document.activeElement))
 
+  await opener.hover()
+  await expect(opener).toHaveCSS('background-color', 'rgb(31, 92, 58)')
+  await expect(opener).toHaveCSS('color', 'rgb(255, 255, 255)')
   await opener.click()
   await expect.poll(focusInside).toBe(true)
   await page.screenshot({ path: testInfo.outputPath('registration-1440.png') })

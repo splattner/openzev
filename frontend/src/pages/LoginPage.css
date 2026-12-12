@@ -1,82 +1,201 @@
+/* A fixed footer can cover the form on short screens. */
+.login-shell {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.login-shell > .app-footer {
+  margin-top: var(--space-16);
+}
+
+.login-split {
+  --login-inset: clamp(1.75rem, 4vw, 3.5rem);
+
+  display: grid;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  width: min(100%, 59rem);
+  margin-block: auto;
+  border-radius: var(--radius-xl);
+  box-shadow: var(--shadow-raised);
+  background: var(--brand-deep);
+  overflow: clip;
+  overflow-wrap: anywhere;
+}
+
+.login-card {
+  grid-area: 1 / 1 / -1 / 2;
+  display: grid;
+  gap: var(--space-16);
+  align-content: center;
+  min-width: 0;
+  padding: var(--login-inset);
+  background: var(--surface-card);
+}
+
+.login-card h1 {
+  margin: 0;
+  font-size: var(--font-size-28);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+
+.login-card header p {
+  margin: var(--space-8) 0;
+}
+
 .login-brand {
   display: flex;
-  justify-content: center;
-  width: 100%;
-  padding-bottom: 1.25rem;
-  border-bottom: 1px solid var(--border-default);
-  position: relative;
+  align-items: center;
+  gap: var(--space-12);
+  color: var(--white);
+  padding: var(--login-inset) var(--login-inset) 0;
 }
 
-/* The documents' rule under the brand, centred. */
-
-.login-brand::after {
-  content: '';
-  position: absolute;
-  bottom: -1px;
-  left: calc(50% - 1.75rem);
-  width: 3.5rem;
-  height: 2px;
-  border-radius: 1px;
-  background: var(--accent-rule);
+.login-brand img:first-child {
+  width: 2.5rem;
+  height: 2.5rem;
 }
 
-.login-logo {
-  width: min(100%, 200px);
-  height: auto;
-  display: block;
-  margin: 0 auto;
+.login-brand img:last-child {
+  min-width: 0;
+  height: 1.5rem;
+  object-fit: contain;
 }
 
 .login-register-panel {
   display: flex;
-  align-items: center;
-  justify-content: center;
+  flex-direction: column;
+  justify-content: end;
+}
+
+.solar-village {
+  display: block;
+  width: 100%;
+  height: auto;
+  flex: none;
+}
+
+.login-password {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: baseline;
+  gap: var(--field-gap) var(--space-8);
+}
+
+.login-password input {
+  grid-column: 1 / -1;
+}
+
+/* Keep the fields adjacent in the tab order, with recovery beside the label. */
+.login-password .text-link {
+  grid-area: 1 / 2;
+  justify-self: end;
+  min-height: 1.5rem;
+  text-align: end;
+  font-size: var(--font-size-13);
 }
 
 .login-divider {
-    display: flex;
-    align-items: center;
-    gap: 0.75rem;
-    color: var(--muted);
-    font-size: var(--font-size-14);
-  }
+  display: flex;
+  align-items: center;
+  gap: var(--space-12);
+  color: var(--text-muted);
+  font-size: var(--font-size-13);
+}
 
 .login-divider::before,
-  .login-divider::after {
-    content: '';
-    flex: 1;
-    border-top: 1px solid var(--border-default);
-  }
+.login-divider::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--border-default);
+}
 
 .oauth-provider-list {
-    display: grid;
-    gap: 0.5rem;
-  }
+  display: grid;
+  gap: var(--space-8);
+}
 
 .oauth-provider-button {
-    width: 100%;
-  }
+  width: 100%;
+}
 
 .login-register-inner {
+  --focus-ring: var(--white);
+
   display: grid;
-  gap: 1rem;
-  text-align: center;
-  padding: 2rem;
-  border-radius: var(--radius-lg);
-  background: var(--brand-pale);
-  border: 1px solid var(--brand-glow);
+  justify-items: start;
+  gap: var(--space-12);
+  padding: var(--login-inset) var(--login-inset) var(--space-16);
+  margin-block: auto;
 }
 
 .login-register-inner h2 {
-  margin: 0;
-  font-size: 1.25rem;
-  color: var(--brand-deep);
+  color: var(--white);
+  font-size: var(--font-size-24);
+  line-height: 1.25;
+  letter-spacing: -0.025em;
 }
 
 .login-register-inner p {
+  color: var(--brand-muted);
   margin: 0;
-  color: var(--ink-soft);
-  font-size: 0.95rem;
-  line-height: 1.5;
+  text-wrap: pretty;
 }
 
+.login-register-inner .button-outline {
+  margin-top: var(--space-8);
+  color: var(--white);
+  border-color: var(--brand-accent);
+}
+
+.login-register-inner .button-outline:hover:not(:disabled) {
+  background: var(--brand-mid);
+}
+
+@media (max-width: 45rem) {
+  .login-split {
+    --login-inset: clamp(1.25rem, 6vw, 2rem);
+
+    width: min(100%, 30rem);
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto;
+  }
+
+  .login-card {
+    grid-area: auto;
+  }
+
+  .login-brand {
+    padding-block: var(--space-16);
+  }
+
+  .login-brand img:first-child {
+    width: 2rem;
+    height: 2rem;
+  }
+
+  .login-brand img:last-child {
+    height: 1.125rem;
+  }
+
+  .login-register-panel:not(:has(.login-register-inner)) {
+    display: none;
+  }
+}
+
+@media (forced-colors: active) {
+  .login-split {
+    border: 1px solid CanvasText;
+  }
+
+  .login-brand {
+    forced-color-adjust: none;
+    background: var(--brand-deep);
+  }
+
+  .solar-village {
+    display: none;
+  }
+}

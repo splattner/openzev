@@ -564,9 +564,14 @@ pages look the same, just without data.
 ### 1. Login
 
 1. Navigate to http://localhost:8080 (or your instance's `https://` URL)
-2. Login with admin credentials (or a manager's account to manage a community)
-3. Managers land on **Overview**; participants land on their personal dashboard.
+2. Sign in with your email address and password. If you forgot your password, select [**Forgot your password?**](12-troubleshooting.md#forgot-password).
+3. Managers land on **Overview** and participants on their personal dashboard.
    Unlinked guest accounts see an explanation and a link to **Account settings**.
+
+To set up your own community, select **Create account** if
+[self-registration](02-zev-setup.md#option-a-self-registration) is enabled.
+If you received an invitation, open the emailed link and set your password
+to go directly to your start page.
 
 When signing in or linking an account with an OAuth provider, complete the flow
 in the same browser, one attempt at a time. Starting a second login or link

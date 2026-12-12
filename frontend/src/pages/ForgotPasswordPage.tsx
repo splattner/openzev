@@ -35,14 +35,14 @@ export function ForgotPasswordPage() {
     }
 
     return (
-        <div className="center-screen">
+        <main className="center-screen">
             <form className="card verify-card" onSubmit={handleSubmit}>
-                <h2>{t('auth.forgot.title')}</h2>
-                {sent ? (
-                    <div className="success-banner">{t('auth.forgot.success')}</div>
-                ) : (
+                <h1>{t('auth.forgot.title')}</h1>
+                <p role="status" className={sent ? 'success-banner' : 'muted'}>
+                    {t(sent ? 'auth.forgot.success' : 'auth.forgot.description')}
+                </p>
+                {!sent && (
                     <>
-                        <p className="muted">{t('auth.forgot.description')}</p>
                         <label>
                             <span>{t('auth.email')}</span>
                             <input
@@ -60,10 +60,10 @@ export function ForgotPasswordPage() {
                         </button>
                     </>
                 )}
-                <Link to="/login" className="button button-outline" style={{ textAlign: 'center' }}>
+                <Link to="/login" className="button button-outline">
                     {t('auth.forgot.back')}
                 </Link>
             </form>
-        </div>
+        </main>
     )
 }

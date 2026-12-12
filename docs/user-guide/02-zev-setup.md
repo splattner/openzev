@@ -45,7 +45,8 @@ can turn it off under **Platform → Settings → Functions**).
 
 1. Open the verification email ("Verify your OpenZEV account")
 2. Click the verification link (valid for 24 hours)
-3. You are redirected to the setup wizard
+3. OpenZEV takes you to **Set your password**. If it reports an incomplete
+   link, open the original link directly from the email.
 
 **Step 3: Set your password (Step 1 of 2)**
 

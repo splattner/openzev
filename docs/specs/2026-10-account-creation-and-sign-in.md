@@ -224,8 +224,10 @@ into the attacker's account.
 ### 5.9 Recovery
 
 - **Forgot password** ([#1006](https://github.com/splattner/openzev/issues/1006)):
-  `POST /auth/password-reset/` emails a signed one-hour link to an active account with a usable
-  password, and `POST /auth/password-reset/confirm/` sets an independent password, clears
+  `POST /auth/password-reset/` emails a signed one-hour link to an active account
+  with an email address and either a usable password or an independent-login
+  requirement (§5.1). This includes accepted invitees and self-registrants who
+  have yet to set a password. `POST /auth/password-reset/confirm/` sets an independent password, clears
   `must_change_password`, revokes all sessions and the account's onboarding and outstanding magic links, and mints no
   session, so a second factor is still asked for at the next sign-in. Same neutral answer for every
   address; per-address cooldown and per-IP throttle. Field-level detail:

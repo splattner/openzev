@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { focusOnMount } from '../lib/useRouteFocus'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 
 import { useAuth } from '../lib/auth'
@@ -89,15 +90,15 @@ export function ParticipantOnboardingPage() {
         }[step]))
 
     return (
-        <div className="center-screen">
-            <div className="card public-invoice-card">
-                {step === 'signing-in' && <p className="muted">{t('pages.onboarding.signingIn')}</p>}
+        <main className="center-screen">
+            <div className="card verify-card">
+                {step === 'signing-in' && <p className="muted" role="status">{t('pages.onboarding.signingIn')}</p>}
                 {step === 'error' && <>
-                    <h2>{t('pages.onboarding.errorTitle')}</h2>
+                    <h1 ref={focusOnMount} tabIndex={-1}>{t('pages.onboarding.errorTitle')}</h1>
                     <p className="muted">{t('pages.onboarding.errorBody')}</p>
                 </>}
                 {step === 'mfa-required' && <form onSubmit={handleMfaSubmit}>
-                    <h2>{t('auth.mfa.title')}</h2>
+                    <h1>{t('auth.mfa.title')}</h1>
                     <p className="muted">
                         {t(recoveryOnly ? 'auth.mfa.recoveryOnlyHint' : 'pages.onboarding.mfaPrompt')}
                     </p>
@@ -118,7 +119,7 @@ export function ParticipantOnboardingPage() {
                     </button>
                 </form>}
                 {step === 'welcome' && <>
-                    <h2>{t('pages.onboarding.welcomeTitle', { zevName })}</h2>
+                    <h1 ref={focusOnMount} tabIndex={-1}>{t('pages.onboarding.welcomeTitle', { zevName })}</h1>
                     <p className="muted">{t('pages.onboarding.welcomeBody')}</p>
                     <Link className="button button-primary" to="/" replace>
                         {t('pages.onboarding.openAccount')}
@@ -126,6 +127,6 @@ export function ParticipantOnboardingPage() {
                 </>}
                 <PrivacyNotice />
             </div>
-        </div>
+        </main>
     )
 }

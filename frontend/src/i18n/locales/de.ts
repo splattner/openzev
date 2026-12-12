@@ -137,9 +137,9 @@ export const de = {
         forgot: {
             link: 'Passwort vergessen?',
             title: 'Passwort zurücksetzen',
-            description: 'Geben Sie die E-Mail-Adresse Ihres Kontos ein. Hat das Konto ein Passwort, senden wir einen Link zum Festlegen eines neuen.',
+            description: 'Geben Sie die E-Mail-Adresse Ihres Kontos ein, um einen Link zum Zurücksetzen Ihres Passworts anzufordern.',
             submit: 'Link zum Zurücksetzen senden',
-            success: 'Gehört diese Adresse zu einem Konto mit Passwort, haben wir einen Link zum Zurücksetzen gesendet. Er ist eine Stunde gültig. Eine sofortige weitere Anfrage sendet keinen weiteren Link.',
+            success: 'Falls Sie Ihr Passwort per E-Mail zurücksetzen können, haben wir Ihnen einen Link gesendet. Er ist eine Stunde gültig. Warten Sie 15 Minuten, bevor Sie einen weiteren anfordern.',
             back: 'Zurück zur Anmeldung',
         },
         reset: {
@@ -157,7 +157,9 @@ export const de = {
             toLogin: 'Zur Anmeldung',
         },
         verify: {
+            step: 'Schritt {{step}} von 2',
             verifying: 'E-Mail wird verifiziert…',
+            missingToken: 'Der Bestätigungslink ist unvollständig. Öffnen Sie ihn erneut aus Ihrer E-Mail.',
             errorTitle: 'Verifizierung fehlgeschlagen',
             passwordTitle: 'Passwort festlegen',
             passwordDescription: 'Wählen Sie ein sicheres Passwort für Ihr Konto.',

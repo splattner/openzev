@@ -1,6 +1,9 @@
 import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { faFingerprint } from '@fortawesome/free-solid-svg-icons'
 import { AppFooter } from '../components/AppFooter'
+import { SolarVillage } from '../components/SolarVillage'
 import { FormModal } from '../components/FormModal'
 import { FormModalFooter } from '../components/FormModalFooter'
 import { Notice } from '../components/Notice'
@@ -200,21 +203,19 @@ export function LoginPage() {
 
     return (
         <div className="login-shell">
-            <div className={`login-split${selfRegistrationEnabled ? '' : ' login-split-single'}`}>
-                {/* Left: sign-in card */}
+            <main className="login-split">
+                <div className="login-brand">
+                    <img src="/brand/openzev-mark-light.png" alt="" />
+                    <img src="/brand/openzev-wordmark-light.png" alt={t('app.title')} />
+                </div>
                 {pendingMfa ? (
-                    <form className="card login-card" onSubmit={handleMfaSubmit}>
-                        <div className="login-brand">
-                            <img
-                                src="/openzevlogo_whitebg.png"
-                                alt={t('app.title')}
-                                className="login-logo"
-                            />
-                        </div>
-                        <h1>{t('auth.mfa.title')}</h1>
-                        <p className="muted">
-                            {t(mfaInput.canToggle ? (useRecoveryCode ? 'auth.mfa.enterRecoveryCode' : 'auth.mfa.enterCode') : 'auth.mfa.recoveryOnlyHint')}
-                        </p>
+                    <form key="mfa" className="login-card" onSubmit={handleMfaSubmit}>
+                        <header>
+                            <h1>{t('auth.mfa.title')}</h1>
+                            <p className="muted">
+                                {t(mfaInput.canToggle ? (useRecoveryCode ? 'auth.mfa.enterRecoveryCode' : 'auth.mfa.enterCode') : 'auth.mfa.recoveryOnlyHint')}
+                            </p>
+                        </header>
 
                         <label>
                             <span>{useRecoveryCode ? t('auth.mfa.recoveryCodeLabel') : t('auth.mfa.codeLabel')}</span>
@@ -278,16 +279,11 @@ export function LoginPage() {
                         </button>
                     </form>
                 ) : (
-                    <form className="card login-card" onSubmit={handleSubmit}>
-                        <div className="login-brand">
-                            <img
-                                src="/openzevlogo_whitebg.png"
-                                alt={t('app.title')}
-                                className="login-logo"
-                            />
-                        </div>
-                        <h1>{t('auth.welcome')}</h1>
-                        <p className="muted">{t('auth.signIn')}</p>
+                    <form className="login-card" onSubmit={handleSubmit}>
+                        <header>
+                            <h1>{t('auth.welcome')}</h1>
+                            <p className="muted">{t('auth.signIn')}</p>
+                        </header>
 
                         <label>
                             <span>{t('auth.email')}</span>
@@ -301,9 +297,10 @@ export function LoginPage() {
                             />
                         </label>
 
-                        <label>
-                            <span>{t('auth.password')}</span>
+                        <div className="login-password">
+                            <label htmlFor="login-password">{t('auth.password')}</label>
                             <input
+                                id="login-password"
                                 type="password"
                                 name="password"
                                 autoComplete="current-password"
@@ -311,17 +308,14 @@ export function LoginPage() {
                                 onChange={(e) => setPassword(e.target.value)}
                                 required
                             />
-                        </label>
+                            <Link to="/forgot-password" className="text-link">{t('auth.forgot.link')}</Link>
+                        </div>
 
                         {error ? <Notice tone="error">{error}</Notice> : null}
 
                         <button className="button button-primary" type="submit" disabled={loading}>
                             {loading ? t('common.loading') : t('auth.submit')}
                         </button>
-
-                        <Link to="/forgot-password" className="button button-ghost" style={{ textAlign: 'center' }}>
-                            {t('auth.forgot.link')}
-                        </Link>
 
                         {(passkeySupported || oauthProviders.length > 0) && (
                             <>
@@ -336,6 +330,7 @@ export function LoginPage() {
                                             disabled={passkeyLoading || loading}
                                             onClick={() => void handlePasskeyLogin()}
                                         >
+                                            <FontAwesomeIcon icon={faFingerprint} aria-hidden="true" />
                                             {passkeyLoading ? t('common.loading') : t('auth.passkey.signIn')}
                                         </button>
                                     )}
@@ -358,19 +353,19 @@ export function LoginPage() {
                     </form>
                 )}
 
-                {/* Right: register panel */}
-                {selfRegistrationEnabled && (
-                    <div className="login-register-panel">
-                        <div className="login-register-inner">
-                            <h2>{t('auth.register.title')}</h2>
+                <div className="login-register-panel">
+                    {selfRegistrationEnabled && (
+                        <section className="login-register-inner" aria-labelledby="registration-title">
+                            <h2 id="registration-title">{t('auth.register.title')}</h2>
                             <p>{t('auth.register.description')}</p>
                             <button ref={registrationOpener} className="button button-outline" type="button" onClick={openModal}>
                                 {t('auth.register.cta')}
                             </button>
-                        </div>
-                    </div>
-                )}
-            </div>
+                        </section>
+                    )}
+                    <SolarVillage />
+                </div>
+            </main>
 
             <FormModal
                 isOpen={showModal}

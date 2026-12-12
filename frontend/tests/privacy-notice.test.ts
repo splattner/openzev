@@ -65,6 +65,8 @@ describe('public privacy notice', () => {
         else consume.mockResolvedValueOnce({ mfaRequired: step === 'mfa', methods: ['totp'], zev_name: 'Community' })
         const { container, router } = await invitation()
         await waitForCondition(() => !!container.querySelector('.privacy-notice p[lang="fr"]'), 'invitation notice')
+        expect(container.querySelectorAll('main h1')).toHaveLength(1)
+        expect(document.activeElement).toBe(container.querySelector(step === 'mfa' ? 'input' : 'main h1'))
         expect(container.textContent).toContain(text)
         expect(container.querySelector('img')).toBeNull()
         expect(consume).toHaveBeenCalledTimes(1)

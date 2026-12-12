@@ -1,6 +1,11 @@
 import { useEffect, useRef, type RefObject } from 'react'
 import { useLocation, useNavigationType } from 'react-router-dom'
 
+/** Stable ref for a new step that replaces content without changing the route. */
+export function focusOnMount(element: HTMLElement | null) {
+    element?.focus()
+}
+
 /**
  * After a pathname change, focus the new page's h1 (else `main`) — unless
  * focus is still inside the page or an open dialog, or the change is a

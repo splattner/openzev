@@ -85,12 +85,11 @@
 @import '../features/invoices/InvoiceRowProgress.css' layer(pages);
 @import '../features/participants/ParticipantCardsSection.css' layer(pages);
 @import './pages/table-inline-link.css' layer(pages);
-@import './pages/login.css' layer(pages);
+@import './pages/center-screen.css' layer(pages);
 @import '../pages/LoginPage.css' layer(pages);
 @import './pages/forms-and-layouts.css' layer(pages);
 @import '../pages/AdminTemplatesHubPage.css' layer(pages);
 @import '../pages/FeasibilityCalculatorPage.css' layer(pages);
-@import './pages/login-split.css' layer(pages);
 @import '../features/meteringPoints/MeteringGapsModal.css' layer(pages);
 @import '../features/audit/AuditEventPane.css' layer(pages);
 @import '../features/audit/AuditLog.css' layer(pages);
