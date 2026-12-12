@@ -157,6 +157,18 @@ test('a fully priced tariff needs no warning key', async ({ page }) => {
   await expect(page.locator('.tariff-overview-key .issue-legend')).toBeHidden()
 })
 
+test('forced colours preserve selection and keyboard focus names the band', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' })
+  const named = { ...current, periods: [band('peak', '0.295', { period_type: 'band', label: 'Peak' })] }
+  await tariffs(page, [{ ...grid, versions: [named], version_count: 1 }])
+  await page.goto('/tariffs?tariff=42%3AGrid&version=current')
+  await expect(page.locator('.tariff-table tr.is-selected')).toHaveCSS('outline-style', 'solid')
+  await page.getByRole('button', { name: 'Edit: Peak' }).focus()
+  await page.keyboard.press('Tab')
+  await expect(page.getByRole('button', { name: 'Delete: Peak' })).toBeFocused()
+  await expect(page.getByRole('tooltip', { name: 'Delete: Peak' })).toBeVisible()
+})
+
 test('band and version Delete buttons use the same danger color before hover', async ({ page }) => {
   await tariffs(page, [{ ...grid, versions: [current], version_count: 1 }])
   await page.goto('/tariffs?tariff=42%3AGrid&version=current')
@@ -190,7 +202,43 @@ test('the next version is read from the current row and opens through the URL an
     await expect(page.locator('.tariff-version-card').nth(1).locator('.tariff-change')).toContainText('+0.02')
     await page.locator('.detail-pane header').getByRole('button', { name: 'Close', exact: true }).click()
     await expect(page.locator('.detail-pane')).toBeHidden()
+    await expect(next).toBeFocused()
   }
+})
+
+for (const width of [400, 1440]) {
+  test(`an older version keeps the scheduled change as the return target at ${width}px`, async ({ page }) => {
+    const past = { ...current, id: 'past', valid_from: '2025-01-01', valid_to: '2025-12-31' }
+    await tariffs(page, [{ ...grid, versions: [next, current, past] }])
+    await page.setViewportSize({ width, height: 900 })
+    await page.goto('/tariffs')
+    const change = page.locator('.tariff-next-change')
+    for (const viaBack of [false, true]) {
+      await change.press('Enter')
+      const pane = page.locator('.detail-pane')
+      await pane.locator('summary').filter({ hasText: 'History' }).press('Enter')
+      await pane.locator('.tariff-version-select').press('Enter')
+      await expect(page).toHaveURL(/version=past/)
+      if (viaBack) await page.goBack()
+      else await page.keyboard.press('Escape')
+      await expect(pane).toBeHidden()
+      await expect(change).toBeFocused()
+    }
+  })
+}
+
+test('a folded tariff returns focus to the history summary', async ({ page }) => {
+  const past = { ...current, id: 'past', valid_from: '2025-01-01', valid_to: '2025-12-31' }
+  await tariffs(page, [{ ...grid, versions: [past], version_count: 1, active_version_id: null }])
+  await page.setViewportSize({ width: 1680, height: 900 })
+  await page.goto('/tariffs')
+  const summary = page.locator('.tariff-overview-history summary')
+  await summary.click()
+  await page.locator('.tariff-select').press('Enter')
+  await expect(page.locator('.detail-pane')).toBeVisible()
+  await summary.click()
+  await page.locator('.detail-pane header').getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(summary).toBeFocused()
 })
 
 test('active clicks and a bare link use the current version despite a stale active ID', async ({ page }) => {

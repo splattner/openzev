@@ -309,13 +309,12 @@ export function TariffDetailPane({
                             <div className="tariff-period-list">
                                 {version.periods.map((period) => {
                                     const periodChange = deltas?.bands.get(period.id)
+                                    const name = bandName(period, t(`pages.tariffs.periodTypes.${period.period_type}` as Parameters<typeof t>[0], { defaultValue: period.period_type }))
                                     return (
                                         <div key={period.id} className="tariff-period-row">
                                             <div className="tariff-period-main">
                                                 <div className="tariff-period-line">
-                                                    <span className="tariff-band-name">
-                                                        {bandName(period, t(`pages.tariffs.periodTypes.${period.period_type}` as Parameters<typeof t>[0], { defaultValue: period.period_type }))}
-                                                    </span>
+                                                    <span className="tariff-band-name">{name}</span>
                                                     {isPercentageTariff ? (
                                                         <span className="tariff-period-price">
                                                             <strong>{period.percentage} %</strong>
@@ -342,25 +341,16 @@ export function TariffDetailPane({
 
                                             {!readOnly && (
                                                 <div className="tariff-period-actions">
-                                                    <button
-                                                        className="button button-secondary button-compact"
-                                                        type="button"
+                                                    <IconActionButton
+                                                        label={t('common.editNamed', { name })}
                                                         data-action-key={`edit-period-${period.id}`}
                                                         onClick={() => onEditPeriod(period, `edit-period-${period.id}`)}
-                                                        title={t('common.edit')}
-                                                        aria-label={t('common.edit')}
                                                     >
                                                         <FontAwesomeIcon icon={faPen} fixedWidth />
-                                                    </button>
-                                                    <button
-                                                        className="button button-danger button-compact"
-                                                        type="button"
-                                                        onClick={() => onDeletePeriod(period)}
-                                                        title={t('common.delete')}
-                                                        aria-label={t('common.delete')}
-                                                    >
+                                                    </IconActionButton>
+                                                    <IconActionButton danger label={t('common.deleteNamed', { name })} onClick={() => onDeletePeriod(period)}>
                                                         <FontAwesomeIcon icon={faTrash} fixedWidth />
-                                                    </button>
+                                                    </IconActionButton>
                                                 </div>
                                             )}
                                         </div>

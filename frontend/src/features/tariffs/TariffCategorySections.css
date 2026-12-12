@@ -50,6 +50,14 @@
   box-shadow: inset 3px 0 0 var(--brand-mid);
 }
 
+/* Forced colours remove both the tint and the inset shadow in table and card layout. */
+@media (forced-colors: active) {
+  .tariff-table tbody tr.is-selected {
+    outline: 3px solid Highlight;
+    outline-offset: -3px;
+  }
+}
+
 /* An ended version: the whole row a step greyer, ground and text alike, in
    the neutral of the "ended" pill (the sunken surface reads green). The
    text stays above 4.5:1 on that ground, where the muted grey would not; a

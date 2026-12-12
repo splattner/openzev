@@ -138,6 +138,22 @@ it('lists the tariffs the harness serves', () => {
     expect(container.textContent).toContain('Levy')
 })
 
+it('keeps focus in the list on unrelated search parameter changes', async () => {
+    const row = q<HTMLButtonElement>('[data-row-key="z:Levy:levy"] .tariff-select')!
+    row.focus()
+    await act(async () => { await router.navigate('/tariffs?energy=local', { replace: true }) })
+    expect(document.activeElement).toBe(row)
+})
+
+it('returns focus to the labelled list when the open series disappears', async () => {
+    await click(q('[data-row-key="z:Grid:grid"] .tariff-select'))
+    expect(q('.detail-pane')).not.toBeNull()
+    shown = [levy]
+    await act(async () => { await client.invalidateQueries({ queryKey: queryKeys.tariffs.series('z') }) })
+    await waitForCondition(() => q('.detail-pane') === null, 'removed series closed')
+    expect(document.activeElement).toBe(q('.detail-split-list'))
+})
+
 // Leaving
 
 it('uses tabs to switch views and preserves the selected tariff in the URL', async () => {
