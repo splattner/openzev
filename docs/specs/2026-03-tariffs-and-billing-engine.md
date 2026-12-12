@@ -161,10 +161,21 @@ The check covers fixed-fee modes too.  It previously applied only to
 `energy` and `percentage_of_energy`, so a duplicated monthly fee was charged
 twice unguarded.
 
-`Tariff.save()` runs `full_clean()` inside the write transaction. PostgreSQL
-serializes same-name and base feed-in overlap checks per community
-([feed-in premium spec §6.1](2026-11-feed-in-spot-premium.md)).
-The serializer and version actions return conflicts as HTTP 400.
+`Tariff.save()` runs `full_clean()` inside the write transaction. On PostgreSQL
+it first takes a per-community advisory lock (`lock_tariff_writes`, after a
+`FOR KEY SHARE` on the ZEV row; ADR 0038), so concurrent saves in the same
+community run in sequence without blocking invoice numbering. The second save
+checks for both same-name and base feed-in overlaps
+([feed-in premium spec §6.1](2026-11-feed-in-spot-premium.md)) against the
+committed result. On SQLite the lock is a no-op. `TariffSerializer` saves
+through the same path and returns a conflict as HTTP 400.
+For edits, deletions, new versions, duplicates and series renames, `TariffViewSet`
+takes the same lock before it rereads the source, refreshes write access and
+uses the committed series to plan changes. A move locks both communities in
+primary-key order. PUT and PATCH resolve and authorize a supplied destination
+first, then validate the full payload once against the reloaded row. The
+response includes concurrent changes to omitted fields. Price-band API
+writes use the same locks and recheck the parent before validating bands.
 
 ### 3.1.2 Dynamic tariffs
 
@@ -2071,9 +2082,9 @@ values after refusal.
 | `test_allows_the_same_name_in_consecutive_windows` | §3.1: seasonal versioning with the old window closed |
 | `test_rejects_overlapping_fixed_fees_with_the_same_name` | §3.1: the check covers fixed-fee modes, not only energy modes |
 
-`tariffs/test_tariff_save_concurrency.py` (1, PostgreSQL only):
-`test_a_base_feed_in_tariff_saved_concurrently_waits_for_the_premium_tariff`
-covers the [feed-in overlap and lock ordering guarantees](2026-11-feed-in-spot-premium.md) (§6.1).
+`tariffs/test_tariff_save_concurrency.py` (9 PostgreSQL cases) covers invoice
+numbering, base overlap, concurrent PATCH and band writes, moves between
+communities, series renaming and version planning (§3.1).
 
 ### Backend (`invoices/test_engine_edge_cases.py`) — VAT modes (§4.8)
 

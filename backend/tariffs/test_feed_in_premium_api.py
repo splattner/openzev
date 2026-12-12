@@ -12,60 +12,30 @@ from django.core.exceptions import ValidationError
 
 from invoices.models import InvoiceDynamicSourceEvidence
 from tariffs.dynamic.adapters import DynamicApiVersion
-from tariffs.dynamic.bfe_rmp import QUARTERLY_URL
 from tariffs.dynamic.models import DynamicTariffSource
 from tariffs.models import BillingMode, EnergyType, FeedInPricingMode, FeedInRole, Tariff, TariffCategory
 from testing import factories
+from testing.feed_in import feed_in_tariff, make_premium_sources, make_source, reference_source, static_feed_in
 
 pytestmark = pytest.mark.django_db
 
 MONTHLY_URL = "https://www.bfe-ogd.ch/ogd60_rmp_monatspreise.csv"
 
 
-def make_source(**fields) -> DynamicTariffSource:
-    return DynamicTariffSource.objects.create(**{"label": "Price source", **fields})
-
-
-def reference_source(technology="pv", url=QUARTERLY_URL) -> DynamicTariffSource:
-    return make_source(
-        api_version=DynamicApiVersion.BFE_RMP, tariff_type=EnergyType.FEED_IN,
-        url=url, tariff_name=technology,
-    )
-
-
 @pytest.fixture
 def sources():
-    market = DynamicTariffSource(
-        label="Synthetic BFE day-ahead prices", url="https://example.invalid/bfe-market-prices",
-        api_version=DynamicApiVersion.BFE_MARKET_PRICE, tariff_type=EnergyType.FEED_IN, enabled=False,
+    return make_premium_sources()
+
+
+def test_tariff_cannot_move_outside_the_managed_communities(zev, owner_client):
+    tariff = static_feed_in(zev)
+    response = owner_client.patch(
+        f"/api/v1/tariffs/tariffs/{tariff.pk}/", {"zev": str(factories.ZevFactory().pk)}, format="json",
     )
-    # Only the BFE importer (Phase C) may create this source; tests bypass the gate.
-    DynamicTariffSource.objects.bulk_create([market])
-    return market, reference_source()
-
-
-def feed_in_tariff(market, reference, *, premium=True, **fields) -> Tariff:
-    pricing = (
-        {"dynamic_source": market, "feed_in_pricing_mode": FeedInPricingMode.STATUTORY_PREMIUM,
-         "rmp_source": reference}
-        if premium
-        # A transitional plant (Art. 80c EnV): the quarterly reference with a floor.
-        else {"dynamic_source": reference}
-    )
-    return Tariff.objects.create(**{
-        "name": "Export", "category": TariffCategory.ENERGY,
-        "billing_mode": BillingMode.ENERGY, "energy_type": EnergyType.FEED_IN, "valid_from": date(2027, 1, 1),
-        "minimum_price_chf_per_kwh": Decimal("0.06000"), **pricing, **fields,
-        "zev": fields.get("zev") or factories.ZevFactory(),
-    })
-
-
-def static_feed_in(zev, name="HKN", *, valid_from=date(2027, 1, 1), role=FeedInRole.BASE, **fields) -> Tariff:
-    """A fixed-price feed-in tariff; its price bands do not matter to these checks."""
-    return Tariff.objects.create(
-        zev=zev, name=name, category=TariffCategory.ENERGY, billing_mode=BillingMode.ENERGY,
-        energy_type=EnergyType.FEED_IN, valid_from=valid_from, feed_in_role=role, **fields,
-    )
+    assert response.status_code == 400, response.data
+    assert "zev" in response.data
+    tariff.refresh_from_db()
+    assert tariff.zev == zev
 
 
 @pytest.fixture
