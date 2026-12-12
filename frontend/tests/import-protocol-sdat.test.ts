@@ -410,7 +410,8 @@ describe('ImportProtocolModal correction history', () => {
     it('renders each recorded change kind with its values and provenance', async () => {
         heldApi.fetchImportLog.mockResolvedValue(baseLog({
             reading_changes: [
-                change(),
+                change({ old_resolution: 'hourly', new_resolution: '15min' }),
+                change({ old_resolution: '15min', new_resolution: 'hourly', new_energy: '1.2500', timestamp: '2026-03-02T00:00:00Z' }),
                 change({ kind: 'availability', timestamp: '2026-03-02T00:30:00Z', old_energy: null, new_energy: '0.0000', promoted: true }),
                 change({ kind: 'metadata', timestamp: '2026-03-02T00:45:00Z', new_energy: '1.2500', source_document_id: '' }),
             ],
@@ -424,12 +425,15 @@ describe('ImportProtocolModal correction history', () => {
         expect(text).toContain('pages.imports.protocol.corrections.kinds.metadata')
         expect(text).toContain('1.2500 kWh')
         expect(text).toContain('2.5000 kWh')
+        expect(text).toContain('pages.imports.wizard.intervalHourly → pages.imports.wizard.intervalQuarterHour')
+        expect(text).toContain('pages.imports.wizard.intervalQuarterHour → pages.imports.wizard.intervalHourly')
+        expect(text).toContain('pages.imports.protocol.corrections.resolutionOnly')
         // A missing previous value is named, never shown as zero.
         expect(text).toContain('pages.imports.protocol.corrections.noPreviousValue')
         expect(text).toContain('0.0000 kWh')
         expect(text).toContain('pages.imports.protocol.corrections.promoted')
         expect(text).toContain('BLOCK-9')
-        // Metadata before/after is not persisted, and the protocol says so.
+        // The protocol explains the boundary of the provenance displayed here.
         expect(text).toContain('pages.imports.protocol.corrections.metadataNotRecorded')
     })
 

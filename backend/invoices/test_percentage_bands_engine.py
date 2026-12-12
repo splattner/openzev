@@ -16,7 +16,7 @@ from tariffs.models import BillingMode, EnergyType, PeriodType, Tariff, TariffCa
 from testing import factories
 
 from .band_labels import band_description, translations_for
-from .engine import DynamicPriceGapError, _build_description, generate_invoice, preflight_dynamic_prices
+from .engine import DynamicPriceGapError, _build_description, generate_invoice, preflight_invoice_generation
 
 pytestmark = pytest.mark.django_db
 
@@ -177,7 +177,7 @@ class TestZeroPercentBand:
 
         # Would raise DynamicPriceGapError if the (unpriced) grid base were
         # required at this timestamp.
-        preflight_dynamic_prices(participant.zev, date(2026, 1, 1), date(2026, 1, 31))
+        preflight_invoice_generation(participant.zev, date(2026, 1, 1), date(2026, 1, 31))
 
     def test_preflight_still_requires_the_grid_base_for_a_nonzero_band(self):
         participant, consumption, production = _participant_with_meters()
@@ -194,7 +194,7 @@ class TestZeroPercentBand:
         _read(production, 12, "10.0", direction=ReadingDirection.OUT)
 
         with pytest.raises(DynamicPriceGapError):
-            preflight_dynamic_prices(participant.zev, date(2026, 1, 1), date(2026, 1, 31))
+            preflight_invoice_generation(participant.zev, date(2026, 1, 1), date(2026, 1, 31))
 
 
 class TestBandItemisation:

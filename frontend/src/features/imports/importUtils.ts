@@ -42,10 +42,16 @@ const dailyHeaderlessColumnMap: CsvColumnMap = {
 
 export type CsvFormatProfile = 'standard' | 'daily_15min'
 
+export const DAILY_PROFILE_INTERVALS = [
+    { minutes: 15, resolution: '15min', label: 'pages.imports.wizard.intervalQuarterHour' },
+    { minutes: 60, resolution: 'hourly', label: 'pages.imports.wizard.intervalHourly' },
+    { minutes: 1440, resolution: 'daily', label: 'pages.imports.wizard.intervalDaily' },
+] as const
+
 export type DetectionState =
     | { status: 'idle' }
     | { status: 'loading'; fileName: string; fileCount: number }
-    | { status: 'done'; fileName: string; fileCount: number; undetected: string[] }
+    | { status: 'done'; fileName: string; fileCount: number; undetected: string[]; unsupportedIntervalMinutes?: number }
     | { status: 'failed' }
 
 /**
@@ -74,7 +80,7 @@ export function settingsFromDetection(result: CsvDetectResult): {
         formatProfile: settings.format_profile,
         timestampFormat: settings.timestamp_format,
         timestampTimezone: settings.timestamp_timezone,
-        intervalMinutes: String(settings.interval_minutes),
+        intervalMinutes: settings.interval_minutes === null ? '' : String(settings.interval_minutes),
         valuesCount: String(settings.values_count),
         columnMap: {
             meter_id: mapped.meter_id ?? fallback.meter_id,

@@ -15,10 +15,13 @@ from datetime import date, datetime
 from decimal import InvalidOperation
 
 from .csv_importer import (
+    DAILY_PROFILE_RESOLUTIONS,
     DEFAULT_TIMESTAMP_TIMEZONE,
+    MIN_DAILY_VALUES,
     _OBIS_RE,
     _TIME_LABEL_RE,
     _check_timestamp_format,
+    _clock_interval_minutes,
     _is_missing,
     _parse_decimal,
     _read_table,
@@ -27,8 +30,6 @@ from .csv_importer import (
 SAMPLE_ROWS = 60
 SNIFF_BYTES = 64 * 1024
 DELIMITER_CANDIDATES = (";", ",", "\t", "|")
-# A row this wide can only be one-day-per-row interval data.
-MIN_DAILY_VALUES = 12
 # Slot counts of a full day at the usual resolutions (60, 30, 15, 10, 5, 1 min).
 _DAY_SLOT_COUNTS = {24, 48, 96, 144, 288, 1440}
 # Numeric widths alone cannot establish which extra fall-back columns are intervals.
@@ -229,10 +230,12 @@ def detect_csv_settings(file):
     delimiter = "," if name.endswith(".xlsx") else _sniff_delimiter(file)
     table = _read_table(file, has_header=False, delimiter=delimiter, limit=SAMPLE_ROWS + 1)
     rows = table.rows
-    if len(rows) < 2:
+    if not rows:
         return _result(delimiter, undetected=["file"], detected=False)
 
     has_header = _looks_like_header(rows)
+    if has_header and len(rows) == 1:
+        return _result(delimiter, undetected=["file"], detected=False)
     labels = [_text(cell) for cell in rows[0]] if has_header else []
     data = rows[1:] if has_header else rows
     width = table.width
@@ -281,7 +284,10 @@ def detect_csv_settings(file):
         profile = "daily_15min"
         energy_start_position = daily_block[0]
         values_count = len(daily_block)
-        interval_minutes = _interval_minutes(labels, time_labels, values_count)
+        if len(time_labels) >= MIN_DAILY_VALUES:
+            interval_minutes = _clock_interval_minutes([_TIME_LABEL_RE.fullmatch(labels[i]) for i in daily_block])
+        else:
+            interval_minutes = 1440 // values_count if 1440 % values_count == 0 else None
     else:
         energy_position = _pick(number_positions, _ENERGY_HINT, lowered_labels)
 
@@ -290,6 +296,10 @@ def detect_csv_settings(file):
     )
 
     undetected = []
+    unsupported_interval = None
+    if interval_minutes not in DAILY_PROFILE_RESOLUTIONS:
+        unsupported_interval, interval_minutes = interval_minutes, None
+        undetected.append("interval_minutes")
     if meter_position is None:
         undetected.append("meter_id")
     if date_position is None:
@@ -315,29 +325,18 @@ def detect_csv_settings(file):
             "energy_start": _reference(column_labels, energy_start_position, has_header),
         },
         undetected=undetected,
-        detected=not [key for key in undetected if key != "timestamp_format"],
+        unsupported_interval_minutes=unsupported_interval,
+        detected=not [key for key in undetected if key not in {"timestamp_format", "interval_minutes"}],
     )
 
 
-def _interval_minutes(labels, time_labels, values_count):
-    """Minutes per slot: from the time labels when present, else from a full day."""
-    if len(time_labels) >= MIN_DAILY_VALUES:
-        first_pos, second_pos = time_labels[:2]
-        first, second = _TIME_LABEL_RE.fullmatch(labels[first_pos]), _TIME_LABEL_RE.fullmatch(labels[second_pos])
-        minutes = int(second.group(1)) * 60 + int(second.group(2)) - int(first.group(1)) * 60 - int(first.group(2))
-        step, remainder = divmod(minutes, second_pos - first_pos)
-        if step > 0 and not remainder:
-            return step
-    if 1440 % values_count == 0:
-        return 1440 // values_count
-    return 15
-
-
 def _result(delimiter, *, has_header=True, format_profile="standard", timestamp_format="",
-            interval_minutes=15, values_count=96, column_map=None, undetected=(), detected=True):
+            interval_minutes=15, values_count=96, column_map=None, undetected=(), detected=True,
+            unsupported_interval_minutes=None):
     return {
         "detected": detected,
         "undetected": list(undetected),
+        **({"unsupported_interval_minutes": unsupported_interval_minutes} if unsupported_interval_minutes is not None else {}),
         "settings": {
             "has_header": has_header,
             "delimiter": delimiter,

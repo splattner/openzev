@@ -103,8 +103,6 @@ class InvoiceGenerationContext:
     _charge_lines: "dict[UUID, list[ChargeLine]] | None" = field(default=None, repr=False)
     # Valid only while the current invoice holds the source locks.
     _dynamic_series_cache: "dict[UUID, DynamicSeries]" = field(default_factory=dict, repr=False)
-    # One community-wide reading scan per premium window, not one per participant.
-    _coarse_readings_by_window: dict[tuple[datetime, datetime], bool] = field(default_factory=dict, repr=False)
 
     def issuer(self, zev: Zev) -> dict:
         if self._issuer is None:
@@ -126,12 +124,6 @@ class InvoiceGenerationContext:
                 source_id, start=start, end=end
             )
         return series
-
-    def coarse_allocation_readings(self, start: datetime, end: datetime) -> bool:
-        window = (start, end)
-        if window not in self._coarse_readings_by_window:
-            self._coarse_readings_by_window[window] = _coarse_allocation_readings_exist(self.scope[0], start, end)
-        return self._coarse_readings_by_window[window]
 
     @classmethod
     def build(
@@ -461,33 +453,41 @@ def _validate_dynamic_tariff(tariff):
         )
 
 
-def _coarse_allocation_readings_exist(zev_id, start: datetime, end: datetime) -> bool:
-    return community_allocation_readings(zev_id, start, end).exclude(resolution=ReadingResolution.FIFTEEN_MIN).exists()
-
-
-def _validate_dynamic_allocation_resolutions(tariffs, zev_id, start, end):
-    if any(tariff.feed_in_pricing_mode != FeedInPricingMode.STATUTORY_PREMIUM for tariff in tariffs):
-        readings = community_allocation_readings(zev_id, start, end)
-        resolutions = readings.order_by().values_list("resolution", flat=True).distinct()[:2]
-        if len(resolutions) > 1:
-            raise AllocationError(
-                "Mixed reading resolutions in the billing period. "
-                "All consumption and production readings must use the same interval."
-            )
-
-
-def _validate_premium_meter_resolution(tariff, period_start, period_end, generation_context=None):
-    if tariff.feed_in_pricing_mode != FeedInPricingMode.STATUTORY_PREMIUM:
+def _validate_premium_meter_resolution(tariff, period_start, period_end, resolutions):
+    if (
+        tariff.feed_in_pricing_mode != FeedInPricingMode.STATUTORY_PREMIUM
+        or resolutions <= {ReadingResolution.FIFTEEN_MIN}
+    ):
         return
-    window = period_window(max(period_start, tariff.valid_from), min(period_end, tariff.valid_to or period_end))
-    coarse = (
-        generation_context.coarse_allocation_readings(*window) if generation_context is not None
-        else _coarse_allocation_readings_exist(tariff.zev_id, *window)
-    )
-    if coarse:
-        raise DynamicTariffError(tariff=tariff, message=(
-            f'"{tariff.name}": premium billing requires 15-minute readings.'
-        ))
+    start = max(period_start, tariff.valid_from)
+    end = min(period_end, tariff.valid_to or period_end)
+    if (start, end) != (period_start, period_end):
+        readings = community_allocation_readings(tariff.zev_id, *period_window(start, end))
+        if not readings.exclude(resolution=ReadingResolution.FIFTEEN_MIN).exists():
+            return
+    raise DynamicTariffError(tariff=tariff, message=(
+        f'"{tariff.name}": premium billing requires 15-minute readings.'
+    ))
+
+
+def _validate_billing_readings(zev, period_start, period_end, dynamic_tariffs):
+    """The exact-timestamp split requires one supported resolution in the pool."""
+    readings = community_allocation_readings(zev, *period_window(period_start, period_end))
+    resolutions = set(readings.order_by().values_list("resolution", flat=True).distinct())
+    # Preserve the tariff-specific error when coarse readings are in its window.
+    for tariff in dynamic_tariffs:
+        _validate_dynamic_tariff(tariff)
+        _validate_premium_meter_resolution(tariff, period_start, period_end, resolutions)
+
+    unsupported = resolutions.difference(ReadingResolution.values)
+    if unsupported:
+        labels = ", ".join(map(repr, sorted(unsupported)))
+        raise AllocationError(f"Unsupported reading resolutions in the billing period ({labels}).")
+    if len(resolutions) > 1:
+        raise AllocationError(
+            f"Mixed reading resolutions in the billing period ({', '.join(sorted(resolutions))}). "
+            "All consumption and production readings must use the same interval."
+        )
 
 
 def _dynamic_price_at(tariff, ts, series, rmp_series=None) -> Decimal:
@@ -600,8 +600,8 @@ def _billable_energy_types_by_reading(zev, period_start, period_end):
     return requirements
 
 
-def preflight_dynamic_prices(zev, period_start, period_end):
-    """Refuse known configuration/price-use failures before queueing a batch.
+def preflight_invoice_generation(zev, period_start, period_end):
+    """Refuse known metering or dynamic-pricing failures before queueing a batch.
 
     Coverage is checked for the reading intervals the batch engine can actually price,
     matching single-invoice generation. Readiness remains the conservative
@@ -612,14 +612,11 @@ def preflight_dynamic_prices(zev, period_start, period_end):
         Tariff.objects.filter(zev=zev), period_start, period_end,
     ).select_related("dynamic_source", "rmp_source").prefetch_related("periods"))
     dynamic_tariffs = [tariff for tariff in tariffs if tariff.dynamic_source_id]
-    for tariff in dynamic_tariffs:
-        _validate_dynamic_tariff(tariff)
-        _validate_premium_meter_resolution(tariff, period_start, period_end)
+    _validate_billing_readings(zev, period_start, period_end, dynamic_tariffs)
     if not dynamic_tariffs:
         return
 
     start, end = period_window(period_start, period_end)
-    _validate_dynamic_allocation_resolutions(dynamic_tariffs, zev.pk, start, end)
     requirements = sorted(_billable_energy_types_by_reading(zev, period_start, period_end).items())
     percentage_tariffs = [
         tariff for tariff in tariffs
@@ -1851,20 +1848,13 @@ def generate_invoice(
 
     if generation_context is not None:
         generation_context.validate_for(participant, period_start, period_end)
-    # Keep previous drafts until replacement succeeds; rollback preserves their credits and flags.
-    if not preview:
-        lock_billing_inputs(zev)
+    # A preview must price the same readings whose intervals it validates.
+    lock_billing_inputs(zev)
     doomed_invoice_ids = [] if preview else _replaceable_overlapping_invoice_ids(participant, period_start, period_end)
     if generation_context is None:
         generation_context = InvoiceGenerationContext.build(
             zev, period_start, period_end,
         )
-
-    readings = _gather_period_readings(
-        participant, period_start, period_end, generation_context=generation_context,
-    )
-    zev_consumption_by_ts = readings.zev_consumption_by_ts
-    zev_production_by_ts = readings.zev_production_by_ts
 
     # ─── 6. Fetch applicable tariffs ─────────────────────────────────────
     tariffs_list = list(
@@ -1885,9 +1875,13 @@ def generate_invoice(
         tariff.dynamic_source = sources_by_id[tariff.dynamic_source_id]
         if tariff.rmp_source_id:
             tariff.rmp_source = sources_by_id[tariff.rmp_source_id]
-        _validate_dynamic_tariff(tariff)
-        _validate_premium_meter_resolution(tariff, period_start, period_end, generation_context)
-    _validate_dynamic_allocation_resolutions(dynamic_tariffs, zev.pk, *period_window(period_start, period_end))
+    # Imports can commit between batch participants. Recheck under each invoice's lock.
+    _validate_billing_readings(zev, period_start, period_end, dynamic_tariffs)
+    readings = _gather_period_readings(
+        participant, period_start, period_end, generation_context=generation_context,
+    )
+    zev_consumption_by_ts = readings.zev_consumption_by_ts
+    zev_production_by_ts = readings.zev_production_by_ts
     # A previous participant may have rolled back, or maintenance may have run
     # between invoices. Never reuse prices after releasing their source locks.
     generation_context._dynamic_series_cache.clear()

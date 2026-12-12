@@ -224,6 +224,68 @@ class DetectCsvSettingsTests(TestCase):
         self.assertEqual(settings["values_count"], 96)
         self.assertEqual(settings["interval_minutes"], 15)
 
+    def test_half_hour_profile_keeps_column_mapping_without_suggesting_an_interval(self):
+        rows = _daily_rows(slots=48)
+        labels = ";".join(f"{minutes // 60:02d}:{minutes % 60:02d}" for minutes in range(0, 1440, 30))
+        for content in (rows, f"meter_id;date;{labels}\n{rows}"):
+            with self.subTest(has_header=content != rows):
+                result = self.detect(content)
+                self.assertTrue(result["detected"])
+                self.assertEqual(result["undetected"], ["interval_minutes"])
+                self.assertEqual(result["unsupported_interval_minutes"], 30)
+                self.assertEqual(result["settings"]["format_profile"], "daily_15min")
+                self.assertEqual(result["settings"]["values_count"], 48)
+                self.assertIsNone(result["settings"]["interval_minutes"])
+
+    def test_spring_day_without_clock_headings_requires_an_interval(self):
+        for slots in (23, 46, 92):
+            row = _daily_rows(days=("29.03.2026",), slots=slots)
+            header = "meter_id;date;" + ";".join(f"v{i}" for i in range(slots))
+            for content in (row, f"{header}\n{row}"):
+                with self.subTest(slots=slots, header=content != row):
+                    result = self.detect(content)
+                    self.assertTrue(result["detected"])
+                    self.assertEqual(result["undetected"], ["interval_minutes"])
+                    self.assertNotIn("unsupported_interval_minutes", result)
+                    self.assertEqual(result["settings"]["values_count"], slots)
+                    self.assertIsNone(result["settings"]["interval_minutes"])
+
+        content = _daily_rows(days=("29.03.2026",), slots=23)
+        settings = self.detect(content)["settings"]
+        fields = self.import_fields({**settings, "interval_minutes": 60})
+        response = upload_csv(self.client, "spring.csv", content.encode(), **fields)
+        self.assertEqual(response.data["rows_imported"], 23)
+        self.assertEqual(MeterReading.objects.filter(resolution="hourly").count(), 23)
+
+    def test_shared_hourly_settings_cannot_truncate_a_second_file(self):
+        def profile(step):
+            headings = ";".join(f"{m // 60:02d}:{m % 60:02d}" for m in range(0, 1440, step))
+            return f"meter_id;date;{headings}\n" + _daily_rows(slots=1440 // step)
+
+        fields = self.import_fields(self.detect(profile(60))["settings"])
+        for step in (15, 30):
+            with self.subTest(step=step):
+                content = profile(step).encode()
+                preview = preview_csv(self.client, "second.csv", content, **fields)
+                upload = upload_csv(self.client, "second.csv", content, **fields)
+                self.assertIn("clock headings", preview.data["errors"][0]["error"])
+                self.assertEqual(upload.data["errors"], preview.data["errors"])
+                self.assertEqual(upload.data["rows_imported"], 0)
+                self.assertFalse(MeterReading.objects.exists())
+
+    def test_headerless_second_file_cannot_discard_a_block_of_readings(self):
+        fields = self.import_fields(self.detect(_daily_rows(slots=24))["settings"])
+        complete, with_gap = _daily_rows().splitlines()
+        cells = with_gap.split(";")
+        cells[2 + 24] = ""  # Missing first value after the configured block.
+        content = (complete + "\n" + ";".join(cells)).encode()
+        for request in (preview_csv, upload_csv):
+            response = request(self.client, "quarter.csv", content, **fields)
+            self.assertEqual(len(response.data["errors"]), 2)
+            for error in response.data["errors"]:
+                self.assertIn("Extra interval columns", error["error"])
+        self.assertFalse(MeterReading.objects.exists())
+
     def test_numeric_meter_ids_are_still_the_meter_column(self):
         settings = self.detect("meter;date;kwh\n12345;01.02.2026;1.5\n12345;02.02.2026;2.5\n")["settings"]
         self.assertEqual(settings["column_map"]["meter_id"], "meter")

@@ -128,7 +128,7 @@ changed as stated; no other behaviour changes.
 
 | File | Function | Today | After |
 |---|---|---|---|
-| `invoices/engine.py` | `_billable_energy_types_by_timestamp`, `preflight_dynamic_prices._bills_nonzero_percentage_at` and the per-reading loops in `generate_invoice` | `_utc_date(ts)` | `civil_date(ts)` |
+| `invoices/engine.py` | `_billable_energy_types_by_reading`, `preflight_invoice_generation._bills_nonzero_percentage_at` and the per-reading loops in `generate_invoice` | `_utc_date(ts)` | `civil_date(ts)` |
 | `allocation/windows.py` | `AssignmentWindows.participant_at`, `.assignment_at` | `ts.astimezone(timezone.utc).date()` | `civil_date(ts)`; module docstring rewritten for ADR 0026 |
 | `metering/analytics.py` | `_distribute_reading` | UTC date | `civil_date(ts)` |
 | `metering/analytics.py` | `compute_hourly_profile` | `ts.hour` (UTC) | `wall_clock(ts).hour`. The autumn DST day adds two hours to bucket 2 and the spring day none to it; the per-day average keeps dividing by the number of civil days |
@@ -278,13 +278,19 @@ Rules 3–4 only arise when `timestamp_timezone = Europe/Zurich`.
 1. The row spans midnight to midnight in the declared zone. Slot `i` is
    `window.start + i × interval_minutes` in UTC arithmetic. An out-of-range
    UTC bound, or a slot timestamp beyond the supported range, produces a row
-   error in preview and upload.
+   error in preview and upload. A daily total occupies slot zero in either
+   zone. Extra populated cells in the selected interval block reject the row.
 2. A row with all blank interval values is rejected. `UTC` rows and intervals
    that do not tile the day skip fitting. For Zurich, `L` is the day's slot
    count (92, 96 or 100 for 15-minute data), and `n` is the number of interval
    columns read.
-   - Read `values_count` columns from `energy_start`. A recognized total
-     heading or mapped metadata column inside that selection reports an error.
+   - Read `values_count` columns from `energy_start`. A mapped metadata
+     column or a recognized trailing total heading inside that selection
+     reports an error. The selected energy column of a daily-total profile
+     can itself have a total heading. Check clock spacing and excess columns
+     in each file, including when several files share settings (metering
+     import spec §4.3.1). Without clock headings, a 23-, 46- or 92-value
+     spring-day row needs an explicit interval.
    - A Swiss fall-back profile configured for at least 24 hours needs `L`
      interval columns. Clock headings must match the Swiss interval-start
      or interval-end sequence, including any CET/CEST, MEZ/MESZ or numeric
@@ -566,7 +572,7 @@ The bulk-delete response type's `timezone` becomes `'Europe/Zurich'`.
 
 ### Backend — `metering/test_import_timezone.py`
 
-**`ImportTimezoneTests`** (21 tests): `test_csv_offsetless_default_is_zurich`,
+**`ImportTimezoneTests`** (31 tests): `test_csv_offsetless_default_is_zurich`,
 `test_csv_utc_option_keeps_legacy_behaviour`,
 `test_csv_offset_ignores_timezone_setting`,
 `test_csv_autumn_hour_imports_both_occurrences`,
@@ -578,6 +584,7 @@ The bulk-delete response type's `timezone` becomes `'Europe/Zurich'`.
 `test_invalid_timestamp_timezone_rejected`,
 `test_daily_profile_starts_at_swiss_midnight`,
 `test_daily_profile_utc_option_starts_at_utc_midnight`,
+`test_daily_totals_use_the_declared_midnight_and_reject_extra_values`,
 `test_daily_profile_dst_start_accepts_92_of_96_with_empty_missing_hour`,
 `test_daily_profile_dst_start_accepts_trailing_empty_columns`,
 `test_daily_profile_dst_start_rejects_96_filled_values`,
@@ -585,11 +592,20 @@ The bulk-delete response type's `timezone` becomes `'Europe/Zurich'`.
 `test_daily_profile_dst_end_imports_100_values`,
 `test_daily_profile_dst_end_requires_explicit_count_for_an_october_only_export`,
 `test_daily_profile_dst_end_short_row_still_fails_beside_a_long_one`,
+`test_headerless_fall_back_total_is_ambiguous_even_with_an_ordinary_row`,
+`test_headerless_fall_back_accepts_an_explicit_full_count`,
+`test_fall_back_rejects_invalid_clock_sequences_with_either_count`,
+`test_fall_back_accepts_interval_end_headings`,
+`test_fall_back_rejects_short_full_count_when_total_names_the_next_column`,
+`test_fall_back_requires_declared_total_field_to_keep_its_position`,
+`test_ordinary_day_rejects_configured_block_overlapping_metadata`,
+`test_fall_back_row_truncated_before_energy_reports_first_slot`,
+`test_xlsx_fall_back_requires_clock_headings_or_explicit_full_count`,
 `test_daily_profile_100_columns_on_an_ordinary_day_drops_trailing_empties`,
 `test_daily_profile_existing_check_uses_the_civil_day` — the rules of §5.4 and §6.1.
 
 **`SdatTimestampTests`** (2 tests):
-`test_sdat_offsetless_timestamp_is_zurich_whatever_the_process_tz` (with
+`test_sdat_offsetless_timestamp_is_rejected` (with
 `TZ=America/New_York`), `test_sdat_offsets_are_kept`.
 
 ### Backend — `metering/test_reanchor_readings.py`

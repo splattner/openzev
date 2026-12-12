@@ -7,6 +7,7 @@ import { fetchImportLog } from '../../lib/api/metering'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { formatMeteringTimestamp } from '../../lib/meteringLabels'
 import type { ImportLog } from '../../types/api'
+import { DAILY_PROFILE_INTERVALS } from './importUtils'
 
 // Client-side pagination bounds rendering, not storage or transfer.
 const CHANGE_PAGE_SIZE = 50
@@ -55,6 +56,10 @@ export function CorrectionHistory({ log, focusOnLoad, period }: {
     const currentPage = Math.min(page, pageCount - 1)
     const visibleChanges = sorting.rows.slice(currentPage * CHANGE_PAGE_SIZE, (currentPage + 1) * CHANGE_PAGE_SIZE)
     const metadataOnly = changes.length > 0 && changes.every((change) => change.kind === 'metadata')
+    const resolutionLabel = (resolution: string) => {
+        const option = DAILY_PROFILE_INTERVALS.find((entry) => entry.resolution === resolution)
+        return option ? t(option.label) : resolution || '—'
+    }
 
     useEffect(() => {
         if (focusOnLoad && !detailQuery.isPending) {
@@ -132,35 +137,51 @@ export function CorrectionHistory({ log, focusOnLoad, period }: {
                                         </tr>
                                     </thead>
                                     <tbody>
-                                        {visibleChanges.map((change, index) => (
-                                            <tr key={`${change.metering_point}-${change.timestamp}-${change.direction}-${index}`}>
-                                                <td>{change.meter_id || '—'}</td>
-                                                <td><time dateTime={change.timestamp}>{formatMeteringTimestamp(change.timestamp, settings)}</time></td>
-                                                <td>
-                                                    {change.direction === 'in'
-                                                        ? t('pages.imports.preview.directionIn')
-                                                        : t('pages.imports.preview.directionOut')}
-                                                </td>
-                                                <td>
-                                                    {t(`pages.imports.protocol.corrections.kinds.${change.kind}`)}
-                                                    {change.promoted && (
-                                                        <div className="muted correction-history-promoted">
-                                                            {t('pages.imports.protocol.corrections.promoted')}
-                                                        </div>
-                                                    )}
-                                                </td>
-                                                <td className="correction-history-values">
-                                                    <span className="muted">{change.old_energy === null
-                                                        ? t('pages.imports.protocol.corrections.noPreviousValue')
-                                                        : `${change.old_energy} kWh`}</span>
-                                                    {' → '}
-                                                    <strong>{`${change.new_energy} kWh`}</strong>
-                                                </td>
-                                                <td className="correction-history-document">
-                                                    {change.source_document_id || '—'}
-                                                </td>
-                                            </tr>
-                                        ))}
+                                        {visibleChanges.map((change, index) => {
+                                            const { old_resolution: before, new_resolution: after } = change
+                                            const resolutionChanged = before !== undefined && after !== undefined
+                                            const resolutionOnly = resolutionChanged && change.old_energy === change.new_energy
+                                            return (
+                                                <tr key={`${change.metering_point}-${change.timestamp}-${change.direction}-${index}`}>
+                                                    <td>{change.meter_id || '—'}</td>
+                                                    <td><time dateTime={change.timestamp}>{formatMeteringTimestamp(change.timestamp, settings)}</time></td>
+                                                    <td>
+                                                        {change.direction === 'in'
+                                                            ? t('pages.imports.preview.directionIn')
+                                                            : t('pages.imports.preview.directionOut')}
+                                                    </td>
+                                                    <td>
+                                                        {resolutionOnly
+                                                            ? t('pages.imports.protocol.corrections.resolutionOnly')
+                                                            : t(`pages.imports.protocol.corrections.kinds.${change.kind}`)}
+                                                        {change.promoted && (
+                                                            <div className="muted correction-history-promoted">
+                                                                {t('pages.imports.protocol.corrections.promoted')}
+                                                            </div>
+                                                        )}
+                                                    </td>
+                                                    <td className="correction-history-values">
+                                                        {!resolutionOnly && (
+                                                            <>
+                                                                <span className="muted">{change.old_energy === null
+                                                                    ? t('pages.imports.protocol.corrections.noPreviousValue')
+                                                                    : `${change.old_energy} kWh`}</span>
+                                                                {' → '}
+                                                            </>
+                                                        )}
+                                                        <strong>{`${change.new_energy} kWh`}</strong>
+                                                        {resolutionChanged && (
+                                                            <div className="correction-history-resolution">
+                                                                {resolutionLabel(before)} → {resolutionLabel(after)}
+                                                            </div>
+                                                        )}
+                                                    </td>
+                                                    <td className="correction-history-document">
+                                                        {change.source_document_id || '—'}
+                                                    </td>
+                                                </tr>
+                                            )
+                                        })}
                                     </tbody>
                                 </table>
                             </div>

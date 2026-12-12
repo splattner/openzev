@@ -18,7 +18,7 @@ from audit.models import AuditEvent
 from invoices.models import Invoice, InvoiceReadingImpact, InvoiceStatus
 from metering.importers import csv_importer
 from metering.importers.csv_importer import ImportFileError, import_csv
-from metering.models import ImportLog, MeterReading, ReadingDirection
+from metering.models import ImportLog, MeterReading, ReadingDirection, ReadingResolution
 from metering.testing import preview_csv, upload_csv
 from testing.helpers import authenticate as auth, make_user, create_managed_zev
 from zev.models import MeteringPoint, MeteringPointAssignment, MeteringPointType, Participant
@@ -1532,6 +1532,57 @@ class CsvOverwriteImpactTests(TestCase):
         self.assertEqual(same.data["rows_overwritten"], 0)
         self.assertEqual(same.data["reading_changes"], [])
         self.assertEqual(InvoiceReadingImpact.objects.count(), 0)
+
+    def test_hourly_reimport_repairs_legacy_resolution_and_flags_invoices(self):
+        base = upload_csv(self.client, "legacy.csv", self._base_row(), zev_id=self.zev_id)
+        self.assertEqual(base.status_code, 201)
+        reading = MeterReading.objects.get()
+        original_batch = reading.import_batch
+        self.assertEqual(reading.resolution, ReadingResolution.FIFTEEN_MIN)
+        invoice = self._invoice(self.alice, date(2026, 1, 1), date(2026, 1, 31))
+        payload = b"meter_id,date,00:00\nCH-IMPACT-1,2026-01-04,1.0000\n"
+        settings = dict(
+            zev_id=self.zev_id, format_profile="daily_15min", col_timestamp="date", col_energy_start="2",
+            interval_minutes="60", values_count="1", timestamp_timezone="UTC",
+        )
+
+        fixed = upload_csv(self.client, "hourly.csv", payload, overwrite_existing="true", **settings)
+        self.assertEqual(fixed.status_code, 201, fixed.data)
+        self.assertEqual(fixed.data["rows_overwritten"], 1)
+        self.assertEqual(fixed.data["rows_imported"], 1)
+        change, = ImportLog.objects.get(id=fixed.data["id"]).reading_changes
+        self.assertEqual(change["kind"], "value")
+        self.assertEqual(change["old_energy"], change["new_energy"])
+        self.assertEqual(change["old_resolution"], ReadingResolution.FIFTEEN_MIN)
+        self.assertEqual(change["new_resolution"], ReadingResolution.HOURLY)
+        reading.refresh_from_db()
+        repaired_batch = reading.import_batch
+        self.assertNotEqual(repaired_batch, original_batch)
+        self.assertEqual(reading.resolution, ReadingResolution.HOURLY)
+        impact = InvoiceReadingImpact.objects.get(invoice=invoice)
+        self.assertEqual(impact.evidence["change_count"], 1)
+        self.assertEqual(impact.import_log.batch_id, repaired_batch)
+
+        replay = upload_csv(self.client, "replay.csv", payload, overwrite_existing="true", **settings)
+        self.assertEqual(replay.data["rows_overwritten"], 0)
+        self.assertEqual(replay.data["reading_changes"], [])
+        reading.refresh_from_db()
+        self.assertEqual(reading.import_batch, repaired_batch)
+        self.assertEqual(InvoiceReadingImpact.objects.count(), 1)
+
+    def test_standard_value_overwrite_preserves_the_existing_resolution(self):
+        upload_csv(self.client, "base.csv", self._base_row(), zev_id=self.zev_id)
+        MeterReading.objects.update(resolution=ReadingResolution.HOURLY)
+
+        response = upload_csv(
+            self.client, "standard.csv", self._base_row("2.0000"), overwrite_existing="true", zev_id=self.zev_id,
+        )
+
+        self.assertEqual(response.status_code, 201, response.data)
+        self.assertEqual(response.data["rows_overwritten"], 1)
+        reading = MeterReading.objects.get()
+        self.assertEqual(reading.resolution, ReadingResolution.HOURLY)
+        self.assertEqual(reading.energy_kwh, Decimal("2"))
 
     def test_rolled_back_csv_import_flags_nothing(self):
         invoice = self._invoice(self.alice, date(2026, 1, 1), date(2026, 1, 31))

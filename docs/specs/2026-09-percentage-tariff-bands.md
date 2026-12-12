@@ -144,7 +144,7 @@ the amount under the resolved band so a multi-band tariff can itemise it when
 `Zev.itemize_tariff_bands` is on. Local producer credits use the same band and
 grid base as charges for the same timestamp.
 
-**`preflight_dynamic_prices`**: `percentage_tariffs` keeps the percentage tariffs
+**`preflight_invoice_generation`**: `percentage_tariffs` keeps the percentage tariffs
 of energy type local or grid that have at least one band (prefetch periods on
 the queryset). A timestamp needs the grid base when some such tariff is active
 on that day, applies to an energy type billed at that timestamp, **and**
@@ -299,7 +299,7 @@ label, and the "≈ CHF …/kWh" effective hint, in `de`, `fr`, `it` and `en`.
 - itemisation off, grid bases of both signs (+0.20 with −0.20 or −0.19): the tariff name alone, totals CHF −0.04 and −0.03 unchanged
 - a community line without a blend keeps its marker: `"Blend (Gemeinschaftsanteil)"`
 - single flat band: description identical to today's format
-- `preflight_dynamic_prices` does not require the grid base at timestamps where every percentage band is 0 %
+- `preflight_invoice_generation` does not require the grid base at timestamps where every percentage band is 0 %
 
 `invoices/test_readiness*.py`: a percentage tariff without bands leaves its type uncovered; one with bands covers it when the grid is priced.
 

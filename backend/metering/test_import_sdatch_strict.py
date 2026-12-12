@@ -832,6 +832,8 @@ class RevisionTests(StrictBase):
         changed = next(change for change in resp.data["reading_changes"] if change["timestamp"] == TS0.isoformat())
         self.assertEqual(changed["kind"], "value")
         self.assertEqual(changed["old_energy"], changed["new_energy"])
+        self.assertEqual(changed["old_resolution"], "hourly")
+        self.assertEqual(changed["new_resolution"], "15min")
 
     def _four(self, **kwargs):
         return quarter_block(CONS_ID, "2025-06-02T22:00:00Z", 4, **kwargs)

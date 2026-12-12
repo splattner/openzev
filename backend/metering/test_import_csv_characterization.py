@@ -627,7 +627,7 @@ class CsvImportCharacterizationTests(TestCase):
         ]
         fields = dict(
             format_profile="daily_15min", col_timestamp="date", col_energy_start="2",
-            interval_minutes="30", values_count="3", timestamp_format="%d.%m.%Y",
+            interval_minutes="60", values_count="3", timestamp_format="%d.%m.%Y",
         )
         preview = self._preview_xlsx("daily-dt.xlsx", rows, **fields)
         self.assertEqual(preview.data["errors"], [])
@@ -640,9 +640,10 @@ class CsvImportCharacterizationTests(TestCase):
             self._timestamps(),
             [
                 datetime(2026, 2, 7, 0, 0, tzinfo=ZURICH),
-                datetime(2026, 2, 7, 1, 0, tzinfo=ZURICH),
+                datetime(2026, 2, 7, 2, 0, tzinfo=ZURICH),
             ],
         )
+        self.assertEqual(set(MeterReading.objects.values_list("resolution", flat=True)), {"hourly"})
 
     def test_daily_upload_uses_current_meter_type_after_preview(self):
         contents = b"meter_id,date,v1\nCH-IMPORT-1,2026-02-07,1\n"
