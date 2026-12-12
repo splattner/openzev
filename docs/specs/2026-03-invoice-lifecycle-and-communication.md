@@ -767,11 +767,10 @@ Managers can delete the draft if permitted. Detail and API permissions are uncha
 
 **Metering completeness logic:**
 
-1. For each participant, resolve all `MeteringPointAssignment`s that overlap the period.
-2. For each assignment, compute the **effective required window**: `[max(period_start, assignment.valid_from), min(period_end, assignment.valid_to or period_end)]`.
-3. Check that every calendar day within the effective window has at least one `MeterReading` for that metering point.
-4. Missing days per meter are aggregated into `missing_meter_ids` and `missing_meter_details`.
-5. `metering_data_complete` is true when the row has at least one assignment and all its windows have zero missing days. A row with no assignments has zero metering counts, empty meter labels and empty gap lists. A shared meter appears only on its holder's row.
+1. For each participant row, group its overlapping assignments by metering point ID. A shared meter appears only on its holder's row. A transfer gives each holder a separate check for their own dates.
+2. `readiness.meter_coverage` takes the union of each point's assignment windows clipped to the inclusive period. It skips unassigned days between windows and combines personal and community windows. `reading_days` supplies the Swiss calendar dates with at least one reading per point (ADR 0026).
+3. `metering_points_total` counts distinct assigned points. `metering_points_with_data` counts those with readings on every required date. `metering_data_complete` is true only when the total is positive and both counts match.
+4. Each incomplete point appears once in `missing_meter_ids` and once in `missing_meter_details` with its `meter_id` and total `missing_days`, in order of first appearance in the assignments. A row with no assignments has zero counts, empty meter labels and empty gap lists.
 
 ### 5.6 Dashboard
 
@@ -816,6 +815,15 @@ ignore failed email attempts for paid/cancelled invoices, and count the newest
 attempt for every other invoice in the exact period. Cross-period alerts remain
 visible when readiness is loading, unavailable, or has no period; attention
 loading and failure states are shown independently.
+
+The `metering` step applies the same coverage check as §5.5 across the batch
+members together. A transferred point counts once across holders. `total`
+counts assigned points and is omitted when there are none. `count` counts
+points with gaps. For a warning, `detail_data.missing_days` sums missing
+days across points. `meters` lists up to three affected points in UUID order
+with `meter_id`, `missing_days` and the first and last missing dates (`from`
+and `to`). `more_meters` counts the rest. The separate `assignments` step
+flags readings on dates with no holder.
 
 The invoice serializers expose `last_email_status` (newest
 `EmailLog` status per invoice). On list pages it arrives as a `Subquery`
@@ -1686,7 +1694,7 @@ visibility, restored access, and strict selection with a second membership.
 | `test_invoice_replacement.py` | `InvoiceReplacementTests` | `replaces` newest first and `replaced_by` pointing to the newest invoice, no `replaced_by` before a replacement exists, other periods and participants unrelated, the period-overview row invoice carrying `replaces`, and no extra query per replaced invoice in the overview (6 tests) |
 | `test_period_overview_unit.py` | `ComputePeriodOverviewTests` (10 tests) | §5.5 unit level: complete/incomplete participants, single missing day, membership after an assignment ends, partial-assignment required-day windows and gaps, invoice period matching, row ordering, multiple-metering-point counts |
 | `test_readiness.py` | 23 test classes (121 tests) | §5.6a: inclusive membership boundaries, zero-amount approval through payment, setup-only delivery and overdue links, cockpit period resolution, bulk parity and stable query count, exact historical periods, single-day settlement gaps and conflict invoice order, running-versus-ended lifecycle metadata, first-run/awaiting/caught-up states, a zero-charge batch in a ZEV without meters, structured step details including static, dynamic and statutory premium tariff coverage, attention and RBAC |
-| `test_readiness_perf.py` | `ReadingDaysTests` (2) | §5.5/§5.6a: the per-day reading probe (`readiness.reading_days`, PostgreSQL index probe or portable `TruncDate` fallback) returns Swiss civil days across DST and month edges; readings on days inside an assigned meter's gap are counted (not days) and bulk equals single-period readiness |
+| `test_readiness_perf.py` | `ReadingDaysTests` (5) | §5.5/§5.6a cover the Swiss civil-day probe (`readiness.reading_days`, PostgreSQL index probe or portable `TruncDate` fallback), DST and month edges, counts of unassigned readings, bulk and single-period parity, and overview/readiness coverage for mode changes, disjoint windows, distinct points and transfers at Swiss midnight |
 | `test_reading_impact.py` | `AttributionTests` (9), `CorrectionImportTests` (7), `DraftRegenerationTests` (5), `FinalInvoiceResolutionTests` (3), `VisibilityTests` (6), `ReadinessImpactTests` (1), `BackupRoundTripTests` (1), `DeletionImpactTests` (4), `GenerationCorrectionRaceTests` (9) | §4.6/§5.6a: physical-consumption and production shared-pool attribution, historical (not current) holder flagged, Swiss civil-day period routing, unrelated periods/ZEVs and cancelled invoices unflagged, metadata-only/empty changes flag nothing, per-import idempotency, end-to-end SDAT-CH correction flagging with snapshots/items/PDF/delivery records untouched, rollback of billable/held/invoice/impact history after promotion deletion and impact creation, held/duplicate/stale/rejected files flag nothing, repeated header-only cancellations preserve invoice rows/items, review flags and period readiness (`test_rejected_cancellation_preserves_invoice_and_readiness`), regeneration resolving incorporated revisions under the billing lock (failed run keeps the flag), paid keeping the flag with cancel refused, cancel/full-reversal API responses immediately clearing resolved flags, separate deletions from shared or absent batches retaining their evidence, completed deletion retries adding no impact, cancel resolving as `cancelled`, participant flag/count without evidence, manager/viewer/admin evidence access, missing-request redaction and other-ZEV isolation, readiness `data_corrections` warn step, backup/restore round trip, complete import/deletion attribution past evidence caps, and PostgreSQL locking for generation, calculation preview, correction and cancellation |
 | `metering/test_import_csv.py` | `CsvOverwriteImpactTests` (14) | CSV corrections and invoice attribution (metering import spec §4.1 and test plan) |
 | `test_engine_edge_cases.py` | `InvoiceMathEdgeCaseTests` | Edge cases: monthly fee month-boundary counting, tariff validity windows, zero/negative fees, rounding |
@@ -1917,7 +1925,7 @@ visibility, restored access, and strict selection with a second membership.
 - [x] Auto-transition from approved → sent on successful email delivery (§4.3)
 - [x] PDF includes localized content, QR-Rechnung (when data is complete), and charts (§8)
 - [x] PDF uses an inline QR payment layout for short invoices and a dedicated payment page as fallback (§8.2, §8.4)
-- [x] Period overview correctly computes metering completeness per assignment window (§5.5)
+- [x] Period overview checks each distinct metering point across the participant's assigned days (§5.5)
 - [x] Period overview includes every active participation and retains exact-period invoices outside membership (§5.5)
 - [x] Role-scoped queryset filtering is enforced server-side (§6.1)
 - [x] PDF template is hot-updatable by admin only; changes persist to DB and survive restarts (§5.7)

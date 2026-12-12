@@ -643,39 +643,88 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
     )
 
 
-def _bulk_metering(data: BulkData, period_start: date, period_end: date, billable: set[UUID]) -> StepResult:
+@dataclass(frozen=True)
+class MeterGap:
+    missing_days: int
+    first: date
+    last: date
+
+
+def meter_coverage(
+    assignments: Iterable[tuple[UUID, date, date | None]],
+    readings: dict[UUID, set[date]],
+    period_start: date,
+    period_end: date,
+) -> dict[UUID, MeterGap | None]:
+    """One entry per assigned point in encounter order, with None for complete coverage.
+
+    Callers select the holders in scope. Only the union of their assigned Swiss
+    calendar days requires readings, even when the allocation mode changes.
+    """
     windows_by_mp: dict[UUID, list[tuple[date, date]]] = {}
-    for pid, mp_id, valid_from, valid_to in data.assignments:
-        if pid in billable:
-            start = max(period_start, valid_from)
-            end = min(period_end, valid_to or period_end)
-            if start <= end:
-                windows_by_mp.setdefault(mp_id, []).append((start, end))
-    if not windows_by_mp:
+    for mp_id, valid_from, valid_to in assignments:
+        start = max(period_start, valid_from)
+        end = min(period_end, valid_to or period_end)
+        if start <= end:
+            windows_by_mp.setdefault(mp_id, []).append((start, end))
+
+    one_day = timedelta(days=1)
+    coverage: dict[UUID, MeterGap | None] = {}
+    for mp_id, windows in windows_by_mp.items():
+        covered = readings.get(mp_id, set())
+        missing_days = 0
+        first = last = through = None
+        for start, end in sorted(windows):
+            if through is not None:
+                if end <= through:
+                    continue
+                start = max(start, through + one_day)
+            through = end
+
+            # Scan the smaller side: a long overview may have few readings,
+            # while bulk readiness can hold years of readings for a short period.
+            required = (end - start).days + 1
+            if len(covered) <= required:
+                present = sum(start <= day <= end for day in covered)
+            else:
+                present = sum(date.fromordinal(n) in covered for n in range(start.toordinal(), end.toordinal() + 1))
+            if present == required:
+                continue
+            missing_days += required - present
+            if first is None:
+                while start in covered:
+                    start += one_day
+                first = start
+            while end in covered:
+                end -= one_day
+            last = end
+        coverage[mp_id] = MeterGap(missing_days, first, last) if missing_days else None
+    return coverage
+
+
+def _bulk_metering(data: BulkData, period_start: date, period_end: date, billable: set[UUID]) -> StepResult:
+    coverage = meter_coverage(
+        ((mp_id, vf, vt) for pid, mp_id, vf, vt in data.assignments if pid in billable),
+        data.readings, period_start, period_end,
+    )
+    if not coverage:
         return StepResult("metering", "ok", 0)
 
     meter_gaps: list[dict] = []
     missing_days_total = 0
-    for mp_id in sorted(windows_by_mp):
-        expected: set[date] = set()
-        for eff_start, eff_end in windows_by_mp[mp_id]:
-            day = eff_start
-            while day <= eff_end:
-                expected.add(day)
-                day += timedelta(days=1)
-        missing = sorted(expected - data.readings.get(mp_id, set()))
-        if missing:
+    for mp_id, gap in sorted(coverage.items()):
+        if gap:
             meter_gaps.append(
                 {
                     "meter_id": data.meter_id_by_mp.get(mp_id, str(mp_id)),
-                    "missing_days": len(missing),
-                    "from": missing[0].isoformat(),
-                    "to": missing[-1].isoformat(),
+                    "missing_days": gap.missing_days,
+                    "from": gap.first.isoformat(),
+                    "to": gap.last.isoformat(),
                 }
             )
-            missing_days_total += len(missing)
+            missing_days_total += gap.missing_days
 
-    total_points = len(windows_by_mp)
+    total_points = len(coverage)
     if not meter_gaps:
         return StepResult("metering", "ok", 0, total=total_points)
     visible = meter_gaps[:3]

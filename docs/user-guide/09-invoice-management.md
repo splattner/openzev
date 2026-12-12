@@ -325,7 +325,10 @@ resolve these drafts.
   a failed PDF, a failed email, or an approved invoice whose participant has no
   email address (deliver it yourself, then **Mark as Sent**). The metering step
   shows when a participant has no assigned meters in the period. Only the holder's
-  row lists a shared meter and any days missing from it.
+  row lists a shared meter and any days missing from it. If the meter switches
+  from **Personal** to **Community**, the row counts it once and adds up the
+  missing days from both assignments. After a transfer, each holder's row
+  checks only their assigned days.
 - **Already billed** means one or more sent/paid invoices cover the period,
   for example monthly invoices collectively covering a quarter. No new invoice
   is needed. The link opens one related invoice.

@@ -177,7 +177,8 @@ Defined in `zev.models`. German product copy calls the dated link between a
 | `created_at` | `DateTimeField` (auto) | Creation timestamp |
 | `updated_at` | `DateTimeField` (auto) | Last modification timestamp |
 
-Ordering: `["-valid_from", "-created_at"]`.
+Assignments sort by `["-valid_from", "-created_at", "id"]`. The period overview
+uses this order for the first occurrence of each point in a row's gap list (§8.2).
 
 **Database constraints:**
 
@@ -491,8 +492,9 @@ rather than a provenance-dependent "active" helper.
 ### 8.2 Period overview
 
 The invoice period-overview endpoint (see `SPEC-2026-invoice-lifecycle-comms`)
-uses assignment windows to compute metering completeness per participant. A
-row without assigned meters has zero expected meter-days and an empty gap list.
+checks each distinct metering point once per participant. It combines that
+holder's assignment windows within the period and skips days between them.
+A row without assigned meters has zero expected meter-days and an empty gap list.
 
 MeteringPointsPage mounts its management queries only after ScopeGuard resolves
 usable community scope; they are also disabled without a selection. Initial

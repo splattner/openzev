@@ -15,7 +15,7 @@ from allocation.validity import active_during, is_active_during
 from zev.models import MeteringPointAssignment
 from .models import Credit, EmailLog, Invoice, InvoiceReadingImpact, InvoiceStatus
 from .overlap import InvoiceOverlap, covering_invoice, first_replacement_blocker, load_overlaps
-from .readiness import reading_days
+from .readiness import meter_coverage, reading_days
 from .serializers import InvoiceSerializer
 
 READING_IMPACT_PREVIEW_LIMIT = 20
@@ -93,12 +93,12 @@ def compute_period_overview(*, zev, period_start: date_type, period_end: date_ty
     ).select_related("metering_point"):
         assignments_by_participant[assignment.participant_id].append(assignment)
 
-    all_mp_ids = {
-        a.metering_point_id
+    meter_id_by_mp = {
+        a.metering_point_id: a.metering_point.meter_id
         for assignments in assignments_by_participant.values()
         for a in assignments
     }
-    readings_by_metering_point = reading_days(all_mp_ids, period_start, period_end)
+    readings_by_metering_point = reading_days(meter_id_by_mp.keys(), period_start, period_end)
     # One serializer for every row's invoice: building its fields once, not per row.
     serialized = InvoiceSerializer(list(invoice_map.values()), many=True, context={"request": request}).data
     serialized_invoices = dict(zip(invoice_map, serialized))
@@ -125,29 +125,16 @@ def compute_period_overview(*, zev, period_start: date_type, period_end: date_ty
                 "invoice_number": destination.invoice_number if destination else None,
             }
 
-        missing_meter_ids = []
-        missing_meter_details = []
-        for assignment in assignments:
-            mp = assignment.metering_point
-            effective_start = max(period_start, assignment.valid_from)
-            effective_end = min(
-                period_end,
-                assignment.valid_to if assignment.valid_to is not None else period_end,
-            )
-
-            if effective_start > effective_end:
-                continue
-
-            mp_days = readings_by_metering_point.get(mp.id, set())
-            expected_days = (effective_end - effective_start).days + 1
-            covered_days = sum(1 for d in mp_days if effective_start <= d <= effective_end)
-            missing_days = expected_days - covered_days
-
-            if missing_days > 0:
-                missing_meter_ids.append(mp.meter_id)
-                missing_meter_details.append({"meter_id": mp.meter_id, "missing_days": missing_days})
-
-        total_metering_points = len(assignments)
+        coverage = meter_coverage(
+            ((a.metering_point_id, a.valid_from, a.valid_to) for a in assignments),
+            readings_by_metering_point, period_start, period_end,
+        )
+        missing_meter_details = [
+            {"meter_id": meter_id_by_mp[mp_id], "missing_days": gap.missing_days}
+            for mp_id, gap in coverage.items() if gap
+        ]
+        missing_meter_ids = [detail["meter_id"] for detail in missing_meter_details]
+        total_metering_points = len(coverage)
         metering_points_with_data = total_metering_points - len(missing_meter_ids)
         metering_data_complete = total_metering_points > 0 and metering_points_with_data == total_metering_points
 
