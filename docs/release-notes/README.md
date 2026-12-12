@@ -22,11 +22,9 @@ written by hand.
 ## Screenshots
 
 `screenshots/` holds the images the notes embed, named `<version>-<slug>.png`.
-They are **frozen artefacts**: a 1.9.0 image documents the 1.9.0 UI, so it is
-never regenerated — re-shooting it against a later UI would illustrate that
-release with a product it never shipped. This is the opposite of
-`docs/user-guide/screenshots/`, which is regenerated as a set whenever the
-interface moves.
+Published release images are **frozen artefacts**. Never regenerate them
+against a later UI. Keep [user-guide screenshots](../../CONTRIBUTING.md#user-guide-screenshots)
+current by regenerating only the images affected by a change.
 
 Capture a UI shot with `npm run shot` from `frontend/` (see the header of
 `frontend/screenshots/shot.spec.ts`). For a figure from a generated document,

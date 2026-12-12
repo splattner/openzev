@@ -133,15 +133,40 @@ pip install -r scripts/site/requirements-docs.txt
 mkdocs serve            # mkdocs build --strict must pass; CI checks it
 ```
 
-The user-guide screenshots are regenerated as a set with `npm run screenshots`
-(against the dev stack, with `SCREENSHOT_BASE_URL=http://localhost:5173` and
-`SCREENSHOT_API_URL=http://localhost:8001/api/v1`), not edited one by one. The
-README collage is composed by `scripts/readme-collage.py`; its docstring lists
-the captures it needs.
+The README collage is composed by `scripts/readme-collage.py`. Its docstring
+lists the captures it needs.
 
 The public landing page in `docs/site/` is generated: edit
 `scripts/site/template.html` and `scripts/site/lang/*.json`, run
 `python scripts/site/build.py`, and commit the output.
+
+### User-guide screenshots
+
+Regenerate only images that would otherwise show outdated UI. Skip captures
+for prose or backend changes with no visible effect. For a shared component,
+check every guide screen that uses it, even across chapters.
+
+From `frontend/` against the seeded dev stack, select a capture by its image
+name without `.png`. For example, preview and then refresh the tariff overview.
+
+```sh
+export SCREENSHOT_BASE_URL=http://localhost:5173
+export SCREENSHOT_API_URL=http://localhost:8001/api/v1
+npm run screenshots -- --list --grep '07-tariffs$'
+npm run screenshots -- --grep '07-tariffs$'
+```
+
+For the whole tariff chapter, use `--grep '07[a-z]?-'` instead.
+Keep Playwright's sign-in and shared data setup enabled. Run the full
+`npm run screenshots` suite for widespread changes such as navigation,
+typography or design tokens, or when shared data or capture tooling affects
+the whole suite. The [energy data captures](docs/specs/2026-10-supplementary-energy-data.md)
+(`24-energy-data-*`) require a separate demo scenario.
+
+Inspect the image diff before staging. Commit only intentional changes and
+exclude unrelated date, demo data or rendering differences. Never retouch
+generated images. Keep desktop and mobile review evidence out of Git and
+leave published [release screenshots](docs/release-notes/README.md#screenshots) unchanged.
 
 ## Pull requests
 
@@ -153,7 +178,10 @@ The public landing page in `docs/site/` is generated: edit
   builds the changelog from it. Never edit `CHANGELOG.md` by hand.
 - Update backend tests and frontend consumers together when an API changes, and
   keep `frontend/src/types/api.ts` in step with the response shapes.
-- Fill in the pull request template.
+- Give the final diff a [quick review](REVIEW.md). In the pull request
+  template, say what you checked, what could go wrong and how to undo it.
+- If a bug slips through, add a regression test where possible. For a recurring
+  mistake that tests cannot catch, improve the relevant review question.
 
 ## Using AI coding agents
 
@@ -161,6 +189,9 @@ Agents working in this repository should read [`AGENTS.md`](AGENTS.md), which
 holds the working agreements and spec-maintenance rules. A large share of
 OpenZEV was written with AI assistance. That is fine for contributions too, as
 long as you have read and tested what you submit.
+
+When changing the [review skill](.claude/skills/pr-review/SKILL.md), try
+the [review examples](.claude/skills/pr-review/references/examples.md).
 
 ## How releases work
 
