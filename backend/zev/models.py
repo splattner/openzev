@@ -36,9 +36,9 @@ class VatMode(models.TextChoices):
     - ``NOT_REGISTERED``: the ZEV is not VAT-registered. Tariff prices are
       billed exactly as entered — whatever they are is the final amount, and
       no VAT line appears.
-    - ``REGISTERED``: the ZEV is VAT-registered. Tariff prices are net; the
-      engine adds the active ``VatRate`` on top of the subtotal and the
-      invoice shows a VAT line. The ZEV reclaims its input VAT upstream.
+    - ``REGISTERED``: the ZEV is VAT-registered. The engine applies the active
+      ``VatRate`` to the ZEV's net supplies to the participant (tariffs spec
+      §4.8) and the invoice shows a VAT line.
     - ``INCLUSIVE``: the ZEV is not registered but the costs it buys in (grid
       energy, grid fees, levies, metering) reach it with VAT it cannot
       reclaim. Tariff prices stay net (as published / imported); the engine

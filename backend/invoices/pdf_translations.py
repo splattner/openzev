@@ -1,5 +1,12 @@
 """Invoice PDF translations — pure data, no logic."""
 
+PRODUCER_SETTLEMENT = {
+    "de": "Produktionsabrechnung",
+    "fr": "Décompte de production",
+    "it": "Conteggio della produzione",
+    "en": "Producer settlement",
+}
+
 # Saved overrides can still use savings_from and savings_solar_energy.
 # The field catalog lists only the keys used by the current template.
 INVOICE_TRANSLATIONS: dict[str, dict] = {

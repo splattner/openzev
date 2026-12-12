@@ -2871,6 +2871,7 @@ export const en = {
                 },
                 composition: {
                     title: 'Price on {{date}}',
+                    feedInVat: 'Both prices match because feed-in is outside the participant’s VAT base.',
                     line: 'Time of use',
                     none: 'No price for this time of use on this date.',
                     caption: 'Charges making up the price for {{line}}',

@@ -95,7 +95,7 @@ These answer the open questions of #1117.
 | Fixed fees | Not part of the per-kWh total. Shown in a separate block with their own history, in their own unit (CHF per month or per year), with scope (participant / per metering point / community). Shared fees show the **community** amount and the `split_key`; no per-participant share. No assumed kWh. | A per-kWh sum plus an assumed consumption is a number nobody entered and nobody is billed. |
 | Which energy and category | The user picks the **energy type**. Every `energy` and `percentage_of_energy` tariff of that type is summed, whatever its category (energy, grid fees, levies, metering), grouped into category subtotals. Types are never mixed. Feed-in is its own view with the credit's own sign. | Mirrors how the engine bills a flow (`tariffs.energy(energy_type, day)`), and a participant with local energy has a different price than one without. |
 | Time of use | **One line per band.** The summed price is resolved at every time of the week and year; times with the same combination of bands are one *slot*, and each slot is a line (§5.3). | The user's choice. A flat "the price" would hide HT/NT and seasons. |
-| Net and gross | Computed in the backend with the ZEV's `vat_mode` and the `VatRate` in force on each day (§5.5). `not_registered`: one series, no gross. `registered`: gross = net + active rate. `inclusive`: the *billed* price grosses only the input-VAT-bearing tariffs, exactly as the engine does. | The three modes already differ in the engine; the view must not invent a fourth treatment. |
+| Net and gross | The backend uses `vat_mode` and the daily `VatRate` (§5.5). `not_registered` has one series. `registered` adds VAT to consumption and fixed fees and leaves feed-in unchanged. `inclusive` grosses only the input-VAT-bearing tariffs. | Matches participant billing, including the feed-in exclusion in billing spec §4.8. |
 | Percentage tariffs | Priced as `percentage × grid base` where the base is the sum of the grid tariffs' bands **at the same slot**. | The engine resolves the grid base per timestamp (`_price_energy`); the existing chart's representative-price shortcut is not repeated here. |
 | Dynamic tariffs | Included as the duration-weighted **mean of the fetched prices in each slot, per calendar month** (§5.4a); months with missing prices are reported (§5.9). | They have no bands, but a stored price per interval; a mean over a slot is what the engine's per-reading prices average to, and the monthly cadence keeps the chart readable. |
 | Where | A routed **Price progression** tab `/tariffs/progression`, beside **Tariff components** (§8). | Own controls and query; the existing routes keep the pane's draft/scope logic separate. Decided, §12 point 1. |
@@ -258,7 +258,7 @@ boundaries are breakpoints.
 | `vat_mode` | `net` means | `gross` of a component |
 |---|---|---|
 | `not_registered` | the price as entered, which is final | `null` |
-| `registered` | the price as entered (net) | `net × (1 + rate)` for every component |
+| `registered` | the price as entered (net) | `net` for feed-in, `net × (1 + rate)` for grid and local consumption and fixed fees |
 | `inclusive` | the published price | `with_input_vat(tariff, net, rate)`: bearing tariff (`bears_input_vat`): `net × (1 + rate)`; other: `net`. A percentage line takes `percentage_base`: one that does **not** bear VAT uses the **gross** grid base: `pct × gross_base`; one that does bear VAT uses the net base, then `× (1 + rate)` (never both) |
 
 where, for `inclusive`, `gross_base = Σ band price × (1 + rate)` over the grid
@@ -272,9 +272,10 @@ Differences from invoicing, stated so nobody expects them to vanish:
   invoice (`invoice_vat_rate`); the progression uses the rate in force **on the
   day** (`daily_vat_rate`). An invoice that
   spans a rate change is billed at one rate; the chart shows the step on the day.
-- Under `registered`, VAT is charged on `vat_base_chf`, which excludes producer
-  credits. This is a per-invoice base, not a per-kWh price, so the view shows the
-  price a consumer pays and does not model it.
+- The local view prices consumption. The feed-in view shows the tariff before
+  the invoice reverses its sign. Under `registered`, feed-in prices are
+  unchanged in the gross view. Fixed fees still include VAT.
+  See [billing §4.8](2026-03-tariffs-and-billing-engine.md#48-vat-resolution).
 
 ### 5.6 Categories and subtotals
 
@@ -501,7 +502,9 @@ no cache. Fetched dynamic prices are read, not written (§5.4a).
   block per category: the subtotal in the block header, the components below
   (tariff name, band label, price; percentage components "65 % of CHF 0.30840"),
   and a total row. It follows the net/gross toggle and is the accessible
-  equivalent of the chart. Narrow viewports use the shared stacked-row treatment.
+  equivalent of the chart. For a priced `registered` feed-in slot, a note
+  (`composition.feedInVat`) explains why net and gross match on either basis.
+  Narrow viewports use the shared stacked-row treatment.
 - **Fixed fees** (`ProgressionFixedFees.tsx`): grouped by unit, a table of series
   with scope, current amount, and the version history; `community` rows are
   labelled as the amount the community pays, split by headcount or weight. Not
@@ -624,7 +627,7 @@ hard-coded text.
 
 ## 10. Test plan
 
-### Backend — `invoices/test_tariff_progression.py` (computation, 64 tests, 71 cases)
+### Backend — `invoices/test_tariff_progression.py` (computation, 65 tests, 72 cases)
 
 A fixture clears the Swiss VAT rates a migration seeds, so each test chooses its
 own. Tariffs are built with `factories.TariffFactory` and `TariffPeriodFactory`.
@@ -704,7 +707,8 @@ quarter-hour);
 source, floors 0.05 and 0.08, each averaged with its own floor);
 `test_a_premium_tariff_adds_the_premium_of_each_quarter` (hourly market prices of
 −0.01 for March and April 2027, minimum 0.06, reference prices 0.04210 (Q1) and
-0.06350 (Q2): March reads 0.00790, April −0.01000, never floored);
+0.06350 (Q2): March reads 0.00790, April −0.01000, never floored, with equal
+registered net and gross values in both months);
 `test_a_quarter_without_its_reference_price_is_reported_as_no_data` (April without
 its quarterly reference is `dynamic_no_data` with no slots);
 `test_a_percentage_takes_its_share_of_the_dynamic_grid_mean`;
@@ -712,12 +716,13 @@ its quarterly reference is `dynamic_no_data` with no slots);
 `test_a_percentage_is_blocked_when_the_dynamic_base_has_no_data`;
 `test_inclusive_grosses_a_dynamic_grid_tariff`.
 
-**`TestVat`** (6 tests):
+**`TestVat`** (7 tests):
 
 | Test | Asserts |
 |---|---|
 | `test_not_registered_has_no_gross_and_no_vat_breakpoints` | `gross` and `vat_rate` null; one interval |
-| `test_registered_grosses_every_component` | `net × (1 + rate)` for grid and local |
+| `test_registered_grosses_grid_and_local_consumption` | `net × (1 + rate)` for grid and local |
+| `test_registered_feed_in_keeps_net_prices_but_fixed_fees_still_include_vat` | Both feed-in components, their subtotal and the slot keep net prices. A CHF 10 fee grosses to CHF 10.81 |
 | `test_inclusive_grosses_only_the_bearing_tariffs` | Grid grossed; local and feed-in not |
 | `test_a_vat_rate_change_is_a_breakpoint` | New interval, same net, new gross |
 | `test_no_active_rate_means_gross_equals_net` | Rate `0.0000` |
@@ -764,7 +769,7 @@ its quarterly reference is `dynamic_no_data` with no slots);
 |---|---|
 | `test_prices_are_read_once_per_source` | Two dynamic sources: two price queries, and the summed price |
 
-### Frontend — `frontend/tests/tariff-progression.test.ts` (27 tests)
+### Frontend — `frontend/tests/tariff-progression.test.ts` (32 tests)
 
 | Group | Tests |
 |---|---|
@@ -773,7 +778,8 @@ its quarterly reference is `dynamic_no_data` with no slots);
 | `lineLabel` (4) | All hours; weekdays with window; season with wrapping window (`Oct–Mar 20:00–07:00`); several rules |
 | `progressionIssues` (3) | Merges across consecutive intervals; keeps separate stretches apart and names tariffs; none when complete |
 | `fixed fees` (2) | `groupFees`; `feeVersionOn` |
-| `ProgressionComposition` (5) | Components under a category subtotal and a total; gross values; no price on that day; line choice only when there is one; percentage share and base |
+| `ProgressionComposition` (7) | Category components and totals, gross values, missing prices, registered feed-in VAT note, line choice, dynamic coverage, percentage share and base |
+| `ProgressionFixedFees` (3) | Scrollable tables per unit, chosen price basis and split, no fees |
 
 The user-guide screenshot `07g` is the capture test in `screenshots/capture.spec.ts`
 (`npm run screenshots`).
@@ -829,13 +835,12 @@ Decided:
    (HT/NT/flat) was considered and rejected, because it cannot be right once a
    tariff set mixes bands of different tariffs.
 
-Open:
-
 3. **`_tariff_bears_input_vat`.** Resolved: promoted to
    `tariffs.pricing.bears_input_vat`, which the engine and this view both call.
-4. **Registered feed-in.** Feed-in is grossed like every other component under
-   `registered` because the credit reduces the VAT base (#969, still open there).
-   If #969 changes that, this view follows.
+4. **Registered feed-in.** Follows §5.5.
+
+Open:
+
 5. **Slot limit.** 24 is the structural maximum for one tariff, not a usability
    limit; the real figure may be lower after trying realistic data.
 

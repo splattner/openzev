@@ -510,7 +510,7 @@ counts):
 | Field | Type | Meaning |
 |---|---|---|
 | `total_local_sold_kwh` | `Decimal(12,4)`, default 0 | Energy sold locally, quantized like the sibling kWh totals |
-| `local_sale_chf` | `Decimal(10,2)`, default 0 | The producer-credit groups (`producer_credit`, `shared_producer_credit`) as a positive amount; the same sum that is kept out of the VAT base (tariffs spec §4.8) |
+| `local_sale_chf` | `Decimal(10,2)`, default 0 | Negated sum of the local `producer_credit` and `shared_producer_credit` groups. Excludes grid exports |
 | `local_sale_feed_in_chf` | `Decimal(10,2)`, nullable | The benchmark, `ROUND_HALF_UP` to 0.01. `0.00` when nothing was sold locally; `null` when it cannot be priced |
 
 `local_sale_feed_in_chf` is `null` when **any** locally sold interval has no

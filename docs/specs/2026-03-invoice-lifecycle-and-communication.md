@@ -68,7 +68,7 @@ lifecycle from scratch.
 | `local_sale_feed_in_chf` | `Decimal(10,2)` (nullable) | What the same kWh would have earned at the feed-in tariff, interval by interval; null when it cannot be priced and on invoices issued before the field existed. Not shown on any invoice screen or PDF |
 | `subtotal_chf` | `Decimal(10,2)` | Sum of line-item totals |
 | `vat_rate` | `Decimal(5,4)` | VAT fraction (e.g. `0.0810`) |
-| `vat_base_chf` | `Decimal(10,2)` (nullable) | What `vat_chf` was charged on, under `vat_mode = registered`: `subtotal_chf` without the producer-credit lines (see tariffs spec §4.8). Null under the other VAT modes and on invoices issued before the field existed, whose VAT base is `subtotal_chf` |
+| `vat_base_chf` | `Decimal(10,2)` (nullable) | Frozen registered VAT base. New calculations exclude local producer credits, feed-in of either sign and pass-through charges (tariffs spec §4.8). Earlier invoices keep their recorded base, even where feed-in reduced it. Null under the other VAT modes and on invoices predating the field, whose VAT base was `subtotal_chf` |
 | `vat_chf` | `Decimal(10,2)` | `(vat_base_chf ?? subtotal_chf) × vat_rate` |
 | `rounding_chf` | `Decimal(10,2)` | 5-Rappen rounding of the payable total (`Zev.invoice_rounding`, default `0`): what was added to `subtotal_chf + vat_chf` to reach `total_chf`. Outside the VAT base. Frozen as issued (tariffs spec §5.1) |
 | `total_chf` | `Decimal(10,2)` | `subtotal_chf + vat_chf + rounding_chf` (producer credits stay in the subtotal, so they are still settled against the invoice) |
@@ -1243,7 +1243,7 @@ The invoice PDF template receives:
 |---|---|
 | `invoice` | Invoice model instance |
 | `vat_rate_percent` | `invoice.vat_rate × 100` as a `Decimal`; formatted to one decimal place in the VAT label |
-| `producer_credit_chf` | `subtotal_chf − vat_base_chf` (negative) when the invoice has a recorded VAT base that differs from the subtotal; otherwise `None`. When set, the totals block shows the supplies subtotal (`vat_base_chf`, `tr.supplies_subtotal`) in place of the subtotal, and the producer remuneration (`tr.producer_credit`) after the VAT line (itself shown only when `vat_rate > 0`); when `None` it shows the plain subtotal |
+| `producer_credit_chf` | Signed `subtotal_chf − vat_base_chf − pass_through_chf`, or `None` for a zero difference or null base. Includes feed-in only when excluded from the stored base (#969). If either adjustment is nonzero, show the stored supplies subtotal, VAT if applicable, then pass-through expenses and the producer balance (omit zero rows). For a positive balance that includes feed-in, `tr.producer_credit` reads “Producer settlement”. Otherwise retain the original label. Without adjustments show the ordinary subtotal and any VAT |
 | `grouped_items` | Items grouped by `TariffCategory` (energy → grid_fees → levies → metering → other), each with category subtotal |
 | `pass_through_chf` | `invoice.pass_through_chf` or `None`; listed after the VAT as `tr.pass_through`, and `producer_credit_chf` excludes it (#924) |
 | `issuer` | The invoice's issuer copy (§3.1a) |

@@ -46,6 +46,9 @@ export function ProgressionComposition({ progression, day, lineKey, lineNames, b
                 )}
             </div>
 
+            {composition && progression.vat_mode === 'registered' && progression.energy_type === 'feed_in' && (
+                <p className="muted">{t('pages.tariffs.progression.composition.feedInVat')}</p>
+            )}
             {!composition ? (
                 <p className="muted">{t('pages.tariffs.progression.composition.none')}</p>
             ) : (

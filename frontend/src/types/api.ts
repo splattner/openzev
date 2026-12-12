@@ -1403,7 +1403,7 @@ export interface TariffProgressionSubtotal {
 export interface TariffProgressionSlot {
     line: string
     net: string
-    /** Null when the ZEV is not VAT-registered. */
+    /** Null in not_registered mode. Registered feed-in has the same gross and net price. */
     gross: string | null
     categories: TariffProgressionSubtotal[]
 }
