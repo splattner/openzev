@@ -1,10 +1,7 @@
-"""python manage.py seed_demo — idempotent demo environment.
+"""Seed two demo communities with accounts, meters and billing history.
 
-Two communities owned by one demo owner (flagship STWEG + company ZEV),
-accounts (including a viewer and a property manager with per-ZEV access), meters, readings, tariffs, invoices in every status, and
-operational history (import/email logs, contracts, audit events), plus personas
-for the per-ZEV access and party model (#761). See the Getting Started guide (docs/user-guide/01-getting-started.md) for the full list
-and the demo login credentials.
+Rerunning ``python manage.py seed_demo`` recreates the demo scenarios. See
+the Getting Started guide for accounts, permissions and sign-in details.
 """
 
 from __future__ import annotations

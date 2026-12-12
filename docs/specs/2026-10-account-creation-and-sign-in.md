@@ -29,7 +29,7 @@ Verified against the code on 2026-10-14. Paths are relative to `backend/`.
 
 | Term | Meaning |
 |---|---|
-| Platform role | `User.role`: `admin` or `user` (`accounts/models.py::UserRole`). What an account may do in a ZEV comes from its access grants and participant rows, not from the role. |
+| Platform role | `User.role`: `admin` or `user` (`accounts/models.py::UserRole`). Admins can manage all ZEVs. Other accounts get access through active grants, current issuer or representative roles, and participant links. |
 | Participant-only account | An account created by `ensure_participant_account`: unusable password, no `must_change_password`, signed in only by participant links. |
 | Protected / independent-login account | `requires_independent_login(user)` (`zev/services.py`): `independent_login_required`, or admin, or `may_create_zev`, or any `ZevAccessGrant`, or ever issuer/representative of a ZEV. Participant links must never sign these in. |
 | Pending invitation | Inactive account with an unconsumed `EmailVerificationToken(purpose=invitation)`. |
@@ -43,7 +43,7 @@ Verified against the code on 2026-10-14. Paths are relative to `backend/`.
 | 3 | Self-registration | `POST /auth/register/` then `POST /auth/verify-email/` | Inactive, `may_create_zev=True`, `must_change_password=True`, unusable password, until the signup token (24 h) is consumed | The verify link signs the user in; they then call `POST /auth/me/set-initial-password/` |
 | 4 | ZEV access invitation | `POST /zev/zevs/<zev_id>/access/` with an email that has no account (`zev/views_access.py::ZevAccessListView.post`) | Inactive, unusable password, one `EmailVerificationToken(purpose=invitation)` (7 days) | Same `verify-email` flow; consuming an invitation sets `independent_login_required=True` |
 | 5 | Participant rows | Participant create or update (`ParticipantSerializer.create/update` → `ensure_participant_account`); also reached by `link_account_for` | Active, **unusable password**, `must_change_password=False`, name/email copied from the participant. **Only when no account holds the address**; otherwise the existing account is linked as it is (section 5.6) | None. Signed in by a magic link or onboarding link (section 4) |
-| 6 | ZEV setup with an owner | `create_zev_with_owner_setup` (`zev/services.py`) | Active, `must_change_password=True`. **Only for a new person**; with `owner.account` an existing account is used as it is and nothing is created (#1009) | Generated temporary password (none for an existing account) |
+| 6 | ZEV setup with an owner | `create_zev_with_owner_setup` (`zev/services.py`) | Active, `must_change_password=True`. **Only for a new person**; with `owner.account` the issuer role triggers login protection on the existing account (§5.1, #1009) | Generated temporary password (none for an existing account) |
 | 7 | OAuth auto-provision | First login of an unknown identity in `oauth_callback` | Active, `role=user`, no password | The identity provider |
 | 8 | Demo seed | `manage.py seed_demo` | Active | Fixed demo passwords (`admin@openzev.local` / `admin1234`) |
 
@@ -114,8 +114,9 @@ or passkeys. The origin and promotion contract is defined in
   and the account keeps the password afterwards with participant origin. Completed link
   authentication grants a separate, explicit 15-minute reset permission; ordinary
   participant-derived password/passkey sessions do not grant it.
-- `consume` of a magic link also clears `must_change_password` and sets an unusable
-  password if the account somehow had a temporary one.
+- Successful onboarding or magic-link sign-in clears a temporary password
+  and `must_change_password` after any required second factor
+  (`accounts/sign_in.py`, `magic_links.retire_pending_password`).
 
 ### 5.3 Second factor by door
 
@@ -231,16 +232,21 @@ into the attacker's account.
 ### 5.9 Recovery
 
 - **Forgot password** ([#1006](https://github.com/splattner/openzev/issues/1006)):
-  `POST /auth/password-reset/` emails a signed one-hour link to an active account
-  with an email address and either a usable password or an independent-login
-  requirement (§5.1). This includes accepted invitees and self-registrants who
-  have yet to set a password. `POST /auth/password-reset/confirm/` sets an independent password, clears
-  `must_change_password`, revokes all sessions and the account's onboarding and outstanding magic links, and mints no
-  session, so a second factor is still asked for at the next sign-in. Same neutral answer for every
-  address; per-address cooldown and per-IP throttle. Field-level detail:
-  [community and access §5.6d](2026-03-community-and-access.md#56d-password-reset).
-  Participant-only accounts without a password, OAuth-only and inactive accounts get no mail
-  and stay on their own recovery (links, provider). Reset links also expire on session revocation.
+  `POST /auth/password-reset/` sends a signed one-hour link to an active account
+  with an email address and either a usable password or a requirement to sign in
+  independently (`zev.services.requires_independent_login`). This includes an
+  invitee or self-registrant who activated the account without setting a password.
+  Inactive accounts receive no reset email. Pending accounts need a signup or
+  invitation link. Without a password or an independent-login requirement,
+  participants use sign-in links and OAuth users recover through their provider.
+  For a valid email address, the API returns the same 202 response whether
+  or not the address is registered.
+  The per-address cooldown is 15 minutes. An IP throttle also applies.
+  `POST /auth/password-reset/confirm/` sets an independent password, clears
+  `must_change_password`, revokes all sessions and retires onboarding and magic
+  links. It starts no session. Any second factor still applies at the next
+  sign-in. Revoking sessions also invalidates outstanding reset links.
+  See [community and access §5.6d](2026-03-community-and-access.md#56d-password-reset).
 - Admins can reset a user's second factor (`DELETE /auth/users/<id>/mfa/`), which bumps the
   user's sessions. Recovery codes (ten, single use) are issued with the first factor.
 

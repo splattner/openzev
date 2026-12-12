@@ -1,8 +1,6 @@
-"""The events raised by the application (SPEC-2026-11-notification-center §4.3).
+"""Build recipients and payloads at the source of each event.
 
-One function per event, each called from the place where the event already
-happens. They build the payload and the recipients and are wrapped so that
-nothing in here, not even a failing query, can fail the caller.
+Isolate producer failures, including lookup errors, from the triggering action.
 """
 
 from __future__ import annotations

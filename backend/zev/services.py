@@ -372,9 +372,9 @@ def get_participant_onboarding_link(participant) -> tuple[str, ParticipantOnboar
 def create_zev_with_owner_setup(*, zev_data: dict, owner_data: dict, metering_points_data: list[dict]) -> dict:
     """Create a ZEV, its owner and metering points.
 
-    ``owner_data['account']`` names an existing account to make the owner: it is
-    linked as it is, so its password, email and name stay untouched and no
-    temporary password is returned. Otherwise a new account is created.
+    With ``owner_data['account']``, reuse the account. Assigning the issuer
+    role protects its login and can retire participant credentials.
+    Only a new account receives a temporary password.
     """
     from .models import MeteringPoint, MeteringPointAssignment, Participant, Zev
     from .access import grant_manager_until_role
@@ -462,7 +462,6 @@ def create_zev_with_owner_setup(*, zev_data: dict, owner_data: dict, metering_po
         'owner': {
             'id': owner_user.id,
             'username': owner_user.username,
-            # None for an existing account: nothing was created or changed.
             'temporary_password': temporary_password,
             'existing_account': existing_account is not None,
         },
