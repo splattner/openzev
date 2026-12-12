@@ -46,10 +46,16 @@ export function BalanceChart({
                             {t('pages.dashboard.production')}
                         </p>
                         <ResponsiveContainer width="100%" height={300}>
-                            <ComposedChart data={data} margin={{ top: 4, right: 50, bottom: 4, left: 0 }}>
+                            <ComposedChart data={data} margin={{ top: 8, right: 4, bottom: 4, left: 0 }}>
                                 <CartesianGrid stroke={CHART_GRIDLINE} strokeDasharray="3 3" vertical={false} />
-                                <XAxis dataKey="bucket" tick={CHART_AXIS_TICK} stroke={AXIS_COLOR} tickFormatter={formatBucketLabel} />
-                                <YAxis yAxisId="kwh" tick={CHART_AXIS_TICK} stroke={AXIS_COLOR} unit=" kWh" width={60} tickFormatter={kwhTick} />
+                                <XAxis
+                                    dataKey="bucket" tick={CHART_AXIS_TICK} stroke={AXIS_COLOR}
+                                    tickFormatter={formatBucketLabel} minTickGap={12} interval="preserveStartEnd"
+                                />
+                                <YAxis
+                                    yAxisId="kwh" tick={CHART_AXIS_TICK} stroke={AXIS_COLOR}
+                                    unit=" kWh" width="auto" tickFormatter={kwhTick}
+                                />
                                 <YAxis yAxisId="pct" orientation="right" tick={CHART_AXIS_TICK} stroke={AXIS_COLOR} unit="%" width={44} domain={[0, 100]} />
                                 <Tooltip
                                     contentStyle={CHART_TOOLTIP_STYLE}
@@ -58,7 +64,7 @@ export function BalanceChart({
                                         formatProductionMixTooltip(v, String(name), props?.dataKey, t('pages.dashboard.chart.selfConsumedPct'))
                                     }
                                 />
-                                <Legend />
+                                <Legend itemSorter={null} />
                                 <Bar yAxisId="kwh" dataKey="locally_produced" name={t('pages.dashboard.chart.usedLocally')} stackId="p" fill={CHART_LOCAL} />
                                 <Bar yAxisId="kwh" dataKey="exported_kwh" name={t('pages.dashboard.chart.exported')} stackId="p" fill={FLOW_GRID_EXP} radius={[3, 3, 0, 0]} />
                                 <Line
@@ -80,10 +86,16 @@ export function BalanceChart({
                             {t('pages.dashboard.consumption')}
                         </p>
                         <ResponsiveContainer width="100%" height={300}>
-                            <ComposedChart data={data} margin={{ top: 4, right: 50, bottom: 4, left: 0 }}>
+                            <ComposedChart data={data} margin={{ top: 8, right: 4, bottom: 4, left: 0 }}>
                                 <CartesianGrid stroke={CHART_GRIDLINE} strokeDasharray="3 3" vertical={false} />
-                                <XAxis dataKey="bucket" tick={CHART_AXIS_TICK} stroke={AXIS_COLOR} tickFormatter={formatBucketLabel} />
-                                <YAxis yAxisId="kwh" tick={CHART_AXIS_TICK} stroke={AXIS_COLOR} unit=" kWh" width={60} tickFormatter={kwhTick} />
+                                <XAxis
+                                    dataKey="bucket" tick={CHART_AXIS_TICK} stroke={AXIS_COLOR}
+                                    tickFormatter={formatBucketLabel} minTickGap={12} interval="preserveStartEnd"
+                                />
+                                <YAxis
+                                    yAxisId="kwh" tick={CHART_AXIS_TICK} stroke={AXIS_COLOR}
+                                    unit=" kWh" width="auto" tickFormatter={kwhTick}
+                                />
                                 <YAxis yAxisId="pct" orientation="right" tick={CHART_AXIS_TICK} stroke={AXIS_COLOR} unit="%" width={44} domain={[0, 100]} />
                                 <Tooltip
                                     contentStyle={CHART_TOOLTIP_STYLE}
@@ -92,7 +104,7 @@ export function BalanceChart({
                                         formatConsumptionMixTooltip(v, String(name), props?.dataKey, t('pages.dashboard.chart.fromZevPct'))
                                     }
                                 />
-                                <Legend />
+                                <Legend itemSorter={null} />
                                 <Bar yAxisId="kwh" dataKey="locally_consumed" name={t('pages.dashboard.chart.fromZev')} stackId="c" fill={CHART_LOCAL} />
                                 <Bar yAxisId="kwh" dataKey="imported_kwh" name={t('pages.dashboard.chart.fromGrid')} stackId="c" fill={CHART_GRID} radius={[3, 3, 0, 0]} />
                                 <Line

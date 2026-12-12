@@ -736,7 +736,8 @@ state without actions.
   The "Verbrauch" and "Produktion/Export" cells keep the meter value and add a second line
   `OwnSystemKwh` ("Eigenes System: x kWh", info marker, tooltip naming the source) under it while the
   own system reported enough data (`rates_withheld_reason` null); "Aus ZEV", "Aus Netz" stay
-  meter-based. A participant who is not net-metered is untouched.
+  meter-based. The consumption bar uses those two metered amounts and sits
+  above `OwnSystemKwh`. The gross rate does not affect the bar.
 - `BehindMeterBadge` hints (`lib/supplementary.ts#behindMeterHintKey`): once `gross_energy` is present
   without a withheld reason, the participant table, annual report and participant dashboard stat cards
   use `behindMeter.participantHintConnected` / `ownHintConnected` (the meter only measures surplus and

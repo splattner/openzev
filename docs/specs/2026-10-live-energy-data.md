@@ -856,8 +856,8 @@ All samples and buckets are UTC instants; "today" and `peak_windows` days are Sw
      bar per hour (fill opacity 0.35, past hours 0.15, so the expectation never outweighs the measured lines in front of it), the min/max
      band as a thin whisker with caps at the bar's centre (not a rectangle, which read as a stacked bar), and the same tooltip (date and time, "Range", "Expected
      production", `3.8–6.5 kW` for a band). `ForecastHourBars` draws bars and band from the chart's axes; the series are kept
-     in the chart only for the tooltip and the legend. Both legends (`TodayChart`, `GrossEnergyCard`) keep the drawing order
-     (`itemSorter={null}`), not Recharts' alphabetical default, so the order does not change with the language; the forecast's
+     in the chart only for the tooltip and the legend. Both legends (`TodayChart`, `GrossEnergyCard`) disable
+     alphabetical sorting by translated label (`itemSorter={null}`). The forecast's
      swatch gets the bars' light fill (`.chart-card--forecast-legend`). The ZEV consumption line and its legend entry are drawn
      only where there is a consumption (not below tier `exact`), and the own live production is left out when it equals the ZEV
      production (`ownProductionIsZevProduction`: the only producer would get two identical lines). The chart names today's next peak window above itself. The
@@ -867,7 +867,9 @@ All samples and buckets are UTC instants; "today" and `peak_windows` days are Sw
      production"): the forecast alone, no live or own data and no participant. Same bars, band and tooltip as the Today overlay;
      a row sits in the middle of its hour so the tooltip names the hour under the pointer.
   6. *7 days* (`SeriesPanel`): `useOwnSeries` for the last 7 civil days (`lastDaysRange(today, 7)`) in
-     `hour` buckets, shown with `GrossEnergyCard` (totals, rates, chart with the x axis labelled once per day, `dayAxis`) and the note "This view shows your own
+     `hour` buckets. `GrossEnergyCard` shows totals, rates and a chart with an auto-sized kWh axis.
+     In `dayAxis` mode it labels midnight ticks, skipping crowded labels and favouring the first
+     and last day. The note reads "This view shows your own
      system. The official figures are on Energy balance" with an underlined link (`.text-link`) to `/dashboard`;
      for a manager looking at somebody else the note says "the person's own system" (`myEnergy.week.notePerson`). While nobody is
      selected (a manager, viewer or admin without an own participant) 7 days and Period show only "Select a participant to see their

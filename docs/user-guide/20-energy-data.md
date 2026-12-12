@@ -379,7 +379,8 @@ to live. Where neither has a value, the line has a gap; nothing is estimated. Th
 totals in the same chart are live only. With a production forecast, its expected production is drawn
 as one bar per hour (the same as on **Tomorrow**), and the highest expected production of the day is named above the chart.
 If your own line is much smaller than the ZEV's, it gets its own axis on the right, named in the legend.
-**7 days** and **Period** show the card described below.
+**7 days** and **Period** show the card described below. On narrow screens,
+the seven-day chart skips some date labels to keep them readable.
 
 With a connected source, the card **Your own system** shows
 production, consumption, self-consumption, grid import and export, your
@@ -418,6 +419,8 @@ self-sufficiency. The energy sums are still shown.
   table, marked with an info icon. The **Consumption** and **Production/Export**
   columns keep the meter value and add the own system's figure under it
   (**Own system: x kWh**, also marked with an info icon, and only with enough data).
+  The bar shows the split of the metered consumption. The percentage comes
+  from the participant's own system, so it can differ from the bar's ZEV share.
   Selecting a participant draws their own-system line in the 24-hour profile; the full
   card is on **Live energy** (**My energy system** for a participant), which the dashboard links to. A manager who is also a
   participant has their own row marked **You**.

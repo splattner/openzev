@@ -19,7 +19,7 @@ interface Props {
     participantName?: string
     formatBucketLabel: (value: string) => string
     formatBucketTooltipLabel: (label: unknown) => string
-    /** Hourly buckets over several days: label the axis once per day (weekday and date) instead of at arbitrary hours. */
+    /** Hourly buckets over several days: use day boundaries for ticks and skip crowded labels. */
     dayAxis?: boolean
 }
 
@@ -95,10 +95,13 @@ export function GrossEnergyCard({ gross, whose, participantName, formatBucketLab
                             tick={CHART_AXIS_TICK}
                             stroke={AXIS_COLOR}
                             ticks={dayTicks}
-                            interval={dayTicks ? 0 : undefined}
+                            interval={dayTicks ? 'preserveStartEnd' : undefined}
                             tickFormatter={dayTicks ? dayTick : formatBucketLabel}
                         />
-                        <YAxis tick={CHART_AXIS_TICK} stroke={AXIS_COLOR} unit=" kWh" width={60} tickFormatter={kwhTick} />
+                        <YAxis
+                            tick={CHART_AXIS_TICK} stroke={AXIS_COLOR}
+                            unit=" kWh" width="auto" tickFormatter={kwhTick}
+                        />
                         <Tooltip
                             contentStyle={CHART_TOOLTIP_STYLE}
                             labelFormatter={formatBucketTooltipLabel}

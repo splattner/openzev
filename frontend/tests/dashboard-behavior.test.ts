@@ -373,22 +373,45 @@ describe('dashboard behavior preservation', () => {
         expect(onSelect).toHaveBeenLastCalledWith('')
     })
 
-    it('selects the correct participant after numeric sorting and pagination', () => {
+    it('keeps participant selection and the consumption scale across sorted pages', async () => {
         const stats = Array.from({ length: 101 }, (_, i) => ({
             ...managerSummary().participant_stats[0], participant_id: `p${i}`,
-            participant_name: `Participant ${i}`, total_consumed_kwh: i,
+            participant_name: `Participant ${i}`, total_consumed_kwh: 100 + i, from_zev_kwh: i, from_grid_kwh: 100,
         }))
         const { container, onSelect } = participantTable(stats)
-        act(() => container.querySelector<HTMLButtonElement>('th:nth-child(2) button')!.click())
+        await act(async () => container.querySelector<HTMLButtonElement>('th:nth-child(2) button')!.click())
         expect(container.querySelectorAll('tbody tr')).toHaveLength(100)
         const selectFirst = () => container.querySelector<HTMLButtonElement>('button.participant-select')!.click()
         act(selectFirst)
         expect(onSelect).toHaveBeenLastCalledWith('p100')
         act(() => container.querySelector<HTMLButtonElement>('button[aria-label="common.pagination.next"]')!.click())
         expect(container.querySelectorAll('tbody tr')).toHaveLength(1)
+        expect(container.querySelector<HTMLElement>('.consumption-bar > span:last-child')?.style.width).toBe('50%')
         expect(container.querySelector('th:nth-child(2) button')).not.toBeNull()
         act(selectFirst)
         expect(onSelect).toHaveBeenLastCalledWith('p0')
+    })
+
+    it('splits metered consumption on one scale, separately from own-system figures', () => {
+        const [alice, bob] = managerSummary().participant_stats
+        const { container } = participantTable([
+            { ...alice, total_consumed_kwh: 40, from_zev_kwh: 30, from_grid_kwh: 10 },
+            { ...bob, total_consumed_kwh: 20, from_zev_kwh: 5, from_grid_kwh: 15, has_behind_meter_generation: true, gross_energy: gross(60) },
+            { ...alice, participant_id: 'p3', participant_name: 'Producer', total_consumed_kwh: 0, from_zev_kwh: 0, from_grid_kwh: 0 },
+        ])
+        const cells = [...container.querySelectorAll('.consumption-cell')]
+        const widths = cells.map(cell =>
+            Array.from(cell.querySelectorAll<HTMLElement>('.consumption-bar > span'), part => part.style.width))
+        expect(widths).toEqual([['75%', '25%'], ['12.5%', '37.5%'], []])
+        expect(cells[1].querySelector('.consumption-bar[aria-hidden="true"] + .own-system-kwh')).not.toBeNull()
+        expect(container.querySelector('.consumption-bar-legend')?.textContent).toContain('pages.dashboard.chart.fromGrid')
+    })
+
+    it('omits the bars and colour key when nobody consumed energy', () => {
+        const { container } = participantTable(managerSummary().participant_stats.map(row => ({
+            ...row, total_consumed_kwh: 0, from_zev_kwh: 0, from_grid_kwh: 0,
+        })))
+        expect(container.querySelector('.consumption-bar, .consumption-bar-legend')).toBeNull()
     })
 
     it('manager sees the per-participant breakdown table and no metering migration card', async () => {

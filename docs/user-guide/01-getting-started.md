@@ -660,6 +660,10 @@ Expand **Checked and complete** to see which checks have passed.
 Energy-flow cards name the selected community in both Energy balance and the
 participant dashboard.
 
+In **Per Participant**, longer bars mean higher metered consumption. The
+colours show the split between **From ZEV** and **From Grid**. Both columns
+give the amounts in kWh.
+
 Consumption and production charts in **Energy balance** stack when the panel
 is narrow.
 
