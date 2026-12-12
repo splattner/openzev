@@ -1,21 +1,8 @@
-"""In-memory index over metering-point assignment windows.
+"""Index metering-point assignments by civil date (ADRs 0001 and 0026).
 
-Readings carry a timestamp; assignments carry a date-granular validity window
-(``valid_from``/``valid_to``, see ADR 0001). Attributing a reading to the
-participant who held the metering point at that moment is a per-timestamp
-lookup, which a period-level SQL overlap cannot express in one query. These
-windows are fetched once per consumer call and resolved in Python, the same
-"single fetch, then Python" pattern the billing engine already uses.
-
-Overlapping assignments for one metering point are forbidden by model
-validation, so at most one window can match a given timestamp. As a guard
-against direct-DB edits or migration errors, the constructor fails fast on
-overlaps instead of resolving them silently.
-
-Matching is done on the *civil date* of the reading's timestamp in the
-business timezone (``allocation.validity.civil_date``), the same day periods,
-tariff validity and daily completeness use (ADR 0026). A reading at 23:30
-Swiss time belongs to that Swiss day, whatever its UTC date.
+A period can span several holders. Fetch the windows once and match each
+reading on its Swiss local date. Reject overlapping windows even if the
+data bypassed model validation, since attribution must be unambiguous.
 """
 
 import itertools

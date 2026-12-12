@@ -1,9 +1,4 @@
-"""Coverage for invoice batch and email-retry API actions.
-
-The legacy ``invoices/tests.py`` covers single-invoice lifecycle transitions well.
-This module focuses on the period-wide actions that can otherwise regress in
-production workflows: approve-all, send-all, download-pdfs, and retry-email.
-"""
+"""Period-wide invoice actions and retries of individual email deliveries."""
 
 import logging
 from datetime import date

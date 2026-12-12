@@ -113,14 +113,10 @@ class InvoiceWorkflowTests(TestCase):
 
 
 class StaleInstanceConcurrencyTests(TestCase):
-    """#572: a workflow guard must decide against the row's committed
-    status, not whatever an already-loaded ``Invoice`` instance happened to
-    hold — otherwise a second, stale-in-memory call can undo a terminal
-    status another request already committed. Each test here loads the
-    *same* row twice (``a`` and ``b``, standing in for two overlapping
-    requests or a request racing a delayed email job), transitions it via
-    one, and then calls the workflow function on the other — which still
-    thinks the row is at whatever status it was loaded with.
+    """A stale invoice must not undo a committed transition (#572).
+
+    Load the row twice and update one copy. The next action on the other copy
+    must check the current database status.
     """
 
     def setUp(self):
@@ -338,15 +334,10 @@ class InvoiceEngineGuardTests(TestCase):
 
 @pytest.mark.django_db(transaction=True)
 def test_concurrent_cancel_and_mark_paid_serialize_on_the_row_lock():
-    """#572: real database concurrency coverage, not just the sequential
-    same-thread reproductions above. Two genuinely overlapping transactions
-    — one holding the invoice's row lock (standing in for an in-flight
-    ``cancel_invoice``), the other running the real ``mark_invoice_paid`` —
-    must serialize rather than race: the second has to wait for the first to
-    commit, then see its result and correctly refuse. Modelled on
-    ``test_invoice_price_read_blocks_concurrent_maintenance_until_evidence_commits``
-    in ``invoices/test_dynamic_evidence.py``, the one other real-concurrency
-    test in this codebase.
+    """Payment must wait for a concurrent cancellation to commit (#572).
+
+    Hold the row lock in one transaction and call ``mark_invoice_paid`` in
+    another. The second transaction must see the cancellation and refuse payment.
     """
     if connection.vendor != "postgresql":
         pytest.skip("Requires PostgreSQL row locks and pg_blocking_pids")

@@ -1,18 +1,10 @@
-"""
-Preview and apply endpoints for the VSE/AES tariff import.
+"""Preview and apply VSE/AES tariff imports.
 
-Two steps on purpose. A grid operator's document describes every customer
-group it serves — the example this was built against carries 23 published
-tariffs and yields 35 OpenZEV candidates — of which a given ZEV needs three or
-four. Writing tariffs straight from a URL would quietly reprice every invoice
-the community issues, so nothing is created until the user has seen each
-candidate, its status against what already exists, and what could not be
-represented.
-
-The apply step re-fetches and re-parses the document rather than accepting
-tariff data from the client: the browser sends back only which candidates were
-ticked, plus the digest of the document it was shown, so a document that
-changed between the two steps is refused instead of half-applied.
+An operator publishes tariffs for many customer groups. Preview the
+candidates, conflicts and unsupported entries before writing any tariffs.
+Apply fetches the document again and rejects a changed digest with 409.
+The client selects candidates and options, while prices come from the
+operator's document.
 """
 from __future__ import annotations
 
