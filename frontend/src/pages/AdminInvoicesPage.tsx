@@ -1,6 +1,8 @@
 import { useCallback, useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { faTrash } from '@fortawesome/free-solid-svg-icons'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import type { ColumnDef, ColumnFiltersState } from '../components/DataTable'
 import { Badge } from '../components/Badge'
 import { ConfirmDialog, consumeReportedError, useConfirmDialog } from '../components/ConfirmDialog'
@@ -14,13 +16,18 @@ import { deleteInvoice, fetchInvoices } from '../lib/api/invoices'
 import { formatApiError } from '../lib/api/errors'
 import { queryKeys } from '../lib/api/queryKeys'
 import { useToast } from '../lib/toast'
-import { InvoiceActionButton, InvoiceAmount, InvoiceLink, InvoiceStatusBadge } from '../components/InvoicePresentation'
+import { IconActionButton } from '../components/IconActionButton'
+import { InvoiceAmount, InvoiceLink, InvoiceStatusBadge } from '../components/InvoicePresentation'
 import type { Invoice } from '../types/api'
 import { isAllowed } from '../features/invoices/invoiceStatus'
 import { refreshAfterInvoiceDelete } from '../features/invoices/refreshInvoiceViews'
 
 // Stable empty array so the useMemo below keeps a consistent dependency reference.
 const EMPTY_INVOICES: Invoice[] = []
+
+function invoiceLabel(invoice: Invoice) {
+    return [invoice.invoice_number, invoice.zev_name].filter(Boolean).join(' · ')
+}
 
 export function AdminInvoicesContent() {
     const { t } = useTranslation()
@@ -48,7 +55,7 @@ export function AdminInvoicesContent() {
         confirm({
             title: t('adminInvoices.confirmDeleteTitle'),
             message: t('adminInvoices.confirmDeleteMessage', {
-                number: invoice.invoice_number,
+                number: invoiceLabel(invoice),
                 participant: invoice.participant_name,
             }),
             isDangerous: true,
@@ -137,12 +144,14 @@ export function AdminInvoicesContent() {
                 header: '',
                 enableSorting: false,
                 cell: (ctx) => isAllowed(ctx.row.original, 'delete') ? (
-                    <InvoiceActionButton action={{
-                        label: t('adminInvoices.delete'),
-                        onClick: () => handleDelete(ctx.row.original),
-                        disabled: deleteMutation.isPending,
-                        danger: true,
-                    }} />
+                    <IconActionButton
+                        label={t('common.deleteNamed', { name: invoiceLabel(ctx.row.original) })}
+                        onClick={() => handleDelete(ctx.row.original)}
+                        disabled={deleteMutation.isPending}
+                        danger
+                    >
+                        <FontAwesomeIcon icon={faTrash} fixedWidth />
+                    </IconActionButton>
                 ) : null,
             },
         ],

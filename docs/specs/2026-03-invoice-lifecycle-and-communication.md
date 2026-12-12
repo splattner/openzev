@@ -1512,8 +1512,14 @@ The three invoice lists share presentation through
 period rows retain participants without invoices, metering details, eligibility
 and workflow actions; since #862 a participant's own invoices are the rows of
 My documents (SPEC-2026-11-participant-document-inbox §7.1), not a live list;
-`AdminInvoicesContent`
-retains sorting, filtering, pagination, stable row IDs, and confirmed deletion.
+`AdminInvoicesContent` retains sorting, filtering, pagination, stable row IDs
+and confirmed deletion. Only rows with `delete` in `allowed_actions` include a
+danger `IconActionButton` with `common.deleteNamed` and the invoice number
+and community in its accessible name and focus/hover tooltip. The confirmation
+includes the same identifier and the participant. The number
+alone is unique only within one community. While deletion is pending the
+control is disabled. The Emails table explains its failed-delivery triangle
+in a single key below the table when a visible row carries one.
 Its load states follow the catalogue (SPEC-2026-ui-patterns-and-component-catalog
 §10.2): a `table` `PageSkeleton`, an initial failure as `Notice tone="error"`
 (`adminInvoices.loadError`) with **Retry** and never the empty state, and a

@@ -447,10 +447,17 @@ corresponding hub tab or `/admin/system-settings` tab.
 Hub tab navigation uses `usePageNavigation`, retaining unrelated query
 parameters and the hash. Routed hubs keep replace history; System keeps
 query-based push history (the default Regional tab removes only `tab`).
-Admin invoice numbers use the shared invoice link; detail returns admins to
-the platform invoice tab. Shared status/action cells retain DataTable sorting,
-complete-dataset pagination and the existing delete confirmation. Admin totals
-retain their existing trailing currency format (`114.94 CHF`).
+Admin invoice numbers use the shared invoice link. Detail returns admins to
+the platform invoice tab. The list retains DataTable sorting and pagination
+over the full dataset. The Total heading names CHF. For rows permitting
+`delete`, `IconActionButton` shows a trash icon and includes the invoice number
+and community in the accessible name and tooltip. The confirmation repeats both
+alongside the participant name.
+
+The Accounts and ZEV tables have a single **Needs attention** key below
+the visible rows when they show MFA or IBAN warning triangles. On the
+Dynamic prices tab the hub supplies the heading. **New source** moves
+from the empty state to the toolbar once sources exist.
 
 The Overview hub's header description follows the active tab and names the
 platform-wide scope. Embedded KPI sections

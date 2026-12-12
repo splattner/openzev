@@ -80,9 +80,9 @@ A source is **global**: it is not owned by any one ZEV, and any number of
 communities on the same operator product share one fetch, so this console is
 the only place to see and manage all of them at once.
 
-KPIs at the top show how many sources are configured, how many price points
-are stored across all of them, how many sources are reused by more than one
-ZEV, and how many currently have a failed fetch. The table lists every
+Use **New source** in the empty list to add the first source. Once a source
+exists, the same action appears above the table. If any fetch failed, a count
+appears above the affected list. The table lists every
 source with its protocol version, billed component/product, current fetch
 status, last fetch time, stored point count, and how many tariffs/ZEVs
 reuse it.
@@ -536,7 +536,7 @@ The admin invoice page provides a searchable, sortable table of **every invoice 
 | **Period** | Billing period date range |
 | **Total (CHF)** | Invoice total; the header names the currency, so the cells show the amount only |
 | **Status** | Badge showing `Draft`, `Approved`, `Sent`, `Paid`, or `Cancelled` |
-| **Actions** | Delete button, where the invoice can be deleted |
+| **Actions** | Trash icon where the invoice can be deleted |
 
 ### Searching and Filtering
 
@@ -550,8 +550,8 @@ Admins can delete an invoice directly from this page unless payments were
 recorded for it or credit notes issued for it; those rows show no Delete
 button (correct such an invoice by credit note instead):
 
-1. Click the **Delete** button in the Actions column.
-2. Confirm the deletion in the confirmation dialog.
+1. Select the trash icon in the **Actions** column.
+2. Check the invoice number, community and participant before confirming deletion.
 
 > **Warning:** Deleting an invoice is permanent and cannot be undone. The invoice and its associated PDF are removed.
 

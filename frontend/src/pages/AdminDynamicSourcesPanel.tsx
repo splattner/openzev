@@ -293,21 +293,18 @@ export function AdminDynamicSourcesPanel() {
 
   return (
     <div className="page-stack">
-      <section className="page-toolbar">
-        <Toolbar
-          actions={
+      {(sources.length > 0 || sourceId) && (
+        <section className="page-toolbar">
+          <Toolbar actions={
             <button className="button button-primary" type="button" onClick={() => setFormSource(null)}>
               <FontAwesomeIcon icon={faPlus} fixedWidth />
               {t('pages.dynamicSources.createAction')}
             </button>
-          }
-        >
-          <div>
-            <h3>{t('pages.dynamicSources.title')}</h3>
+          }>
             <p className="muted">{t('pages.dynamicSources.description')}</p>
-          </div>
-        </Toolbar>
-      </section>
+          </Toolbar>
+        </section>
+      )}
 
       {sourceId && (
         <section className="card">
