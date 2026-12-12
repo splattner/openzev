@@ -245,7 +245,7 @@ in the reference spec §12.
   `2026-08-ui-redesign-pdf-style` §15.3 (the tariff list and its filter tabs),
   and `2026-03-community-and-access` if URL or history behaviour is documented
   there.
-- The matching user-guide chapter and its screenshots, regenerated as a set.
+- The matching user-guide chapter and [affected screenshots](../../CONTRIBUTING.md#user-guide-screenshots).
 - ADR 0040 moved to Accepted on 2026-10-28, with the checks listed as not yet verified in §11 still open.
 
 ## 10. Risks

@@ -313,8 +313,8 @@ Validation: backend `ruff check .`, `manage.py check`, `makemigrations --check`,
 - `2026-03-community-and-access.md`: the credentials endpoints; `2026-03-admin-governance-and-settings.md`: the admin tab.
 - `2026-05-audit-log-and-operational-traceability.md`: `supplementary_source.revoke_push_token`.
 - `docs/specs/README.md`: this spec listed under completed feature specs.
-- Screenshots: `16c-account-api-keys.png` shows the old tab; regenerate the user-guide set with `npm run screenshots`
-  when a dev stack is available, otherwise flag it in the PR.
+- Refresh the Tokens & keys tab with `npm run screenshots -- --grep '16c-account-api-keys$'`
+  when the guide image is outdated. Flag any missing capture in the PR.
 
 ## 11. Follow-ups
 

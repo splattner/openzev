@@ -1,17 +1,16 @@
 ## Summary
 <!-- What changed and why. Link issue: Closes #123 -->
 
+## Risk and recovery
+<!-- What could go wrong? What would remain after a revert? One sentence is enough for routine changes. -->
+
 ## Linked spec
-- Spec: <!-- e.g. docs/specs/2026-03-foo.md -->
-- ADR (if architecture decision changed): <!-- e.g. docs/adr/0009-... -->
-- No spec needed because: <!-- e.g. isolated bugfix, no API or workflow impact -->
+<!-- Link the affected spec and any relevant ADR, or explain why no spec is needed. -->
 
 ## Validation
-- Backend tests run: <!-- e.g. python -m pytest -q -->
-- Frontend build run: <!-- e.g. npm run build -->
-- Frontend tests run: <!-- e.g. npm run test:unit -->
-- Manual checks: <!-- e.g. role/ZEV scope, billing correctness, i18n -->
-- Screenshots: <!-- for user-facing frontend changes -->
+<!-- Give checks and results, including manual checks and material gaps. For a fix, show the failing case before and after. -->
+<!-- For UI changes, share desktop and ~400px evidence in the PR. Commit only affected guide images. Use the UI checklist
+     https://github.com/splattner/openzev/blob/main/docs/specs/2026-10-ui-patterns-and-component-catalog.md#review-checklist-pr-template-and-the-pr-review-skill -->
 
 ## Checklist
 - [ ] Spec updated/linked for larger or risky changes

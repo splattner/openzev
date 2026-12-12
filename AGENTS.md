@@ -54,7 +54,7 @@ From `frontend/`:
 - Color-literal sweep: `node ../scripts/check-frontend-hex.mjs` — raw hex/rgb()/rgba() is rejected outside the design tokens; an alpha shadow/scrim needs its file added to `scripts/hex-migration-allowlist.json` with an `@alpha` suffix
 - Unit tests: `npm run test:unit`
 - Build: `npm run build`
-- Screenshots against the running dev stack: `npm run shot` (one-off) or `npm run screenshots` (user-guide set). The Playwright config defaults to the production-like ports, so for the dev stack set `SCREENSHOT_BASE_URL=http://localhost:5173 SCREENSHOT_API_URL=http://localhost:8001/api/v1`. `npm run shot` renders in English (`SHOT_LANG`); other specs use the config's `de-CH` locale, so match button labels accordingly.
+- For [guide screenshots](CONTRIBUTING.md#user-guide-screenshots), use `npm run screenshots -- --grep '<pattern>'`. Against the dev stack set `SCREENSHOT_BASE_URL=http://localhost:5173 SCREENSHOT_API_URL=http://localhost:8001/api/v1`. Guide captures use `de-CH`. One-off `npm run shot` captures default to English (`SHOT_LANG`).
 
 ## Working Agreements
 
@@ -111,7 +111,7 @@ When making code changes, follow these rules to keep specs accurate:
   For frontend CRUD / management-page cleanup work, also read `2026-04-frontend-management-page-design.md` before making layout or interaction changes.
 2. **After coding:** If your change modifies behavior described in a baseline spec, update the affected sections of that spec in the same commit/PR.
 3. **What to update:** Only the sections that changed — don't rewrite unrelated parts. Common updates include: adding/removing model fields, changing API endpoints or permissions, adding tests, modifying frontend components.
-4. **Validation:** After updating a spec, verify every claim in the changed sections against the actual code. Check field names, types, defaults, permission classes, endpoint paths, serializer fields, test method names, and test counts. The `spec-validate` skill does this pass and reports the drift.
+4. **Validation:** After updating a spec, verify every claim in the changed sections against the actual code. Check field names, types, defaults, permission classes, endpoint paths, serializer fields, test method names, and test counts. The [spec-validate skill](.claude/skills/spec-validate/SKILL.md) does this pass and reports the drift.
 5. **New features:** If a new feature doesn't fit any existing baseline spec, create a new spec using `docs/specs/TEMPLATE.md`. Use the same implementation-grade detail level as the baseline specs.
 6. **Quality bar:** A spec is correct when someone could re-implement the described feature from the spec alone, without reading existing code.
 
@@ -124,20 +124,21 @@ After relevant changes, run what CI runs for the side you touched:
 - Backend: `ruff check .`, `python manage.py check`, `python -m pytest -q`
 - Frontend: `npm run lint`, `npm run lint:style`, `node ../scripts/check-frontend-hex.mjs`, `npm run test:unit`, `npm run build`
 - The tariff browser specs mock the API and run in CI ("Tariff browser tests"). Locally, against the Vite dev server: `SCREENSHOT_BASE_URL=http://localhost:5173 npm run test:browser -- --no-deps screenshots/tariff-*.spec.ts`.
-- For user-facing frontend changes, also check the change in the running dev stack (screenshot it, check the console for errors), including a narrow (~400px) viewport.
-- For a UI/UX review of a feature (spec conformance plus whether each role can see and do what it needs, from screenshots), use the `ui-review` skill.
+- For user-facing frontend changes, check the running dev stack at desktop and ~400px widths, capture screenshots and check the console. Keep review captures out of Git. For `npm run shot`, set `SHOT_DIR` to a temporary directory to avoid writing into the release notes.
+- For a UI/UX review of a feature (spec conformance plus whether each role can see and do what it needs, from screenshots), use the [ui-review skill](.claude/skills/ui-review/SKILL.md).
+- Before handing off a change, check the final diff against the relevant questions in [REVIEW.md](REVIEW.md). Report the evidence and any gaps. A routine change needs only a short self-check.
 
 ## Documentation
 
-- **User guide** (`docs/user-guide/`): when a change alters what a user sees or does, update the matching chapter in the same PR. Its screenshots are regenerated as a set with `npm run screenshots`, not edited one by one.
-- **Release notes** (`docs/release-notes/`): written for minor and major releases only, using the `release-notes` skill. Don't write them per PR, and never hand-edit `CHANGELOG.md` — release-please regenerates it on every merge.
+- **User guide** (`docs/user-guide/`): update the matching chapter when a change alters what a user sees or does. Regenerate only affected screenshots. Reserve the full set for broad visual changes. Inspect each image and commit only intentional changes. Never edit generated images by hand.
+- **Release notes** (`docs/release-notes/`): written for minor and major releases only, using the [release-notes skill](.claude/skills/release-notes/SKILL.md). Don't write them per PR, and never hand-edit `CHANGELOG.md` — release-please regenerates it on every merge.
 
 ## Git and Pull Requests
 
 - Never commit to `main`; branch off an up-to-date `origin/main`.
 - PR titles follow Conventional Commits (`feat(scope): ...`, `fix(scope): ...`) — CI checks this.
-- Review PRs with the `pr-review` skill, so every review comes out in the same shape (must-fix / in-scope improvements / other observations / validation).
-- Fill in `.github/PULL_REQUEST_TEMPLATE.md` (linked spec, validation).
+- For PR and branch reviews, read the repository's [pr-review skill](.claude/skills/pr-review/SKILL.md) for scope, verification and the review format.
+- Fill in `.github/PULL_REQUEST_TEMPLATE.md` (linked spec, risk, recovery and validation results).
 - **Before pushing follow-up commits to an existing PR branch, check the PR is still open** (`gh pr view <number> --json state`). If it was merged or closed in the meantime, do not push to that branch: create a new branch from `origin/main`, cherry-pick the new commits, and open a new PR.
 - After pushing, check CI (`gh pr checks <number>`) rather than assuming it passes.
 
