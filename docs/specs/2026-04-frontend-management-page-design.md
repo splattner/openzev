@@ -665,8 +665,8 @@ These pages define the current management-page reference set.
 - Route: `/billing/invoices` (`/invoices` stays as alias)
 - Query key: `['invoices', 'period-overview', selectedZevId, period.period_start, period.period_end]`
 - Pattern: compact period navigation and whole-period batch actions, followed
-  by counted row filters and four-column workflow rows. Narrow containers use
-  cards. Row actions are outlined; billing overflow triggers opt into
+  by search, counted workflow filters and four-column rows. Narrow containers
+  use cards. Row actions are outlined; billing overflow triggers opt into
   icon-only presentation. Shared billing behavior, URL reconciliation, async
   lifetime and read-only contracts are defined in
   [Invoice lifecycle §Frontend](2026-03-invoice-lifecycle-and-communication.md#frontend).
@@ -775,13 +775,13 @@ These pages define the current management-page reference set.
 
   | Test | Contract |
   |---|---|
-  | `invoice-row-filters.test.ts` | Shared issues, progress, local work and filter populations |
-  | `invoice-batch-bar.test.ts`, `invoices-page-filters.test.ts` | Filters, allowed recommendations and whole-period actions |
+  | `invoice-row-filters.test.ts` | Shared issues, progress, local work, searchable fields and filter populations |
+  | `invoice-batch-bar.test.ts`, `invoices-page-filters.test.ts` | Search and filter resets, focus, allowed recommendations and whole-period requests |
   | `invoice-row-layout.test.ts`, `invoice-actions-hook.test.ts` | Billing identity, navigation, menu and workflow actions; stale acceptance after period, community, account, write-access and A→B→A changes in one hook instance; queued-generation locking and Send all delivery polling |
   | `invoice-email-lock.test.ts` | Real mutations with held-open requests: row and batch sends lock each other; a row send is followed through the overview, announced once, and dropped on a period change |
   | `billing-period-params.test.ts`, `billing-period-alignment.test.ts` | URL rejection, historical ranges and interval reconciliation |
   | `period-selector-compact.test.ts` | Named periods, accessible chevrons and exact dates |
-  | `screenshots/billing-presentation.spec.ts` | Four-language desktop/400px geometry, permissions, Issues filtering during a PDF retry, long identities with every issue, queued lifetimes, polling and the unfinished-work deadline notice (test-driven fake timers); run locally via `test:browser` |
+  | `screenshots/billing-presentation.spec.ts` | Four-language desktop/400px geometry, permissions, batch approval during search, Issues filtering during a PDF retry, long identities with every issue, queued lifetimes, polling and the unfinished-work deadline notice (test-driven fake timers); run locally via `test:browser` |
 
 - Route accessibility: `npx vitest run tests/route-accessibility.test.ts` — skip link first and focusing `main` without a location change, one `main` without the top bar, no focus move on first render, query edits or a loading redirect, focus to the new `h1` after sidebar/in-page navigation, a first navigation that replaces history, Back and alias redirects, and retained focus on routed hub tabs, page-placed focus and open dialogs.
 - Document titles: `npx vitest run tests/document-title.test.ts` — page and scope format from the English templates, the scope note kept out of the title, no reset between pages. `tests/page-anatomy.test.ts` requires every routed page outside the embedded bodies and the `HomePage` dispatcher to render `PageHeader` or call `useDocumentTitle`.

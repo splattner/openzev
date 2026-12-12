@@ -297,7 +297,8 @@ test('row filtering leaves the whole-period batch payload and pending controls i
   await page.goto('/billing/invoices')
   const filters = page.locator('.filter-tab')
   await expect(filters).toHaveCount(5)
-  // Show approved rows, while the recommended approval acts on the hidden draft.
+  const search = page.getByRole('searchbox', { name: 'Search this billing period' })
+  await search.fill('R-2')
   await filters.nth(2).click()
   await expect(page.locator('.invoice-rows tbody tr')).toHaveCount(1)
   await expect(page.locator('.invoice-rows tbody')).toContainText('Participant B')
@@ -309,8 +310,10 @@ test('row filtering leaves the whole-period batch payload and pending controls i
   await expect(page.getByRole('button', { name: 'Download all PDFs (1)', exact: true })).toBeDisabled()
   await expect(page.getByRole('button', { name: 'More batch actions', exact: true })).toBeDisabled()
   finish()
-  await expect(page.locator('.invoice-rows tbody tr')).toHaveCount(2)
   await expect(page.getByRole('button', { name: 'Send 2 invoices', exact: true })).toBeEnabled()
+  await expect(page.locator('.invoice-rows tbody tr')).toHaveCount(1)
+  await search.clear()
+  await expect(page.locator('.invoice-rows tbody tr')).toHaveCount(2)
 })
 
 test('a PDF retry leaves the Issues filter and count together', async ({ page }) => {
@@ -333,7 +336,8 @@ test('a PDF retry leaves the Issues filter and count together', async ({ page })
   // While the retry runs the old failure is no longer news: not in the row,
   // not in the filter, not in its count.
   await expect(page.locator('.invoice-rows tbody tr')).toHaveCount(0)
-  await expect(page.getByRole('button', { name: 'Issues 0', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: /^Issues/ })).toHaveCount(0)
+  await expect(page.getByRole('button', { name: 'Show all rows' })).toBeVisible()
   finish()
   await page.getByRole('button', { name: 'All 2', exact: true }).click()
   await expect(page.locator('.invoice-row-issues')).toHaveCount(0)

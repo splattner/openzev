@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom'
 import { InvoicePeriodRowsTable } from '../features/invoices/InvoicePeriodRowsTable'
 import { repeatedParties } from '../features/invoices/invoiceRowState'
 import { InvoiceBatchActions } from '../features/invoices/InvoiceBatchActions'
-import { InvoiceRowFilterTabs } from '../features/invoices/InvoiceRowFilterTabs'
+import { InvoiceRowToolbar } from '../features/invoices/InvoiceRowToolbar'
 import { InvoiceDeleteModal } from '../features/invoices/InvoiceDeleteModal'
 import { RecordPaymentModal, type RecordPaymentValues } from '../features/invoices/RecordPaymentModal'
 import { InvoicesEmptyState } from '../features/invoices/InvoicesEmptyState'
@@ -26,7 +26,8 @@ import {
     type BillingInterval,
 } from '../lib/billingPeriod'
 import { useBillingPeriodParams } from '../lib/useBillingPeriodParams'
-import { filterInvoiceRows, type InvoiceRowFilter } from '../features/invoices/invoiceRowFilters'
+import { createSearch } from '../lib/search'
+import { filterInvoiceRows, searchInvoiceRows, type InvoiceRowFilter } from '../features/invoices/invoiceRowFilters'
 import { fetchInvoicePeriodOverview } from '../lib/api/invoices'
 import { queryKeys } from '../lib/api/queryKeys'
 import { useAuth } from '../lib/auth'
@@ -94,9 +95,8 @@ export function InvoicesContent() {
 
     const [deleteModalInvoiceId, setDeleteModalInvoiceId] = useState<string | null>(null)
     const [recordPaymentInvoiceId, setRecordPaymentInvoiceId] = useState<string | null>(null)
-    // Row filters narrow one period of one community: never let a filter leak
-    // into another period, community or account.
     const [rowFilter, setRowFilter] = useState<InvoiceRowFilter>(null)
+    const [searchTerm, setSearchTerm] = useState('')
 
     // A dialog targets one community's invoice: reset it on scope change.
     const { isZevScope: isManagedScope, canWriteSelectedCommunity } = useCommunityAccess()
@@ -107,6 +107,7 @@ export function InvoicesContent() {
 
     useEffect(() => {
         setRowFilter(null)
+        setSearchTerm('')
     }, [user?.id, selectedZevId, period.period_start, period.period_end])
 
     const periodOverviewQuery = useQuery({
@@ -196,10 +197,14 @@ export function InvoicesContent() {
     const rowMenuItems = (row: Parameters<typeof getRowMenuItems>[0]) => getRowMenuItems(row).filter(offered)
     const batchAction = recommendedBatchAction && offered(recommendedBatchAction) ? recommendedBatchAction : null
     const batchItems = batchMenuItems.filter(offered)
+    const showBatchActions = isManagedScope && rows.length > 0 && Boolean(batchAction || batchItems.length || rowCounts.pdfs)
 
-    // The filter narrows what the table shows. Batch actions keep reading the
-    // whole period (`rows`), so narrowing the view never narrows an operation.
-    const visibleRows = filterInvoiceRows(rows, rowFilter, getRowWork)
+    // Search and status affect visible rows only. Batch actions use the full period.
+    const repeatedPartyIds = repeatedParties(rows)
+    const search = createSearch(searchTerm)
+    const filtered = rowFilter !== null || !!search.text
+    const matchingRows = searchInvoiceRows(rows, search, repeatedPartyIds)
+    const visibleRows = filterInvoiceRows(matchingRows, rowFilter, getRowWork)
     const recordPaymentInvoice = recordPaymentInvoiceId
         ? rows.find((row) => row.invoice?.id === recordPaymentInvoiceId)?.invoice ?? null
         : null
@@ -227,7 +232,7 @@ export function InvoicesContent() {
                     compact
                 />
 
-                {isManagedScope && rows.length > 0 && (
+                {showBatchActions && (
                     <InvoiceBatchActions
                         recommendedAction={batchAction}
                         menuItems={batchItems}
@@ -277,24 +282,19 @@ export function InvoicesContent() {
                 <PageSkeleton variant="table" />
             ) : periodOverviewQuery.isError && !periodOverviewQuery.data ? (
                 <Notice tone="error" onRetry={() => void periodOverviewQuery.refetch()} isRetrying={periodOverviewQuery.isFetching}>{t('pages.invoices.failed')}</Notice>
-            ) : rows.length === 0 && rowFilter === null ? (
+            ) : rows.length === 0 && !filtered ? (
                 <InvoicesEmptyState canManage={canWriteSelectedCommunity && !!selectedZevId} />
             ) : (
                 <>
-                    <InvoiceRowFilterTabs
+                    <InvoiceRowToolbar
                         counts={rowCounts}
                         activeFilter={rowFilter}
                         onFilterChange={setRowFilter}
-                        summary={rowFilter !== null && (
-                            <p className="muted" role="status">
-                                {visibleRows.length > 0
-                                    ? t('pages.invoices.filters.showing', { shown: visibleRows.length, total: rows.length })
-                                    : t('pages.invoices.filters.noMatches')}{' '}
-                                <button type="button" className="table-inline-link" onClick={() => setRowFilter(null)}>
-                                    {t('pages.invoices.filters.clear')}
-                                </button>
-                            </p>
-                        )}
+                        searchTerm={searchTerm}
+                        onSearchTermChange={setSearchTerm}
+                        shown={filtered ? visibleRows.length : null}
+                        hasSearchMatches={!!search.text && matchingRows.length > 0}
+                        hasBatchActions={showBatchActions}
                     />
 
                     {/* One announcement for all pending rows. */}
@@ -309,7 +309,7 @@ export function InvoicesContent() {
                             getPrimaryRowAction={primaryRowAction}
                             getRowMenuItems={rowMenuItems}
                             getRowWork={getRowWork}
-                            repeatedPartyIds={repeatedParties(rows)}
+                            repeatedPartyIds={repeatedPartyIds}
                         />
                     )}
                 </>
