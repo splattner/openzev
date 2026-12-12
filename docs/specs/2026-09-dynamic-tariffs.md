@@ -1020,9 +1020,11 @@ barrier tests run on PostgreSQL only: SQLite cannot verify row-lock behavior.
 
 ### 12.2 Fixtures
 
-`backend/tariffs/dynamic/testdata/` — see its `README.md`. Two are **real
-captures** taken on 2026-09-11; the BKW one **cannot be re-taken**, because that
-endpoint serves only the current day and keeps no history.
+The [fixture catalogue](../../backend/tariffs/dynamic/testdata/README.md)
+lists the Groupe E and BFE captures. Synthetic UTC feed-in days test all 96
+quarter-hours with both repeated hourly rates and distinct signed prices.
+The [feed-in premium spec](2026-11-feed-in-spot-premium.md) §5.2 documents
+BKW's historical API and restrictions on redistributing its prices.
 
 `zev/management/commands/seed_demo.py::_seed_dynamic_tariff` creates a local
 screenshot fixture on **ZEV STWEG Sonnenhof**:

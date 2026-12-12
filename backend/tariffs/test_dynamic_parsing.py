@@ -2,9 +2,8 @@
 
 No database and no network here: the parser takes a decoded payload and the
 adapters build a URL string, which is the whole point of keeping them pure.
-The fixtures under ``tariffs/dynamic/testdata/`` include real captures, so
-these assert against what the operators actually served rather than against a
-guess about what they might serve.
+The Groupe E grid capture and synthetic UTC feed-in days cover both timestamp
+formats and price changes within an hour.
 """
 
 import copy
@@ -22,6 +21,7 @@ from .dynamic.protocol import (
     discover_components,
     parse_tariff_response as parse_versioned_response,
 )
+from .dynamic.testdata.feed_in import feed_in_day
 from .dynamic.vse_v1 import (
     DynamicTariffResponseError,
     parse_tariff_response,
@@ -103,13 +103,8 @@ def kwh(value) -> list[dict]:
     return [{"unit": "CHF_kWh", "value": value}]
 
 
-class RealCaptureTests(SimpleTestCase):
-    """Against what the two live endpoints actually returned.
-
-    Every operator's endpoint is its own dialect until proven otherwise, so the
-    thing worth testing is not that the parser handles a document we wrote — it
-    is that it handles the ones they sent.
-    """
+class DailyResponseTests(SimpleTestCase):
+    """Read the requested component and preserve each interval's price."""
 
     def test_groupe_e_grid_is_read_including_its_negative_prices(self):
         series = parse_tariff_response(fixture("groupe_e_v2_day"), tariff_type="grid")
@@ -130,18 +125,20 @@ class RealCaptureTests(SimpleTestCase):
         self.assertEqual(len(grid.points), len(integrated.points))
         self.assertNotEqual(grid.points[0].price_chf_per_kwh, integrated.points[0].price_chf_per_kwh)
 
-    def test_bkw_feed_in_is_read_from_utc_timestamps(self):
-        # BKW publishes in UTC where Groupe E publishes local-with-offset. Both
-        # are valid ISO-8601; the parser must not care which it is given.
-        series = parse_tariff_response(fixture("bkw_energyreturn_day"), tariff_type="feed_in")
+    def test_feed_in_is_read_from_utc_timestamps(self):
+        series = parse_tariff_response(feed_in_day(quarter_hourly=False), tariff_type="feed_in")
 
         self.assertEqual(len(series.points), 96)
         self.assertEqual(series.points[0].valid_from.utcoffset(), timedelta(0))
+        self.assertEqual(series.points[0].valid_from, datetime(2026, 9, 10, 22, tzinfo=timezone.utc))
+        self.assertEqual(series.points[-1].valid_to, datetime(2026, 9, 11, 22, tzinfo=timezone.utc))
+        self.assertEqual(
+            [point.price_chf_per_kwh for point in series.points],
+            [Decimal("0.18000") - hour * Decimal("0.00500") for hour in range(24) for _ in range(4)],
+        )
 
-    def test_bkw_feed_in_keeps_its_quarter_hour_prices(self):
-        # The September capture repeats each hourly value four times; the
-        # November capture exposes prices assigned to the wrong quarter-hour.
-        payload = fixture("bkw_energyreturn_quarter_hourly_day")
+    def test_feed_in_keeps_its_quarter_hour_prices(self):
+        payload = feed_in_day(quarter_hourly=True)
         series = parse_tariff_response(payload, tariff_type="feed_in")
         expected = [
             (
@@ -157,17 +154,15 @@ class RealCaptureTests(SimpleTestCase):
             [(point.valid_from, point.valid_to, point.price_chf_per_kwh) for point in series.points],
             expected,
         )
-        # This capture starts on a UTC hour boundary and has four entries per hour.
         prices = [point.price_chf_per_kwh for point in series.points]
+        self.assertEqual(prices[0], Decimal("0.14700"))
+        self.assertEqual(prices[-1], Decimal("-0.15225"))
         for start in range(0, len(prices), 4):
             with self.subTest(hour=series.points[start].valid_from):
-                self.assertGreater(len(set(prices[start:start + 4])), 1)
+                self.assertEqual(len(set(prices[start:start + 4])), 4)
 
     def test_a_component_the_response_does_not_carry_yields_nothing(self):
-        # BKW's energy-return endpoint serves feed_in only. Asking it for grid
-        # is not an error — it is an empty answer, and the caller decides
-        # whether an empty answer where it expected prices is a problem.
-        series = parse_tariff_response(fixture("bkw_energyreturn_day"), tariff_type="grid")
+        series = parse_tariff_response(feed_in_day(quarter_hourly=False), tariff_type="grid")
 
         self.assertEqual(series.points, [])
 

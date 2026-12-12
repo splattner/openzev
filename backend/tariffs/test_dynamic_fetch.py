@@ -27,6 +27,7 @@ from tariffs.dynamic.models import (
     DynamicTariffSource,
     FetchStatus,
 )
+from tariffs.dynamic.testdata.feed_in import feed_in_day
 from tariffs.dynamic.vse_v1 import PricePoint
 from tariffs.importers.remote import TariffFetchError
 from tariffs.tasks import fetch_dynamic_prices_impl, refresh_dynamic_tariff_sources
@@ -675,7 +676,7 @@ class TestRefreshSource:
 
         with mock.patch(
             "tariffs.dynamic.fetch.fetch_tariff_document",
-            side_effect=lambda url: (seen.append(url), (fixture("bkw_energyreturn_day"), "d"))[1],
+            side_effect=lambda url: (seen.append(url), (feed_in_day(quarter_hourly=False), "d"))[1],
         ):
             # Even a backfill cannot ask an exact-URL endpoint for history.
             refresh_source(source, backfill=True, now=datetime(2026, 9, 11, 12, tzinfo=UTC))
