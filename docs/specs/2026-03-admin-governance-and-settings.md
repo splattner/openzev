@@ -140,6 +140,8 @@ The two-factor policy fields `mfa_required`, `mfa_grace_period_days` and `mfa_po
 | `contract_counter` | PositiveIntegerField | `1` | Next participation-contract sequence value; read-only via API |
 | `invoice_language` | CharField(2) | `de` | Choices: `de`, `fr`, `it`, `en` (from `InvoiceLanguage` TextChoices). Used for PDF + contract translation lookups. |
 | `payment_term_days` | PositiveIntegerField | `30` | Days after invoice generation (issue date) until payment is due. Validators: min 1, max 365. The engine uses it to set `Invoice.due_date` at generation. |
+| `scor_enabled` | BooleanField | true for new ZEVs | Generate SCOR references on new invoices using an ordinary CH/LI account. The migration preserves existing values. QR-IBANs always use QRR. |
+| `qr_creditor_number` | CharField(6) | blank | Optional six ASCII digits including leading zeros, supplied by the bank for QRR. |
 | `bank_iban` | CharField(34) | blank | For QR-Rechnung generation; model and API validation normalize whitespace/case and validate the ISO 13616 MOD-97 checksum |
 | `bank_name` | CharField(200) | blank | Informational name of the bank holding the payment account |
 | `vat_mode` | CharField(20) | `not_registered` | Choices `not_registered`, `registered`, `inclusive` (from `VatMode` TextChoices). Drives VAT handling in the billing engine — see `2026-03-tariffs-and-billing-engine.md` §4.8. |
@@ -304,7 +306,7 @@ keys are `invoice_email`, `participant_onboarding`, `email_verification`, `parti
 |---|---|---|---|
 | `/api/v1/zev/zevs/{id}/` | PATCH | `ZevManagementPermission` (a manager of that ZEV, or an admin) | Update writable ZEV settings (§4.3) |
 
-Handled by `ZevViewSet` with `ZevSerializer`. Settings fields (billing_interval, invoice_prefix, invoice_language, payment_term_days, bank_iban, bank_name, vat_mode, vat_number, invoice_rounding, itemize_tariff_bands, email_subject_template, email_body_template, local_tariff_notes, additional_contract_notes, notes) are writable; document counters are read-only (§4.3). `ZevSerializer.validate()` enforces the `vat_mode`/`vat_number` pairing; non-empty IBANs that fail the ISO 13616 MOD-97 checksum are rejected by the shared `BankIbanValidationMixin.validate_bank_iban` (same mixin on `ZevCreateWithOwnerSerializer`, same message as `Zev.clean()`).
+Handled by `ZevViewSet` with `ZevSerializer`. Settings fields (billing_interval, invoice_prefix, invoice_language, payment_term_days, bank_iban, bank_name, scor_enabled, qr_creditor_number, vat_mode, vat_number, invoice_rounding, itemize_tariff_bands, email_subject_template, email_body_template, local_tariff_notes, additional_contract_notes, notes) are writable; document counters are read-only (§4.3). `ZevSerializer.validate()` enforces the `vat_mode`/`vat_number` pairing; non-empty IBANs that fail the ISO 13616 MOD-97 checksum are rejected by the shared `BankIbanValidationMixin.validate_bank_iban` (same mixin on `ZevCreateWithOwnerSerializer`, same message as `Zev.clean()`).
 
 ---
 
@@ -637,7 +639,13 @@ Every validated control carries a `data-zev-field` anchor for focus jumps.
   `participant_invoice_access` (one-sentence helper each; the long
   explanations are in the user guide). *Payment recipient*: bank name (internal
   only) and IBAN, a note that the creditor address on QR-bills is the invoice
-  issuer's, linking to the People tab, and the IBAN hint. *VAT and rounding*:
+  issuer's, linking to the People tab, and the IBAN hint. An ordinary CH/LI IBAN
+  enables **Add a payment reference to new invoices** (SCOR, on for new
+  ZEVs). With a QR-IBAN the saved checkbox stays visible but disabled.
+  QRR applies automatically with an optional six-digit bank prefix.
+  The admin edit dialog shows field errors inline, reserves the banner for
+  other errors and ignores responses from a previous edit session.
+  *VAT and rounding*:
   VAT treatment (`vat_mode`, its explanatory hint only for the fold-in mode),
   VAT number (only when registered) and rounding. An invalid IBAN shows its
   error under the field and focuses it on save.
@@ -660,7 +668,7 @@ Every validated control carries a `data-zev-field` anchor for focus jumps.
   the platform ZEVs tab (the card links admins there).
 
 **Cross-tab validation:** `attemptSave` runs `validateZevForm` over the whole
-draft first (required name/start date, IBAN checksum, required payment term 1–365
+draft first (required name/start date, IBAN checksum, six-digit or blank bank prefix, required payment term 1–365
 integer, VAT number required when registered — mirroring `ZevSerializer`). On failure the
 page sets per-field inline messages (`fieldErrors`, cleared per field on
 edit), navigates to the first invalid field's tab (`ZEV_FIELD_TABS`), and

@@ -266,6 +266,8 @@ export interface Zev {
     invoice_language?: 'de' | 'fr' | 'it' | 'en'
     payment_term_days?: number
     bank_iban?: string
+    scor_enabled?: boolean
+    qr_creditor_number?: string
     bank_name?: string
     vat_mode?: 'not_registered' | 'registered' | 'inclusive'
     vat_number?: string
@@ -299,6 +301,8 @@ export interface ZevInput {
     invoice_language?: 'de' | 'fr' | 'it' | 'en'
     payment_term_days?: number
     bank_iban?: string
+    scor_enabled?: boolean
+    qr_creditor_number?: string
     bank_name?: string
     vat_mode?: 'not_registered' | 'registered' | 'inclusive'
     vat_number?: string
@@ -1523,7 +1527,15 @@ export interface InvoiceReadingImpact {
 export type InvoiceAction =
     | 'approve' | 'mark_sent' | 'send_email' | 'mark_paid' | 'record_payment' | 'correct' | 'adjust' | 'delete'
 
+export interface BatchApprovalResult {
+    approved: number
+    blocked?: { invoice_number: string; reason: string }[]
+}
+
 export interface Invoice {
+    payment_iban?: string
+    payment_reference?: string
+    reference_type?: 'NON' | 'QRR' | 'SCOR'
     id: string
     /** Server modification time, including payment changes, at microsecond precision. */
     updated_at?: string
@@ -1816,6 +1828,14 @@ export interface ReadinessStepMeterGap {
 }
 
 export interface ReadinessStepDetailData {
+    /** Draft invoices with a structured reference that need issuer or recipient addresses. */
+    missing_payment_addresses?: number
+    /** null means the period has no assigned issuer; omitted when the issuer address is complete. */
+    missing_issuer_address?: string | null
+    missing_recipient_addresses?: string[]
+    more_recipient_addresses?: number
+    /** Payable drafts whose approval keeps an account the ZEV no longer uses. */
+    drafts_on_previous_account?: number
     /** metering warn: days missing across the affected points. */
     missing_days?: number
     /** metering warn: affected meters (first three). */

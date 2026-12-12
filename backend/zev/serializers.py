@@ -845,6 +845,10 @@ class ZevCreateWithOwnerSerializer(BankIbanValidationMixin, serializers.Serializ
     )
     bank_iban = serializers.CharField(required=False, allow_blank=True, max_length=34)
     bank_name = serializers.CharField(required=False, allow_blank=True, max_length=200)
+    scor_enabled = serializers.BooleanField(required=False)
+    qr_creditor_number = serializers.CharField(
+        required=False, allow_blank=True, validators=Zev._meta.get_field("qr_creditor_number").validators,
+    )
     vat_mode = serializers.ChoiceField(
         choices=Zev._meta.get_field('vat_mode').choices, required=False
     )

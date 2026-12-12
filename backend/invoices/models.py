@@ -2,12 +2,14 @@ import uuid
 from decimal import Decimal
 
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.db import models
 from django.db.models import DecimalField, OuterRef, Subquery, Sum
 from django.db.models.functions import Coalesce
 from django.utils import timezone
 from zev.models import Zev, Participant, VatMode
 from tariffs.models import SplitKey, TariffCategory
+from .payment_reference import validate_reference
 
 
 class InvoiceStatus(models.TextChoices):
@@ -82,6 +84,13 @@ class Invoice(models.Model):
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     # Unique per ZEV, not globally — see the Meta constraint below.
     invoice_number = models.CharField(max_length=50)
+    # Structured Swiss QR slips use a 21-character CH/LI account.
+    payment_iban = models.CharField(max_length=21, blank=True, editable=False)
+    payment_reference = models.CharField(max_length=27, blank=True, editable=False)
+    reference_type = models.CharField(
+        max_length=4, choices=[("NON", "NON"), ("QRR", "QRR"), ("SCOR", "SCOR")],
+        default="NON", editable=False,
+    )
     zev = models.ForeignKey(Zev, on_delete=models.PROTECT, related_name="invoices")
     participant = models.ForeignKey(Participant, on_delete=models.CASCADE, related_name="invoices")
     period_start = models.DateField()
@@ -163,6 +172,16 @@ class Invoice(models.Model):
     class Meta:
         ordering = ["-period_end", "participant", "id"]
         constraints = [
+            models.UniqueConstraint(
+                fields=["zev", "payment_reference"], condition=~models.Q(payment_reference=""),
+                name="unique_payment_reference_per_zev",
+            ),
+            models.UniqueConstraint(
+                fields=["payment_iban", "payment_reference"], condition=~models.Q(payment_reference=""),
+                name="unique_reference_per_creditor_account",
+                violation_error_code="duplicate_payment_reference",
+                violation_error_message="An invoice already uses this payment reference on this creditor account.",
+            ),
             # Numbering is per-ZEV: each community counts its invoices from 1,
             # so the number only needs to be unique within the ZEV.
             models.UniqueConstraint(
@@ -170,6 +189,13 @@ class Invoice(models.Model):
                 name="unique_invoice_number_per_zev",
             ),
         ]
+
+    def clean(self):
+        validate_reference(self.reference_type, self.payment_reference, self.payment_iban)
+        if self.payment_reference and (
+            not isinstance(self.issuer, dict) or self.issuer.get("iban") != self.payment_iban
+        ):
+            raise ValidationError({"payment_iban": "The creditor account must match the invoice issuer copy."})
 
     def __str__(self):
         return f"Invoice {self.invoice_number} - {self.participant.full_name} ({self.period_start} – {self.period_end})"

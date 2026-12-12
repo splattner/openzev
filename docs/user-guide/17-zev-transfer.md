@@ -153,6 +153,10 @@ highest number imported, so the next billing run cannot mint a number the
 community already has. Importing without the invoice section starts numbering at
 1.
 
+Imported invoices keep their payment references and creditor accounts. If
+the destination already has the same reference on that account, the import
+identifies the affected invoice and rolls back.
+
 ## When an import is rejected
 
 Nothing is created unless **everything** validates. If any entry fails, the whole

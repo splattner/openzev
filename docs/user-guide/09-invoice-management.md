@@ -2,6 +2,8 @@
 
 This guide covers generating, reviewing, and managing invoices for participants.
 
+When paying manually in e-banking, enter the structured reference printed on the invoice’s QR payment slip, if present.
+
 ## Billing Work by Period (Overview)
 
 The manager **Overview** groups billing work into one card per period, oldest
@@ -53,9 +55,12 @@ An unfinished setup never hides behind a green status: with active
 participants but no current meter assignment Overview says nothing is
 billable yet and links to meter assignment. A missing IBAN, and a missing
 issuer or an issuer without a full address, stay visible beside normal period
-work without blocking generation: either way invoices are created without a
-QR bill. The issuer warning links to
+work without blocking generation. The setup warning links to
 [ZEV settings → People & access](02-zev-setup.md#people-and-access-tab).
+
+The approval step flags missing issuers and addresses that need correction.
+It shows up to three recipient names and counts any others. It also counts
+drafts that still use a previous bank account. Regenerate them to use the new one.
 
 Invoice alerts appear in the matching period card: unresolved failed invoice
 emails (a later successful retry clears the item) and overdue sent invoices.
@@ -472,6 +477,9 @@ Click the underlined invoice number in the **Participant** column to view the in
 
 ### Invoice Detail Page
 
+For invoices with a structured reference and a positive amount due, use
+**Copy** beside **Payment reference** to match a bank payment.
+
 The detail page also offers the next invoice action: **Approve** for a draft,
 then **Send email** for an approved invoice. Only one workflow step is offered
 at a time, aligned to the right like the correction action; sent invoices keep **Mark Paid** in the payments card. While email
@@ -535,7 +543,10 @@ Approval locks an invoice and signals that it has been reviewed.
 1. Find the draft invoice in the period overview.
 2. Click **Approve** on its row (or **Approve all** for every draft in the period).
 
-The status changes from `Draft` to `Approved`. Only draft invoices can be approved.
+**Approve all** lists any drafts it could not approve because of payment
+details and explains why. Other drafts proceed. For a structured payment
+slip, check both addresses. The first address line allows 70 characters
+and the city allows 35. Correct the details and approve again.
 
 ## Generating and Managing PDFs
 

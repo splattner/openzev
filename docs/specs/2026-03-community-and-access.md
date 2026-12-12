@@ -1525,6 +1525,8 @@ wizard in either case.
   "grid_operator": "...",
   "bank_name": "...",
   "bank_iban": "...",
+  "scor_enabled": true,
+  "qr_creditor_number": "",
   "owner": {
     "account": null,
     "username": "",
@@ -2247,6 +2249,9 @@ Composite serializer for the creation wizard. Nested:
 Optional scalar fields include `bank_iban` (max 34) and the informational
 `bank_name` (max 200), both `required=False, allow_blank=True` — the wizard
 collects them with the responsible person's details on step 2 (see §7.2).
+The create-with-owner API also accepts optional `scor_enabled` (boolean,
+default true) and `qr_creditor_number` (blank or six ASCII digits).
+The wizard uses the defaults. Managers can edit both in Billing & payment.
 Self-setup goes through `ZevSerializer`
 (all model fields), so the same optional bank fields are accepted there.
 

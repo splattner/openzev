@@ -10,6 +10,7 @@ what a v1 archive contains, and a field removed from the API must not silently
 break every archive already sitting on someone's disk.
 """
 
+# Version 14 preserves structured payment references and creditor settings.
 # Version 13 adds a feed-in tariff's role (base remuneration or add-on).
 # Version 12 preserves feed-in premium tariffs and both source links.
 # Version 11 adds the delivered_documents section: the participant document
@@ -32,8 +33,8 @@ break every archive already sitting on someone's disk.
 # provenance. Version 1 remains readable for static exports and legacy
 # adapter-based dynamic descriptors. An archive naming a version that is not
 # listed here is rejected outright rather than imported half-understood.
-FORMAT_VERSION = 13
-SUPPORTED_FORMAT_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13})
+FORMAT_VERSION = 14
+SUPPORTED_FORMAT_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14})
 
 MANIFEST_NAME = "manifest.json"
 READINGS_DIR = "readings"
@@ -181,6 +182,8 @@ ZEV_FIELDS = (
     "invoice_language",
     "payment_term_days",
     "bank_iban",
+    "qr_creditor_number",
+    "scor_enabled",
     "bank_name",
     "vat_mode",
     "vat_number",
@@ -401,6 +404,9 @@ TARIFF_PERIOD_FIELDS = (
 # today's template, which is why retaining the original bytes needed its own
 # section rather than just letting the next render stand in for it.
 INVOICE_FIELDS = (
+    "payment_iban",
+    "payment_reference",
+    "reference_type",
     "invoice_number",
     "period_start",
     "period_end",

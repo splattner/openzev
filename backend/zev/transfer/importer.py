@@ -227,7 +227,12 @@ class _Collector:
 def _normalise(detail):
     if isinstance(detail, DjangoValidationError):
         if hasattr(detail, "message_dict"):
-            return detail.message_dict
+            messages = detail.message_dict
+            for field, errors in detail.error_dict.items():
+                for index, error in enumerate(errors):
+                    if error.code == "duplicate_payment_reference":
+                        messages[field][index] = UiNotice(messages[field][index], error.code)
+            return messages
         return {"__all__": list(detail.messages)}
     if isinstance(detail, dict):
         return detail
@@ -816,6 +821,8 @@ def _import_invoices(archive, zev, participants_by_archive_id, collector, *, for
 
         try:
             with transaction.atomic():
+                if format_version >= 14 and not {"reference_type", "payment_reference", "payment_iban"} <= fields.keys():
+                    raise DjangoValidationError({"payment_reference": "Missing reference fields in the invoice archive record."})
                 invoice = Invoice(zev=zev, participant=participant, **fields)
                 if invoice.approved_at is None and (
                     invoice.sent_at is not None
@@ -1564,6 +1571,8 @@ def _run_import(archive, manifest, sections, *, owner, name_override, collector,
     zev_fields["name"] = name_override.strip() or zev_fields.get("name") or source_name
     zev_fields.pop("invoice_counter", None)  # set from the imported invoices below
     zev_fields.pop("credit_note_counter", None)  # likewise, from the imported credits
+    # A legacy archive without the setting used unstructured references on ordinary IBANs.
+    zev_fields.setdefault("scor_enabled", False)
 
     # Archives written before vat_mode existed carry only vat_number. Apply the
     # same rule the data migration uses: a number means the source was

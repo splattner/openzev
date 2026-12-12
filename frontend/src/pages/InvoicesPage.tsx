@@ -162,6 +162,7 @@ export function InvoicesContent() {
         getRowMenuItems,
         getRowWork,
         tariffProblem,
+        blockedApprovals,
     } = useInvoiceActions({
         selectedZevId,
         period,
@@ -252,6 +253,17 @@ export function InvoicesContent() {
                             })}
                         </button>
                     </div>
+                </Notice>
+            )}
+
+            {!!blockedApprovals?.length && (
+                <Notice tone="warning">
+                    <strong>{t('pages.invoices.batch.approvalBlocked', { count: blockedApprovals.length })}</strong>
+                    <ul className="m-0">
+                        {blockedApprovals.map(({ invoice_number, reason }) => (
+                            <li key={invoice_number}>{invoice_number} — {reason}</li>
+                        ))}
+                    </ul>
                 </Notice>
             )}
 

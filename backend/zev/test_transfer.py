@@ -373,6 +373,80 @@ class RoundTripTests(TestCase):
             MeterReading.objects.filter(metering_point__zev=imported).count(), 3
         )
 
+    def set_structured_reference(self):
+        invoice = self.source.invoices.get()
+        invoice.payment_iban = self.source.bank_iban
+        invoice.reference_type = "SCOR"
+        invoice.payment_reference = "RF18539007547034"
+        invoice.issuer = {"iban": self.source.bank_iban}
+        invoice.save()
+        return invoice
+
+    def test_structured_reference_round_trip(self):
+        self.source.scor_enabled = True
+        self.source.qr_creditor_number = "001234"
+        self.source.save(update_fields=["scor_enabled", "qr_creditor_number"])
+        invoice = self.set_structured_reference()
+        imported = Zev.objects.get(pk=self._import()["zev_id"])
+        copied = imported.invoices.get()
+        self.assertEqual((copied.reference_type, copied.payment_reference, copied.issuer), (
+            invoice.reference_type, invoice.payment_reference, invoice.issuer,
+        ))
+        self.assertTrue(imported.scor_enabled)
+        self.assertEqual(imported.qr_creditor_number, "001234")
+        self.assertEqual(copied.payment_iban, invoice.payment_iban)
+
+    def test_an_import_cannot_duplicate_a_reference_on_an_existing_account(self):
+        invoice = self.set_structured_reference()
+        raw = export_to_bytes(self.source, ["zev", "participants", "invoices"])
+        with self.assertRaises(ImportFailed) as failure:
+            self._import(raw)
+        self.assertIn("already uses this payment reference", str(failure.exception.errors))
+        self.assertEqual(failure.exception.errors[0]["diagnostics"]["__all__"], [
+            {"code": "duplicate_payment_reference", "params": {}},
+        ])
+        self.assertEqual(Invoice.objects.filter(payment_reference=invoice.payment_reference).count(), 1)
+
+    def test_legacy_settings_without_scor_keep_it_disabled(self):
+        raw = export_and_clear(self.source)
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            settings = json.loads(archive.read("zev.json"))
+        del settings["scor_enabled"]
+        legacy = as_format_version(raw, 13, replace={"zev.json": settings})
+
+        imported = Zev.objects.get(pk=self._import(legacy)["zev_id"])
+        self.assertFalse(imported.scor_enabled)
+
+    def test_archived_payment_data_must_match_the_account_and_issuer(self):
+        self.set_structured_reference()
+        raw = export_and_clear(self.source)
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            row, = json.loads(archive.read("invoices.json"))
+        for changes, expected in [
+            ({"payment_reference": "RF17539007547034"}, "Invalid payment reference"),
+            ({"reference_type": "QRR"}, "Invalid payment reference"),
+            ({"issuer": {"iban": "CH4431999123000889012"}}, "must match"),
+        ]:
+            with self.subTest(changes=changes):
+                altered = rewrite_archive(raw, replace={"invoices.json": [{**row, **changes}]})
+                with self.assertRaises(ImportFailed) as failure:
+                    self._import(altered)
+                self.assertIn(expected, str(failure.exception.errors))
+
+    def test_legacy_reference_fields_can_only_be_absent_in_older_archives(self):
+        raw = export_and_clear(self.source)
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            invoices = json.loads(archive.read("invoices.json"))
+        for field in ("payment_reference", "reference_type", "payment_iban"):
+            del invoices[0][field]
+        without_references = rewrite_archive(raw, replace={"invoices.json": invoices})
+        with self.assertRaises(ImportFailed) as failure:
+            self._import(without_references)
+        self.assertIn("Missing reference fields", str(failure.exception.errors))
+        imported = self._import(as_format_version(without_references, 13))
+        invoice = Invoice.objects.get(zev_id=imported["zev_id"])
+        self.assertEqual((invoice.reference_type, invoice.payment_reference, invoice.payment_iban), ("NON", "", ""))
+
     def test_an_imported_invoice_reports_no_document(self):
         """The PDF does not travel, so its status must not either.
 
@@ -923,6 +997,9 @@ class RejectedArchiveTests(TestCase):
         invoice = {
             "participant_id": participants[0]["id"],
             "invoice_number": "REJ-00001",
+            "reference_type": "NON",
+            "payment_reference": "",
+            "payment_iban": "",
             "reading_impacts": [],
             "period_start": "2026-01-01",
             "period_end": "2026-01-31",

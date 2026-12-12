@@ -255,8 +255,19 @@ The tab has three sections.
 | **Bank name** | Internal reference for the payment account (never printed) | No |
 | **Bank IBAN** | Account participants pay into; without it invoices carry no payment details or QR payment slip. An invalid IBAN is flagged next to the field and keeps you from saving | No |
 
-The QR-Rechnung creditor address is the address of the invoice issuer, taken
-from their record on the People & access tab; the section links there.
+With an ordinary Swiss or Liechtenstein IBAN, **Add a payment reference to new invoices**
+prints an RF reference (SCOR) on the payment slip. Use it to match payments to
+invoices. This option starts enabled for new ZEVs. Existing ZEVs keep their setting.
+
+A QR-IBAN always uses a QR reference (QRR). If your bank gives you a six-digit
+prefix, enter it with any leading zeros.
+
+After a bank change, **Overview** counts drafts that still use the previous
+account. Regenerate those drafts to switch accounts.
+
+A structured reference requires both addresses before approval. Edit the
+issuer’s address under **People & access** and the recipient’s in their
+participant record.
 
 #### VAT and rounding
 

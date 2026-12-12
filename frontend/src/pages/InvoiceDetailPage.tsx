@@ -1,6 +1,7 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom'
+import { CopyButton } from '../components/CopyButton'
 import { PageSkeleton } from '../components/PageSkeleton'
 import { useTranslation } from 'react-i18next'
 import {
@@ -237,6 +238,15 @@ export function InvoiceDetailPage() {
                 </section>
             </div>
 
+            {inv.payment_reference && amountDueChf(inv) > 0 && (
+                <div className="actions-row actions-row-wrap">
+                    <strong id="payment-reference-label">{t('pages.invoiceDetail.paymentReference')}</strong>
+                    <div className="copy-row">
+                        <code>{inv.payment_reference}</code>
+                        <CopyButton labelId="payment-reference-label" value={inv.payment_reference} />
+                    </div>
+                </div>
+            )}
             <InvoiceAppliedCreditsCard invoice={inv} />
             {canWriteInvoice && !inv.needs_data_review && (
                 <InvoiceWorkflowAction key={inv.id} invoice={inv} canManage={canWriteInvoice} onChanged={handleInvoiceChanged} />

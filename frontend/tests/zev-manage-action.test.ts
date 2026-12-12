@@ -45,6 +45,7 @@ const ZEV = {
     zev_type: 'zev',
     grid_operator: '',
     billing_interval: 'monthly',
+    bank_iban: 'CH4431999123000889012',
 } as Zev
 
 vi.mock('../src/lib/api/zev', () => ({
@@ -60,6 +61,10 @@ vi.mock('../src/lib/api/zev', () => ({
 
 vi.mock('../src/lib/api/auth', () => ({
     fetchUsers: () => Promise.resolve([]),
+}))
+
+vi.mock('../src/lib/api/invoices', () => ({
+    fetchEmailTemplate: async () => ({ subject: '', body: '' }),
 }))
 
 vi.mock('../src/lib/appSettings', () => ({
@@ -112,6 +117,39 @@ describe('ZevListPage Manage action', () => {
         })
         expect(mockSetSelectedZevId).toHaveBeenCalledWith('z1')
         expect(mockNavigate).toHaveBeenCalledWith('/')
+    })
+
+    it('focuses the bank prefix and shows the inline validation error before submitting', async () => {
+        vi.mocked(updateZev).mockClear()
+        const { container } = await mount()
+        await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="common.editNamed"]')!.click() })
+        const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
+        const prefix = dialog.querySelector<HTMLInputElement>('input[name="qr_creditor_number"]')!
+        await act(async () => {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(prefix, '12345')
+            prefix.dispatchEvent(new Event('input', { bubbles: true }))
+        })
+        await act(async () => { dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.click() })
+        expect(updateZev).not.toHaveBeenCalled()
+        expect(document.activeElement).toBe(prefix)
+        expect(prefix.getAttribute('aria-invalid')).toBe('true')
+        expect(document.getElementById(prefix.getAttribute('aria-describedby')!)?.textContent)
+            .toBe('pages.zevSettings.validation.qrCreditorNumber')
+    })
+
+    it('shows a rejected bank prefix only beside its field', async () => {
+        vi.mocked(updateZev).mockRejectedValueOnce({
+            isAxiosError: true, response: { data: { qr_creditor_number: ['Invalid prefix'] } },
+        })
+        const { container, flush } = await mount()
+        await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="common.editNamed"]')!.click() })
+        const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!
+        await act(async () => { dialog.querySelector<HTMLButtonElement>('button[type="submit"]')!.click() })
+        await vi.waitFor(async () => {
+            await flush()
+            expect(dialog.querySelector('[data-zev-field="qr_creditor_number"] .field-error')?.textContent).toBe('Invalid prefix')
+        })
+        expect(dialog.textContent?.match(/Invalid prefix/g)).toHaveLength(1)
     })
 
     it('invalidates billing readiness for the edited community', async () => {

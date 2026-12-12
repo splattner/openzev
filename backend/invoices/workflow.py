@@ -81,6 +81,10 @@ class InvoiceWorkflowError(Exception):
         self.user_message: str = message
 
 
+class InvoicePaymentError(InvoiceWorkflowError):
+    """Payment data that must be corrected before issuing an invoice."""
+
+
 def _lock_and_transition(
     invoice, *, allowed_from, to_status, invalid_message, extra_fields=None, guard=None, on_transition=None,
 ):
@@ -145,10 +149,11 @@ def approve_invoice(invoice: Invoice) -> dict:
     Freeze a fresh party copy and clear the PDF reference in one transaction.
     """
     from .document_parties import build_copy
-    from .pdf import delete_stored_pdf
+    from .pdf import delete_stored_pdf, validate_issued_payment
 
     def approval_fields(locked):
         fields = build_copy(locked)
+        validate_issued_payment(locked, **fields)
         if locked.pdf_file:
             storage = locked.pdf_file.storage
             stored_name = locked.pdf_file.name

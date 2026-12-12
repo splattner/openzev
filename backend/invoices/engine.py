@@ -64,6 +64,7 @@ from .band_labels import band_description, translations_for as band_translations
 from .document_parties import build_issuer, build_recipient
 from .charges import CHARGE_SORT_ORDER, ChargeLine, charge_lines_by_participant, pass_through_total
 from .models import Invoice, InvoiceItem, InvoiceStatus
+from .payment_reference import create_invoice_with_reference
 from .overlap import first_replacement_blocker, load_overlaps
 from .rounding import rounding_difference, rounding_step
 from .workflow import apply_open_credits
@@ -2182,7 +2183,9 @@ def generate_invoice(
     if preview:
         return Invoice(**invoice_values)
     invoice_number = zev.next_invoice_number()
-    invoice = Invoice.objects.create(invoice_number=invoice_number, **invoice_values)
+    # Use the same locked bank settings for the issuer and reference.
+    invoice_values["issuer"] = {**invoice_values["issuer"], "iban": zev.bank_iban, "bank_name": zev.bank_name}
+    invoice = create_invoice_with_reference(invoice_number=invoice_number, **invoice_values)
     # ─── 9. Create line items ─────────────────────────────────────────────
     items = []
     for payload in sorted(item_payloads, key=lambda entry: (_build_sort_order(entry["tariff"]), entry["tariff"].name.lower())):
