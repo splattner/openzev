@@ -1,14 +1,11 @@
 # Platform Administration
 
-> This guide retains its historical filename (`14-admin-console.md`) and old
-> anchor links; the product term is now **Platform**.
-
-This guide covers all administration features available to users with the **Admin** role. The platform tooling lives in the sidebar under **Platform** (routes `/admin/*`). While there, every page shows **Platform administration** above its title and no community is displayed or chosen — re-enter a community via **Overview → ZEVs → Manage** (your previously selected community is preserved).
-
-The Platform group has four entries (hubs with tabs-as-routes):
+Admins can open **Platform** in the sidebar. These pages apply across communities.
+To resume work in a community, choose **Overview → ZEVs → Manage**.
+OpenZEV remembers your previous selection.
 
 - **Overview** (`/admin`) — KPIs · ZEVs · All invoices · Dynamic price sources · Platform audit log · System health
-- **Accounts** (`/admin/accounts`) — Users · API keys
+- **Accounts** (`/admin/accounts`) — Users · Tokens & keys
 - **Templates** (`/admin/templates`) — PDF templates · Email templates
 - **Settings** (`/admin/system-settings`) — Regional Settings · Functions · OAuth · Security · VAT · Backup
 
@@ -19,15 +16,13 @@ Overview tabs. Legacy routes (`/admin/audit-logs`, `/admin/api-keys`,
 For general role information, see [Roles and Permissions](11-roles-and-permissions.md).
 
 Each Overview tab describes its platform-wide scope. The invoice-status
-summary links to **All invoices**, and email statistics links to **System
-health**. Your selected community is preserved when you open these views.
+summary links to **All invoices** and the email statistics link to **System
+health**. Opening these views preserves your community selection.
 
 In the ZEV, account, OAuth-provider and VAT-rate lists, the pencil is **Edit**
 and the bin is **Delete** where deletion is offered. Use **⋯** for more actions.
 
 ## ZEV Management
-
-Admins can view and manage all ZEVs in the system.
 
 1. Go to **Platform → Overview → ZEVs**
 2. The list shows all ZEVs with their name, type, responsible person, and status. A
@@ -38,7 +33,7 @@ Admins can view and manage all ZEVs in the system.
 
 ### Creating a ZEV (with Responsible Person Wizard)
 
-Admins can create a ZEV together with a new responsible-person account in one wizard:
+Create a ZEV and assign a new or existing account to manage it.
 
 1. Click **New ZEV**
 2. **Step 1** — fill in ZEV details (name, start date, type, billing interval, etc.).
@@ -53,15 +48,15 @@ Admins can create a ZEV together with a new responsible-person account in one wi
    Skipping the IBAN leaves the **Missing or invalid IBAN** list
    badge and the Overview QR warning until the fields are filled under
    ZEV Settings → Billing & payment
-4. **Step 3** — optionally add initial metering points for the responsible person
+4. **Step 3** — add at least one metering point for the responsible person
 5. **Step 4** — review, then click **Create ZEV**
 
-The system creates the ZEV, the responsible-person account — the ZEV's manager —
-with a temporary password, its participant record (the issuer of the ZEV's
-invoices and contracts), and the listed metering points. The temporary password is shown once at the end — pass it on
-to the responsible person, who sets their own password at first sign-in. For an
-existing account nothing is created, so no password is shown: the person signs
-in as before.
+OpenZEV creates the community, a participant record for the issuer and the listed
+metering points. The issuer’s account can manage the community.
+
+For a **new account**, copy the temporary password shown once at the end and pass it
+to the responsible person. They choose their own password at first sign-in.
+An **existing account** keeps its sign-in details.
 
 Admins can also create a bare ZEV (without the wizard) through the API. Nobody
 manages it until an admin grants access in **ZEV Settings → People & access**.
@@ -200,8 +195,8 @@ that omit the verification claim, and stop login through private, HTTP, or
 redirecting endpoints. Already-linked identities bypass the provisioning claim
 check, but still need reachable, allowed endpoints. Review the provider's final
 HTTPS URLs and the trust option before upgrading, and verify that an admin has
-a working alternative login. Compose deployments pass
-`OAUTH_ALLOW_PRIVATE_HOSTS=True` through `backend/.env`; Helm deployments use
+a working alternative login. For Compose, set
+`OAUTH_ALLOW_PRIVATE_HOSTS=True` in `.env` (`backend/.env` for a source build). Helm deployments use
 `backend.extraEnv.OAUTH_ALLOW_PRIVATE_HOSTS: "True"`. The private-host option
 applies to every provider and does not permit production HTTP.
 
@@ -244,7 +239,7 @@ billing-relevant, and destructive actions.
 **Technical filters** disclosure below the toolbar for action type, target type
 and target ID. Search matches summary, target and action type, ignoring case. Use up to
 50 characters. All text filters apply with **Enter** or by leaving the field.
-Switching communities in **Community → Settings → Audit log** clears search;
+Switching communities in **Setup → Settings → Audit log** clears search;
 the platform community filter preserves it. **Clear filters** discards unfinished
 text. Events are read-only.
 If the list is rate-limited, wait for the indicated time before retrying; see

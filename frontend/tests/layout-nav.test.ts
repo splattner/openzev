@@ -31,11 +31,8 @@ vi.mock('../src/lib/api/auth', () => ({
     fetchUsers: vi.fn(() => Promise.resolve([])),
 }))
 
-// Feasibility nav link visibility is gated by this flag (default off) —
-// on here so the existing "admin/owner sees the link" assertions still
-// exercise the rest of the nav rather than this one gate. The gate itself
-// is covered by tests/feasibility-enabled.test.ts and the backend's
-// TestFeasibilityCalculatorGate.
+// Enable the calculator for navigation tests. The feature flag has separate coverage in
+// feasibility-enabled.test.ts.
 vi.mock('../src/lib/api/feasibility', () => ({
     fetchFeasibilityCalculatorEnabled: vi.fn(() => Promise.resolve(true)),
 }))
@@ -222,7 +219,6 @@ describe('role navigation (see docs/specs/2026-03-community-and-access.md §9.3)
             '/admin/pdf-templates',
             '/admin/email-templates',
             '/admin/audit-logs',
-            // Audit log moved into the ZEV settings hub (phase 3).
             '/audit-logs',
         ]) {
             expect(page.hasHref(href)).toBe(false)
@@ -315,7 +311,6 @@ describe('role navigation (see docs/specs/2026-03-community-and-access.md §9.3)
         mockSession(persona)
         const page = await renderLayout()
         expect(page.hasHref('/metering/chart')).toBe(true)
-        // Imports moved into the metering hub (phase 3): no standalone link.
         expect(page.hasHref('/metering/imports')).toBe(false)
         expect(page.hasHref('/dashboard')).toBe(true)
         expect(page.hasHref('/billing/invoices')).toBe(true)
@@ -414,8 +409,7 @@ describe('role navigation (see docs/specs/2026-03-community-and-access.md §9.3)
         for (const href of ['/reports', '/documents', '/metering/imports', '/participants', '/tariffs', '/zev-settings', '/audit-logs', '/admin']) {
             expect(page.hasHref(href)).toBe(false)
         }
-        // "My consumption" folded into the participant dashboard (phase 2):
-        // no separate nav entry, deep link still works.
+        // The old consumption link still works from outside the navigation.
         expect(page.html()).not.toContain('nav.myConsumption')
         page.unmount()
     })

@@ -31,25 +31,18 @@ export function LoginPage() {
         staleTime: 60_000,
     })
 
-    // Login state
     const [email, setEmail] = useState('')
     const [password, setPassword] = useState('')
     const [error, setError] = useState<string | null>(null)
     const [loading, setLoading] = useState(false)
     const [oauthLoading, setOauthLoading] = useState<string | null>(null)
     const [passkeyLoading, setPasskeyLoading] = useState(false)
-    // Feature-detected, never sniffed: hide the button where the browser has no
-    // WebAuthn rather than offering something that cannot work.
     const passkeySupported = isPasskeySupported()
 
-    // Second step of a two-factor login (spec 2026-09-two-factor-authentication.md
-    // §5.1). Set once the password step reports mfa_required; the form below
-    // swaps to a code entry in place of the password fields.
     const [pendingMfa, setPendingMfa] = useState<{ mfaToken: string; methods: ('totp' | 'recovery_code')[] } | null>(null)
     const [mfaCode, setMfaCode] = useState('')
     const [preferRecovery, setPreferRecovery] = useState(false)
-    // A passkey-only account has no authenticator app, so the form can only
-    // take a recovery code (challengeInput decides, from what the server offered).
+    // Passkey-only accounts can complete this challenge only with a recovery code.
     const mfaInput = challengeInput(pendingMfa?.methods ?? ['totp', 'recovery_code'], preferRecovery)
     const useRecoveryCode = mfaInput.recovery
 
@@ -74,16 +67,12 @@ export function LoginPage() {
             registrationStatus.current?.closest<HTMLElement>('[role="dialog"]')?.focus()
         }
     }, [registrationSucceeded])
-    // Fail closed: if the registration-enabled request is missing, errored, or
-    // blocked, do not advertise self-registration. The backend still enforces
-    // the flag, so this only affects UI/operational correctness.
+    // Show registration only after the server explicitly enables it.
     const selfRegistrationEnabled = featureFlagsQuery.data === true
 
     const oauthProviders = oauthProvidersQuery.data ?? []
 
-    // A failed OAuth login redirects back here with ?oauth_error=<slug>. Until
-    // this ran, every one of those slugs was dropped silently and the user was
-    // returned to the login form with no explanation at all.
+    // Show the OAuth error once and clear it from the URL.
     const [searchParams, setSearchParams] = useSearchParams()
     const handledOauthError = useRef(false)
     useEffect(() => {
@@ -201,7 +190,6 @@ export function LoginPage() {
     return (
         <div className="login-shell">
             <div className={`login-split${selfRegistrationEnabled ? '' : ' login-split-single'}`}>
-                {/* Left: sign-in card */}
                 {pendingMfa ? (
                     <form className="card login-card" onSubmit={handleMfaSubmit}>
                         <div className="login-brand">
@@ -358,7 +346,6 @@ export function LoginPage() {
                     </form>
                 )}
 
-                {/* Right: register panel */}
                 {selfRegistrationEnabled && (
                     <div className="login-register-panel">
                         <div className="login-register-inner">

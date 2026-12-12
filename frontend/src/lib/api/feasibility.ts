@@ -2,11 +2,8 @@ import type { FeasibilityInput, FeasibilityPrefill, FeasibilityResult } from '..
 import { api } from './client'
 
 /**
- * Whether the feasibility calculator is on — checked by any authenticated
- * role (not just admins), so this is the minimal boolean endpoint, mirroring
- * `fetchRegistrationEnabled`. Off by default; disabled in the sidebar and
- * the calculator page when this is false, and enforced again server-side on
- * the calculate/prefill endpoints regardless of what the client renders.
+ * Any signed-in user can read the calculator flag. The server also enforces it on calculations
+ * and prefill requests.
  */
 export async function fetchFeasibilityCalculatorEnabled(): Promise<boolean> {
   const { data } = await api.get<{ enabled: boolean }>('/feasibility/enabled/')

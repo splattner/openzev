@@ -12,16 +12,8 @@ import { Notice } from '../components/Notice'
 type Step = 'signing-in' | 'mfa-required' | 'error'
 
 /**
- * Consume a one-time sign-in link and land in the participant portal.
- *
- * Mounted outside `ProtectedRoute`: the visitor has no session yet, and this
- * page is how they get one. On success the app takes over as an ordinary
- * participant session, with ordinary participant scoping — nothing about the
- * link survives into what they can see.
- *
- * A participant may have enrolled in two-factor authentication (spec
- * 2026-09-two-factor-authentication.md §5.4 door 5) — the link is still
- * honoured, but a code is required before it hands over a session.
+ * Exchange a single-use link outside ProtectedRoute. If the account uses two-factor
+ * authentication, complete the challenge before starting the participant session.
  */
 export function MagicSignInPage() {
     const { t } = useTranslation()
@@ -35,8 +27,7 @@ export function MagicSignInPage() {
     const [mfaError, setMfaError] = useState<string | null>(null)
     const [mfaLoading, setMfaLoading] = useState(false)
 
-    // A one-time token must be spent once. React 18 mounts twice in StrictMode,
-    // and a second POST would consume the session the first one just created.
+    // Guard the single-use token against duplicate effects in StrictMode.
     const consumed = useRef(false)
 
     useEffect(() => {

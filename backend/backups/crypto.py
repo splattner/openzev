@@ -1,36 +1,24 @@
-"""Encryption for backup artifacts and stored destination secrets.
+"""Encrypt backup files and destination secrets (ADR 0024).
 
-Everything here hangs off ``settings.BACKUP_ENCRYPTION_KEYS``, a dedicated,
-rotatable key list that is deliberately independent of
-``MFA_ENCRYPTION_KEYS`` and ``SECRET_KEY`` — see ADR 0024. The first key
-encrypts; every key can decrypt, so a rotation is: add the new key first, take
-fresh backups, retire the old key once no retained archive or stored
-destination secret still needs it.
-Whether an empty list still permits plaintext is creation policy
-(``settings.BACKUP_REQUIRE_ENCRYPTION``, enforced by
-``ensure_backup_creation_allowed``).
+``BACKUP_ENCRYPTION_KEYS`` is independent of the MFA and Django keys. The
+first key encrypts and all keys can decrypt. Rotate by prepending a key and
+taking fresh backups. Keep each old key until no retained archive or stored
+destination secret needs it. ``ensure_backup_creation_allowed`` enforces
+``BACKUP_REQUIRE_ENCRYPTION``.
 
-Two different things are encrypted, with keys derived from the same
-configured string under different HKDF ``info`` labels so a value encrypted
-for one purpose can never be presented as the other:
+Distinct HKDF labels separate Fernet keys for short destination secrets
+from AES-256-GCM keys for archives. Encrypt archives in authenticated
+chunks to bound memory use.
 
-* **Destination secrets** (an S3 secret access key stored on a
-  ``BackupDestination`` row) — short, so Fernet is fine.
-* **Archives** — arbitrarily large, so they are encrypted as a stream in
-  authenticated chunks (AES-256-GCM). Fernet needs the whole message in
-  memory to encrypt or decrypt and cannot be used here.
+Encrypted archive layout::
 
-Envelope layout of an encrypted archive::
-
-    b"OZBK1"                          5-byte magic
-    <uint32 header length><header>    JSON: algorithm, key fingerprint,
-                                      chunk size, nonce prefix
+    b"OZBK1"                             5-byte magic
+    <uint32 header length><header>       JSON containing algorithm, fingerprint,
+                                         chunk size and nonce prefix
     (<uint32 length><ciphertext+tag>)*   one per chunk
 
-Each chunk's associated data binds its position (a counter) and whether it is
-the last one, plus a digest of the header. Reordering, dropping or truncating
-chunks, or editing the header, therefore fails authentication instead of
-quietly yielding a shorter archive.
+Each chunk authenticates its index, final-chunk flag and the header digest.
+This detects reordered, missing or truncated chunks and header changes.
 """
 
 from __future__ import annotations

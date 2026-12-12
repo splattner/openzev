@@ -1,9 +1,7 @@
-"""In-app notifications (SPEC-2026-11-notification-center).
+"""Store each notification as an event for one account and community.
 
-A notification is an *event* addressed to one account about one ZEV. It stores
-the event type and a small payload, never rendered text: the frontend renders
-it in the viewer's language, and no personal data is copied into a row that
-outlives its source.
+The frontend renders the payload in the viewer’s language. Keep personal
+data out of payloads that can outlive the original record.
 """
 
 import uuid

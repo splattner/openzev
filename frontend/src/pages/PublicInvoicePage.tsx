@@ -38,16 +38,8 @@ export function PublicInvoicePage() {
         retry: false,
     })
 
-    // The document has one language, and the payload names it. Everything the
-    // reader is holding — the line-item descriptions the engine wrote, the
-    // labels baked into the chart SVGs — is in it, so translating the frame
-    // around them into the browser's locale would print an English "Grid fees"
-    // heading over German line items.
-    //
-    // `getFixedT` rather than `changeLanguage`: the app persists a language
-    // change to localStorage and re-renders every mounted tree, so switching
-    // globally would leave this visitor's whole app in the ZEV's language long
-    // after they closed the invoice. This binds one page, and nothing else.
+    // Match the invoice's line items and SVG labels. getFixedT scopes the language to this page.
+    // A global language change would persist the community's preference in the reader's browser.
     const language = data?.language
     const t = useMemo(
         () => (language ? i18n.getFixedT(language) : tBrowser),

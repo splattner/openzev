@@ -1,32 +1,11 @@
-"""
-Django management command: python manage.py fetch_grid_operators
+"""Refresh ``zev/data/grid_operators.json`` from ElCom's LINDAS tariff data.
 
-Refreshes ``zev/data/grid_operators.json`` from ElCom's electricity-tariff cube
-on the federal LINDAS platform. Run it once per tariff year; the result is
-committed, so nothing queries LINDAS at request time (see zev.grid_operators
-for why).
+Run ``python manage.py fetch_grid_operators`` each tariff year and commit the
+fixture. The minimum counts for operators, tariff URLs and postal codes
+prevent an incomplete query result from replacing a good fixture.
 
-The operator set shrinks slowly as Swiss utilities merge — 618 in 2019, 553 in
-2026 — so a sudden large drop means the query or the cube changed, not that a
-hundred utilities dissolved. ``--min-operators`` fails the command rather than
-writing a truncated fixture over a good one. ``--min-tariff-urls`` and
-``--min-postal-codes`` guard the two additions below the same way.
-
-Two things beyond the operator list are captured here, both used only as
-*suggestions* — see ``zev.grid_operators`` for why neither is trusted enough
-to write into a ``Zev`` without the owner confirming it:
-
-- ``tariff_url``: ElCom's ``urltr`` dimension, "URL for machine-readable
-  tariffs" — the Art. 7b address the VSE importer consumes. It is free text a
-  human typed into a form, not a validated URL: about a tenth of the raw
-  values have no scheme (``www.example.ch``), and it drifts — an operator's
-  own re-upload can move the file to a new address before ElCom's copy is
-  refreshed. ``_normalise_tariff_url`` fixes the first problem; nothing here
-  can fix the second, which is why the frontend must fetch the URL before
-  offering to save it, never write it straight from this fixture.
-- ``postal_codes``: a postal code to operator id(s) map, so a ZEV can be
-  offered a suggested operator from its own postal code instead of a flat
-  553-entry list.
+``normalise_tariff_url`` supplies missing schemes. The resulting URLs and
+postal-code matches still need confirmation (see ``zev.grid_operators``).
 """
 from __future__ import annotations
 

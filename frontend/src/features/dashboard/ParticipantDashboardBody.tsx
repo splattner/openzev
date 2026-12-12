@@ -131,7 +131,6 @@ export function ParticipantDashboardBody({ interval, period, onPeriodChange, per
                         />
                     </section>
                     {summary.zev_has_behind_meter_generation && <p className="muted">{t('behindMeter.zevNote')}</p>}
-                    {/* The own system's figures are on My energy system; this note stands where they used to be. */}
                     {summary.has_behind_meter_generation && (summary.gross_energy || energyData.canConnect) && (
                         <OwnSystemNote period={period} />
                     )}

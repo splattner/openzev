@@ -116,7 +116,7 @@ nav:
       - Your Own Energy Data: 20-energy-data.md
       - Tariff Configuration: 07-tariff-configuration.md
   - Billing and Invoicing:
-      - How Allocation and Billing Works: 08-billing-allocation-explained.md
+      - How Energy Allocation and Billing Work: 08-billing-allocation-explained.md
       - Invoice Management: 09-invoice-management.md
       - Email Configuration: 10-email-configuration.md
   - Administration:

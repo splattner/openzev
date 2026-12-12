@@ -1,11 +1,6 @@
-"""Providers: how a source's data reaches OpenZEV (SPEC §6.1).
-
-A pull provider verifies a credential and, from PR 3 on, fetches intervals. The
-push provider has no entry here: it delivers through the ingest endpoint.
-
-A provider module registers itself on import (``solar_manager``); ``MeteringConfig.ready()`` imports it. Creating a
-source for a provider that is not registered is refused, so a half-built
-integration cannot be connected.
+"""Pull providers verify credentials and fetch intervals (spec §6.1).
+``MeteringConfig.ready()`` imports provider modules to register them before
+sources can be created. Push sources use the ingest endpoint directly.
 """
 
 from __future__ import annotations

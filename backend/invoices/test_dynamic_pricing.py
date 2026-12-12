@@ -1,18 +1,7 @@
-"""Pricing an energy tariff from a fetched dynamic series.
+"""Test dynamic prices through DynamicSeries, TariffResolver and invoice generation.
 
-Three layers: ``tariffs.pricing.DynamicSeries`` (a bisectable view over stored points, no
-Django test client involved), ``TariffResolver.price_at`` (the one funnel
-every engine call site reads from, static or dynamic), and an end-to-end
-``generate_invoice`` run — the same integration shape
-``test_engine_pricing.py`` uses for HT/NT, but with a fetched series standing
-in for the bands.
-
-The one behaviour worth stating up front: a static tariff with no matching
-band bills zero, silently — that is existing, unrelated behaviour and stays.
-A *dynamic* tariff with no price for a reading raises instead. The two must
-never be confused, because "no price" means something different for each:
-for a static tariff it is normal (an operator's bands need not cover every
-hour); for a dynamic one it means the fetched series has a hole.
+An uncovered hour on a static tariff can legitimately cost zero. A missing
+price in a dynamic series is a data gap and must raise an error.
 """
 
 from datetime import date, datetime, timedelta, timezone

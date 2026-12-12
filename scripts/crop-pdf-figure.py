@@ -1,15 +1,8 @@
 #!/usr/bin/env python3
-"""Crop a generated PDF down to its line-item table, for a release-note figure.
+"""Crop the line-item table from a rendered invoice for the release notes.
 
-A screenshot of a whole A4 invoice is unreadable at the width a release note
-gets. What the reader needs is the part that changed, at full size — and it
-should come from the real PDF rather than from the HTML behind it, so the
-figure shows what actually lands in a participant's inbox.
-
-The table is found rather than measured by hand: our PDF templates draw it
-under a full-width dark header bar, so the first such bar below the letterhead
-is the top, and the table ends where a sustained run of blank rows begins.
-Pass --box to override when that assumption does not hold.
+The first wide dark bar below the letterhead marks the table header.
+A run of blank rows marks the end. Use --box for other layouts.
 
 Usage:
   scripts/crop-pdf-figure.py invoice.pdf --out docs/release-notes/screenshots/1.9.0-x.png

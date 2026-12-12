@@ -56,12 +56,8 @@ function activeOn(row: ZevPartyRole, day: string): boolean {
 }
 
 /**
- * ZEV settings → Parties (#761, SPEC-2026-10-zev-parties §8.3): whom the
- * community's documents are from (issuer), who represents it toward the grid
- * operator, who owns the land, and the contacts that are not participants.
- * Roles are dated: a change takes effect from a day and ends the previous
- * holder the day before, so documents dated earlier keep naming the earlier
- * holder.
+ * Manage the ZEV's issuer, representative, landowners and contacts. When a role changes hands,
+ * end the previous term the day before the new one starts (ZEV parties §8.3).
  */
 export function ZevPartiesSection({ zevId, canManage }: Props) {
     const { t } = useTranslation()

@@ -1,27 +1,20 @@
-"""Gross-energy figures from supplementary readings: the one definition.
+"""Compute gross energy from measured supplementary flows (ADR 0030).
 
-Every statistics surface reads supplementary data through this module and
-nowhere else (ADR 0030). The official meter is never consulted here: numerator
-and denominator of each rate come from one consistent measurement (the
-participant's own system), and the meter is used only for reconciliation.
+Use one measurement system for both sides of each rate. Official meter
+data belongs in reconciliation. Vendor-derived fields can disagree even
+without a battery, and imports and exports can occur in the same interval.
 
-Per 15-minute interval *i*::
+Per quarter hour::
 
-    self_consumption_i = min(max(production_i - export_i, 0), production_i, consumption_i)
+    self_i = min(max(production_i - export_i, 0), production_i, consumption_i)
 
-Over a window::
+Over the requested window::
 
-    self_consumption_kwh   = sum(self_consumption_i)
-    self_sufficiency_rate  = clamp(1 - sum(import_i) / sum(consumption_i), 0, 1)
-    self_consumption_rate  = sum(self_consumption_i) / sum(production_i)
+    self_consumption_kwh = sum(self_i)
+    self_sufficiency_rate = 100 * clamp(1 - sum(import_i) / sum(consumption_i), 0, 1)
+    self_consumption_rate = 100 * sum(self_i) / sum(production_i)
 
-The vendor's own derived fields are deliberately not used: Solar Manager's
-``cPvWh`` and ``scWh`` disagree without a battery, and it reports import and
-export in the same interval, so only the measured flows are stored.
-
-Which intervals count (SPEC §4.4): those inside a window in which the source's
-participant held the metering point *personally*, between the source's
-``covers_from`` and ``synced_through``, and inside the requested window.
+Count only personal assignment periods between ``covers_from`` and ``synced_through``.
 """
 
 from __future__ import annotations
@@ -130,22 +123,15 @@ def gross_energy(
     bucket_key: Callable[[datetime], object] | None = None,
     min_coverage: float | None = None,
 ) -> dict | None:
-    """Gross energy figures for the given participants over ``[start, end)``.
+    """Sum participant energy over ``[start, end)``, including disconnected sources.
 
-    Returns ``None`` when no source of theirs expects data in the window (no
-    source, or one that has not ingested anything there). Otherwise the
-    ``GrossEnergy`` shape of the spec (§5.1): kWh sums, the two rates, the
-    coverage and the covered range. Rates are ``None`` with a
-    ``rates_withheld_reason`` when there is no data or the coverage is below
-    ``min_coverage`` (default ``SETTINGS.SUPPLEMENTARY_MIN_COVERAGE``).
+    The caller checks permissions and feature availability. Return ``None`` when
+    no source expects data. Otherwise report kWh, coverage, covered range and
+    the earliest-created contributing provider. Withhold rates and explain why
+    in ``rates_withheld_reason`` for missing or insufficient data. ``min_coverage``
+    defaults to ``settings.SUPPLEMENTARY_MIN_COVERAGE``.
 
-    The caller decides whether the feature is enabled and which participants
-    may see the figures; this function only computes. ``bucket_key`` maps an
-    interval start to a bucket label; when given, a ``timeline`` is returned.
-    A disconnected source still counts: its stored history is real.
-
-    Several sources (one participant, several flagged meters) are summed. The
-    reported ``source_provider`` is that of the earliest-created source.
+    Pass ``bucket_key`` to group interval starts into a timeline.
     """
     if min_coverage is None:
         min_coverage = settings.SUPPLEMENTARY_MIN_COVERAGE

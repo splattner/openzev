@@ -1,24 +1,11 @@
-"""
-Django management command: python manage.py generate_metering_data
+"""Generate sample readings by meter ID or UUID.
 
-Generates realistic sample metering data for a given metering point.
+The default interval is 15 minutes. Bidirectional meters use net metering
+automatically. For a consumption meter behind solar, add ``--net-metering``.
 
-Examples:
-  # 30 days of consumption at 15-min intervals
-  python manage.py generate_metering_data MP_UUID consumption \
-      --start 2026-01-01 --days 30 --interval 15min
-
-  # 90 days of production (solar) at hourly intervals
-  python manage.py generate_metering_data MP_UUID production \
-      --start 2026-01-01 --days 90 --interval hourly
-
-  # 60 days of bidirectional data at 15-min intervals (net metering auto-enabled)
-  python manage.py generate_metering_data MP_UUID bidirectional \
-      --start 2026-01-01 --days 60 --interval 15min
-
-  # Consumption meter behind a solar system (grid connection meter)
-  python manage.py generate_metering_data MP_UUID consumption \
-      --start 2026-01-01 --days 30 --net-metering
+    python manage.py generate_metering_data MP_UUID consumption --start 2026-01-01 --days 30
+    python manage.py generate_metering_data MP_UUID production --start 2026-01-01 --days 90 --interval hourly
+    python manage.py generate_metering_data MP_UUID bidirectional --start 2026-01-01 --days 60
 """
 import math
 import random
@@ -42,27 +29,19 @@ INTERVAL_MINUTES = {
 
 
 def _solar_factor(hour: float, day_of_year: int) -> float:
-    """Realistic solar production curve: bell-shaped around noon, seasonal."""
+    """Model a solar production peak at 13:00 with seasonal and cloud variation."""
     if hour < 6 or hour > 20:
         return 0.0
-    # Bell curve peaking at 13:00 (solar noon offset)
     peak_hour = 13.0
     spread = 3.5
     bell = math.exp(-((hour - peak_hour) ** 2) / (2 * spread**2))
-    # Seasonal factor: higher in summer (day ~172), lower in winter (day ~355/0)
     seasonal = 0.4 + 0.6 * max(0, math.sin(math.pi * (day_of_year - 80) / 365))
-    # Random cloud variance
     cloud = random.uniform(0.6, 1.0)
     return bell * seasonal * cloud
 
 
 def _consumption_factor(hour: float, weekday: int) -> float:
-    """
-    Realistic household consumption curve.
-    Morning and evening peaks, lower overnight and midday.
-    Weekend has a slightly different pattern (more midday usage).
-    """
-    # Base overnight (low)
+    """Model morning and evening peaks with higher midday demand on weekends."""
     base = 0.15
     if weekday >= 5:  # weekend
         if 8 <= hour < 12:
@@ -81,7 +60,6 @@ def _consumption_factor(hour: float, weekday: int) -> float:
         elif 17 <= hour < 22:
             base = 0.6 + 0.3 * math.sin(math.pi * (hour - 17) / 5)
 
-    # Random household variance
     return base * random.uniform(0.7, 1.3)
 
 

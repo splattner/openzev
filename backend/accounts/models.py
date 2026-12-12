@@ -285,17 +285,11 @@ TOTP_VALID_WINDOW = 1
 
 
 class TotpDevice(models.Model):
-    """A user's authenticator-app second factor (RFC 6238 TOTP).
+    """Each account can register one authenticator app (RFC 6238 TOTP)
+    and multiple passkeys (``WebAuthnCredential``).
 
-    One device per user — a second authenticator app is not a meaningfully
-    different factor, and the multi-device handling it would need is not
-    worth the surface. Compare ``WebAuthnCredential`` (spec §4.2, added in a
-    later PR), which deliberately does allow several per user.
-
-    The secret is the one field in this feature that needs *reversible*
-    encryption: verification recomputes the code from it, so it cannot be
-    hashed the way ``ApiKey`` or ``MfaRecoveryCode`` are. See
-    ``accounts.mfa_crypto`` and ADR 0021 for why the key is not ``SECRET_KEY``.
+    Verification recomputes codes from the secret, so it needs reversible
+    encryption. See ``accounts.mfa_crypto`` and ADR 0021 for key separation.
     """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

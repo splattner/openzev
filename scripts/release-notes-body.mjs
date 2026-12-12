@@ -1,28 +1,6 @@
 #!/usr/bin/env node
-// Build the GitHub release body for a version: the hand-written notes from
-// docs/release-notes/<version>.md, then "## Full change list", then
-// release-please's generated body.
-//
-// Two things here are easy to get wrong by hand and are the reason this is a
-// script rather than a step in the skill's prose:
-//
-//   1. The state block. `<!-- release-notes-state ... -->` is bookkeeping for
-//      the `continue` mode and must never reach the published release.
-//
-//   2. Image paths. A release body has no file context, so GitHub resolves a
-//      relative path against the *repository root* at the release's tag —
-//      while the same markdown file in the repo resolves it against
-//      docs/release-notes/. The two cannot both be satisfied by one path, and
-//      a `../` path is resolved wrongly in a release body (the `..` eats the
-//      tag ref). So the draft keeps repo-correct relative paths for review,
-//      and this rewrites them to absolute raw URLs pinned to the tag, which
-//      render identically everywhere and survive the body being copied
-//      elsewhere.
-//
-// Usage:
-//   node scripts/release-notes-body.mjs <version> --generated <file> [--repo owner/name]
-//
-// Writes the combined body to stdout.
+// Write the hand-written release notes followed by release-please's change list to stdout.
+// Usage: node scripts/release-notes-body.mjs <version> --generated <file> [--repo owner/name]
 
 import fs from 'fs'
 import path from 'path'
@@ -56,10 +34,11 @@ if (!generatedPath || !fs.existsSync(generatedPath)) {
 
 let notes = fs.readFileSync(notesPath, 'utf8')
 
-// 1. Drop the bookkeeping block.
+// The state block lets authors resume a draft. Keep it out of the published notes.
 notes = notes.replace(/\n*<!--\s*release-notes-state[\s\S]*?-->\s*$/, '\n')
 
-// 2. Pin relative image paths to the tag. Absolute URLs are left alone.
+// Release bodies resolve relative images from the repository root, while drafts
+// resolve them from the notes directory. Pin local images to the release tag.
 const missing = []
 notes = notes.replace(/!\[([^\]]*)\]\(([^)\s]+)(\s+"[^"]*")?\)/g, (match, alt, target, title) => {
   if (/^(https?:)?\/\//.test(target) || target.startsWith('data:')) return match
@@ -68,8 +47,6 @@ notes = notes.replace(/!\[([^\]]*)\]\(([^)\s]+)(\s+"[^"]*")?\)/g, (match, alt, t
   return `![${alt}](https://raw.githubusercontent.com/${repo}/${tag}/${repoRelative}${title ?? ''})`
 })
 
-// An image that 404s in a release nobody can edit afterwards is worse than a
-// note with no image, so refuse rather than publish a broken one.
 if (missing.length) {
   console.error(`Referenced image(s) not found under ${notesDir}:`)
   for (const m of missing) console.error(`  - ${m}`)

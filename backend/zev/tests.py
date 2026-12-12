@@ -2781,14 +2781,11 @@ class SeedDemoWindow:
 
 @override_settings(DEBUG=True)
 class SeedDemoReseedTests(SeedDemoWindow, TestCase):
-	"""What a seeded-then-re-seeded database looks like.
+	"""Run the seed twice to check idempotence and share the result across subtests.
 
-	The seed takes tens of seconds, so it runs once for the whole class (twice:
-	the re-seed is part of what is checked) and every check reads the result.
-	The checks run as sub-tests of one test on purpose: the suite runs under
-	``--dist=worksteal``, which spreads a class's tests over workers, and each
-	worker would then repeat the seed. Tests that need their own run, or a
-	different window, live in ``SeedDemoEndToEndTests``."""
+	Separate tests would repeat the expensive seed on each work-stealing worker.
+	Cases needing their own date range live in ``SeedDemoEndToEndTests``.
+	"""
 
 	@classmethod
 	def setUpTestData(cls):

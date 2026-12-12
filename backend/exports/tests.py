@@ -1,15 +1,7 @@
-"""Coverage for the async export job flow (ADR 0017).
+"""Test export endpoints, worker claims, expiry and ZIP names (ADR 0017).
 
-The whole-ZEV annual-statement ZIP moved here from ``invoices/test_reports.py``
-when generation became a Celery job: this module covers the job endpoints
-(create/list/status/download), the executor's claim and failure semantics,
-expiry and the periodic sweep, and the ZIP builder's naming rules that used to
-live in the reports view tests. Single-document report tests stay in
-``invoices/test_reports.py``.
-
-The executor resolves renderers through each type's ``ExportDefinition`` in
-``EXPORT_DEFINITIONS``, so tests stub the definition's ``renderer`` callable
-(patching the registry mapping itself would not affect the lookup).
+Stub the renderer on the registered ``ExportDefinition``. Single-document
+report tests live in ``invoices/test_reports.py``.
 """
 
 import io

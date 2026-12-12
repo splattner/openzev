@@ -1,5 +1,5 @@
 {
-  "meta_description": "Open source platform for operating and billing Swiss (v)ZEV energy communities — from quarter-hourly meter data to a paid, QR-bill invoice.",
+  "meta_description": "Open-source billing for Swiss ZEV and vZEV energy communities. Import meter readings, allocate solar energy and send Swiss QR-bills.",
   "lang_label": "Language",
   "nav_features": "Features",
   "nav_screens": "Screenshots",
@@ -8,11 +8,11 @@
 
   "hero_eyebrow": "Open source · Swiss ZEV &amp; vZEV · <span class=\"nowrap\">self-hosted</span> · AGPL-3.0",
   "hero_title": "From quarter-hourly meter data to a <em>paid invoice</em>.",
-  "hero_lede": "Import the load curves, split the solar between participants per 15-minute interval, price it against your tariffs, send a QR-bill invoice. I wrote it to bill my own ZEV, and put it out in case it is useful for yours.",
+  "hero_lede": "Import meter readings, split solar energy among participants every 15 minutes, apply your tariffs and send Swiss QR-bills.",
   "cta_start": "Start in one command",
   "cta_source": "View source on GitHub",
-  "selfhost_b": "Not a hosted service.",
-  "selfhost_t": "Built for personal use and self-hosting tinkerers who enjoy running their own stack. There is no sign-up and no subscription: you run OpenZEV on your own server, and your data stays there.",
+  "selfhost_b": "Self-hosted.",
+  "selfhost_t": "You run OpenZEV on your own server. No subscription or registration with the project is required.",
 
   "flow_eyebrow": "Energy balance · demo community · Q3 2026",
   "flow_aria": "Energy flow for one quarter. Of 1888.85 kWh produced on site, 625.8 kWh is used locally and 1263.05 kWh is exported to the grid. A further 738.9 kWh is imported from the grid, bringing local consumption to 1364.7 kWh and the self-consumption rate to 33.1 percent.",
@@ -28,7 +28,7 @@
   "legend_local": "Local consumption",
   "legend_grid": "Grid exchange",
   "legend_production": "Production",
-  "flow_note": "The same split the billing engine performs — <code class=\"mono\">min(production, consumption)</code> per 15-minute interval — is what every invoice line is derived from.",
+  "flow_note": "Every 15 minutes, the billing engine calculates how much solar energy the community used locally with <code class=\"mono\">min(production, consumption)</code>.",
 
   "stat1_dt": "Resolution", "stat1_dd": "15-minute intervals",
   "stat2_dt": "Documents", "stat2_dd": "PDF/A-3b + QR-bill",
@@ -37,11 +37,11 @@
 
   "features_eyebrow": "What it does",
   "features_title": "Metering, tariffs, billing, documents",
-  "features_lede": "Billing a ZEV is easy for one month. It gets harder when last year's tariff still has to exist, when someone who moved out in March has to be billed for March, and when the invoice has to be something a neighbour accepts without asking for the spreadsheet behind it.",
+  "features_lede": "OpenZEV uses the tariffs and meter assignments in effect during the billing period. Each invoice shows how the charges add up.",
 
   "f1_eyebrow": "Metering &amp; imports",
   "f1_title": "CSV, Excel and SDAT-CH",
-  "f1_text": "The formats Swiss utilities actually send, plus whatever your own meter exports.",
+  "f1_text": "Check readings from your meter or grid operator before importing them.",
   "f1_li1": "CSV and Excel with configurable column mapping, plus SDAT-CH for utility workflows",
   "f1_li2": "Preview-based validation with a per-row import protocol",
   "f1_li3": "Data-quality checks for gaps, duplicates and implausible readings",
@@ -57,21 +57,21 @@
 
   "f3_eyebrow": "Documents",
   "f3_title": "Invoices, statements and contracts",
-  "f3_text": "Invoices render as PDF/A-3b with a QR-bill payment slip, and move through draft, approved, sent, paid. Cancelling keeps the document and its number rather than deleting the row. Annual statements and participation contracts come out of the same renderer, and every issued version is kept as it was sent.",
+  "f3_text": "Approve and send PDF/A-3b invoices with Swiss QR payment slips, then record payments. Cancelled invoices keep their number. OpenZEV also keeps issued annual statements and participation contracts.",
 
   "f4_eyebrow": "Community",
-  "f4_title": "Roles, scope and moving dates",
-  "f4_text": "Admins, ZEV owners and participants each get their own view of the same data. Assignments between participants and metering points carry validity dates, so someone moving out on 15 March is billed to 15 March.",
+  "f4_title": "Access and moving dates",
+  "f4_text": "Each community controls who can manage it, view its data or see their own records. Meter assignments have start and end dates. An assignment ending on 15 March includes that day’s readings.",
 
   "f5_eyebrow": "Planning",
-  "f5_title": "Feasibility before you found one",
-  "f5_text": "Estimates savings, payback, ROI and NPV for a planned community. If you already run one, it can prefill from its participants and measured self-consumption.",
+  "f5_title": "Estimate costs and savings",
+  "f5_text": "Estimate savings, payback time, return on investment and net present value. For an existing ZEV, start with its participants and measured self-consumption.",
 
   "f6_eyebrow": "Operations",
   "f6_title": "Built to be run by one person",
-  "f6_li1": "Audit log across every privileged action, scoped to what you may see",
+  "f6_li1": "Community audit logs for managers and viewers",
   "f6_li2": "Asynchronous email delivery with per-invoice history and retry",
-  "f6_li3": "API keys for scripting, with read-only scope and their own rate budget",
+  "f6_li3": "API keys for scripts, with optional read-only access and a separate rate limit",
   "f6_li4": "Export or move a whole community between instances as a versioned archive",
 
   "screens_eyebrow": "Screenshots",
@@ -96,15 +96,15 @@
   "s4_eyebrow": "Tariffs",
   "s4_title": "Every tariff change is a new version",
   "s4_text": "A tariff is a series of versions, each with its own bands and validity window. An invoice raised last year still prices at last year's rate, and the chart shows when each change took effect.",
-  "s4_alt": "Tariff detail drawer showing version history, a price history chart and the high and low tariff bands",
+  "s4_alt": "Tariff details with version history, a price chart and peak and off-peak rates",
 
   "qs_eyebrow": "Quick start",
-  "qs_title": "Three ways to run it",
-  "qs_lede": "Pick the one that matches where you want it to live. All three pull prebuilt images from GHCR.",
+  "qs_title": "Three ways to run OpenZEV",
+  "qs_lede": "The demo and Docker Compose commands below build OpenZEV locally. The Helm chart uses prebuilt images.",
 
   "p1_eyebrow": "Try it",
   "p1_title": "Demo community",
-  "p1_text": "Starts the stack and seeds a full community — participants, meters, tariffs and readings — so there is something to look at.",
+  "p1_text": "Try billing with sample participants, meters, tariffs and readings. Use demo data only.",
   "p1_clone": "clone, then:",
   "p2_eyebrow": "Self-host",
   "p2_title": "Docker Compose",
@@ -127,9 +127,9 @@
   "st7_dt": "Licence",
   "st7_dd": "run it, change it, host it. If you offer a modified version to others over a network, they get the source too.",
 
-  "note_title": "Read this before you bill someone with it",
-  "note_p1": "I built OpenZEV to run my own ZEV, and I share it as-is, with no warranty. It suits people who enjoy running their own stack. Check your imports, your tariffs and your invoices before they reach a participant: responsibility for what the numbers say stays with you.",
-  "note_p2": "It is also built with a lot of AI assistance, down to the specs, ADRs and user documentation. Some choices will look unconventional to an experienced team. That is the trade I made: the project is optimised for learning, experimentation and running one real ZEV, rather than for enterprise process.",
+  "note_title": "Before you send your first invoice",
+  "note_p1": "I built OpenZEV to run my own ZEV and share it as is, without warranty. You’re responsible for checking imports, tariffs and invoices before sending them to participants.",
+  "note_p2": "I use AI to help write the code, specifications, architecture decisions and user guide. The project gives me a way to learn and experiment while running a real ZEV.",
 
   "foot_source": "Source",
   "foot_guide": "User guide",

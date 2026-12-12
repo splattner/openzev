@@ -1,20 +1,9 @@
-"""Security notification emails: telling people when the way into their account
-changes.
+"""Notify the account holder of changes to credentials, MFA or sessions.
 
-A hijacked account is usually noticed by its owner, not by the system — but only
-if the owner is told. So every change to how an account is secured (a passkey or
-authenticator added or removed, recovery codes regenerated, the password changed,
-two-factor reset or sessions ended by an administrator) sends the account's own
-address a short notice saying what happened, when, and from where.
-
-Fixed system messages, deliberately not editable templates
-(``EMAIL_TEMPLATE_DEFAULTS``): a notice an admin can reword is one that can be
-made to stop saying what happened. They cannot be switched off for the same
-reason. Sent through Celery so a slow mail server cannot hold up the request
-that triggered them, and a failure to send never fails that request.
-
-The email-change confirmation and notice live in ``emails.py``: they are part of
-that flow, not a standalone notification.
+These notices cannot be disabled or edited by an admin, so the recipient
+can identify unexpected changes. Celery handles delivery failures separately
+from the account operation. Email address changes have their own confirmation
+and notice in ``emails.py``.
 """
 
 import logging

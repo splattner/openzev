@@ -1,15 +1,9 @@
-"""Validation and storage of supplementary readings delivered by push or CSV.
+"""Validate push and CSV readings with the same rules.
 
-One path for every non-pull source, so the rules cannot drift between the push
-endpoint and the file upload (SPEC §5).
-
-A reading is rejected, not coerced, when the timestamp is naive, not aligned to a
-15-minute boundary, in the future or older than ``SUPPLEMENTARY_BACKFILL_MAX_DAYS``,
-or when a value is missing, non-numeric, negative or absurdly large. Values are
-rounded half-up to the four decimals the column stores: a Home Assistant sensor
-reports ``0.0933500001``, and refusing that would make the endpoint unusable.
-Intervals outside the periods the source's participant held the meter personally
-are dropped and counted, not treated as errors.
+Require timezone-aware quarter hours within the backfill window and finite,
+non-negative values up to ``MAX_VALUE``. Round sensor values half-up to four
+decimals. Reject duplicate timestamps. Count intervals outside personal
+assignments as dropped rather than invalid.
 """
 
 from __future__ import annotations

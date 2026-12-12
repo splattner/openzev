@@ -41,7 +41,6 @@ def send_invoice_email_task(self, invoice_id: str, recipient_email: str = None):
         )
         return
 
-    # Ensure PDF exists
     if not invoice.pdf_file:
         try:
             save_invoice_pdf(invoice)

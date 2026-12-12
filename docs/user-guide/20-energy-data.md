@@ -1,21 +1,13 @@
 # Your Own Energy Data
 
-If your PV system sits **behind** your grid connection meter, the meter only
-sees the surplus you feed in and the power you still draw from the grid (see
-[Generation behind the meter](04-metering-points.md#generation-behind-the-meter)).
-What you produce and use yourself never reaches it, so OpenZEV cannot tell how
-self-sufficient you really are.
+A [meter with generation behind it](04-metering-points.md#generation-behind-the-meter)
+records surplus feed-in and grid draw. It misses the solar energy you use
+directly. Connect Solar Manager or send readings from your own system to
+see production, consumption, self-consumption and self-sufficiency.
 
-**Energy data** closes that gap. You connect the system that does measure it —
-Solar Manager today, or any system that can send or export a file — and OpenZEV
-adds your real production, consumption, self-consumption and self-sufficiency to
-the statistics.
-
-!!! note "Statistics only, never billing"
-    This data is **never** used for invoices. Billing keeps using the grid
-    operator's meter data alone, exactly as before. A wrong or missing value in
-    your own system can at worst make a statistic wrong or empty; it cannot change
-    an amount.
+!!! note "Statistics only"
+    OpenZEV uses the grid operator’s meter readings for billing. Missing or
+    incorrect values from your own system cannot change an invoice.
 
 The feature is on as soon as the platform administrator has set up the
 encryption key for integrations (`INTEGRATION_ENCRYPTION_KEYS`), and can be
@@ -32,15 +24,13 @@ What you can connect depends on the **kind of data** and on **who holds the mete
 | **Live** (values right now) | any meter you hold personally: a plain consumption meter or an EV charger as well | the holder |
 | **Forecast** (expected production) | a producing or bidirectional meter whose plant has roof planes and a building location (see [Production forecast](#production-forecast)) | the holder |
 
-Only the **participant who personally holds** the metering point can connect a source for it. It is their account
-and their household, so a ZEV manager cannot connect it for them, cannot see the key and cannot change it. You must
-hold the meter yourself, not through a shared community allocation. Only the **history** needs the mark **Generation
-behind the meter**, which only a manager can set; live data does not, so a meter without the mark still offers
-**Connect** for live data.
+Only the person who holds the meter can connect a personal source or
+change its key. A share in a community meter does not make you its holder.
+Ask a manager to set **Generation behind the meter** for history.
 
-**Community-operated sources** are different: a metering point nobody holds personally (a common area, a spare meter),
-the community's **grid connection point** and the forecast of such a plant belong to the community. A **manager** connects
-those on the **Energy data** tab of **Settings** (see [The community's sources](#the-communitys-sources-managers)).
+A manager connects community-operated sources, such as unassigned meters
+and the grid connection point, under **Settings → Energy data**.
+See [The community’s sources](#the-communitys-sources-managers).
 
 | | Holder (own source) | ZEV manager | ZEV viewer | Other participants |
 |---|---|---|---|---|
@@ -407,12 +397,11 @@ your own system.
 
 ### Gaps are shown as dashes, not as low rates
 
-A rate is only shown when at least **95 %** of the quarter hours in the period
-are present. With less, the rate is **—** and a short reason says so
-("not enough data in this period"). A missing hour never turns into a low
-self-sufficiency. The energy sums are still shown.
+OpenZEV shows rates when at least **95%** of the quarter-hour intervals
+are present. Below that threshold it shows **—** with an explanation.
+You can still see the energy totals.
 
-### Owners, reports and statements
+### Community reports and statements {#owners-reports-and-statements}
 
 - The ZEV manager's **Energy balance** shows the same rate in the participant
   table, marked with an info icon. The **Consumption** and **Production/Export**
@@ -431,11 +420,11 @@ self-sufficiency. The energy sums are still shown.
 
 ## Production forecast
 
-OpenZEV can show **when your community's plants are expected to produce most**, today and tomorrow in Swiss local time. It is
-an estimate from the weather and the plants' setup, never a measurement, and it says when production is
-expected, not that power will be spare. It is never used for billing.
+OpenZEV estimates when production will peak today and tomorrow in Swiss
+local time. A production peak does not guarantee a surplus. Forecasts have
+no effect on billing.
 
-A forecast needs three things, set up in three places:
+Set up the following three items.
 
 1. **Roof planes** of the plant: size (kWp), tilt and direction. In the metering point list, open the
    menu of the producing metering point and choose **Roof planes**; a plant on an east and a west roof has

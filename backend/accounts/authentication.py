@@ -128,41 +128,16 @@ def audit_impersonation_refusal(request, user) -> None:
     )
 
 
-# ── MFA policy enforcement ────────────────────────────────────────────────────
-#
-# ``AppSettings.mfa_required`` (spec 2026-09-two-factor-authentication.md
-# §7.3) is otherwise a UI-only nag: ``MfaEnrolmentGate`` withholds the app shell
-# in the browser once an account's grace period ends, but nothing stops a
-# script from carrying on regardless, past its own grace period, forever. This
-# closes that gap for interactive (cookie or bearer JWT) sessions, without
-# reaching API keys — see the docstring on ``enforce_mfa_enrolment`` for why.
-#
-# Deliberately narrow in a second way too: only *unsafe* methods are refused.
-# Reading data was never gated by having a second factor, only by being signed
-# in at all, and this feature does not change that — it only forecloses acting
-# further until the account is protected the way its role requires.
-#
-# URL name -> methods exempt even while overdue, or ``None`` for all methods.
-# Two kinds of entry: the enrolment ceremony itself (a script cannot complete
-# it, but the person reaching it through the browser must be able to), and
-# self-protective actions with no capability to grant (revoking a key,
-# changing your own password, signing yourself out). Deliberately absent:
-# ``api-key-list-create`` (minting a *fresh* key would otherwise be the
-# obvious way around this — API keys themselves are exempt from this check
-# entirely, so a new one would work for everything else), ``app-settings``
-# (an overdue admin must not be able to edit the very policy blocking them —
-# enrolling is the only way out, by design), and every admin action that
-# targets *another* account (``admin-mfa-reset``, ``admin-sessions-revoke``,
-# ``impersonate-participant``, ``user-detail``, ...): those are not this
-# account protecting itself, and the calling admin being out of policy is
-# reason enough to refuse them.
+# Overdue users can still enrol, recover and secure their own account.
+# Map URL names to exempt methods (None means all). Keep key creation,
+# MFA policy changes and actions on other accounts subject to the gate
+# (two-factor authentication spec §7.3).
 MFA_ENROLMENT_EXEMPT_URL_NAMES: dict[str, frozenset[str] | None] = {
     # Refreshing a still-live session must never depend on the very policy
     # that session might be blocked by.
     "token_refresh": None,
     "token-mfa": None,
-    # Self-service profile — email/role/must_change_password/is_active are
-    # already read-only here (SelfUserSerializer); nothing left to abuse.
+    # SelfUserSerializer keeps email, role and account status read-only.
     "me": None,
     "change-password": None,
     "set-initial-password": None,
@@ -172,7 +147,6 @@ MFA_ENROLMENT_EXEMPT_URL_NAMES: dict[str, frozenset[str] | None] = {
     "password-reset-request": None,
     "password-reset-confirm": None,
     "sessions-revoke-own": None,
-    # The enrolment ceremony itself.
     "mfa-totp-device": None,
     "mfa-totp-confirm": None,
     "mfa-recovery-codes": None,
@@ -190,24 +164,14 @@ MFA_ENROLMENT_EXEMPT_URL_NAMES: dict[str, frozenset[str] | None] = {
 
 
 def enforce_mfa_enrolment(request, user, token) -> None:
-    """Refuse a write from a session whose role requires two-factor
-    authentication and whose account is past its grace period without one.
+    """Block JWT writes after the MFA enrolment grace period.
 
-    API keys never reach this: it runs inside ``CookieJWTAuthentication``
-    only, which ``ApiKeyAuthentication`` does not share. That is deliberate,
-    not an oversight — the policy is about proving a second factor at the
-    *login* moment, and a key has none to prove; every login door already
-    demands one when a factor exists (``mfa.requires_challenge``), and a key
-    is barred from ever touching the MFA/login/key-management surface at all
-    (``ACCOUNTS_API_KEY_ALLOWLIST``, default-deny). Blocking key traffic here
-    too would only remove the one credential that keeps working when a human
-    cannot immediately get to a browser, for no security gained: a key cannot
-    complete the enrolment ceremony this check exists to push someone toward.
+    Safe methods stay available. Impersonation follows MfaEnrolmentGate:
+    admins cannot enrol a factor on another account's behalf.
 
-    Also skipped for an active impersonation session (an admin cannot enrol a
-    factor on someone else's behalf, so their compliance state is not this
-    request's to answer for — the same exemption ``MfaEnrolmentGate`` makes in
-    the browser) and for safe methods (reading was never gated by this).
+    API keys use a separate authentication class. They cannot complete
+    interactive enrolment and their allowlist excludes MFA, login and
+    key management. Keep new key creation behind this check.
     """
     if request.method in SAFE_METHODS or token.get(IMPERSONATOR_CLAIM):
         return

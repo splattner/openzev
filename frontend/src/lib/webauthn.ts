@@ -1,11 +1,7 @@
 /**
- * Thin bridge between the backend's WebAuthn JSON (base64url strings, as
- * py_webauthn emits it) and the browser's `navigator.credentials` API
- * (ArrayBuffers). Written out by hand rather than using
- * `PublicKeyCredential.parseCreationOptionsFromJSON` / `toJSON`, which are
- * not available in every browser this app supports yet.
- *
- * Spec 2026-09-two-factor-authentication.md §5.1, §5.2, §7.1.
+ * Convert the server's base64url WebAuthn values to and from browser ArrayBuffers. Some
+ * supported browsers lack the PublicKeyCredential JSON helpers (two-factor authentication spec
+ * §5).
  */
 
 /** Whether this browser can run a passkey ceremony at all. Feature-detected,

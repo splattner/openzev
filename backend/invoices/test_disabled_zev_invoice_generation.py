@@ -1,15 +1,6 @@
-"""ZEV lifecycle phase 2 follow-up: generate/generate-all bypass
-ZevScopedQuerySetMixin entirely (a direct Participant/Zev lookup, not a
-ModelViewSet create), so assert_within_scope's disabled-ZEV rule never
-reaches them. This is their own equivalent check.
-
-Deliberately not covered here: every other invoice action operates on an
-*existing* invoice (send-email, approve, mark-sent, mark-paid, cancel,
-retry-email, generate-pdf, and the *-all batch variants built on the same
-_get_period_invoices helper) — that is the same already-documented gap as
-Tariff/TariffPeriod/MeterReading existing-row edits (see
-BaseZevScopedPermission.has_object_permission), left for a follow-up rather
-than fixed piecemeal here.
+"""Generation looks up the participant or ZEV directly, bypassing the mixin's
+create check. Both generation actions must enforce the disabled-ZEV rule.
+See test_disabled_zev_invoice_writes.py for existing invoices.
 """
 from unittest import mock
 

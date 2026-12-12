@@ -1,4 +1,4 @@
-"""Applying credit notes to the next invoice, and refunding them (#388, phase 3)."""
+"""Applying open credits to new invoices and refunding the balance (#388)."""
 
 import threading
 import time

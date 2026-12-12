@@ -167,15 +167,9 @@ function normalizePositiveInt(raw: string): string {
 }
 
 /**
- * Client-side preflight for the backend `_check_timestamp_format` full-date rule:
- * an explicit format must capture year, month, and day, otherwise the server
- * rejects it (e.g. year-less `%d.%m` would silently land data in 1900).
- * Empty means auto-detect and is always valid.
- *
- * `%j` (day of year) implies month+day when combined with a year, so
- * `%Y-%j` — accepted by the backend probe — is valid here too. Week-based
- * Week formats require a matching year and weekday. The server probe remains
- * authoritative for directive support and locale-specific parsing.
+ * Check explicit timestamp formats for a complete date before upload. A missing year can
+ * otherwise default to 1900. Allow auto-detection, day-of-year formats and complete week dates.
+ * The backend probe decides which directives and locales work.
  */
 export function isValidTimestampFormat(format: string): boolean {
     if (format === '') return true

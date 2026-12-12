@@ -1,10 +1,12 @@
 # vZEV Feasibility Calculator
 
-The Feasibility Calculator estimates whether forming a vZEV is financially worthwhile — before you have any metering data — and how the benefit splits between the solar producer(s) and the consumers. It is a planning tool: it reads no live data unless you ask it to, and it never changes anything in your ZEV.
+Estimate the costs and savings of a proposed vZEV and see how they split
+between producers and consumers. You can start without meter readings.
+The calculator leaves your ZEV unchanged.
 
 ## Who can use it and how to open it
 
-- Available to **admins** and **managers**.
+- Available in the sidebar to **admins**, **managers** and **viewers**.
 - Open **Feasibility** in the sidebar. It works standalone — you do not need an existing ZEV to use it.
 - It is **off by default**. If the sidebar has no entry, an admin turns it on
   under **Platform → Settings → Functions**
@@ -15,9 +17,10 @@ the calculator is turned off on this instance.
 
 ## What it compares against (the baseline)
 
-The calculator answers the *incremental* question: is forming a vZEV better than the status quo, where the PV system sells everything to the grid at the feed-in tariff and every participant buys all their electricity from the grid at the retail price?
-
-Everything it reports — savings, payback, ROI, NPV — is measured against that baseline.
+The baseline assumes producers sell all their output to the grid at the
+feed-in tariff and consumers buy all their electricity at retail prices.
+Savings, payback, return on investment (ROI) and net present value (NPV)
+compare your vZEV with that baseline.
 
 ## Entering your scenario
 
@@ -55,10 +58,10 @@ The internal energy price can be entered as **CHF/kWh** or as a **% of retail** 
 
 ## Prefill from a real ZEV
 
-If you already run a ZEV in OpenZEV, select it under **Prefill from a real ZEV** and click **Load**. This is a best-effort starting point to review and adjust — not a substitute for entering your own numbers. It fills in:
+Select a ZEV you can view under **Prefill from a real ZEV** and click **Load**. Check these estimates before relying on the results.
 
 - **Participants** — one row per active member, with production and consumption extrapolated from whatever metering history exists. Members with no readings yet are flagged and get a rough default.
-- **Self-consumption rate** — measured from the actual metering time series where possible. When it can be measured, a confirmation of the measured value is shown.
+- **Self-consumption rate** — the calculator confirms the rate when it can derive it from readings.
 - **Tariffs** — from the ZEV's currently active tariffs: retail as the full all-in price (energy + grid fees + levies, including percentage-based levies), the feed-in tariff, and the internal price (including local prices configured as a percentage of the grid price).
 
 Anything it cannot determine keeps the calculator's own default, so you can fill it in yourself.
@@ -100,5 +103,5 @@ A Sankey diagram showing where the energy goes: producers → total local produc
 ## Related
 
 - [Tariff Configuration](07-tariff-configuration.md) — the tariffs prefill reads from
-- [How Energy Allocation and Billing Works](08-billing-allocation-explained.md) — the self-consumption model the calculator mirrors
+- [How Energy Allocation and Billing Work](08-billing-allocation-explained.md) — the self-consumption model the calculator mirrors
 - [Glossary](15-glossary.md) — terms such as vZEV, self-consumption, and autarky

@@ -20,10 +20,8 @@ function mergeClassNames(extra: ExtraClassNames | undefined): Record<string, str
 }
 
 /**
- * Mutually exclusive, document-like views (SPEC-2026-10-ui-patterns §7.4): the
- * Mantine `Tabs` with the app's class mapping applied once. Props, refs, keyboard
- * behaviour and the `List`/`Tab`/`Panel` parts are Mantine's; all panels sit under
- * this one root. Counted list filters are `FilterTabs`, not this.
+ * Use AppTabs for document views sharing Mantine's behaviour and styling. Use FilterTabs for
+ * counted list filters (UI patterns §7.4).
  */
 export function AppTabs({ classNames, ref, ...props }: TabsProps & { ref?: Ref<HTMLDivElement> }) {
     const merged = typeof classNames === 'function'

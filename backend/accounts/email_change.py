@@ -1,16 +1,9 @@
-"""Changing the address an account signs in with.
+"""Change the sign-in address (community and access spec §5.6a).
 
-The email is the login identifier and the target of every emailed sign-in link,
-so whoever controls it controls the account. Changing it therefore has to
-survive a stolen session: asking for the change needs the current password (the
-session alone is not enough), the new address has to prove it is reachable
-before anything changes, and the old address is told afterwards.
-
-The link is a signed, time-limited token rather than a database row: it carries
-what it was issued for and is checked against the account's *current* state, so
-it dies on its own once used (the address it was issued from is gone), once the
-password changes, or once someone else takes the address. See spec
-2026-03-community-and-access.md §5.6a.
+A stolen session alone must not let someone redirect sign-in links. Require
+the current password, verify the new address and notify the old one. Validate
+the signed, expiring link against current account state. A successful change,
+a password change or a conflicting claim on the address invalidates it.
 """
 
 from django.core import signing

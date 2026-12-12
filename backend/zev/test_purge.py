@@ -1,7 +1,5 @@
-"""Admin purge: the terminal ``disabled -> gone`` transition of the ZEV
-lifecycle. See ``zev.purge`` for exactly what is deleted, what survives via
-``SET_NULL``, and what is deliberately not done yet (a pre-purge backup).
-"""
+"""Purge eligibility, protected records, retained history and media cleanup."""
+
 from datetime import date, timedelta
 
 from django.core.files.base import ContentFile

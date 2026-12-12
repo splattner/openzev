@@ -1,16 +1,14 @@
 # Tariff Configuration
 
-This guide covers setting up tariffs and pricing in OpenZEV.
+Open **Tariff components** to manage individual tariffs or **Price progression**
+to see their combined prices over time.
 
-The **Tariffs** page has two tabs: **Tariff components** to manage
-individual tariffs, and **Price progression** for their combined prices over time.
+Select a column heading to sort within each category. **Price** uses the lowest
+listed CHF rate across bands, with unavailable prices last. **Unit** sorts by kWh,
+month or year. **Applies** can show several schedules and does not sort.
 
-Column headings sort tariffs within their categories. When the list is narrow (a
-small screen, or a tariff open beside it), it shows cards, which cannot be sorted. Price uses the lowest
-listed CHF rate for a multi-band tariff; unavailable prices stay last. Unit sorts
-by kWh, month or year. **Applies** stays a plain heading because it can describe
-several schedules. Import
-previews retain your ticks and billing choices when you change their order.
+Narrow layouts show cards without sorting controls. Sorting an import preview
+preserves your selections and billing choices.
 
 ## What is a Tariff?
 
@@ -651,7 +649,7 @@ cost belongs to a shared *meter* rather than to the community as a whole.
 
 For a worked example of how a shared fee splits as members join and leave, and
 how rounding works, see
-[How Energy Allocation and Billing Works](08-billing-allocation-explained.md#shared-fees-and-changing-membership).
+[How Energy Allocation and Billing Work](08-billing-allocation-explained.md#shared-fees-and-changing-membership).
 
 **A note on the issuer:** the issuer is counted like anyone else, provided
 they have a participant record in the ZEV. An issuer that is not a participant

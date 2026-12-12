@@ -1,29 +1,12 @@
-"""
-Shared scoping for ZEV-related viewsets: what an account may see and change.
+"""Scope DRF reads and writes by ZEV relationship (ADR 0027).
 
-Access is per ZEV (ADR 0027, SPEC-2026-10-zev-access-grants §6.1), and an
-account gets the union of everything it holds:
+Reads combine the ZEVs an account can view with rows available through its
+participant links. The document inbox preserves access to delivered copies
+after participation ends or the ZEV is disabled (ADR 0045).
 
-- **admin** — sees and may change everything;
-- **manager / viewer grant** — sees every row of that ZEV; only a manager may
-  change them;
-- **participant link** — sees the rows reached through their own participant
-  record (nothing, for resources such as tariffs), while that record is current;
-  invoices once sent stay visible after it ends.
-
-An account with one relationship sees exactly what the old role-based rule gave
-it (``zev/test_access_regression.py`` pins that). Centralizing the rule keeps
-the tenant-isolation logic auditable in one place, and every decision about a
-grant is made by ``zev.access``.
-
-Reads and writes are scoped here together on purpose. Scoping only the
-queryset protects what a caller can *see* while leaving what they can *write*
-open: DRF consults ``has_object_permission`` for detail routes but never on
-create, so a payload naming another community's ZEV was accepted (#424). The
-write rule is the mirror of the read rule — you may only create or move an
-object into a ZEV you manage — and for unsafe methods the queryset itself
-narrows to managed ZEVs, so a write a viewer or participant reaches through any
-detail route, custom actions included, resolves to 404 before view code runs.
+Writes require management access to both the existing object and its
+destination. DRF skips object permissions on create, so the mixin also
+checks the submitted relationship (#424). Admins bypass these restrictions.
 """
 
 from django.db.models import Q
@@ -54,16 +37,14 @@ class ZevScopedQuerySetMixin:
     - ``participant_path``: ORM path from the model to the ``Participant`` it
       belongs to, e.g. ``"participant"`` or ``"assignments__participant"``;
       ``""`` when the model is ``Participant``. ``None`` means a participant
-      link reveals nothing (manager-only resource).
+      link alone grants no access.
     - ``participant_distinct``: set to ``True`` when the participant path
       traverses a to-many relation and may produce duplicate rows.
     - ``participant_visible``: an optional ``Q`` a row must also match to be
-      visible through a participant link, for rows a participant may only see
-      once they reach a given state (an invoice once it is sent). Grants and
-      admins are not narrowed by it.
+      visible through a participant link (e.g. an inbox document must not
+      have been withdrawn). This does not restrict grants or admins.
     - ``participant_access_survives_end``: ``True`` when a participant keeps
-      seeing these rows after their participant record has ended (sent
-      invoices). Otherwise only current records count.
+      seeing these rows after their participation ends (e.g. inbox documents).
     - ``participant_survives_disabled_zev``: ``True`` when a participant keeps
       seeing these rows although their ZEV is disabled. Only the document inbox
       sets it (ADR 0045): what was delivered stays readable, live data does not.
@@ -87,16 +68,8 @@ class ZevScopedQuerySetMixin:
     scope_parent_path: tuple[str, ...] | None = None
 
     def scope_queryset(self, qs):
-        """Everything a caller is allowed to see, narrowed by ``?zev_id=``.
-
-        Both are applied here because every ZEV-scoped viewset already funnels
-        its ``get_queryset`` through this method. Leaving the parameter to each
-        viewset is how it came to be accepted and silently ignored on six of
-        them (#411).
-
-        The filter cannot widen what a caller sees: it only ever adds a
-        conjunctive ``filter()`` to the relation-scoped queryset, so naming
-        somebody else's ZEV yields an empty list rather than their data.
+        """Apply the optional ZEV filter within the caller's scope (#411).
+        Naming an inaccessible ZEV therefore returns no rows.
         """
         return self._narrow_by_zev_id(self._scope_by_relation(qs))
 
@@ -111,14 +84,9 @@ class ZevScopedQuerySetMixin:
         if user.is_admin:
             return qs
         if self.is_write_request():
-            # Only a manager writes. A disabled ZEV stays in this set on
-            # purpose: has_object_permission and assert_target_not_disabled
-            # refuse the write with their own message.
+            # Keep disabled ZEVs here so the write checks can explain the refusal.
             return self._filter_distinct(qs, self._zev_in(access.managed_zev_ids(user)))
-        # Deliberately not excluding a disabled ZEV from the grant branch: its
-        # managers and viewers keep read-only visibility of it. Only the
-        # participant branch makes a disabled ZEV disappear entirely — see
-        # _not_disabled_q.
+        # Managers and viewers retain read access when a ZEV is disabled.
         condition = self._zev_in(access.viewable_zev_ids(user))
         participant = self._participant_q(user)
         if participant is not None:
@@ -150,12 +118,7 @@ class ZevScopedQuerySetMixin:
         return condition
 
     def _not_disabled_q(self) -> Q:
-        """Rows whose ZEV is not disabled.
-
-        Only ever part of the participant branch: a disabled ZEV is not merely
-        read-only to a participant the way it is to its managers, it is
-        invisible — the same as a ZEV they were never part of.
-        """
+        """Exclude disabled ZEVs from participant access unless the view opts out."""
         lookup = f"{self.zev_lookup}__disabled_at" if self.zev_lookup else "disabled_at"
         return Q(**{f"{lookup}__isnull": True})
 
@@ -185,19 +148,10 @@ class ZevScopedQuerySetMixin:
         return target
 
     def assert_within_scope(self, validated_data):
-        """Refuse a write that would land the object in someone else's ZEV,
-        or in a disabled one.
+        """Check the destination ZEV on create and reassignment.
 
-        Raised as a field validation error rather than a permission denial so
-        it reads like the rest of DRF's related-field errors, and so the
-        response says which field was wrong without describing the ZEV behind
-        it.
-
-        The disabled-ZEV rule has to live here too, not just in
-        ``has_object_permission``: DRF never consults object permissions on
-        create, which is the whole reason this write-scoping mixin exists —
-        this is that check's create-time counterpart, for the same owner who
-        would be refused a PATCH on an existing row in the same ZEV.
+        DRF skips object permissions on create. Report the offending field
+        without disclosing details about an inaccessible community.
         """
         target_zev = self.resolve_scope_zev(validated_data)
         if target_zev is None:

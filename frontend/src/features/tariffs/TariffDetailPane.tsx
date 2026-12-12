@@ -74,11 +74,8 @@ function TariffBandPrices({ periods }: { periods: readonly Pick<TariffPeriod, 'p
 }
 
 /**
- * The detail view for one tariff series, beside its list: the shown version's
- * price and validity, the dynamic source, the bands, the versions (current,
- * then scheduled, then past) and the price history. In flow, not an overlay:
- * the list keeps its space, nothing is dimmed, locked or trapped
- * (SPEC-2026-10-ui-patterns §6.2, SPEC-2026-10-tariff-split-view §5).
+ * Show one tariff series beside its list. Keep the list interactive while the pane is open (UI
+ * patterns §6.2, tariff split view §5).
  */
 export function TariffDetailPane({
     series,

@@ -9,16 +9,9 @@ import { formatDateTime, useAppSettings } from '../lib/appSettings'
 import { mfaGateState } from '../lib/mfaGate'
 
 /**
- * The app shell is withheld from a user the two-factor policy applies to and
- * who has no factor. Spec 2026-09-two-factor-authentication.md §7.3.
- *
- * Before `grace_until` the interstitial can be dismissed for the session; after
- * it, it cannot. The grace period exists because switching the requirement on
- * must never lock out an account that already existed.
- *
- * This is a UI gate, not an API one: the account page (`/account`) is always
- * reachable through it so the user can enrol, and an impersonating admin is
- * never gated because they cannot enrol on someone else's behalf.
+ * Require two-factor enrolment before entering the app (two-factor authentication spec §7.3).
+ * During the grace period users can dismiss the prompt for the session. Keep /account open for
+ * enrolment and exempt impersonating admins, who cannot enrol for someone else.
  */
 export function MfaEnrolmentGate({ children }: { children: ReactNode }) {
     const { isAuthenticated, isImpersonating, logout } = useAuth()

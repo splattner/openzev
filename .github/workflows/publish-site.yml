@@ -1,11 +1,7 @@
 name: Publish Site
 
-# The gh-pages branch is a Helm repository first: chart-releaser owns
-# `index.yaml` and every `openzev-*.tgz` there. This workflow only ever writes
-# the site's own paths (`index.html`, `assets/`, one directory per extra
-# language, and `docs/` for the user guide built from docs/user-guide with
-# MkDocs), so a browser gets the landing page and
-# `helm repo add` keeps resolving `index.yaml` from the same origin.
+# The website shares gh-pages with the Helm repository. Preserve index.yaml
+# and the chart archives managed by chart-releaser.
 
 on:
     push:
@@ -60,9 +56,7 @@ jobs:
             - name: Stage the site
               run: |
                   set -euo pipefail
-                  # Replace the site's own paths wholesale so removed assets and
-                  # pages do not linger, and leave everything else on the branch
-                  # alone.
+                  # Clear only site directories so removed pages and assets disappear.
                   rm -rf pages/assets pages/en pages/fr pages/it pages/docs
                   cp -R source/docs/site/. pages/
                   cp -R source/build/site-docs pages/docs

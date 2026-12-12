@@ -6,9 +6,8 @@ import { grossRate, withheldReasonKey } from '../../lib/supplementary'
 import type { GrossEnergy } from '../../types/api'
 
 /**
- * The self-sufficiency cell of a net-metered participant. The meter cannot give the rate, so it is a
- * dash (with the reason when there is one) unless the participant's own system reported enough
- * data, in which case the figure carries an info marker saying where it comes from.
+ * A net meter cannot determine self-sufficiency. Show a rate only when the participant's system
+ * supplies enough data and identify the source.
  */
 export function NetMeteredRate({ gross }: { gross: GrossEnergy | null | undefined }) {
     const { t } = useTranslation()

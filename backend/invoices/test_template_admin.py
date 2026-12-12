@@ -1,4 +1,4 @@
-"""Test template endpoint permissions, denial audits, and owner read access."""
+"""Test template endpoint permissions, denial audits, and manager read access."""
 
 from django.test import TestCase
 from django.utils import timezone
@@ -48,7 +48,6 @@ class TemplateAdminPermissionTests(TestCase):
         return fn(url, payload, format="json") if payload is not None else fn(url)
 
     def test_no_endpoint_is_reachable_by_a_non_admin(self):
-        """A ZEV owner is the highest non-admin role and must still be refused."""
         for role_name, user in (("owner", self.owner), ("participant", self.participant)):
             for method, url, payload in ALL_ENDPOINTS:
                 with self.subTest(role=role_name, method=method, url=url):

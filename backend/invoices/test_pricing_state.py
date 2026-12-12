@@ -1,11 +1,7 @@
-"""Unit tests for ``TariffResolver`` and ``ItemAccumulator``.
+"""Check two billing assumptions in isolation.
 
-Both were closures inside ``generate_invoice``, capturing mutable state that
-nothing outside the function could reach. As objects their behaviour can be
-stated directly — in particular the two properties the caller silently depends
-on: that the resolver's memoisation is keyed on day as well as energy type, and
-that the accumulator preserves first-seen order, which the caller's stable sort
-uses to break ties between lines from the same tariff.
+TariffResolver caches by day and energy type. ItemAccumulator preserves
+first-seen order so the stable sort can break ties between invoice lines.
 """
 
 from datetime import date, datetime, timezone

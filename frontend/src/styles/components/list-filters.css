@@ -1,7 +1,4 @@
-/* ── List filters ───────────────────────────────────────────────────────────
-   Above a list: the main filter tabs share the toolbar row with the page's
-   actions; search and the narrowing filters take the line below. All keep
-   the shared control height. */
+/* Keep filter tabs and page actions together above search and secondary filters. */
 .list-filters {
   display: flex;
   flex-wrap: wrap;
@@ -31,7 +28,6 @@
   }
 }
 
-/* Filter tabs (FilterTabs): segments with counts, as tall as a field. */
 .filter-tabs {
   display: inline-flex;
   flex-wrap: wrap;
@@ -89,9 +85,6 @@
   font-weight: 650;
 }
 
-/* ── Management toolbars: controls set directly on the page ────────────────
-   Filter tabs, the page's actions and the filters; no sheet around them —
-   the list below is the sheet. */
 .page-toolbar {
   display: grid;
   gap: 0.75rem;

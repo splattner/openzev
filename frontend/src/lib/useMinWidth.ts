@@ -1,12 +1,8 @@
 import { useLayoutEffect, useState } from 'react'
 
 /**
- * Whether an element is at least `minRem` wide, kept current as it resizes.
- * Measures the element, not the viewport: a sidebar or a narrower shell
- * changes how much room a layout really has. Returns the ref to put on the
- * element (a callback, so an element that mounts late is still measured) and
- * the answer. Assumed wide until measured, and where `ResizeObserver` is
- * missing.
+ * Measure the element to account for the space a sidebar takes. The callback ref catches late
+ * mounts. Assume wide until measured or if ResizeObserver is unavailable.
  */
 export function useMinWidth<T extends HTMLElement>(minRem: number): [(element: T | null) => void, boolean] {
     const [element, setElement] = useState<T | null>(null)

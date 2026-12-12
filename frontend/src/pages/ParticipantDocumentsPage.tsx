@@ -5,9 +5,8 @@ import { useManagedZev } from '../lib/managedZev'
 import { useCommunityAccess, useScopeNote } from '../lib/communityAccess'
 
 /**
- * What the community delivered to its participants, and where to issue or upload a document
- * (`/documents`, SPEC-2026-11-participant-document-inbox §7.2). A page of its own rather than a
- * billing tab: it is not about invoices, and hidden behind a tab nobody found it.
+ * Issue and upload participant documents and review community deliveries (document inbox spec
+ * §7.2).
  */
 export function ParticipantDocumentsPage() {
     const { t } = useTranslation()

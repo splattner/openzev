@@ -1,12 +1,7 @@
-"""Coverage for the tariff overview PDF (docs/specs/2026-09-tariff-overview-pdf.md).
+"""Test tariff overview access and parameters through the endpoint.
 
-Access and parameter handling are exercised through the real endpoint, like
-``test_reports.py`` does for the other report views. Content is instead
-checked against ``_build_template_context`` directly rather than by
-extracting text from a rendered PDF for every assertion — precise numeric
-comparisons (an amount string, a footnote flag) are more reliable read off
-the context dict than off WeasyPrint's text layout, and a handful of
-end-to-end renders (empty state, PDF/A) cover the template itself.
+Check amounts and footnote flags in the template context to avoid relying
+on PDF text layout. Full renders cover the empty state and PDF/A output.
 """
 
 import io

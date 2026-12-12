@@ -1,18 +1,9 @@
-"""API-key authentication for the MCP endpoint.
+"""Authenticate MCP clients with API keys (MCP server spec §§3, 7).
 
-Subclasses ``accounts.authentication.ApiKeyAuthentication`` rather than
-duplicating it: every key rule (expiry, revocation, ``last_used_at``,
-inactive-user check) must apply identically here, and re-implementing them
-would be exactly the drift ADR 0003 exists to prevent. Two things differ from
-the base class, both required by SPEC-2026-mcp-server §3 and §7:
-
-- ``Bearer`` is accepted alongside ``Api-Key`` — many MCP clients can only
-  send a bearer token.
-- ``check_api_key_scope`` and the read-only method check are skipped: the MCP
-  endpoint is not in the ``accounts`` app's URL-name allow-list at all (it
-  would be denied outright), and read-only-ness is enforced per tool
-  (``read_only = True`` on every iteration-1 tool) rather than per HTTP
-  method, because the transport is always POST.
+Reuse ``ApiKeyAuthentication`` for expiry, revocation, account status and
+usage tracking. Support ``Bearer`` for clients that cannot send ``Api-Key``.
+MCP uses POST for every tool, so enforce read access per tool instead of
+applying the accounts URL allowlist and HTTP method check.
 """
 
 from __future__ import annotations

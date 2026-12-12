@@ -22,10 +22,9 @@ import type { DocumentKind } from '../types/api'
 type KindFilter = 'all' | DocumentKind
 
 /**
- * What was delivered to the account (`/me/documents`, SPEC-2026-11-participant-document-inbox §7.1):
- * a read-only list over the inbox, grouped by year. Rows are addressed to the participant row, so
- * documents delivered before the account existed appear as soon as it is linked, and a former
- * participant still reads what it was sent. A manager who is also a participant sees only their own.
+ * Group personal deliveries by year. Documents follow the participant record, so linking an
+ * account reveals earlier deliveries and leaving a community preserves access. Managers see only
+ * their own copies here.
  */
 export function DocumentsPage() {
   const { t } = useTranslation()

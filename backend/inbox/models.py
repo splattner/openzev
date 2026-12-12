@@ -1,9 +1,8 @@
-"""The participant document inbox (SPEC-2026-11-participant-document-inbox, ADR 0045).
+"""Participant document inbox (ADR 0045).
 
-A ``DeliveredDocument`` is a fact: this file reached this participant. Its
-content never changes; only ``superseded_*`` and ``withdrawn_*`` are set later.
-It is addressed to the participant row, not to an account, so it is there
-before anyone logs in and visible as soon as an account is linked.
+A delivery belongs to a participant record and becomes visible when an
+account is linked. The content stays fixed even if the document is later
+superseded or withdrawn.
 """
 
 import io

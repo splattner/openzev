@@ -3,13 +3,8 @@ import { formatShortDate } from '../../lib/appSettings'
 import type { AppSettings, AuditEvent } from '../../types/api'
 
 /**
- * The words for an audit event, in the reader's language.
- *
- * The backend stores one English sentence per event (`summary`) so the log
- * stays searchable and readable outside the app. The app does not show it:
- * the event is named from its `action_type`, and the names it applies to come
- * from the structured fields. A type the app has no name for yet falls back to
- * the stored sentence rather than to a code.
+ * Translate action_type using the event's structured fields. Fall back to the stored English
+ * summary for unknown actions.
  */
 export function auditActionLabel(t: TFunction, event: Pick<AuditEvent, 'action_type' | 'summary'>): string {
     return t(`pages.auditLogs.events.${event.action_type}`, { defaultValue: event.summary })

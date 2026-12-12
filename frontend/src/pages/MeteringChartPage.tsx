@@ -123,24 +123,16 @@ export function filterAndRankQualityRows(
 }
 
 /**
- * The period encoded in the URL, or `null` if either date is missing/invalid
- * or the range is reversed. `period_start`/`period_end` is the canonical
- * shared billing form; `from`/`to` remains a read-only compatibility alias
- * for metering links created before the navigation regroup. If either
- * canonical key is present, that pair wins rather than mixing formats.
+ * Prefer period_start and period_end whenever either is present. Only fall back to the legacy
+ * from/to pair if both are absent. Reject incomplete, invalid or reversed ranges.
  */
 export function readPeriodFromSearchParams(searchParams: URLSearchParams): { from: string; to: string } | null {
     return readBillingPeriodParams(searchParams, true)
 }
 
 /**
- * The civil-day range a metering point actually has readings for, or `null`
- * if it has none yet. Used to turn the "no readings for this period" dead
- * end into a jump to a period that does have data (#642).
- *
- * `first_reading_at`/`last_reading_at` are instants; their civil dates are
- * read in the business timezone, the same days the backend buckets by
- * (ADR 0026).
+ * Use the business timezone for both reading timestamps when offering a jump to a period with
+ * data. A meter with no readings has no range (#642).
  */
 export function meteringPointDataRange(
     mp: Pick<MeteringPoint, 'first_reading_at' | 'last_reading_at'> | undefined,

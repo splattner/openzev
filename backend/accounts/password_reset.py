@@ -1,14 +1,8 @@
-"""Recovering an account whose password is lost.
+"""Single-use password reset links (community and access spec §5.6d).
 
-An emailed, time-limited link. Like ``email_change`` the token is signed rather
-than a database row: it carries what it was issued for and is checked against the
-account's *current* state, so it dies on its own once the password changes (which
-is what using it does, so it is single-use) or the address changes. No table, no
-cleanup job. See spec 2026-03-community-and-access.md §5.6c.
-
-The link only ever sets a password. It mints no session, so an account with a
-second factor still meets its TOTP / passkey challenge when the person signs in
-afterwards: a reset must not be a way around the factor.
+The signature binds a link to the email, password hash and session version.
+Changing any of them invalidates it without a token table. Resetting a password
+starts no session, so the next sign-in still requires any configured second factor.
 """
 
 from django.core import signing
@@ -26,16 +20,10 @@ class PasswordResetError(Exception):
 
 
 def can_reset(user: User | None) -> bool:
-    """Whether a link may be sent: an active account with an address that signs in on its own.
+    """Allow active accounts with a password or an independent sign-in requirement.
 
-    That is an account with a password to lose, and one that has none yet but
-    must sign in independently: a manager or admin who accepted an invitation
-    and left before choosing a password would otherwise be locked out. The link
-    only proves control of the mailbox, as the invitation did.
-
-    Still refused: participants without a password (they sign in by emailed
-    link, and a reset would be a second, unintended way in) and inactive
-    accounts, which are pending a signup or an invitation (resend that instead).
+    An invitee may activate their account and leave before choosing a password.
+    Participants without independent access or a password use sign-in links.
     """
     from zev.services import requires_independent_login
 
@@ -54,12 +42,9 @@ def issue_token(user: User) -> str:
 
 
 def resolve_token(token: str, *, user: User | None = None) -> User:
-    """The account a valid token belongs to.
+    """Check the signature, expiry, account eligibility and current state.
 
-    Raises ``PasswordResetError`` for a bad or expired signature, an account that
-    was deactivated or lost its password, and one whose address or password has
-    changed since the token was issued.
-    Pass the locked user to revalidate the complete contract after a lock wait.
+    Pass the locked user to revalidate after a lock wait.
     """
     try:
         data = signing.loads(token, salt=SALT, max_age=LIFETIME_SECONDS)

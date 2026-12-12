@@ -268,11 +268,8 @@ API_KEY_LAST_USED_RESOLUTION = timedelta(
     minutes=env.int("API_KEY_LAST_USED_RESOLUTION_MINUTES", default=5)
 )
 
-# ── Analytics dataset (SPEC-2026-analytics-dataset-api) ──────────────────────
-# The dataset is computed per request from the allocation read model, so its cost
-# grows with the readings scanned. Past this many readings in the requested ZEV
-# and range the request is refused with a hint to narrow it, rather than tying up
-# a worker; the hourly fact table that lifts the limit is a follow-up.
+# Analytics computes allocations per request. Limit the readings scanned
+# independently of the number of rows returned (SPEC-2026-analytics-dataset-api).
 ANALYTICS_MAX_READINGS = env.int("ANALYTICS_MAX_READINGS", default=300_000)
 # Output rows per request (JSON or CSV).
 ANALYTICS_MAX_ROWS = env.int("ANALYTICS_MAX_ROWS", default=200_000)

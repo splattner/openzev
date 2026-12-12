@@ -6,15 +6,7 @@ import { useAuth } from '../lib/auth'
 import { oauthTokenExchange } from '../lib/api/auth'
 import { Notice } from '../components/Notice'
 
-/**
- * Handles the redirect back from the OAuth provider callback.
- *
- * The backend redirects the browser to:
- *   /oauth/callback?code=<exchange_code>
- *
- * This page exchanges the short-lived code for JWT tokens via the API and
- * then stores them in the auth context exactly like a normal login.
- */
+/** Exchange the single-use code for session cookies, then reload the signed-in user. */
 export function OAuthCallbackPage() {
     const { t } = useTranslation()
     const navigate = useNavigate()

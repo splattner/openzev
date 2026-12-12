@@ -1,13 +1,6 @@
 /**
- * When a price band applies: which months, which weekdays.
- *
- * Both axes are stored the same way — comma-separated numbers, blank meaning
- * every one of them — so a band with no restriction carries nothing on either
- * and reads exactly as it did before seasons existed.
- *
- * The month half mirrors `backend/tariffs/periods.py`; the two must agree on
- * what a season looks like, because one writes the labels on the contract PDF
- * and the other writes them on screen.
+ * Store months and weekdays as comma-separated numbers. Blank means unrestricted. Keep month
+ * labels in sync with the contract PDF in tariffs/periods.py.
  */
 
 /** 0 = Monday, matching `Date#getDay()` shifted and the backend's mask. */
@@ -111,15 +104,7 @@ export function selectedRecurrence(value: string | undefined | null, allValues: 
     return parsed.length > 0 ? parsed : allValues.map(String)
 }
 
-/**
- * What a toggle group's new selection should be stored as, or `null` when the
- * change must be refused.
- *
- * Everything selected is stored blank, which is what the engine already reads
- * as "no restriction" — so a band that applies always looks the same however
- * it was arrived at. Nothing selected is refused: a band applying on no day at
- * all cannot be stored, and would not mean anything if it could.
- */
+/** Store all options selected as a blank restriction. Return null to reject an empty selection. */
 export function recurrenceValue(next: string[], optionCount: number): string | null {
     if (next.length === 0) return null
     if (next.length >= optionCount) return ''

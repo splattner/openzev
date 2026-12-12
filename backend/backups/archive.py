@@ -1,24 +1,17 @@
-"""Backup archive: the writer, the manifest, and the verifier.
+"""Write and verify backup ZIPs (backup and restore spec §6.1, ADR 0023).
 
-The container is a ZIP of JSON Lines sections plus the invoice PDF bytes
-(SPEC-2026-09-backup-and-restore §6.1), with ``kind: "backup"`` in the manifest
-so it can never be mistaken for a transfer archive (ADR 0023)::
+The manifest marks the archive as a backup. Each JSON line preserves a row's
+model, primary key and fields. Transfer archives assign new IDs on import.
 
     manifest.json
     instance/<section>.jsonl                 accounts, settings, templates, ...
-    instance/unscoped_*.jsonl                rows whose ZEV was deleted
-    zevs/<zev id>/<section>.jsonl            one community's rows
-    zevs/<zev id>/account_refs.json          who the referenced users are
-    zevs/<zev id>/media/<storage name>       that community's invoice PDFs
+    instance/unscoped_*.jsonl                rows without a ZEV
+    zevs/<zev id>/<section>.jsonl            community records
+    zevs/<zev id>/account_refs.json          account names and email addresses
+    zevs/<zev id>/media/<storage name>       invoice, credit and inbox files
 
-Every JSON line is Django's own serialization of a row — ``{"model", "pk",
-"fields"}`` — so primary keys and every column travel exactly as stored. That
-is the property that separates a backup from a transfer archive, which mints
-new identifiers by design.
-
-The manifest is written last so its counts and per-member SHA-256 digests are
-the ones actually produced. Nothing here holds a whole section in memory:
-sections stream through ``QuerySet.iterator()`` into a compressing zip member.
+Stream rows into compressed members with ``QuerySet.iterator()``. Write the
+manifest last so its counts and SHA-256 digests describe the bytes written.
 """
 
 from __future__ import annotations
@@ -252,10 +245,8 @@ def _write_zev(writer: _Writer, zev) -> dict:
             streams.append((part.label, _rows(queryset)))
         counts[name] = writer.jsonl_member(f"{base}/{name}.jsonl", streams)
 
-    # Per-ZEV restore relinks accounts by natural key (ADR 0023), which needs to
-    # know who each referenced user id was. An instance archive carries every
-    # account, but a ZEV-scoped one does not — and that is exactly the archive
-    # a safety backup is, and the one that must be able to undo a restore.
+    # ZEV-only archives omit accounts. These references let a restore
+    # relink users by email or username, including from a safety backup.
     user_model = get_user_model()
     writer.json_member(
         f"{base}/account_refs.json",
@@ -320,21 +311,13 @@ def _secret_fingerprints() -> dict:
 
 
 def build_archive(fileobj: BinaryIO, *, scope: str, zev=None, encryption_fingerprint: str = "") -> dict:
-    """Write a backup archive of ``scope`` into ``fileobj`` and return its manifest.
+    """Write an instance or single-ZEV backup to ``fileobj`` and return the manifest.
 
-    ``scope="instance"`` writes every instance section and every ZEV;
-    ``scope="zev"`` writes one community only. ``encryption_fingerprint`` is
-    recorded in the manifest when the caller will encrypt the finished file —
-    the envelope wraps the whole ZIP, so the manifest inside cannot learn it
-    afterwards.
-
-    Runs in one ``REPEATABLE READ`` transaction on PostgreSQL. Sections are read
-    over minutes; at ``READ COMMITTED`` a concurrent edit would leave an archive
-    of a state that never existed, with counts disagreeing with the rows. The
-    ``durable=True`` guard makes this the outermost transaction, so the isolation
-    level can be set — called inside another it fails loudly rather than
-    silently degrading to a savepoint. Only Django's ``TestCase`` may nest it;
-    its transaction has already run queries, so the level is left alone there.
+    Record ``encryption_fingerprint`` before the caller encrypts the entire ZIP.
+    PostgreSQL needs one REPEATABLE READ snapshot so concurrent edits cannot
+    leave sections or counts inconsistent. The durable block must be outermost
+    to set the isolation level. Django TestCase already has an open transaction
+    and keeps its existing isolation level.
     """
     if scope not in SCOPES:
         raise ValueError(f"Unknown backup scope {scope!r}.")

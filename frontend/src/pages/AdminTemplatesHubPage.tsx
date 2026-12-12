@@ -13,14 +13,7 @@ type TemplateKey = PdfTemplateTab | EmailTemplateKey
 const pdfTemplates: PdfTemplateTab[] = ['invoice', 'contract', 'annual_statement', 'credit_note']
 const emailTemplates: EmailTemplateKey[] = [...EMAIL_TEMPLATE_KEYS]
 
-/**
- * Admin Templates hub (nav-regroup phase 3, spec §6): every template is a tab
- * in two labelled rows — PDF on one line, Email on the next — sharing one
- * standard tab strip. No icons, no nested pickers. Tabs are
- * routes: the document is selected by `?template=`, and switching to a
- * document of the other category navigates to that category's route.
- * /admin/pdf-templates and /admin/email-templates stay as aliases.
- */
+/** The route selects PDF or email. The template query parameter selects the document. */
 export function AdminTemplatesHubPage({ tab = 'pdf' }: { tab?: AdminTemplatesTab }) {
     const { t } = useTranslation()
     const { searchParams, updateParams } = usePageNavigation()

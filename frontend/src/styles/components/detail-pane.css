@@ -1,7 +1,5 @@
-/* ── A list and its pane ─────────────────────────────────────────────────
-   Two columns when both fit; otherwise the pane takes the whole area and
-   the list steps aside (hidden, so out of the tab order too). The page
-   decides which layout applies (data-layout) from its measured width. */
+/* The host measures the available width and sets data-layout. Hide the list in the narrow layout
+   to keep it out of the tab order. */
 
 .detail-split {
   display: grid;
@@ -22,11 +20,8 @@
   display: none;
 }
 
-/* ── Detail pane ─────────────────────────────────────────────────────────
-   Shared by the tariff and audit-log panes (SPEC-2026-10-ui-patterns §7.2).
-   In flow beside the list: it takes its own column, no scrim, no scroll
-   lock. On a wide page it stays in view while the list scrolls, and
-   scrolls on its own when taller than the screen. */
+/* The tariff and audit panes share this layout. On wide screens keep the pane in view and let it
+   scroll independently of the list (UI patterns §7.2). */
 
 .detail-pane {
   display: flex;
@@ -63,8 +58,6 @@
   top: var(--shell-sticky-clearance, 0px);
 }
 
-/* The brand's dark green, as the list's group bands, with the title, the
-   facts line, a notice and the close button turned to match. */
 .detail-pane-header--brand {
   border-bottom-color: var(--brand-deep);
   background: var(--brand-deep);

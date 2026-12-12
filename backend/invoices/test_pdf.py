@@ -433,7 +433,6 @@ class InvoicePdfQrTests(TestCase):
             valid_from=date(2026, 1, 1),
         )
 
-        # Create a production metering point for ZEV-level aggregation
         prod_mp = MeteringPoint.objects.create(
             zev=self.zev,
             meter_id="CH00000000000000000000000000TEST02",

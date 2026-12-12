@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenZEV</title>
-<meta name="description" content="Piattaforma open source per gestire e fatturare gli (v)RCP svizzeri — dai dati del contatore al quarto d’ora fino alla QR-fattura pagata.">
+<meta name="description" content="Software libero per la fatturazione degli RCP e degli RCP virtuali in Svizzera. Importa le letture, ripartisci l’energia solare e invia le QR-fatture.">
 <link rel="canonical" href="https://www.openzev.ch/it/">
 <link rel="alternate" hreflang="de" href="https://www.openzev.ch/">
 <link rel="alternate" hreflang="fr" href="https://www.openzev.ch/fr/">
@@ -13,7 +13,7 @@
 <link rel="alternate" hreflang="x-default" href="https://www.openzev.ch/">
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
 <meta property="og:title" content="OpenZEV">
-<meta property="og:description" content="Piattaforma open source per gestire e fatturare gli (v)RCP svizzeri — dai dati del contatore al quarto d’ora fino alla QR-fattura pagata.">
+<meta property="og:description" content="Software libero per la fatturazione degli RCP e degli RCP virtuali in Svizzera. Importa le letture, ripartisci l’energia solare e invia le QR-fatture.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://www.openzev.ch/it/">
 <meta property="og:locale" content="it_CH">
@@ -48,12 +48,12 @@
       <div>
         <p class="eyebrow">Open source · RCP &amp; vRCP svizzeri · <span class="nowrap">self-hosted</span> · AGPL-3.0</p>
         <h1>Dai dati del contatore al quarto d’ora alla <em>fattura pagata</em>.</h1>
-        <p class="hero-lede">Importa le curve di carico, ripartisci il solare tra i partecipanti per intervallo di 15 minuti, valorizzalo con le tue tariffe e invia una QR-fattura. L’ho scritto per fatturare il mio RCP e lo pubblico nel caso possa servire anche al tuo.</p>
+        <p class="hero-lede">Importa le curve di carico, ripartisci l’energia solare tra i partecipanti ogni 15 minuti, applica le tue tariffe e invia le QR-fatture.</p>
         <div class="cta-row">
           <a class="btn btn-primary" href="#quickstart">Avvia con un solo comando</a>
           <a class="btn btn-ghost" href="https://github.com/splattner/openzev">Codice sorgente su GitHub</a>
         </div>
-        <p class="selfhost"><b>Non è un servizio in hosting.</b> Pensato per uso personale e per gli appassionati di self-hosting che amano gestire il proprio stack. Nessuna registrazione, nessun abbonamento: OpenZEV gira sul tuo server e i tuoi dati restano lì.</p>
+        <p class="selfhost"><b>Sul tuo server.</b> Gestisci OpenZEV sul tuo server, senza abbonamento né registrazione al progetto.</p>
       </div>
 
       <div class="flow-card">
@@ -103,7 +103,7 @@
           <span><i class="swatch" style="background:#62c8ff"></i>Scambio con la rete</span>
           <span><i class="swatch" style="background:#2f7a4d"></i>Produzione</span>
         </div>
-        <p class="flow-note">La stessa ripartizione eseguita dal motore di fatturazione — <code class="mono">min(produzione, consumo)</code> per intervallo di 15 minuti — è la base di ogni riga di fattura.</p>
+        <p class="flow-note">Ogni quarto d’ora OpenZEV calcola l’energia solare consumata sul posto con <code class="mono">min(produzione, consumo)</code>.</p>
       </div>
     </div>
 
@@ -123,14 +123,14 @@
     <div class="sec-head">
       <p class="eyebrow">Cosa fa</p>
       <h2>Misure, tariffe, fatturazione, documenti</h2>
-      <p>Fatturare un RCP per un mese è facile. Diventa più difficile quando la tariffa dell’anno scorso deve continuare a esistere, quando chi si è trasferito a marzo deve essere fatturato fino a marzo e quando la fattura deve essere qualcosa che un vicino accetta senza chiedere il foglio di calcolo che c’è dietro.</p>
+      <p>OpenZEV applica le tariffe e le assegnazioni dei punti di misura in vigore nel periodo di fatturazione. Ogni fattura mostra come viene calcolato l’importo.</p>
     </div>
 
     <div class="features">
       <article class="feature wide">
         <span class="eyebrow">Misure &amp; importazioni</span>
         <h3>CSV, Excel e SDAT-CH</h3>
-        <p>I formati che i gestori di rete svizzeri inviano davvero, più tutto ciò che esporta il tuo contatore.</p>
+        <p>Controlla le letture del contatore o del gestore di rete prima di importarle.</p>
         <ul>
           <li>CSV ed Excel con mappatura delle colonne configurabile, più SDAT-CH per i flussi con il gestore di rete</li>
           <li>Validazione con anteprima e protocollo di importazione riga per riga</li>
@@ -154,28 +154,28 @@
       <article class="feature">
         <span class="eyebrow">Documenti</span>
         <h3>Fatture, conteggi e contratti</h3>
-        <p>Le fatture vengono generate in PDF/A-3b con la sezione di pagamento QR e passano attraverso gli stati bozza, approvata, inviata, pagata. Uno storno conserva il documento e il suo numero invece di eliminare la riga. Conteggi annuali e contratti di partecipazione escono dallo stesso motore di rendering e ogni versione emessa viene conservata così come è stata inviata.</p>
+        <p>Approva e invia le fatture PDF/A-3b con sezione di pagamento QR, poi registra i pagamenti. Le fatture annullate mantengono il numero. OpenZEV conserva anche i conteggi annuali e i contratti di partecipazione emessi.</p>
       </article>
 
       <article class="feature">
         <span class="eyebrow">Comunità</span>
-        <h3>Ruoli, ambito e date di trasloco</h3>
-        <p>Amministratori, proprietari dell’RCP e partecipanti hanno ciascuno la propria vista sugli stessi dati. Le assegnazioni tra partecipanti e punti di misura hanno date di validità: chi si trasferisce il 15 marzo viene fatturato fino al 15 marzo.</p>
+        <h3>Accesso e traslochi</h3>
+        <p>Per ogni RCP decidi chi lo gestisce, chi ne consulta i dati e chi vede solo i propri. Se l’assegnazione di un punto di misura termina il 15 marzo, le letture di quel giorno sono incluse.</p>
       </article>
 
       <article class="feature">
         <span class="eyebrow">Pianificazione</span>
-        <h3>La fattibilità prima di costituirne uno</h3>
-        <p>Stima risparmi, tempo di recupero, ROI e VAN per una comunità in progetto. Se ne gestisci già una, il calcolo può essere precompilato dai suoi partecipanti e dall’autoconsumo misurato.</p>
+        <h3>Stima dei costi e dei risparmi</h3>
+        <p>Stima il risparmio, il tempo di recupero, il rendimento e il valore attuale netto. Per un RCP esistente puoi usare i dati dei partecipanti e l’autoconsumo misurato.</p>
       </article>
 
       <article class="feature wide">
         <span class="eyebrow">Esercizio</span>
         <h3>Pensato per essere gestito da una sola persona</h3>
         <ul>
-          <li>Registro di audit di tutte le azioni privilegiate, limitato a ciò che puoi vedere</li>
+          <li>Registro di audit per chi ha diritti di gestione o consultazione</li>
           <li>Invio asincrono delle e-mail con cronologia per fattura e nuovo tentativo</li>
-          <li>Chiavi API per gli script, in sola lettura e con un proprio limite di richieste</li>
+          <li>Chiavi API per gli script, con accesso facoltativo in sola lettura e limite di richieste separato</li>
           <li>Esporta o sposta un’intera comunità tra istanze come archivio versionato</li>
         </ul>
       </article>
@@ -243,15 +243,15 @@
   <div class="wrap">
     <div class="sec-head">
       <p class="eyebrow">Avvio rapido</p>
-      <h2>Tre modi per eseguirlo</h2>
-      <p>Scegli quello che corrisponde a dove vuoi installarlo. Tutti e tre scaricano immagini già pronte da GHCR.</p>
+      <h2>Tre modi per avviare OpenZEV</h2>
+      <p>I comandi per la demo e Docker Compose qui sotto creano le immagini di OpenZEV in locale. Il chart Helm usa immagini già pronte.</p>
     </div>
 
     <div class="paths">
       <article class="path">
         <span class="eyebrow">Provalo</span>
         <h3>Comunità demo</h3>
-        <p>Avvia lo stack e crea una comunità completa — partecipanti, contatori, tariffe e letture — così c’è qualcosa da guardare.</p>
+        <p>Prova la fatturazione con partecipanti, contatori, tariffe e letture di esempio. Usa solo dati di prova.</p>
 <pre><span class="c"># clona, poi:</span>
 <span class="p">scripts/start-demo-environment.sh</span>
 
@@ -314,9 +314,9 @@
     </dl>
 
     <div class="note">
-      <h3>Leggi questo prima di fatturare qualcuno con OpenZEV</h3>
-      <p>Ho costruito OpenZEV per gestire il mio RCP e lo condivido così com’è, senza garanzia. Si adatta a chi ama gestire il proprio stack. Controlla importazioni, tariffe e fatture prima che raggiungano un partecipante: la responsabilità di ciò che dicono i numeri resta tua.</p>
-      <p>È inoltre costruito con molta assistenza di IA, fino alle specifiche, agli ADR e alla documentazione utente. Alcune scelte sembreranno poco convenzionali a un team esperto. È il compromesso che ho scelto: il progetto è ottimizzato per l’apprendimento, la sperimentazione e la gestione di un vero RCP, non per i processi aziendali.</p>
+      <h3>Prima di inviare la prima fattura</h3>
+      <p>Ho creato OpenZEV per gestire il mio RCP e lo condivido così com’è, senza garanzia. È tua responsabilità verificare le importazioni, le tariffe e le fatture prima dell’invio.</p>
+      <p>Mi avvalgo dell’IA per scrivere il codice, le specifiche, le decisioni di architettura e la guida. Il progetto mi permette di imparare e sperimentare mentre gestisco un RCP.</p>
     </div>
   </div>
 </section>

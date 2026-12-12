@@ -1,18 +1,8 @@
-"""
-Django management command: python manage.py geocode_participants
+"""Warm the building footprint cache for existing addresses (#890, ADR 0012).
 
-Warms the geocoding cache for every building that has an address but
-hasn't been geocoded yet — e.g. buildings created before the map was turned
-on. The map shows buildings, not participants' billing addresses (#890, ADR
-0012 amended); the command keeps its name for existing cron jobs.
-
-Calls Nominatim sequentially (one request at a time) rather than enqueuing
-Celery tasks in a burst, to respect its public usage policy.
-
-Gated by ``FeatureFlag.PARTICIPANT_GEOCODING_ENABLED`` (off by default, #796):
-``warm_geocode_cache`` itself is a no-op while the flag is off, so running
-this command on a disabled instance would otherwise silently do nothing and
-report success. Checked up front instead so the operator gets a clear reason.
+The command keeps its original name for cron compatibility. Check the
+feature flag up front so a disabled lookup cannot report success. Query
+Nominatim sequentially to respect its usage policy.
 """
 from __future__ import annotations
 

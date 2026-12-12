@@ -1,26 +1,10 @@
-"""Allocation read-model — the shared fetch/resolve/split orchestration (ADR 0013 follow-up).
+"""Allocate each meter's readings against physical ZEV totals (ADR 0013).
 
-``allocation.split`` owns the formulas and ``allocation.windows`` owns the
-assignment index. This module composes the two into the iteration every
-consumer needs, so the "query readings -> build per-timestamp community
-totals -> loop -> resolve holder -> call split" core is written once instead
-of copy-pasted per consumer (engine, PDF stats, PDF charts, annual statement,
-dashboards).
+``community_totals_by_timestamp`` includes every meter, even during assignment gaps.
+``iter_allocated_readings`` resolves the holder at each timestamp and splits the
+reading against those totals. Unassigned readings have ``holder_id is None``.
 
-Two building blocks:
-
-- :func:`community_totals_by_timestamp` — the *physical* per-timestamp ZEV
-  totals (every meter, regardless of assignment; ADR 0013 pool decision).
-- :func:`iter_allocated_readings` — a stream of per-(metering point,
-  timestamp) groups, each resolved to its holder at that timestamp and split
-  against the physical totals.
-
-Consumers still own their own accumulation (CHF pricing, hourly/monthly
-buckets, timelines); this removes only the duplicated fetch-and-filter core.
-Gap readings (timestamp in an assignment gap, or predating every window) are
-yielded with ``holder_id is None`` — the energy is real and already counted in
-the physical totals, but belongs to no participant — so each consumer can skip
-or count them as it sees fit.
+Callers decide how to price, aggregate or report the resulting shares.
 """
 
 import uuid
