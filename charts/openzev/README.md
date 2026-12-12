@@ -1,10 +1,7 @@
 # OpenZEV Helm Chart
 
-Deploys OpenZEV frontend, backend, Celery worker, and Celery Beat scheduler on Kubernetes.
-
-This chart README is the authoritative reference for installing and configuring
-the chart. See [Example values](#example-values) for a complete production-oriented
-configuration.
+Deploy the OpenZEV frontend, backend, Celery worker and Beat scheduler on
+Kubernetes. Start with the [example production values](#example-values).
 
 ## Included resources
 
@@ -346,10 +343,9 @@ and direct access to the approved endpoints on their configured ports.
 
 ## Celery Beat
 
-The chart enables one Beat scheduler by default (`beat.enabled: true`) using
-the `django_celery_beat` database scheduler. Keep `beat.replicaCount: 1`:
-running multiple schedulers would enqueue every periodic task more than once.
-Set `beat.enabled: false` only when the release uses an external scheduler.
+The chart runs one Beat scheduler using `django_celery_beat` by default.
+Keep `beat.replicaCount: 1` to avoid scheduling duplicate tasks. Set
+`beat.enabled: false` only if you run an external scheduler.
 
 ## Media PVC
 
