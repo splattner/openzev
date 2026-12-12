@@ -872,7 +872,7 @@ rolls the restore back. A dry run does not promote accounts. Rules, in the order
 5. **Lock and re-check.** In one transaction: take the instance-wide meter
    identity lock (ADR 0042), then `select_for_update()` on the `Zev` row
    (serialising with contract issuance, which locks it too), then `evaluate` again
-   (deviation 22). Invoice generation first takes a compatible ZEV key-share lock
+   (deviation 22). Invoice generation takes a conflicting ZEV key-share lock
    before locking its participant, preventing an inverted lock order with restore
    ([ADR 0038](../adr/0038-invoice-generation-lock-order.md)). This coordinates each
    invoice transaction; it does not detect or pause an entire bulk job.

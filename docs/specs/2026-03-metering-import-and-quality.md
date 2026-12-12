@@ -1510,7 +1510,7 @@ Deletion eligibility is computed directly from persisted counters.
 - `mode = period` requires `date_from` and `date_to` and filters `ImportLog.created_at` with `period_window(date_from, date_to)` — Swiss calendar days, the same days the history shows.
 - Bulk delete validates an optional `zev_id` as a UUID before filtering. Invalid calendar dates, non-string dates, reversed ranges, and `date_to=9999-12-31` return 400 rather than overflowing the exclusive end bound.
 - History table filename/source filters are client-side only and never narrow bulk delete: the UI copy names the selected ZEV (or "all visible ZEVs" when none is selected), and the count uses the same instants as the backend (`businessDayStartMs(from)` to `businessDayStartMs(nextIsoDate(to))`).
-- Both endpoints write an audit event (`import_log.delete`, `import_log.bulk_delete`) per affected ZEV. Log counts follow the original log's ZEV; reading/held counts and sampled `deleted_slots` follow the point's current ZEV, including legacy moved history. All affected communities are authorized before acquiring billing locks and checked again after waiting. Each event carries only its community's evidence. Samples are capped at the audit list limit (20), with `deleted_slots_truncated`; invoice attribution uses complete distinct slots independently. The request's `zev_id` never supplies audit attribution; no-op bulk deletes and unscoped logs produce unscoped metadata without another ZEV's reading details.
+- Both endpoints write an audit event (`import_log.delete`, `import_log.bulk_delete`) per affected ZEV. Log counts follow the original log's ZEV; reading/held counts and sampled `deleted_slots` follow the point's current ZEV, including legacy moved history. Before locking, deletion checks management access to every affected community. After the billing locks, it refreshes the caller's role and active status, discards cached grants, rechecks access and reloads the communities. Lost management access returns 403. A disabled community blocks non-admin deletion with 400. Each event carries only its community's evidence. Samples are capped at the audit list limit (20), with `deleted_slots_truncated`; invoice attribution uses complete distinct slots independently. The request's `zev_id` never supplies audit attribution; no-op bulk deletes and unscoped logs produce unscoped metadata without another ZEV's reading details.
 - Delete responses return counts for deleted logs, billable readings and held readings (`deleted_logs`, `deleted_readings`, `deleted_quarantined_readings`); bulk deletion also returns `timezone: "Europe/Zurich"` (also in its audit metadata); the frontend invalidates both import-log and metering queries so charts/quality refresh.
 
 ---
@@ -2123,10 +2123,17 @@ Supplementary data is not imported through this module's importers and has no `I
   `csv-reanchor` evidence. Flags, readings, timezone markers and audit roll back
   together (`metering/test_reanchor_readings.py`, 14 tests).
 
-Participating writers protect the ZEV row with PostgreSQL key-share before
-billing and child-row locks. Import deletion and timestamp repair protect all
-original-log and current-reading communities before locking logs, then recheck
-the selection. This matches live restore’s parent-before-child order.
+Import deletion and timestamp repair lock all original-log and current-reading
+ZEVs before locking logs, recheck scope, then take the billing advisory locks
+([ADR 0041](../adr/0041-billing-input-advisory-lock.md)).
+Three PostgreSQL regressions in `ImportLogCommitVisibilityTests` cover deletion.
+`test_deletion_waits_for_live_restore_before_locking_import_logs` verifies the
+wait at `FOR KEY SHARE` and deletion of the restored reading.
+`test_deletion_rechecks_authority_after_waiting` verifies that disabling the
+community or downgrading the manager during the wait preserves both log and reading.
+`test_deletion_rechecks_legacy_importer_after_admin_demotion` verifies that a
+demoted admin who still manages the reading's community cannot delete a legacy
+log without a ZEV unless they imported it.
 
 `RevisionBoundaryTests` pins tariff-band rejection, all schema-admitted reactive exclusions, capped unknown/ambiguous/direction diagnostics, held-original preservation, semantic-quality conflicts, mixed-outcome guidance and logged rollback on infrastructure failures.
 

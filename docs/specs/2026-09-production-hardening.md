@@ -29,6 +29,7 @@ development defaults unless `debug: true`.
 | `SECURE_HSTS_INCLUDE_SUBDOMAINS` | Env boolean, default `false`. |
 | `SECURE_HSTS_PRELOAD` | `false`. |
 | `SESSION_COOKIE_SECURE` / `SESSION_COOKIE_SAMESITE` | `not DEBUG` / `Lax`; CSRF settings unchanged. |
+| `DATABASE_URL` | Required with `DEBUG=False` and must use PostgreSQL. See [ADR 0048](../adr/0048-require-postgresql-at-production-startup.md) for the engine and test settings. |
 
 ### Deployment boundaries
 
@@ -96,7 +97,8 @@ configuration.
 Nginx uses `/tmp/nginx.pid`; fullstack removes the Debian default site. Code,
 static assets, and nginx configuration stay root-owned. Python images use
 `XDG_CACHE_HOME=/tmp/openzev-cache` for rendering caches. Backend startup runs
-migrations before Gunicorn; direct-image SQLite use needs a writable DB path.
+migrations before Gunicorn. Direct-image SQLite development needs `DEBUG=True`
+and a writable database path.
 
 ## 4. Helm chart
 
@@ -135,18 +137,22 @@ before enabling the persistent browser policy. PVC guidance is in the
 
 Regression coverage:
 
-- `config/test_settings_guards.py`: isolated settings imports check disabled
-  and enabled forwarded HTTPS trust.
+- `config/test_settings_guards.py::test_database_configuration_at_startup` (11 cases)
+  loads settings in fresh processes. Production rejects unset, empty, SQLite,
+  MySQL, MariaDB, PostGIS and malformed-port URLs with the PostgreSQL setup hint.
+  Both `postgres://` and `postgresql://` work. Debug defaults to SQLite and
+  `config.settings_test` accepts it with debug off. Separate tests cover proxy trust.
 - `config/test_transport_behavior.py`: redirects, HSTS, spoofed headers, and
   real Gunicorn parsing into Django middleware, including legacy conflicts.
-- `config/test_worker_warmup.py`: Gunicorn preloads the app, and importing
-  `config.wsgi` loads the views and leaves no database connection open and no
-  thread running.
+- `config/test_worker_warmup.py`: Gunicorn preloads the app. With debug off and
+  an unused PostgreSQL URL, importing `config.wsgi` loads the views without
+  leaving a connection open or starting a thread.
 - `config/test_proxy_trust_boundary.py`: Compose publication, proxy headers,
   CORS precedence, and Helm proxy defaults/schema.
 - `scripts/check-helm-render.py`: structured routing/transport assertions,
   independent negative cases, debug/production, and map override/removal.
-- `scripts/check-production-images.py`: three built images as UID/GID 10001,
+- `scripts/check-production-images.py`: production backend and Celery on
+  PostgreSQL, debug fullstack and Celery on SQLite, three images as UID/GID 10001,
   immutable code/config, fresh and migrated media/PDF writes, buffered uploads,
   redirects/HSTS, and token-safe success/failure logs for canonical and mixed-case
   token routes. Backend and fullstack images also start Celery worker and database

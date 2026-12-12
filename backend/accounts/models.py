@@ -40,7 +40,7 @@ class OpenZevUserManager(UserManager):
         return super().create_superuser(username, email=email, password=password, **extra_fields)
 
     def locked(self):
-        """Lock user rows; ``no_key`` lets other transactions keep referencing them (not on MariaDB/MySQL)."""
+        """Lock user rows while allowing concurrent PostgreSQL foreign-key references."""
         return self.select_for_update(no_key=connection.features.has_select_for_no_key_update)
 
 

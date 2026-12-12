@@ -324,7 +324,7 @@ applies the same rule to participants without an invoice; the period overview
 invoice is a draft or cancelled. A draft therefore counts as generated in
 readiness even when its row is blocked for regeneration. See the
 [billing-engine guard rails](2026-03-tariffs-and-billing-engine.md#40-guard-rails)
-for the lock order coordinating generation with approval and community restore.
+for the lock order coordinating generation with approval, participant account changes and community restore.
 
 The locked-overlap guard runs before any pricing work; the replaceable
 drafts are deleted only after the new invoice, its items and its dynamic
@@ -1621,7 +1621,7 @@ visibility, restored access, and strict selection with a second membership.
 | `test_workflow.py` | `InvoiceWorkflowTests` | §4.2: approve draft ✓, approve non-draft ✗, mark-sent from approved ✓, mark-sent from draft ✗, mark-paid from sent ✓, mark-paid from draft ✗, cancel from draft/approved/sent ✓, cancel from paid ✗, cancel already-cancelled ✗ |
 | `test_workflow.py` | `InvoiceEngineGuardTests` | §4.4: regenerate approved/sent/paid → 409, the approved case with the `invoice_not_replaceable` payload (`reason: issued`); a draft the period covers only partly → 409 with `reason: partial_overlap`, draft kept; an issued blocker takes precedence in primary-key order; drafts and never-approved cancellations are replaced (201) |
 | `test_overlap.py` | 3 test functions (8 cases, no database) | §4.4/§5.5: `spans_cover` needs every day (adjacent and out-of-order spans cover, a one-day gap or short edge does not), `covering_invoice` ignores unsettled invoices and returns the first settled one, `first_replacement_blocker` prefers an issued blocker, then the supplied order |
-| `test_generation_race.py` | 9 test functions (11 cases, PostgreSQL only) | §4.4: participant/invoice lock scope, committed outcomes, rollback and community-restore ordering |
+| `test_generation_race.py` | 10 test functions (14 cases, PostgreSQL only) | §4.4: participant/invoice lock scope, committed outcomes, rollback and community-restore ordering. `test_account_change_waits_until_invoice_number_is_allocated` verifies that concurrent link and unlink requests wait for generation and both transactions commit |
 | `test_disabled_zev_invoice_generation.py` | `GenerateSingleInvoiceTests`, `GenerateAllInvoicesTests` | §5.2: ZEV lifecycle phase 2 — `generate`/`generate-all` refuse a disabled ZEV for its owner (400, no invoice created / no task queued) but not for an admin |
 | `test_workflow.py` | `StaleInstanceConcurrencyTests` | §5.3 concurrency (#572): a stale-in-memory `cancel_invoice`/`approve_invoice`/`mark_invoice_sent` cannot undo a transition another already-loaded instance committed first (a `paid` invoice survives a stale cancel, a `cancelled` one survives a stale mark-sent/approve); a stale `record_email_delivery` never raises and never resurrects a status past cancellation, but still records `sent_at` and reports the row's real prior status; a second stale cancel is reported as "already cancelled", not the original status |
 | `test_workflow.py` | `test_concurrent_cancel_and_mark_paid_serialize_on_the_row_lock` (PostgreSQL only — CI's PostgreSQL leg) | §5.3 concurrency (#572): two genuinely overlapping transactions — one holding the invoice row lock, the other running real `mark_invoice_paid` — serialize on that lock (verified via `pg_blocking_pids`) rather than racing; the second sees the first's committed `cancelled` status and correctly refuses |

@@ -627,12 +627,14 @@ The engine runs **inside a single database transaction**.
 
 ### 4.0 Guard rails
 
-Generation holds its locks until the surrounding transaction ends, in this order:
+Persisted generation and issued-invoice replacement call `lock_invoice_generation`
+before locking invoices. PostgreSQL holds the locks until the transaction ends.
 
-1. PostgreSQL: ZEV `FOR KEY SHARE`, which conflicts with restore's exclusive lock but permits other generators ([ADR 0038](../adr/0038-invoice-generation-lock-order.md)).
-2. Participant `FOR UPDATE`, selecting only its primary key to avoid locking the related party.
-3. The community's billing-input advisory lock, shared with SDAT/CSV writes and reading deletions, before reading prices or metering inputs ([ADR 0041](../adr/0041-billing-input-advisory-lock.md)).
-4. Overlapping invoice rows `FOR UPDATE`, ordered by primary key, before checking their status or deleting them. Approval uses the same invoice-row lock.
+1. Shared advisory lock on participant links for this ZEV ([ADR 0049](../adr/0049-coordinate-participant-links-and-invoice-numbering.md)).
+2. ZEV `FOR KEY SHARE` to synchronize with restore ([ADR 0038](../adr/0038-invoice-generation-lock-order.md)). A calculation preview takes only this lock.
+3. Participant `FOR UPDATE`, selecting only its primary key to avoid locking the related party.
+4. The community's billing-input advisory lock, shared with SDAT/CSV writes and reading deletions, before reading prices or metering inputs ([ADR 0041](../adr/0041-billing-input-advisory-lock.md)).
+5. Overlapping invoice rows `FOR UPDATE`, ordered by primary key, before checking their status or deleting them. Approval uses the same invoice-row lock.
 
 Pricing and numbering may still serialize on shared dynamic-price sources and the ZEV row.
 

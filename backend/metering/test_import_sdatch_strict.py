@@ -1713,14 +1713,14 @@ class DeliveryBoundaryTests(StrictBase):
         self.assertEqual(MeterReading.objects.count(), 6)
 
     def test_identity_is_resolved_after_acquiring_the_commit_lock(self):
-        original_lock = sdatch_importer._lock_zev_imports
+        original_lock = sdatch_importer.lock_billing_inputs
 
-        def change_identity(zev):
-            original_lock(zev)
+        def change_identity(zev_id):
+            original_lock(zev_id)
             self.cons_mp.meter_id = "CH9999901234500000000000000000099"
             self.cons_mp.save(update_fields=["meter_id"])
 
-        with unittest_mock.patch.object(sdatch_importer, "_lock_zev_imports", side_effect=change_identity):
+        with unittest_mock.patch.object(sdatch_importer, "lock_billing_inputs", side_effect=change_identity):
             response = self._import(build_e66([quarter_block(CONS_ID, "2025-06-02T22:00:00Z", 1)]))
         self.assertRejected(response, "unknown_meter")
         self.assertFalse(MeterReading.objects.exists())

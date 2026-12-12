@@ -33,7 +33,7 @@ from metering.models import (
 )
 from metering.importers.limits import MAX_UPLOAD_BYTES, add_error, mb
 from metering.importers.reading_changes import READING_CHANGE_CAP, ReadingChangeRecorder
-from metering.locks import lock_billing_inputs as _lock_zev_imports
+from zev.locks import lock_billing_inputs, lock_zev_key_share
 from zev.models import AmbiguousMeterIdentity, MeteringPointType, resolve_metering_point
 
 logger = logging.getLogger(__name__)
@@ -1261,7 +1261,8 @@ def import_sdatch(file, zev, user):
     # Resolve current identities and commit under the billing-input lock.
     try:
         with transaction.atomic():
-            _lock_zev_imports(zev)
+            lock_zev_key_share(zev.pk)
+            lock_billing_inputs(zev.pk)
             _resolve_plan(blocks, zev, run)
             changes, changes_truncated = _apply_plan(
                 batch_id=batch_id,

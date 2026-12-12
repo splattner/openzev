@@ -585,8 +585,6 @@ unchanged files. Batch messages count these separately. Reading changes and
 deletions refresh invoice-review and billing-readiness state. **Delete data**
 removes billable and held observations in the chosen range and reports both counts.
 
-Production deployments require PostgreSQL. SQLite is supported for development
-and tests; MariaDB does not support these billing/identity lock workflows.
 Historical assignment edits remain a separate management operation: the reading
 correction flags described here track imports, protected deletion and timestamp
 repair, not every change to assignment windows. Review affected billing periods

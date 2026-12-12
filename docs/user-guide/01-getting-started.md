@@ -242,6 +242,11 @@ See [Creating the first admin account](#creating-the-first-admin-account) below.
 
 ### 6. Back up and update
 
+**Production requires PostgreSQL.** With `DEBUG=False`, set `DATABASE_URL` to
+a `postgres://` or `postgresql://` URL before upgrading. Compose sets this
+automatically. For Helm, use `database.url` or the existing database secret.
+Both application images now omit the MySQL driver.
+
 > **Credential-provenance upgrade:** when upgrading across `accounts.0028`/`0029`,
 > use the [maintenance rollout](../credential-provenance-upgrade.md) instead of
 > the ordinary restart commands below. Old and new authentication workers must not overlap.
