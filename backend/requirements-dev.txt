@@ -1,13 +1,13 @@
 -r requirements.txt
 
-coverage==7.17.3
+coverage==7.18.0
 execnet==2.1.2
 factory_boy==3.3.3
-Faker==40.54.0
+Faker==40.69.0
 iniconfig==2.3.1
 pluggy==1.7.0
 pytest==9.2.0
 pytest-cov==7.1.0
 pytest-django==4.14.0
-pytest-xdist==3.8.0
-ruff==0.17.5
+pytest-xdist==3.9.0
+ruff==0.17.7
