@@ -14,7 +14,7 @@ export interface CommunityEntry {
 }
 
 interface ManagedZevContextValue {
-    /** Communities whose ZEV record the account may read: every one for an admin, else those it holds a grant for. */
+    /** All ZEVs for admins. Other accounts need a grant or an active issuer or representative role. */
     managedZevs: Zev[]
     /** Selectable communities, sorted by name; loaded records reconcile management memberships. */
     entries: CommunityEntry[]
@@ -33,11 +33,8 @@ interface ManagedZevContextValue {
 }
 
 interface ManagedSelection {
-    /** User may switch between managed ZEVs. */
     isSelectable: boolean
-    /** Reconciled selection: explicit pick if still managed, else account preference, else first managed ZEV. */
     selection: string
-    /** Whether a user-initiated selection request targets a managed ZEV. */
     isAllowedId: (zevId: string) => boolean
 }
 
@@ -50,9 +47,8 @@ interface CommunitySelectionInput {
 }
 
 /**
- * Selection among the communities the account relates to (#761): explicit
- * pick if still listed → account preference if listed → first by name. An
- * admin may always switch; anyone else once there is more than one entry.
+ * Prefer a valid explicit selection, then a valid account preference, then the first entry by
+ * name. Admins can always switch. Other accounts need multiple entries.
  */
 export function resolveCommunitySelection({
     isAdmin,
@@ -92,7 +88,7 @@ export function ManagedZevProvider({ children }: { children: ReactNode }) {
     const { user, updatePreferredZev } = useAuth()
     const isAdmin = user?.role === 'admin'
     const holdsAGrant = (user?.memberships ?? []).some((membership) => membership.access !== null)
-    // ZEV records are readable through a grant, or as an admin.
+    // Membership access includes management through issuer and representative roles.
     const mayReadZevs = isAdmin || holdsAGrant
 
     const zevsQuery = useQuery({

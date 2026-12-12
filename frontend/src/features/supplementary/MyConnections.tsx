@@ -18,10 +18,8 @@ interface Props {
 const fedMeters = (source: SupplementarySource): string[] => (source.metering_point_meter_id ? [source.metering_point_meter_id] : [])
 
 /**
- * The energy data sources the signed-in holder owns, in one place (SPEC-2026-live-energy-data §7.2): who
- * provides what, with a problem named next to the capability it concerns and the source dialog behind a
- * button (the details open beside the page's cards). Only from two sources on: one is all on its meter's card. Only participant-held sources on held
- * meters; connecting stays on the meter cards below.
+ * List participant-held sources when there are at least two. For a single source, the meter card
+ * already shows the details. Start new connections on the meter cards.
  */
 export function MyConnections({ sources, held, onOpenSource, selectedSourceId }: Props) {
     const { t } = useTranslation()

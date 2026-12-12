@@ -2,17 +2,11 @@ import type { TariffPeriod, TariffSeries, TariffVersion } from '../../types/api'
 import { bandName, bandWindow } from './bands'
 import { parseMonths } from './recurrence'
 
-/** What the y-axis of a series' price history is measured in. */
 export type PriceUnit = 'chf_per_kwh' | 'chf' | 'percent'
 
 /**
- * A series on the price chart.
- *
- * `flat`/`high`/`low` are the named bands, `amount` and `effective` the
- * single-series shapes for fee and percentage tariffs. `band-N` covers a
- * tariff with three or more prices: those bands have no names, so they are
- * keyed by position and labelled from their window (see `bandLabels`). The key
- * is kept free of `.` because Recharts reads a `dataKey` as a property path.
+ * Use positional band-N keys for custom prices, with display names in bandLabels. Avoid dots in
+ * keys because Recharts interprets them as property paths.
  */
 export type BandKey = 'flat' | 'high' | 'low' | 'amount' | 'effective' | `band-${number}`
 
@@ -105,18 +99,9 @@ function terminalBoundary(versions: TariffVersion[], today: string): number {
 }
 
 /**
- * Turn a tariff series into a step-chart dataset.
- *
- * Every point is a boundary at which something changed; values hold until the
- * next boundary, which is why the chart must be stepped rather than
- * interpolated — a price does not drift between two Januaries.
- *
- * A gap inserts an all-`null` boundary so the line breaks rather than implying
- * the old price continued through a period nothing was billed at.
- *
- * `allSeries` is only needed for percentage-of-energy tariffs, whose own record
- * holds no price: their effective rate is a fraction of the grid tariffs in
- * force at the time, so it changes when *those* change too.
+ * Step prices at version boundaries and break the line with nulls during gaps. Percentage
+ * tariffs also need allSeries because the effective rate changes whenever the underlying grid
+ * tariffs change.
  */
 export function buildPriceHistory(
     series: TariffSeries,
@@ -241,12 +226,8 @@ function isoDay(year: number, month: number, day: number): string {
 }
 
 /**
- * One version split into the stretches over which its set of bands is constant.
- *
- * Boundaries can only fall on the first of a month, so the months where the
- * active set changes are worked out once and then projected across the years
- * the version spans. A version with no seasonal band produces itself, which is
- * both the fast path and the guarantee that nothing predating seasons moved.
+ * Seasonal bands change only at month boundaries. Compute the changing months once, then repeat
+ * them over the version's lifetime. Leave non-seasonal versions intact.
  */
 function seasonalSegments(version: TariffVersion, today: string): TariffVersion[] {
     if (!version.periods.some((period) => parseMonths(period.months).length > 0)) {
@@ -313,15 +294,9 @@ function zeroBaseStretches(points: PriceHistoryPoint[]): Array<{ from: number, t
 }
 
 /**
- * Lay versions out as step-chart boundaries.
- *
- * Two versions that meet exactly need no point between them: with `stepAfter`
- * the earlier point already holds its value up to the later one.
- *
- * A version followed by a gap needs *two* extra points — its value repeated at
- * its real end date, then a null. Without the first, nothing draws the run at
- * all, because a chart with `connectNulls={false}` will not draw a segment into
- * a null: a nine-month version would collapse to a dot on its start date.
+ * With stepAfter, adjacent versions meet at the next start. Before a gap, repeat the price at
+ * the true end date and then insert a null. Without that last value, Recharts can reduce a whole
+ * version to a single dot.
  */
 function assemble(
     versions: TariffVersion[],
@@ -356,13 +331,8 @@ function assemble(
 }
 
 /**
- * Effective CHF/kWh for each of a percentage tariff's bands, stepping at every
- * boundary of *any* relevant timeline: a band's own season, the percentage
- * tariff's own version timeline, and the grid tariffs it is a fraction of.
- *
- * Bands are resolved exactly as an energy tariff's are (§5.7): seasonal
- * segmentation first, then named (`flat`/`high`/`low`) and positional
- * (`band-N`) keys from the resulting segments.
+ * Recompute effective CHF/kWh whenever the percentage, season or underlying grid price changes.
+ * Resolve seasonal segments before assigning named and positional band keys (§5.7).
  */
 function percentagePoints(
     versions: TariffVersion[], allSeries: TariffSeries[], today: string,

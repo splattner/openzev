@@ -13,25 +13,15 @@ type ZevSettingsFieldGroup = 'general' | 'billing' | 'documents'
 type ZevGeneralSettingsFieldsProps = {
     form: ZevInput
     onChange: (patch: Partial<ZevInput>) => void
-    /** Which hub tab's sections to render (ZEV settings hub, phase 3):
-     * general = identity + grid connection, billing = invoicing + payment,
-     * documents = contract/tariff notes. */
+    /** Omit to show all sections. Settings tabs each request one group. */
     group?: ZevSettingsFieldGroup
-    /** The ZEV being edited, when there is one — enables the grid-operator
-     * suggestion's "test this URL" step, which needs an id to fetch against.
-     * Undefined for the create-ZEV form, which has none yet. */
+    /** Testing a grid operator URL requires an existing ZEV ID. */
     zevId?: string
-    /** Disabled-ZEV owner view: values stay visible but nothing is editable. */
     readOnly?: boolean
     /** Translated inline validation messages by draft field; cleared per field on edit. */
     fieldErrors?: Record<string, string>
 }
 
-/**
- * Sections of the ZEV settings form, tagged with the settings-hub tab that
- * renders them (phase 3). Default renders everything (legacy single-form
- * consumers) — the hub passes `group` per tab.
- */
 export function ZevGeneralSettingsFields({ form, onChange, group, zevId, readOnly = false, fieldErrors = {} }: ZevGeneralSettingsFieldsProps) {
     const { t } = useTranslation()
     const liveIbanInvalid = (form.bank_iban ?? '').trim() !== '' && !isValidIban(form.bank_iban ?? '')
@@ -56,7 +46,6 @@ export function ZevGeneralSettingsFields({ form, onChange, group, zevId, readOnl
 
     return (
         <div className="page-stack zev-general-settings-fields">
-            {/* General ZEV Settings (identity) */}
             {(!group || group === 'general') && (
             <div className="form-section">
                 <div className="inline-form grid grid-3">
@@ -103,7 +92,6 @@ export function ZevGeneralSettingsFields({ form, onChange, group, zevId, readOnl
                 </div>
             </div>
             )}
-            {/* Grid Connection */}
             {(!group || group === 'general') && (
             <div className="form-section">
                 <p className="form-section-header">{t('pages.zevSettings.sections.gridConnection')}</p>
@@ -408,7 +396,6 @@ export function ZevGeneralSettingsFields({ form, onChange, group, zevId, readOnl
             </>
             )}
 
-            {/* Contract PDF and internal notes (documents tab) */}
             {(!group || group === 'documents') && (
             <>
             <div className="form-section">

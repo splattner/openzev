@@ -5,16 +5,7 @@ import { AdminAccountsPage } from './AdminAccountsPage'
 import { AdminCredentialsPage } from './AdminCredentialsPage'
 import { PageHeader } from '../components/PageHeader'
 
-/**
- * Admin Accounts hub (nav-regroup phase 3, spec §6): users, roles and
- * impersonation plus Tokens & keys (API keys, analytics tokens, energy data
- * tokens) that used to be a separate nav item, gathered into tabs. Tab = route;
- * /admin/accounts, /admin/accounts/api-keys and /admin/api-keys stay as aliases.
- */
-
 export type AdminAccountsTab = 'users' | 'tokens'
-
-
 
 export function AdminAccountsHubPage({ tab = 'users' }: { tab?: AdminAccountsTab }) {
     const { t } = useTranslation()

@@ -11,11 +11,8 @@ interface CivilTimeInputProps {
 }
 
 /**
- * The app's time-of-day field. A native `<input type="time">` follows the
- * browser's locale, so it would show "07:00 AM" to someone whose system is set
- * to 12 hours, while every time the app writes is 24-hour (`HH:mm`, see the
- * date-time formats in the regional settings). This one is always 24-hour and
- * keeps the value as the plain `HH:mm` string the API takes.
+ * Keep the display and API value in 24-hour HH:mm format. A native time input can switch to a
+ * 12-hour clock with the browser locale.
  */
 export function CivilTimeInput({ value, onChange, clearable = true, disabled = false }: CivilTimeInputProps) {
     const { t } = useTranslation()

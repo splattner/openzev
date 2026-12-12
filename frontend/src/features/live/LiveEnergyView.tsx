@@ -10,10 +10,8 @@ import { LiveEnergyCard } from './LiveEnergyCard'
 import { LivePointsTable } from './LivePointsTable'
 
 /**
- * The "Right now" part of My energy system: the live card and, for managers, viewers and admins, the
- * per-point table. Polling (the snapshot every 15 s) happens only while this is mounted; the first request
- * does not wait for the flag (the server answers 404 while the feature is off). Without live data it says so compactly and points to the setup; the
- * rest of the page (own history) does not depend on it.
+ * Poll the snapshot every 15 seconds while mounted. A disabled feature returns 404 on the first
+ * request. Participant history remains available independently.
  */
 export function LiveEnergyView({ zevId, points = true }: {
     zevId: string | undefined
@@ -40,8 +38,8 @@ export function LiveEnergyView({ zevId, points = true }: {
     if (enabledQuery.isPending || !zevId || snapshot === undefined) return <PageSkeleton variant="kpiRow" />
     if (snapshot === null) return <Notice tone="warning">{t('pages.live.unavailable')}</Notice>
     if (!state) {
-        // Only who can act gets a button: a manager connects the community's source, a participant their own,
-        // and a viewer is told who can (UI patterns §10.3 rule 1).
+        // Managers connect community sources and participants connect their own. Viewers get
+        // guidance only.
         const role = canManage ? 'manager' : isZevScope ? 'viewer' : 'participant'
         return (
             <EmptyState

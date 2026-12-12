@@ -26,11 +26,9 @@ interface Options {
 }
 
 /**
- * The source pane beside its list (SPEC-2026-10-ui-patterns §6.2), for any page that lists sources: the open source
- * is `?source=<id>` (a reload, Back or a link reopens it; opening from the list adds one history step, switching
- * replaces it, X takes it back), focus moves to the pane's title when it opens and back to the control that opened it
- * (`data-source-open`) when it closes, the list comes back where it was scrolled, and a draft in the pane (a typed
- * key) is asked about before the pane lets go of it.
+ * Keep the open source in ?source=<id>. Opening adds a history entry, switching replaces it and
+ * closing returns to the list. Preserve scroll and restore focus to the opener. Confirm before
+ * discarding a typed key (UI patterns §6.2).
  */
 export function useSourcePane({ splitMinRem, confirm, selectedSourceId, paneOpen }: Options) {
     const [, setSearchParams] = useSearchParams()

@@ -9,13 +9,6 @@ import { PageSkeleton } from '../components/PageSkeleton'
 import type { SystemHealthStatus } from '../types/api'
 import { Notice } from '../components/Notice'
 
-/**
- * System-health tab of the admin Overview hub (nav-regroup phase 3): a
- * read-only snapshot of database, Celery and email-backend status. Mirrors the
- * readiness cockpit's graceful-degradation philosophy — a probe that cannot
- * run reports "unknown" with a reason instead of failing the tab.
- */
-
 type ProbeProps = {
     status: SystemHealthStatus
     title: string

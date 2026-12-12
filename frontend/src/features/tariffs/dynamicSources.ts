@@ -25,14 +25,8 @@ export function impliedEnergyType(source: DynamicTariffSource): 'grid' | 'feed_i
 }
 
 /**
- * Sources the form's picker should offer.
- *
- * A brand-new tariff has not fixed its energy type yet, so every source is a
- * legitimate choice — picking one is what sets the type. An existing version
- * has already locked its energy type (identity fields don't change in place,
- * see TariffForm), so only sources that would still pass
- * `Tariff.clean()` are worth showing: offering one that would just fail on
- * save is worse than not offering it.
+ * Skip sources without a supported energy type. Choosing a source sets the type on a new tariff.
+ * Existing versions can only use sources matching their locked type.
  */
 export function dynamicSourceOptions(
   sources: DynamicTariffSource[],

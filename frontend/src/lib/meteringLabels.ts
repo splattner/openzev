@@ -3,11 +3,8 @@ import { BUSINESS_TIME_ZONE, formatMonthName, zonedParts } from './dates'
 import type { Translate } from './translate'
 
 /**
- * The backend truncates day and month buckets at Swiss midnight and hour
- * buckets at UTC hours, and serializes each with its offset (ADR 0026). A
- * bucket is an instant, so its label is read in the business timezone —
- * never from the string's date part and never in the viewer's own zone,
- * which would put someone abroad on a different day than the invoice.
+ * Format each bucket's instant in the business timezone (ADR 0026). Day and month buckets start
+ * at Swiss midnight, hour buckets on UTC hours. A viewer abroad should see the invoice date.
  */
 
 function pad(value: number): string {
@@ -116,13 +113,8 @@ export function conditionLabel(
 }
 
 /**
- * Pick the i18n key for a meter's OUT-direction readings.
- *
- * `OUT` means different things depending on the meter (`allocation/read_model.py`):
- * on a `production` meter it *is* the production, not an export to the grid;
- * "feed-in" only describes `OUT` on a `bidirectional` meter, where it's
- * production exceeding local consumption. Labeling a pure-production meter's
- * output as "feed-in" misdescribes what the number means.
+ * On a production meter OUT measures total production. On a bidirectional meter it measures
+ * surplus fed into the grid (allocation/read_model.py).
  */
 export function outReadingLabelKey(
     meterType: MeteringPoint['meter_type'] | undefined,
@@ -132,13 +124,7 @@ export function outReadingLabelKey(
     return meterType === 'production' ? whenProduction : otherwise
 }
 
-/**
- * Label for a metering-point `<option>` — meter ID plus enough to tell two
- * similarly-named meters apart at a glance (type, active/inactive, ZEV)
- * without opening each one (#643). Reuses the same meter-type and
- * active-state strings already shown on the Metering Points page, so the
- * two lists describe a meter the same way.
- */
+/** Include type, active state and community to distinguish similar meter IDs (#643). */
 export function meteringPointOptionLabel(
     mp: Pick<MeteringPoint, 'meter_id' | 'meter_type' | 'is_active'>,
     zevName: string | undefined,

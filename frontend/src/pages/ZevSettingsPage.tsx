@@ -43,10 +43,7 @@ import { AliasNavigate } from '../components/RouteAliases'
 import { ZevEnergySources } from '../features/supplementary/ZevEnergySources'
 import { useEnergyDataEligibility } from '../lib/supplementary'
 
-/**
- * ZEV settings hub (nav-regroup phase 3, spec §5): one draft feeds the three
- * editing tabs and a single sticky save bar persists the whole form (one PATCH).
- */
+/** The editing tabs share one draft. Save submits the entire form in one PATCH. */
 
 const TABS: ZevSettingsTab[] = ['general', 'people', 'billing', 'documents', 'energy', 'audit', 'export']
 const TAB_LABEL_KEYS: Record<ZevSettingsTab, string> = {
@@ -132,10 +129,7 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
     const isAdmin = user?.role === 'admin'
     const isDisabled = Boolean(selectedZev?.disabled_at)
     const { canWriteSelectedCommunity } = useCommunityAccess()
-    // A manager keeps read access to a disabled ZEV but loses write access
-    // (backend: BaseZevScopedPermission.has_object_permission) — an admin
-    // can still edit. A viewer never writes (#761). Mirrored here across every
-    // control; the backend enforces it regardless.
+    // Match the API's disabled-community rule across all controls. Only admins can edit a disabled ZEV.
     const readOnly = !canWriteSelectedCommunity
 
     const selectedZevIdRef = useRef(selectedZevId)
@@ -510,9 +504,6 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
                 </AppTabs.Panel>
 
                 <AppTabs.Panel value="audit">
-                    {/* Owner-scoped audit log as a tab of its ZEV (spec §5): the
-                        component locks scope to 'owner' — the platform log never
-                        merges here. */}
                     <AuditLogsPage scope="owner" embedded />
                 </AppTabs.Panel>
 

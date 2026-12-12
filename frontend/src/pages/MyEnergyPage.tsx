@@ -10,10 +10,9 @@ import { selectedCommunityName } from '../lib/membership'
 import { useBillingPeriodParams } from '../lib/useBillingPeriodParams'
 
 /**
- * My energy system (`/my-energy`, alias `/live`): everything that comes from devices, live and the
- * participant's own history (SPEC-2026-live-energy-data §7). It is "My energy system" for a participant and "Live
- * energy" for a manager, viewer or admin, who see the whole community there. The grid operator's official figures stay on
- * Energy balance. The billing period for the Period view is owned here, as on the dashboard.
+ * Show device data at /my-energy (alias /live). Participants see their own history. Managers,
+ * viewers and admins see community live data. Billing uses the grid operator's readings
+ * separately.
  */
 export function MyEnergyPage() {
     const { t } = useTranslation()

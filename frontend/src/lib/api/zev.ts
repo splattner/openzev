@@ -53,13 +53,13 @@ export async function updateZev(id: string, payload: Partial<ZevInput>): Promise
   return data
 }
 
-/** Disable a ZEV — reversible, touches nothing under it. The ZEV's own owner or an admin may call this. */
+/** Managers and admins can disable a ZEV without losing its data. */
 export async function disableZev(id: string, reason?: string): Promise<Zev> {
   const { data } = await api.post<Zev>(`/zev/zevs/${id}/disable/`, { reason: reason ?? '' })
   return data
 }
 
-/** Re-enable a disabled ZEV. Admin only — its owner cannot self-serve this. */
+/** Only admins can re-enable a ZEV. */
 export async function enableZev(id: string): Promise<Zev> {
   const { data } = await api.post<Zev>(`/zev/zevs/${id}/enable/`)
   return data
@@ -71,11 +71,7 @@ export interface ZevPurgeResult {
   media_files_deleted: number
 }
 
-/**
- * Permanently delete a disabled ZEV and everything under it. Admin only,
- * irreversible. `confirmName` must match the ZEV's exact name, the same
- * friction the backend requires.
- */
+/** Admins must confirm the disabled ZEV’s exact name. Purging is irreversible. */
 export async function purgeZev(id: string, confirmName: string): Promise<ZevPurgeResult> {
   const { data } = await api.post<ZevPurgeResult>(`/zev/zevs/${id}/purge/`, { confirm_name: confirmName })
   return data
@@ -148,11 +144,8 @@ export async function downloadIssuedParticipantContractPdf(participantId: string
 }
 
 /**
- * Whether `FeatureFlag.PARTICIPANT_GEOCODING_ENABLED` is on — checked by any
- * authenticated role, mirroring `fetchFeasibilityCalculatorEnabled`. Off by
- * default; the participant map section is not rendered at all when this is
- * false, rather than rendered empty, since a previously cached building
- * footprint can still exist from before the flag was turned off (see #796).
+ * Hide the participant map when geocoding is disabled, even if the cache still contains building
+ * footprints.
  */
 export async function fetchParticipantGeocodingEnabled(): Promise<boolean> {
   const { data } = await api.get<{ enabled: boolean }>('/zev/participants/geocoding-enabled/')

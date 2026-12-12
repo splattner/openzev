@@ -92,7 +92,7 @@ export async function verifyBackupJob(id: string): Promise<BackupJob> {
     return data
 }
 
-/** Delete a backup's file. The row stays, so the history does. */
+/** Deleting the archive preserves its job history. */
 export async function deleteBackupArtifact(id: string): Promise<void> {
     await api.delete(`/backups/jobs/${id}/artifact/`)
 }

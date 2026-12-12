@@ -23,16 +23,11 @@ export function isSdatLog(log: Pick<ImportLog, 'result_status'>): boolean {
 }
 
 /**
- * Machine-readable outcome of an SDAT-CH file, derived from `result_status`
- * and `result_counts` only — never from English warning prose.
+ * Classify SDAT-CH imports by result_status and result_counts. Warning text can change.
  *
- * - `rejected`: the file wrote no observations (atomic rejection).
- * - `held`: only quarantine (non-billable) observations were written.
- * - `unchanged`: valid file, nothing changed (replay/duplicate/stale).
- * - `correctionOnly`: billable writes committed, but only overwrites — a
- *   successful correction with zero new billable rows.
- * - `accepted`: billable writes committed, including new rows.
- * - `legacy`: CSV/manual or pre-structured logs without the new metadata.
+ * Rejected files write nothing. Held files write only non-billable observations. Unchanged files
+ * are valid replays, duplicates or stale deliveries. Corrections overwrite existing values,
+ * while accepted files add billable rows. Legacy logs lack structured metadata.
  */
 export type SdatOutcomeKind = 'rejected' | 'held' | 'unchanged' | 'correctionOnly' | 'accepted' | 'legacy'
 

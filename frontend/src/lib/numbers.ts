@@ -61,8 +61,7 @@ export function formatChfAmount(
     return value < 0 && Number(figure) !== 0 ? `\u2212${figure}` : figure
 }
 
-/** Human-readable byte size for the admin system-health tab (phase 3):
- * binary prefixes (KiB…), one decimal except for exact bytes. */
+/** Use binary prefixes and one decimal place, except for exact byte counts. */
 export function formatBytes(value: number): string {
     if (!Number.isFinite(value) || value < 0) return '–'
     if (value < 1024) return `${Math.round(value)} B`

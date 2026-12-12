@@ -79,13 +79,8 @@ export function destinationToForm(destination: BackupDestination): DestinationFo
 }
 
 /**
- * The request body for a destination form.
- *
- * Fields that belong to the other kind are sent empty, so switching a
- * destination's kind cannot leave stale values behind for the server to reject.
- * The secret follows the API's contract: absent leaves a stored one alone (so an
- * edit that never touches the field cannot wipe a credential), a value replaces
- * it, and `''` clears it.
+ * Clear fields belonging to the previous destination type. For a stored secret, omission
+ * preserves it, an empty string clears it and a new value replaces it.
  */
 export function buildDestinationPayload(
     form: DestinationFormState,

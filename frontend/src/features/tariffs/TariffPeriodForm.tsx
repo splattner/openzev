@@ -31,14 +31,13 @@ type TariffPeriodFormProps = {
   defaultTariffId?: string
   /** Energy and percentage-of-energy tariffs: the only two modes that take bands. */
   tariffs: Tariff[]
-  /** Every band of every version: the owner's other bands are what this one is checked against. */
+  /** Check for conflicts against other bands of the same tariff version. */
   periods: TariffPeriod[]
   isPending?: boolean
   /** A failure that belongs to no field: shown in the form, not only as a toast. */
   error?: string | null
 }
 
-/** Add or change a price band of the shown version, in the detail pane. */
 export function TariffPeriodForm({
   seed,
   onSubmit,

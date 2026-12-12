@@ -25,10 +25,8 @@ export function lastDaysRange(todayIso: string, days: number): { from: string; t
 }
 
 /**
- * Whether the sidebar offers "My energy system". The live flag alone is enough (it implies the
- * energy data feature). Without it the page still has history to show: to anybody with community-wide
- * access (they pick a participant), and to a participant who holds a meter an own system can be
- * connected to.
+ * Live data enables the energy page. Without it, history requires community read access or an
+ * eligible meter held by the participant.
  */
 export function showMyEnergyEntry(input: {
     liveEnabled: boolean
@@ -94,12 +92,9 @@ const blankRow = (ts: number): TodayRow => ({
 })
 
 /**
- * The Today chart's rows: one merged "own" line. Where the two sources overlap, history wins: a history
- * interval is used before `through` (the end of the last interval the own source synced), a live bucket
- * from `through` on, and where neither has a value there is a gap, never an interpolation. The
- * ZEV totals are live only. The history line is carried to `through`, so it ends where live begins.
- * The forecast of the civil day `forecast.date` is drawn flat across each of its hours, past hours included
- * (they show what was expected next to what happened).
+ * Use synced history before through and live buckets from that boundary onward. Leave missing
+ * intervals blank. ZEV totals use live readings only. Plot each hourly forecast across the whole
+ * hour, including past hours for comparison.
  */
 export function todayRows(
     curve: LiveCurve | null | undefined,

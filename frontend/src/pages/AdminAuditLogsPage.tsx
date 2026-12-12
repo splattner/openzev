@@ -176,10 +176,8 @@ export function AuditLogsPage({ scope, embedded = false }: AuditLogsPageProps & 
         if (canFetchAudit) void eventsQuery.refetch()
     }
 
-    // The ZEV/actor filter options come from the audit API itself, so they are
-    // derived from the same visibility-scoped queryset as the events: owners
-    // only see their own community (including owners/admins who actually acted
-    // there), admins see everything, and no unrelated user accounts leak.
+    // Use the audit API's filters so the list of communities and actors reveals only what the
+    // caller can see in the event log.
     const optionsQuery = useQuery({
         queryKey: queryKeys.admin.auditFilterOptions(),
         queryFn: fetchAuditFilterOptions,

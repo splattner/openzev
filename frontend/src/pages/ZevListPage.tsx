@@ -113,10 +113,6 @@ function getMeteringPointErrors(points: OwnerMeteringPointInput[]): Record<numbe
     return errors
 }
 
-/**
- * `embedded` drops the page header (mounted inside an admin hub tab since
- * phase 3).
- */
 export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
     const { user } = useAuth()
     const { settings } = useAppSettings()
@@ -158,7 +154,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
         queryFn: fetchUsers,
         enabled: showCreateModal && ownerMode === 'existing',
     })
-    // An admin already sees every ZEV and cannot be an owner; the server refuses the rest with a reason.
+    // The server checks eligibility beyond the admin exclusion.
     const ownerAccounts = (accountsQuery.data ?? []).filter((account) => account.role !== 'admin')
     const selectedOwnerAccount = ownerAccounts.find((account) => account.id === createForm.owner.account)
     const accountName = (account: { first_name: string; last_name: string; username: string }) =>

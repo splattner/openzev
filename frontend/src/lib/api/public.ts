@@ -2,13 +2,8 @@ import type { PublicInvoice } from '../../types/api'
 import { api, API_BASE_URL } from './client'
 
 /**
- * Fetch one invoice by the credential printed on it.
- *
- * Every failure is a 404 by design — unknown link, revoked link, wrong secret,
- * ZEV not opted in — so callers get one "not valid" state rather than a
- * taxonomy that would tell a scanner which links exist. It also means this
- * never returns 401, so the shared client's token-refresh interceptor stays
- * out of the way on a page with no session.
+ * Invalid, revoked and disabled invoice links all return 404 to avoid disclosing which links
+ * exist. This also avoids a session refresh on the public page.
  */
 export async function fetchPublicInvoice(prefix: string, secret: string): Promise<PublicInvoice> {
     const { data } = await api.get<PublicInvoice>(`/public/invoices/${prefix}/`, {
@@ -82,14 +77,8 @@ export interface PublicInvoiceChart {
 }
 
 /**
- * The invoice's insights page, as data.
- *
- * Headings come from the server rather than the SPA's own locale: the SVGs
- * embed their labels in the ZEV's invoice language, and a German diagram under
- * an English heading reads as a bug. The document has one language.
- *
- * Charts that cannot be drawn are absent rather than null — a fee-only invoice
- * has no consumption to profile.
+ * The server supplies headings in the invoice language to match labels embedded in the SVGs. A
+ * chart with no data is omitted.
  */
 export interface PublicInvoiceCharts {
     title: string
@@ -97,12 +86,7 @@ export interface PublicInvoiceCharts {
     charts: PublicInvoiceChart[]
 }
 
-/**
- * Fetch the charts, separately from the invoice.
- *
- * Their own request because building them costs a full period of allocation
- * work on the server: the invoice figures should not wait behind a picture.
- */
+/** Fetch charts separately so a full period of allocation work cannot delay the invoice figures. */
 export async function fetchPublicInvoiceCharts(
     prefix: string,
     secret: string,

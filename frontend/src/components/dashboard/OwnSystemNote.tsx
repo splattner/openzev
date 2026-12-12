@@ -1,11 +1,7 @@
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 
-/**
- * Where the own-system card used to be on Energy balance: the figures of a participant's own system
- * (Solar Manager, push) now live on "My energy system". Carries the page's period (and the selected
- * participant) over, so the link opens the same view.
- */
+/** Carry the current period and participant over to My energy system. */
 export function OwnSystemNote({ period, participantId }: { period?: { from: string; to: string }; participantId?: string }) {
     const { t } = useTranslation()
     const params = new URLSearchParams({ range: 'period' })
