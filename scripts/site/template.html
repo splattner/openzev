@@ -255,24 +255,24 @@
       <article class="path">
         <span class="eyebrow">{{p2_eyebrow}}</span>
         <h3>{{p2_title}}</h3>
-        <p>{{p2_text}}</p>
+        <p>{{p2_text}} <a href="{{root}}docs/01-getting-started/#building-from-source" hreflang="en">{{p2_setup}}</a></p>
 <pre><span class="p">docker compose up -d --build</span>
 
-<span class="c"># frontend  :8080</span>
-<span class="c"># api       :8001</span>
-
-<span class="p">docker compose down</span></pre>
+<span class="c"># UI  127.0.0.1:8080/</span>
+<span class="c"># API 127.0.0.1:8080/api/v1/</span></pre>
       </article>
 
       <article class="path">
         <span class="eyebrow">{{p3_eyebrow}}</span>
         <h3>{{p3_title}}</h3>
-        <p>{{p3_text}}</p>
+        <p>{{p3_text}} <a href="{{root}}docs/01-getting-started/#production-on-kubernetes-helm" hreflang="en">{{p3_setup}}</a></p>
 <pre><span class="p">helm repo add openzev \
-  https://splattner.github.io/openzev</span>
+https://splattner.github.io/openzev</span>
 <span class="p">helm repo update</span>
-<span class="p">helm install openzev openzev/openzev \
-  -n openzev --create-namespace</span></pre>
+<span class="p">helm install openzev \
+  openzev/openzev \
+  -n openzev --create-namespace \
+  -f values-prod.yaml</span></pre>
       </article>
     </div>
 
