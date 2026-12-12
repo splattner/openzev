@@ -111,6 +111,26 @@ test('ZEV wizard actions fit at 400px from owner details through review', async 
     expect(await horizontalOverflow(dialog), 'Review').toBeLessThanOrEqual(0)
 })
 
+test('the translated ZEV wizard actions fit a narrow dialog', async ({ page }) => {
+    await page.setViewportSize({ width: 360, height: 900 })
+    await page.goto('/admin/zevs')
+    await page.getByRole('button', { name: 'Nouveau RCP' }).click()
+    const modal = page.getByRole('dialog')
+    await modal.locator('input[name="name"]').fill('RCP du Lac')
+    await modal.getByRole('button', { name: 'Suivant' }).click()
+
+    const actions = modal.getByRole('button', { name: /^(Annuler|Retour|Suivant)$/ })
+    await expect(actions).toHaveCount(3)
+    await page.evaluate(() => document.fonts.ready)
+    expect(await horizontalOverflow(modal)).toBeLessThanOrEqual(0)
+    const dialog = (await modal.boundingBox())!
+    for (const action of await actions.all()) {
+        const button = (await action.boundingBox())!
+        expect(button.x).toBeGreaterThanOrEqual(dialog.x)
+        expect(button.x + button.width).toBeLessThanOrEqual(dialog.x + dialog.width)
+    }
+})
+
 test('VAT create and edit use the same compact form and guard the draft', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-12-07T12:00:00Z'))
     const rate = { id: 1, rate: '0.0770', valid_from: '2026-01-01', valid_to: null }

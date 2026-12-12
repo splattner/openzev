@@ -1390,7 +1390,8 @@ and includes both count fields in its metadata.
 
 ### 7.2 Create-with-owner wizard
 
-The `ZevListPage` wizard has four steps.
+The `ZevListPage` wizard has four steps and a confirmation screen.
+The shared `.dialog-actions` footer wraps its buttons on narrow screens.
 
 1. Enter ZEV details.
 2. Enter payment details and choose the responsible person. “Existing account”
@@ -1402,7 +1403,7 @@ The `ZevListPage` wizard has four steps.
    A banner summarizes errors and each missing or repeated ID is flagged in place.
 4. Review the entries and create the ZEV.
 
-The confirmation screen (step 5) shows a new owner’s username with a Copy
+The confirmation screen shows a new owner’s username with a Copy
 button and the temporary password in `SecretReveal`. For an existing account
 it shows the username and confirms that no temporary password was created.
 “Done” closes the wizard.
@@ -2458,13 +2459,18 @@ prior readings for that community, including rows outside the new seed window.
   failure; late identity responses are ignored after logout, restoration, or
   expiry. The route integration test checks `/login`, the translated recovery
   toast, and absence of logout or another identity fetch.
-- `frontend/tests/zev-create-wizard.test.ts` (8 tests) — the admin creation
+- `frontend/tests/zev-create-wizard.test.ts` (11 tests) — the admin creation
   wizard sends `bank_iban` + `bank_name` to `createZevWithOwner` (echoed on the
   step-4 review) and `""` for both when left blank (review shows `–`); rejects
   an invalid IBAN and an IBAN without recipient address on step 2; on step 3
   keeps typed meter IDs when advancing, deletes the right row, flags only the
   row without a meter ID (all rows stay visible), and rejects a duplicate
-  meter ID.
+  meter ID. The tests also check Edit and Manage order, the account ID sent
+  for an existing owner, its omission for a new person and the confirmation
+  screen for an existing account.
+- `frontend/screenshots/admin-form-grid.spec.ts` checks that all three French
+  wizard actions fit the second step at 360 px without horizontal scrolling.
+  At 400 px it checks for overflow from the second step through review.
 - `frontend/tests/verify-email-self-setup.test.ts` covers incomplete links, one
   verification request under Strict Mode, signup progress and focus, invitation
   navigation, and populated or blank bank fields in `createSelfSetupZev`.
