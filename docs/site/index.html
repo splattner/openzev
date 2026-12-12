@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenZEV</title>
-<meta name="description" content="Open-Source-Plattform für Betrieb und Abrechnung von ZEV und vZEV in der Schweiz — von Viertelstundenwerten des Zählers bis zur bezahlten QR-Rechnung.">
+<meta name="description" content="Open-Source-Software für die Abrechnung von ZEV und vZEV in der Schweiz. Importieren Sie Messwerte, teilen Sie Solarstrom auf und versenden Sie QR-Rechnungen.">
 <link rel="canonical" href="https://www.openzev.ch/">
 <link rel="alternate" hreflang="de" href="https://www.openzev.ch/">
 <link rel="alternate" hreflang="fr" href="https://www.openzev.ch/fr/">
@@ -13,7 +13,7 @@
 <link rel="alternate" hreflang="x-default" href="https://www.openzev.ch/">
 <link rel="icon" href="assets/favicon.svg" type="image/svg+xml">
 <meta property="og:title" content="OpenZEV">
-<meta property="og:description" content="Open-Source-Plattform für Betrieb und Abrechnung von ZEV und vZEV in der Schweiz — von Viertelstundenwerten des Zählers bis zur bezahlten QR-Rechnung.">
+<meta property="og:description" content="Open-Source-Software für die Abrechnung von ZEV und vZEV in der Schweiz. Importieren Sie Messwerte, teilen Sie Solarstrom auf und versenden Sie QR-Rechnungen.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://www.openzev.ch/">
 <meta property="og:locale" content="de_CH">
@@ -53,7 +53,7 @@
           <a class="btn btn-primary" href="#quickstart">Mit einem Befehl starten</a>
           <a class="btn btn-ghost" href="https://github.com/splattner/openzev">Quellcode auf GitHub</a>
         </div>
-        <p class="selfhost"><b>Kein Cloud-Dienst.</b> OpenZEV läuft auf Ihrem Server. Ihre Daten bleiben dort. Sie brauchen weder eine Anmeldung beim Projekt noch ein Abo.</p>
+        <p class="selfhost"><b>Auf Ihrem Server.</b> Sie betreiben OpenZEV selbst, ohne Abo oder Registrierung beim Projekt.</p>
       </div>
 
       <div class="flow-card">
@@ -103,7 +103,7 @@
           <span><i class="swatch" style="background:#62c8ff"></i>Netzaustausch</span>
           <span><i class="swatch" style="background:#2f7a4d"></i>Produktion</span>
         </div>
-        <p class="flow-note">Dieselbe Aufteilung, die die Abrechnung vornimmt — <code class="mono">min(Produktion, Verbrauch)</code> pro 15-Minuten-Intervall — liegt jeder Rechnungsposition zugrunde.</p>
+        <p class="flow-note">Für jede Viertelstunde berechnet OpenZEV den vor Ort genutzten Solarstrom mit <code class="mono">min(Produktion, Verbrauch)</code>.</p>
       </div>
     </div>
 
@@ -123,14 +123,14 @@
     <div class="sec-head">
       <p class="eyebrow">Was es kann</p>
       <h2>Messdaten, Tarife, Abrechnung, Dokumente</h2>
-      <p>Einen ZEV für einen Monat abzurechnen ist einfach. OpenZEV rechnet auch mit früheren Tarifen und unterjährigen Auszügen. Auf der Rechnung sehen Empfänger, wie der Betrag zustande kommt.</p>
+      <p>OpenZEV berücksichtigt die Tarife und Messpunktzuweisungen, die im Abrechnungszeitraum galten. Auf der Rechnung sehen die Teilnehmenden, wie der Betrag zustande kommt.</p>
     </div>
 
     <div class="features">
       <article class="feature wide">
         <span class="eyebrow">Messdaten &amp; Import</span>
         <h3>CSV, Excel und SDAT-CH</h3>
-        <p>Die Formate, die Schweizer Netzbetreiber tatsächlich liefern, plus alles, was Ihr eigener Zähler exportiert.</p>
+        <p>Prüfen Sie die Messwerte Ihres Zählers oder Netzbetreibers vor dem Import.</p>
         <ul>
           <li>CSV und Excel mit konfigurierbarer Spaltenzuordnung, dazu SDAT-CH für Netzbetreiber-Abläufe</li>
           <li>Validierung mit Vorschau und zeilenweisem Importprotokoll</li>
@@ -159,23 +159,23 @@
 
       <article class="feature">
         <span class="eyebrow">Gemeinschaft</span>
-        <h3>Rollen, Geltungsbereich und Umzugsdaten</h3>
-        <p>Admins, ZEV-Eigentümer und Teilnehmende sehen je nach Rolle unterschiedliche Daten. Zuweisungen verbinden Messpunkte und Teilnehmende für einen bestimmten Zeitraum. Wer am 15. März auszieht, wird bis einschliesslich 15. März abgerechnet.</p>
+        <h3>Zugriff und Umzugsdaten</h3>
+        <p>Pro ZEV legen Sie fest, wer ihn verwaltet, seine Daten einsehen darf oder nur die eigenen Daten sieht. Endet eine Messpunktzuweisung am 15. März, zählt dieser Tag noch mit.</p>
       </article>
 
       <article class="feature">
         <span class="eyebrow">Planung</span>
-        <h3>Machbarkeit, bevor Sie gründen</h3>
-        <p>Schätzt Einsparungen, Amortisation, ROI und Kapitalwert für eine geplante Gemeinschaft. Betreiben Sie bereits eine, können Sie die Teilnehmenden und den gemessenen Eigenverbrauch übernehmen.</p>
+        <h3>Kosten und Einsparungen schätzen</h3>
+        <p>Schätzen Sie Einsparungen, Amortisationsdauer, Rendite und Kapitalwert. Für einen bestehenden ZEV können Sie Teilnehmende und gemessenen Eigenverbrauch übernehmen.</p>
       </article>
 
       <article class="feature wide">
         <span class="eyebrow">Betrieb</span>
         <h3>Gebaut, um von einer Person betrieben zu werden</h3>
         <ul>
-          <li>Audit-Log über alle privilegierten Aktionen, eingeschränkt auf das, was Sie sehen dürfen</li>
+          <li>Audit-Log für Personen mit Verwaltungs- oder Einsichtsrechten</li>
           <li>Asynchroner E-Mail-Versand mit Verlauf pro Rechnung und Wiederholung</li>
-          <li>API-Schlüssel für Skripte, mit Nur-Lese-Zugriff und eigenem Ratenlimit</li>
+          <li>API-Schlüssel für Skripte mit optionalem Nur-Lese-Zugriff und eigenem Ratenlimit</li>
           <li>Ganze Gemeinschaft als versioniertes Archiv exportieren oder zwischen Instanzen verschieben</li>
         </ul>
       </article>
@@ -243,15 +243,15 @@
   <div class="wrap">
     <div class="sec-head">
       <p class="eyebrow">Schnellstart</p>
-      <h2>Drei Wege, es zu betreiben</h2>
-      <p>Wählen Sie den, der dazu passt, wo es laufen soll. Alle drei laden fertige Images von GHCR.</p>
+      <h2>Drei Wege, OpenZEV zu betreiben</h2>
+      <p>Die folgenden Befehle für die Demo und Docker Compose bauen OpenZEV lokal. Das Helm-Chart verwendet fertige Images.</p>
     </div>
 
     <div class="paths">
       <article class="path">
         <span class="eyebrow">Ausprobieren</span>
         <h3>Demo-Gemeinschaft</h3>
-        <p>Startet den Stack mit einer Demo-Gemeinschaft aus Teilnehmenden, Messpunkten, Tarifen und Messwerten.</p>
+        <p>Testen Sie die Abrechnung mit Beispieldaten für Teilnehmende, Messpunkte, Tarife und Messwerte. Verwenden Sie nur Demodaten.</p>
 <pre><span class="c"># klonen, dann:</span>
 <span class="p">scripts/start-demo-environment.sh</span>
 
@@ -314,7 +314,7 @@
     </dl>
 
     <div class="note">
-      <h3>Bitte lesen, bevor Sie damit jemandem eine Rechnung stellen</h3>
+      <h3>Vor dem ersten Rechnungsversand</h3>
       <p>Ich habe OpenZEV für meinen eigenen ZEV gebaut und teile es ohne Gewährleistung. Prüfen Sie Importe, Tarife und Rechnungen vor dem Rechnungsversand.</p>
       <p>KI unterstützt die Entwicklung, die Spezifikationen und die Dokumentation. Das Projekt dient dem Lernen, Experimentieren und dem Betrieb eines echten ZEV.</p>
     </div>

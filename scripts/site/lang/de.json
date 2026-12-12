@@ -1,5 +1,5 @@
 {
-  "meta_description": "Open-Source-Plattform für Betrieb und Abrechnung von ZEV und vZEV in der Schweiz — von Viertelstundenwerten des Zählers bis zur bezahlten QR-Rechnung.",
+  "meta_description": "Open-Source-Software für die Abrechnung von ZEV und vZEV in der Schweiz. Importieren Sie Messwerte, teilen Sie Solarstrom auf und versenden Sie QR-Rechnungen.",
   "lang_label": "Sprache",
   "nav_features": "Funktionen",
   "nav_screens": "Screenshots",
@@ -11,8 +11,8 @@
   "hero_lede": "Lastgänge importieren, Solarstrom pro Viertelstunde auf die Teilnehmenden aufteilen, mit Ihren Tarifen abrechnen und QR-Rechnungen versenden.",
   "cta_start": "Mit einem Befehl starten",
   "cta_source": "Quellcode auf GitHub",
-  "selfhost_b": "Kein Cloud-Dienst.",
-  "selfhost_t": "OpenZEV läuft auf Ihrem Server. Ihre Daten bleiben dort. Sie brauchen weder eine Anmeldung beim Projekt noch ein Abo.",
+  "selfhost_b": "Auf Ihrem Server.",
+  "selfhost_t": "Sie betreiben OpenZEV selbst, ohne Abo oder Registrierung beim Projekt.",
 
   "flow_eyebrow": "Energiebilanz · Demo-Gemeinschaft · Q3 2026",
   "flow_aria": "Energiefluss eines Quartals. Von 1’888.85 kWh Produktion vor Ort werden 625.8 kWh lokal verbraucht und 1’263.05 kWh ins Netz eingespeist. Weitere 738.9 kWh werden aus dem Netz bezogen. Der lokale Verbrauch beträgt damit 1’364.7 kWh, die Eigenverbrauchsquote 33.1 Prozent.",
@@ -28,7 +28,7 @@
   "legend_local": "Lokaler Verbrauch",
   "legend_grid": "Netzaustausch",
   "legend_production": "Produktion",
-  "flow_note": "Dieselbe Aufteilung, die die Abrechnung vornimmt — <code class=\"mono\">min(Produktion, Verbrauch)</code> pro 15-Minuten-Intervall — liegt jeder Rechnungsposition zugrunde.",
+  "flow_note": "Für jede Viertelstunde berechnet OpenZEV den vor Ort genutzten Solarstrom mit <code class=\"mono\">min(Produktion, Verbrauch)</code>.",
 
   "stat1_dt": "Auflösung", "stat1_dd": "15-Minuten-Intervalle",
   "stat2_dt": "Dokumente", "stat2_dd": "PDF/A-3b + QR-Rechnung",
@@ -37,11 +37,11 @@
 
   "features_eyebrow": "Was es kann",
   "features_title": "Messdaten, Tarife, Abrechnung, Dokumente",
-  "features_lede": "Einen ZEV für einen Monat abzurechnen ist einfach. OpenZEV rechnet auch mit früheren Tarifen und unterjährigen Auszügen. Auf der Rechnung sehen Empfänger, wie der Betrag zustande kommt.",
+  "features_lede": "OpenZEV berücksichtigt die Tarife und Messpunktzuweisungen, die im Abrechnungszeitraum galten. Auf der Rechnung sehen die Teilnehmenden, wie der Betrag zustande kommt.",
 
   "f1_eyebrow": "Messdaten &amp; Import",
   "f1_title": "CSV, Excel und SDAT-CH",
-  "f1_text": "Die Formate, die Schweizer Netzbetreiber tatsächlich liefern, plus alles, was Ihr eigener Zähler exportiert.",
+  "f1_text": "Prüfen Sie die Messwerte Ihres Zählers oder Netzbetreibers vor dem Import.",
   "f1_li1": "CSV und Excel mit konfigurierbarer Spaltenzuordnung, dazu SDAT-CH für Netzbetreiber-Abläufe",
   "f1_li2": "Validierung mit Vorschau und zeilenweisem Importprotokoll",
   "f1_li3": "Datenqualitätsprüfungen auf Lücken, Duplikate und unplausible Werte",
@@ -60,18 +60,18 @@
   "f3_text": "Rechnungen entstehen als PDF/A-3b mit QR-Zahlteil. Sie beginnen als Entwurf und werden dann freigegeben, versendet und bezahlt. Bei einer Stornierung bleiben Dokument und Rechnungsnummer erhalten. OpenZEV erstellt auch Jahresabrechnungen und Teilnahmeverträge und bewahrt ausgestellte Versionen auf.",
 
   "f4_eyebrow": "Gemeinschaft",
-  "f4_title": "Rollen, Geltungsbereich und Umzugsdaten",
-  "f4_text": "Admins, ZEV-Eigentümer und Teilnehmende sehen je nach Rolle unterschiedliche Daten. Zuweisungen verbinden Messpunkte und Teilnehmende für einen bestimmten Zeitraum. Wer am 15. März auszieht, wird bis einschliesslich 15. März abgerechnet.",
+  "f4_title": "Zugriff und Umzugsdaten",
+  "f4_text": "Pro ZEV legen Sie fest, wer ihn verwaltet, seine Daten einsehen darf oder nur die eigenen Daten sieht. Endet eine Messpunktzuweisung am 15. März, zählt dieser Tag noch mit.",
 
   "f5_eyebrow": "Planung",
-  "f5_title": "Machbarkeit, bevor Sie gründen",
-  "f5_text": "Schätzt Einsparungen, Amortisation, ROI und Kapitalwert für eine geplante Gemeinschaft. Betreiben Sie bereits eine, können Sie die Teilnehmenden und den gemessenen Eigenverbrauch übernehmen.",
+  "f5_title": "Kosten und Einsparungen schätzen",
+  "f5_text": "Schätzen Sie Einsparungen, Amortisationsdauer, Rendite und Kapitalwert. Für einen bestehenden ZEV können Sie Teilnehmende und gemessenen Eigenverbrauch übernehmen.",
 
   "f6_eyebrow": "Betrieb",
   "f6_title": "Gebaut, um von einer Person betrieben zu werden",
-  "f6_li1": "Audit-Log über alle privilegierten Aktionen, eingeschränkt auf das, was Sie sehen dürfen",
+  "f6_li1": "Audit-Log für Personen mit Verwaltungs- oder Einsichtsrechten",
   "f6_li2": "Asynchroner E-Mail-Versand mit Verlauf pro Rechnung und Wiederholung",
-  "f6_li3": "API-Schlüssel für Skripte, mit Nur-Lese-Zugriff und eigenem Ratenlimit",
+  "f6_li3": "API-Schlüssel für Skripte mit optionalem Nur-Lese-Zugriff und eigenem Ratenlimit",
   "f6_li4": "Ganze Gemeinschaft als versioniertes Archiv exportieren oder zwischen Instanzen verschieben",
 
   "screens_eyebrow": "Screenshots",
@@ -99,12 +99,12 @@
   "s4_alt": "Tarifdetails mit Versionsverlauf, Preisverlauf-Diagramm sowie Hoch- und Niedertarif (Oberfläche auf Englisch)",
 
   "qs_eyebrow": "Schnellstart",
-  "qs_title": "Drei Wege, es zu betreiben",
-  "qs_lede": "Wählen Sie den, der dazu passt, wo es laufen soll. Alle drei laden fertige Images von GHCR.",
+  "qs_title": "Drei Wege, OpenZEV zu betreiben",
+  "qs_lede": "Die folgenden Befehle für die Demo und Docker Compose bauen OpenZEV lokal. Das Helm-Chart verwendet fertige Images.",
 
   "p1_eyebrow": "Ausprobieren",
   "p1_title": "Demo-Gemeinschaft",
-  "p1_text": "Startet den Stack mit einer Demo-Gemeinschaft aus Teilnehmenden, Messpunkten, Tarifen und Messwerten.",
+  "p1_text": "Testen Sie die Abrechnung mit Beispieldaten für Teilnehmende, Messpunkte, Tarife und Messwerte. Verwenden Sie nur Demodaten.",
   "p1_clone": "klonen, dann:",
   "p2_eyebrow": "Selbst hosten",
   "p2_title": "Docker Compose",
@@ -127,7 +127,7 @@
   "st7_dt": "Lizenz",
   "st7_dd": "ausführen, ändern, hosten. Wer eine geänderte Version anderen über ein Netzwerk anbietet, gibt auch den Quellcode weiter.",
 
-  "note_title": "Bitte lesen, bevor Sie damit jemandem eine Rechnung stellen",
+  "note_title": "Vor dem ersten Rechnungsversand",
   "note_p1": "Ich habe OpenZEV für meinen eigenen ZEV gebaut und teile es ohne Gewährleistung. Prüfen Sie Importe, Tarife und Rechnungen vor dem Rechnungsversand.",
   "note_p2": "KI unterstützt die Entwicklung, die Spezifikationen und die Dokumentation. Das Projekt dient dem Lernen, Experimentieren und dem Betrieb eines echten ZEV.",
 
