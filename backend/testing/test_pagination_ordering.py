@@ -1,17 +1,8 @@
-"""Every paginated list must have a total order.
+"""Require a unique tie-breaker in paginated lists (#489).
 
-DRF's ``PageNumberPagination`` is ``LIMIT``/``OFFSET``, and page 1 and page 2
-are separate queries. Postgres gives no guarantee about the relative order of
-rows that tie on the ``ORDER BY`` key across separate queries, so a tie
-straddling a page boundary can come back on both pages or on neither.
-
-That was latent while only the first page was ever fetched. Now that the
-frontend walks the whole chain (``fetchAllPages``), "the complete set" can
-quietly be missing a row — see #489.
-
-The fix is a unique trailing sort key. These tests pin it in both places it
-can be lost: the model's ``Meta.ordering``, and any ``.order_by()`` in a view,
-which replaces ``Meta.ordering`` outright rather than extending it.
+Separate LIMIT/OFFSET queries can repeat or skip tied rows. Check model
+ordering and explicit view ordering because ``order_by()`` replaces the
+model default.
 """
 
 from django.apps import apps
@@ -33,14 +24,9 @@ THIRD_PARTY_APP_LABELS = {
 
 
 def _ordered_field_names(ordering):
-    """The column each ordering entry sorts on.
+    """Extract the column even when an ordering expression specifies NULL placement.
 
-    Entries are usually strings, but a model may order by an expression when
-    the placement of NULLs has to be stated rather than inherited from the
-    database — ``TariffPeriod`` does, because the billing engine reads
-    ``periods[0]`` and must get the same row everywhere. Those still sort on a
-    column, so reach through to it rather than skipping the entry and calling
-    the ordering total on the strength of the parts that happen to be strings.
+    TariffPeriod uses this to select the same first band on every database.
     """
     for entry in ordering:
         if isinstance(entry, str):
