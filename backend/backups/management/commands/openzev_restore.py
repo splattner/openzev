@@ -1,28 +1,19 @@
-"""Restore a whole instance, or one community, from a backup archive.
+"""Restore a whole instance or a single community (ADR 0023).
 
-**Whole instance** — meant for a fresh installation: migrate the database, point this command at a
-backup, and every account, setting, community, invoice PDF and audit event comes
-back with its original identifiers::
+An instance restore replaces accounts and requires operator access. Stop
+web and worker processes first. On a fresh installation, migrate and preview
+the archive before restoring it::
 
     manage.py migrate
-    manage.py openzev_restore --mode instance --from /var/backups/openzev/openzev-backup-....zip.enc --dry-run
-    manage.py openzev_restore --mode instance --from /var/backups/openzev/openzev-backup-....zip.enc
-
+    manage.py openzev_restore --mode instance --from backup.zip.enc --dry-run
+    manage.py openzev_restore --mode instance --from backup.zip.enc
     manage.py openzev_restore --mode instance --from s3://bucket/openzev/backup.zip.enc --region eu-central-1
 
-**One community** — into a running instance, leaving every other community, every
-account and the audit trail alone. Preview first; a real run takes a safety backup
-of the community as it is now, to the destination you name::
+A community restore keeps the other ZEVs and the audit trail. For an
+existing ZEV, supply a destination for the pre-restore safety backup::
 
-    manage.py openzev_restore --mode zev --from /var/backups/openzev/openzev-backup-....zip.enc \
-        --zev "Sonnenhof" --dry-run
-    manage.py openzev_restore --mode zev --from /var/backups/openzev/openzev-backup-....zip.enc \
-        --zev "Sonnenhof" --path /var/backups/openzev/safety
-
-Deliberately a command and not an API endpoint: restoring an instance replaces
-every account, including the one that would be asking, so it is an operator
-action taken on the host, not a button (ADR 0023). Stop the web and worker
-processes first.
+    manage.py openzev_restore --mode zev --from backup.zip.enc --zev "Sonnenhof" --dry-run
+    manage.py openzev_restore --mode zev --from backup.zip.enc --zev "Sonnenhof" --path /var/backups/openzev/safety
 """
 
 import tempfile

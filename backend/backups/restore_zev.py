@@ -1,33 +1,16 @@
-"""Restore one community into a running instance (SPEC-2026-09-backup-and-restore §6.6).
+"""Restore one community alongside live data (backup and restore spec §6.6).
 
-Unlike an instance restore this runs against live data, next to communities and
-accounts that must not notice it. The rules that follow from that:
+Update an existing ZEV in place. Deleting it would clear audit references
+and users' preferred ZEVs (ADR 0023). Preserve current grants and audit
+history. Match archived account references by email or username, leaving
+missing or ambiguous matches unlinked. Restoring an issuer or representative
+role can confer management access, so protect linked accounts before commit.
 
-* **The ``Zev`` row is updated in place, never deleted.** Deleting it would run
-  ``SET NULL`` on every audit event that names the community and on every
-  account whose ``preferred_zev`` it is — a rewrite of the audit trail and of
-  accounts, both of which a per-ZEV restore promises not to touch (ADR 0023).
-* **Accounts are relinked by natural key, never written.** The backup's user ids
-  mean nothing on another instance, so ``Participant.user`` and friends are
-  resolved through ``account_refs.json`` to whoever has that email (or username)
-  *now*, and left unlinked when nobody does.
-* **The audit trail is not restored at all.** It is append-only and already
-  contains everything the backup's copy does; the restore adds one entry.
-* **Access grants are not restored either.** Who may manage or view a
-  community today is not part of rolling its data back, any more than accounts
-  are. A restore that recreates a deleted community leaves it without
-  managers; an admin grants access to it afterwards. Restored managing roles
-  protect newly linked accounts before commit, retiring participant credentials.
-* **Every check runs twice**: once to tell the operator (a dry run is the plan),
-  and again under the row lock immediately before the first write, because
-  minutes can pass between them.
-
-The conflicts a restore reports come in two kinds. *Overridable* ones (a sent or
-paid invoice that would be deleted or reverted, an issued contract that would be
-deleted) need ``force``. *Hard* ones cannot be forced past without damaging
-something else — a meter id now owned by another community, a referenced price
-source that no longer exists, an export or another restore in flight, an owner
-who cannot be found — and always refuse.
+Recheck the preview under lock before replacing any data. Only loss or
+rollback of issued records (sent or paid invoices, contract issues and
+delivered documents) can be forced. Conflicting meter IDs, missing external
+references, required login setup and concurrent exports or restores block
+the operation even with ``force``.
 """
 
 from __future__ import annotations
@@ -289,7 +272,7 @@ def evaluate(facts: ArchiveFacts, *, force: bool, exclude_job=None) -> dict:
             for pk in gone[:_MAX_LISTED]
         ]
 
-    # Restored managing roles protect their accounts, which needs a login to protect.
+    # Check independent sign-in before restoring a role that grants management access.
     relinked = {mapping.get(user_id) for user_id in facts.managing_user_ids} - {None}
     without_login = [
         user.email or user.username

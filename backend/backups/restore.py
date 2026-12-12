@@ -1,21 +1,12 @@
-"""Restore a whole instance from a backup archive (SPEC-2026-09-backup-and-restore §6.5).
+"""Restore a whole instance (backup and restore spec §6.5, ADR 0023).
 
-The one thing this module exists to guarantee is that a failed restore leaves the
-instance exactly as it was: every database write happens in a single
-transaction, the invoice PDFs are written inside that transaction's window and
-removed again if it rolls back, and everything that can be checked *before* the
-first write (integrity, scope, schema, key material, emptiness) is.
+Check integrity, scope, schema, keys and database emptiness before writing.
+Restore rows in one transaction and undo media changes on rollback. Preserve
+primary keys and disable ``auto_now`` and ``auto_now_add`` during ``bulk_create``
+so Django leaves archived timestamps intact. Advance integer sequences past
+restored keys to avoid collisions on the next insert.
 
-Rows are loaded with their original primary keys (ADR 0023). ``bulk_create`` is
-used for speed, with each model's ``auto_now``/``auto_now_add`` switched off for
-the duration: those fields stamp ``timezone.now()`` in ``pre_save``, which would
-overwrite every ``created_at`` in the archive with the moment of the restore.
-Integer-keyed tables then have their sequences moved past the restored maximum,
-or the next insert would collide with a row that came from the backup.
-
-Instance restore is deliberately the only mode here. Restoring one community into
-a running instance is a different operation with different safety rules (ADR
-0023) and lives elsewhere.
+See ``restore_zev`` for restoring one community alongside live data.
 """
 
 from __future__ import annotations

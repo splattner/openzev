@@ -1,20 +1,17 @@
-"""What a backup contains: every model, its section, and how it is scoped.
+"""Map each model to a backup section and scope (ADR 0023).
 
-A backup archive is *logical* (ADR 0023): per-section JSON Lines written with
-Django's own serializer, so every column — including the primary key — travels
-as it is stored. Two consequences shape this file:
+The writer discovers serializable columns at runtime and preserves primary
+keys. Coverage tests require each installed model to be listed here or
+documented in ``EXCLUDED_MODELS``.
 
-* **Fields are not listed here.** They come from the model at write time, so a
-  new column is backed up the moment it exists and cannot be forgotten. What
-  *can* be forgotten is a whole new model, so the registry is closed under a
-  coverage test: every installed model must appear in a section below or in
-  ``EXCLUDED_MODELS`` with a reason.
-* **Many-to-many fields are not serialized.** ``User.groups`` and
-  ``User.user_permissions`` are unused by the application (roles are the
-  ``User.role`` column), and their target ids are not stable across instances.
+Django many-to-many fields are skipped. OpenZEV uses platform roles, ZEV
+grants and party and participant links for access. It does not use
+``User.groups`` or ``User.user_permissions``, whose target IDs vary by instance.
+For relationships that must survive restore, register the join model
+explicitly, as for ``Charge_participants``.
 
-Sections are written in order, and that order is a correctness constraint for
-restore: parents before the rows that point at them.
+Order sections by dependency where possible. Restore checks foreign keys
+after loading all sections, including references to later rows.
 """
 
 from __future__ import annotations
@@ -71,9 +68,7 @@ class ZevPart:
     order: tuple[str, ...] = ("pk",)
 
 
-# (section name, parts). Each section is one ``zevs/<id>/<name>.jsonl``. Order
-# follows the transfer archive's dependency order: a section only points at
-# sections written before it (or at instance-scope rows).
+# Each section is stored in ``zevs/<id>/<name>.jsonl``.
 ZEV_SECTIONS: tuple[tuple[str, tuple[ZevPart, ...]], ...] = (
     ("zev", (ZevPart("zev.Zev", "pk"),)),
     ("access_grants", (ZevPart("zev.ZevAccessGrant", "zev"),)),
@@ -90,9 +85,8 @@ ZEV_SECTIONS: tuple[tuple[str, tuple[ZevPart, ...]], ...] = (
     (
         "metering_points",
         (
-            # Buildings first: every metering point points at one (#890). A
-            # landowner role in the participants section may too; foreign keys
-            # are checked once the restore has loaded everything.
+            # Load buildings before meters. Earlier landowner roles can refer
+            # to buildings because restore checks constraints after loading.
             ZevPart("zev.Building", "zev"),
             ZevPart("zev.MeteringPoint", "zev"),
             ZevPart("zev.PvPlane", "metering_point__zev"),
@@ -106,14 +100,11 @@ ZEV_SECTIONS: tuple[tuple[str, tuple[ZevPart, ...]], ...] = (
             ZevPart("tariffs.TariffPeriod", "tariff__zev"),
         ),
     ),
-    # After participants: a charge may name the participants who bear it. The
-    # selection is a many-to-many, which the serializer skips (see the module
-    # docstring), so its auto-created join table is backed up as a model of its
-    # own — without it a restored charge would bill nobody.
     (
         "charges",
         (
             ZevPart("invoices.Charge", "zev"),
+            # The join rows determine which participants bear each charge.
             ZevPart("invoices.Charge_participants", "charge__zev"),
         ),
     ),
@@ -121,9 +112,7 @@ ZEV_SECTIONS: tuple[tuple[str, tuple[ZevPart, ...]], ...] = (
         "readings",
         (
             ZevPart("metering.MeterReading", "metering_point__zev", ("metering_point_id", "timestamp", "direction")),
-            # Held-back SDAT-CH observations (never billed). They travel with
-            # the ZEV so a restored instance keeps its quarantine and its
-            # replace provenance instead of silently dropping held data.
+            # Preserve held SDAT observations for later corrections.
             ZevPart(
                 "metering.QuarantinedReading",
                 "metering_point__zev",
@@ -164,11 +153,8 @@ ZEV_SECTIONS: tuple[tuple[str, tuple[ZevPart, ...]], ...] = (
     ("audit_events", (ZevPart("audit.AuditEvent", "zev"),)),
 )
 
-# File-backed columns whose bytes are copied into the archive, as
-# ``(model label, field name, lookup to the ZEV)``. Paired with a
-# coverage test that fails if a backed-up model gains a ``FileField`` not
-# listed here — the omission that made the old ``pg_dump`` guidance lose every
-# invoice PDF.
+# Each (model, field, ZEV lookup) identifies files to copy alongside
+# the database rows. Coverage tests flag unlisted FileFields.
 MEDIA_FIELDS: tuple[tuple[str, str, str], ...] = (
     ("invoices.Invoice", "pdf_file", "zev"),
     ("invoices.Credit", "pdf_file", "zev"),
@@ -189,20 +175,19 @@ EXCLUDED_MODELS: dict[str, str] = {
     "backups.BackupDestination": "instance configuration of the backup system itself; recreated on restore",
     "backups.BackupJob": "history of other archives; must never be inside the archive it describes",
     "backups.RestoreJob": "history of restores on this instance; describes archives, is not part of one",
-    # Scheduler state. Settings-defined schedules are recreated by beat itself;
-    # the one admin-editable schedule arrives with the scheduler (phase 4).
+    # Beat recreates settings-defined tasks. Admins reconfigure the backup schedule after restore.
     "django_celery_beat.ClockedSchedule": "scheduler state; see PeriodicTask",
     "django_celery_beat.CrontabSchedule": "scheduler state; see PeriodicTask",
     "django_celery_beat.IntervalSchedule": "scheduler state; see PeriodicTask",
     "django_celery_beat.SolarSchedule": "scheduler state; see PeriodicTask",
-    "django_celery_beat.PeriodicTask": "recreated by beat from CELERY_BEAT_SCHEDULE; backup scheduling lands in phase 4",
+    "django_celery_beat.PeriodicTask": "scheduler configuration, including the instance's backup schedule",
     "django_celery_beat.PeriodicTasks": "scheduler change marker, not data",
     "metering.ProductionForecastPoint": "derived, refetched within hours",
-    "notifications.Notification": "transient events pruned by the retention sweep; a restored one would announce something that happened before the backup",
+    "notifications.Notification": "restoring transient notifications would announce old events again",
     # Framework tables.
     "admin.LogEntry": "Django admin history; the audit stream is the record of truth",
     "auth.Permission": "generated by migrations; ids differ per instance",
-    "auth.Group": "unused by the application; roles are User.role",
+    "auth.Group": "OpenZEV uses platform roles and community relationships for access",
     "contenttypes.ContentType": "generated by migrations; ids differ per instance",
     "sessions.Session": "sessions are per-instance and short-lived",
 }

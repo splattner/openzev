@@ -476,13 +476,11 @@ class BackupScheduleView(APIView):
 
 
 class BackupStatusView(APIView):
-    """What the admin UI needs to say honestly whether backups are safe.
+    """Report backup health, schedule and encryption settings.
 
-    ``encrypted`` is whether a key is *configured*, not whether the last archive
-    was encrypted (each job records that itself): it drives the warning shown
-    before anyone has run a backup. ``environment_credentials`` explains why a
-    destination's stored S3 secret is being ignored. Staleness against a
-    schedule arrives with the scheduler (phase 4).
+    ``encrypted`` describes the current key configuration. Each job records whether
+    its archive was encrypted. When ``environment_credentials`` is true, the S3
+    credentials from the environment take precedence over the stored secret.
     """
 
     permission_classes = [IsAdmin]

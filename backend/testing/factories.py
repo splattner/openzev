@@ -1,18 +1,11 @@
-"""factory_boy factories for the OpenZEV test suite.
+"""Create related OpenZEV test records with factory_boy.
 
-These replace the hand-written ``make_user`` / ``setUp`` object graphs that were
-duplicated across every app's test module. Use them to build only the objects a
-test actually cares about, letting the factory supply sensible defaults for the
-rest.
-
-Example::
+For a participant with an assigned meter::
 
     from testing.factories import ParticipantFactory, assignment_for
 
-    participant = ParticipantFactory()           # also creates a Zev + owner
-    assignment = assignment_for(participant)      # + metering point + assignment
-
-All date defaults are anchored on 2026-01-01 to match the existing tests.
+    participant = ParticipantFactory()
+    assignment = assignment_for(participant)
 """
 
 from __future__ import annotations
