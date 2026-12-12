@@ -746,6 +746,13 @@ batch's participant rows and stored in `InvoiceGenerationContext`; every
 participant invoice reads the same map. Direct single-invoice generation
 builds it on demand and produces the same totals.
 
+`zev.participants.for_billing_period(start, end)` selects all memberships
+with `valid_from <= end` and either an open `valid_to` or `valid_to >= start`.
+The queued participant count and the worker
+use this selection even when a member has no assigned meter or no charges.
+The overview and readiness use the same membership dates (invoice lifecycle
+§5.5–5.6a). Community energy is still apportioned on each reading's date.
+
 **Shared-build failure.** `generate_invoices_for_zev` builds the
 `InvoiceGenerationContext` once, before the per-participant loop. If that
 build fails, the batch creates no invoices, records one failure entry per

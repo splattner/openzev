@@ -1730,8 +1730,7 @@ export interface InvoicePeriodParticipantRow {
     /** Locations (else IDs) of the meters assigned during the period. */
     metering_point_labels: string[]
     invoice: Invoice | null
-    /** Generation eligibility for rows without a live exact-period invoice
-     * (null when the row's own invoice governs the actions). */
+    /** Available for missing, draft or cancelled invoices of period members. */
     generation_eligibility: GenerationEligibility | null
     metering_data_complete: boolean
     metering_points_total: number

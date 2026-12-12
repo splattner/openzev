@@ -7,12 +7,10 @@ export function invoiceStepReasonText(t: TFunction, reason: InvoiceStepReason, r
         case 'correction':
             return t('pages.invoices.dataReview.badge')
         case 'metering':
-            return row.metering_points_total === 0
-                ? t('pages.invoices.issues.meteringNoPoints')
-                : t('pages.invoices.issues.metering', {
-                    missing: row.metering_points_total - row.metering_points_with_data,
-                    total: row.metering_points_total,
-                })
+            return t('pages.invoices.issues.metering', {
+                missing: row.metering_points_total - row.metering_points_with_data,
+                total: row.metering_points_total,
+            })
         case 'conflict':
             return t('pages.invoices.issues.conflict', { number: row.generation_eligibility?.invoice_number ?? '' })
         case 'pdf':

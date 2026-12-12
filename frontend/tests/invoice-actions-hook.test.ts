@@ -260,7 +260,7 @@ describe('useInvoiceActions hook', () => {
     const result = getResult()
     expect(result).not.toBeNull()
 
-    const noInvoiceAction = result!.getPrimaryRowAction({ participant_id: 'participant-1', invoice: null } as any)
+    const noInvoiceAction = result!.getPrimaryRowAction({ participant_id: 'participant-1', invoice: null, generation_eligibility: ELIGIBLE } as any)
     const draftAction = result!.getPrimaryRowAction({ participant_id: 'participant-2', invoice: managed({ status: 'draft' }) } as any)
     const approvedAction = result!.getPrimaryRowAction({ participant_id: 'participant-3', invoice: managed({ id: 'invoice-approved', status: 'approved' }) } as any)
     const sentAction = result!.getPrimaryRowAction({ participant_id: 'participant-4', invoice: managed({ id: 'invoice-sent', status: 'sent' }) } as any)
@@ -467,6 +467,17 @@ describe('recommendedBatchAction ordering', () => {
     expect(result.getRowMenuItems(row as any).map(item => item.key)).toEqual(['delete', 'generate-pdf'])
   })
 
+  it('keeps invoice actions on historical rows without offering generation', () => {
+    const cancelled = { ...withStatus('p1', 'cancelled'), generation_eligibility: null }
+    const draft = { ...withStatus('p2', 'draft'), generation_eligibility: null }
+    const result = mountRows([cancelled, draft])
+    expect(result.getPrimaryRowAction(cancelled as any)).toBeNull()
+    expect(result.getRowMenuItems(cancelled as any).map(item => item.key)).toEqual(['delete', 'generate-pdf'])
+    expect(result.getPrimaryRowAction(draft as any)?.key).toBe('approve')
+    expect(result.getRowMenuItems(draft as any).map(item => item.key)).not.toContain('generate-again')
+    expect(result.batchMenuItems.map(item => item.key)).not.toContain('generate-all')
+  })
+
   it('no longer recommends a PDF pass — PDFs arrive with the invoice', () => {
     expect(recommend([withStatus('p1', 'sent'), withStatus('p2', 'sent')])).toBeNull()
   })
@@ -552,7 +563,11 @@ describe('recommendedBatchAction ordering', () => {
   })
 
   it('snapshots generation targets and starts watching them on acceptance', () => {
-    const hook = mountInstance([noInvoice('p1'), blocked('p2', 'locked'), withStatus('p3', 'draft')])
+    const member = { ...noInvoice('p1'), metering_points_total: 0, participant_valid_from: '2026-05-31' }
+    const historical = { ...withStatus('p4', 'cancelled'), generation_eligibility: null }
+    const hook = mountInstance([member, blocked('p2', 'locked'), withStatus('p3', 'draft'), historical])
+    expect(hook.getResult()!.recommendedBatchAction?.label).toBe('pages.invoices.batch.generateAllCount:1')
+    expect(hook.getResult()!.getPrimaryRowAction(member as any)?.key).toBe('generate')
     const queued = hook.submit('generateAllMutation', { participant_count: 1 })
     expect((queued.context as { participantIds: string[] }).participantIds).toEqual(['p1'])
     queued.accept()

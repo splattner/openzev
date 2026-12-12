@@ -7,6 +7,7 @@ be unit-tested independently of DRF.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
@@ -16,7 +17,7 @@ from django.db import connection
 from django.db.models import Count, Exists, F, OuterRef, Q, Subquery, Window
 from django.db.models.functions import RowNumber, TruncDate
 
-from allocation.validity import business_tz, civil_date, period_start_dt, period_window
+from allocation.validity import business_tz, civil_date, is_active_during, period_start_dt, period_window
 from metering.models import MeterReading
 from tariffs.dynamic.fetch import coverage_gaps
 from tariffs.dynamic.models import DynamicTariffSource
@@ -95,87 +96,41 @@ def is_ended(end: date, today: date | None = None) -> bool:
 # Cockpit period resolution
 
 
-def _overlaps(valid_from: date, valid_to: date | None, start: date, end: date) -> bool:
-    return valid_from <= end and (valid_to is None or valid_to >= start)
-
-
 def _history_anchor(zev) -> date:
     """Oldest billing period considered for the ZEV (``start_date`` floor)."""
     return max(zev.start_date, HISTORY_FLOOR)
 
 
-def _eligible_assignment_rows(
-    participants: dict[int, "Participant"],
-    assignments: list[tuple[int, int, date, date | None]],
-    period_start: date,
-    period_end: date,
-) -> list[tuple[int, int, date, date]]:
-    """(participant, meter point, effective start, effective end) for
-    assignments whose holder is active in the period (the period-overview
-    row membership)."""
-    rows = []
-    for pid, mp_id, vf, vt in assignments:
-        participant = participants.get(pid)
-        if participant is None:
-            continue
-        if not _overlaps(participant.valid_from, participant.valid_to, period_start, period_end):
-            continue
-        if not _overlaps(vf, vt, period_start, period_end):
-            continue
-        effective_start = max(period_start, vf)
-        effective_end = min(period_end, vt if vt is not None else period_end)
-        if effective_start <= effective_end:
-            rows.append((pid, mp_id, effective_start, effective_end))
-    return rows
-
-
-def _billable_participant_ids_from(
-    participants: dict[int, "Participant"],
-    assignments: list[tuple[int, int, date, date | None]],
-    period_start: date,
-    period_end: date,
-) -> set[int]:
-    """Ids of the participants Generate must invoice for the period."""
-    return {
-        pid
-        for pid, _mp_id, _start, _end in _eligible_assignment_rows(
-            participants, assignments, period_start, period_end
-        )
-    }
+def _billing_participant_ids(participants: Iterable[Participant], start: date, end: date) -> set[UUID]:
+    """In-memory equivalent of participants.for_billing_period for the preloaded history."""
+    return {p.id for p in participants if is_active_during(p, start, end)}
 
 
 def resolve_cockpit_period(zev, today: date | None = None) -> tuple[date, date] | None:
     """Most recent ENDED period with open work: a draft/approved invoice, or
     a billable participant missing one (partial batches stay open)."""
     today = today or date.today()
-    if not _has_master_data(zev):
-        return None
     interval = zev.billing_interval
+    anchor = _history_anchor(zev)
     ended = [
         (start, period_end(start, interval))
-        for start in period_starts(_history_anchor(zev), interval, today=today)
+        for start in period_starts(anchor, interval, today=today)
         if is_ended(period_end(start, interval), today)
     ]
 
-    participants = {
-        p.id: (p.valid_from, p.valid_to)
-        for p in Participant.objects.filter(zev=zev).select_related(None).only("id", "valid_from", "valid_to")
-    }
-    assignments: dict[int, list[tuple[date, date | None]]] = {}
-    for pid, valid_from, valid_to in (
-        MeteringPointAssignment.objects.filter(metering_point__zev=zev)
-        .values_list("participant_id", "valid_from", "valid_to")
-    ):
-        assignments.setdefault(pid, []).append((valid_from, valid_to))
+    participants = list(
+        zev.participants.for_billing_period(anchor, today)
+        .select_related(None).only("id", "zev_id", "valid_from", "valid_to").order_by()
+    )
 
     # Invoices cover only their exact (start, end) — a January invoice must
     # not count for the Jan–Mar quarter after an interval change — unless the
     # whole period is already settled by sent/paid sub-period invoices.
     # Cancelled invoices are not work: they neither cover a period nor gate it.
     # One query feeds all three structures below (was three full-table scans).
-    generated_by_period: dict[tuple[date, date], set[int]] = {}
+    generated_by_period: dict[tuple[date, date], set[UUID]] = {}
     pending_periods: set[tuple[date, date]] = set()
-    settled_spans: dict[int, list[tuple[date, date]]] = {}
+    settled_spans: dict[UUID, list[tuple[date, date]]] = {}
     for pid, start, end, status in (
         Invoice.objects.filter(zev=zev).values_list(
             "participant_id", "period_start", "period_end", "status"
@@ -194,23 +149,11 @@ def resolve_cockpit_period(zev, today: date | None = None) -> tuple[date, date] 
         if (start, end) in pending_periods:
             candidates.append((start, end))
             continue
-        eligible = [
-            pid
-            for pid, (valid_from, valid_to) in participants.items()
-            if _overlaps(valid_from, valid_to, start, end)
-            and any(
-                _overlaps(vf, vt, start, end)
-                for vf, vt in assignments.get(pid, ())
-            )
-        ]
         have = generated_by_period.get((start, end), set())
-        open_participants = [
-            pid
-            for pid in eligible
-            if pid not in have
-            and not spans_cover(settled_spans.get(pid, ()), start, end)
-        ]
-        if open_participants:
+        if any(
+            not spans_cover(settled_spans.get(pid, ()), start, end)
+            for pid in _billing_participant_ids(participants, start, end) - have
+        ):
             candidates.append((start, end))
     # A leftover draft from an earlier interval never aligns to the current
     # one, so ended pending periods join the candidates explicitly.
@@ -222,10 +165,6 @@ def resolve_cockpit_period(zev, today: date | None = None) -> tuple[date, date] 
     if not candidates:
         return None
     return max(candidates, key=lambda p: (p[1], p[0]))
-
-
-def _has_master_data(zev) -> bool:
-    return MeteringPoint.objects.filter(zev=zev).exists() and Participant.objects.filter(zev=zev).exists()
 
 
 # Readiness steps
@@ -547,9 +486,9 @@ def reading_days(mp_ids, first: date, last: date) -> dict[UUID, set[date]]:
 
 @dataclass
 class BulkData:
-    meter_id_by_mp: dict[int, str]
-    participants: dict[int, "Participant"]
-    assignments: list[tuple[int, int, date, date | None]]  # (pid, mp, vf, vt)
+    meter_id_by_mp: dict[UUID, str]
+    participants: dict[UUID, Participant]
+    assignments: list[tuple[UUID, UUID, date, date | None]]  # (pid, mp, vf, vt)
     readings: dict[UUID, set[date]]  # meter -> days with a reading
     reading_counts: dict[UUID, dict[date, int]]  # meter -> {day: reading count}, meters with unassigned readings
     energy: list[Tariff]
@@ -557,7 +496,7 @@ class BulkData:
     dynamic_uncovered: dict  # dynamic source id -> {uncovered day, ...}, span-wide
     reference_missing: dict  # premium rmp_source id -> {day without its quarter's point, ...}, span-wide
     invoice_rows: list[InvoiceOverlap]
-    latest_email_status: dict[int, str]  # per invoice id
+    latest_email_status: dict[UUID, str]  # per invoice id
     impacts: list[tuple]  # open reading impacts: (invoice id, pid, ps, pe, status, number, name, delivery id, created)
     charges: list[Charge] = field(default_factory=list)  # dated in the span, participants prefetched
     # Draft invoices in the span: (invoice id, participant id, period start, period end, created_at)
@@ -637,7 +576,7 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
         Invoice.objects.filter(zev=zev).order_by("participant_id", "-created_at", "-id"),
         span_start, span_end,
     )
-    latest_email_status: dict[int, str] = {}
+    latest_email_status: dict[UUID, str] = {}
     for invoice_id, status in _newest_email_logs_qs(zev).values_list(
         "invoice_id", "status"
     ):
@@ -704,19 +643,16 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
     )
 
 
-def _bulk_metering(data: BulkData, period_start: date, period_end: date) -> StepResult:
-    eligible = [
-        (mp_id, eff_start, eff_end)
-        for _pid, mp_id, eff_start, eff_end in _eligible_assignment_rows(
-            data.participants, data.assignments, period_start, period_end
-        )
-    ]
-    if not eligible:
+def _bulk_metering(data: BulkData, period_start: date, period_end: date, billable: set[UUID]) -> StepResult:
+    windows_by_mp: dict[UUID, list[tuple[date, date]]] = {}
+    for pid, mp_id, valid_from, valid_to in data.assignments:
+        if pid in billable:
+            start = max(period_start, valid_from)
+            end = min(period_end, valid_to or period_end)
+            if start <= end:
+                windows_by_mp.setdefault(mp_id, []).append((start, end))
+    if not windows_by_mp:
         return StepResult("metering", "ok", 0)
-
-    windows_by_mp: dict[int, list[tuple[date, date]]] = {}
-    for mp_id, eff_start, eff_end in eligible:
-        windows_by_mp.setdefault(mp_id, []).append((eff_start, eff_end))
 
     meter_gaps: list[dict] = []
     missing_days_total = 0
@@ -767,7 +703,7 @@ def _bulk_metering(data: BulkData, period_start: date, period_end: date) -> Step
 
 
 def _bulk_assignments(data: BulkData, period_start: date, period_end: date) -> StepResult:
-    windows_by_mp: dict[int, list[tuple[date, date | None]]] = {}
+    windows_by_mp: dict[UUID, list[tuple[date, date | None]]] = {}
     for _pid, mp_id, vf, vt in data.assignments:
         windows_by_mp.setdefault(mp_id, []).append((vf, vt))
     unassigned_days: set[date] = set()
@@ -924,11 +860,10 @@ def _bulk_charges(data: BulkData, period_start: date, period_end: date) -> StepR
     return StepResult("charges", "done", len(charges))
 
 
-def _bulk_generation_steps(data: BulkData, period_start: date, period_end: date) -> tuple[StepResult, StepResult]:
+def _bulk_generation_steps(
+    data: BulkData, period_start: date, period_end: date, billable: set[UUID],
+) -> tuple[StepResult, StepResult]:
     link = f"/billing/invoices?period_start={period_start.isoformat()}&period_end={period_end.isoformat()}"
-    billable = _billable_participant_ids_from(
-        data.participants, data.assignments, period_start, period_end
-    )
     covered = set()
     overlaps_by_pid: dict[UUID, list[InvoiceOverlap]] = {}
     for invoice in data.invoice_rows:
@@ -1088,9 +1023,10 @@ def _bulk_data_corrections(
 def _bulk_period_readiness(
     zev, data: BulkData, period_start: date, period_end: date
 ) -> dict:
-    generated, generation_conflicts = _bulk_generation_steps(data, period_start, period_end)
+    billable = _billing_participant_ids(data.participants.values(), period_start, period_end)
+    generated, generation_conflicts = _bulk_generation_steps(data, period_start, period_end, billable)
     steps = [
-        _bulk_metering(data, period_start, period_end),
+        _bulk_metering(data, period_start, period_end, billable),
         _bulk_assignments(data, period_start, period_end),
         _tariffs_step_from_list(
             data.energy, data.pct, period_start, period_end, data.dynamic_uncovered, data.reference_missing,
@@ -1219,22 +1155,7 @@ def _issuer_missing(zev, today: date) -> str | None:
 
 
 def first_run_setup(zev, today: date | None = None) -> dict:
-    """Setup/completeness state, independent of any billing period.
-
-    ``complete`` is False only for actionable setup omissions: no master data
-    at all, or active participants with no current-or-future billable
-    assignment (readings-independent, so first-run ZEVs are caught before any
-    metering exists). Historical zero-billable periods are not setup gaps —
-    they never reach this block. A blank IBAN stays advisory: reported via
-    ``billing_settings_complete`` (mirrored in the legacy
-    ``settings_complete`` flag) without failing ``complete`` or gating
-    generation. The IBAN is the one billing setting that is blank-able on the
-    model yet required to issue a payable QR-Rechnung — payment terms default
-    to 30 days and VAT registration is enforced by Zev.clean(). The issuer is
-    advisory the same way (``issuer_complete``/``issuer_missing``/
-    ``issuer_link``): an invoice without an issuer, or whose issuer has no
-    address, has no QR bill (#761).
-    """
+    """Report setup gaps and payment advisories independently of the billing period."""
     today = today or date.today()
     meter_count = MeteringPoint.objects.filter(zev=zev).count()
     participant_count = Participant.objects.filter(zev=zev).count()

@@ -213,7 +213,7 @@ class CockpitPeriodResolutionTests(ReadinessTestCase):
         cockpit resolution skip the period: the other invoice is still owed."""
         from invoices.test_helpers import make_invoice
 
-        second = self._add_billable_participant()
+        second = make_participant(self.zev, first="Unassigned")
         _fill_readings(self.mp, date(2026, 8, 1), date(2026, 8, 31))
         # Only the first participant got an invoice; it is already sent.
         make_invoice(
@@ -319,6 +319,23 @@ class CockpitPeriodResolutionTests(ReadinessTestCase):
 
 
 class ReadinessComputationTests(ReadinessTestCase):
+    def test_preloaded_memberships_match_batch_on_both_period_boundaries(self):
+        start, end = date(2026, 3, 1), date(2026, 3, 31)
+        for name, valid_from, valid_to in (
+            ("Ends on first day", start - timedelta(days=1), start),
+            ("Starts on last day", end, None),
+            ("Left before", start - timedelta(days=2), start - timedelta(days=1)),
+            ("Joins after", end + timedelta(days=1), None),
+        ):
+            self.zev.participants.create(first_name=name, last_name="Member", valid_from=valid_from, valid_to=valid_to)
+
+        batch = {p.full_name for p in self.zev.participants.for_billing_period(start, end)}
+        self.assertEqual(batch, {self.participant.full_name, "Ends on first day Member", "Starts on last day Member"})
+        period, = compute_readiness_many(self.zev, [start])
+        generated = self._steps_by_key(period)["generated"]
+        self.assertEqual(generated["total"], len(batch))
+        self.assertCountEqual(generated["detail_data"]["missing_participants"], batch)
+
     def test_all_green_period_yields_generate_next_action(self):
         start, end = self._cockpit(FROZEN_TODAY)
         _fill_readings(self.mp, start, end)
@@ -818,6 +835,75 @@ class ReadinessEndpointTests(ReadinessTestCase):
         starts = period_starts(date(2020, 1, 1), interval)
         start = starts[1]
         return start, period_end(start, interval)
+
+    def test_no_meters_keeps_a_zero_charge_invoice_on_the_cockpit_until_sent(self):
+        from invoices.engine import generate_invoices_for_zev
+
+        start, end = self._previous_aligned_period()
+        zev = make_zev(self.owner, "No meters")
+        zev.billing_interval = "monthly"
+        zev.start_date = start
+        zev.save()
+        member = make_participant(zev)
+        member.valid_from = member.valid_to = end  # The last day alone qualifies.
+        member.save()
+        auth(self.client, self.owner)
+        url = "/api/v1/invoices/invoices/readiness/"
+        params = {"zev_id": str(zev.id)}
+        payload = self.client.get(url, params).data
+        self.assertEqual(payload["period"]["start"], start.isoformat())
+        self.assertEqual(payload["setup"]["reason"], "no_master_data")
+        self.assertEqual(payload["setup"]["metering_points"], 0)
+        generated = self._steps_by_key(payload)["generated"]
+        self.assertEqual((generated["status"], generated["count"], generated["total"]), ("todo", 0, 1))
+
+        batch = generate_invoices_for_zev(zev, start, end)
+        self.assertEqual(batch.failures, [])
+        invoice, = batch.invoices
+        self.assertEqual(invoice.participant_id, member.id)
+        self.assertEqual(invoice.total_chf, Decimal("0.00"))
+        generated = self._steps_by_key(self.client.get(url, params).data)["generated"]
+        self.assertEqual(generated, {"key": "generated", "status": "done", "count": 1, "total": 1})
+
+        invoice_url = f"/api/v1/invoices/invoices/{invoice.pk}"
+        for action in ("approve", "mark-sent"):
+            self.assertEqual(self.client.post(f"{invoice_url}/{action}/").status_code, 200)
+        payload = self.client.get(url, params).data
+        self.assertIsNone(payload["period"])
+        self.assertEqual(payload["setup"]["reason"], "no_master_data")
+        paid = self.client.post(f"{invoice_url}/mark-paid/")
+        self.assertEqual(paid.status_code, 200)
+        self.assertEqual(paid.data["status"], InvoiceStatus.PAID)
+        self.assertFalse(invoice.payments.exists())
+
+    def test_setup_only_alerts_link_to_the_overdue_invoice_and_failed_delivery(self):
+        from invoices.test_helpers import make_invoice
+
+        start, end = self._previous_aligned_period()
+        zev = make_zev(self.owner, "No meters")
+        zev.start_date, zev.billing_interval = start, "monthly"
+        zev.save()
+        member = make_participant(zev)
+        member.valid_from = member.valid_to = end
+        member.save()
+        invoice = make_invoice(zev, member, InvoiceStatus.SENT, period=(start, end))
+        invoice.due_date = date.today() - timedelta(days=1)
+        invoice.save(update_fields=["due_date"])
+        EmailLog.objects.create(invoice=invoice, recipient=member.email, subject="Invoice", status=EmailLog.Status.FAILED)
+
+        auth(self.client, self.owner)
+        api = "/api/v1/invoices/invoices/"
+        params = {"zev_id": str(zev.id)}
+        self.assertIsNone(self.client.get(api + "readiness/", params).data["period"])
+        items = self.client.get(api + "attention/", params).data["items"]
+        alerts = [item for item in items if item.get("invoice_id") == str(invoice.pk)]
+        self.assertCountEqual([item["type"] for item in alerts], ["email_failed", "invoice_overdue"])
+        dates = f"period_start={start.isoformat()}&period_end={end.isoformat()}"
+        self.assertEqual({item["link"] for item in alerts}, {f"/billing/invoices?{dates}"})
+        row, = self.client.get(f"{api}period-overview/?{dates}&zev_id={zev.pk}").data["rows"]
+        self.assertEqual(row["invoice"]["id"], str(invoice.pk))
+        self.assertEqual(row["invoice"]["last_email_status"], "failed")
+        self.assertIn("mark_paid", row["invoice"]["allowed_actions"])
 
     def _seed_sent_period(self, zev, participant, start, end):
         from invoices.test_helpers import make_invoice
@@ -1934,14 +2020,16 @@ class PeriodOverviewQueryBudgetTests(ReadinessTestCase):
                 subject="Invoice",
                 status=EmailLog.Status.SENT,
             )
+        for index in range(10):
+            make_participant(self.zev, first=f"Unassigned{index}")
         period = (date(2026, 8, 1), date(2026, 8, 31))
         with CaptureQueriesContext(connection) as captured:
             rows = compute_period_overview(
                 zev=self.zev, period_start=period[0], period_end=period[1], request=None
             )
-        self.assertEqual(len(rows), 1)
-        self.assertIsNotNone(rows[0]["invoice"])
-        self.assertEqual(len(rows[0]["invoice"]["email_logs"]), 1)
+        self.assertEqual(len(rows), 11)
+        invoice, = [row["invoice"] for row in rows if row["invoice"]]
+        self.assertEqual(len(invoice["email_logs"]), 1)
         # Same participant serialised three times over: bounded queries, not
         # one extra lookup per invoice per poll: credit applications and open
         # reading impacts each add one bounded prefetch.

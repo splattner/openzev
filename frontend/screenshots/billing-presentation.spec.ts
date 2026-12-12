@@ -63,15 +63,16 @@ const row: InvoicePeriodParticipantRow = {
   participant_id: 'p1', participant_name: 'Participant A', participant_email: 'participant@example.test',
   participant_kind: 'person', participant_name_addition: '', participant_valid_from: '2026-01-01',
   participant_valid_to: null, party_id: 'party-1', metering_point_labels: [],
-  invoice, generation_eligibility: null, metering_data_complete: true,
+  invoice, generation_eligibility: { state: 'eligible', invoice_id: null, invoice_number: null }, metering_data_complete: true,
   metering_points_total: 1, metering_points_with_data: 1, missing_meter_ids: [],
 }
+const issuedRow = { ...row, generation_eligibility: null }
 const rows: InvoicePeriodParticipantRow[] = [
   row,
-  { ...row, participant_id: 'p2', participant_name: 'Participant B', invoice: {
+  { ...issuedRow, participant_id: 'p2', participant_name: 'Participant B', invoice: {
     ...invoice, id: '2', invoice_number: 'R-2', status: 'approved', pdf_url: null, pdf_status: 'pending', last_email_status: 'pending',
   } },
-  { ...row, participant_id: 'p3', participant_name: 'Participant C', invoice: {
+  { ...issuedRow, participant_id: 'p3', participant_name: 'Participant C', invoice: {
     ...invoice, id: '3', invoice_number: 'R-3', status: 'sent', pdf_url: null, pdf_status: 'failed', last_email_status: 'failed',
   } },
 ]
@@ -82,10 +83,10 @@ test('settling an invoice keeps focus on its row when the menu becomes a button'
     allowed_actions: ['record_payment'],
   }
   const paid: Invoice = { ...sent, status: 'paid', paid_chf: '123.45', outstanding_chf: '0.00', allowed_actions: [] }
-  const state: ApiState = { periodRows: [{ ...row, invoice: sent }] }
+  const state: ApiState = { periodRows: [{ ...issuedRow, invoice: sent }] }
   await mockApi(page, state)
   await page.route('**/api/v1/invoices/invoices/1/payments/', async route => {
-    state.periodRows = [{ ...row, invoice: paid }]
+    state.periodRows = [{ ...issuedRow, invoice: paid }]
     await route.fulfill({ json: paid })
   })
   await page.goto('/billing/invoices')
@@ -99,7 +100,7 @@ test('settling an invoice keeps focus on its row when the menu becomes a button'
 
 // Long identity, several meters, every issue at once and a large amount.
 const demanding: InvoicePeriodParticipantRow = {
-  ...row, participant_id: 'p4', participant_name: 'Genossenschaft Sonnenhof Wohnbau und Gewerbe Oberwinterthur',
+  ...issuedRow, participant_id: 'p4', participant_name: 'Genossenschaft Sonnenhof Wohnbau und Gewerbe Oberwinterthur',
   participant_kind: 'organisation', participant_name_addition: 'c/o Verwaltung Muster & Partner Treuhand GmbH',
   participant_email: '', participant_valid_to: '2026-09-17', party_id: 'party-coop',
   metering_point_labels: ['Gewerbefläche Erdgeschoss Nord', 'Tiefgarage Einstellplatz 117', 'Allgemeinstrom Treppenhaus B'],
@@ -241,7 +242,7 @@ test('row filtering leaves the whole-period batch payload and pending controls i
   await page.route('**/api/v1/invoices/invoices/approve-all/', async route => {
     expect(route.request().postDataJSON()).toEqual({ zev_id: '42', ...period })
     await pending
-    state.periodRows![0] = { ...row, invoice: { ...invoice, status: 'approved' } }
+    state.periodRows![0] = { ...issuedRow, invoice: { ...invoice, status: 'approved' } }
     await route.fulfill({ json: { approved: 1 } })
   })
   await page.goto('/billing/invoices')

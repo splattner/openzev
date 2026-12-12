@@ -599,6 +599,19 @@ class TestPdfsAreProducedWithTheInvoice:
 
         assert save_pdf.call_count == 3
 
+    def test_single_generate_accepts_a_period_outside_membership(self):
+        owner = OwnerFactory()
+        zev = ZevFactory(owner=owner)
+        participant = ParticipantFactory(zev=zev, valid_from=date(2026, 2, 1))
+        with mock.patch("invoices.views.generate_invoice_pdf_task.delay"):
+            response = _owner_client(owner).post(
+                "/api/v1/invoices/invoices/generate/",
+                {"participant_id": str(participant.pk), **PERIOD_PAYLOAD}, format="json",
+            )
+        assert response.status_code == 201
+        assert response.data["participant"] == participant.pk
+        assert response.data["status"] == InvoiceStatus.DRAFT
+
     def test_single_generate_queues_the_pdf_instead_of_blocking_the_response(self):
         """Rendering takes seconds; the caller only needs the invoice back."""
         owner = OwnerFactory()
