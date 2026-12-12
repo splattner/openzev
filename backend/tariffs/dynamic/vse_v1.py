@@ -1,21 +1,10 @@
-"""Parser for the VSE-compatible dynamic tariff response, schema version 1.
+"""Parse a decoded VSE version 1 response into dynamic tariff price points.
 
-The response shape is standardised — SmartGridready publishes a JSON Schema and
-an OpenAPI template for it, version 1.0.5 (2026-05-28), derived from the VSE
-document *Dynamische Netznutzungstarife im Verteilnetz (HDN-CH 2025)*:
+The SmartGridready schema (1.0.5, HDN-CH 2025) groups prices by interval
+and component. Entries in the same component can use different units,
+such as ``CHF_kWh`` and ``CHF_m``.
+
 https://github.com/SmartGridready/SGrSpecifications/tree/master/DynamicTariff
-
-    {
-      "publication_timestamp": "2026-01-31T18:00:00+01:00",
-      "prices": [
-        {"start_timestamp": ..., "end_timestamp": ...,
-         "grid": [{"unit": "CHF_kWh", "value": 0.113}, {"unit": "CHF_m", "value": 5}]}
-      ]
-    }
-
-This module is pure: no database, no network, no Django. It takes a decoded
-payload and returns price points, the way ``importers/vse_json`` takes a tariff
-document and returns candidates.
 """
 
 from __future__ import annotations

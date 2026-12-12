@@ -329,8 +329,6 @@ class SourceCreationRightsTests(CapabilityTestCase):
         response = self.connection_point(self.manager, zev, consent=False)
         self.assertEqual(response.status_code, 400)
 
-    # ---- rollout restrictions of this release ----
-
     def test_a_push_source_cannot_provide_a_forecast(self):
         response = self.post(self.holder_user, self.point, provides_forecast=True, **LIVE_ONLY)
         self.assertEqual(response.status_code, 400)

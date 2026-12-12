@@ -18,12 +18,7 @@ from .serializers import (
 
 
 def _feasibility_disabled_response() -> Response:
-    """The 403 both gated views return when the flag is off.
-
-    A shared helper so the message can't drift between the two call sites —
-    ``FeatureFlag.FEASIBILITY_CALCULATOR_ENABLED`` gates both, and a client
-    hiding the nav link is not a substitute for the API enforcing it.
-    """
+    """Both calculator endpoints enforce the feature flag even for direct API calls."""
     return Response(
         {"detail": "The feasibility calculator is currently disabled."},
         status=status.HTTP_403_FORBIDDEN,
@@ -33,16 +28,9 @@ def _feasibility_disabled_response() -> Response:
 @api_view(["GET"])
 @permission_classes([IsAuthenticated])
 def feasibility_calculator_enabled(request):
-    """Whether the feasibility calculator is on, for any authenticated user.
+    """Expose the calculator flag to all signed-in users for navigation.
 
-    Mirrors ``accounts.views.registration_enabled``: a minimal boolean rather
-    than the admin-only flag list, since every authenticated role (not just
-    admins) needs to know this to decide whether to show the nav link and
-    the page. Read-only — no ``sync_defaults()`` call — for the same reason
-    that endpoint skips it: ``FeatureFlag.is_enabled`` already falls back to
-    the code default without a database row, so nothing here needs a row to
-    exist, and every authenticated user hitting this on every page load
-    should not be a write.
+    is_enabled falls back to the code default, so a page load needs no writes.
     """
     return Response({"enabled": FeatureFlag.is_enabled(FeatureFlag.FEASIBILITY_CALCULATOR_ENABLED)})
 
@@ -75,11 +63,9 @@ class FeasibilityCalculateView(APIView):
 
 
 class FeasibilityPrefillView(APIView):
-    """Best-effort prefill of calculator inputs from a real ZEV's
-    participants and tariffs — see ``prefill.build_prefill`` for exactly
-    what it can and can't determine. Scoped to the ZEV's owner (or an admin),
-    unlike the calculate endpoint, since it exposes real participant names
-    and tariff figures.
+    """Prefill the calculator from a ZEV the caller can view.
+
+    This requires community read access because it exposes participant names and tariffs.
     """
 
     permission_classes = [IsAuthenticated, HasZevAccess]

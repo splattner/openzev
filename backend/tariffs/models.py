@@ -86,13 +86,7 @@ class SplitKey(models.TextChoices):
 
 
 def _validate_number_list(value: str, *, low: int, high: int, label: str) -> None:
-    """Reject anything the engine could not parse back out.
-
-    ``weekdays`` went unvalidated for a long time and the engine parses it with
-    a bare ``int()``, so a stray value there is a crash at invoice time rather
-    than at entry time. ``months`` arrives with the same shape, so both get the
-    same guard.
-    """
+    """Reject invalid weekdays or months before invoice generation."""
     if not value:
         return
     for part in value.split(","):

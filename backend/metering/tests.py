@@ -922,7 +922,6 @@ class DataQualityStatusTests(TestCase):
 		"""Participant can view data quality for own readings."""
 		auth(self.client, self.participant_user)
 
-		# Add reading on day 2 only
 		MeterReading.objects.create(
 			metering_point=self.metering_point,
 			timestamp=datetime(2026, 1, 2, 12, 0, tzinfo=timezone.utc),

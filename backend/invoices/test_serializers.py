@@ -187,8 +187,7 @@ class InvoiceListPayloadTests(TestCase):
             [],
             "list must not query invoices_emaillog outside the annotation subquery",
         )
-        # Phase 3 (email-retry tab): the same subquery also feeds
-        # last_email_log_id, so it must ride the same single SELECT too.
+        # The list must fetch last_email_log_id in the same SELECT.
         self.assertIn(
             'AS "last_email_log_id"',
             touched,

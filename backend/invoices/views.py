@@ -100,19 +100,10 @@ def _is_uuid(value) -> bool:
 
 
 def _deny_if_zev_disabled(request, invoice: Invoice, *, action_type: str, denied_verb: str):
-    """Block a write to an *existing* invoice under a disabled ZEV, admin
-    exempt — audited denial, or ``None`` to let the caller proceed.
+    """Audit and deny non-admin writes to existing invoices in disabled ZEVs.
 
-    Invoice's write actions are all custom (``generate``/``generate-all`` got
-    their own check in ZEV lifecycle phase 2's invoice-generation follow-up;
-    ``HasZevAccess`` has no ``has_object_permission`` the way
-    ``BaseZevScopedPermission`` gives ``Participant``/``MeteringPoint`` — see
-    ``2026-03-community-and-access.md`` §4.3), so unlike those two models this
-    needs its own check at every remaining write site rather than one
-    inherited from a shared mixin. Deliberately not applied to
-    ``revoke_access`` (reducing exposure is fine on a disabled ZEV) or
-    ``download_pdf``/``download_pdfs`` (reads — the owner keeps read access
-    everywhere, same as every other disabled-ZEV rule).
+    Custom actions must call this check explicitly. Generation checks the ZEV
+    directly. Downloads are reads, and revoking a link only reduces access.
     """
     if request.user.is_admin or invoice.zev.disabled_at is None:
         return None
@@ -168,41 +159,30 @@ class InvoiceViewSet(
     mixins.DestroyModelMixin,
     viewsets.GenericViewSet,
 ):
-    """Invoices are mutated only through the dedicated workflow actions below
-    (generate/approve/mark-sent/mark-paid/cancel etc.), each of which is
-    permission-checked and audit-logged. Generic create/update/partial_update
-    are intentionally not exposed — they would let any caller with read access
-    to an invoice overwrite status, totals, or participant/zev directly,
-    bypassing those workflow guards and leaving no audit trail.
+    """Manage invoices through audited workflow actions.
+
+    Generic create and update routes would bypass the permission and state
+    checks on each transition.
     """
 
     serializer_class = InvoiceSerializer
     permission_classes = [IsAuthenticated]
     zev_lookup = "zev"
-    # No participant path: the live invoices are for managers and admins. A
-    # participant reads what was delivered to them from the document inbox
-    # (``inbox/documents/``, ADR 0045), which also keeps the invoices they were
-    # sent after leaving the ZEV (#761). The list is empty for them and every
-    # detail route is a 404.
+    # Participants read delivered copies in the inbox, even after leaving
+    # the ZEV. Live invoices require community read access (ADR 0045).
     participant_path = None
     # A ZIP of the period's PDFs is a POST that only reads.
     viewer_allowed_actions = frozenset({"download_pdfs"})
 
     def get_serializer_class(self):
-        # The list is the one unbounded read here — the admin invoice view has
-        # no ZEV filter, so it walks every invoice in the instance — and none
-        # of its consumers touch the nested items or email logs. Detail reads
-        # and the workflow actions keep the full serializer.
+        # The admin list can span all ZEVs. Omit nested items and email logs.
         if getattr(self, "action", None) == "list":
             return InvoiceListSerializer
         return super().get_serializer_class()
 
     def get_queryset(self):
-        # Managers and admins only: a participant reaches no row (see participant_path).
         queryset = Invoice.objects.select_related("participant__party", "zev")
-        # Prefetching what the list serializer does not render would keep the
-        # database cost the payload change just removed. getattr because schema
-        # generation instantiates the view without an action.
+        # Skip unused relations on lists. Schema generation may omit action.
         if getattr(self, "action", None) != "list":
             queryset = queryset.prefetch_related(
                 # Credits carry their ZEV for their own allowed_actions (one joined query).
@@ -401,11 +381,7 @@ class InvoiceViewSet(
         if not access.can_manage(request.user, participant.zev):
             return Response({"error": "Permission denied."}, status=status.HTTP_403_FORBIDDEN)
 
-        # A new invoice is a create, the same class of write assert_within_scope
-        # blocks for every other ZEV-scoped model — but this action bypasses
-        # that mixin entirely (a direct Participant lookup, not a ModelViewSet
-        # create), so the same rule needs its own check here (ZEV lifecycle
-        # phase 2 follow-up).
+        # Direct lookup bypasses the scoping mixin's create check.
         if not request.user.is_admin and participant.zev.disabled_at is not None:
             return Response(
                 {"error": "This ZEV is disabled. Ask an admin to re-enable it first."},
@@ -434,9 +410,7 @@ class InvoiceViewSet(
                 },
             )
             if isinstance(exc, AllocationError):
-                # Misconfigured assignment data or inconsistent totals — not a
-                # duplicate invoice. Report the actual allocation failure
-                # instead of the 409 below (ADR 0013 follow-up).
+                # Allocation errors are bad input (400). Reserve 409 for conflicts.
                 return Response(
                     {"error": f"Allocation error during invoice generation: {exc}"},
                     status=status.HTTP_400_BAD_REQUEST,
@@ -687,17 +661,10 @@ class InvoiceViewSet(
     @action(detail=True, methods=["post"], url_path="revoke-access",
             permission_classes=[IsAuthenticated, HasZevAccess])
     def revoke_access(self, request, pk=None):
-        """Kill the access link printed on this invoice.
+        """Revoke only this invoice's printed QR link.
 
-        The printed token never expires — it is on a document that sits in a
-        folder for years — so this is the only way a leaked or mis-sent invoice
-        stops granting access. It is deliberately per-invoice: revoking one
-        link must not touch any other, which is the same property the token
-        itself is built around (``access_tokens`` module docstring).
-
-        The next PDF render mints a fresh token, so revoking does not lock the
-        participant out permanently; it invalidates the paper already out
-        there and nothing else.
+        The link never expires. Rendering the PDF again issues a new token
+        without restoring access through earlier copies.
         """
         invoice = self.get_object()
         token = invoice.access_tokens.filter(revoked_at__isnull=True).first()
@@ -1033,13 +1000,10 @@ class InvoiceViewSet(
     # ── Batch operations ────────────────────────────────────────────────
 
     def _get_period_invoices(self, request, *, require_active=True):
-        """Helper: resolve ZEV and period invoices from request data, with permission check.
+        """Resolve the ZEV and period invoices and check access.
 
-        ``require_active=False`` is for the one read-only caller
-        (download-pdfs): the owner keeps read access to a disabled ZEV's
-        invoices, same as everywhere else (ZEV lifecycle phase 2) — only the
-        write actions built on this (approve-all, send-all,
-        generate-pdfs-all) need the disabled ZEV blocked.
+        PDF downloads pass ``require_active=False`` so viewers can download
+        documents and disabled communities remain readable.
         """
         s = GenerateZevInvoicesSerializer(data=request.data)
         s.is_valid(raise_exception=True)

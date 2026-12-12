@@ -1,23 +1,10 @@
-"""Parser for the BFE reference market price CSV (Referenz-Marktpreise gemäss
-Art. 15 EnFV).
+"""Parse BFE reference market prices (Referenz-Marktpreise, Art. 15 EnFV).
 
-Unlike the VSE-protocol sources, this is not a live endpoint answering a
-parameterised request: it is a small federal open-data publication, quarterly
-or monthly, carrying one figure per technology for the whole period — see
-https://www.i14y.admin.ch/de/catalog/datasets/BFE-DS-0020 and
-docs/adr/0018-dynamic-tariff-price-series.md. Two files exist, differing only
-by period column and (naturally) by URL:
+The CSV files publish one price per technology and period. Quarterly rows
+use ``Period`` (e.g. ``Q2``) and monthly rows use ``Month`` (e.g. ``4``). Both
+include ``Year``, ``Days`` and prices such as ``Price_pv_CHF_MWh``.
 
-    Year,Period,Days,Volume_pv_MWh,Price_pv_CHF_MWh,Volume_wasserkraft_MWh,Price_wasserkraft_CHF_MWh,...
-    2026,Q2,91,2054782,38.96,3751071,93.18,30934,88.73,418953,87.79
-
-    Year,Month,Days,Volume_pv_MWh,Price_pv_CHF_MWh,...
-    2026,4,30,...
-
-This module is pure: no database, no network, no Django — only the standard
-library, mirroring ``vse_v1``/``vse_v2``. Since 1 January 2026 this is also
-the statutory default feed-in compensation absent another agreement (Art. 15
-EnG/EnV).
+See ADR 0018 and https://www.i14y.admin.ch/de/catalog/datasets/BFE-DS-0020.
 """
 
 from __future__ import annotations

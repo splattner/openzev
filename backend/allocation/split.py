@@ -37,29 +37,15 @@ def split_consumption(
     zev_consumption_kwh: Decimal,
     zev_production_kwh: Decimal,
 ) -> ConsumptionSplit:
-    """Divide one consumer's draw into a solar part and a grid part.
+    """Split an interval's consumption into local and grid energy.
 
-    The community can only share what it both produced *and* consumed in the
-    interval; that pool is handed out in proportion to each member's share of
-    total consumption, and whatever is left over is drawn from the grid.
+    The local pool is the smaller of production and consumption. Each member
+    gets their fraction of demand from that pool and the rest from the grid.
+    Both totals include unassigned meters (ADR 0013). Omitting those meters
+    would distort the pool and each member's share.
 
-    Fail-fast contracts: every input must be non-negative, and a member's draw
-    cannot exceed the community's total consumption (the ZEV total includes
-    their own reading, so anything else indicates inconsistent inputs — a
-    duplicate reading, or the wrong metering-point scope). Violations raise
-    ``InvalidAllocationInputError`` (an ``AllocationError``, itself a
-    ``ValueError``) instead of producing silently clamped arithmetic. With the
-    totals guaranteed consistent, the proportional slice can never exceed the
-    member's own draw (the pool is capped at total consumption), so the local
-    part needs no clamp and the grid part is exactly the remainder.
-
-    ``zev_consumption_kwh`` and ``zev_production_kwh`` must be *physical*
-    totals — every meter in the ZEV, including meters with no active
-    assignment at this timestamp (ADR 0013 pool decision). Because the
-    consumption total is the denominator of each member's share, restricting
-    it to assigned meters would shrink that denominator and silently inflate
-    every assigned consumer's local share — the opposite of under-crediting
-    them — and diverge from the physical totals the dashboards report.
+    Inputs must be non-negative Decimals. A member's demand above total demand
+    signals inconsistent readings and raises ``InvalidAllocationInputError``.
     """
     _require_non_negative(participant_kwh, "participant_kwh")
     _require_non_negative(zev_consumption_kwh, "zev_consumption_kwh")
@@ -83,18 +69,11 @@ def split_production(
     zev_production_kwh: Decimal,
     zev_consumption_kwh: Decimal,
 ) -> ProductionSplit:
-    """Divide one producer's output into what the community used and what was exported.
+    """Split production into local sales and exports for one interval.
 
-    Both pools are shared on the producer's contribution to total production,
-    so a member who supplied 30% of the solar earns 30% of the local sales and
-    carries 30% of the export. Same fail-fast contracts as
-    ``split_consumption``: non-negative inputs, and the producer's output
-    cannot exceed the community's total production.
-
-    ``zev_production_kwh`` and ``zev_consumption_kwh`` must be *physical*
-    totals — every meter in the ZEV, including unassigned meters (ADR 0013
-    pool decision). Restricting them to assigned meters would shrink both
-    pools and under-credit producers.
+    A producer supplying 30% of the energy receives 30% of each pool. Use
+    physical totals including unassigned meters (ADR 0013). Inputs must be
+    non-negative Decimals and production cannot exceed the community total.
     """
     _require_non_negative(produced_kwh, "produced_kwh")
     _require_non_negative(zev_production_kwh, "zev_production_kwh")
@@ -123,17 +102,10 @@ def proportional_share(
     participant_kwh: Decimal,
     total_kwh: Decimal,
 ) -> Decimal:
-    """A participant's proportional slice of a precomputed pool.
+    """Allocate annual self-consumption by demand for the feasibility calculator.
 
-    The annual-aggregate variant of ``split_consumption`` used by the
-    feasibility calculator: there the pool (annual self-consumed total) is
-    computed separately, and each participant's slice is their share of total
-    demand. ``total_kwh <= 0`` yields zero.
-
-    Same fail-fast contracts as the split functions: all inputs must be
-    ``Decimal`` and non-negative, and ``participant_kwh`` cannot exceed
-    ``total_kwh`` (the total includes the participant, so exceeding it
-    indicates inconsistent inputs).
+    Inputs must be non-negative Decimals. An empty pool or zero total demand
+    returns zero. Otherwise the participant's demand cannot exceed the total.
     """
     _require_non_negative(pool_kwh, "pool_kwh")
     _require_non_negative(participant_kwh, "participant_kwh")

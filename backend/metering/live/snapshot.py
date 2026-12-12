@@ -1,21 +1,15 @@
-"""The ZEV's live snapshot (SPEC-2026-live-energy-data §5.2, ADR 0044).
+"""Build a live ZEV snapshot from samples no older than ``LIVE_MAX_AGE_S`` (ADR 0044).
 
-What is shown is *measured*: a source's sample is used while it is at most ``LIVE_MAX_AGE_S`` old
-and never otherwise, and nothing fills a gap. The ZEV figures depend on how much of the ZEV is
-covered (the tier):
+* ``none`` — no producing point, or missing production data. Exclude idle
+  bidirectional meters without a live source or generation behind the meter.
+* ``production`` — all producers have fresh readings, but consumption is
+  unknown. Show production alone.
+* ``exact`` — consumption is also known, either from every consuming point
+  or from production plus net grid import at a physical ZEV's connection.
 
-* ``none``: no producing metering point exists, or one of them has no fresh value. Nothing is
-  claimed about the ZEV, because a partial production figure is not "the ZEV's production".
-  A bidirectional point with no live source and no generation behind its meter is not a producing
-  point (``Topology.declared_idle``): the manager has declared that nothing leaves it.
-* ``production``: every producing point is fresh, but the consumption is not known exactly. Only
-  the production is shown, never a surplus, a split or a bound.
-* ``exact``: production is complete *and* the consumption is known, from every consuming point or
-  (physical ZEV) from the grid connection point, ``C = P + N``. Only now the surplus, the local
-  share and each participant's own split are shown.
-
-The split is the billing arithmetic (``allocation.split``) applied to watts instead of kWh. This
-module reads from ``allocation/``; nothing there may read from here (ADR 0030, ADR 0044).
+Only exact coverage supports surplus and participant splits. Reuse billing
+arithmetic with watts in place of kWh. Allocation must remain independent of
+the live data modules (ADR 0030).
 """
 
 from __future__ import annotations

@@ -163,16 +163,11 @@ def _civil_day_bin(date_from, date_to):
 
 
 def _resolve_dashboard_scope(user, zev_id):
-    """Whose dashboard to show: ``("zev", zev_id, None)``, ``("participant", zev_ids, None)``
-    or ``(None, None, error_response)``.
+    """Return (scope, ZEV ID or IDs, error response).
 
-    A ZEV the caller can view gets the community view. A ZEV the caller is a
-    current participant of gets their participant view of that ZEV. Otherwise
-    an account that manages or views something must name a ZEV it can see
-    (403 for another one; 400 when it can see several and named none), and an
-    account that only participates gets its participant view across all its
-    current memberships, ``zev_id`` notwithstanding — what each kind of account
-    got before per-ZEV grants (#761, pinned in zev/test_access_regression.py).
+    Community access takes precedence over participation in the same ZEV.
+    A participant-only account falls back to all current memberships if the
+    requested ZEV is unknown. A manager or viewer gets a 403 in that case.
     """
     viewable = access.viewable_zev_ids(user)
     manages = user.is_admin or bool(viewable)
@@ -216,8 +211,6 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
             participant__user=user,
             valid_from__lte=reading_day,
         ).filter(Q(valid_to__isnull=True) | Q(valid_to__gte=reading_day))
-        # Only while the participant record is current (#761), like every
-        # other participant-reachable resource.
         assignments = assignments.filter(access.live_participant_q("participant__"))
         return Q(Exists(assignments)) & self._not_disabled_q()
 
@@ -372,7 +365,7 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
 
     @action(detail=False, methods=["get"], url_path="dashboard-summary", permission_classes=[IsAuthenticated])
     def dashboard_summary(self, request):
-        """Role-based metering dashboard summary for ZEV owners and participants."""
+        """Summarise metering for a community or the caller’s own participations."""
         user = request.user
         date_from = _validated_date(request.query_params.get("date_from"), "date_from")
         date_to = _validated_date(request.query_params.get("date_to"), "date_to")
@@ -433,8 +426,8 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
         Query params:
           date_from      – YYYY-MM-DD (required)
           date_to        – YYYY-MM-DD (required)
-          zev_id         – UUID (optional, required for admin/owner)
-          participant_id – UUID (optional, for admin/owner to view a specific participant)
+          zev_id         – UUID, required for community access unless exactly one ZEV is visible
+          participant_id – UUID, required for a profile in community view and ignored in participant view
         """
         user = request.user
         date_from = request.query_params.get("date_from")
@@ -757,9 +750,8 @@ class ImportLogViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.
             "date_to": str(request.data.get("date_to") or ""),
             "timezone": str(business_tz()),
         }
-        # One event per affected ZEV, so each owner sees the deletion in their
-        # own scoped audit log. Log counts follow their original ZEV; reading
-        # counts and samples follow their current ZEV. No-op deletes stay unscoped.
+        # Audit each affected ZEV separately. Logs belong to their original ZEV,
+        # readings and samples to their current one. No-op deletes stay unscoped.
         for zev, counts in (by_zev or {None: {"deleted_logs": 0, "deleted_readings": 0}}).items():
             record_audit_event(
                 request=request,

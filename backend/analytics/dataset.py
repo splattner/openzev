@@ -1,19 +1,11 @@
-"""The analytics series: a scoped, tidy dataset built on the allocation read model.
+"""Build analytics rows by time bucket, optional meter and participant, and direction.
 
-One row per (bucket, [metering point], [participant], direction) with the energy
-split the invoices use (ADR 0013): consumption (``in``) is local or grid,
-production (``out``) is sold locally or fed in. The splits come from
-:mod:`allocation.read_model` and :mod:`allocation.split`, so a sum over the rows
-reproduces the invoice and dashboard figures for the same period.
+Use the billing allocation model (ADR 0013) to split consumption between
+local and grid energy and production between local sales and exports.
 
-What the caller may see is decided here, once (:class:`Visibility`), not by the
-view or the renderer: a participant gets only their own rows, a community meter
-they merely share is never named, and ZEV-wide totals are refused below a
-minimum community size.
-
-The dataset is computed per request. :data:`~django.conf.settings.ANALYTICS_MAX_READINGS`
-bounds the work until an hourly fact table replaces the live computation (see the
-spec, §9); ``build_series`` is the seam a table-backed implementation slots into.
+``Visibility`` limits participants to their own rows, hides the identity of
+shared meters and requires a minimum community size for ZEV totals.
+``ANALYTICS_MAX_READINGS`` bounds the work per request.
 """
 
 from __future__ import annotations

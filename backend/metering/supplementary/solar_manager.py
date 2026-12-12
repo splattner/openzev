@@ -1,24 +1,17 @@
-"""Solar Manager as a pull provider (SPEC §6.2, ADR 0031).
+"""Pull Solar Manager readings from the cloud API (ADR 0031).
 
-Talks to ``/v3`` of the vendor's cloud API:
+``POST /v3/auth/refresh`` exchanges the API key for a bearer token. If the
+refresh token rotates, persist its replacement under a row lock before
+using the bearer token. The previous refresh token is already invalid.
 
-* ``POST /v3/auth/refresh`` exchanges the participant's API key (a refresh token) for a
-  one-hour bearer token. With key rotation on, the response carries a *new* refresh token
-  and the old one is dead from that moment, so the new one is persisted, under a row lock,
-  before the bearer token is used.
-* ``GET /v3/users/{smId}/data/range?from=&to=&interval=900`` returns the 15-minute series.
-* ``GET /v3/users/{smId}/data/stream`` returns the current power, for the live view
-  (SPEC-2026-live-energy-data §6.1).
-* ``GET /v3/users/{smId}/data/forecast`` returns the production forecast for the next days
-  (SPEC-2026-live-energy-data §6.3).
+Under ``/v3/users/{smId}/data/``:
 
-History reads only the four measured flows (``cWh``, ``pWh``, ``iWh``, ``eWh``); the vendor's
-derived ``cPvWh`` / ``scWh`` and the ``*W`` power fields are ignored there. The live stream reads
-``t``, ``iW``, ``eW``, ``pW`` and ``cW`` and nothing else.
+* ``range`` — quarter-hour history from ``cWh``, ``pWh``, ``iWh`` and ``eWh``.
+* ``stream`` — current power from ``t``, ``iW``, ``eW``, ``pW`` and ``cW``.
+* ``forecast`` — predicted production.
 
-The client is deliberately small and defensive: one fixed host, no redirects, a short
-timeout, a response-size cap, the ``smId`` validated before it enters a URL, and no vendor
-text in any error shown to the participant.
+Validate the ID, restrict requests to the vendor host, refuse redirects and
+bound time and response size. Keep vendor error text out of user messages.
 """
 
 from __future__ import annotations

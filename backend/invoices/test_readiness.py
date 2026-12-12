@@ -352,7 +352,6 @@ class ReadinessComputationTests(ReadinessTestCase):
     def test_unassigned_readings_flag_assignment_gaps(self):
         start, end = self._cockpit(FROZEN_TODAY)
         _fill_readings(self.mp, start, end)
-        # Add a second, unassigned meter with readings.
         orphan = MeteringPoint.objects.create(
             zev=self.zev, meter_id="CH-RD-ORPHAN", meter_type=MeteringPointType.CONSUMPTION
         )
@@ -901,11 +900,7 @@ class ReadinessEndpointTests(ReadinessTestCase):
         self.assertIs(response.data["awaiting_first_period"], True)
 
     def test_setup_block_reports_real_settings_completeness(self):
-        """settings_complete is real (phase 3): the blank-able IBAN drives it.
-
-        No factory sets bank_iban, so a default ZEV reports False — and a ZEV
-        with an IBAN reports True. Pinned here because phase 2 hard-coded True.
-        """
+        """The default ZEV fixture has no IBAN, so its settings start incomplete."""
         empty = make_zev(self.other_owner, "No IBAN ZEV")
         auth(self.client, self.other_owner)
         response = self.client.get("/api/v1/invoices/invoices/readiness/", {"zev_id": str(empty.id)})

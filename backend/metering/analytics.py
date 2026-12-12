@@ -676,14 +676,9 @@ def compute_hourly_profile(selected_zev_id, participant_ids, start_dt, end_dt, p
 
     Returns ``{"hourly_profile": list}`` or ``{"hourly_profile": None}``.
     """
-    # A meter matters here if one of the selected participants personally
-    # holds it, OR it is community-allocated (any participant of the ZEV may
-    # be weight-eligible for a share, regardless of who the literal holder
-    # is) — otherwise a community-only participant's meter never reaches the
-    # profile at all. Two flat queries unioned in Python rather than one
-    # composite filter: both conditions traverse the same ``assignments``
-    # relation, and Django's multi-valued-join semantics for OR-ed conditions
-    # on one relation are easy to get subtly wrong.
+    # Include community meters even when another participant holds them.
+    # A selected participant may receive a weighted share. Union two queries
+    # to avoid coupling the holder and allocation filters across assignments.
     personal_mp_ids = active_during(
         MeteringPointAssignment.objects.filter(
             metering_point__zev_id=selected_zev_id,
@@ -794,31 +789,15 @@ def compute_hourly_profile(selected_zev_id, participant_ids, start_dt, end_dt, p
 # ---------------------------------------------------------------------------
 
 def compute_data_quality_status(metering_points, date_from, date_to):
-    """
-    Detect missing daily readings per metering point, and readings that have
-    no assignment holder at their timestamp.
+    """Report gaps and assignment problems per meter for the inclusive date range.
 
-    metering_points – MeteringPoint queryset.
-    date_from / date_to – date objects defining the inspection window.
+    Readings without a holder on their Swiss civil date count toward the ZEV
+    pool but have no assignee (ADR 0013). Report ``unassigned_readings`` and
+    ``unassigned_days`` per meter. Flag overlapping assignments on the affected
+    meter so other meters still get a result.
 
-    A reading whose metering point has no assignment active at the reading's
-    UTC civil date is billed to nobody but still inflates the ZEV pool (ADR
-    0013); that is always a misconfiguration, so such readings are counted
-    per metering point as ``unassigned_readings`` / ``unassigned_days``.
-    Holders are resolved once per distinct day (assignment validity is
-    date-granular), and the per-meter ``assignment_overlap`` flag marks
-    metering points whose windows overlap, so one corrupt meter degrades to
-    one bad row instead of failing the whole status page.
-
-    The displayed ``participant_name`` is the holder of the assignment with
-    the latest ``valid_from`` among those overlapping ``[date_from,
-    date_to]`` — i.e. the most recent holder *within the reviewed period*,
-    not whoever holds the meter today. Resolving via ``today`` would show a
-    reviewer of e.g. last quarter's data the participant who has since moved
-    in, which is both misleading (wrong contact to follow up a gap with) and
-    an unnecessary cross-participant exposure of who holds a meter now.
-
-    Returns a list of status dicts, one per metering point.
+    Show the most recent holder within the reviewed period. Using today's
+    holder could expose a later occupant and direct follow-up to the wrong person.
     """
     all_days = set()
     current = date_from
@@ -839,9 +818,7 @@ def compute_data_quality_status(metering_points, date_from, date_to):
     for row in assignment_rows:
         windows_by_mp.setdefault(row[0], []).append(row)
 
-    # The most recent assignment (by valid_from) among those overlapping the
-    # period, per metering point — see the "displayed participant_name"
-    # note above. ``row[1]`` is valid_from, ``row[3]`` is participant_id.
+    # Select the latest valid_from (index 1) and keep its participant_id (index 3).
     period_holder_by_mp = {
         mp_id: max(rows, key=lambda row: row[1])[3]
         for mp_id, rows in windows_by_mp.items()
@@ -853,9 +830,7 @@ def compute_data_quality_status(metering_points, date_from, date_to):
         )
     }
 
-    # One grouped query for every meter: (meter, Swiss civil day) -> count.
-    # The database buckets the days (never ``timestamp__date``, ADR 0026), so
-    # only one row per meter and day reaches Python, not one per reading.
+    # Group by Swiss civil day in SQL so Python sees one row per meter and day (ADR 0026).
     window_start, window_end = period_window(date_from, date_to)
     readings_per_day_by_mp: dict = defaultdict(dict)
     for mp_id, day, count in (

@@ -1,10 +1,6 @@
-"""The live invoice endpoints are for managers and admins (#862, phase 6).
-
-A participant reads what was delivered to them from the document inbox, so the
-invoice list is empty for them and detail, PDF, annual statement and financial
-summary answer 404, whatever the invoice's status and whether or not they still
-take part. Owners and admins are not narrowed. Which invoices reach the inbox is
-tested in ``inbox`` (an invoice is delivered when it is sent, #861).
+"""Participants read delivered documents through the inbox (#862).
+A participant link alone grants no access to live invoices or reports,
+even after an invoice has been sent.
 """
 
 from datetime import date

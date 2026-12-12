@@ -117,8 +117,7 @@ class SeasonalPricingTests(TestCase):
         self.assertEqual(self._price(tariff, month=7, hour=23), Decimal("0.11000"))
 
     def test_a_band_with_no_months_still_prices_every_month(self):
-        """Every tariff that existed before this change is one of these, so it
-        is the assertion that says nothing was broken."""
+        """Legacy bands have no month filter."""
         tariff = self._tariff(
             {"period_type": "flat", "price_chf_per_kwh": Decimal("0.15")},
         )
