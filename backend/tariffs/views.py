@@ -35,7 +35,7 @@ from .dynamic.services import (
 )
 from .importers.remote import TariffFetchError
 from .dynamic.vse_v1 import DynamicTariffResponseError
-from .models import BillingMode, EnergyType, Tariff, TariffPeriod
+from .models import BillingMode, EnergyType, Tariff, TariffPeriod, lock_tariff_writes
 from zev.scoping import ZevScopedQuerySetMixin
 from .serializers import (
     DynamicPriceHistoryQuerySerializer,
@@ -389,7 +389,13 @@ class TariffViewSet(TariffErrorResponseMixin, AuditedUpdateMixin, ZevScopedQuery
             )
         return Response(payload)
 
+    def _locked_version_source(self):
+        # Read the source and plan the window after any preceding save commits.
+        lock_tariff_writes(self.get_object().zev_id)
+        return self.get_object()
+
     @action(detail=True, methods=['post'], url_path='new-version')
+    @transaction.atomic
     def new_version(self, request, pk=None):
         """Start a new version of this tariff, closing the previous one.
 
@@ -397,7 +403,7 @@ class TariffViewSet(TariffErrorResponseMixin, AuditedUpdateMixin, ZevScopedQuery
         payload override the prices — which is the whole point, since a new
         version almost always exists because the price changed.
         """
-        source = self.get_object()
+        source = self._locked_version_source()
         self.assert_target_not_disabled(source)
         valid_from = _parse_required_date(request.data.get('valid_from'), 'valid_from')
 
@@ -421,31 +427,30 @@ class TariffViewSet(TariffErrorResponseMixin, AuditedUpdateMixin, ZevScopedQuery
 
         window = plan_new_version(siblings, valid_from)
 
-        with transaction.atomic():
-            # Truncate first: saving the new version while the predecessor still
-            # covers this date would trip the overlap guard.
-            if window.predecessor_valid_to is not None:
-                predecessor = next(v for v in siblings if v.pk == window.predecessor_id)
-                predecessor.valid_to = window.predecessor_valid_to
-                _save_or_400(predecessor)
+        # Truncate first: saving the new version while the predecessor still
+        # covers this date would trip the overlap guard.
+        if window.predecessor_valid_to is not None:
+            predecessor = next(v for v in siblings if v.pk == window.predecessor_id)
+            predecessor.valid_to = window.predecessor_valid_to
+            _save_or_400(predecessor)
 
-            new_version = Tariff(
-                zev_id=source.zev_id,
-                name=source.name,
-                category=source.category,
-                billing_mode=source.billing_mode,
-                energy_type=source.energy_type,
-                split_key=source.split_key,
-                fixed_price_chf=source.fixed_price_chf,
-                notes=source.notes,
-                valid_from=valid_from,
-                valid_to=window.valid_to,
-                dynamic_source=source.dynamic_source,
-                **_copied_feed_in_pricing(source),
-            )
-            _apply_price_overrides(new_version, request.data)
-            _save_or_400(new_version)
-            _copy_or_replace_periods(source, new_version, request.data.get('periods'))
+        new_version = Tariff(
+            zev_id=source.zev_id,
+            name=source.name,
+            category=source.category,
+            billing_mode=source.billing_mode,
+            energy_type=source.energy_type,
+            split_key=source.split_key,
+            fixed_price_chf=source.fixed_price_chf,
+            notes=source.notes,
+            valid_from=valid_from,
+            valid_to=window.valid_to,
+            dynamic_source=source.dynamic_source,
+            **_copied_feed_in_pricing(source),
+        )
+        _apply_price_overrides(new_version, request.data)
+        _save_or_400(new_version)
+        _copy_or_replace_periods(source, new_version, request.data.get('periods'))
 
         _record_tariff_event(
             request=request,
@@ -471,13 +476,14 @@ class TariffViewSet(TariffErrorResponseMixin, AuditedUpdateMixin, ZevScopedQuery
         )
 
     @action(detail=True, methods=['post'], url_path='duplicate')
+    @transaction.atomic
     def duplicate(self, request, pk=None):
         """Copy this tariff under a new name, starting a separate series.
 
         Unlike ``new-version`` this does not touch the source's timeline: the
         copy is a different tariff that happens to start from the same numbers.
         """
-        source = self.get_object()
+        source = self._locked_version_source()
         self.assert_target_not_disabled(source)
         name = str(request.data.get('name') or '').strip()
         if not name:
@@ -504,30 +510,29 @@ class TariffViewSet(TariffErrorResponseMixin, AuditedUpdateMixin, ZevScopedQuery
             else source.valid_from
         )
 
-        with transaction.atomic():
-            copy = Tariff(
-                zev_id=source.zev_id,
-                name=name,
-                category=source.category,
-                billing_mode=source.billing_mode,
-                energy_type=source.energy_type,
-                split_key=source.split_key,
-                fixed_price_chf=source.fixed_price_chf,
-                notes=source.notes,
-                valid_from=valid_from,
-                # The end date belongs to the source's timeline: a copy that
-                # starts after it would end before it begins.
-                valid_to=(
-                    source.valid_to
-                    if source.valid_to is None or source.valid_to >= valid_from
-                    else None
-                ),
-                dynamic_source=source.dynamic_source,
-                **_copied_feed_in_pricing(source),
-            )
-            _apply_price_overrides(copy, request.data)
-            _save_or_400(copy)
-            _copy_or_replace_periods(source, copy, request.data.get('periods'))
+        copy = Tariff(
+            zev_id=source.zev_id,
+            name=name,
+            category=source.category,
+            billing_mode=source.billing_mode,
+            energy_type=source.energy_type,
+            split_key=source.split_key,
+            fixed_price_chf=source.fixed_price_chf,
+            notes=source.notes,
+            valid_from=valid_from,
+            # The end date belongs to the source's timeline: a copy that
+            # starts after it would end before it begins.
+            valid_to=(
+                source.valid_to
+                if source.valid_to is None or source.valid_to >= valid_from
+                else None
+            ),
+            dynamic_source=source.dynamic_source,
+            **_copied_feed_in_pricing(source),
+        )
+        _apply_price_overrides(copy, request.data)
+        _save_or_400(copy)
+        _copy_or_replace_periods(source, copy, request.data.get('periods'))
 
         _record_tariff_event(
             request=request,

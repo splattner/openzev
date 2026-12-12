@@ -190,6 +190,7 @@ describe('useInvoiceActions hook', () => {
 
   it.each([
     ['dynamic_price_gap', 'dynamicPriceGap'],
+    ['quarterly_rmp_missing', 'quarterlyRmpMissing'],
     ['invalid_dynamic_tariff', 'invalidDynamicTariff'],
     ['dynamic_reading_price_change', 'dynamicReadingPriceChange'],
     ['dynamic_reading_interval_invalid', 'dynamicReadingOutsideWindow'],
@@ -200,6 +201,7 @@ describe('useInvoiceActions hook', () => {
       act(() => root.render(createElement(Harness)))
       const fields: Record<string, Record<string, string>> = {
         dynamic_price_gap: { missing_at: '2026-05-01T00:15:00Z' },
+        quarterly_rmp_missing: { missing_at: '2027-03-31T22:00:00Z' },
         invalid_dynamic_tariff: {},
         dynamic_reading_price_change: { reading_at: '2026-05-01T00:00:00Z', price_changed_at: '2026-05-01T00:15:00Z' },
         dynamic_reading_interval_invalid: { reading_at: '2026-05-01T00:00:00Z', reason: 'outside_billing_window' },

@@ -18,8 +18,18 @@ import {
   fetchDynamicTariffSources,
   queueDynamicSourceFetch,
 } from '../src/lib/api/tariffs'
-import { dynamicSourceOptions, impliedEnergyType } from '../src/features/tariffs/dynamicSources'
-import type { DynamicTariffSource } from '../src/types/api'
+import {
+  BFE_RMP_URLS,
+  dynamicSourceOptions,
+  impliedEnergyType,
+  isMarketPriceSource,
+  isQuarterlyReferenceSource,
+} from '../src/features/tariffs/dynamicSources'
+import { de } from '../src/i18n/locales/de'
+import { en } from '../src/i18n/locales/en'
+import { fr } from '../src/i18n/locales/fr'
+import { it as italian } from '../src/i18n/locales/it'
+import type { DynamicApiVersion, DynamicTariffSource } from '../src/types/api'
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast: vi.fn() }) }))
@@ -95,6 +105,40 @@ describe('dynamicSourceOptions', () => {
     expect(dynamicSourceOptions([grid, feedIn], null)).toEqual([grid, feedIn])
     expect(dynamicSourceOptions([grid, feedIn], undefined)).toEqual([grid, feedIn])
   })
+})
+
+describe('statutory premium sources (SPEC-2026-feed-in-spot-premium §7.1)', () => {
+  const quarterly = (tariff_name: string) => source({ api_version: 'bfe_rmp', tariff_type: 'feed_in', url: BFE_RMP_URLS.quarterly, tariff_name })
+
+  it('prices the premium only from BFE’s market price', () => {
+    expect(isMarketPriceSource(source({ api_version: 'bfe_market_price', tariff_type: 'feed_in' }))).toBe(true)
+    expect(isMarketPriceSource(source({ tariff_type: 'feed_in' }))).toBe(false)
+    expect(isMarketPriceSource(quarterly('pv'))).toBe(false)
+  })
+
+  it('takes the quarterly reference price of a technology with a statutory minimum', () => {
+    expect(isQuarterlyReferenceSource(quarterly('pv'))).toBe(true)
+    expect(isQuarterlyReferenceSource(quarterly('wasserkraft'))).toBe(true)
+    // No statutory minimum, so no premium.
+    expect(isQuarterlyReferenceSource(quarterly('windenergie'))).toBe(false)
+    expect(isQuarterlyReferenceSource(quarterly('biomasse'))).toBe(false)
+    // The premium needs the quarter's price, not a month's.
+    expect(isQuarterlyReferenceSource({ ...quarterly('pv'), url: BFE_RMP_URLS.monthly })).toBe(false)
+    expect(isQuarterlyReferenceSource({ ...quarterly('pv'), tariff_type: 'grid' })).toBe(false)
+    expect(isQuarterlyReferenceSource({ ...quarterly('pv'), api_version: 'v2_0_0' })).toBe(false)
+  })
+})
+
+it('names every source API version in every language, so no summary shows a raw key', () => {
+  // A new API version fails to compile here until it is named.
+  const versions = Object.keys({
+    v1_0_5: true, v2_0_0: true, bfe_rmp: true, bfe_market_price: true,
+  } satisfies Record<DynamicApiVersion, true>)
+  for (const locale of [de, en, fr, italian]) {
+    for (const version of versions) {
+      expect(locale.pages.dynamicSources.versions).toHaveProperty(version, expect.any(String))
+    }
+  }
 })
 
 it('sorts source reuse by total links and keeps equal totals tied', async () => {

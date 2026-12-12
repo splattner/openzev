@@ -159,6 +159,19 @@ describe('invoice correction resolution', () => {
         expect(JSON.parse(container.querySelector('output')!.textContent!).pathname).toBe('/metering/imports')
     })
 
+    it('says a quarter waits for BFE’s reference price, and still offers the tariffs', async () => {
+        const missingAt = '2027-03-31T22:00:00Z'
+        api.preview.mockRejectedValue({ isAxiosError: true, response: { data: {
+            code: 'quarterly_rmp_missing', tariff_name: 'Feed-in', missing_at: missingAt,
+        } } })
+        const { container } = await mount()
+        expect(container.textContent).toContain(`pages.invoices.messages.quarterlyRmpMissing ${JSON.stringify({
+            tariff: 'Feed-in', timestamp: formatDateTime(missingAt),
+        })}`)
+        expect(button('pages.invoices.emptyState.tariffsAction', container)).toBeTruthy()
+        expect(button('pages.invoices.dataReview.replace', container).disabled).toBe(true)
+    })
+
     it('explains an out-of-window reading without a recovery link', async () => {
         api.preview.mockRejectedValue({ isAxiosError: true, response: { data: {
             code: 'dynamic_reading_interval_invalid', tariff_name: 'Grid',

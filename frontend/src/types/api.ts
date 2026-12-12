@@ -1457,6 +1457,10 @@ export interface TariffVersionInput {
     valid_from: string
     fixed_price_chf?: string | null
     minimum_price_chf_per_kwh?: string | null
+    /** Omitted mode, reference source and role are copied from the source version. */
+    feed_in_pricing_mode?: 'floor' | 'statutory_premium'
+    rmp_source?: string | null
+    feed_in_role?: FeedInRole
     periods?: Array<Omit<TariffPeriodInput, 'tariff'>>
 }
 

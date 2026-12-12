@@ -1,5 +1,6 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faCheck, faTriangleExclamation, faXmark } from '@fortawesome/free-solid-svg-icons'
+import { useTariffSources } from './useTariffSources'
 import dayjs from 'dayjs'
 import { useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
@@ -9,7 +10,10 @@ import { useFocusFirstField } from './useFocusFirstField'
 import { CivilDateInput } from '../../components/CivilDateInput'
 import { formatShortDate } from '../../lib/appSettings'
 import { formatChf } from '../../lib/numbers'
-import type { AppSettings, TariffPeriodType, TariffVersion, TariffVersionInput } from '../../types/api'
+import type { AppSettings, DynamicTariffSource, FeedInRole, TariffPeriodType, TariffVersion, TariffVersionInput } from '../../types/api'
+import { isMarketPriceSource, isQuarterlyReferenceSource } from './dynamicSources'
+import { useSourceEditor } from './useSourceEditor'
+import { MinimumPrice, PricingMode, QuarterlyReference, RemunerationRole, SourceStatus } from './FeedInFields'
 import { formatBandPrices } from './rateLines'
 import type { VersionDialog } from './useTariffVersions'
 
@@ -64,11 +68,16 @@ function closesPreviousOn(source: TariffVersion, validFrom: string): string | nu
 
 function seedFor(dialog: NonNullable<VersionDialog>) {
   const { source, series, kind } = dialog
+  const pricingMode: NonNullable<TariffVersion['feed_in_pricing_mode']> = source.feed_in_pricing_mode ?? 'floor'
+  const role: FeedInRole = source.feed_in_role ?? 'base'
   return {
     validFrom: kind === 'rename' ? '' : dayjs().format('YYYY-MM-DD'),
     name: kind === 'duplicate' ? '' : series.name,
     fixedPrice: source.fixed_price_chf ? String(source.fixed_price_chf) : '',
     minimumPrice: source.minimum_price_chf_per_kwh ? String(source.minimum_price_chf_per_kwh) : '',
+    pricingMode,
+    rmpSource: source.rmp_source ?? '',
+    role,
     periods: draftsFrom(source),
   }
 }
@@ -99,14 +108,10 @@ export function TariffVersionForm({
   const [name, setName] = useState(seed.name)
   const [fixedPrice, setFixedPrice] = useState(seed.fixedPrice)
   const [minimumPrice, setMinimumPrice] = useState(seed.minimumPrice)
+  const [pricingMode, setPricingMode] = useState(seed.pricingMode)
+  const [rmpSource, setRmpSource] = useState(seed.rmpSource)
+  const [role, setRole] = useState<FeedInRole>(seed.role)
   const [periods, setPeriods] = useState<PeriodDraft[]>(seed.periods)
-
-  const isDirty = validFrom !== seed.validFrom
-    || name !== seed.name
-    || fixedPrice !== seed.fixedPrice
-    || minimumPrice !== seed.minimumPrice
-    || JSON.stringify(periods) !== JSON.stringify(seed.periods)
-  useEffect(() => { onDirtyChange(isDirty) }, [isDirty, onDirtyChange])
 
   const { kind, series, source } = dialog
   const isDynamic = Boolean(source.dynamic_source)
@@ -115,12 +120,55 @@ export function TariffVersionForm({
   const isPercentage = series.billing_mode === 'percentage_of_energy'
   const usesPeriods = (series.billing_mode === 'energy' && !isDynamic) || isPercentage
   const usesFixedPrice = !usesPeriods && !isDynamic
-  const usesMinimumPrice = isDynamic && series.energy_type === 'feed_in'
+  const isFeedInEnergy = series.billing_mode === 'energy' && series.energy_type === 'feed_in'
+  const usesMinimumPrice = isDynamic && isFeedInEnergy
+
+  const needsSources = isFeedInEnergy && kind !== 'rename'
+  const sourcesQuery = useTariffSources(needsSources)
+  const sources = sourcesQuery.data ?? []
+  const linkedSource = sources.find((candidate) => candidate.id === source.dynamic_source)
+  // A copy keeps its price source, so only a version priced from BFE's market
+  // price can take the premium. Both choices stay hidden until such a source exists.
+  const offersPremium = usesMinimumPrice
+    && (seed.pricingMode === 'statutory_premium' || (linkedSource !== undefined && isMarketPriceSource(linkedSource)))
+  const isPremium = offersPremium && pricingMode === 'statutory_premium'
+  const offersRole = isFeedInEnergy && !isPremium && (sources.some(isMarketPriceSource) || seed.role === 'add_on')
+
+  function selectCreatedSource(created: DynamicTariffSource) {
+    if (isQuarterlyReferenceSource(created)) setRmpSource(created.id)
+  }
+
+  const editor = useSourceEditor(true, selectCreatedSource)
+  const blocked = editor.open || (needsSources && !sourcesQuery.data)
+
+  const isDirty = validFrom !== seed.validFrom
+    || name !== seed.name
+    || fixedPrice !== seed.fixedPrice
+    || minimumPrice !== seed.minimumPrice
+    || pricingMode !== seed.pricingMode
+    || rmpSource !== seed.rmpSource
+    || role !== seed.role
+    || JSON.stringify(periods) !== JSON.stringify(seed.periods)
+    || editor.dirty
+  useEffect(() => { onDirtyChange(isDirty) }, [isDirty, onDirtyChange])
+
+  function changePricingMode(mode: string) {
+    setPricingMode(mode === 'statutory_premium' ? 'statutory_premium' : 'floor')
+    // A reference price goes with the premium alone.
+    if (mode !== 'statutory_premium') setRmpSource('')
+  }
 
   function buildPayload(): TariffVersionInput {
     const payload: TariffVersionInput = { valid_from: validFrom }
     if (usesFixedPrice) payload.fixed_price_chf = fixedPrice || null
     if (usesMinimumPrice) payload.minimum_price_chf_per_kwh = minimumPrice || null
+    // Omitted values are copied from the source version.
+    if (offersPremium) {
+      payload.feed_in_pricing_mode = isPremium ? 'statutory_premium' : 'floor'
+      payload.rmp_source = isPremium ? (rmpSource || null) : null
+    }
+    if (isPremium) payload.feed_in_role = 'base'
+    else if (offersRole) payload.feed_in_role = role
     if (usesPeriods) {
       payload.periods = periods.map((period) => ({
         period_type: period.period_type,
@@ -138,6 +186,7 @@ export function TariffVersionForm({
 
   function submit(event: React.FormEvent) {
     event.preventDefault()
+    if (blocked || (kind !== 'rename' && isPremium && !rmpSource)) return
     if (kind === 'rename') {
       onSubmitRename(source.id, name.trim())
       return
@@ -171,8 +220,9 @@ export function TariffVersionForm({
   return (
     <div className="tariff-pane-form">
       {error && <Notice tone="error">{error}</Notice>}
+      {needsSources && <SourceStatus query={sourcesQuery} />}
       <form ref={formRef} id={formId} onSubmit={submit} className="form-grid" aria-busy={isPending || undefined}>
-       <fieldset className="tariff-pane-fieldset" disabled={isPending}>
+       <fieldset className="tariff-pane-fieldset" disabled={isPending || editor.open}>
         {kind === 'rename' && (
           <p className="muted grid-span-full m-0">
             {t('pages.tariffs.versions.renameHint', { count: series.version_count })}
@@ -234,19 +284,23 @@ export function TariffVersionForm({
           </label>
         )}
 
+        {kind !== 'rename' && offersPremium && (
+          <PricingMode premium={isPremium} value={pricingMode} onChange={event => changePricingMode(event.target.value)} />
+        )}
+
+        {kind !== 'rename' && isPremium && (
+          <>
+            <QuarterlyReference query={sourcesQuery} value={rmpSource} onChange={event => setRmpSource(event.target.value)} />
+            {sourcesQuery.data && editor.button}
+          </>
+        )}
+
         {kind !== 'rename' && usesMinimumPrice && (
-          <label>
-            <span>{t('pages.tariffs.form.minimumPrice')}</span>
-            <input
-              type="number"
-              step="0.00001"
-              min="0"
-              placeholder={t('pages.tariffs.form.minimumPricePlaceholder')}
-              value={minimumPrice}
-              onChange={(event) => setMinimumPrice(event.target.value)}
-            />
-            <small className="muted">{t('pages.tariffs.form.minimumPriceHint')}</small>
-          </label>
+          <MinimumPrice premium={isPremium} value={minimumPrice} onChange={event => setMinimumPrice(event.target.value)} />
+        )}
+
+        {kind !== 'rename' && offersRole && (
+          <RemunerationRole value={role} onChange={event => setRole(event.target.value === 'add_on' ? 'add_on' : 'base')} />
         )}
 
         {kind !== 'rename' && usesPeriods && (
@@ -307,7 +361,9 @@ export function TariffVersionForm({
 
        </fieldset>
       </form>
+      {editor.section}
       <FormModalFooter
+        disabled={blocked}
         formId={formId}
         onCancel={onCancel}
         isPending={submitDisabled}

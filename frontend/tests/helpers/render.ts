@@ -5,11 +5,12 @@ import { MantineProvider } from '@mantine/core'
 import { MemoryRouter, RouterProvider, createMemoryRouter } from 'react-router-dom'
 
 /** Mounts `element` with the providers the app gives every page, and returns a way to tear it down. */
-export async function renderWithProviders(element: ReactElement, cleanups: Array<() => void>) {
+export async function renderWithProviders(element: ReactElement, cleanups: Array<() => void>, configure?: (client: QueryClient) => void) {
     const container = document.createElement('div')
     document.body.append(container)
     const root = createRoot(container)
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    configure?.(client)
     cleanups.push(() => {
         act(() => root.unmount())
         client.clear()

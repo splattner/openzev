@@ -1,8 +1,6 @@
 import { formatDynamicFetchError } from './errors'
-import { useQuery } from '@tanstack/react-query'
+import { useTariffSources } from './useTariffSources'
 import { useTranslation } from 'react-i18next'
-import { fetchDynamicTariffSources } from '../../lib/api/tariffs'
-import { queryKeys } from '../../lib/api/queryKeys'
 import { formatShortDate } from '../../lib/appSettings'
 import { formatChf, formatChfAmount } from '../../lib/numbers'
 import type { AppSettings, DynamicTariffSource, Tariff, TariffSeries, TariffVersion } from '../../types/api'
@@ -42,11 +40,7 @@ export function useTariffDisplay(settings: AppSettings, today: string) {
     const monthNames = MONTH_KEYS.map((key) => t(`pages.tariffs.monthsShort.${key}` as Parameters<typeof t>[0]))
     const dayNames = WEEKDAY_KEYS.map((key) => t(`pages.tariffs.weekdaysShort.${key}` as Parameters<typeof t>[0]))
 
-    const sourcesQuery = useQuery({
-        queryKey: queryKeys.tariffs.dynamicSources(),
-        queryFn: fetchDynamicTariffSources,
-        staleTime: 5 * 60 * 1000,
-    })
+    const sourcesQuery = useTariffSources()
     const sourceById = new Map((sourcesQuery.data ?? []).map((source) => [source.id, source]))
 
     function validityBadge(version: Tariff) {

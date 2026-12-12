@@ -161,6 +161,11 @@ The check covers fixed-fee modes too.  It previously applied only to
 `energy` and `percentage_of_energy`, so a duplicated monthly fee was charged
 twice unguarded.
 
+`Tariff.save()` runs `full_clean()` inside the write transaction. PostgreSQL
+serializes same-name and base feed-in overlap checks per community
+([feed-in premium spec §6.1](2026-11-feed-in-spot-premium.md)).
+The serializer and version actions return conflicts as HTTP 400.
+
 ### 3.1.2 Dynamic tariffs
 
 `Tariff.dynamic_source` (nullable FK to `tariffs.dynamic.DynamicTariffSource`)
@@ -1448,6 +1453,14 @@ use the business date calculated on each render.
 Tariff and price-band submissions both require a selected community as well as
 effective write capability, including for admins.
 
+For a feed-in energy tariff, the tariff form and the schedule/duplicate form
+also carry the statutory premium's pricing model, quarterly BFE reference price,
+statutory minimum and remuneration type (`feed_in_pricing_mode`, `rmp_source`,
+`minimum_price_chf_per_kwh`, `feed_in_role`). These controls stay hidden until a
+`bfe_market_price` source exists; their visibility, source filtering and payloads
+are specified in the [feed-in premium spec](2026-11-feed-in-spot-premium.md) §7.2,
+and their validation codes are translated like every other tariff code below.
+
 The tariff series query waits for a matching selected community record. ScopeGuard
 keeps the header visible during scope loading/failure/empty states and retains
 usable cached scope after refresh failures. Missing selection never means all
@@ -1986,6 +1999,10 @@ values after refusal.
 | `test_allows_overlapping_tariffs_with_different_names` | §3.1: distinct simultaneous components are permitted |
 | `test_allows_the_same_name_in_consecutive_windows` | §3.1: seasonal versioning with the old window closed |
 | `test_rejects_overlapping_fixed_fees_with_the_same_name` | §3.1: the check covers fixed-fee modes, not only energy modes |
+
+`tariffs/test_tariff_save_concurrency.py` (1, PostgreSQL only):
+`test_a_base_feed_in_tariff_saved_concurrently_waits_for_the_premium_tariff`
+covers the [feed-in overlap and lock ordering guarantees](2026-11-feed-in-spot-premium.md) (§6.1).
 
 ### Backend (`invoices/test_engine_edge_cases.py`) — VAT modes (§4.8)
 

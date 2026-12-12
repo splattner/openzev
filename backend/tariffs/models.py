@@ -3,7 +3,7 @@ from datetime import date
 from decimal import Decimal
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
-from django.db import models
+from django.db import connection, models, transaction
 from django.db.models import Q
 from zev.models import Zev
 
@@ -16,6 +16,16 @@ from .dynamic.protocol import V2_PRODUCT_REQUIRED
 from .periods import ALL_MONTHS, format_number_list, hhmm, parse_number_list
 from .series import SERIES_FIELDS
 from .model_errors import model_error
+
+
+def lock_tariff_writes(zev_id):
+    """Serialize overlap checks without holding the invoice counter lock (ADR 0038)."""
+    if zev_id and connection.vendor == "postgresql":
+        with connection.cursor() as cursor:
+            cursor.execute('SELECT id FROM zev_zev WHERE id = %s FOR KEY SHARE', [zev_id])
+            row = cursor.fetchone()
+            if row:
+                cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [f"tariffs:{row[0]}"])
 
 
 class EnergyType(models.TextChoices):
@@ -385,6 +395,7 @@ class Tariff(models.Model):
             errors["dynamic_source"] = model_error(
                 "Select the BFE day-ahead market-price source.", "premium_market_source",
             )
+        # Keep the picker predicate isQuarterlyReferenceSource in sync.
         if rmp_source is None or not (
             rmp_source.api_version == DynamicApiVersion.BFE_RMP
             and rmp_source.tariff_type == EnergyType.FEED_IN
@@ -447,8 +458,10 @@ class Tariff(models.Model):
         )}
 
     def save(self, *args, **kwargs):
-        self.full_clean()
-        super().save(*args, **kwargs)
+        with transaction.atomic():
+            lock_tariff_writes(self.zev_id)
+            self.full_clean()
+            super().save(*args, **kwargs)
 
     def __str__(self):
         descriptor = self.get_energy_type_display() if self.energy_type else self.get_billing_mode_display()

@@ -21,8 +21,14 @@ export type TariffFormValues = {
   notes: string
   /** A `DynamicTariffSource` id, or `''` to price from bands instead. */
   dynamic_source: string
-  /** Floor under a fetched feed-in series; `''` for none. */
+  /** Floor under a fetched feed-in series, or the statutory minimum in premium mode; `''` for none. */
   minimum_price_chf_per_kwh: string
+  /** Feed-in only: the fetched price with an optional floor, or spot plus the statutory premium. */
+  feed_in_pricing_mode: NonNullable<TariffInput['feed_in_pricing_mode']>
+  /** The quarterly BFE reference price a premium is computed from; `''` outside premium mode. */
+  rmp_source: string
+  /** Feed-in only: the base remuneration, or an add-on (HKN) credited beside it. */
+  feed_in_role: NonNullable<TariffInput['feed_in_role']>
   /** Internal only, never sent to the API: whether this is a create form. */
   is_new: boolean
 }
@@ -66,20 +72,23 @@ export const tariffFormSchema = z
     notes: z.string(),
     dynamic_source: z.string(),
     minimum_price_chf_per_kwh: z.string(),
+    feed_in_pricing_mode: z.enum(['floor', 'statutory_premium']),
+    rmp_source: z.string(),
+    feed_in_role: z.enum(['base', 'add_on']),
     is_new: z.boolean(),
   })
   .superRefine((values, ctx) => {
     const isEnergyBased = values.billing_mode === 'energy' || values.billing_mode === 'percentage_of_energy'
 
-    if (
-      values.minimum_price_chf_per_kwh &&
-      Number.isNaN(Number(values.minimum_price_chf_per_kwh))
-    ) {
-      ctx.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ['minimum_price_chf_per_kwh'],
-        message: 'Minimum price must be a number.',
-      })
+    const minimum = values.minimum_price_chf_per_kwh.trim()
+    const premium = isStatutoryPremium(values)
+    if ((minimum && !Number.isFinite(Number(minimum))) || (premium && Number(minimum) <= 0)) {
+      ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['minimum_price_chf_per_kwh'] })
+    }
+    if (premium) {
+      for (const field of ['dynamic_source', 'rmp_source'] as const) {
+        if (!values[field].trim()) ctx.addIssue({ code: z.ZodIssueCode.custom, path: [field] })
+      }
     }
 
     if (isEnergyBased && !values.energy_type) {
@@ -127,6 +136,17 @@ export const tariffFormSchema = z
       }
     }
   })
+
+function isFeedInEnergy(values: Pick<TariffFormValues, 'billing_mode' | 'energy_type'>): boolean {
+  return values.billing_mode === 'energy' && values.energy_type === 'feed_in'
+}
+
+/** Whether the form prices this tariff at spot plus the statutory premium. */
+export function isStatutoryPremium(
+  values: Pick<TariffFormValues, 'billing_mode' | 'energy_type' | 'feed_in_pricing_mode'>,
+): boolean {
+  return isFeedInEnergy(values) && values.feed_in_pricing_mode === 'statutory_premium'
+}
 
 const billingModeSchema = z.enum([
   'energy',
@@ -204,6 +224,9 @@ export const defaultTariffFormValues: TariffFormValues = {
   notes: '',
   dynamic_source: '',
   minimum_price_chf_per_kwh: '',
+  feed_in_pricing_mode: 'floor',
+  rmp_source: '',
+  feed_in_role: 'base',
   is_new: true,
 }
 
@@ -239,6 +262,9 @@ export function mapTariffToFormValues(tariff: Tariff): TariffFormValues {
     minimum_price_chf_per_kwh: tariff.minimum_price_chf_per_kwh
       ? String(tariff.minimum_price_chf_per_kwh)
       : '',
+    feed_in_pricing_mode: tariff.feed_in_pricing_mode ?? 'floor',
+    rmp_source: tariff.rmp_source ?? '',
+    feed_in_role: tariff.feed_in_role ?? 'base',
     is_new: false,
   }
 }
@@ -246,6 +272,7 @@ export function mapTariffToFormValues(tariff: Tariff): TariffFormValues {
 export function mapTariffFormValuesToInput(values: TariffFormValues, zevId: string): TariffInput {
   const isEnergyBased = values.billing_mode === 'energy' || values.billing_mode === 'percentage_of_energy'
   const isShared = values.billing_mode === 'shared_monthly_fee' || values.billing_mode === 'shared_yearly_fee'
+  const premium = isStatutoryPremium(values)
 
   return {
     zev: zevId,
@@ -262,7 +289,7 @@ export function mapTariffFormValuesToInput(values: TariffFormValues, zevId: stri
     // Create-only, static energy tariff only (the API rejects it anywhere
     // else). Bands drafted before switching to another mode or to a fetched
     // series stay in the form but are not sent.
-    ...(values.is_new && values.billing_mode === 'energy' && !values.dynamic_source && values.initial_periods.length > 0
+    ...(values.is_new && values.billing_mode === 'energy' && !values.dynamic_source && !premium && values.initial_periods.length > 0
       ? { initial_periods: values.initial_periods.map(mapBandDraftToInput) }
       : {}),
     split_key: isShared ? values.split_key : 'equal',
@@ -276,9 +303,15 @@ export function mapTariffFormValuesToInput(values: TariffFormValues, zevId: stri
     // A minimum price only applies to a feed-in tariff priced from a fetched
     // series — same reasoning as dynamic_source above.
     minimum_price_chf_per_kwh:
-      values.billing_mode === 'energy' && values.energy_type === 'feed_in' && values.dynamic_source
+      isFeedInEnergy(values) && values.dynamic_source
         ? (values.minimum_price_chf_per_kwh || null)
         : null,
+    // Sent in full, so an edit that leaves feed-in pricing also leaves the
+    // premium: a reference price only goes with premium mode, and a premium
+    // tariff is always the base remuneration.
+    feed_in_pricing_mode: premium ? 'statutory_premium' : 'floor',
+    rmp_source: premium ? (values.rmp_source || null) : null,
+    feed_in_role: isFeedInEnergy(values) && !premium ? values.feed_in_role : 'base',
   }
 }
 

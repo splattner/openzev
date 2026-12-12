@@ -325,7 +325,8 @@ uses its historical base, not the latest average of an ongoing grid tariff.
 
 Invoices require a price for the entire meter reading interval. For example,
 an hourly reading can use an hourly price or four uninterrupted quarter-hour
-prices that all give the same billed rate. If the rate changes during the
+prices that all give the same billed rate. [Feed-in with a statutory premium](#feed-in-with-a-statutory-premium)
+always requires 15-minute readings. If the rate changes during the
 reading, import readings that align with the price changes. If part of the
 interval has no price, refresh the source or wait for the provider to publish
 the missing prices. If finer readings are unavailable, use an applicable
@@ -370,6 +371,70 @@ guaranteed minimum.
 - The figures are federal open data (`Opendata BY`). Reusing them outside
   OpenZEV — a newsletter, your own report — requires naming the source, the
   Swiss Federal Office of Energy (BFE).
+
+### Feed-in with a statutory premium
+
+The **Pricing model** choice appears only when OpenZEV has a BFE market
+price source. Adding a BFE
+*reference* market price alone leaves the choice hidden.
+
+With **Market price plus statutory premium**, each 15-minute interval earns
+its own market price plus the same premium per kWh throughout the quarter.
+The premium is the statutory minimum minus the quarterly reference price,
+with a lower limit of zero. Keep any agreed supplements separate from the
+statutory minimum.
+
+1. In **New Tariff**, choose **By energy (kWh)** and set **Energy type** to
+   **Feed-in**. Choose **Market price plus statutory premium** above the source
+   picker.
+2. Select the BFE **Market price source** for the 15-minute prices.
+3. Under **BFE reference market price (quarterly)**, choose **Solar (PV)** or
+   **Hydropower** for your plant. If the technology is missing, choose
+   **Add quarterly reference**, enter a display label, select the
+   technology and save. OpenZEV selects the quarterly reference for you.
+4. Enter the plant's **Statutory minimum (CHF/kWh)**, set the validity dates
+   and save. Switching back to **Fetched price, optional minimum** clears
+   the quarterly reference and keeps the amount as a price floor.
+
+![Example solar feed-in tariff with a BFE market price, quarterly solar reference and statutory minimum](screenshots/07h-tariff-feed-in-premium.png)
+
+A premium tariff pays the **Base remuneration**. End the previous base
+tariff the day before the new one starts.
+
+#### Add a fixed supplement for exported electricity
+
+For a separate payment such as guarantees of origin (HKN), create one tariff
+per supplement. It can run alongside the base tariff.
+
+1. Choose **New Tariff**, give it a distinct name such as **HKN**, and select
+   **By energy (kWh)** and **Feed-in**.
+2. Leave **Fetched price, optional minimum** selected and choose **Use fixed
+   bands instead**. Set **Remuneration type** to **Add-on**.
+3. Set the dates the supplement applies. Choose **Add price band** and **Flat**.
+   For 2 Rp/kWh, enter **0.02** in CHF/kWh. Choose **Keep price band** and save.
+
+For example, a statutory minimum of 6 Rp/kWh and a quarterly reference price
+of 4 Rp/kWh give a premium of 2 Rp/kWh. In an interval with a market price of
+3 Rp/kWh the producer receives the following credit.
+
+| Component | Rp/kWh |
+|---|---:|
+| Market price | 3 |
+| Statutory premium | 2 |
+| Separate HKN add-on | 2 |
+| **Total per exported kWh** | **7** |
+
+The HKN rate stays at 2 Rp/kWh as the market price changes.
+**Percentage of energy tariffs** uses grid energy prices as its basis.
+It cannot express a percentage of the feed-in payment.
+
+#### Changing and billing a premium tariff
+
+**Schedule price change** and **Duplicate** keep the original market price
+source. You can create a missing quarterly reference in either form.
+For billing, the community needs 15-minute readings and both price series.
+If invoice generation reports a missing quarterly reference, try again once
+BFE has published the price for the indicated quarter and OpenZEV has fetched it.
 
 ### Operating a price source (administrators)
 
@@ -892,6 +957,7 @@ When saving a tariff, OpenZEV checks:
 | --- | --- |
 | **Valid From ≤ Valid To** | Validity period must be in order |
 | **No overlapping windows for the same name** | Two tariffs *called the same thing* can't both be valid on the same date — see below |
+| **One base feed-in payment with a premium** | A [statutory premium](#feed-in-with-a-statutory-premium) tariff can overlap a feed-in add-on, but no other base feed-in tariff. |
 | **Versions agree on identity** | All versions of a name share one category, billing mode and energy type |
 | **Price format** | Numeric, up to 5 decimals (e.g., `0.12345` CHF/kWh) |
 | **Mandatory fields** | Name, type, validity period, prices |
@@ -900,7 +966,7 @@ If validation fails, you'll see a clear error message. Fix and retry.
 
 ### Several Tariffs at Once Is Normal
 
-You can have **as many tariffs applying simultaneously as you need**, including
+Several tariffs can apply simultaneously, including
 in the same category, with the same billing mode and the same energy type. This
 is the usual shape of a Swiss tariff sheet:
 
@@ -917,9 +983,8 @@ Levies
 All four apply at once, and each becomes its own line on the invoice, so
 participants see what they are paying for rather than one merged figure.
 
-The **only** thing OpenZEV blocks is two tariffs with the **same name** whose
-validity windows overlap — because same name means same tariff, so an overlap
-means two prices claim the same day:
+OpenZEV treats tariffs with the **same name** as versions of the same tariff.
+It blocks overlapping dates so two versions cannot charge for the same day.
 
 ```
 ✗ Local Energy   2026-01-01 → (open)      ← old version, never closed
@@ -930,10 +995,9 @@ means two prices claim the same day:
   Local Energy   2026-04-01 → (open)
 ```
 
-Use **Schedule price change** and you never hit this: OpenZEV closes the old window for
-you. You only see this error when editing validity dates by hand. If two tariffs
-really are meant to apply together, give them different names — which you would
-want anyway, since the name is what appears on the invoice line.
+Use **Schedule price change** to close the old window automatically. Give
+separate components different names so participants can identify them on
+the invoice. The base feed-in payment rule also applies across different names.
 
 Because a shared name makes two tariffs versions of each other, they must also
 **agree on what the tariff is** — same category, same billing mode, same energy
