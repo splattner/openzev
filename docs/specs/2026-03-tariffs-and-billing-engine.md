@@ -1873,6 +1873,11 @@ The pool includes unassigned producers. Readings outside the pool do not block
 billing at any of the three supported intervals. A daily total uses the static
 band at the reading start, even when a later band has another rate.
 
+### Backend (`invoices/test_dynamic_reading_coverage.py`)
+
+Hourly CSV and Excel uploads retain their interval. Single generation and
+batch preflight require one effective rate throughout the hour (§4.4.3).
+
 ### Backend (`invoices/test_charges.py`, `invoices/test_charges_api.py`)
 
 One-off charges: bearers on the charge date, equal and weight split, per-share rounding, VAT
