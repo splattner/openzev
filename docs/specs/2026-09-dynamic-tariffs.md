@@ -477,8 +477,14 @@ A coverage gap takes precedence over a price change within the same reading.
 in its per-participant failures.
 
 After authorization, `generate-all` validates source configuration and applies
-the same guard to readings the batch can bill, including readings priced
-through a dynamic grid percentage base. Mixed resolutions return HTTP 400.
+the same guard to positive quantities from the
+[billing allocation](2026-03-tariffs-and-billing-engine.md) (§4.4.3).
+For example, with draws of 1 and 2 kWh and production of 3 kWh, the
+`Decimal` calculation `1 − 3 × (1 / 3)` leaves a positive grid remainder
+for the first consumer (ADR 0013). It requires a grid rate even though it
+rounds to zero on the invoice. An applicable non-zero percentage band also
+requires the grid base. Producers need a feed-in rate only for a positive
+share of the export pool. Mixed resolutions return HTTP 400.
 Known failures stop the batch before it is queued. Workers validate again
 under source locks. Invalid dynamic configurations, including legacy refund
 links, use `code=invalid_dynamic_tariff`.
@@ -985,7 +991,7 @@ accepts version 1 static archives and legacy adapter-based dynamic descriptors.
 | `zev/test_transfer.py::DynamicTariffTransferTests` | Natural-key match, recreation on a fresh instance, static tariffs unaffected, premium tariffs and evidence round-tripping both sources with an HKN add-on keeping its role, a premium tariff with a monthly reference rejected, format 11 tariffs defaulting to floor pricing, format 12 tariffs defaulting to the base role |
 | `invoices/test_dynamic_evidence.py` | Frozen provenance after tariff mutation/deletion; legacy-refund refusal; migration backfill, interval-overlap, and exact-URL capability preflights; PostgreSQL barriers verify concurrent clear/overwrite waits for committed evidence or proceeds after rollback; equivalent billed-resolution no-op; price-use-timestamp bulk preflight including static-only resolution checks without price requirements, unused tariff types, non-zero percentage bases, and zero-percentage exclusion; UTC permissions; bounded migration batches |
 | `invoices/test_dynamic_pricing.py` | `DynamicSeries` bisection, `TariffResolver.price_at` (static and dynamic), the gap refusal, end-to-end `generate_invoice` (consumption, negative prices, percentage base, feed-in); statutory feed-in premium billing: the feed-in premium spec §10 example, reference and market-price coverage, coarse readings in the community totals, floor and spot-only modes, billed reference revision, local-sale value, an HKN add-on crediting beside the premium |
-| `invoices/test_dynamic_reading_coverage.py` | Single and bulk pricing of hourly CSV and Excel uploads, rate changes, missing tails, interior gaps, valid hourly and quarter-hour coverage, contractual floor equivalence in personal and community feed-in, dynamic grid percentage bases, informational feed-in comparison, cache isolation by resolution, Swiss DST daily intervals and tariff boundaries, misaligned daily starts and unrecognised resolutions refused by the pool check before pricing. |
+| `invoices/test_dynamic_reading_coverage.py` | Single and bulk pricing of hourly CSV and Excel uploads, rate changes, missing tails, interior gaps, positive grid remainders, missing export prices, zero quantities and weights, assignment gaps, valid hourly and quarter-hour coverage, contractual floor equivalence in personal and community feed-in, dynamic grid percentage bases, informational feed-in comparison, cache isolation by resolution, Swiss DST daily intervals and tariff boundaries, misaligned daily starts and unrecognised resolutions refused by the pool check before pricing. |
 | `tariffs/test_feed_in_premium_api.py` | Statutory premium configuration: field errors through the tariff API, feed-in-only mode, the market-price source gate, writing and correcting the reference source, billed reference-source and delete guards, version and duplicate copies in both modes; `feed_in_role` written, limited to feed-in energy, refused on a premium tariff and kept by copies; the base-overlap guard from both sides, add-ons exempt, stacking unchanged without a premium tariff |
 | `invoices/test_readiness.py::DynamicTariffPricingCoverageTests` | Full/partial/no coverage, type-masking, a priced static tariff not masking an unpriced dynamic one of its type, percentage-tariff coupling, DST, static→dynamic series versioning, and coverage checked regardless of category (a dynamic tariff filed under `grid_fees`) |
 | `invoices/test_readiness.py::PremiumTariffPricingCoverageTests` | A premium tariff needs both sources: covered with both, uncovered without a quarterly reference or with only a monthly point, only the unpublished quarter uncovered across a quarter boundary, market-price gaps still counted, neither gap masked by a priced HKN add-on, bulk readiness matching single periods across a quarter boundary |

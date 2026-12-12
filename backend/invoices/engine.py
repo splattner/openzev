@@ -32,8 +32,8 @@ from allocation.read_model import (
     PRODUCTION_METER_TYPES,
     community_allocation_readings,
     community_totals_by_timestamp,
-    iter_allocated_readings,
 )
+from allocation.split import split_consumption, split_production
 from allocation.validity import (
     active_during,
     civil_date,
@@ -609,38 +609,38 @@ def _billable_energy_types_by_reading(zev, period_start, period_end):
     consumption, production = community_totals_by_timestamp(zev, start, end)
     requirements: dict[tuple[datetime, str], set[str]] = {}
 
+    zero = Decimal("0")
     for kind in (CONSUMPTION, PRODUCTION):
-        readings = iter_allocated_readings(
-            zev,
-            start,
-            end,
-            kind=kind,
-            windows=windows,
-            consumption_by_ts=consumption,
-            production_by_ts=production,
-            with_split=False,
-        )
-        for reading in readings:
-            day = civil_date(reading.timestamp)
-            if reading.allocation_mode == AllocationMode.PERSONAL:
-                if reading.holder_id not in participant_ids:
+        readings = community_allocation_readings(zev, start, end, kind=kind)
+        with closing(_reading_rows(readings, windows)) as rows:
+            for _id, ts, day, assignment, kwh, resolution in rows:
+                if assignment is None or kwh <= 0:
                     continue
-            elif reading.allocation_mode == AllocationMode.COMMUNITY:
-                if day not in weight_sums:
+                if assignment.allocation_mode == AllocationMode.PERSONAL:
+                    if assignment.holder_id not in participant_ids:
+                        continue
+                elif assignment.allocation_mode == AllocationMode.COMMUNITY:
+                    # A positive daily weight sum guarantees at least one positive share.
+                    if day not in weight_sums:
+                        continue
+                else:
                     continue
-            else:
-                continue
-            if reading.energy_kwh <= 0:
-                continue
 
-            required = requirements.setdefault((reading.timestamp, reading.reading_resolution), set())
-            local_pool = min(reading.zev_consumption_kwh, reading.zev_production_kwh)
-            if local_pool > 0:
-                required.add(EnergyType.LOCAL)
-            if kind == CONSUMPTION and reading.zev_consumption_kwh > reading.zev_production_kwh:
-                required.add(EnergyType.GRID)
-            elif kind == PRODUCTION and reading.zev_production_kwh > reading.zev_consumption_kwh:
-                required.add(EnergyType.FEED_IN)
+                # Pricing uses the unrounded split. Even equal physical totals
+                # can leave a positive Decimal remainder on the grid side (ADR 0013).
+                required = requirements.setdefault((ts, resolution), set())
+                consumed = consumption.get(ts, zero)
+                produced = production.get(ts, zero)
+                if kind == CONSUMPTION:
+                    local, grid = split_consumption(kwh, consumed, produced)
+                    if grid > 0:
+                        required.add(EnergyType.GRID)
+                else:
+                    local, exported = split_production(kwh, produced, consumed)
+                    if exported > 0:
+                        required.add(EnergyType.FEED_IN)
+                if local > 0:
+                    required.add(EnergyType.LOCAL)
 
     return requirements
 

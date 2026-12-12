@@ -877,9 +877,16 @@ invoices no longer protect points but still retain the source row. Applicable
 windows are conservative, including tariffs that produced no line items.
 Invalid dynamic configurations reuse `Tariff._dynamic_source_errors()` and
 `Tariff._feed_in_premium_errors()` and raise `DynamicTariffError` (`code=invalid_dynamic_tariff`), including legacy
-refund links. Bulk queueing checks known coverage/configuration failures
-synchronously for the reading intervals and energy types the engine can actually
-price; workers still validate under locks. See ADR 0019 and the dynamic tariff spec §4.4.
+refund links.
+
+Before queueing a batch, the engine checks dynamic tariff configuration and
+price coverage. It streams readings through `_reading_rows`, skipping assignment
+gaps and personal readings whose holders are outside the batch. It includes
+community readings on days with positive total weight (§4.3a). At least one
+participant then has a positive share, so the batch can split each eligible
+reading once. For each timestamp and resolution it records the energy types
+with positive quantities from `split_consumption` (§4.3) or `split_production`
+(§4.5) before rounding. Workers repeat price validation under source locks (ADR 0019).
 
 Resolve the tariff's `DynamicTariffSource` series through
 `engine.TariffResolver.price_at(tariff, ts, reading_resolution=…)`.

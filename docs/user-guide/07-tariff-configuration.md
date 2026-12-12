@@ -333,6 +333,10 @@ tariff compatible with your readings.
 
 Tariff readiness checks whether prices are available. Invoice generation
 also checks whether those prices can be applied to your readings.
+OpenZEV checks the unrounded energy shares before it queues a batch.
+Even when total production matches consumption, a participant can have
+a small grid share that needs a price but rounds to zero on the invoice.
+A missing feed-in price blocks billing only if a participant exports energy.
 
 ### Feed-in at the BFE reference market price
 
