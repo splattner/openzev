@@ -1,6 +1,6 @@
 """Creation, history, and admin operations for shared dynamic sources."""
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 from unittest import mock
 
@@ -13,6 +13,7 @@ from tariffs.dynamic.protocol import DiscoveredComponent
 from tariffs.dynamic.vse_v1 import PricePoint
 from tariffs.models import EnergyType
 from testing import factories
+from testing.feed_in import feed_in_tariff, make_premium_sources, reference_source
 
 pytestmark = pytest.mark.django_db
 UTC = timezone.utc
@@ -275,14 +276,21 @@ class TestPriceHistory:
 
         assert response.status_code == 400
 
+    def test_bfe_history_includes_both_dates_in_the_7320_day_limit(self, admin_client):
+        source = reference_source()
+        url = f"/api/v1/tariffs/dynamic-sources/{source.pk}/prices/"
+        end = date(2026, 6, 30)
+
+        response = admin_client.get(url, {"date_to": end})
+        assert response.status_code == 200
+        assert response.json()["date_from"] == (end - timedelta(days=7319)).isoformat()
+
+        response = admin_client.get(url, {"date_from": end - timedelta(days=7320), "date_to": end})
+        assert response.status_code == 400
+        assert response.json()["validation_errors"][0]["code"] == "history_limit"
+
     def test_a_bfe_reference_price_source_is_not_limited_to_31_days(self, admin_client):
-        # A BFE point covers a whole quarter, not a quarter-hour — the 31-day
-        # cap exists to bound a VSE series' point count, which does not apply.
-        source = make_source(
-            api_version="bfe_rmp", tariff_type="feed_in", tariff_name="pv",
-            url="https://www.bfe-ogd.ch/ogd60_rmp_quartalspreise.csv",
-            request_mode="exact_url", supports_range=False,
-        )
+        source = reference_source()
         DynamicPricePoint.objects.create(
             source=source,
             valid_from=datetime(2026, 3, 31, 22, 0, tzinfo=UTC),
@@ -634,15 +642,19 @@ class TestDeletingASource:
         assert response.json()["validation_errors"][0]["code"] == "source_busy"
         assert DynamicTariffSource.objects.filter(pk=source.pk).exists()
 
-    def test_a_tariff_linked_during_the_delete_still_refuses(self, admin_client, zev):
-        # The count check above is for the message; PROTECT is what decides.
-        # Without catching it, this race surfaces as a 500 rather than a 409.
-        source = make_source()
-
+    @pytest.mark.parametrize("reference_only", [False, True])
+    def test_a_tariff_linked_during_delete_still_blocks_it(self, admin_client, zev, reference_only):
+        if reference_only:
+            market, source = make_premium_sources()
+        else:
+            source = make_source()
         real_delete = DynamicTariffSource.delete
 
         def link_then_delete(self, *args, **kwargs):
-            link_source(self, zev)
+            if reference_only:
+                feed_in_tariff(market, self, zev=zev)
+            else:
+                link_source(self, zev)
             return real_delete(self, *args, **kwargs)
 
         with mock.patch.object(DynamicTariffSource, "delete", link_then_delete):

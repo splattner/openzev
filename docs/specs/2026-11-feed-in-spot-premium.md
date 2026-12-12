@@ -226,6 +226,7 @@ New market-price links require an enabled feed-in source (`market_source_disable
 | `invoices/engine.py:InvoiceGenerationContext.dynamic_series` | Caches the second (BFE) source |
 | `invoices/engine.py:preflight_invoice_generation`, `invoices/readiness.py` | Check both sources, the operator declaration and the resolution of all community readings contributing during premium validity. Readiness preserves the date ranges and reports `detail_data.price_issues` ([dynamic tariff spec](2026-09-dynamic-tariffs.md) §9.3). An HKN add-on cannot hide a gap. |
 | `tariffs/dynamic/evidence.py:record_invoice_evidence` | Write one row per source: `dynamic_source` and, in premium mode, `rmp_source` |
+| `tariffs/views.py:DynamicTariffSourceViewSet` | Count links through either field for tariff usage, distinct community usage and deletion checks. View access to a linked ZEV permits reading history for both sources. |
 | `invoices/models.py:InvoiceDynamicSourceEvidence` | Widen `unique_invoice_dynamic_tariff_evidence` from `(invoice, tariff_id_snapshot)` to `(invoice, tariff_id_snapshot, source)`, with a migration. Existing rows already satisfy it; the transfer archive already carries one entry per row with its source |
 | `tariffs/dynamic/services.py:tariff_has_dynamic_billing_evidence` and its callers in `TariffSerializer` and `TariffViewSet.perform_destroy` | Also check `rmp_source`, so a billed premium tariff refuses a change of `rmp_source` (`billed_source_change`) and deletion |
 | `tariffs/dynamic/pricing.py:PERIOD_PUBLISHED_API_VERSIONS` | Include `bfe_market_price`, so displays anchor on the last covered day as for `bfe_rmp` (BFE spec §9) |
@@ -369,8 +370,9 @@ Encode §10 as fixtures with exact figures:
 | Premium source validation | Accept a `bfe_market_price` source and the S7 quarterly source; reject a VSE feed-in source on `dynamic_source` and a monthly `bfe_rmp` source of the same technology on `rmp_source`, each with a field error |
 | Quarterly RMP coverage | A price point that covers the reading timestamp but spans only one month triggers `quarterly_rmp_missing` |
 | Market-price links | Reject disabled links on create, relink, restore and copy. Retain a disabled link on correction and bill from stored prices. Reject conflicting floor overrides (§7.1) |
-| Official market-price source (Phase C) | A `bfe_market_price` source whose URL is not BFE's publication is rejected on `dynamic_source` |
-| Quarter coverage on import (Phase C) | A market-price file missing one interval of a quarter stores nothing for that quarter and fails the fetch; a complete quarter with a DST change is stored |
+| Reference source usage | Floor and premium versions in one ZEV count as two tariffs and one ZEV. A viewer can read history through a reference link. An unrelated manager gets 403. A reference link alone blocks deletion with `source_in_use`. |
+| Official market-price source | A `bfe_market_price` source whose URL is not BFE's publication is rejected on `dynamic_source` |
+| Quarter coverage on import | A market-price file missing one interval of a quarter stores nothing for that quarter and fails the fetch; a complete quarter with a DST change is stored |
 | Displayed rate period | A displayed rate pairs market price and RMP of the same quarter; a pending quarter shows the previous quarter's rate labelled with that quarter |
 | Missing RMP vs. missing market price | Each refused with its own code |
 | Settlement declaration | Refuse missing or false confirmation at save, on import, in readiness, preflight and generation. Copies require renewed confirmation. Switching to floor clears it. |

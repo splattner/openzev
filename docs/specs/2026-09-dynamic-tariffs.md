@@ -727,8 +727,9 @@ the two never disagree. It does not create price bands for a dynamic candidate.
 - **`GET /tariffs/dynamic-sources/`** (`DynamicTariffSourceViewSet`, paginated):
   every configured source, for the tariff form and admin console. It includes
   fetch state/coverage plus annotated `point_count`, `linked_tariff_count`,
-  `linked_zev_count`, and `supports_backfill`. `HasZevAccess`, **not
-  ZEV-scoped** — a source is global (ADR 0018).
+  `linked_zev_count`, and `supports_backfill`. `HasZevAccess` gates the global
+  list (ADR 0018). Each source counts tariff versions referencing it through
+  either `dynamic_source` or `rmp_source`, and distinct ZEVs across those links.
 - **`POST /tariffs/dynamic-sources/discover/`**: owner/admin wizard endpoint.
   It fetches through the SSRF-safe client, auto-detects v1.0.5/v2.0.0 unless a
   fallback version was supplied, returns the billable component/product pairs,
@@ -759,9 +760,10 @@ the two never disagree. It does not create price bands for a dynamic candidate.
   the resulting capabilities.
 - **`GET /tariffs/dynamic-sources/{id}/prices/?date_from=&date_to=`**: imported
   point history, aggregate min/max/average/count/negative-count, and interval
-  gaps. Defaults to seven days and permits at most 31 inclusive days. Admins
-  may read any source; an owner may read it only when one of their ZEV's tariffs
-  links to it.
+  gaps. Dates are inclusive. The default is seven days and the limit is 31 days,
+  except for `bfe_rmp`, where both are 7,320 days. Admins may read any source.
+  Other callers need a tariff in a ZEV they can view that links the source
+  through `dynamic_source` or `rmp_source`. Otherwise the API returns 403.
 - **`POST /tariffs/dynamic-sources/{id}/fetch/`**: admin-only queueing of a
   normal refresh or `backfill=true`, returning a task/correlation id and writing
   a queued audit event which pairs with the Celery outcome.
@@ -777,8 +779,10 @@ the two never disagree. It does not create price bands for a dynamic candidate.
   refuse with 409 when any non-cancelled invoice retains source evidence.
   Otherwise delete points, reset coverage/fetch state, and audit the count.
 - **`DELETE /tariffs/dynamic-sources/{id}/`**: admin only; same confirmation
-  and locks. Tariff and invoice-evidence PROTECT relations refuse deletion
-  with 409, including sources whose tariffs have since moved or disappeared.
+  and locks. A link through either tariff field returns 409 `source_in_use`
+  with `tariff_count` and `community_count` matching the usage counts. Tariff
+  and invoice-evidence PROTECT relations return 409 `source_protected` for
+  concurrent links or retained evidence, even after a tariff is deleted.
   Return 204 and audit the source label and deleted point count on success.
 
 Destructive actions require exact source-label confirmation; an optional reason
@@ -1040,7 +1044,7 @@ accepts version 1 static archives and legacy adapter-based dynamic descriptors.
 | `tariffs/test_dynamic_components.py` | Per-version aggregate composition, recursive v2 expansion, `dso` excludes electricity, `integrated` certain/possible split, plain/unknown types empty |
 | `tariffs/test_vse_import.py` | Dynamic grid candidate is importable, no-URL and storage-refund blocks, the missing-product warning, version-aware aggregate warnings (preview names certain + possible-extra, apply upgrades to the probed version's exact list), `is_free` correctness, source get-or-create + probe + version-aware reuse after probing, real probe-point initialization with successful status/timestamps, unreachable-URL error, post-commit initial-backfill enqueueing only after a successful new-source tariff write, auto-detection of the probed API version (not hardcoded v1.0.5), and a new source's dropped-unit warnings reaching the apply result |
 | `tariffs/test_dynamic_source_api.py` | Authenticated role access, global list and picker fields |
-| `tariffs/test_dynamic_source_management_api.py` | Discovery (components carry the versioned expansion), served `aggregated_tariff_types` on the source list, probed creation/reuse (and the probe's dropped-unit warnings reaching the response and audit metadata), API-version validation, admin editing, scoped history/stats/limits, queue audit, permissions, guarded clear (label only, mistyped label refused), guarded delete (unused source removed with its points and audited, still-linked source refused with 409, mistyped/absent label refused, owner refused, refused while the fetch lock is held), and capability re-checking (corrects a wrongly-detected `supports_range`, reports dropped units, admin-only, refused while the fetch lock is held, a fetch failure leaves identity untouched) |
+| `tariffs/test_dynamic_source_management_api.py` | Discovery (components carry the versioned expansion), served `aggregated_tariff_types` on the source list, probed creation/reuse (and the probe's dropped-unit warnings reaching the response and audit metadata), API-version validation, admin editing, scoped history, stats and inclusive BFE date limits, queue audit, permissions, guarded clear (label only, mistyped label refused), guarded delete (unused source removed with its points and audited, direct and quarterly reference links refused with 409 even during deletion, mistyped/absent label refused, owner refused, refused while the fetch lock is held), and capability re-checking (corrects a wrongly-detected `supports_range`, reports dropped units, admin-only, refused while the fetch lock is held, a fetch failure leaves identity untouched) |
 | `tariffs/test_dynamic_source_link_api.py` | List, series and detail return identical percentage bases for historical and scheduled versions, including unavailable coverage and an empty grid base. Also covers linking through the ordinary tariff API, validation, version copying and billed-source evidence guards. |
 
 CI runs the whole suite on both SQLite and PostgreSQL. The evidence/rollback
