@@ -1,6 +1,3 @@
-/* ── KPI tiles — the documents' figure tiles ───────────────────────────────
-   Kicker label, the figure with its unit set small, an optional hint line. */
-
 .stat-card {
   display: flex;
   flex-direction: column;
@@ -66,16 +63,15 @@
   align-items: start;
 }
 
-/* An info mark beside the label: the note shows on hover, keyboard focus and tap, never as the only route to what
-   a figure means (UI patterns §10.3 rule 8). The bubble is as wide as the tile at least, so it stays on the screen. */
+/* Explain figures without relying on this optional tooltip. It opens on hover, focus or tap (UI
+   patterns §10.3 rule 8). */
 
 .stat-card {
   position: relative;
 }
 
-/* With an info mark the mark sits in the tile's top-right corner, in its padding, so the label keeps the full width:
-   in a narrow tile the mark is never left alone on a line under the label, and the label does not break earlier for it.
-   Only the button moves; the bubble still opens from the tile's left edge, inside the screen. */
+/* Move only the button into the corner padding. The label keeps its full width and the tooltip
+   stays aligned with the tile's left edge. */
 
 .stat-label--with-info {
   display: block;
@@ -164,8 +160,7 @@
 
 /* Tile grids: combine the wide modifier with the base class. */
 
-/* `auto-fill` keeps the empty columns, so a tile has the width it has in a full row and one or two tiles do not stretch
-   over the whole card. On a narrow screen the tiles still share the row, from the minimum up. */
+/* Keep empty columns with auto-fill so short rows retain the tile width of a full row. */
 
 .stat-grid {
   display: grid;

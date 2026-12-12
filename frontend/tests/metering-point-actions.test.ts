@@ -69,7 +69,7 @@ describe('metering point action helpers', () => {
     })
   })
 
-  it('leaves every meter in in the "all" view', () => {
+  it('includes every meter in the "all" view', () => {
     const { meteringPoints: allViewPoints } = getScopedAndFilteredMeteringPoints(meteringPoints, {
       needsAttentionByMeteringPoint: new Map(),
       selectedZevId: null,
@@ -93,7 +93,7 @@ describe('metering point action helpers', () => {
     expect(filteredMeteringPoints.map((point) => point.id)).toEqual(['mp-1'])
   })
 
-  it('leaves every meter in in the "all" view, whatever the assignments', () => {
+  it('includes every meter in the "all" view, whatever the assignments', () => {
     const { meteringPoints: filteredMeteringPoints } = getScopedAndFilteredMeteringPoints(meteringPoints, {
       needsAttentionByMeteringPoint: new Map(),
       selectedZevId: null,

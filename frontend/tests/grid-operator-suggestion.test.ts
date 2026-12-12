@@ -34,7 +34,6 @@ describe('unacceptedOperators', () => {
   })
 
   it('is unaffected when the current id matches nothing suggested', () => {
-    // e.g. the owner picked a different operator by hand from the full list.
     expect(unacceptedOperators([IWM], 999)).toEqual([IWM])
   })
 })
@@ -45,8 +44,7 @@ describe('urlSuggestionCandidate', () => {
   })
 
   it('is undefined for several operators until one has been accepted', () => {
-    // Suggesting one operator's URL at random would be worse than suggesting
-    // none — the owner has to say which of them applies first.
+    // With several matches the user must select an operator before we can suggest a URL.
     expect(urlSuggestionCandidate([IWM, OTHER], null)).toBeUndefined()
   })
 
@@ -82,10 +80,8 @@ describe('fetchGridOperatorSuggestions', () => {
 
 describe('an operator with no tariff_url', () => {
   it('is still a valid url suggestion candidate — the component, not this helper, decides whether to render it', () => {
-    // Every operator with tariff_url === '' still comes through as the
-    // candidate; the component withholds the URL block on the empty string,
-    // not this selection logic, so a future caller cannot accidentally
-    // bypass that check by calling the helper directly.
+    // The helper returns the candidate even when its URL is empty. The component hides the URL
+    // suggestion in that case.
     expect(urlSuggestionCandidate([NO_URL], null)).toBe(NO_URL)
   })
 })
