@@ -30,7 +30,7 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
-    command: celery -A config worker -l info --concurrency=4
+    command: celery -A config --quiet worker --concurrency=4
     env_file:
       - backend/.env.example
     environment:
@@ -48,7 +48,7 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
-    command: celery -A config beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler
+    command: celery -A config --quiet beat --scheduler django_celery_beat.schedulers:DatabaseScheduler
     env_file:
       - backend/.env.example
     environment:

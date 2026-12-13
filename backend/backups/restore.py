@@ -45,6 +45,7 @@ from django.db.migrations.recorder import MigrationRecorder
 from audit.models import AuditActionCategory, AuditEventSource
 from audit.services import record_audit_event
 
+from config.logging import Event
 from . import archive, crypto
 from .archive import SCOPE_INSTANCE
 from .registry import (
@@ -306,10 +307,10 @@ def _load_member(
     except (DeserializationError, ValueError, TypeError, KeyError, AttributeError) as exc:
         # The message would quote field values (participant names, addresses); the
         # operator gets the section, the log gets the cause.
-        logger.exception("Restore could not read %s", member)
+        logger.exception(Event.RESTORE_READ_FAILED)
         raise RestoreError(
             f"{member} has a record this version cannot read. The backup and the code disagree about the "
-            "schema; see the server log for the cause."
+            "schema."
         ) from exc
 
     # The writer lists empty models too; only rows that exist can disagree.
@@ -362,14 +363,14 @@ class MediaUndo:
             try:
                 default_storage.delete(name)
             except Exception:  # noqa: BLE001 - best effort; the original error is what matters
-                logger.warning("Could not remove %s after a failed restore", name)
+                logger.warning(Event.RESTORE_CLEANUP_FAILED, exc_info=True)
         for name, stash in self.replaced.items():
             try:
                 stash.seek(0)
                 default_storage.delete(name)
                 default_storage.save(name, File(stash))
             except Exception:  # noqa: BLE001
-                logger.error("Could not put %s back after a failed restore", name)
+                logger.error(Event.RESTORE_ROLLBACK_FAILED, exc_info=True)
 
     def close(self) -> None:
         for stash in self.replaced.values():
@@ -487,11 +488,10 @@ def restore_instance(
                 _restore_media(zf, manifest, referenced_media, report, undo)
                 _reconcile_sequences(report)
         except (IntegrityError, DatabaseError) as exc:
-            logger.exception("Restore was rejected by the database")
+            logger.exception(Event.RESTORE_FAILED, extra={"error_code": "database_rejected"})
             undo.rollback()
             raise RestoreError(
-                "The database rejected the backup's data; nothing was restored. "
-                "The server log has the details."
+                "The database rejected the backup's data; nothing was restored."
             ) from exc
         except BaseException:
             undo.rollback()
@@ -535,5 +535,5 @@ def _audit(report: RestoreReport, *, force: bool) -> None:
             },
         )
     except Exception:  # noqa: BLE001
-        logger.exception("The restore audit event could not be recorded")
+        logger.exception(Event.AUDIT_FAILED)
 

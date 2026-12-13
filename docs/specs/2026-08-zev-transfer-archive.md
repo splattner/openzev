@@ -507,8 +507,8 @@ way readings require.
   error instead of a 500; a batch the database itself rejects (a future
   constraint, a value overflowing a column) is reported with a generic
   sentence — "The database rejected a batch of readings; the batch was
-  skipped" — and the exception detail goes to the server log, never the
-  response. Provenance columns missing from older archives default to no
+  skipped" — and the server logs the exception class. The raw database
+  error stays private. Provenance columns missing from older archives default to no
   Creation and blank fields.
 - Held observations (`_import_quarantine`, format 9+, same batch size and
   error reporting under the readings section): `quarantine/*.csv` members

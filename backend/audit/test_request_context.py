@@ -1,5 +1,6 @@
 """Regression tests for audit request context and write failures."""
 
+import json
 import uuid
 from unittest import mock
 
@@ -14,6 +15,7 @@ from audit.constants import REQUEST_ID_PATTERN
 from audit.middleware import AuditRequestContextMiddleware
 from audit.models import AuditActionCategory, AuditEvent
 from audit.services import record_audit_event
+from config.logging import SafeFormatter
 from testing.helpers import authenticate as auth, make_user, trusted_proxies, create_managed_zev
 from zev.models import Participant
 
@@ -109,11 +111,17 @@ class AuditRequestContextTests(AuditApiTestCase):
         self._assert_server_uuid(self._latest_participant_event().request_id, "x" * 65)
 
     def test_missing_request_id_generates_server_uuid(self):
-        response = self._patch_participant()
+        with self.assertLogs("openzev.access", level="INFO") as logs:
+            response = self._patch_participant()
         self.assertEqual(response.status_code, 200)
         event = self._latest_participant_event()
         self.assertTrue(REQUEST_ID_PATTERN.fullmatch(event.request_id))
         self.assertEqual(uuid.UUID(event.request_id).version, 4)
+        record, = logs.records
+        access = json.loads(SafeFormatter("json").format(record))
+        self.assertEqual(access["http"]["request"]["id"], event.request_id)
+        self.assertEqual(access["user"]["id"], str(self.admin.pk))
+        self.assertEqual(access["http"]["response"]["status_code"], 200)
 
     def test_invalid_forwarded_for_results_in_null_ip(self):
         with trusted_proxies(1):

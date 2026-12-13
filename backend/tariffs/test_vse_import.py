@@ -1353,7 +1353,7 @@ class RemoteFetchTests(SimpleTestCase):
     def test_the_refusal_does_not_report_what_the_name_resolved_to(self):
         """Blocking the request but naming the address turns a failed import
         into a way of mapping internal DNS: aim it at an internal hostname and
-        read the answer off the error. The address is logged, not returned.
+        read the answer off the error.
 
         The resolver is faked rather than pointed at ``localhost``: which of
         ``127.0.0.1`` and ``::1`` that yields depends on the host, so asserting
@@ -1365,9 +1365,9 @@ class RemoteFetchTests(SimpleTestCase):
 
         self.assertNotIn("10.0.0.5", str(caught.exception))
         self.assertIn("internal-db.corp", str(caught.exception))
-        self.assertIn("10.0.0.5", caught.exception.log_detail)
+        self.assertEqual(caught.exception.log_code, "public_url")
 
-    def test_socket_errors_are_logged_rather_than_returned(self):
+    def test_socket_errors_stay_internal_to_the_exception(self):
         """A raw URLError carries TLS and library detail about the deployment,
         none of which helps the user fix their URL."""
         with mock.patch("tariffs.importers.remote.socket.getaddrinfo", fake_public_dns), \
@@ -1381,7 +1381,13 @@ class RemoteFetchTests(SimpleTestCase):
 
         self.assertNotIn("_ssl.c", str(caught.exception))
         self.assertNotIn("internal-ca.pem", str(caught.exception))
-        self.assertIn("internal-ca.pem", caught.exception.log_detail)
+        self.assertEqual(caught.exception.log_code, "download_failed")
+
+    def test_timeout_has_a_distinct_log_code(self):
+        failure = TariffFetchError("Download failed.", code="download_failed")
+        failure.__cause__ = urllib.error.URLError(TimeoutError("private address"))
+        self.assertEqual(failure.log_code, "timeout")
+        self.assertEqual(failure.code, "download_failed")
 
     def test_only_http_and_https_are_fetched(self):
         with self.assertRaises(TariffFetchError) as caught:

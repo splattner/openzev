@@ -577,8 +577,8 @@ class TestRefreshSource:
         failure = TariffFetchError(
             "The host dynamic-tariffs.openzev.invalid could not be resolved. Check the address for a typo.",
             code="host_unresolved", params={"host": "dynamic-tariffs.openzev.invalid"},
-            log_detail="Private resolver detail",
         )
+        failure.__cause__ = OSError("Private resolver detail")
         with mock.patch("tariffs.dynamic.fetch.fetch_tariff_document", side_effect=failure):
             with pytest.raises(TariffFetchError):
                 refresh_source(source, backfill=True, now=datetime(2026, 6, 15, 9, tzinfo=UTC))
@@ -753,8 +753,9 @@ class TestRefreshSource:
     def test_a_failure_is_recorded_in_user_safe_text_and_re_raised(self):
         source = make_source()
         failure = TariffFetchError(
-            "The operator's server answered HTTP 410.", log_detail="resolved 93.184.216.34",
+            "The operator's server answered HTTP 410.", code="http_status",
         )
+        failure.__cause__ = OSError("resolved 93.184.216.34")
 
         with mock.patch("tariffs.dynamic.fetch.fetch_tariff_document", side_effect=failure):
             with pytest.raises(TariffFetchError):

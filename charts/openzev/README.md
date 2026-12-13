@@ -44,6 +44,12 @@ interactive invoice regeneration in the backend.
 
 See the [hardening spec](../../docs/specs/2026-09-production-hardening.md) for logging boundaries and upgrade requirements.
 
+## Application logs
+
+Set `LOG_LEVEL` and `LOG_FORMAT` in each component’s `extraEnv` (backend,
+worker and beat). Collect stdout and stderr and configure ingress logs
+separately. See the [operator guide](../../docs/user-guide/01-getting-started.md#application-logs).
+
 ## Install
 
 Local HTTP experiments need debug mode and disabled transport settings:

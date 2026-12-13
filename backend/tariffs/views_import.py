@@ -29,6 +29,7 @@ from django.utils import timezone
 from accounts.permissions import HasZevAccess
 from audit.models import AuditActionCategory
 from audit.services import record_audit_event
+from config.logging import Event
 from zev import access
 from zev.models import Zev
 from zev.scoping import assert_zev_not_disabled
@@ -51,16 +52,14 @@ logger = logging.getLogger(__name__)
 def _fetch_failed(exc, zev) -> Response:
     """Turn a fetch/parse failure into a 400 the user can act on.
 
-    The full detail — a resolved address, a socket error, whatever the
-    operator's server actually said — is logged here and only here.
+    Keep resolved addresses, socket errors and raw replies out of logs.
     ``str(exc)`` is safe to return by construction: every message these two
     exceptions carry is either a literal or built from what the user typed
     (see ``TariffFetchError``).
     """
-    logger.warning(
-        "VSE tariff import failed for ZEV %s: %s",
-        zev.pk, getattr(exc, "log_detail", exc), exc_info=True,
-    )
+    logger.warning(Event.FETCH_FAILED, exc_info=exc, extra={
+        "zev_id": zev.pk, "error_code": getattr(exc, "log_code", "invalid_response"),
+    })
     return Response({"detail": exception_detail(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
 

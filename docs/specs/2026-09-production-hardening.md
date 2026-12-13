@@ -63,28 +63,25 @@ forks the workers. No worker pays that ~2 s on its first request after a
 deploy or a worker restart, and the workers share the loaded code
 copy-on-write. Loading the app opens no cache or broker connection and starts
 no thread, and `config/wsgi.py` closes any database connection before the fork
-(`config/test_worker_warmup.py`), so nothing is shared across it. Gunicorn's own master log lines now use Django's `TIME_ZONE`,
-as the workers' lines already did.
+(`config/test_worker_warmup.py`), so nothing is shared across it.
 
 ### Logging
 
-Gunicorn's access format uses `%(U)s` (path) and omits `%(f)s` (Referer).
-All three nginx configs use `access_log /dev/stdout no_query` with
-`$request_method $log_path $server_protocol`, status, and response size.
-`$log_path` redacts `/signin/` path tokens case-insensitively, even when
-`index.html` is missing; other paths use `$uri`. Query strings and Referer are omitted.
+The master, workers and Celery use the [logging contract](2026-09-observability-logging-and-metrics.md)
+with UTC timestamps. Both Gunicorn entry points use `config.gunicorn.AccessLogger`
+and `accesslog = "-"`. It bypasses Gunicorn's request atoms entirely.
+Only approved methods, resolved view names, status, timing and safe context
+reach the access stream. Raw paths, query strings and headers are excluded.
 
-Nginx errors remain enabled for ordinary requests. The Compose proxy configs
-suppress errors on `/api/v1/public/invoices/` and
-`/api/v1/auth/oauth/callback/` because upstream failures include the original
-URI. Body-only public token endpoints retain diagnostics.
-All three configs suppress errors on token entry pages (`/i/`, `/join/`,
-`/signin/`, `/verify-email`, `/reset-password`, `/confirm-email-change`,
-`/oauth/callback`), matching React Router case-insensitively. These serve
-`index.html` directly, return 404 if it is missing, and set
-`Referrer-Policy: no-referrer`. Failed requests still appear
-in the access log. External ingress and TLS-terminator logs need separate
-configuration.
+The three bundled nginx configurations share `safe_access` on stdout.
+Proxies skip completed responses with a single matching upstream status and
+headers. Preserve local, failed and incomplete responses. Suppress native
+server errors that may include request lines or headers. This loses the
+specific cause of proxy failures. Process startup errors remain separate. Token entry pages (`/i/`, `/join/`, `/signin/`,
+`/verify-email`, `/reset-password`, `/confirm-email-change`, `/oauth/callback`)
+still serve `index.html` directly, return 404 if it is missing and set
+`Referrer-Policy: no-referrer`. External ingress and TLS-terminator logs
+need separate configuration.
 
 ## 3. Containers
 
@@ -155,9 +152,10 @@ Regression coverage:
   PostgreSQL, debug fullstack and Celery on SQLite, three images as UID/GID 10001,
   immutable code/config, fresh and migrated media/PDF writes, buffered uploads,
   redirects/HSTS, and token-safe success/failure logs for canonical and mixed-case
-  token routes. Backend and fullstack images also start Celery worker and database
-  beat as UID/GID 10001 against the smoke database/broker; beat initializes its
-  schedule and each worker executes an OAuth-token cleanup task.
+  token routes. Proxy checks cover connection refusal and a truncated body
+  after a 200 header. Both Python images start worker and beat as UID/GID
+  10001. A smoke-only task retries once and queues OAuth-token cleanup.
+  A separate cleanup task checks that request context was cleared.
 
 CSP, NetworkPolicy, read-only root filesystems, and object-store smoke tests
 are outside this change. Network policies depend on the deployment's actual

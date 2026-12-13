@@ -1,6 +1,7 @@
 """The restore job lifecycle: what a run records, and that a failed one changes nothing."""
 
 import io
+import json
 import os
 import tempfile
 import zipfile
@@ -17,6 +18,7 @@ from backups.fixtures import PDF_BYTES, build_world
 from backups.models import BackupDestination, BackupJob, BackupJobScope, BackupJobStatus, BackupJobTrigger, RestoreJob
 from backups.test_destinations import FakeS3
 from backups.test_restore_zev import zev_rows
+from config.logging import SafeFormatter
 from exports.models import ExportJob
 from invoices.models import Credit, Invoice
 from metering.models import MeterReading
@@ -175,9 +177,13 @@ class RefusedRestoreTests(RestoreRunnerTestCase):
         job = self.restore_job()
         before = BackupJob.objects.count()
 
-        with self.assertRaises(restore_zev.RestoreRefused):
+        with self.assertLogs("backups.tasks", "INFO") as logs, self.assertRaises(restore_zev.RestoreRefused):
             tasks.execute_restore_job(job.pk)
 
+        record, = logs.records
+        error = json.loads(SafeFormatter("json").format(record))["error"]
+        self.assertEqual(error["type"], "RestoreRefused")
+        self.assertEqual(error["code"], "restore_blocked")
         job.refresh_from_db()
         self.assertEqual(job.status, BackupJobStatus.FAILED)
         self.assertIn("refused", job.error_message)

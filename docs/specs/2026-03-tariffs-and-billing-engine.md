@@ -742,10 +742,12 @@ because `is_active` affects inventory only (§4.6.5).
 
 **Fail-fast contracts** (implemented in `allocation/split.py`): all inputs must be `Decimal` (`TypeError` otherwise) and non-negative (`InvalidAllocationInputError`); a participant's draw above the community's total consumption, a producer's output above the community's total production, or a participant's share above the total in `proportional_share`, raises `InvalidAllocationInputError` — with consistent data these are impossible (the total includes the participant's own reading), so they indicate duplicate readings or the wrong metering-point scope. No arithmetic is clamped silently. All allocation failures (`InvalidAllocationInputError`, and `OverlappingAssignmentWindowsError` from the assignment-window index) derive from `AllocationError` (a `ValueError`), so the billing API reports them as HTTP `400` with the underlying message instead of the `409` reserved for an existing invoice (ADR 0013).
 
-The engine logs gap counts and kWh separately for each of the four reading
-sets (§4). A gap in both personal and community readings counts once, on
-the personal side. The metering data-quality check flags meters without
-any assignment overlapping the period, which fall outside these queries.
+When any readings fall in assignment gaps, the engine logs a warning with
+the ZEV ID and a count for each of the four reading sets (§4). If a gap
+appears in both personal and community readings, the engine counts it
+once, on the personal side. The metering data-quality check flags meters
+without any assignment overlapping the period, which fall outside these
+queries.
 
 ### 4.3a Community-allocated energy (shared metering points)
 
@@ -1580,7 +1582,7 @@ so field-error responses do not expose the structured metadata in its notice.
 `empty` uses its path: `initial_periods` requests a band, `selections` requests a
 tariff selection, and other lists receive a generic nonempty-list message.
 Clients must not parse English message text or display metadata as diagnostics.
-Remote `log_detail` remains server-only. Other apps retain their error handling.
+Remote diagnostics are excluded from operational logs. Other apps retain their error handling.
 
 OpenAPI permits legacy `detail` and other field-error properties alongside the
 structured list. Common statuses are 400/401/403, with 404 on detail operations
@@ -1845,7 +1847,7 @@ The description renders as: `"Surcharge 50% (50% von CHF 0.32/kWh)"` (German).
   the consumption-weighted effective rate; it is not presented as one
   published interval price.
 - Role/scoped access ensures only authorized actors can view billing artifacts.
-- Engine logs invoice number, participant name, and total CHF on successful generation.
+- On successful generation the engine logs the invoice and ZEV UUIDs. It omits the invoice number, participant name and amount.
 
 ---
 

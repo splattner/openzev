@@ -1,6 +1,7 @@
 """The job lifecycle: what a run records, what it cleans up, and how it fails."""
 
 import io
+import json
 import os
 import tempfile
 from pathlib import Path
@@ -15,6 +16,7 @@ from backups import archive, crypto, tasks
 from backups.fixtures import build_world
 from backups.models import BackupDestination, BackupJob, BackupJobScope, BackupJobStatus
 from backups.test_destinations import FakeS3
+from config.logging import SafeFormatter
 from invoices.models import Invoice
 
 KEY = "R" * 40
@@ -235,7 +237,7 @@ class FailureTests(RunnerTestCase):
         self.assertIn("Could not write", job.error_message)
         self.assertNoLeftovers()
 
-    def test_an_unexpected_error_is_generic_on_the_row_and_detailed_only_in_the_log(self):
+    def test_an_unexpected_error_omits_credentials_from_the_row_and_log(self):
         job = self.job()
         with mock.patch("backups.tasks.archive.build_archive", side_effect=RuntimeError("db password=hunter2")):
             with self.assertLogs("backups.tasks", level="ERROR") as logs, self.assertRaises(RuntimeError):
@@ -245,7 +247,11 @@ class FailureTests(RunnerTestCase):
         self.assertEqual(job.error_message, tasks._GENERIC_FAILURE)
         self.assertNotIn("hunter2", job.error_message)
         self.assertNotIn("hunter2", " ".join(e.summary for e in self.audit("backup.failed")))
-        self.assertIn("hunter2", "\n".join(logs.output))
+        # assertLogs installs its own formatter. Inspect the deployed output.
+        line = SafeFormatter("json").format(logs.records[0])
+        self.assertIn("RuntimeError", line)
+        self.assertIn(str(job.pk), line)
+        self.assertNotIn("hunter2", line)
         self.assertNoLeftovers()
 
     def test_a_soft_time_limit_is_recorded_as_a_clean_failure_then_re_raised(self):
@@ -371,8 +377,11 @@ class S3RunnerTests(RunnerTestCase):
         fake = FakeS3()
         fake.upload_file = mock.Mock(side_effect=ClientError({"Error": {"Code": "AccessDenied", "Message": "LEAK"}}, "PutObject"))
         with mock.patch("backups.storage.s3_client", return_value=fake):
-            with self.assertRaises(tasks.DestinationError), self.assertLogs("backups.tasks", level="ERROR"):
+            with self.assertRaises(tasks.DestinationError), self.assertLogs("backups.tasks", level="ERROR") as logs:
                 tasks.execute_backup_job(job.pk)
+        line = SafeFormatter("json").format(logs.records[0])
+        self.assertEqual(json.loads(line)["error"]["code"], "destination_unavailable")
+        self.assertNotIn("LEAK", line)
         job.refresh_from_db()
         self.assertEqual(job.status, BackupJobStatus.FAILED)
         self.assertIn("Access denied", job.error_message)

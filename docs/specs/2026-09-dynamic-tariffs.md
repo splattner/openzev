@@ -931,8 +931,8 @@ positive coverage and maintenance-link permissions.
 Source and linked-tariff failures use the shared
 [tariff API error contract](2026-03-tariffs-and-billing-engine.md#tariff-api-error-contract).
 Source deletion and invoice-protected price clearing have distinct codes; linked
-source errors carry tariff/community counts. Remote diagnostics retain safe text,
-while `log_detail` stays private. Background refreshes preserve up to three distinct
+source errors carry tariff/community counts. Operational logs use the first failed window’s
+reviewed error code and exclude remote diagnostics. Background refreshes preserve up to three distinct
 coded failures in read-only `last_fetch_diagnostics`, deduplicated by code and
 validated parameters before capping. Only `{code, params}` is stored; legacy
 envelope fields are ignored by readers. The same backend normalizer protects

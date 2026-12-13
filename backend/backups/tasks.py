@@ -27,6 +27,7 @@ from django.utils.text import slugify
 
 from audit.models import AuditActionCategory, AuditEventSource, AuditEventStatus
 from audit.services import record_audit_event
+from config.logging import Event
 
 from . import archive, crypto, retention
 from .models import BackupJob, BackupJobScope, BackupJobStatus, BackupJobTrigger, RestoreJob
@@ -42,7 +43,7 @@ _SOFT_LIMIT_S = int(getattr(settings, "BACKUP_RUNNER_TIMEOUT_S", 10800))
 _HARD_GRACE_S = 900
 _HARD_LIMIT_S = _SOFT_LIMIT_S + _HARD_GRACE_S
 
-_GENERIC_FAILURE = "The backup could not be completed. The server log has the details."
+_GENERIC_FAILURE = "The backup could not be completed."
 _INTERRUPTED = "The backup was interrupted by its time limit."
 _DIGEST_BLOCK = 1024 * 1024
 
@@ -54,6 +55,16 @@ ACTION_RESTORE_STARTED = "restore.started"
 ACTION_RESTORE_PREVIEWED = "restore.previewed"
 ACTION_RESTORED = "zev.restored"
 ACTION_RESTORE_FAILED = "restore.failed"
+
+
+def _failure_code(exc):
+    if isinstance(exc, DestinationError):
+        return "destination_unavailable"
+    if isinstance(exc, crypto.BackupCryptoError):
+        return "encryption_failed"
+    if isinstance(exc, archive.ArchiveError):
+        return "invalid_archive"
+    return "restore_failed"
 
 
 def _audit_best_effort(job, *, action_type, summary, status, source, metadata=None):
@@ -78,7 +89,7 @@ def _audit_best_effort(job, *, action_type, summary, status, source, metadata=No
             metadata=metadata or {},
         )
     except Exception:  # noqa: BLE001
-        logger.exception("Backup audit event could not be recorded for job %s", job.pk)
+        logger.exception(Event.AUDIT_FAILED, extra={"job_id": job.pk})
 
 
 def _sweep_best_effort(*, steps) -> None:
@@ -86,7 +97,7 @@ def _sweep_best_effort(*, steps) -> None:
     try:
         retention.sweep(steps=steps)
     except Exception:  # noqa: BLE001
-        logger.exception("Backup sweep (%s) failed", ", ".join(steps))
+        logger.exception(Event.BACKUP_SWEEP_FAILED)
 
 
 def _expiry_for(job):
@@ -152,8 +163,8 @@ def execute_backup_job(job_id, *, source: str = AuditEventSource.CELERY, destina
     Returns ``{"location", "bytes", "encrypted"}``, or ``None`` when the claim
     was lost (duplicate delivery: the first claim wins). ``destination``
     overrides the job's own — used by the CLI's ad-hoc ``--path``. Raises after
-    the job row and audit trail have recorded a failure, so a caller and the
-    Celery log both see the original exception.
+    the job row and audit trail have recorded a failure. The caller sees
+    the original exception.
     """
     claimed = BackupJob.objects.filter(pk=job_id, status=BackupJobStatus.QUEUED).update(
         status=BackupJobStatus.RUNNING, started_at=timezone.now(),
@@ -197,7 +208,7 @@ def execute_backup_job(job_id, *, source: str = AuditEventSource.CELERY, destina
             name = archive_name_for(job, encrypted=bool(fingerprint))
             location = store_archive(target, stored, name)
     except SoftTimeLimitExceeded:
-        logger.exception("Backup job %s hit its soft time limit", job_id)
+        logger.exception(Event.BACKUP_FAILED, extra={"job_id": job.pk, "zev_id": job.zev_id})
         _mark_failed(job, _INTERRUPTED)
         _audit_best_effort(
             job, action_type=ACTION_FAILED, status=AuditEventStatus.FAILED, source=source,
@@ -206,7 +217,9 @@ def execute_backup_job(job_id, *, source: str = AuditEventSource.CELERY, destina
         raise
     except (DestinationError, crypto.BackupCryptoError) as exc:
         # These carry messages written to be shown; nothing else does.
-        logger.error("Backup job %s failed: %s", job_id, exc)
+        logger.exception(Event.BACKUP_FAILED, extra={
+            "job_id": job.pk, "zev_id": job.zev_id, "error_code": _failure_code(exc),
+        })
         _mark_failed(job, str(exc))
         _audit_best_effort(
             job, action_type=ACTION_FAILED, status=AuditEventStatus.FAILED, source=source,
@@ -214,7 +227,7 @@ def execute_backup_job(job_id, *, source: str = AuditEventSource.CELERY, destina
         )
         raise
     except Exception:
-        logger.exception("Backup job %s failed unexpectedly", job_id)
+        logger.exception(Event.BACKUP_FAILED, extra={"job_id": job.pk, "zev_id": job.zev_id})
         _mark_failed(job, _GENERIC_FAILURE)
         _audit_best_effort(
             job, action_type=ACTION_FAILED, status=AuditEventStatus.FAILED, source=source,
@@ -238,13 +251,11 @@ def execute_backup_job(job_id, *, source: str = AuditEventSource.CELERY, destina
     if not published:
         # Someone failed the job while the archive was being built. The artifact
         # is already at its destination; say so rather than silently orphaning it.
-        logger.warning(
-            "Backup job %s was no longer running when its archive was stored at %s", job_id, location,
-        )
+        logger.warning(Event.BACKUP_ORPHANED, extra={"job_id": job.pk, "zev_id": job.zev_id})
         return None
 
     job.refresh_from_db()
-    logger.info("Backup job %s completed: %s (%d bytes)", job_id, location, size)
+    logger.info(Event.BACKUP_COMPLETED, extra={"job_id": job.pk, "zev_id": job.zev_id, "size_bytes": size})
     # Now that a newer backup exists, older ones beyond the destination's
     # retention can go.
     _sweep_best_effort(steps=("retention",))
@@ -270,7 +281,7 @@ def run_backup_job(self, job_id: str):
 
 # ── restoring one community ──────────────────────────────────────────────────
 
-_RESTORE_GENERIC_FAILURE = "The restore could not be completed. Nothing was changed. The server log has the details."
+_RESTORE_GENERIC_FAILURE = "The restore could not be completed. Nothing was changed."
 _RESTORE_INTERRUPTED = "The restore was interrupted by its time limit. If it had started writing, it was rolled back."
 
 
@@ -295,7 +306,7 @@ def _audit_restore_best_effort(job, *, action_type, summary, status, source, met
             metadata={"dry_run": job.dry_run, "force": job.force, **(metadata or {})},
         )
     except Exception:  # noqa: BLE001
-        logger.exception("Restore audit event could not be recorded for job %s", job.pk)
+        logger.exception(Event.AUDIT_FAILED, extra={"job_id": job.pk})
 
 
 def _mark_restore_failed(job, message: str, plan: dict | None = None) -> None:
@@ -374,7 +385,7 @@ def execute_restore_job(job_id, *, source: str = AuditEventSource.CELERY, archiv
                     exclude_job=job.pk,
                 )
     except SoftTimeLimitExceeded:
-        logger.exception("Restore job %s hit its soft time limit", job_id)
+        logger.exception(Event.RESTORE_FAILED, extra={"job_id": job.pk, "zev_id": job.target_zev_id})
         _mark_restore_failed(job, _RESTORE_INTERRUPTED)
         _audit_restore_best_effort(
             job, action_type=ACTION_RESTORE_FAILED, status=AuditEventStatus.FAILED, source=source,
@@ -382,7 +393,11 @@ def execute_restore_job(job_id, *, source: str = AuditEventSource.CELERY, archiv
         )
         raise
     except RestoreRefused as exc:
-        logger.info("Restore job %s was refused: %s", job_id, exc)
+        blocked = any(not conflict["overridable"] for conflict in exc.plan["conflicts"])
+        logger.info(Event.RESTORE_REFUSED, exc_info=exc, extra={
+            "job_id": job.pk, "zev_id": job.target_zev_id,
+            "error_code": "restore_blocked" if blocked else "restore_requires_review",
+        })
         _mark_restore_failed(job, str(exc), exc.plan)
         _audit_restore_best_effort(
             job, action_type=ACTION_RESTORE_FAILED, status=AuditEventStatus.FAILED, source=source,
@@ -392,7 +407,9 @@ def execute_restore_job(job_id, *, source: str = AuditEventSource.CELERY, archiv
         raise
     except (RestoreError, archive.ArchiveError, crypto.BackupCryptoError, DestinationError) as exc:
         # These carry messages written to be shown; nothing else does.
-        logger.error("Restore job %s failed: %s", job_id, exc)
+        logger.exception(Event.RESTORE_FAILED, extra={
+            "job_id": job.pk, "zev_id": job.target_zev_id, "error_code": _failure_code(exc),
+        })
         details = {"verification_failures": exc.failures} if isinstance(exc, archive.ArchiveError) and exc.failures else None
         _mark_restore_failed(job, str(exc), details)
         _audit_restore_best_effort(
@@ -401,7 +418,7 @@ def execute_restore_job(job_id, *, source: str = AuditEventSource.CELERY, archiv
         )
         raise
     except Exception:
-        logger.exception("Restore job %s failed unexpectedly", job_id)
+        logger.exception(Event.RESTORE_FAILED, extra={"job_id": job.pk, "zev_id": job.target_zev_id})
         _mark_restore_failed(job, _RESTORE_GENERIC_FAILURE)
         _audit_restore_best_effort(
             job, action_type=ACTION_RESTORE_FAILED, status=AuditEventStatus.FAILED, source=source,
@@ -418,7 +435,7 @@ def execute_restore_job(job_id, *, source: str = AuditEventSource.CELERY, archiv
         error_message="",
     )
     if not published:
-        logger.warning("Restore job %s was no longer running when it finished", job_id)
+        logger.warning(Event.RESTORE_STOPPED, extra={"job_id": job_id})
         return None
 
     job.refresh_from_db()
@@ -444,7 +461,9 @@ def execute_restore_job(job_id, *, source: str = AuditEventSource.CELERY, archiv
                 "safety_backup": plan["safety_backup_id"],
             },
         )
-    logger.info("Restore job %s completed (dry_run=%s)", job_id, job.dry_run)
+    logger.info(Event.RESTORE_COMPLETED, extra={
+        "job_id": job.pk, "zev_id": job.target_zev_id, "dry_run": job.dry_run,
+    })
     return plan
 
 
@@ -459,7 +478,7 @@ def run_restore_job(self, job_id: str):
 ACTION_VERIFIED = "backup.verified"
 ACTION_VERIFY_FAILED = "backup.verify_failed"
 
-_VERIFY_GENERIC = "The check could not be completed. The server log has the details."
+_VERIFY_GENERIC = "The check could not be completed."
 
 
 def enqueue_backup(job) -> None:
@@ -467,7 +486,7 @@ def enqueue_backup(job) -> None:
     try:
         run_backup_job.delay(str(job.pk))
     except Exception:  # noqa: BLE001
-        logger.exception("Scheduled backup job %s could not be enqueued", job.pk)
+        logger.exception(Event.BACKUP_QUEUE_FAILED, extra={"job_id": job.pk})
         BackupJob.objects.filter(pk=job.pk, status=BackupJobStatus.QUEUED).update(
             status=BackupJobStatus.FAILED, completed_at=timezone.now(),
             error_message="The backup could not be queued. The message broker did not accept it.",
@@ -557,7 +576,7 @@ def execute_verify(job_id, *, source: str = AuditEventSource.CELERY) -> dict | N
     except (DestinationError, crypto.BackupCryptoError) as exc:
         message = str(exc)
     except Exception:
-        logger.exception("Verification of backup %s failed unexpectedly", job_id)
+        logger.exception(Event.VERIFICATION_FAILED, extra={"job_id": job_id})
 
     published = BackupJob.objects.filter(pk=job.pk, verify_started_at=claim).update(
         verify_started_at=None, verified_at=timezone.now(), verification_ok=ok, verification_message=message[:500],
@@ -579,7 +598,7 @@ def execute_verify(job_id, *, source: str = AuditEventSource.CELERY) -> dict | N
             metadata={"ok": ok},
         )
     except Exception:  # noqa: BLE001
-        logger.exception("Verification audit event could not be recorded for backup %s", job_id)
+        logger.exception(Event.AUDIT_FAILED, extra={"job_id": job_id})
     return {"ok": ok, "message": message}
 
 

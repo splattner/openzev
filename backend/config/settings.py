@@ -5,6 +5,7 @@ All sensitive values are read from environment variables (or a .env file).
 from pathlib import Path
 import environ
 from django.core.exceptions import ImproperlyConfigured
+from config.logging import logging_config
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -34,6 +35,12 @@ def validate_secret_key(debug: bool, secret_key: str) -> None:
 
 
 validate_secret_key(DEBUG, SECRET_KEY)
+
+LOGGING = logging_config(
+    debug=DEBUG,
+    level=env("LOG_LEVEL", default="INFO"),
+    output=env("LOG_FORMAT", default=None),
+)
 
 # ── Applications ─────────────────────────────────────────────────────────────
 INSTALLED_APPS = [
@@ -68,6 +75,7 @@ INSTALLED_APPS = [
 ]
 
 MIDDLEWARE = [
+    "audit.middleware.AuditRequestContextMiddleware",
     "django.middleware.security.SecurityMiddleware",
     "corsheaders.middleware.CorsMiddleware",
     "django.contrib.sessions.middleware.SessionMiddleware",
@@ -75,7 +83,6 @@ MIDDLEWARE = [
     "django.middleware.csrf.CsrfViewMiddleware",
     # API CSRF is in CookieJWTAuthentication; this middleware stays for admin and Django views.
     "django.contrib.auth.middleware.AuthenticationMiddleware",
-    "audit.middleware.AuditRequestContextMiddleware",
     "django.contrib.messages.middleware.MessageMiddleware",
     "django.middleware.clickjacking.XFrameOptionsMiddleware",
 ]

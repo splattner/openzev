@@ -124,9 +124,8 @@ worker:
     - celery
     - -A
     - config
+    - --quiet
     - worker
-    - -l
-    - info
   podAnnotations: {}
   podSecurityContext: *defaultPodSecurityContext
   securityContext: *defaultSecurityContext
@@ -155,9 +154,8 @@ beat:
     - celery
     - -A
     - config
+    - --quiet
     - beat
-    - -l
-    - info
     - --scheduler
     - django_celery_beat.schedulers:DatabaseScheduler
   podAnnotations: {}

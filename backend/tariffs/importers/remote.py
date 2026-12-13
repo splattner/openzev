@@ -42,20 +42,25 @@ class TariffFetchError(Exception):
     hands over the answer anyway: point the import at an internal hostname and
     read the map off the error. The same goes for raw socket and TLS errors,
     which carry paths and library detail.
-
-    So anything of that kind goes in ``log_detail``, which is logged where the
-    request is handled and never leaves the server.
     """
 
     def __init__(
-        self, message: str, *, log_detail: str = "", status_code: int | None = None,
+        self, message: str, *, status_code: int | None = None,
         code: str = "unknown", params: dict | None = None
     ):
         super().__init__(message)
-        self.log_detail = log_detail or message
         self.status_code = status_code
         self.code = code
         self.params = params or {}
+
+    @property
+    def log_code(self):
+        cause = self.__cause__
+        if isinstance(cause, urllib.error.URLError):
+            cause = cause.reason
+        if isinstance(cause, TimeoutError):
+            return "timeout"
+        return self.code if self.code != "unknown" else "invalid_response"
 
 
 def _check_public_host(url: str) -> None:
@@ -63,7 +68,7 @@ def _check_public_host(url: str) -> None:
     try:
         parsed = urllib.parse.urlsplit(url)
     except ValueError as exc:
-        raise TariffFetchError("The URL is invalid.", code="invalid_url", log_detail=str(exc)) from exc
+        raise TariffFetchError("The URL is invalid.", code="invalid_url") from exc
     if parsed.scheme not in ALLOWED_SCHEMES:
         raise TariffFetchError(
             f"Only http and https URLs can be imported, not {parsed.scheme or 'a URL without a scheme'}.",
@@ -77,17 +82,13 @@ def _check_public_host(url: str) -> None:
                 f"The host {parsed.hostname} could not be resolved. Check the address for a typo.",
                 code="host_unresolved",
                 params=dict(host=parsed.hostname),
-                log_detail=exc.log_detail,
             ) from exc
         if exc.reason == "invalid_url":
-            raise TariffFetchError(
-                str(exc), code="invalid_url", log_detail=exc.log_detail
-            ) from exc
+            raise TariffFetchError(str(exc), code="invalid_url") from exc
         host = parsed.hostname or "the host"
         raise TariffFetchError(
             f"{host} does not resolve to a public address. Tariff documents must be fetched from the operator's public website.",
             code="public_url",
-            log_detail=exc.log_detail,
         ) from exc
 
 
@@ -134,13 +135,11 @@ def _download(url: str, *, accept: str) -> tuple[bytes, str]:
             # its length is still caught by what actually arrived.
             body = response.read(MAX_DOCUMENT_BYTES + 1)
     except urllib.error.HTTPError as exc:
-        # The status code is the actionable part; the reason phrase comes from
-        # a server the user pointed us at, so it is logged rather than echoed.
+        # Only the status code is safe to expose. The reason phrase is remote input.
         raise TariffFetchError(
             f"The operator's server answered HTTP {exc.code}.",
             code="http_status",
             params=dict(status=exc.code),
-            log_detail=f"HTTP {exc.code} {exc.reason} from {url}",
             status_code=exc.code,
         ) from exc
     except (urllib.error.URLError, TimeoutError, socket.timeout, OSError) as exc:
@@ -148,7 +147,6 @@ def _download(url: str, *, accept: str) -> tuple[bytes, str]:
             "The document could not be downloaded. Check the address, and that the "
             "operator's site is reachable.",
             code="download_failed",
-            log_detail=f"{type(exc).__name__}: {exc}",
         ) from exc
 
     if len(body) > MAX_DOCUMENT_BYTES:
@@ -174,7 +172,6 @@ def fetch_tariff_document(url: str) -> tuple[dict, str]:
         raise TariffFetchError(
             "The document at this URL is not valid JSON. Check that the link points at "
             "the machine-readable tariff file and not at a web page.", code="import_json",
-            log_detail=f"{type(exc).__name__}: {exc}",
         ) from exc
 
     return payload, digest
@@ -191,7 +188,6 @@ def fetch_tariff_text(url: str) -> tuple[str, str]:
     except UnicodeDecodeError as exc:
         raise TariffFetchError(
             "The document at this URL is not valid UTF-8 text.",
-            log_detail=f"{type(exc).__name__}: {exc}",
         ) from exc
 
     return text, digest

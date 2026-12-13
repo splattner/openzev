@@ -4,6 +4,9 @@ import subprocess
 import time
 import uuid
 from contextlib import ExitStack
+from datetime import datetime
+from hashlib import sha256
+from http.client import IncompleteRead
 from pathlib import Path
 from urllib.error import HTTPError, URLError
 from urllib.request import HTTPRedirectHandler, Request, build_opener
@@ -28,11 +31,46 @@ def logs(container):
     return subprocess.check_output(["docker", "logs", container], stderr=subprocess.STDOUT, text=True, timeout=30)
 
 
-def request(container, path="/", body=None, https=True, referer=False):
+def fingerprint(key):
+    return "sha256-" + sha256(key.encode("ascii")).hexdigest()[:32]
+
+
+def ecs_records(container, private_ids=()):
+    output = logs(container)
+    assert CANARY not in output, f"Secret leaked by {container}"
+    assert all(key not in output for key in private_ids), f"Client ID leaked by {container}"
+    # Startup commands can also write ordinary text.
+    records = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
+    assert records, f"No structured logs from {container}"
+    for row in records:
+        assert datetime.fromisoformat(row["@timestamp"]).tzinfo is not None
+        assert row["ecs"]["version"] == "9.6.0"
+        assert row["service"]["name"] == "openzev"
+        assert row["log"]["logger"] and row["log"]["level"] and row["message"]
+        if row["event"].get("action") == "access":
+            duration = row["event"]["duration"]
+            if row["log"]["logger"] == "nginx.access":
+                response = row["http"]["response"]
+                assert type(response["status_code"]) is int
+                assert type(response["body"]["bytes"]) is int
+                assert type(row["openzev"]["completed"]) is bool
+                if duration is None:
+                    continue
+                assert duration % 1_000_000 == 0
+            assert type(duration) is int and duration >= 0
+    return records
+
+
+def request(container, path="/", body=None, https=True, referer=False, request_id=None):
     port = docker("port", container, "8000" if container.endswith("backend") else "8080").rsplit(":", 1)[1]
     headers = {"Host": "localhost"}
     if referer:
         headers["Referer"] = f"https://localhost/signin/{CANARY}"
+    if request_id:
+        headers.update({
+            "X-Request-ID": request_id, "User-Agent": CANARY, "X-Forwarded-For": CANARY,
+            "Authorization": f"Bearer {CANARY}", "Cookie": f"sessionid={CANARY}",
+        })
     if https:
         headers["X-Forwarded-Proto"] = "https"
     if body is not None:
@@ -44,6 +82,58 @@ def request(container, path="/", body=None, https=True, referer=False):
         response = error
     with response:
         return response.status, response.headers, response.read()
+
+
+def check_worker_logs(worker, key, parent, child, unrelated):
+    rows = ecs_records(worker, [key])
+    for task_id, expected in (
+        (parent, ["task-retry", "task-succeeded"]),
+        (child, ["task-succeeded"]),
+        (unrelated, ["task-succeeded"]),
+    ):
+        events = [row for row in rows if row.get("openzev", {}).get("task_id") == task_id
+                  and row["event"].get("action", "").startswith("task-")]
+        assert [row["event"]["action"] for row in events] == expected
+        for row in events:
+            if task_id == unrelated:
+                assert "http" not in row
+                assert row["openzev"]["correlation_id"] == task_id
+            else:
+                assert row["http"]["request"]["id"] == fingerprint(key)
+                assert row["openzev"]["correlation_id"] == fingerprint(key)
+        assert events[-1]["event"]["outcome"] == "success"
+        assert type(events[-1]["event"]["duration"]) is int
+        if task_id != parent:
+            assert events[-1]["openzev"]["task_name"] == "accounts.tasks.cleanup_expired_oauth_tokens"
+
+
+def check_truncated_response(proxy):
+    # Replace the stopped Gunicorn with a one-shot upstream. Send more than
+    # nginx's buffer before closing short of the advertised Content-Length.
+    docker("exec", "-d", proxy, "python", "-c", """
+from http.server import BaseHTTPRequestHandler, HTTPServer
+from pathlib import Path
+class Truncated(BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200)
+        self.send_header('Content-Length', '262144')
+        self.end_headers()
+        self.wfile.write(b'x' * 131072)
+
+    def log_message(self, *args):
+        pass
+
+with HTTPServer(('127.0.0.1', 8000), Truncated) as server:
+    Path('/tmp/upstream-ready').touch()
+    server.handle_request()
+""")
+    docker("exec", proxy, "sh", "-c", "until test -f /tmp/upstream-ready; do sleep 0.1; done")
+    try:
+        request(proxy, f"/api/truncated/?token={CANARY}", referer=True)
+    except IncompleteRead as exc:
+        assert exc.partial
+    else:
+        raise AssertionError("Expected a truncated HTTP response")
 
 
 def main():
@@ -68,6 +158,7 @@ def main():
             time.sleep(0.5)
 
         containers = []
+        access_ids = {}
         celery_options = {}
         for component in ("backend", "fullstack", "frontend", "compose"):
             name = f"{prefix}-{component}"
@@ -89,6 +180,7 @@ def main():
                 environment = {
                     "DJANGO_SETTINGS_MODULE": "config.settings", "DEBUG": "True", "DATABASE_URL": "sqlite:////app/media/smoke.sqlite3",
                     "NUM_PROXIES": "1", "SECURE_SSL_REDIRECT": "True", "SECURE_HSTS_SECONDS": "31536000",
+                    "LOG_FORMAT": "json", "SECRET_KEY": CANARY,
                     "GUNICORN_WORKERS": "1", "ALLOWED_HOSTS": "localhost,127.0.0.1",
                     "GUNICORN_CMD_ARGS": "--pid=/tmp/smoke-gunicorn.pid",
                     "CACHE_URL": "redis://valkey:6379/1",
@@ -158,6 +250,10 @@ def main():
                 status, headers, _ = request(name, f"/api/v1/auth/token/?token={CANARY}", referer=True)
                 assert status == 405
                 assert headers["Strict-Transport-Security"] == "max-age=31536000"
+                key = str(uuid.uuid4())
+                access_ids[key] = containers[0] if component == "compose" else name
+                assert request(name, f"/api/missing/{CANARY}/?secret={CANARY}",
+                               referer=True, request_id=key)[0] == 404
                 body = json.dumps({"unused": "x" * 65536}).encode()
                 assert request(name, "/api/v1/public/magic-link/consume/", body=body)[0] == 400
             if component in ("backend", "fullstack"):
@@ -180,13 +276,14 @@ def main():
             worker = f"{prefix}-{image}-worker"
             for role in ("worker", "beat"):
                 name = f"{prefix}-{image}-{role}"
-                command = ["celery", "-A", "config", role, "-l", "debug" if role == "beat" else "info"]
-                command += (["--concurrency=1", f"--hostname={worker}"] if role == "worker" else
+                command = ["celery", "-A", "config", "--quiet", role]
+                command += (["--concurrency=1", f"--hostname={worker}", "--include=logging_probe"] if role == "worker" else
                             ["--scheduler", "django_celery_beat.schedulers:DatabaseScheduler"])
-                docker("run", "-d", "--name", name, *celery_options[image], f"openzev-smoke-{image}", *command)
+                mount = ["-v", f"{ROOT / 'scripts/logging_probe.py'}:/app/logging_probe.py:ro"] if role == "worker" else []
+                docker("run", "-d", "--name", name, *celery_options[image], *mount, f"openzev-smoke-{image}", *command)
                 cleanup.callback(docker, "rm", "-f", name)
                 deadline = time.monotonic() + 60
-                marker = " ready." if role == "worker" else "beat: Waking up"
+                marker = "Worker ready" if role == "worker" else "Scheduler ready"
                 while marker not in logs(name):
                     assert docker("inspect", "-f", "{{.State.Running}}", name) == "true", logs(name)
                     assert time.monotonic() < deadline, f"{name} did not start:\n{logs(name)}"
@@ -194,12 +291,14 @@ def main():
                 assert docker("exec", name, "id", "-u") == "10001"
                 assert docker("exec", name, "id", "-g") == "10001"
                 docker("exec", name, "sh", "-c", "test ! -w /app/config/settings.py")
-            docker("exec", worker, "python", "-c",
-                   "import django; django.setup(); "
-                   "from accounts.tasks import cleanup_expired_oauth_tokens; "
-                   "cleanup_expired_oauth_tokens.delay().get(timeout=20)")
+            key = str(uuid.uuid4())
+            ids = docker("exec", worker, "python", "-c",
+                         "import django, json; django.setup(); from logging_probe import publish; "
+                         f"print(json.dumps(publish('{key}', '{CANARY}')))")
             for role in ("beat", "worker"):
                 docker("stop", f"{prefix}-{image}-{role}")
+            assert any(row["event"].get("action") == "beat-ready" for row in ecs_records(f"{prefix}-{image}-beat"))
+            check_worker_logs(worker, key, *json.loads(ids.splitlines()[-1]))
 
         # Keep nginx running while its upstream fails; ordinary errors must remain visible.
         backend = containers[0]
@@ -217,12 +316,30 @@ def main():
                     break
                 assert time.monotonic() < deadline, "Upstream did not stop."
                 time.sleep(0.5)
-            assert request(proxy, "/api/v1/auth/token/")[0] == 502
+            assert request(proxy, f"/api/v1/auth/token/?s={CANARY}", referer=True)[0] == 502
+        check_truncated_response(fullstack)
         for name in containers:
-            output = logs(name)
-            assert CANARY not in output, f"Secret leaked by {name}"
+            access = [row for row in ecs_records(name, access_ids) if row["event"].get("action") == "access"]
+            for key, target in access_ids.items():
+                if target == name:
+                    event, = [row for row in access if row["http"].get("request", {}).get("id") == fingerprint(key)]
+                    assert event["log"]["logger"] == "gunicorn.access"
+                    assert event["http"]["request"]["method"] == "GET"
+                    assert event["http"]["response"]["status_code"] == 404
+            nginx = [row for row in access if row["log"]["logger"] == "nginx.access"]
+            if name != backend:
+                assert any(row["http"]["response"]["status_code"] == 200
+                           and row["openzev"]["completed"] and type(row["event"]["duration"]) is int
+                           for row in nginx)
+            if name == fullstack:
+                incomplete = [row for row in nginx if not row["openzev"]["completed"]]
+                assert any(row["http"]["response"]["status_code"] == 200
+                           and row["http"]["response"]["body"]["bytes"] == 131072
+                           and row["log"]["level"] == "WARNING" for row in incomplete), incomplete
             if name in (fullstack, containers[-1]):
-                assert "connect() failed" in output and "502" in output, "Ordinary upstream diagnostics disappeared."
+                assert any(row["http"]["response"]["status_code"] == 502
+                           and row["log"]["level"] == "ERROR" for row in nginx)
+                assert not any(row["http"]["response"]["status_code"] == 405 for row in nginx)
     print("Non-root HTTP/worker/beat startup, task execution, media migration/PDF writes, transport, uploads, and logging checks passed.")
 
 

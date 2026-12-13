@@ -33,6 +33,7 @@ from django.db import DataError, IntegrityError, transaction
 from django.utils import timezone
 from django.utils.dateparse import parse_date, parse_datetime
 
+from config.logging import Event
 from config.ui_notices import UiNotice, notice_data
 from inbox.models import DeliveredDocument, DocumentKind
 from inbox.services import discard_file, store_file
@@ -666,7 +667,7 @@ def _dynamic_source_for(raw, collector, *, field="dynamic_source"):
     if existing is not None:
         mismatched = [key for key, value in fields.items() if getattr(existing, key) != value]
         if mismatched:
-            logger.warning("Dynamic tariff source %s already exists; ignoring %s from archive.", existing.pk, ", ".join(mismatched))
+            logger.warning(Event.SOURCE_SETTINGS_KEPT, extra={"source_id": existing.pk})
             collector.warn(UiNotice(
                 f'Price source "{existing.label}" has different settings from the archive; the destination settings were kept.',
                 "source_settings_kept",
@@ -1329,16 +1330,13 @@ def _bulk_create_supplementary(rows, member_name, collector):
     try:
         with transaction.atomic():
             SupplementaryReading.objects.bulk_create(rows)
-    except (IntegrityError, DataError) as exc:
-        logger.exception(
-            "Database rejected a batch of %s supplementary readings from archive member %r",
-            len(rows), member_name, exc_info=exc,
-        )
+    except (IntegrityError, DataError):
+        logger.exception(Event.SUPPLEMENTARY_REJECTED, extra={"omitted": len(rows), "error_code": "database_rejected"})
         collector.add(
             SECTION_SUPPLEMENTARY,
             None,
             member_name,
-            {"__all__": ["The database rejected a batch of readings; the batch was skipped. See the server log for details."]},
+            {"__all__": ["The database rejected a batch of readings; the batch was skipped."]},
         )
         return 0
     return len(rows)
@@ -1401,19 +1399,13 @@ def _bulk_create_readings(rows, member_name, collector, model):
     try:
         with transaction.atomic():
             model.objects.bulk_create(rows)
-    except (IntegrityError, DataError) as exc:
-        # The exception text can carry database internals (constraint names,
-        # column dumps); the admin-facing response gets a generic sentence and
-        # the detail goes to the log.
-        logger.exception(
-            "Database rejected a batch of %s readings from archive member %r",
-            len(rows), member_name, exc_info=exc,
-        )
+    except (IntegrityError, DataError):
+        logger.exception(Event.READINGS_REJECTED, extra={"omitted": len(rows), "error_code": "database_rejected"})
         collector.add(
             SECTION_READINGS,
             None,
             member_name,
-            {"__all__": ["The database rejected a batch of readings; the batch was skipped. See the server log for details."]},
+            {"__all__": ["The database rejected a batch of readings; the batch was skipped."]},
         )
         return 0
     return len(rows)

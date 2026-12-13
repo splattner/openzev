@@ -32,6 +32,7 @@ from django.utils import timezone
 from audit.models import AuditActionCategory, AuditEventSource
 from audit.services import record_audit_event
 
+from config.logging import Event
 from .models import (
     BackupDestination,
     BackupJob,
@@ -103,7 +104,7 @@ def delete_artifact(job, *, reason: str, source: str = AuditEventSource.CELERY, 
             metadata={"reason": reason, "location": job.archive_location, "already_gone": not existed},
         )
     except Exception:  # noqa: BLE001 - the file is gone either way
-        logger.exception("Audit event for the deletion of backup %s could not be recorded", job.pk)
+        logger.exception(Event.AUDIT_FAILED, extra={"job_id": job.pk})
     return existed
 
 
@@ -157,7 +158,7 @@ def _fail_stalled(now, report) -> None:
                 )
                 if changed:
                     report["stalled"].append(str(job.pk))
-                    logger.warning("Failed stalled %s job %s", noun, job.pk)
+                    logger.warning(Event.JOB_STALLED, extra={"job_id": job.pk})
     dead_claims = BackupJob.objects.filter(verify_started_at__lt=running_cutoff)
     if not report["dry_run"]:
         dead_claims.update(
@@ -191,10 +192,12 @@ def sweep(*, steps=STEPS, dry_run: bool = False, source: str = AuditEventSource.
                 report[step].append(job.archive_name)
             except DestinationError as exc:
                 report["errors"] += 1
-                logger.warning("Could not delete backup %s (%s): %s", job.pk, reason, exc)
+                logger.warning(Event.BACKUP_SWEEP_FAILED, exc_info=exc, extra={
+                    "job_id": job.pk, "error_code": "destination_unavailable",
+                })
             except Exception:  # noqa: BLE001 - one bad row must not stop the sweep
                 report["errors"] += 1
-                logger.exception("Unexpected error deleting backup %s", job.pk)
+                logger.exception(Event.BACKUP_SWEEP_FAILED, extra={"job_id": job.pk})
 
     if "stalled" in steps:
         _fail_stalled(now, report)

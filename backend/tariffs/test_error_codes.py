@@ -300,15 +300,9 @@ def test_permission_not_found_and_fetch_codes(world):
         BASE + "imports/vse/preview/", {"zev": str(outsider.pk)}, format="json"
     )
     assert errors(response, 403)[0]["code"] == "permission"
-    with patch(
-        "tariffs.views_import.fetch_tariff_document",
-        side_effect=TariffFetchError(
-            "New safe wording",
-            code="http_status",
-            params={"status": 404},
-            log_detail="PRIVATE SECRET",
-        ),
-    ):
+    failure = TariffFetchError("New safe wording", code="http_status", params={"status": 404})
+    failure.__cause__ = OSError("PRIVATE SECRET")
+    with patch("tariffs.views_import.fetch_tariff_document", side_effect=failure):
         response = client.post(
             BASE + "imports/vse/preview/",
             {"zev": payload["zev"], "url": "https://example.test/prices"},

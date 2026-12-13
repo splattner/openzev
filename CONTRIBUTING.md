@@ -67,9 +67,13 @@ Valkey or Redis, a Celery worker and exactly one Beat scheduler:
 
 ```bash
 cd backend
-celery -A config worker -l info
-celery -A config beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler
+celery -A config --quiet worker
+celery -A config --quiet beat --scheduler django_celery_beat.schedulers:DatabaseScheduler
 ```
+
+`--quiet` hides the Celery banner. Use a fixed `config.logging.Event` and
+reviewed, typed `extra` fields for application logs. See the
+[logging contract](docs/specs/2026-09-observability-logging-and-metrics.md).
 
 Cookie sessions need the frontend and API to share an origin or a host. The
 `localhost:5173` → `localhost:8001` split works with `CORS_ALLOWED_ORIGINS` and

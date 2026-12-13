@@ -15,6 +15,7 @@ from rest_framework.response import Response
 from django.http import FileResponse, Http404, HttpResponse
 from accounts.permissions import HasZevAccess
 from config.http import content_disposition, sanitize_filename
+from config.logging import Event
 from config.query_params import parse_optional_uuid
 from allocation.errors import AllocationError
 from zev.models import Zev, Participant
@@ -148,7 +149,7 @@ def _queue_generated_invoice_pdf(request, invoice):
         Invoice.objects.filter(pk=invoice.pk).update(pdf_status=InvoicePdfStatus.PENDING)
         generate_invoice_pdf_task.delay(str(invoice.pk))
     except Exception as exc:
-        logger.error("Could not queue PDF generation for invoice %s: %s", invoice.invoice_number, exc)
+        logger.exception(Event.PDF_QUEUE_FAILED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
         _record_invoice_event(
             request=request,
             action_type="invoice.generate_pdf",
@@ -624,7 +625,7 @@ class InvoiceViewSet(
                 status=status.HTTP_404_NOT_FOUND,
             )
         except Exception as exc:
-            logger.exception("PDF generation failed for invoice %s", invoice.invoice_number)
+            logger.exception(Event.PDF_FAILED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
             Invoice.objects.filter(pk=invoice.pk, **pdf_state).update(pdf_status=InvoicePdfStatus.FAILED)
             _record_invoice_event(
                 request=request,
@@ -1178,13 +1179,10 @@ class InvoiceViewSet(
                 try:
                     with invoice.pdf_file.open("rb") as pdf:
                         pdf_content = pdf.read()
-                except OSError as exc:
-                    # Storage exception messages can contain private paths.
+                except OSError:
                     logger.warning(
-                        "Period ZIP skipped PDF for invoice %s (ID %s, %s)",
-                        invoice.invoice_number,
-                        invoice.pk,
-                        type(exc).__name__,
+                        Event.PDF_SKIPPED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id},
+                        exc_info=True,
                     )
                     continue
                 filename = sanitize_filename(f"{invoice.invoice_number}.pdf")
@@ -1254,7 +1252,7 @@ class CreditViewSet(ZevScopedQuerySetMixin, mixins.ListModelMixin, mixins.Retrie
         try:
             generate_credit_pdf_task.delay(str(credit.pk))
         except Exception:
-            logger.exception("Could not queue the PDF for credit note %s", credit.credit_number)
+            logger.exception(Event.PDF_QUEUE_FAILED, extra={"credit_id": credit.pk, "zev_id": credit.zev_id})
             Credit.objects.filter(pk=credit.pk).update(pdf_status=InvoicePdfStatus.FAILED)
             return Response({"error": "Could not queue the PDF."}, status=status.HTTP_503_SERVICE_UNAVAILABLE)
         record_audit_event(

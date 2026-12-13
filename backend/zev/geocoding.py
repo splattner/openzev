@@ -22,6 +22,7 @@ from django.conf import settings
 from django.core.cache import cache
 
 from accounts.models import FeatureFlag
+from config.logging import Event
 
 logger = logging.getLogger(__name__)
 
@@ -100,8 +101,8 @@ def geocode_building_footprint(address_line1: str, postal_code: str, city: str) 
     try:
         with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
             results = json.loads(response.read())
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-        logger.warning("Nominatim lookup failed for %s, %s %s: %s", address_line1, postal_code, city, exc)
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
+        logger.warning(Event.LOOKUP_FAILED, exc_info=True)
         return None
 
     if not results:
@@ -114,8 +115,8 @@ def geocode_building_footprint(address_line1: str, postal_code: str, city: str) 
             return None
         if not _is_building_scale(result):
             return None
-    except (KeyError, ValueError, TypeError) as exc:
-        logger.warning("Unexpected Nominatim response shape for %s, %s %s: %s", address_line1, postal_code, city, exc)
+    except (KeyError, ValueError, TypeError):
+        logger.warning(Event.LOOKUP_INVALID, exc_info=True)
         return None
 
     return geometry
@@ -167,7 +168,7 @@ def get_cached_building_footprint(address_line1: str, postal_code: str, city: st
     try:
         cached = cache.get(_cache_key(address_line1, postal_code, city))
     except Exception:
-        logger.warning("Cache read failed for %s, %s %s", address_line1, postal_code, city, exc_info=True)
+        logger.warning(Event.CACHE_FAILED, exc_info=True)
         return None
     if cached is None or cached == _NOT_FOUND:
         return None

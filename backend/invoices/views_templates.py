@@ -10,6 +10,7 @@ import re
 
 from django.conf import settings
 from django.http import HttpResponse
+from config.logging import Event
 from config.http import content_disposition
 from django.template import Context, Template
 from django.template import engines
@@ -297,9 +298,7 @@ class PdfTemplatePreviewView(_AdminTemplateView):
             try:
                 pdf_bytes = render_pdf(rendered)
             except Exception:
-                # Detail (potentially including server paths) goes to the log
-                # only; the admin gets an unhelpful-but-safe message.
-                logger.exception("PDF preview rendering failed")
+                logger.exception(Event.PREVIEW_FAILED)
                 return Response(
                     {"error": "PDF rendering failed."},
                     status=status.HTTP_500_INTERNAL_SERVER_ERROR,

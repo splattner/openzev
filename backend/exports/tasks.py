@@ -19,6 +19,7 @@ from django.utils import timezone as djtimezone
 
 from audit.models import AuditEventSource, AuditEventStatus
 from audit.services import record_audit_event
+from config.logging import Event
 from .exporters import EXPORT_DEFINITIONS, ExportNotPossibleError, render_export
 from .models import ExportJob, ExportJobStatus, ExportType
 from .scope import still_authorized
@@ -67,7 +68,7 @@ def _audit_best_effort(job, *, action_type, category, summary, status, metadata=
             metadata=metadata or {},
         )
     except Exception:  # noqa: BLE001
-        logger.exception("Export audit event could not be recorded for job %s", job.pk)
+        logger.exception(Event.AUDIT_FAILED, extra={"job_id": job.pk, "zev_id": job.zev_id})
 
 
 def _delete_orphaned_file(job, stored_name) -> None:
@@ -76,7 +77,7 @@ def _delete_orphaned_file(job, stored_name) -> None:
         if stored_name:
             job.result_file.storage.delete(stored_name)
     except Exception:  # noqa: BLE001
-        logger.exception("Orphaned export file could not be removed: %s", stored_name)
+        logger.exception(Event.EXPORT_CLEANUP_FAILED, extra={"job_id": job.pk, "zev_id": job.zev_id})
 
 
 def _mark_failed(job, message: str, *, code="", guard=None) -> bool:
@@ -97,8 +98,7 @@ def execute_export_job(job_id: str) -> dict | None:
     Returns the outcome counts, or ``None`` when the claim was lost: the job
     was no longer ``queued`` (duplicate task delivery — the first claim wins)
     or the sweep failed it while the render was running. Raises on failure
-    after the job row and audit trail have recorded it, so Celery logs the
-    original exception.
+    after the job row and audit trail have recorded it.
     """
     now = djtimezone.now()
     claimed = ExportJob.objects.filter(
@@ -110,7 +110,7 @@ def execute_export_job(job_id: str) -> dict | None:
     try:
         sweep_export_jobs_impl()
     except Exception:  # noqa: BLE001 - cleanup must never abort the job
-        logger.exception("Opportunistic export sweep failed before job %s", job_id)
+        logger.exception(Event.EXPORT_CLEANUP_FAILED, extra={"job_id": job_id})
 
     job = ExportJob.objects.select_related("zev", "requester").get(pk=job_id)
     definition = EXPORT_DEFINITIONS[job.export_type]
@@ -118,10 +118,12 @@ def execute_export_job(job_id: str) -> dict | None:
     category = definition.audit_category
     personal = job.export_type == ExportType.PARTICIPANT_DATA
     stored_name = None
+    failure_event = Event.EXPORT_FAILED
     try:
         if personal and not still_authorized(job):
             raise ExportNotPossibleError(_ACCESS_LOST, code="access_lost")
         result = render_export(job)
+        failure_event = Event.EXPORT_STORAGE_FAILED
         storage_name = f"{job.export_type}-{job.pk}.zip"
         payload = result.payload
         content = ContentFile(payload) if isinstance(payload, bytes) else File(payload)
@@ -129,6 +131,7 @@ def execute_export_job(job_id: str) -> dict | None:
             job.result_file.save(storage_name, content, save=False)
             stored_name = job.result_file.name
 
+        failure_event = Event.EXPORT_PUBLISH_FAILED
         # A grant can disappear during rendering. A sweep can also win
         # before publication, so only a running job can claim the file.
         completed_at = djtimezone.now()
@@ -152,7 +155,7 @@ def execute_export_job(job_id: str) -> dict | None:
         )
     except SoftTimeLimitExceeded:
         _delete_orphaned_file(job, stored_name)
-        logger.exception("Export job %s hit its soft time limit", job_id)
+        logger.exception(Event.EXPORT_FAILED, extra={"job_id": job.pk, "zev_id": job.zev_id})
         _mark_failed(job, _STALE_RUNNING_MESSAGE)
         _audit_best_effort(
             job, action_type=f"{action_prefix}.failed", category=category,
@@ -162,7 +165,7 @@ def execute_export_job(job_id: str) -> dict | None:
         raise
     except ExportNotPossibleError as exc:
         _delete_orphaned_file(job, stored_name)
-        logger.error("Export job %s failed: %s", job_id, exc)
+        logger.exception(Event.EXPORT_FAILED, extra={"job_id": job.pk, "zev_id": job.zev_id})
         _mark_failed(job, str(exc), code=exc.code)
         _audit_best_effort(
             job, action_type=f"{action_prefix}.failed", category=category,
@@ -172,9 +175,7 @@ def execute_export_job(job_id: str) -> dict | None:
         raise
     except Exception:
         _delete_orphaned_file(job, stored_name)
-        # Unknown failure: log the traceback; only a generic message is
-        # user-safe.
-        logger.exception("Export job %s failed unexpectedly", job_id)
+        logger.exception(failure_event, extra={"job_id": job.pk, "zev_id": job.zev_id})
         _mark_failed(job, "Could not generate the export.")
         _audit_best_effort(
             job, action_type=f"{action_prefix}.failed", category=category,
@@ -186,18 +187,15 @@ def execute_export_job(job_id: str) -> dict | None:
     if not published:
         # A sweep already failed the job while the render ran on — discard the
         # artifact and do not resurrect the job.
-        logger.warning(
-            "Export job %s was no longer running when its render finished; "
-            "discarding the result", job_id,
-        )
+        logger.warning(Event.EXPORT_DISCARDED, extra={"job_id": job.pk, "zev_id": job.zev_id})
         _delete_orphaned_file(job, stored_name)
         return None
 
     partial = bool(result.omitted_count or result.redacted_count)
-    logger.info(
-        "Export job %s completed for ZEV %s: %d generated, %d omitted",
-        job_id, job.zev.name, result.generated_count, result.omitted_count,
-    )
+    logger.info(Event.EXPORT_COMPLETED, extra={
+        "job_id": job.pk, "zev_id": job.zev_id, "generated": result.generated_count,
+        "omitted": result.omitted_count,
+    })
     _audit_best_effort(
         job,
         action_type=f"{action_prefix}.completed",
@@ -249,7 +247,7 @@ def sweep_export_jobs_impl() -> dict:
         try:
             job.result_file.delete(save=False)
         except Exception:  # noqa: BLE001
-            logger.exception("Expired export file could not be deleted: %s", file_name)
+            logger.exception(Event.EXPORT_CLEANUP_FAILED, extra={"job_id": job.pk, "zev_id": job.zev_id})
             continue
         # Guarded update: only clear a name that still points at this file.
         ExportJob.objects.filter(pk=job.pk, result_file=file_name).update(result_file="")
