@@ -290,7 +290,7 @@ class Credit(models.Model):
     zev = models.ForeignKey(Zev, on_delete=models.PROTECT, related_name="credits")
     participant = models.ForeignKey(Participant, on_delete=models.CASCADE, related_name="credits")
     kind = models.CharField(max_length=20, choices=CreditKind.choices)
-    # Required for now; nullable so a goodwill credit can come later.
+    # Corrections require a source invoice. The schema allows future standalone credits.
     source_invoice = models.ForeignKey(
         Invoice, on_delete=models.PROTECT, null=True, blank=True, related_name="credits"
     )
@@ -307,8 +307,7 @@ class Credit(models.Model):
     vat_chf = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     # Non-recoverable VAT contained in ``amount_chf`` (inclusive mode).
     embedded_vat_chf = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
-    # Paid out instead of set against an invoice (phase 3). Booked once, for
-    # whatever remained at that moment (``workflow.refund_credit``).
+    # A refund pays out the remaining balance once (workflow.refund_credit).
     refunded_chf = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     refunded_on = models.DateField(null=True, blank=True)
     refund_note = models.CharField(max_length=500, blank=True, default="")

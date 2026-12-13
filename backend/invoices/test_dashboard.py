@@ -1,12 +1,4 @@
-"""Coverage for the admin dashboard statistics endpoint.
-
-The endpoint is old but had no tests at all — the one test whose name mentions
-it (``test_end_to_end_billing_generation_workflow_and_dashboard_consistency``)
-never actually calls it. That mattered, because admin-only access rested
-entirely on a hand-written ``if not request.user.is_admin`` and this endpoint
-reports across *every* tenant: a ZEV owner reaching it would see every other
-owner's revenue.
-"""
+"""Admin dashboard totals span all ZEVs, so even community managers must be denied."""
 
 from decimal import Decimal
 

@@ -3,7 +3,6 @@
   display: none;
 }
 
-/* Hamburger button: part of the phone's app bar. */
 .mobile-menu-button {
   display: inline-flex;
   align-items: center;
@@ -50,7 +49,6 @@
   height: 1rem;
 }
 
-/* Sidebar overlay backdrop for mobile */
 .sidebar-overlay {
   display: none;
 }
@@ -89,7 +87,6 @@
   }
 
   /* Keep in sync with Layout.tsx's mobile media query. */
-  /* Switch shell to single-column — sidebar becomes an overlay */
   .shell,
   .shell.shell-collapsed {
     grid-template-columns: 1fr;
@@ -100,7 +97,6 @@
     --shell-mobile-bar-height: calc(3.5rem + 1px);
   }
 
-  /* Sidebar is a fixed drawer */
   .sidebar,
   .sidebar.collapsed {
     position: fixed;
@@ -120,7 +116,6 @@
     box-shadow: var(--shadow-overlay);
   }
 
-  /* Forest scrim behind the drawer */
   .sidebar-overlay {
     display: none;
     position: fixed;
@@ -133,7 +128,6 @@
     display: block;
   }
 
-  /* Collapse button hidden on mobile — hamburger replaces it */
   .sidebar-collapse-button {
     display: none;
   }
@@ -168,7 +162,6 @@
     padding: 0 var(--shell-workspace-gutter) 1.5rem;
   }
 
-  /* The app bar: a full-bleed forest strip like the sidebar, pinned while the page scrolls. */
   .top-nav {
     position: sticky;
     top: var(--shell-banner-height);
@@ -177,7 +170,6 @@
     margin: 0 calc(-1 * var(--shell-workspace-gutter)) 1.25rem;
   }
 
-  /* In the app bar, at its right edge. */
   .top-nav > .notification-bell {
     position: absolute;
     top: 0.5rem;
@@ -217,12 +209,10 @@
     color: var(--white);
   }
 
-  /* Table cards always scroll horizontally on mobile */
   .table-card {
     overflow-x: auto;
   }
 
-  /* Two-column form grids collapse to single column */
   .form-grid:where(:not(.form-grid--fit)) {
     grid-template-columns: 1fr;
   }
@@ -251,7 +241,6 @@
     gap: var(--space-12);
   }
 
-  /* Fit rows have no hero tile. */
   .kpi-row:not(.kpi-row--fit) > :first-child {
     grid-column: 1 / -1;
   }

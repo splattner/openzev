@@ -11,8 +11,6 @@
   width: min(100%, 480px);
 }
 
-/* Sign-in: a quiet sheet on the paper — the logo, one heading, the form. */
-
 .login-card {
   display: grid;
   gap: 1rem;

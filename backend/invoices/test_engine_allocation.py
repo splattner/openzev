@@ -1,24 +1,12 @@
-"""Characterization tests for how solar production is allocated between
-participants.
+"""Test proportional solar allocation with concurrent consumers.
 
-``generate_invoice`` splits each consumer's reading into a "local" (solar) and
-a "grid" part in proportion to their share of the ZEV's total consumption at
-that timestamp::
+A single consumer always has a share of 1, masking errors in the split.
+At each timestamp the engine allocates the local pool as follows::
 
     participant_share = participant_kwh / zev_consumption_at_ts
-    local_pool        = min(zev_production_at_ts, zev_consumption_at_ts)
-    r_local           = min(participant_kwh, local_pool * participant_share)
-    r_grid            = participant_kwh - r_local
-
-The producer side of this (``producer_share``) is exercised by
-``test_producer_gets_local_revenue_and_feed_in_only_for_export_share`` in
-``test_engine.py``, which uses two producers. The *consumer* side was not: every
-other engine test has exactly one consumer holding a reading at any given
-timestamp, which makes ``participant_share`` always exactly 1 and collapses the
-formula to ``min(a, b)``. The proportional split — the part that decides who
-pays for what — was therefore never executed with a share other than 1.
-
-These tests pin it before the pricing engine is refactored.
+    local_pool = min(zev_production_at_ts, zev_consumption_at_ts)
+    r_local = min(participant_kwh, local_pool * participant_share)
+    r_grid = participant_kwh - r_local
 """
 
 import logging

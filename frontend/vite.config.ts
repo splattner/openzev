@@ -1,19 +1,14 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
-// https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
   build: {
     rolldownOptions: {
       output: {
-        // Vite 8 bundles with Rolldown, where the Rollup-style `manualChunks`
-        // function is deprecated and its per-module assignments are overridden
-        // by importer relationships. `codeSplitting.groups` with priorities is
-        // the supported equivalent: a module matching several groups goes to
-        // the group with the highest priority. Only libraries the shell needs
-        // at boot get a group: a group chunk loads whole, so a catch-all would
-        // put page-only libraries (recharts, leaflet, ...) on every first paint.
+        // Rolldown gives the highest-priority matching group precedence. Group only startup
+        // dependencies. A catch-all would load page-specific libraries such as Recharts and
+        // Leaflet with the shell.
         codeSplitting: {
           groups: [
             { name: 'vendor-react-query', test: /@tanstack\/react-query/, priority: 50 },

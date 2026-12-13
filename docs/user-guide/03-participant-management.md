@@ -1,27 +1,20 @@
 # Managing Participants
 
-This guide covers adding, editing, and managing community members (participants) in OpenZEV.
-
-The list waits for the selected community to load. If loading fails, use **Retry**;
-when a community refresh fails after loading, your existing scope and draft remain available.
-Onboarding-link notices clear when you switch community or lose write access.
-
 ## What is a Participant?
 
-A **participant** is a member of a ZEV community:
-- Owns one or more metering devices (metering points)
-- Consumes and/or produces energy within the community
-- Receives invoices based on their energy allocation
-- Can view their own data and invoices in the portal
+A **participant** is a person or organisation that consumes or produces energy in a community.
+Meter assignments determine which readings count towards their invoices.
 
 ![Participants page](screenshots/03-participants.png)
 
 ## Adding a Participant
 
-**Managers** add new participants in **Participants**.
+As a manager, open **Participants** in the community you want to edit.
+If the list fails to load, select **Retry**. A failed refresh keeps your selection and draft.
 
-Switching community or losing write access closes open participant forms and delete confirmations. Save your draft before switching. A save already started can still finish in
-the original community; its completion leaves a new draft in another community open.
+Save before switching communities. Switching communities or losing write access
+closes open forms and confirmations and clears onboarding notices. A save already
+in progress can finish in the original community without affecting a new draft.
 
 1. Click **New Participant**
 2. Enter participant details:
@@ -77,50 +70,34 @@ upcoming** (the default), **Needs attention**, **No metering point** and
 **Ended**. Select the active tab again or choose **Current & upcoming** to return
 to the default list. If that list is empty, use **Clear filter** to reset a selection
 that has no matches.
-The search field beside the tabs
-finds a name, email address or address within the selected tab. To find a
+
+Search by name, email or address within the selected tab. To find a
 former participant, select **Ended** before searching.
 
 ## Participant Account Access
 
-Onboarding and invoice sign-in links are available to participant-only accounts.
-[Independent-access accounts](11-roles-and-permissions.md#give-a-participant-an-account)
-use their normal login; sending or copying an onboarding link is refused.
+Participants can view their readings, download delivered invoices and edit their account
+profile. A participant link alone gives no access to other participants’ data, community
+settings, tariff editing or invoice generation.
 
-Participants can:
-- Sign in through their onboarding link, and afterwards with their email and
-  a password they choose themselves
-- View their own consumption and production data
-- Download invoices
-- Update their account profile
+New participants get an account. For **participant-only accounts**, use **⋯** on the
+participant’s row to manage the onboarding link. An invitation is optional for invoice delivery.
 
-Participants **cannot**:
-- See other participants' data
-- Manage ZEV settings
-- Create tariffs or invoices
+- **Send onboarding link** requires an email address. **Copy onboarding link** also works without one.
+- Resending or copying reuses the link for up to 30 days. An expired link is replaced automatically.
+- **Revoke onboarding link** asks for confirmation, then immediately invalidates the link. Revocation leaves the account unchanged.
 
-Every participant gets an account when they are added; the onboarding link
-is how they first sign in to it. In **Account → Security**, they can choose a
-password without entering an old one. Their chosen password survives changes
-to participant details and subsequent link sign-ins. Their email address remains
-manager-maintained on the participant record. The **Invitation** status icon shows that
-link's state: *Not invited* (no link
-sent yet), *Invited* (sent, not used yet, with its expiry date), *Invitation
-link used*, *Expired* (with the expiry date) or *Revoked* (by you, or
-because the participant set their own password). It is optional: invoices
-go out by email either way. Open **⋯** on an entry to send or copy the
-participant's onboarding link, or to revoke it. Revoking asks you to confirm
-first: the link stops working immediately; the participant's account is not
-affected. Sending needs an email address on the participant; until there is
-one, the menu says so under **Send onboarding link**. Copying works without
-one. The link stays usable for 30 days and can be
-reused within that time — copying or resending it hands out the same link,
-unless it has expired, in which case a fresh one is issued automatically. Once
-the participant sets their own password, the link is revoked. Administrators can also **Link existing** — attach
-any existing account other than an admin's, including one that is already a
-participant elsewhere, so one person keeps one login — or **Unlink** the current one. Platform → Accounts lists every account and which communities
-it belongs to; see [Roles and Permissions](11-roles-and-permissions.md).
-Unlinking also revokes the old onboarding link.
+The **Invitation** icon shows *Not invited*, *Invited* (with expiry), *Invitation link used*,
+*Expired* or *Revoked*. After signing in, participants can choose a password under
+**Account → Security**. This revokes the onboarding link. Later participant edits
+and link sign-ins preserve the password. Managers maintain the email address on the participant record.
+
+[Accounts with independent access](11-roles-and-permissions.md#giving-a-participant-independent-access)
+use their normal sign-in method. You cannot send or copy an onboarding link for them.
+
+Admins can use **Link existing** to connect a non-admin account, including one used
+in another community. **Unlink** also revokes the old onboarding link.
+**Platform → Accounts** lists each account’s communities.
 
 If sending or copying a link fails because the participant changed in the meantime,
 refresh the list and try again. If the participant was removed, it will no longer appear.
@@ -134,28 +111,20 @@ An entry also shows the roles the participant holds in the community today:
 
 ### A Participant Forgot Their Password
 
-An account with a chosen password can use **Forgot your password?** on the login
-page to request an emailed reset link. For a participant-only account, you can also send or copy the
-onboarding link for a participant-only account from **⋯** on their entry: it signs
-them in. After completing any two-factor check, they open **Account → Security**
-and choose **Reset password**, then enter and confirm
-a new password. This action is available for **15 minutes after link sign-in**;
-if it expires, they sign in through a participant link again. Signing in through a link
-keeps an existing password unless an administrator has required a password change.
-If their invoices carry the
-[participant QR code](02-zev-setup.md#participant-access-from-the-invoice),
-they can also request a sign-in link themselves from the page it opens.
+**By email.** For an active account with a password or independent access, choose
+**Forgot your password?** on the sign-in page. The [reset link](12-troubleshooting.md#forgot-password)
+works once for one hour. Resetting signs the participant out on all devices. They sign
+in again with the new password and any required second factor.
 
-Successful recovery signs out other devices and revokes all onboarding and
-invoice sign-in links for the account across its communities. The device used
-for recovery stays signed in. If an earlier version already removed a password,
-it cannot be restored; the participant chooses a new one. The emailed reset also
-revokes sign-in links, then asks the participant to sign in normally with the new
-password and any required second factor.
+**Through a participant link.** For participant-only accounts, send or copy an
+onboarding link from **⋯**. Participants can also request a sign-in link through the
+[QR code on their invoice](02-zev-setup.md#participant-access-from-the-invoice), if available.
+After signing in and completing any two-factor check, they have **15 minutes** to choose
+**Account → Security → Reset password** and confirm a new password. After that, they need
+a fresh sign-in. This method keeps the current device signed in and signs out other devices.
 
-For accounts with independent access, use **Forgot your password?** if they have
-a password, or their external sign-in provider. If neither is available, ask
-someone with server access to recover the account; see
+Both methods revoke outstanding onboarding and invoice sign-in links across the account’s
+communities. For external sign-in or recovery without email, see
 [Roles and Permissions](11-roles-and-permissions.md#user-cannot-login).
 
 ### Give a Participant Independent Access

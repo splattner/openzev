@@ -127,11 +127,8 @@ class ExportJobView(APIView):
         except ExportValidationError as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
-        # A repeat request for an identical inflight job (same requester, ZEV
-        # and params) returns that job instead of rendering the same data
-        # twice. Params are JSON, so the match runs in Python across all
-        # active jobs — the newest alone would miss an older matching one.
-        # (Best-effort: two truly concurrent requests can still race past it.)
+        # Compare JSON params against all active jobs. An older matching job
+        # may still be running. Concurrent requests can both miss this check.
         active_jobs = list(
             ExportJob.objects.filter(
                 export_type=export_type,

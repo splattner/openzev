@@ -278,7 +278,7 @@ class CustomTokenObtainPairSerializer(TokenObtainSerializer):
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        # Phase 1 migration: allow email-only login while keeping username fallback.
+        # Accept email alone while retaining username sign-in.
         self.fields[self.username_field].required = False
         self.fields[self.username_field].allow_blank = True
 

@@ -1392,15 +1392,9 @@ class SchemaParityTests(TestCase):
     # The participant layout of formats 1–4, which no current model matches.
     UNCHECKED_FIELD_LISTS = {"LEGACY_PARTICIPANT_FIELDS"}
 
-    # Fields that travel through dedicated keys instead of the field lists:
-    # surrogate ids (top-level "id" and nested "participant_id"), ownership and
-    # audit plumbing (FKs to the ZEV, user, or parent row, created/updated
-    # stamps), and pdf_file (deliberately not archived — PDFs are regenerated).
-    #
-    # participant_invoice_access is excluded for the reason stated above
-    # ZEV_FIELDS: an import must never grant anybody access to anything, and
-    # that flag serves invoice data without a login. An operator turns it on
-    # deliberately, per instance.
+    # Exclude IDs and parent references represented separately, audit fields
+    # and local file paths. The optional invoice_pdfs section carries PDF bytes.
+    # Keep participant_invoice_access off until the operator enables it.
     FIELDS_EXCLUDED_FROM_ARCHIVE = {
         "DYNAMIC_SOURCE_FIELDS": {
             "id",

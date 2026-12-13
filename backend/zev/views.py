@@ -97,50 +97,25 @@ def _archive_error(exc_or_notice):
 class ZevViewSet(ZevScopedQuerySetMixin, viewsets.ModelViewSet):
     permission_classes = [IsAuthenticated, ZevManagementPermission]
     zev_lookup = ""
-    # No participant path: a ZEV record (settings, bank details, templates) is
-    # only ever readable through a grant. Participants were always refused here
-    # (ZevManagementPermission), and an account that manages one ZEV and rents
-    # in another must not read the other's record through its participant link
-    # (#761). Its name reaches the frontend through /auth/me instead.
+    # A participant link must never expose bank details or settings (#761).
     participant_path = None
-    # No DELETE: a bare instance.delete() collides with Invoice.zev's
-    # on_delete=PROTECT the moment a ZEV has any invoice (see zev/purge.py's
-    # docstring), and it also skips the disable-first safety step the
-    # lifecycle is built around. The only supported path to permanently
-    # remove a ZEV is disable, then the ``purge`` action below, which deletes
-    # the PROTECT-guarded rows in the right order and requires typing the
-    # ZEV's name back to confirm.
+    # Deletion requires a disabled ZEV, name confirmation and ordered cleanup
+    # of protected rows. Only purge handles all three.
     http_method_names = [name for name in viewsets.ModelViewSet.http_method_names if name != "delete"]
 
     def get_permissions(self):
-        # self_setup is a POST by non-admins — skip ZevManagementPermission
         if self.action == "self_setup":
             return [IsAuthenticated()]
-        # disable is a POST too, but not a creation — ZevManagementPermission
-        # would otherwise sweep it into its admin-only POST rule. Object-level
-        # ownership (admin, or the ZEV's own owner) is enforced by
-        # get_object() via ZevDisablePermission.has_object_permission — a
-        # variant of BaseZevScopedPermission without its disabled-ZEV write
-        # block, which would otherwise turn "already disabled" from this
-        # view's own 400 into a 403 from the permission layer instead.
+        # Managers may disable a ZEV even though POST normally requires an admin.
         if self.action == "disable":
             return [IsAuthenticated(), ZevDisablePermission()]
-        # enable reverses disable and is deliberately admin-only, unlike
-        # disable itself — an owner cannot re-enable their own ZEV.
         if self.action == "enable":
             return [IsAuthenticated(), IsAdmin()]
-        # purge is irreversible and admin-only, same as enable.
         if self.action == "purge":
             return [IsAuthenticated(), IsAdmin()]
         return super().get_permissions()
 
     def get_queryset(self):
-        # No disabled-state filtering needed here: ZevManagementPermission
-        # already blocks accounts without a grant from every method on this
-        # viewset regardless of a ZEV's state, and the grant branch of the
-        # scoped queryset already includes a disabled ZEV for its managers and
-        # viewers — which is what gives them read-only visibility of it (see
-        # has_object_permission).
         issuer_roles = Prefetch(
             "party_roles",
             queryset=ZevPartyRole.objects.filter(role=PartyRole.ISSUER).select_related("party"),
@@ -198,10 +173,7 @@ class ZevViewSet(ZevScopedQuerySetMixin, viewsets.ModelViewSet):
         # Self-registration grants this; it is not a role (#761).
         if not (user.is_admin or user.may_create_zev):
             return Response({"detail": "This account cannot create a ZEV."}, status=status.HTTP_403_FORBIDDEN)
-        # Excludes disabled ZEVs: without this, an owner who disables their
-        # only community would be permanently locked out of ever creating a
-        # replacement through this endpoint — the guard exists to stop a
-        # second *active* community, not to freeze the owner out forever.
+        # Allow a replacement once the last managed community is disabled.
         if Zev.objects.filter(pk__in=access.managed_zev_ids(user), disabled_at__isnull=True).exists():
             return Response({"detail": "You already have a ZEV."}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -240,22 +212,9 @@ class ZevViewSet(ZevScopedQuerySetMixin, viewsets.ModelViewSet):
         )
         return Response(result, status=status.HTTP_201_CREATED)
 
-    # ── Lifecycle: disable and enable ───────────────────────────────────────
-    #
-    # Disable is not delete: nothing under the ZEV is touched, and it is
-    # reversible. It is the first half of the ZEV lifecycle issue — this
-    # change lands the state and its two safe entry points only. Still open,
-    # tracked on the issue and deliberately not done here: participants and
-    # non-owner reads of Participant/MeteringPoint/Tariff/Invoice rows under a
-    # disabled ZEV are not yet cut off; the public unauthenticated routes
-    # (invoice access links, onboarding links) do not yet reject a disabled
-    # ZEV; and the dynamic-tariff/invoice Celery tasks do not yet skip one.
-    # Nothing in the frontend calls either action yet, so this is inert until
-    # those follow-ups (and the UI) ship.
-
     @action(detail=True, methods=["post"], url_path="disable")
     def disable(self, request, pk=None):
-        """Disable this ZEV. Its owner or an admin may do this."""
+        """Managers and admins can disable a ZEV without deleting its data."""
         zev = self.get_object()
         if zev.disabled_at is not None:
             return Response({"detail": "This ZEV is already disabled."}, status=status.HTTP_400_BAD_REQUEST)
@@ -285,7 +244,7 @@ class ZevViewSet(ZevScopedQuerySetMixin, viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"], url_path="enable")
     def enable(self, request, pk=None):
-        """Re-enable a disabled ZEV. Admin-only — its owner cannot self-serve this."""
+        """Only admins can re-enable a disabled ZEV."""
         zev = self.get_object()
         if zev.disabled_at is None:
             return Response({"detail": "This ZEV is not disabled."}, status=status.HTTP_400_BAD_REQUEST)
@@ -310,14 +269,10 @@ class ZevViewSet(ZevScopedQuerySetMixin, viewsets.ModelViewSet):
 
     @action(detail=True, methods=["post"], url_path="purge")
     def purge(self, request, pk=None):
-        """Permanently delete a disabled ZEV and everything under it.
+        """Permanently delete a disabled ZEV (admin only).
 
-        Admin only, irreversible — the ZEV lifecycle's terminal transition
-        (``disabled -> gone``). Requires ``{"confirm_name": "<exact name>"}``
-        in the body, the same friction typing out a destructive SQL
-        statement by hand would carry. See ``zev.purge`` for what is deleted,
-        what survives (``SET_NULL``), and what is deliberately not done yet
-        (an automatic pre-purge safety backup).
+        Supply the exact ZEV name in ``confirm_name``. This action is irreversible
+        and takes no automatic backup. See ``zev.purge`` for retained records.
         """
         zev = self.get_object()
         confirm_name = (request.data.get("confirm_name") or "").strip()
@@ -352,15 +307,8 @@ class ZevViewSet(ZevScopedQuerySetMixin, viewsets.ModelViewSet):
             "media_files_deleted": result.media_files_deleted,
         })
 
-    # ── Transfer: whole-ZEV export and import ──────────────────────────────
-    #
-    # Who may do what follows the rules already in force rather than inventing
-    # new ones. Export is a detail action, so ``get_object()`` scopes it: an
-    # admin exports any ZEV, an owner only their own. Import is a POST, which
-    # ``ZevManagementPermission`` restricts to admins — the same rule as
-    # ``create()``, because importing an archive *is* creating a ZEV and a ZEV
-    # owner going through this endpoint would otherwise sidestep ``self_setup``
-    # and its "you already have a ZEV" guard.
+    # Exports use the read scope of get_object(). Import creates a ZEV
+    # and therefore requires an admin.
 
     @action(detail=False, methods=["get"], url_path="transfer-sections")
     def transfer_sections(self, request):
@@ -398,11 +346,7 @@ class ZevViewSet(ZevScopedQuerySetMixin, viewsets.ModelViewSet):
         zev = self.get_object()
         sections = self._parse_sections(request.query_params.getlist("sections"))
 
-        # Spooled: a structure-only export never touches the disk, while a
-        # community with years of readings rolls over instead of being held in
-        # memory. Building the archive off the request path is a matter of
-        # calling ``build_archive`` from a task and handing back an artefact
-        # URL — the builder streams either way.
+        # Spool small archives in memory and let large ones spill to disk.
         buffer = tempfile.SpooledTemporaryFile(max_size=8 * 1024 * 1024)
         try:
             manifest = build_archive(

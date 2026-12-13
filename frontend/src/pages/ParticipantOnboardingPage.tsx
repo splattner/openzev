@@ -12,17 +12,8 @@ import { Notice } from '../components/Notice'
 type Step = 'signing-in' | 'mfa-required' | 'welcome' | 'error'
 
 /**
- * Land a newly (or returning) onboarded participant in their account.
- *
- * Unlike `MagicSignInPage`, this link is not spent by being used — see
- * `ParticipantOnboardingToken` for why — so there is no risk in visiting it
- * more than once. The guard against a duplicate POST on mount is here purely
- * to avoid firing the request twice under React 18 StrictMode, not because a
- * second call would be unsafe.
- *
- * A participant may have enrolled in two-factor authentication (spec
- * 2026-09-two-factor-authentication.md §5.4 door 6) — the link is still
- * honoured, but a code is required before it hands over a session.
+ * Onboarding links can be reused while valid. Guard the POST against duplicate effects in
+ * StrictMode and complete any required second-factor challenge before signing in.
  */
 export function ParticipantOnboardingPage() {
     const { t } = useTranslation()

@@ -2,7 +2,6 @@ import { expect, test } from '@playwright/test'
 import { apiErrors, mockApi, type ApiState } from './page-anatomy-fixtures'
 import type { AttentionItem, Invoice, InvoicePeriodParticipantRow, ReadinessPeriod } from '../src/types/api'
 
-// Check presentation and scope through the real router with controlled workflow states.
 test.use({ storageState: { cookies: [], origins: [] }, locale: 'en-CH' })
 test.afterEach(({ page }) => expect(apiErrors.get(page) ?? []).toEqual([]))
 

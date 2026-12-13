@@ -1,30 +1,9 @@
-"""Best-effort building-footprint lookup for participant addresses.
+"""Look up building footprints by normalised address with Nominatim.
 
-Calls the public OpenStreetMap Nominatim search API and caches the result
-(never persisted on the model — it's a derived, best-effort artifact of an
-external service, not authoritative participant data). Caching is required by
-Nominatim's usage policy, which disallows repeating identical queries; keying
-the cache by the normalized address also means participants who share a
-building address are geocoded only once.
-
-Nominatim is asked for the actual OSM way/relation geometry
-(``polygon_geojson=1``), not just its bounding box — a building is a polygon
-with angled edges, not an axis-aligned rectangle, and the bounding box alone
-would misrepresent it.
-
-Gated by ``FeatureFlag.PARTICIPANT_GEOCODING_ENABLED`` (off by default): this
-is the one place in the codebase that sends a participant's address to a
-third party, so it needs an explicit opt-in rather than being on by default
-(see #796). ``warm_geocode_cache`` is the single choke point both real
-callers (the Celery task and the ``geocode_participants`` management
-command) go through, so the flag is checked there rather than in
-``geocode_building_footprint`` itself — checking it there instead would
-have the disabled state permanently mis-cache as "no building found" for
-``NEGATIVE_CACHE_TIMEOUT_SECONDS`` after every address. Reading an
-already-cached footprint (``get_cached_building_footprint``) is not gated:
-it never calls Nominatim, so there is nothing left to disable there, and a
-cached footprint fetched while the flag was on stays valid until its normal
-TTL.
+Background lookups require ``PARTICIPANT_GEOCODING_ENABLED`` (#796).
+Check it before populating the cache so disabling the feature cannot
+cache a false miss. Cached footprints stay readable until expiry.
+The building form can request an explicit lookup to suggest coordinates.
 """
 from __future__ import annotations
 
@@ -47,12 +26,8 @@ NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
 USER_AGENT = f"OpenZEV/1.0 (+{settings.FRONTEND_URL})"
 REQUEST_TIMEOUT_SECONDS = 10
 
-# A geocode result is only accepted as a building if Nominatim tags it as
-# such, or its bounding box is small enough to plausibly be a single building
-# rather than a street, postal code area, or whole town (the kind of coarse
-# fallback match Nominatim returns for an incomplete/ambiguous address) — and
-# only if it actually resolved to a mapped polygon (an OSM way/relation), not
-# just a bare address point with no drawn footprint.
+# Require a polygon and either a building tag or a building-sized bounding
+# box. An incomplete address may resolve to an entire street or town.
 _BUILDING_ADDRESS_TYPES = {"building", "house"}
 _BUILDING_GEOMETRY_TYPES = {"Polygon", "MultiPolygon"}
 MAX_BUILDING_DIAGONAL_METERS = 150
@@ -61,9 +36,7 @@ CACHE_KEY_PREFIX = "geocode:building:"
 POSITIVE_CACHE_TIMEOUT_SECONDS = 180 * 24 * 60 * 60  # ~180 days
 NEGATIVE_CACHE_TIMEOUT_SECONDS = 7 * 24 * 60 * 60
 
-# Distinguishes "no match found" (cached) from "not looked up yet" (cache miss,
-# which cache.get() also reports as None) so a bad address is retried after the
-# shorter negative TTL instead of the long positive one.
+# Cache failed lookups separately so they expire sooner than successful ones.
 _NOT_FOUND = "not_found"
 
 
@@ -93,12 +66,9 @@ def _is_building_scale(result: dict) -> bool:
 
 
 def geocode_building_footprint(address_line1: str, postal_code: str, city: str) -> dict | None:
-    """Look up a building's real footprint polygon via Nominatim.
+    """Return a Nominatim GeoJSON Polygon or MultiPolygon in [longitude, latitude] order.
 
-    Returns the raw GeoJSON geometry (a ``Polygon`` or ``MultiPolygon``, in
-    the coordinate order GeoJSON always uses: ``[longitude, latitude]``), or
-    ``None`` if nothing resolved to an actual mapped building. Never raises —
-    a failed or imprecise match is treated the same as no match at all.
+    Return ``None`` for failed lookups and imprecise matches.
     """
     if not (address_line1.strip() and city.strip()):
         return None
@@ -159,12 +129,7 @@ def footprint_centroid(geometry: dict) -> tuple[float, float] | None:
 
 
 def warm_geocode_cache(address_line1: str, postal_code: str, city: str) -> None:
-    """Populate the cache for this address if it isn't already cached (hit or miss).
-
-    A no-op while ``FeatureFlag.PARTICIPANT_GEOCODING_ENABLED`` is off — see
-    the module docstring for why the flag is checked here and not inside
-    ``geocode_building_footprint``.
-    """
+    """Cache a footprint or a negative result only for uncached addresses when enabled."""
     if not FeatureFlag.is_enabled(FeatureFlag.PARTICIPANT_GEOCODING_ENABLED):
         return
 

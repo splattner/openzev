@@ -1,17 +1,10 @@
-"""Who an invoice is from and to, copied onto the invoice (#761).
+"""Snapshot the invoice issuer and recipient so later edits cannot change
+the names, addresses or bank details on an approved invoice (#761).
 
-Amounts, prices and the VAT rate have always been copied onto ``Invoice`` /
-``InvoiceItem`` when an invoice is generated. The issuer (name, address, IBAN,
-VAT number) and the recipient's address were not: the PDF read them live, so
-re-rendering a sent invoice showed whoever owned the ZEV *now*, their IBAN and
-the participant's *current* address.
-
-``Invoice.issuer`` and ``Invoice.recipient`` hold that copy. It is written when
-the invoice is generated, refreshed on every render while the invoice is a
-draft, written a last time on approval, and never touched again — so an
-approved, sent, paid or cancelled invoice always renders the same document.
-The PDF reads only the copy (``invoices.pdf``). The issuer is whoever held the
-issuer role on the invoice's ``period_end`` (``zev.parties.issuer_on``).
+Generation, draft renders and approval refresh ``Invoice.issuer`` and
+``Invoice.recipient``. The issuer is the party holding that role on
+``period_end``. After approval, renders reuse the stored copy. Older
+invoices missing a copy can fill it on first render.
 
 Schema (both plain JSON objects, every value a string unless noted):
 

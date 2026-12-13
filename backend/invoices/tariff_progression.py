@@ -1,27 +1,13 @@
-"""Combined per-kWh tariff progression (SPEC-2026-tariff-progression).
+"""Combine per-kWh tariffs over time (SPEC-2026-tariff-progression).
 
-For one ZEV and one energy type this adds up every per-kWh tariff that applies,
-over time, the way the invoice engine would price a kWh:
+For each energy type, group month, weekday and time ranges with the same
+combination of bands into a chart line (slot). Resolve bands as in billing
+with ``tariffs.periods.resolve_band``. Percentage tariffs use the simultaneous
+grid prices, and VAT follows ``Zev.vat_mode``. Report fixed fees separately.
 
-* band resolution is ``tariffs.periods.resolve_band``, the one rule shared with
-  the engine;
-* a percentage-of-energy tariff is a share of the grid tariffs' bands *at the
-  same time* (``invoices.engine._price_energy``);
-* VAT follows ``Zev.vat_mode`` and ``tariffs.pricing``.
-
-The summed price depends on when the energy is used, so the year is cut into
-cells (month, weekday, part of the day). Cells where the same combination of
-bands applies form a *slot*, and each distinct slot is a line in the chart.
-Fixed fees are returned separately and never added to the per-kWh total.
-
-A dynamic tariff has no bands, only a stored price per interval. It is included
-as a duration-weighted mean over each slot within each interval (a calendar
-month at most), which is what the engine's per-reading prices average to; a
-percentage tariff on a dynamic grid base takes its share of that mean the same
-way. Months with missing prices are reported, never silently averaged away.
-
-Nothing here touches the database beyond the tariffs, VAT rates and fetched
-prices of the request, each read once.
+Dynamic tariffs use the duration-weighted mean within each slot and interval
+(at most one calendar month), including in the percentage base. Report
+missing and partial price coverage alongside the estimates.
 """
 from __future__ import annotations
 

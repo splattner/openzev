@@ -4,21 +4,15 @@ Back up the whole instance, or a single community, to a local directory or to
 S3-compatible storage. Administrators manage backups under
 **Platform → Settings → Backup** (`/admin/system-settings?tab=backup`).
 
-> **Two kinds of restore.** One **community** can be brought back to the state of a
-> backup from this page — see [Restoring one community](#restoring-one-community).
-> A **whole instance** is restored from the server's command line — see
-> [Restoring an instance](#restoring-an-instance). Either way, check your backups
-> regularly (see [Verifying a backup](#verifying-a-backup)), and let them run by
-> themselves (see [Scheduling and keeping backups](#scheduling-and-keeping-backups)).
+> [Restore one community](#restoring-one-community) from the Backup tab.
+> [Restore a whole instance](#restoring-an-instance) from the server’s command
+> line. [Schedule regular backups](#scheduling-and-keeping-backups) and
+> [verify your archives](#verifying-a-backup).
 
-The Backup tab links to **System health** and **System activity**.
-The activity link opens the platform Audit tab filtered to system events;
-these include other system operations as well as backup and restore events.
-If backup status cannot load, use **Retry**. Destinations, Schedule, Jobs and
-Restore load independently and remain available. A failed status refresh
-keeps the last loaded status visible with a warning. If one of those sections
-cannot load, it says so in its own card with a **Retry** button rather than
-showing an empty list.
+**System health** shows the current status. **System activity** opens the
+platform audit log filtered to system events, including backups and restores.
+If a section fails to load, choose **Retry** in that section. Other sections
+stay available. A failed refresh leaves the last known status visible with a warning.
 
 The Destinations, Jobs and restore History tables offer sorting when there are
 at least two rows. Click a column header to sort; the first click on Status
@@ -29,26 +23,25 @@ order, while Jobs and History start with the newest first. Tables show up to
 
 ## What a backup contains
 
-A backup holds everything needed to rebuild what it covers:
+A whole-instance backup includes every community’s data plus the shared
+platform records.
 
-| Whole instance | One community |
+| Platform records | Community records |
 |---|---|
-| Accounts, API keys, passkeys and two-factor devices | The community's settings |
-| Regional settings, feature flags, VAT rates, OAuth providers | Participants and onboarding links |
-| PDF and email templates | Metering points and assignments |
-| Dynamic price series and their sources | Tariffs and their periods |
-| Every community, in full | Meter readings, import history |
-| Audit events that belong to no community | Invoices, their items, **their PDF files**, access links and email log |
-| Issued contracts whose community was deleted | Issued contracts |
-| | The community's audit trail |
+| Accounts, API keys, passkeys and two-factor devices | Settings, access grants, parties, roles, participants and onboarding links |
+| Regional settings, feature flags, VAT rates, OAuth providers | Buildings, metering points, roof planes and assignments |
+| PDF and email templates | Tariffs, price bands and one-off charges |
+| Dynamic price series and sources | Meter readings, held values and import history |
+| Audit events without a community | Supplementary sources and readings, analytics tokens |
+| Issued contracts whose community was deleted | Invoices, payments, credits, PDFs, access links and email history |
+| | Issued contracts, delivered documents and the community’s audit trail |
 
-Invoice PDFs are **files on disk**, not database rows. A plain database dump
-(`pg_dump`) does not include them, so a restore from a dump alone leaves every
-invoice pointing at a document that is not there. OpenZEV backups copy them in.
+OpenZEV copies invoice PDFs, credit PDFs and delivered files into the archive.
+A plain `pg_dump` omits files in the media volume.
 
-Not included, on purpose: short-lived login and verification tokens, sessions,
-generated annual-statement downloads (they expire after a day), and the
-encryption keys themselves.
+Backups exclude sessions, short-lived login and verification tokens,
+temporary export downloads, notifications, backup destinations, schedules
+and encryption keys. Keep the keys separately so you can restore the archive.
 
 ## Encrypt your backups
 
@@ -170,14 +163,13 @@ python manage.py openzev_backup --destination nightly --zev "Sonnenhof"
 The command warns on standard error when the archive will not be encrypted, prints
 the location, size and SHA-256 of the result, and exits non-zero on failure.
 
-A backup reads the database inside a single consistent snapshot, so it never
-contains a state that did not exist. It only takes a few minutes for large
-instances (millions of readings), and needs free disk space for one archive in the
-server's temporary directory — set `BACKUP_WORK_DIR` to put it elsewhere.
+The backup uses a consistent database snapshot. Reserve enough space for one
+archive in the server’s temporary directory or set `BACKUP_WORK_DIR` to use
+another directory.
 
 ## Verifying a backup
 
-A backup you have never checked is a hope, not a backup.
+Verify the archive after copying it to the storage you plan to restore from.
 
 **From the app:** press **Check** on a backup. It reads the stored file again — from
 the local directory, or by downloading it from S3 — and records the result on the
@@ -378,21 +370,16 @@ Take a backup of the current state first if there is any chance you want it.
 
 ### Practise it
 
-Restore a recent backup into a throwaway installation once, before you need to.
-Time it, and write down which keys you needed and where they were. A restore
-drill on a quiet afternoon is how you find out that the key was only ever on the
-server that is now gone.
+Practise restoring a recent backup on a disposable installation. Record how
+long it takes, which keys you need and where to find them if the original
+server is unavailable.
 
 ## Restoring one community
 
-Use this when one community has gone wrong — a bad import, a wrong bulk edit, a
-deleted community — and everything else is fine. It puts **that community** back
-to the state of a backup and leaves alone:
-
-- every **other community**,
-- every **account** — no user is created, changed or deleted, not a password, not
-  a two-factor device,
-- the **audit trail** — it is never rewritten; the restore itself is added to it.
+Restore one community after an import error, bulk edit or deletion.
+The restore preserves audit history and leaves other communities’ records
+in place. Check [how accounts are handled](#how-accounts-are-handled) before
+restoring a community with an issuer or representative.
 
 It works from **Platform → Settings → Backup → Restore a
 community**, and from the command line (below). You need a finished backup that
@@ -425,13 +412,20 @@ backup one.
 
 ### How accounts are handled
 
-A backup refers to people by an internal number that means nothing elsewhere, so
-a restore looks each person up **by email address** (then username) among today's
-accounts and links them again. Someone with no matching account is listed in the
-preview and left unlinked — a restore **never creates an account**. Who may
-manage the community is not restored either: an existing community keeps its
-managers, and a recreated one has none until an admin grants access in
+OpenZEV matches each person to an existing account by email, then by username
+if no email matches. Missing or ambiguous matches appear in the preview and
+stay unlinked. Restoring one community never creates accounts.
+
+Existing access grants stay in place. A recreated community starts without
+explicit grants. In either case, a restored **issuer** or **representative**
+role can give a linked account management access. Review the result under
 **ZEV Settings → People & access**.
+
+An account gaining management access needs an independent sign-in method or
+a pending invitation. If the preview flags a missing login, resolve it first.
+When OpenZEV protects a newly linked managing account, it removes credentials
+set up through participant links, ends sessions and revokes API keys and
+participant sign-in links across the account’s communities.
 
 ### What else to know
 
@@ -477,16 +471,13 @@ saved destination instead of `--path`. `--force` goes ahead past the
 
 ## What a backup does not do
 
-- **It is a snapshot, not a log.** Restoring returns things to how they were at the
-  moment the backup was taken; anything after that is lost. How often you back up
-  sets how much you can lose. If you need finer recovery than that, use your
-  database's own point-in-time recovery (WAL archiving with pgBackRest or wal-g) *in
-  addition*.
-- **It is not a substitute for testing a restore.** *Intact* means the file is
-  complete and unchanged, not that you know how to use it. See
-  [Practise it](#practise-it).
-- **The schedule and retention are instance settings, not part of a backup.** After a
-  whole-instance restore, add the destinations and switch the schedule on again.
+- **Recover changes since the backup.** The interval between backups determines
+  how much data you might lose. For finer recovery, add database point-in-time
+  recovery with WAL archiving, for example with pgBackRest or wal-g.
+- **Prove a restore will work.** An *Intact* result verifies the archive.
+  [Practise restoring it](#practise-it) before relying on it.
+- **Restore the backup schedule.** After a whole-instance restore, add the
+  destinations and enable scheduling and retention again.
 
 ## Settings reference
 

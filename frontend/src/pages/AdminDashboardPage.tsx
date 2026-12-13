@@ -10,10 +10,6 @@ import { Notice } from '../components/Notice'
 import { Link } from 'react-router-dom'
 import { Toolbar } from '../components/Toolbar'
 
-/**
- * `embedded` drops the page header (mounted as the Overview tab of the
- * admin hub since phase 3).
- */
 export function AdminDashboardPage({ embedded = false }: { embedded?: boolean }) {
     const { t } = useTranslation()
     const { data: stats, isLoading, error, isFetching, refetch } = useQuery({

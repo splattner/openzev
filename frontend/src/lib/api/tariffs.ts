@@ -159,11 +159,8 @@ export async function queueDynamicSourceFetch(id: string, backfill = false): Pro
 }
 
 /**
- * Re-probe this source's own endpoint to correct discovered capabilities
- * (notably `supports_backfill`) without touching its identity. The initial
- * probe can under-detect range support on a transient blip; identity fields
- * cannot be edited afterwards, so without this a wrongly-negative detection
- * had no way back except deleting and recreating the source.
+ * Refresh capabilities such as supports_backfill without changing the source identity. A
+ * transient failure can cause the first probe to miss range support.
  */
 export async function recheckDynamicTariffSource(
   id: string,

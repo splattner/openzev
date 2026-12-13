@@ -38,9 +38,7 @@
   font-size: 0.85rem;
 }
 
-/* Show-more and row-expansion buttons: a `button button-ghost button-compact`
-   (or the host's own row style) that says what it reveals, with a chevron that
-   turns over while aria-expanded is true. */
+/* Rotate the chevron with aria-expanded, including when the host supplies its own button style. */
 .disclosure-toggle {
   display: inline-flex;
   align-items: center;

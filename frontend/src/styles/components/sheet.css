@@ -1,6 +1,4 @@
-/* ── Sheets ─────────────────────────────────────────────────────────────────
-   One surface: white paper, a hairline, a soft corner. No floating shadows —
-   depth is for menus, dialogs and toasts. */
+/* Reserve shadows for overlays such as menus, dialogs and toasts. */
 .card,
 .table-card,
 .stat-card {
@@ -21,7 +19,6 @@
   padding: var(--sheet-pad-block) var(--sheet-pad-inline);
 }
 
-/* A form set straight into a sheet stacks its fields with breathing room. */
 .card > form {
   display: grid;
   gap: var(--space-16);
@@ -32,11 +29,8 @@
   justify-self: start;
 }
 
-/* A table fills its sheet edge to edge, as the line items fill the
-   documents' measure: the dark band meets the sheet's sides, and its top
-   too when the table opens the sheet. The outer columns keep the sheet's
-   inset, so their text still lines up with the sheet's title. Kept at low
-   specificity (:where) so a component's own layout can override it. */
+/* Extend tables to the sheet edges while aligning the outer columns with the title. Keep
+   specificity low with :where so individual tables can override the layout. */
 :is(.card, .table-card) > :where(table, .table-scroll, .data-table),
 :is(.card, .table-card) > :where(.page-stack, div:not([class])) > :where(table, .table-scroll, .data-table) {
   margin-inline: calc(-1 * var(--sheet-pad-inline));
@@ -95,9 +89,7 @@
   border-bottom-right-radius: calc(var(--radius-lg) - 1px);
 }
 
-/* A sheet's title: the documents' section heading (invoice page 3
-   `.section-title`). Also when a toolbar or a card header carries the title
-   beside the sheet's controls. */
+/* Match the invoice section title, including titles inside a toolbar or card header. */
 .section-title,
 :is(.card, .table-card) > :is(h2, h3):first-child,
 :is(.card, .table-card) > div:first-child:not([class]) > :is(h2, h3):first-child,
@@ -117,7 +109,6 @@
   font-size: var(--font-size-14);
 }
 
-/* Title and a control (a mode switch, a filter) on one line. */
 .card-header {
   display: flex;
   align-items: center;
@@ -160,8 +151,6 @@ select.select-compact {
   margin-bottom: 0.875rem;
 }
 
-/* Plain links in the workspace: forest, underlined at rest. */
-
 .content-main a:not([class]) {
   color: var(--interactive);
   font-weight: 600;
@@ -174,8 +163,7 @@ select.select-compact {
   color: var(--interactive-hover);
 }
 
-/* A link inside a sentence or beside a status, which colour and weight alone would not set apart from the
-   text around it (UI patterns §10.3 rule 11): underlined all the time. */
+/* Underline inline links so they remain identifiable without colour (UI patterns §10.3 rule 11). */
 .text-link {
   color: var(--interactive);
   font-weight: 600;
@@ -187,7 +175,6 @@ select.select-compact {
   color: var(--interactive-hover);
 }
 
-/* Context under a sheet's title, as under the document's section titles. */
 :is(.card, .table-card) > :is(h2, h3):first-child + p.muted,
 :is(.card, .table-card) > div:first-child:not([class]) > :is(h2, h3):first-child + p.muted {
   margin: -0.5rem 0 1rem;

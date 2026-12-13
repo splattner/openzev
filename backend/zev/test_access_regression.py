@@ -1,19 +1,8 @@
-"""Pins who sees and may change what, for accounts with one relationship (#761).
+"""Access regression tests across two communities (ADR 0027).
 
-#761 phase 1 rewrites access from a platform-wide role (``User.role`` plus
-``Zev.owner``) to per-ZEV grants and the union of an account's relationships
-(SPEC-2026-10-zev-access-grants, ADR 0027). Its first promise is that an
-account holding exactly one relationship — every account today — sees and can
-do exactly what it did before. This module records that behaviour *before* the
-rewrite, so every later step has to keep it green unchanged.
-
-The world: two communities with different owners. Alpha's owner is also a
-participant of Alpha (as self-setup creates them); a tenant is a participant of
-Alpha only; a guest relates to nothing. Expected sets are computed from the
-database ("everything in Alpha"), never hard-coded ids.
-
-When a later phase changes one of these answers on purpose, change the
-expectation here in the same PR and say why in a comment.
+Alpha's manager also participates in Alpha. The tenant only participates
+and the guest has no relationship. Derive expected rows from the database
+so the checks cover the entire community without relying on fixture IDs.
 """
 
 from datetime import date, datetime, timezone

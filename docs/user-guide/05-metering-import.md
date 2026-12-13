@@ -1,22 +1,14 @@
 # Metering Imports
 
-This guide covers importing metering (consumption and production) readings into OpenZEV.
-
 ## Import Overview
 
-OpenZEV supports two import pathways:
+- **CSV or Excel** — Upload the file and check the column mapping and preview. OpenZEV writes readings only after you confirm.
+- **SDAT-CH** — OpenZEV imports the ebIX XML file immediately. If it skips any data or encounters an error, the import protocol opens automatically.
 
-1. **CSV/Excel Files** — Column-mapped spreadsheets
-2. **SDAT-CH Format** — Swiss standard metering data exchange (ebIX XML)
-
-CSV imports use a **preview-first validation** workflow: you upload, review the
-column mapping and a preview (no data written yet), then confirm the import.
-SDAT-CH has **no preview step**: the file imports directly and an import
-protocol opens automatically when anything was skipped or failed. Every import creates a protocol accessible from the import history.
-
-Switching community or losing write access resets the import wizard and closes delete and overwrite confirmations. An import already started may still complete; its protocol remains available in that community’s history. A deletion already
-started can also finish in its original community; it leaves open dialogs in
-the newly selected community unchanged.
+Every import has a protocol in the import history. Switching communities or losing write
+access resets the wizard and closes delete and overwrite confirmations. An import or
+deletion already underway can finish in the original community without affecting dialogs
+in the new one.
 
 A disabled ZEV is read-only for its managers: CSV preview remains available, but
 CSV/Excel and SDAT-CH imports are rejected until an administrator re-enables
@@ -446,23 +438,21 @@ If you find errors in imported data:
 
 ## Deleting imports
 
-Use the **Delete import** trash icon on an eligible row to delete a single import.
-Single and bulk deletion remove eligible import logs plus all readings still
-linked to their batches, including held SDAT-CH values, then refresh metering
-data. **Imports that replaced billable or held values cannot be deleted**,
-because their previous values cannot be restored.
-Protected imports have no delete action; their protocol explains why.
-If a bulk selection includes a protected import, the entire deletion is rejected
-and nothing is removed. The bulk dialog lists the blocking protected imports
-(filename and creation time) and disables confirmation while any is included.
-To correct an overwrite import, upload corrected values
-with overwrite enabled; for SDAT-CH, request a newer correction delivery from
-your provider. Managers cannot delete imports from a disabled community.
-Period bulk-delete matches imports created from
-00:00 Swiss time on the first day up to midnight after the last day — the
-visible-count preview counts exactly the same imports. Deleting billable
-readings flags the affected invoices for review instead of changing them —
-see [Invoice Management](09-invoice-management.md#metering-corrections-on-issued-invoices).
+Select **Delete import** on a row to remove its log and all readings still linked to
+the batch, including held SDAT-CH values. Bulk deletion removes the same data for
+each selected import. Both refresh the metering data and flag affected invoices for
+[review](09-invoice-management.md#metering-corrections-on-issued-invoices).
+
+**Imports that replaced billable or held values cannot be deleted.** OpenZEV cannot
+restore the previous values. The protocol explains why the delete action is unavailable.
+To correct the readings, import the corrected values with overwrite enabled or request
+a newer SDAT-CH correction from your provider.
+
+- A single protected import blocks the entire bulk deletion. The dialog lists each
+  blocking file and its creation time. Exclude those imports to enable confirmation.
+- The preview and deletion both use the import creation date in Swiss time, including
+  the first and last days selected.
+- Managers cannot delete imports from a disabled community.
 
 ## Data Quality Checks
 
@@ -476,7 +466,7 @@ See [Metering Analysis](06-metering-analysis.md) for details.
 
 ## Generating Sample Data (CLI)
 
-For development, testing, or demo purposes, OpenZEV includes a management command to generate realistic metering data with proper daily patterns.
+Use the management command below to generate sample readings with daily consumption patterns.
 
 ### Usage
 

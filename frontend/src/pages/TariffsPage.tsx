@@ -176,8 +176,7 @@ export function TariffsPage() {
         return new Map((tariffs || []).map((tariff) => [tariff.id, tariff.name]))
     }, [tariffs])
 
-    // Energy and percentage-of-energy tariffs are the two modes that take
-    // bands (§4.1); the band form's owner lookup needs the broader list.
+    // Keep both band-based tariff modes available when resolving a band's parent version.
     const bandableTariffs = useMemo(() => {
         return tariffs.filter((tariff) => tariff.billing_mode === 'energy' || tariff.billing_mode === 'percentage_of_energy')
     }, [tariffs])

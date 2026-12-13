@@ -1,7 +1,5 @@
 # Troubleshooting
 
-Common issues and solutions for OpenZEV.
-
 ## General Issues
 
 ### Application Won't Start
@@ -46,7 +44,7 @@ Development stack (`docker-compose.dev.yml`) uses port 8001 instead.
 
 ## Authentication & Access
 
-### Can't Login
+### Can’t Sign In {#cant-login}
 
 | Symptom | Likely Cause | Solution |
 | --- | --- | --- |
@@ -63,15 +61,16 @@ Development stack (`docker-compose.dev.yml`) uses port 8001 instead.
 
 ### Forgot Password
 
-Choose **Forgot your password?** under the sign-in form and enter the email address of your
-account. If that account has a password, you receive a link that is valid for one hour and works
-once. Opening it lets you choose a new password; you are signed out on every device and then sign
-in again with it. If you use a second factor (authenticator app or passkey), you are still asked
-for it when you sign in: the reset never replaces it.
+Choose **Forgot your password?** and enter your account’s email address.
+Active accounts with a password or [independent access](11-roles-and-permissions.md#giving-a-participant-independent-access)
+can request a link. With independent access, you can also use this link to set your first password.
 
-The page answers the same whether or not the address has an account, so a mail that does not
-arrive means one of: the address has no account, the account has no password (see below), the
-mail is in spam, or a link was already sent in the last 15 minutes (use that one, or wait).
+The link works once and expires after **one hour**. Setting a new password
+signs you out on all devices. Sign in again with your new password and any
+required second factor.
+
+The confirmation is the same for every address. If no email arrives, check the
+address and your spam folder. Wait **15 minutes** before requesting another link.
 
 - **Participant-only accounts without a password:** ask a manager of the community to send the
   onboarding link again (**Participants → ⋯ → Send onboarding link**). It signs you in, and you
@@ -81,7 +80,7 @@ mail is in spam, or a link was already sent in the last 15 minutes (use that one
 
 ### "Unauthorized" / "403 Forbidden" Errors
 
-**Problem:** Accessing feature you shouldn't see (permission issue).
+**Problem:** You cannot open a page or perform an action.
 
 **Cause:** Your access to this community doesn't allow it (for example, you are a viewer).
 

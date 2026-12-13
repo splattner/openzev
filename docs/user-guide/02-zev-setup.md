@@ -1,7 +1,5 @@
 # ZEV Setup and Configuration
 
-This guide covers creating and configuring a ZEV energy community in OpenZEV.
-
 ## What is a ZEV?
 
 A ZEV or vZEV is a self-consumption community under Swiss energy law:

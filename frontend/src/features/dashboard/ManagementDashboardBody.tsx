@@ -177,7 +177,6 @@ export function ManagementDashboardBody({ interval, period, onPeriodChange, peri
                         <StatCard label={t('pages.dashboard.stats.exportedToGrid')} value={dashboardKwhFigure(summary.zev_totals.exported_kwh)} unit="kWh" />
                     </section>
                     {summary.zev_has_behind_meter_generation && <p className="muted">{t('behindMeter.zevNote')}</p>}
-                    {/* The own system's figures are on My energy system; this note stands where they used to be. */}
                     {showOwnBlock && (summary.own_gross_energy || wantsOwnEnergyData) && <OwnSystemNote period={period} />}
                     {summary.participant_stats.length > 0 && (
                         <EnergyFlowCard

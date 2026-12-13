@@ -3,14 +3,8 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 /**
- * The global `input, select { width: 100% }` rule is written for text fields.
- * Without an exclusion a checkbox inherits it, stretches across its flex row
- * and shoves its own label to the far right, where the label wraps onto two
- * lines (#490).
- *
- * jsdom does not lay out, but it does resolve the cascade for `width`, which
- * is the whole of the bug — so these assertions catch a regression without a
- * browser or a running stack.
+ * A full-width checkbox pushes its label across the row (#490). jsdom can verify the computed
+ * width even without a layout engine.
  */
 function control(type: string): HTMLInputElement {
     const input = document.createElement('input')

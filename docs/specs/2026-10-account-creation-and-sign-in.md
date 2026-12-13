@@ -224,14 +224,18 @@ into the attacker's account.
 ### 5.9 Recovery
 
 - **Forgot password** ([#1006](https://github.com/splattner/openzev/issues/1006)):
-  `POST /auth/password-reset/` emails a signed one-hour link to an active account with a usable
-  password, and `POST /auth/password-reset/confirm/` sets an independent password, clears
-  `must_change_password`, revokes all sessions and the account's onboarding and outstanding magic links, and mints no
-  session, so a second factor is still asked for at the next sign-in. Same neutral answer for every
-  address; per-address cooldown and per-IP throttle. Field-level detail:
-  [community and access §5.6d](2026-03-community-and-access.md#56d-password-reset).
-  Participant-only accounts without a password, OAuth-only and inactive accounts get no mail
-  and stay on their own recovery (links, provider). Reset links also expire on session revocation.
+  `POST /auth/password-reset/` sends a signed one-hour link to an active account
+  with an email address and either a usable password or a requirement to sign in
+  independently (`zev.services.requires_independent_login`). This includes an
+  invitee who activated the account but never chose a password. Participant-only
+  accounts without a password use sign-in links. Pending accounts need a
+  signup or invitation link. Every valid address receives the same response.
+  The per-address cooldown is 15 minutes. An IP throttle also applies.
+  `POST /auth/password-reset/confirm/` sets an independent password, clears
+  `must_change_password`, revokes all sessions and retires onboarding and magic
+  links. It starts no session. Any second factor still applies at the next
+  sign-in. Revoking sessions also invalidates outstanding reset links.
+  See [community and access §5.6d](2026-03-community-and-access.md#56d-password-reset).
 - Admins can reset a user's second factor (`DELETE /auth/users/<id>/mfa/`), which bumps the
   user's sessions. Recovery codes (ten, single use) are issued with the first factor.
 

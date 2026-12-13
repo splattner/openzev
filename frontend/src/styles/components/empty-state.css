@@ -1,5 +1,3 @@
-/* A blank sheet: dashed edge, centred message, the way forward below it. */
-
 .empty-state {
   display: grid;
   gap: 0.5rem;

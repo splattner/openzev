@@ -22,9 +22,8 @@ vi.mock('../src/lib/managedZev', () => ({
     useOptionalManagedZev: () => mockManagedZev(),
 }))
 
-// The owner's yearly download still goes through the live endpoint; the participant's documents are
-// what was issued to their inbox (#862). The inbox mock below forwards to these two so every document
-// request, and its abort signal, stays observable here.
+// Keep the live yearly download and the delivered inbox copies distinct. Forward inbox requests
+// to these mocks so the tests can inspect abort signals.
 vi.mock('../src/lib/api/invoices', () => ({
     downloadAnnualStatement: vi.fn(() => Promise.resolve(new Blob())),
     downloadFinancialSummary: vi.fn(() => Promise.resolve(new Blob())),

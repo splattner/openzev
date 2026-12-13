@@ -6,9 +6,8 @@ from . import access
 class BaseZevScopedPermission(BasePermission):
     """Per-ZEV access for the ZEV, participant and metering-point viewsets.
 
-    Viewing a ZEV's rows takes a manager or viewer grant (or a participant link,
-    where ``allow_participant_safe_methods``); changing them takes a manager
-    grant. ADR 0027, SPEC-2026-10-zev-access-grants §6.2.
+    Managers can edit and viewers can read. Participant links permit reads
+    only where ``allow_participant_safe_methods`` is enabled (ADR 0027).
     """
 
     allow_participant_safe_methods = False
@@ -30,15 +29,8 @@ class BaseZevScopedPermission(BasePermission):
         zev = self._get_zev(obj)
         if zev is None:
             return False
-        # A disabled ZEV is inert: its managers and viewers keep read-only
-        # access to whatever is under it (to check status, or pull the transfer
-        # archive) but writing to it again takes an admin — through
-        # ZevViewSet.enable or, later, a purge. This is the create-time
-        # counterpart of ZevScopedQuerySetMixin.assert_within_scope, which
-        # covers the same rule on POST (DRF never calls has_object_permission
-        # there). Not yet covered here: Tariff/TariffPeriod/Invoice/
-        # MeterReading use HasZevAccess, not this class; for those the
-        # scoping mixin's assert_target_not_disabled gives the same rule.
+        # DRF checks existing objects here. On create, assert_within_scope
+        # checks the destination ZEV instead.
         if zev.disabled_at is not None and request.method not in SAFE_METHODS:
             return user.is_admin
         if request.method not in SAFE_METHODS:
@@ -63,10 +55,7 @@ class BaseZevScopedPermission(BasePermission):
 
 
 class ZevManagementPermission(BaseZevScopedPermission):
-    # POST creates a ZEV (or imports an archive, which creates one) —
-    # admin-only, same as ``ZevViewSet.create``. DELETE is not a supported
-    # method on ``ZevViewSet`` at all (see its ``http_method_names``) — the
-    # only way to permanently remove a ZEV is disable, then purge.
+    # Custom actions such as disable override the admin-only POST rule.
     ADMIN_ONLY_METHODS = frozenset({"POST"})
 
     def has_permission(self, request, view):
@@ -76,21 +65,12 @@ class ZevManagementPermission(BaseZevScopedPermission):
             return request.user.is_admin
         return True
 
-    # has_object_permission's disabled-ZEV write block is inherited from
-    # BaseZevScopedPermission unchanged — a Zev object resolves to itself via
-    # _get_zev, so the same rule that protects a Participant/MeteringPoint
-    # row under a disabled ZEV also protects the Zev row itself.
-
 
 class ZevDisablePermission(BaseZevScopedPermission):
-    """Management only — deliberately without the inherited disabled-ZEV write
-    block.
+    """Let managers and admins reach the disable action even on a disabled ZEV.
 
-    ``disable``'s whole job is to act on a ZEV regardless of its current
-    state: calling it on an already-disabled ZEV is a 400 ("already
-    disabled") from the view, not a 403 from here. An owner is not being
-    denied permission to touch their own ZEV; the request is just redundant,
-    and the object-permission layer should not pre-empt that distinction.
+    The view reports a repeated request as 400 (already disabled). The usual
+    write check would reject it as 403 before the view runs.
     """
 
     def has_object_permission(self, request, view, obj):

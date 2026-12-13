@@ -190,13 +190,8 @@ class Zev(models.Model):
         blank=True,
         help_text="Additional agreements shown in the participation contract PDF.",
     )
-    # A retired ZEV, not a deleted one: nothing under it is touched. A
-    # timestamp rather than a boolean because *when* is what retention, the
-    # admin list and the audit trail all need, and it is the field a future
-    # purge guardrail keys off ("disabled for at least N days"). Null means
-    # active. Never set directly through ``ZevSerializer`` (see its
-    # ``read_only_fields``) — only through ``ZevViewSet.disable``/``enable``,
-    # so the admin-only rule on ``enable`` cannot be bypassed with a PATCH.
+    # Keep this read-only in ZevSerializer so PATCH cannot bypass the
+    # admin check on re-enabling a ZEV. Disabling preserves its records.
     disabled_at = models.DateTimeField(
         null=True, blank=True, db_index=True,
         help_text="When this ZEV was disabled. Null means active.",

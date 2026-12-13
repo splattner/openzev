@@ -25,13 +25,11 @@ export function VerifyEmailPage() {
     const [purpose, setPurpose] = useState<VerificationPurpose>('signup')
     const [errorMsg, setErrorMsg] = useState<string | null>(null)
 
-    // Set-password step state
     const [password, setPassword] = useState('')
     const [confirmPassword, setConfirmPassword] = useState('')
     const [pwLoading, setPwLoading] = useState(false)
     const [pwError, setPwError] = useState<string | null>(null)
 
-    // Create-ZEV step state
     const [zevForm, setZevForm] = useState<SelfSetupZevInput>({
         name: '',
         start_date: todayBusinessIso(),
@@ -48,7 +46,6 @@ export function VerifyEmailPage() {
     const [zevLoading, setZevLoading] = useState(false)
     const [zevError, setZevError] = useState<string | null>(null)
 
-    // Step 0: auto-verify on mount
     useEffect(() => {
         const token = searchParams.get('token') ?? ''
         if (!token) {
@@ -73,7 +70,6 @@ export function VerifyEmailPage() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [])
 
-    // Step 1: set password
     async function handleSetPassword(e: FormEvent) {
         e.preventDefault()
         if (password !== confirmPassword) {
@@ -98,7 +94,6 @@ export function VerifyEmailPage() {
         }
     }
 
-    // Step 2: create ZEV
     async function handleCreateZev(e: FormEvent) {
         e.preventDefault()
         setZevLoading(true)
@@ -288,9 +283,8 @@ export function VerifyEmailPage() {
                                 setZevForm((f) => ({ ...f, grid_operator: operator.name, grid_operator_elcom_id: operator.id }))
                             }
                             onApplyTariffUrl={() => {
-                                // No zev id exists yet during self-setup, so
-                                // GridOperatorSuggestion never offers the URL
-                                // step here — nothing to wire up.
+                                // Self-setup has no ZEV ID yet, so the operator suggestion
+                                // cannot offer a tariff URL.
                             }}
                         />
                     )}

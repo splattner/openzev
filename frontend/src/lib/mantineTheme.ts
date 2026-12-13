@@ -3,33 +3,13 @@ import { generatedTheme } from '../styles/generatedTheme'
 import { closePopupOnEscape } from './popupKeyboard'
 import { Z_POPOVER } from './zLayers'
 
-/**
- * Mantine theme: the generated design tokens, plus the overlay stacking fix.
+/** Mantine and FormModal both portal overlays to document.body. Keep all
+ * popup components above the modal so nested pickers remain usable.
+ * See z-layers.test.ts.
  *
- * Every Mantine overlay that can be opened from inside a `FormModal` has to be
- * lifted above it. Mantine's own default is 300, our modal is at 1000, and
- * both are portalled to `document.body` — so a dropdown opened inside a modal
- * rendered behind the thing that opened it, which is how the create-tariff
- * date picker became impossible to use.
- *
- * Set here rather than at each call site so a Select or Menu added later
- * inherits it instead of quietly reintroducing the bug. `z-layers.test.ts`
- * holds the list to this rule.
- *
- * Colors live in styles/generatedTheme.ts (generated from design/tokens.json),
- * never here. `fontFamily` must stay in the generated theme: Mantine's
- * stylesheet sets `body { font-family }` and would otherwise override
- * styles/base.css.
- *
- * Single-line fields share the field-token dimensions with native controls
- * (`design/tokens.json` → `fields`): the `Input` vars below set the box
- * height, value size, and radius from the same CSS variables the native
- * text-like input rule consumes, at every size — field sizing must not be
- * solved with per-field `size` props. `size` still drives the calendar,
- * dropdown options, and section icons, which keep their own sizing.
- * `InputWrapper` owns the label → input → description → error order plus
- * label/help typography. Only the default, neutral border is normalized;
- * Mantine retains ownership of focus, error, success, and disabled states.
+ * The generated theme supplies colours and the body font. Single-line fields
+ * share native control dimensions at every size. Mantine still sizes calendars,
+ * options and icons and controls focus, error, success and disabled states.
  */
 const overlay = { zIndex: Z_POPOVER }
 

@@ -177,7 +177,6 @@ def _build_energy_flow_svg(
     view_h = max(H_MIN, min(H_MAX, max_nodes * 44 + PAD_TOP + PAD_BOTTOM))
     usable_h = view_h - PAD_TOP - PAD_BOTTOM
 
-    # Compute unified scale
     scale = float("inf")
     for col in all_cols:
         if not col:

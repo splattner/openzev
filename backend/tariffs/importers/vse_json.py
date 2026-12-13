@@ -1,22 +1,11 @@
-"""
-Parser and mapper for the VSE/AES machine-readable tariff standard.
+"""Map a decoded VSE/AES tariff document to OpenZEV candidates.
 
-Since 2025 every Swiss grid operator must publish its grid-usage, energy,
-metering and public-authority tariffs machine-readably by 31 August (Art. 7b
-StromVV). The shape is defined in NNMV-CH 2025 Annex 10 and published as an
-OpenAPI 3.0.3 document; the OpenAPI definition is the normative one — the
-annex's example has already drifted from it — so this module validates
-against the OpenAPI shape but parses defensively, accepting the drifted
-spellings too (see ``_parse_iso_or_swiss_date`` and ``_price_of``).
+The OpenAPI schema is normative. Also accept variant spellings in the
+NNMV-CH 2025 Annex 10 example (see ``_parse_iso_or_swiss_date`` and ``_price_of``).
+``tariffs.importers.remote`` fetches documents and ``tariffs.importers.planner``
+compares the candidates with stored tariffs.
 
-The module is pure: it turns a decoded JSON payload into ``Candidate``
-objects describing the OpenZEV tariffs that *would* be created. Nothing here
-touches the database or the network — planning against existing tariffs lives
-in ``tariffs.importers.planner``, fetching in ``tariffs.importers.remote`` —
-so the mapping, which is the part that silently changes what participants are
-billed, can be tested on its own.
-
-Reference: https://tariffconverter.strom.ch/ch-electricity-tariffs-openapi.yml
+https://tariffconverter.strom.ch/ch-electricity-tariffs-openapi.yml
 """
 from __future__ import annotations
 

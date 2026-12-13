@@ -16,11 +16,8 @@ export function snapshotControls(root: HTMLElement): string {
 }
 
 /**
- * Whether the user has changed anything inside `ref` (SPEC-2026-10-ui-patterns §6.1).
- * No form has to report it: the controls are read at the first keystroke or
- * pointer press inside the element, and again when asked, so a prefilled or
- * late-loaded form counts as clean until the user touches it. Mantine's hidden
- * inputs carry the chosen value, so pickers count too.
+ * Snapshot controls on first interaction so prefilled and late-loaded values start clean.
+ * Include Mantine's hidden inputs to catch picker changes (UI patterns §6.1).
  */
 export function useUnsavedInput(ref: RefObject<HTMLElement | null>) {
     const baseline = useRef<string | null>(null)

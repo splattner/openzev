@@ -1,26 +1,17 @@
 # Connecting an AI Assistant
 
-OpenZEV can answer questions about your own data through an AI assistant —
-Claude Code, Claude Desktop, Cursor, n8n, or any other client that speaks the
-[Model Context Protocol](https://modelcontextprotocol.io) (MCP). Instead of
-clicking through the readiness cockpit, invoice detail, import logs and audit
-log yourself, you ask in plain language: *"Is Q2 ready to bill for ZEV
-Sonnenhof?"*, *"Why is this invoice higher than last quarter?"*, *"What went
-wrong in yesterday's import?"*
-
-The assistant sees exactly what your account can see in the API — nothing
-more — and every question it asks OpenZEV is recorded in the audit log.
+Ask an AI assistant about billing readiness, invoice changes or import
+errors using the [Model Context Protocol](https://modelcontextprotocol.io)
+(MCP). OpenZEV supports read-only queries from clients such as Claude Code,
+Claude Desktop, Cursor and n8n. Tools respect your community permissions
+and OpenZEV records tool calls in the audit log.
 
 ## Privacy note
 
-Enabling this feature lets the signed-in user send OpenZEV data — participant
-names, consumption figures, invoice amounts, audit history — to whichever LLM
-provider the assistant uses, which is very likely a third party outside
-Switzerland. Only enable it if that is acceptable for your community, and only
-give a key to an assistant you trust with that data.
-
-The MCP endpoint is **read-only** in this release: no tool can create,
-change, approve, send or delete anything.
+Your assistant may send participant names, consumption, invoice amounts
+and audit history to its model provider, possibly outside Switzerland.
+Check where the provider processes data and whether your community accepts
+that use before enabling MCP or sharing a key.
 
 ## Enabling it
 
@@ -34,16 +25,11 @@ can tell (`404`, whether or not they are signed in).
 
 ## Creating a key for the assistant
 
-The assistant authenticates the same way a script does — see
-[API Keys](16-api-keys.md) for the full picture. For an assistant:
-
-1. Open **Account → Tokens & keys**.
-2. Choose **New API key**.
-3. Give it a name that says what it's for — `claude-code-mcp` beats `key 3`.
-4. Tick **Read-only key**. Every tool in this release only reads, so a
-   read-only key loses nothing and keeps the credential's blast radius small
-   if it ever leaks.
-5. Choose **Create key** and copy the value shown — it is not shown again.
+1. Open **Account → Tokens & keys → New API key**.
+2. Give the key a descriptive name, such as `claude-code-mcp`, and set an expiry.
+3. Tick **Read-only key**. This allows all MCP tools while restricting what
+   the key can do elsewhere in the API.
+4. Choose **Create key** and copy the value. OpenZEV shows it only once.
 
 Only admins and accounts that manage or view a community can use the MCP
 endpoint. A participant's key is refused with `403`.
@@ -87,9 +73,7 @@ a header credential: `Authorization: Bearer ozv_3f9a1c04b7e2_kR8vN2pQ...`.
 
 ## What you can ask
 
-Once connected, the assistant has eleven tools. You do not need to know their
-names — asking a normal question is enough — but knowing what exists helps
-you phrase a better question:
+Ask a question in plain language. The assistant can use these tools.
 
 | Tool | Answers |
 | --- | --- |
@@ -105,62 +89,38 @@ you phrase a better question:
 | `live_energy` | What the ZEV produces and uses right now, how much is spare, which metering points report, and when production is expected to peak (only when live energy data is switched on; indicative, never billing) |
 | `audit_query` | Who did what, and when? |
 
-Example questions:
-
-- "List the ZEVs I have access to."
-- "Is the current period ready to bill for ZEV Sonnenhof?"
-- "Who are the current participants of ZEV Sonnenhof, and which meters do they have?"
-- "Find Anna Muster's invoices from this year."
-- "Explain invoice OZV-00013 — why did it go up from last quarter?"
-- "What errors came up in yesterday's metering import?"
-- "How much energy did ZEV Sonnenhof self-consume in August, by day?"
-- "Which participants used the most electricity last quarter, and how much of it was solar?"
-- "When in the day does Anna Muster use the most electricity, and how much of that is covered by solar?"
-- "Which metering points have gaps in the last 30 days?"
-- "How much is ZEV Sonnenhof producing right now, and is anything spare?"
-- "When is production expected to peak tomorrow?"
-- "Who approved invoices for ZEV Sonnenhof last week?"
+Try asking “Is Q2 ready to bill for ZEV Sonnenhof?”, “Why did invoice
+OZV-00013 increase from last quarter?” or “Which meters have gaps in the last
+30 days?”
 
 ## Limits
 
-- **Read-only.** No tool changes anything. A future release may add write
-  tools (approving or sending invoices) with an explicit confirmation step.
-- **No raw meter data.** Consumption is aggregated into monthly, daily or
-  (for up to a week) hourly buckets; the underlying 15-minute readings are not
-  exposed through MCP.
-- **Scoped to your account.** An assistant connected with a manager's key
-  sees only that manager's ZEVs — the same tenant isolation that protects the
-  REST API protects MCP, because MCP tools call the same REST endpoints
-  internally.
-- **Bearer-token clients only, for now.** The endpoint accepts a static API
-  key, not an OAuth login. Connectors that only support OAuth (such as
-  claude.ai's custom connectors) cannot connect yet.
-- **Lists are capped.** A question that would return hundreds of rows comes
-  back truncated with a note saying so — narrow the question (a shorter date
-  range, a specific participant) rather than asking for everything at once.
+- **Read-only.** The assistant cannot change records, approve or send invoices.
+- **Aggregated consumption.** Tools group readings by month, day or hour.
+  Hourly results cover up to one week. Raw 15-minute readings are unavailable.
+- **API key required.** Clients must support an API key in the `Authorization`
+  header (`Bearer` or `Api-Key`). OAuth-only clients cannot connect.
+- **Limited result sets.** For a truncated list, narrow the date range or
+  specify a participant.
 
 ## Revoking access
 
-Revoke the key the same way you would revoke any other API key: **Account →
-API keys → Revoke**. It takes effect on the assistant's next request. See
-[Revoking a key](16-api-keys.md#revoking-a-key) for the full picture,
-including how an administrator can revoke it on your behalf.
+Choose **Account → Tokens & keys → Revoke**. The assistant loses access on
+its next request. [An admin can also revoke the key](16-api-keys.md#an-administrator-can-revoke-your-key).
 
 ## Audit trail
 
-Every tool call the assistant makes is recorded in the audit log as an
-`mcp.tool.call` event, naming the tool, the arguments, the key that was used
-(by its prefix), and the ZEV it concerned (when the question named one you can
-see). The event is named *Abfrage durch KI-Assistent* (*AI assistant query*) and its details show the source *KI-Assistent* (`mcp`). To see exactly what an assistant
-looked at, open the platform audit log's **Technical filters** and enter the action code `mcp.tool.call` — or ask the
-assistant itself, since `audit_query` can answer that question too.
+OpenZEV records the tool, arguments, key prefix and, when available, the
+community in an `mcp.tool.call` event. Admins can filter the platform
+audit log by this action code under **Technical filters**. You can also
+ask the assistant to check the log with `audit_query`.
 
 ## Troubleshooting
 
 | Symptom | Cause |
 | --- | --- |
-| `404` on the endpoint | `mcp_server_enabled` is off — ask an administrator to enable it. The endpoint answers `404` to everyone while the flag is off, so this is the first thing to check. |
+| `404` on the endpoint | Ask an administrator to check `mcp_server_enabled`. |
 | `401` | Missing, wrong, revoked or expired key. Same causes as any other API key — see [API Keys → Troubleshooting](16-api-keys.md#troubleshooting). |
 | `403` | Your key's account manages or views no community (for example, it is only a participant), or its access was removed. Only admins, managers and viewers can use MCP. |
-| The assistant says a tool failed with "Permission denied" or "not found" | You (or the assistant) named a ZEV or invoice your account cannot see. This is the same scoping the REST API enforces — it is not a bug. |
+| The assistant says a tool failed with "Permission denied" or "not found" | Check the community or invoice ID and your access to that community. |
 | Answers feel stale | Ask the assistant to call the tool again — MCP calls always read live data, there is no caching layer of its own. |

@@ -1,16 +1,8 @@
-"""The compose files must agree on where the Postgres cluster lives.
+"""Keep PostgreSQL data visible across Compose stacks and major upgrades (#492).
 
-All four stacks share the named volume ``postgres_data``. When they mount it
-at different paths, each gets a cluster the others cannot see: starting one,
-then another, looks like the database was silently wiped, with nothing in the
-logs pointing at the cause (#492).
-
-The mount path alone is not enough. ``postgres:18-alpine`` defaults ``PGDATA``
-to ``/var/lib/postgresql/$PG_MAJOR/docker``, so the major version is baked into
-the path — if the cluster location is left implicit, the next major bump points
-at an empty directory and initdb builds a fresh cluster over a volume that
-still holds the old one. So ``PGDATA`` is pinned, and it has to sit *inside*
-the mount or the data is not on the volume at all.
+All four stacks must use the same mount for ``postgres_data`` and pin PGDATA
+inside it. The default path for Postgres 18 includes the major version.
+Changing that path can initialise an empty cluster beside the existing one.
 """
 
 from pathlib import Path

@@ -1,9 +1,6 @@
-"""Celery tasks for the export job lifecycle.
+"""Run export jobs and sweep expired files and stalled jobs.
 
-``run_export_job`` executes one claimed job; ``sweep_export_jobs`` deletes
-expired artifacts and recovers jobs a killed worker left ``running``. Sweeping
-runs on the beat schedule and opportunistically at the start of every job run,
-so deployments without a beat process still clean up while jobs execute.
+Each job also triggers a sweep so cleanup continues without Celery Beat.
 """
 
 import logging
@@ -28,11 +25,8 @@ _STALE_RUNNING_MESSAGE = (
     "The export did not finish. Prepare a new export to try again."
 )
 
-# ── Time budgets ────────────────────────────────────────────────────────────
-# These decorate the Celery task, so they must be import-time constants: a
-# soft limit at EXPORT_RUNNER_TIMEOUT_S and a hard limit a grace above it.
-# The sweep cutoffs sit above both so it never fails a job still within its
-# own limits (a lost ``queued`` job gets far longer than any backlog).
+# Celery reads these limits when the task is defined. Keep sweep cutoffs
+# above the hard limit and allow a longer wait for queued jobs.
 _RUNNER_SOFT_LIMIT_S = int(getattr(settings, "EXPORT_RUNNER_TIMEOUT_S", 1800))
 _RUNNER_HARD_GRACE_S = 900
 _RUNNER_HARD_LIMIT_S = _RUNNER_SOFT_LIMIT_S + _RUNNER_HARD_GRACE_S

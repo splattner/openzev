@@ -41,10 +41,8 @@ function firstProblem(error: unknown): string | undefined {
 }
 
 /**
- * Connect the free forecast.solar forecast to a producing metering point. There is nothing to sign in
- * to and nothing personal to consent to: only the plant's roof planes and the building's location,
- * rounded to about a kilometre, leave the instance. A plant without planes or location is refused
- * by the server with a message that says what to add first.
+ * Forecast.solar receives the roof planes and the building location rounded to about a
+ * kilometre. The server requires both before connecting.
  */
 export function ForecastConnectDialog({ holder, point, sources, onClose, onConnected, frame }: Props) {
     const { t } = useTranslation()

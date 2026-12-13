@@ -1,21 +1,11 @@
-"""Validity-window and civil-time helpers (dependency-free).
+"""Validity windows and business-calendar dates (ADR 0026).
 
-These predicates express ``valid_from``/``valid_to`` overlap and the
-conversions between civil dates and stored instants. They deliberately live
-outside :mod:`allocation.read_model`, which imports ``zev``/``metering``
-models: model layers (``accounts``, ``tariffs``, ``zev``) need the predicates
-in ``clean()``/query code, and importing them from the read model would force
-deferred imports to dodge app-loading cycles. This module depends only on
-Django's settings and ORM expressions and the stdlib, so every consumer
-imports it at module level.
+Keep model imports out of this module so model validation can use the
+predicates during app loading without importing ``allocation.read_model``.
 
-Timestamps are stored as UTC instants; every calendar question — which day,
-hour, weekday or month a reading belongs to, where a billing period starts —
-is answered in the business timezone, ``settings.TIME_ZONE``
-(Europe/Zurich). This module is the one place that converts between the two
-(ADR 0026). A civil day runs from local midnight to the next local midnight,
-so it is 23, 24 or 25 hours long: never add ``timedelta(days=1)`` to an
-instant to reach the next day.
+Stored instants are UTC. Resolve calendar questions in ``settings.TIME_ZONE``
+(Europe/Zurich). Consecutive local midnights can be 23, 24 or 25 hours
+apart, so advance the civil date before converting it to an instant.
 """
 
 from datetime import date, datetime, timedelta, timezone

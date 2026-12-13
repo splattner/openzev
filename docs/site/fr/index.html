@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenZEV</title>
-<meta name="description" content="Plateforme open source pour exploiter et facturer les (v)RCP suisses — des données de compteur au quart d’heure jusqu’à la QR-facture payée.">
+<meta name="description" content="Logiciel libre de facturation pour les RCP et RCP virtuels en Suisse. Importez les relevés, répartissez l’électricité solaire et envoyez des QR-factures.">
 <link rel="canonical" href="https://www.openzev.ch/fr/">
 <link rel="alternate" hreflang="de" href="https://www.openzev.ch/">
 <link rel="alternate" hreflang="fr" href="https://www.openzev.ch/fr/">
@@ -13,7 +13,7 @@
 <link rel="alternate" hreflang="x-default" href="https://www.openzev.ch/">
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
 <meta property="og:title" content="OpenZEV">
-<meta property="og:description" content="Plateforme open source pour exploiter et facturer les (v)RCP suisses — des données de compteur au quart d’heure jusqu’à la QR-facture payée.">
+<meta property="og:description" content="Logiciel libre de facturation pour les RCP et RCP virtuels en Suisse. Importez les relevés, répartissez l’électricité solaire et envoyez des QR-factures.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://www.openzev.ch/fr/">
 <meta property="og:locale" content="fr_CH">
@@ -48,12 +48,12 @@
       <div>
         <p class="eyebrow">Open source · RCP &amp; vRCP suisses · <span class="nowrap">auto-hébergé</span> · AGPL-3.0</p>
         <h1>Des données de compteur au quart d’heure à la <em>facture payée</em>.</h1>
-        <p class="hero-lede">Importez les courbes de charge, répartissez le solaire entre les participant·e·s par intervalle de 15 minutes, valorisez-le selon vos tarifs et envoyez une QR-facture. Je l’ai écrit pour facturer mon propre RCP, et je le publie au cas où il serait utile pour le vôtre.</p>
+        <p class="hero-lede">Importez les courbes de charge, répartissez l’électricité solaire entre les participants par quart d’heure, appliquez vos tarifs et envoyez des QR-factures.</p>
         <div class="cta-row">
           <a class="btn btn-primary" href="#quickstart">Démarrer en une commande</a>
           <a class="btn btn-ghost" href="https://github.com/splattner/openzev">Code source sur GitHub</a>
         </div>
-        <p class="selfhost"><b>Pas un service hébergé.</b> Conçu pour un usage personnel et pour les adeptes de l’auto-hébergement qui aiment exploiter leur propre pile. Ni inscription ni abonnement : vous faites tourner OpenZEV sur votre propre serveur, et vos données y restent.</p>
+        <p class="selfhost"><b>Auto-hébergement.</b> Vous installez OpenZEV sur votre serveur, sans abonnement ni inscription auprès du projet.</p>
       </div>
 
       <div class="flow-card">
@@ -103,7 +103,7 @@
           <span><i class="swatch" style="background:#62c8ff"></i>Échange avec le réseau</span>
           <span><i class="swatch" style="background:#2f7a4d"></i>Production</span>
         </div>
-        <p class="flow-note">La même répartition que celle du moteur de facturation — <code class="mono">min(production, consommation)</code> par intervalle de 15 minutes — sert de base à chaque ligne de facture.</p>
+        <p class="flow-note">Chaque quart d’heure, OpenZEV calcule la quantité d’électricité solaire consommée sur place avec <code class="mono">min(production, consommation)</code>.</p>
       </div>
     </div>
 
@@ -123,14 +123,14 @@
     <div class="sec-head">
       <p class="eyebrow">Ce qu’il fait</p>
       <h2>Mesures, tarifs, facturation, documents</h2>
-      <p>Facturer un RCP pour un mois est facile. Cela se complique quand le tarif de l’an dernier doit continuer d’exister, quand une personne partie en mars doit être facturée jusqu’en mars, et quand la facture doit être telle qu’un voisin l’accepte sans demander le tableur qui se cache derrière.</p>
+      <p>OpenZEV applique les tarifs et les affectations des points de mesure en vigueur pendant la période facturée. Chaque facture détaille le calcul du montant dû.</p>
     </div>
 
     <div class="features">
       <article class="feature wide">
         <span class="eyebrow">Mesures &amp; imports</span>
         <h3>CSV, Excel et SDAT-CH</h3>
-        <p>Les formats que les gestionnaires de réseau suisses envoient réellement, plus tout ce que votre propre compteur exporte.</p>
+        <p>Vérifiez les relevés de votre compteur ou de votre gestionnaire de réseau avant de les importer.</p>
         <ul>
           <li>CSV et Excel avec mappage des colonnes configurable, plus SDAT-CH pour les échanges avec le gestionnaire de réseau</li>
           <li>Validation avec aperçu et protocole d’import ligne par ligne</li>
@@ -154,28 +154,28 @@
       <article class="feature">
         <span class="eyebrow">Documents</span>
         <h3>Factures, décomptes et contrats</h3>
-        <p>Les factures sont générées en PDF/A-3b avec section de paiement QR et passent par les statuts brouillon, approuvée, envoyée, payée. Une annulation conserve le document et son numéro au lieu de supprimer la ligne. Les décomptes annuels et les contrats de participation sortent du même moteur de rendu, et chaque version émise est conservée telle qu’elle a été envoyée.</p>
+        <p>Validez et envoyez les factures PDF/A-3b avec section de paiement QR, puis enregistrez les paiements. Les factures annulées gardent leur numéro. OpenZEV conserve aussi les décomptes annuels et les contrats de participation émis.</p>
       </article>
 
       <article class="feature">
         <span class="eyebrow">Communauté</span>
-        <h3>Rôles, périmètre et dates de déménagement</h3>
-        <p>Les administrateurs, les propriétaires du RCP et les participants ont chacun leur propre vue des mêmes données. Les affectations entre participants et points de mesure portent des dates de validité : une personne qui déménage le 15 mars est facturée jusqu’au 15 mars.</p>
+        <h3>Accès et déménagements</h3>
+        <p>Pour chaque RCP, vous définissez qui le gère, qui consulte ses données et qui accède uniquement à ses propres relevés. Une affectation qui se termine le 15 mars inclut les relevés de cette journée.</p>
       </article>
 
       <article class="feature">
         <span class="eyebrow">Planification</span>
-        <h3>La faisabilité avant de se lancer</h3>
-        <p>Estime les économies, le délai de récupération, le ROI et la VAN d’une communauté en projet. Si vous en exploitez déjà une, le calcul peut être prérempli à partir de ses participants et de l’autoconsommation mesurée.</p>
+        <h3>Estimer les coûts et les économies</h3>
+        <p>Estimez les économies, le délai de récupération, le rendement et la valeur actuelle nette. Pour un RCP existant, reprenez les participants et l’autoconsommation mesurée.</p>
       </article>
 
       <article class="feature wide">
         <span class="eyebrow">Exploitation</span>
         <h3>Conçu pour être exploité par une seule personne</h3>
         <ul>
-          <li>Journal d’audit de toutes les actions privilégiées, limité à ce que vous avez le droit de voir</li>
+          <li>Journal d’audit accessible avec les droits de gestion ou de consultation</li>
           <li>Envoi d’e-mails asynchrone avec historique par facture et nouvelle tentative</li>
-          <li>Clés d’API pour les scripts, en lecture seule et avec leur propre quota de requêtes</li>
+          <li>Clés d’API pour les scripts, avec option de lecture seule et quota de requêtes distinct</li>
           <li>Export ou transfert d’une communauté entière entre instances sous forme d’archive versionnée</li>
         </ul>
       </article>
@@ -243,15 +243,15 @@
   <div class="wrap">
     <div class="sec-head">
       <p class="eyebrow">Démarrage rapide</p>
-      <h2>Trois façons de l’exploiter</h2>
-      <p>Choisissez celle qui correspond à l’endroit où vous voulez l’héberger. Les trois récupèrent des images prêtes à l’emploi depuis GHCR.</p>
+      <h2>Trois façons de lancer OpenZEV</h2>
+      <p>Les commandes de démo et de Docker Compose ci-dessous construisent les images OpenZEV localement. Le chart Helm utilise des images préconstruites.</p>
     </div>
 
     <div class="paths">
       <article class="path">
         <span class="eyebrow">Essayer</span>
         <h3>Communauté de démo</h3>
-        <p>Démarre la pile et crée une communauté complète — participants, compteurs, tarifs et relevés — pour avoir quelque chose à regarder.</p>
+        <p>Testez la facturation avec des participants, des compteurs, des tarifs et des relevés fictifs. Utilisez uniquement des données de démonstration.</p>
 <pre><span class="c"># cloner, puis :</span>
 <span class="p">scripts/start-demo-environment.sh</span>
 
@@ -314,9 +314,9 @@
     </dl>
 
     <div class="note">
-      <h3>À lire avant de facturer quelqu’un avec</h3>
-      <p>J’ai construit OpenZEV pour gérer mon propre RCP, et je le partage tel quel, sans garantie. Il convient aux personnes qui aiment exploiter leur propre pile. Vérifiez vos imports, vos tarifs et vos factures avant qu’elles n’atteignent un participant : la responsabilité de ce que disent les chiffres reste la vôtre.</p>
-      <p>Il est aussi construit avec beaucoup d’assistance par IA, jusqu’aux spécifications, aux ADR et à la documentation utilisateur. Certains choix sembleront peu conventionnels à une équipe expérimentée. C’est le compromis que j’ai fait : le projet est optimisé pour l’apprentissage, l’expérimentation et l’exploitation d’un vrai RCP, plutôt que pour les processus d’entreprise.</p>
+      <h3>Avant d’envoyer votre première facture</h3>
+      <p>J’ai créé OpenZEV pour gérer mon propre RCP et je le partage tel quel, sans garantie. Il vous appartient de vérifier les imports, les tarifs et les factures avant l’envoi.</p>
+      <p>J’utilise l’IA pour m’aider à rédiger le code, les spécifications, les décisions d’architecture et le guide. Ce projet me permet d’apprendre et d’expérimenter tout en gérant un RCP.</p>
     </div>
   </div>
 </section>

@@ -1,9 +1,4 @@
-"""The per-ZEV access grant model and the helpers that read it (#761, spec §4–§5).
-
-Nothing reads grants for access yet (that is step 4 of the rollout); this pins
-the model, the helpers and ``grant_manager``, which makes the account that creates
-or imports a ZEV its manager (``Zev.owner`` is gone, ADR 0028).
-"""
+"""Per-ZEV access grants, relationship lookups and manager assignment (#761)."""
 
 import io
 from datetime import date, timedelta

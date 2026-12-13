@@ -1,14 +1,6 @@
-"""Unit tests for the shared allocation service (ADR 0013).
+"""Check local consumption and production splits as arithmetic (ADR 0013).
 
-``split_consumption`` and ``split_production`` decide how a community's solar
-output is divided between its members. They were previously inline in
-``generate_invoice`` and reachable only by building a ZEV, participants,
-metering points, assignments, readings and tariffs — which is why the awkward
-cases below had no coverage at all.
-
-The end-to-end behaviour is pinned separately in
-``invoices/test_engine_allocation.py``; these are the same rules stated as
-arithmetic.
+``invoices/test_engine_allocation.py`` covers the same rules through billing.
 """
 
 import datetime

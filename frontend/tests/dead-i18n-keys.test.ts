@@ -4,25 +4,13 @@ import { join, resolve } from 'node:path'
 import { en } from '../src/i18n/locales/en'
 
 /**
- * No dead i18n keys: every key defined in the locale files must be reachable
- * from code. Dead keys accumulate silently after redesigns (the invoice
- * detail and management-page rewrites left whole `col.*` families behind)
- * and every locale must carry them forever — locale parity makes a dead key
- * a 4× maintenance tax.
+ * Check locale keys against source, tests, screenshots and the backend field catalog. Accept
+ * exact matches, i18next plural variants and keys with a dynamic translation prefix, including
+ * template literals passed through variables.
  *
- * Liveness rules, in order:
- * 1. exact key string in the corpus (src + tests + screenshots, minus locales,
- *    plus the backend field-catalog keys)
- * 2. i18next plural fallback: strip _one/_other/…, retry exact
- * 3. dynamic: the key extends the literal head of a real dynamic call site
- *    — t(`prefix.${expr}`) — directly or via a variable assigned a template
- *    literal that is later passed to t().
- *
- * Prefixes are full literal heads only (never shorter ancestors): rescuing
- * `auth.` from `auth.oauth.errors.${code}` would keep the whole auth tree
- * alive. When this test fails, delete the listed keys from ALL FOUR locales
- * (or, if a key is actually used, make the call site static so rule 1
- * catches regressions).
+ * Use the full literal prefix of each dynamic call. Shortening auth.oauth.errors. to auth. would
+ * hide unrelated dead keys. Remove unused keys from every locale or make a missed usage
+ * explicit.
  */
 
 const ROOT = resolve(__dirname, '..')
@@ -65,9 +53,8 @@ function addPrefixes(literalHead: string): void {
     const p = literalHead.endsWith('.') ? literalHead : `${literalHead}.`
     dynamicPrefixes[p] = true
 }
-// direct: t(`prefix.${expr}`) — tolerate TS casts and t options after the
-// template. Word-boundary before t( so test(/post( in e2e specs don't feed
-// URL paths in as prefixes; heads must be key-shaped (lowercase dot path).
+// Match direct calls with optional casts and translation options. Require a word boundary and a
+// key-shaped prefix to exclude URL paths in test() and post().
 const KEY_HEAD = /^[a-z][a-zA-Z0-9]*(\.[a-zA-Z0-9_]+)*\.?$/
 for (const m of corpus.matchAll(/(^|[^a-zA-Z0-9_])t\(`([^`]*?)\$\{[^}]*\}[^`]*`[^)]*\)/g)) {
     if (KEY_HEAD.test(m[2])) addPrefixes(m[2])
@@ -105,9 +92,7 @@ function isLive(key: string): boolean {
 
 describe('i18n locale keys', () => {
     it('are all reachable from code (no dead keys)', () => {
-        // The backend catalog regex above must keep parsing real keys; a
-        // catalog reformat that silently yields zero matches would otherwise
-        // turn every catalog key dead without a loud failure.
+        // Catch catalog format changes before they mark every backend key as unused.
         expect(backendKeys.length).toBeGreaterThan(100)
         const dead = localeKeys().filter((k) => !isLive(k))
         expect(dead).toEqual([])

@@ -98,8 +98,7 @@ vi.mock('../src/pages/ParticipantOnboardingPage', () => ({ ParticipantOnboarding
 vi.mock('../src/pages/MagicSignInPage', () => ({ MagicSignInPage: marker('sign-in') }))
 vi.mock('../src/pages/PublicInvoicePage', () => ({ PublicInvoicePage: marker('public-invoice') }))
 vi.mock('../src/pages/NotFoundPage', () => ({ NotFoundPage: marker('not-found') }))
-// Hub shells (phase 3) render their first panel; the embedded page mocks
-// above carry the markers.
+// The embedded page mocks supply the route markers.
 vi.mock('../src/pages/BillingHubPage', () => ({ BillingHubPage: marker('billing-hub') }))
 vi.mock('../src/pages/AdminOverviewHubPage', () => ({ AdminOverviewHubPage: marker('admin-overview-hub') }))
 vi.mock('../src/pages/AdminAccountsHubPage', () => ({ AdminAccountsHubPage: marker('admin-accounts-hub') }))

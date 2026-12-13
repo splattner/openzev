@@ -1,4 +1,4 @@
-/** Platform role: an administrator, or not. Access to a community comes from `memberships` (#761). */
+/** Community access comes from memberships unless the account is a platform admin. */
 export type UserRole = 'admin' | 'user'
 
 export interface ImpersonationResult {
@@ -14,13 +14,12 @@ export interface User {
     last_name: string
     role: UserRole
     must_change_password: boolean
-    /** Account-level default community (ZEV id), always present; null = first managed by name. */
+    /** A null preference falls back to the first selectable community by name. */
     preferred_zev: string | null
     /** From /auth/me: whether this account has a usable password. */
     has_usable_password?: boolean
     can_change_email?: boolean
     password_recovery_expires_at?: string | null
-    /** Present when this session is an impersonation session. */
     impersonated_by?: User
     /** From /auth/me: every community the account relates to (#761). */
     memberships?: Membership[]
@@ -28,12 +27,13 @@ export interface User {
     may_create_zev?: boolean
 }
 
-/** Per-ZEV access an account holds through a grant (#761). */
+/** Community access can come from a grant or an active managing role. */
 export type ZevAccessRole = 'manager' | 'viewer'
 
-/** One manager or viewer grant on a ZEV, as the access API returns it (#761).
- * Entries with `source: 'role'` are not grants: the account manages the ZEV
- * because its party is issuer or representative (read-only, ends with the role). */
+/**
+ * The access API includes read-only entries for management through an issuer or representative
+ * role. These entries expire with the role.
+ */
 export interface ZevAccessGrant {
     id: string
     zev: string
@@ -72,7 +72,10 @@ export interface MembershipParticipant {
     live: boolean
 }
 
-/** One community an account relates to: its grant there and its participant rows (/auth/me and the admin accounts list). */
+/**
+ * Effective community access, managing roles and linked participations from /auth/me or the
+ * admin account list.
+ */
 export interface Membership {
     zev: string
     zev_name: string
@@ -155,9 +158,7 @@ export interface AppSettingsInput {
     analytics_min_participants_for_aggregate?: number | null
 }
 
-/** Admin-only platform health snapshot (nav-regroup phase 3):
- * every probe is best-effort — "unknown" means the probe could not run
- * (e.g. no broker in this environment), not that the system is broken. */
+/** An unknown probe result means the check could not run. It does not establish an outage. */
 export type SystemHealthStatus = 'ok' | 'degraded' | 'unknown'
 
 export interface SystemHealth {
@@ -314,7 +315,10 @@ export interface ZevInput {
 }
 
 export interface ZevOwnerInput {
-    /** Id of an existing account to make the owner; its name and email are then used as they are and `username`, `first_name`, `last_name` and `email` are ignored. */
+    /**
+     * For an existing account, the wizard uses the stored name and email and ignores the
+     * submitted identity fields.
+     */
     account?: number
     username?: string
     title?: 'mr' | 'mrs' | 'ms' | 'dr' | 'prof' | ''
@@ -574,7 +578,7 @@ export interface ZevWizardResult {
     owner: {
         id: number
         username: string
-        /** `null` when an existing account was made the owner: nothing was created, so there is nothing to hand over. */
+        /** Existing accounts keep their credentials and receive no temporary password. */
         temporary_password: string | null
         existing_account: boolean
     }
@@ -1778,9 +1782,7 @@ export interface EmailLog {
     created_at: string
 }
 
-// ---------------------------------------------------------------------------
-// Readiness / attention (nav-regroup phase 2)
-// ---------------------------------------------------------------------------
+// Readiness and attention
 
 export type ReadinessStepKey =
     | 'metering'
@@ -1955,11 +1957,8 @@ export interface ReadinessPeriod {
     setup?: ReadinessSetupBlock | null
 }
 
-/**
- * Cross-period attention items only (nav-regroup phase 2, spec §7): the types
- * the readiness cockpit cannot show as steps. Overview groups them by period
- * or into community notices; tariff/metering/assignment gaps and setup state are readiness
- * concerns and are not emitted here.
+/** Cross-period notices for Overview. Metering, tariff and assignment gaps
+ * appear in the readiness steps instead.
  */
 export type AttentionItemType = 'email_failed' | 'invoice_overdue' | 'participant_validity'
 

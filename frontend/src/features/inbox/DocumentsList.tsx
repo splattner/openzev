@@ -51,10 +51,8 @@ function AmountCell({ document, currency = true }: { document: DeliveredDocument
 }
 
 /**
- * Where a document stands: what a participant needs to know about an invoice (due, overdue, paid, and a
- * warning while a reading correction is open), what is left of a credit note and where it was set off,
- * and for everything else whether it was replaced or withdrawn. Read live from the invoice or credit
- * note; the file itself is the copy that was delivered.
+ * Read invoice status, open reading corrections and remaining credit from live records. The
+ * downloaded file stays as delivered, even after replacement or withdrawal.
  */
 function StatusCell({ document }: { document: DeliveredDocument }) {
   const { t } = useTranslation()
@@ -99,11 +97,7 @@ function hasStatus(document: DeliveredDocument): boolean {
   return !!(document.invoice_figures || document.credit_figures || documentStanding(document))
 }
 
-/**
- * What was delivered to the account: a sheet like the other lists (the same table and header as the
- * manager's *Documents* page), newest first; a small card per document on a phone. Invoices and credit
- * notes carry their amount and where they stand.
- */
+/** List deliveries newest first, with balances and status for invoices and credit notes. */
 export function DocumentsList({ documents, showCommunity }: { documents: readonly DeliveredDocument[]; showCommunity: boolean }) {
   const { t } = useTranslation()
   const { settings } = useAppSettings()

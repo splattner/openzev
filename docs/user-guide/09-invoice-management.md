@@ -1,37 +1,31 @@
 # Invoice Management
 
-This guide covers generating, reviewing, and managing invoices for participants.
-
 ## Billing Work by Period (Overview)
 
-The manager **Overview** groups billing work into one card per period, oldest
-open period first. Each card shows the period status, the server-selected next
-action, overdue invoices and failed deliveries, and any additional warnings.
-Gold text highlights items to review: corrected meter data, data gaps, outdated
-drafts, charges without a recipient, overdue payments and participant validity
-notices. Red highlights delivery failures, missing tariff coverage, unassigned
-readings, and generation conflicts. Routine steps such as approval and sending
-stay neutral.
-Open **Checked and complete** to view completed checks.
-Open **Period details** to see the remaining workflow steps and invoice alerts.
-Steps that open an actionable page link to
-it; a step that merely waits on an upstream one has no link. Data problems
-never block generation — they appear as warnings. When locked invoices from an
-earlier interval overlap the period (for example, paid monthly invoices under a
-new quarterly rhythm), the card shows a generation conflict with a link to the
-blocking invoices instead of offering generation. A draft that reaches past the
-period also blocks it: regenerate the draft's full period, or delete it.
+The manager **Overview** shows one card per billing period, oldest open period first.
+Each card shows the status, next action and any warnings.
 
-Period resolution and step completion are separate: a period counts as open
-when it holds a draft or
-approved invoice, or a billable participant (active with a meter assignment)
-with no invoice — a partial batch generation therefore keeps the period open
-even after those invoices are sent. The later steps are trailing states, not
-gates: approve/send/pay track the period's active invoices, so an older
-period can be fully sent yet still show an unpaid payments step or an
-unresolved failed delivery. Cancelled invoices are withdrawn and count neither for nor against any
-step — but one still counts as an existing invoice, so it suppresses the
-missing-invoice prompt for its participant until the operator regenerates it.
+- **Gold** flags corrected readings, data gaps, outdated drafts, charges without a
+  recipient, overdue payments and participant validity issues.
+- **Red** flags delivery failures, missing tariff coverage, unassigned readings and
+  generation conflicts.
+- Approval and sending use neutral text.
+
+Open **Checked and complete** for finished checks or **Period details** for remaining
+steps and invoice alerts. Follow a step’s link to act on it. Steps that depend on
+earlier work have no link.
+
+If a locked invoice overlaps the period, the card links to the blocking invoice.
+This can happen when you switch to quarterly billing after issuing monthly invoices.
+A draft extending beyond the period also blocks generation. Regenerate the draft’s
+full period or delete the draft.
+
+A period stays open while it has a draft or approved invoice, or an eligible
+participant without an invoice. Sending only part of a batch can therefore leave
+the period open. A fully sent period can still show unpaid invoices or failed deliveries.
+
+Cancelled invoices do not count towards step completion. They still suppress the
+missing-invoice prompt for that participant.
 
 A community created mid-period has no partial first period: billing periods
 align to the calendar, so the first billable one starts at the next aligned

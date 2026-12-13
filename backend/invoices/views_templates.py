@@ -1,8 +1,4 @@
-"""Admin PDF and email template APIs.
-
-ZEV owners may read the invoice-email fallback; other reads and all mutations
-require admin access. Routes are defined in ``invoices/urls.py``.
-"""
+"""Admin PDF and email template APIs."""
 
 import hashlib
 import logging
@@ -118,14 +114,7 @@ def _is_stale(record, template_name: str) -> bool:
 
 
 class _AdminTemplateView(APIView):
-    """Base class for admin-only template endpoints.
-
-    ``EmailTemplateView`` overrides :meth:`get_permissions` for invoice-email
-    GET so ZEV owners can read their global fallback. Subclasses that want a DENIED audit
-    event when a non-admin is turned away override :meth:`denial_audit`; the
-    event is then written for them, rather than by a hand-rolled permission
-    check in each handler.
-    """
+    """Require admin access by default. Override denial_audit to log denied requests."""
 
     permission_classes = [IsAdmin]
 
@@ -253,9 +242,6 @@ class PdfTemplatePreviewView(_AdminTemplateView):
     no tenant scoping. Content is capped to bound WeasyPrint work.
     """
 
-    # Content is capped at MAX_TEMPLATE_CHARS (module constant) to bound
-    # WeasyPrint work — same cap as the PATCH save path.
-
     def perform_content_negotiation(self, request, force=False):
         """Fall back to the default renderer instead of answering 406 when the
         client's Accept header matches no DRF renderer (the browser preview
@@ -329,12 +315,11 @@ class EmailTemplateListView(_AdminTemplateView):
 
 
 class EmailTemplateView(_AdminTemplateView):
-    """Read, customise or reset a single email template.
+    """Read, customise or reset a global email template.
 
-    GET    — admins may read all global templates; ZEV owners may read the
-             invoice-email fallback and field catalog for their per-ZEV editor.
-    PATCH  — admins save subject/body to the database.
-    DELETE — admins remove the DB override, reverting to the hardcoded default.
+    ZEV managers and viewers can read the invoice email fallback and field
+    catalog. All other reads and all changes require admin access. Deleting
+    an override restores the built-in default.
     """
 
     def get_permissions(self):
@@ -343,9 +328,7 @@ class EmailTemplateView(_AdminTemplateView):
         return super().get_permissions()
 
     def denial_audit(self, request) -> dict | None:
-        # Only the invoice_email GET is open to ZEV owners (see
-        # get_permissions); read denials are expected 403s, not governance
-        # events — unlike the PDF views, which historically audit reads.
+        # For email templates we audit denied changes only. PDF views also audit reads.
         if request.method == "GET":
             return None
         template_key = str(self.kwargs.get("template_key") or "")
@@ -381,10 +364,7 @@ class EmailTemplateView(_AdminTemplateView):
         if error:
             return error
         record = EmailTemplate.objects.filter(template_key=template_key).first()
-        # The invoice email ships in four languages; a ZEV owner's editor asks
-        # for the one its community invoices in (``?language=``) so "use the
-        # platform default" never shows or sends another language. An override
-        # is one text for all of them.
+        # Use the community's invoice language for the default. An override applies to all languages.
         language = request.query_params.get("language")
         if template_key == "invoice_email" and language in INVOICE_EMAIL_DEFAULTS_BY_LANGUAGE:
             defaults = INVOICE_EMAIL_DEFAULTS_BY_LANGUAGE[language]

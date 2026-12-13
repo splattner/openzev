@@ -1,15 +1,10 @@
 # Email Configuration
 
-This guide covers setting up and managing email notifications for invoices.
-
 ## Email Overview
 
-OpenZEV sends emails asynchronously for reliable delivery:
-
-- **Invoice notifications:** When invoices are sent to participants
-- **Delivery tracking:** System logs all sends and failures via `EmailLog`
-- **Retry behavior:** Failed sends are retried automatically (up to 3 retries)
-- **Customization:** Email subject and body can be tailored per ZEV
+OpenZEV sends invoice emails in the background. Each community can customise the
+subject and body. OpenZEV records delivery attempts and failures and automatically
+retries failed sends up to three times.
 
 ## SMTP Configuration (Environment Variables)
 
@@ -52,27 +47,26 @@ configuration without `EMAIL_HOST` or `DEFAULT_FROM_EMAIL`. The production
 template includes these variables so mail delivery cannot silently fall back to
 container logs.
 
-After changing email settings, restart the application and Celery worker (the
-service is called `app` in the release stack, `backend` in the dev and
-source-build stacks):
+After editing `.env`, recreate the services so they pick up the new values.
+For the release stack, run the following command.
 
 ```bash
-docker compose restart app worker
+docker compose up -d app worker
 ```
+
+For the fullstack source build, add `-f docker-compose.fullstack.yml` after
+`docker compose`. For the separate frontend and backend build, replace `app`
+with `backend`. The dev stack reads `backend/.env.example`.
 
 ## Email Templates
 
-**Managers** customize email templates in **ZEV Settings → Documents & emails**.
+Managers customise invoice emails under **ZEV Settings → Documents & emails**.
 
-The sections below describe the **invoice** email, which is the one managers
-customize per ZEV. Six further templates are system-wide and edited by admins
-in **Platform → Templates → Email templates**: onboarding, address verification,
-the **sign-in link** email sent when a participant requests
-one from the QR code on their invoice, the two **community access** emails
-(an invitation for someone without an account, a notice for an existing one), and the
-**document delivered** email (an optional link to a newly delivered document). See
-[Platform Administration → Email Templates](14-admin-console.md#email-templates) for those,
-including their placeholders.
+Admins set the platform defaults in **Platform → Templates → Email templates**.
+Six other templates apply across the platform. They cover onboarding, email
+verification, invoice QR sign-in links, community invitations, access notices
+and document delivery. See [Email Templates](14-admin-console.md#email-templates)
+for their placeholders.
 
 ### Template Fields
 
@@ -81,13 +75,13 @@ including their placeholders.
 | **Subject** | Email subject line | `Rechnung {invoice_number} – {zev_name}` (in the community's invoice language, see below) |
 | **Body** | Email message body | See default template below |
 
-Subject and body can be customized independently. **Customize** starts from the
-platform text; **Use platform default** stages a reset of that field. The badge
-shows its saved source; what saving will do is stated under the field, and the
-save bar marks the unsaved edit. Click **Save** to apply it. Later platform edits reach inherited fields; a
-saved ZEV override takes precedence even when its text matches the platform text.
-You can clear the editor and type replacement text without reopening it.
-**Discard changes** restores the saved text or inherited preview.
+Set the subject and body independently. **Customize** starts from the platform
+text. **Use platform default** clears the override when you save. The badge
+identifies the saved source and the save bar shows pending changes.
+
+A saved override takes precedence even if it matches the current platform
+default. Later platform changes affect only inherited fields. **Discard changes**
+restores the saved text or inherited preview.
 
 ### Template Variables
 
@@ -140,27 +134,18 @@ not cap total rendered output; repeating a variable can amplify it.
 
 ## Sending Invoices
 
-When you [send approved invoices](09-invoice-management.md#sending-invoices-by-email):
-
-1. OpenZEV generates the PDF (if not already generated)
-2. Email is created using the ZEV template, then the global admin invoice-email override, then the shipped default
-3. A Celery task is queued for asynchronous delivery
-4. The PDF is attached as `invoice_<number>.pdf`
-5. On success, invoice status changes to `Sent` and `sent_at` is recorded
+When you [send an approved invoice](09-invoice-management.md#sending-invoices-by-email),
+OpenZEV queues the recipient and invoice for a Celery worker.
 
 ### Delivery Process
 
-Behind the scenes:
-
-1. **Email task queued** — `EmailLog` created with status `pending`
-2. **Celery worker processes** the task
-3. **Email sent** via configured SMTP — `EmailLog` status becomes `sent`, `sent_at` recorded
-4. **Invoice updated** — status transitions from `Approved` to `Sent`
-
-If email fails:
-- **EmailLog status:** `failed`, error message recorded
-- **Automatic retry:** retried after ~60 seconds, up to 3 retries (4 attempts in total); each attempt gets its own log entry
-- **After the last failure:** no more automatic retries; use **Retry** in **Billing → Emails**
+1. The worker generates the PDF if needed. For each field it uses the community
+   override, the platform override or the built-in text, in that order.
+2. It creates a `pending` email log entry, attaches `invoice_<number>.pdf` and
+   sends the message through SMTP.
+3. When the server accepts the message, OpenZEV records the send time and
+   moves an approved invoice to `Sent`. A send failure records the error and
+   triggers [automatic retries](#retry-behavior).
 
 ## Email Delivery Status
 
@@ -168,8 +153,8 @@ Each invoice tracks email delivery via `EmailLog` entries:
 
 | Status | Meaning | Action |
 | --- | --- | --- |
-| **pending** | Queued, not yet processed | Wait a few seconds, refresh page |
-| **sent** | Successfully delivered to SMTP server | Complete |
+| **pending** | The worker has started a delivery attempt | Wait a few seconds, refresh page |
+| **sent** | The SMTP server accepted the message | Check spam filters if it did not arrive |
 | **failed** | Delivery error occurred | Check error, retry or fix recipient email |
 
 ### Email History
@@ -189,69 +174,48 @@ Emails** (`/billing/emails`) for every invoice's delivery state, and
 
 ### Email Failed or Not Received
 
-**Step 1: Check email history**
-1. Open **Billing → Emails**
-2. Click **View history** on the invoice's row
-3. Review the error message
+Open **Billing → Emails → View history** and check the latest attempt.
+Compare its recipient with the address in [Participants](03-participant-management.md).
 
-**Step 2: Verify recipient email**
-1. Go to [Participants](03-participant-management.md)
-2. Find participant
-3. Check email address is correct
-4. Correct if needed
-
-**Step 3: Retry delivery**
-1. In **Billing → Emails**, find the invoice
-2. Click **Retry** — it sends to the same address again
-3. A new delivery attempt is queued
-4. Check status after a few seconds
-
-If you corrected the address, send the invoice again instead: **Send Email**
-while it is approved, **More → Resend Email** once it is sent. A paid invoice
-can't be sent again; use Step 4.
-
-**Step 4: Manual delivery (if retries fail)**
-1. Download the invoice PDF from OpenZEV
-2. Send to participant manually via your own email
-3. Mark the invoice as sent with **More → Mark as Sent** (only while it is still `Approved`)
+- **Failed, correct address.** After automatic retries finish, choose **Retry**
+  to send to the same address. This also works on a paid invoice if the failed
+  attempt still has a recipient.
+- **Wrong address.** Correct the participant’s email, then choose **Send Email**
+  on an approved invoice or **More → Resend Email** on a sent invoice.
+  **Retry** uses the old address. For a paid invoice, send the PDF manually.
+- **Sent, no message received.** Ask the participant to check their junk folder.
+  SMTP acceptance does not confirm arrival in the inbox.
+- **Manual delivery.** Download the PDF and deliver it to the participant.
+  If the invoice is still approved, choose **More → Mark as Sent**.
 
 ### Common Issues
 
 | Problem | Likely Cause | Fix |
 | --- | --- | --- |
 | All emails stuck on `pending` | Celery worker not running | `docker compose restart worker` |
-| All emails failing | SMTP misconfigured or credentials wrong | Check `.env` email variables, restart backend + worker |
+| All emails failing | SMTP misconfigured or credentials wrong | Check `.env` and recreate the application and worker containers |
 | Emails failing for specific participant | Invalid email address | Update email in [Participants](03-participant-management.md) |
 | Emails failing for a whole domain | Provider blocking/rate-limiting | Contact provider, check SPF/DKIM/DMARC records |
 
 ## Retry Behavior
 
-Failed emails are automatically retried by Celery:
-
-- **Max retries:** 3 (4 attempts in total)
-- **Retry delay:** ~60 seconds between attempts
-- **After the last failure:** no more automatic retries; use **Retry** in **Billing → Emails**
+Celery retries a failed send up to three times, about 60 seconds apart.
+Each attempt has its own log entry. If the last attempt fails, check the
+address before retrying manually.
 
 ## Archiving and Compliance
 
-Email delivery logs are kept for compliance and audit:
-
-- All email attempts (successful and failed) are recorded in `EmailLog`
-- Timestamps, recipients, subjects, and error messages preserved
-- Linked to invoices via foreign key for traceability
-- Logs are ordered by most recent first
+Delivery history lists the most recent attempts first. The daily privacy
+sweep clears recipients and error messages after 730 days by default
+(`PRIVACY_EMAIL_LOG_RETENTION_DAYS`). A log entry with no recipient cannot
+be retried. See [Platform Administration](14-admin-console.md).
 
 ## Best Practices
 
-**Personalize templates:** Use `{participant_name}` and `{zev_name}` for a personal touch.
-
-**Test with console backend:** During setup, use `EMAIL_BACKEND=django.core.mail.backends.console.EmailBackend` to verify email content in logs before enabling real SMTP delivery.
-
-**Monitor delivery:** Check **Billing → Emails** regularly for persistent failures; failed deliveries also appear on **Overview**.
-
-**Use app-specific passwords:** For Gmail and similar providers, generate an app-specific password instead of using your main account password.
-
-**Keep contact info current:** Ensure participant email addresses are up to date in [Participants](03-participant-management.md).
+- Preview messages with the console email backend **in development only**.
+- Use an app-specific password when the mail provider supports one.
+- Check **Billing → Emails** for persistent failures and keep addresses
+  current in [Participants](03-participant-management.md).
 
 ## Next Steps
 

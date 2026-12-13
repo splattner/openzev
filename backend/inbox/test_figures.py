@@ -1,9 +1,4 @@
-"""The live figures an invoice or credit note row carries (spec §5.1, phase 6).
-
-The delivered file is a copy and never changes; what a participant owes and where it
-stands does. The row reads those from the invoice or credit, so the pages that used to
-list live invoices keep their amounts and payment state without a live endpoint.
-"""
+"""The delivered PDF stays fixed. Inbox rows reflect the current balance and payment status."""
 
 from datetime import date
 from decimal import Decimal

@@ -1,11 +1,7 @@
-"""Importing tariffs from a grid operator's Art. 7b StromVV publication.
+"""Check VSE imports through the prices the billing engine reads.
 
-The stakes here are not "did the JSON parse" but "does the number that ends up
-on every participant's invoice match the one the operator published". So the
-tests lean on a *real* published document (InfraWerke Münsingen's 2027 tariffs,
-fetched from the operator's own website and checked in unchanged) alongside
-synthetic ones for the shapes that document happens not to contain, and the
-mapping is asserted through to what the billing engine actually reads back.
+Use InfraWerke Münsingen's published 2027 tariffs unchanged. Synthetic
+documents cover formats absent from that fixture.
 """
 import json
 import socket

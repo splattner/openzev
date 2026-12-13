@@ -14,9 +14,8 @@ import { RecordPaymentModal } from './RecordPaymentModal'
 import { useInvoicePayment } from './useInvoicePayment'
 
 /**
- * What was received for an invoice (#388): the payments, the amount still
- * owed and, for managers, recording or removing a payment. Payments are
- * booked against a sent invoice; it turns paid once they cover the total.
+ * Record payments on sent invoices. Removing a payment can reopen a paid
+ * invoice. Credit notes prevent payment removal (#388).
  */
 export function InvoicePaymentsCard({
     invoice,

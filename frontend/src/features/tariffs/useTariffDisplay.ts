@@ -66,13 +66,9 @@ export function useTariffDisplay(settings: AppSettings, today: string) {
         }
     }
 
-    /** A one-line price summary for a version, whatever it is priced by.
-     *
-     * `dynamic_source` is checked before `billing_mode`, not alongside it: a
-     * dynamic tariff is still `billing_mode = 'energy'`, but carries no
-     * periods at all — its price lives in the fetched series, not on this
-     * version — so falling into the ordinary energy branch below would
-     * always read "no bands configured" for one.
+    /**
+     * Check dynamic_source first. Dynamic tariffs use energy billing but fetch prices from a
+     * series, so the ordinary energy branch would incorrectly report missing bands.
      */
     function priceSummary(series: TariffSeries, version: TariffVersion, { includeSourceLabel = true }: { includeSourceLabel?: boolean } = {}): string {
         if (version.dynamic_source) {

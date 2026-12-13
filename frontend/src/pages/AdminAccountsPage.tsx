@@ -59,13 +59,9 @@ const defaultCreateUserForm: CreateUserInput = {
 const ROLES: UserRole[] = ['admin', 'user']
 
 /**
- * Every account on the platform, one row each, with the communities it belongs
- * to. Account-level concerns live here — platform role, sign-in security,
- * impersonation, deletion. Which participant an account is tied to is managed
- * on that community's Participants page; the membership chips lead there.
- *
- * `embedded` drops the page header (mounted inside the admin Accounts hub;
- * /admin/accounts stays as a deep-link alias).
+ * Manage platform roles, sign-in security, impersonation and deletion here. Membership links
+ * open the community's Participants page for account linking. The Accounts hub supplies its own
+ * header when embedded.
  */
 export function AdminAccountsPage({ embedded = false }: { embedded?: boolean }) {
     const queryClient = useQueryClient()

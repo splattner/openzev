@@ -1,16 +1,8 @@
 import type { TariffPeriodType } from '../../types/api'
 
 /**
- * What to call a price band.
- *
- * `flat`, `high` and `low` have names — they are the shapes a Swiss tariff has
- * always had. A `band` does not: it exists precisely because a tariff carries
- * more prices than there are conventional names, and the VSE/AES standard does
- * not label its bands either. So a band is called by its own label if one was
- * given, and otherwise by the window that tells it apart from its siblings.
- *
- * Mirrors `TariffPeriod.display_name` on the backend, which names the same
- * band on the contract PDF.
+ * Use the translated type for flat, high and low. For custom bands prefer the label, then the
+ * time window, then the type. Keep the contract PDF in sync via TariffPeriod.display_name.
  */
 type BandLike = {
     period_type: TariffPeriodType

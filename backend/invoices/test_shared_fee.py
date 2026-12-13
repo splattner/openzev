@@ -1,13 +1,7 @@
-"""Tests for the shared (community-split) fixed fee billing modes.
+"""Check monthly and yearly shared fees at the counter and invoice levels.
 
-``SHARED_MONTHLY_FEE`` and ``SHARED_YEARLY_FEE`` differ from every other fixed
-fee in one respect: ``fixed_price_chf`` is what the *community* pays, not what
-each participant pays. The engine divides it between the participants active in
-each billed month.
-
-The month-by-month part is the whole point and is where the behaviour is easy
-to get wrong, so it is pinned from both ends — the counter on its own, and the
-resulting invoice lines.
+The fixed price applies to the whole community. Split each month's share
+among that month's active participants.
 """
 
 from datetime import date

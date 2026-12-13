@@ -1,50 +1,28 @@
-"""
-Invoice lifecycle state machine.
-
-Centralizes the allowed status transitions for invoices so the rules are
-defined and tested in one place. Both the HTTP views and the Celery email
-task delegate to these functions instead of mutating ``Invoice.status``
-inline.
-
-State machine::
+"""Invoice transitions shared by HTTP views and the Celery email task.
 
     draft ──approve──▶ approved ──mark_sent──▶ sent ──mark_paid──▶ paid
       │                   │                      │  ◀─delete_payment─┘
       └───────cancel──────┴──────────cancel──────┘
 
-    cancelled is terminal. A draft or cancelled invoice that was never
-    approved may be replaced by the engine; one that was approved is kept for
-    good (``approved_at``, ADR 0037).
+Cancellation is terminal. The engine can replace drafts and cancelled invoices
+only if they were never approved (``approved_at``, ADR 0037).
 
-Payments (#388): ``record_payment`` books money received against a sent
-invoice and moves it to ``paid`` once the amount due is covered;
-``mark_invoice_paid`` books the outstanding amount in one go. An invoice with
-payments is never cancelled or deleted directly.
+Payments and credits (#388)
+---------------------------
+A sent invoice becomes paid when payments cover the balance. Removing a
+mistaken payment can reopen it. An invoice with recorded payments cannot
+be cancelled or deleted directly. A full correction cancels it and credits
+the money received. A partial credit leaves its status unchanged.
 
-Corrections (#388): ``correct_invoice`` is the one way out of ``paid`` and the
-only cancellation of an invoice that received money. It issues a ``Credit``
-(credit note): a full reversal credits what was received and cancels the
-invoice; a partial credit leaves the invoice as it is.
+The engine applies open credits after VAT. Cancellation and full reversal
+release those credits for reuse. A refund pays out the remaining credit.
 
-Credit application (#388, phase 3): the engine sets open credit notes against
-a new invoice (``apply_open_credits``), after VAT. Cancelling an invoice, or
-reversing it with ``correct_invoice``, releases its applications; the credit is
-then free for the next invoice. ``refund_credit`` pays what remains out.
-
-Concurrency (#572): every transition below checks and writes the row's
-*current* database state inside one locked transaction (``SELECT ... FOR
-UPDATE``), never the possibly-stale status of whatever ``Invoice`` instance
-the caller happened to load. Two overlapping calls therefore serialize on
-the row lock instead of racing — the second sees the first one's committed
-result rather than the value it was loaded with. On PostgreSQL that lock is
-real (see ``test_concurrent_cancel_and_mark_paid_serialize_on_the_row_lock``
-in ``test_workflow.py``); on SQLite, where ``SELECT ... FOR UPDATE`` is a
-no-op, correctness still holds for the sequential case because each call
-re-reads the row rather than trusting the caller's instance — SQLite has no
-real concurrent writers to race against in the first place (single-writer
-file locking). ``record_email_delivery`` uses the same locked read, and the
-lock is acquired *after* the slow part (SMTP delivery) has already
-completed in the caller, not held across it.
+Concurrency (#572)
+------------------
+Transitions re-read the invoice inside the transaction because the caller's
+instance may be stale. PostgreSQL serializes competing transitions with
+SELECT FOR UPDATE. SQLite ignores that clause, so only PostgreSQL exercises
+the row-lock guarantee. Email delivery takes the lock after SMTP completes.
 """
 
 from decimal import ROUND_HALF_UP, Decimal

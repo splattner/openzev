@@ -1,26 +1,17 @@
-# How Energy Allocation and Billing Works
-
-This guide explains the exact billing logic used by OpenZEV so you can understand and verify participant invoices.
+# How Energy Allocation and Billing Work {#how-energy-allocation-and-billing-works}
 
 ## Key Principle: Fair Sharing
 
-OpenZEV allocates energy fairly at the **timestamp level** (each 15-minute or hourly reading), not just monthly totals.
-
-**Concept:** At each moment, community production is shared among participants proportional to their consumption at that moment. Remaining consumption comes from the grid.
+For each 15-minute or hourly interval, OpenZEV shares the available solar energy
+in proportion to each participant’s consumption. The grid supplies the rest.
+The timing matters even when two households use the same monthly total.
 
 ## Inputs for One Invoice
 
-For a participant and billing period, OpenZEV loads:
-
-- **Participant readings:**
-  - Consumption (`IN`) from participant metering points
-  - Feed-in/production (`OUT`) from participant metering points
-
-- **ZEV totals per timestamp:**
-  - Total community consumption (all participants)
-  - Total community production (all participants)
-
-- **Active tariffs** for the participant's ZEV
+OpenZEV uses the participant’s consumption (`IN`) and production (`OUT`)
+readings, the ZEV’s active tariffs and the community totals for each interval.
+The totals include **all meters in the ZEV**, even those without a current
+assignment.
 
 ## Timestamp-Level Allocation
 
@@ -28,7 +19,7 @@ At each moment $t$ (e.g., one hour), OpenZEV calculates:
 
 ### 1) Local Pool
 
-The amount of energy that can be matched *locally* (within community):
+The local pool is the smaller of production and consumption in the same interval.
 
 $$L(t) = \min(P_z(t), C_z(t))$$
 
@@ -37,23 +28,16 @@ Where:
 - $C_z(t)$ = total ZEV consumption at timestamp $t$
 - $L(t)$ = local pool
 
-**Intuition:** Local pool is the overlapping overlap between "how much is being produced" and "how much is being consumed" at that exact moment. Can never exceed either.
-
 ### Example: Local Pool Calculation
 
-**Scenario a) Production < Consumption**
-- ZEV produces 15 kW, community consumes 25 kW
-- Local pool = min(15, 25) = **15 kW** (limited by production)
-- Remaining 10 kW demand goes to grid
-
-**Scenario b) Production > Consumption**
-- ZEV produces 30 kW, community consumes 20 kW
-- Local pool = min(30, 20) = **20 kW** (limited by demand)
-- Remaining 10 kW production is exported to grid (not billed to participants)
+| Production | Consumption | Local pool | Grid exchange |
+| ---: | ---: | ---: | --- |
+| 15 kWh | 25 kWh | 15 kWh | Import 10 kWh |
+| 30 kWh | 20 kWh | 20 kWh | Export 10 kWh |
 
 ### 2) Participant's Local Energy Share
 
-Each participant gets a **fair share** of the local pool proportional to their consumption:
+A participant who uses 20% of the community’s energy in an interval gets 20% of its local pool.
 
 $$E_{local,p}(t) = \begin{cases}
 \min\left(C_p(t),\; L(t) \cdot \frac{C_p(t)}{C_z(t)}\right) & \text{if } C_z(t) > 0 \\
@@ -65,38 +49,26 @@ Where:
 - $C_z(t)$ = total ZEV consumption at time $t$
 - $E_{local,p}(t)$ = participant's local energy
 
-**Intuition:** If a participant consumes 20% of total community demand at that moment, they get 20% of the local pool (but never more than their own consumption).
-
 ### 3) Participant's Grid Energy
 
-The remainder of consumption must come from external grid:
+The grid supplies the rest of each participant’s consumption.
 
 $$E_{grid,p}(t) = C_p(t) - E_{local,p}(t)$$
 
-**Physical vs. Billing Note:** This is an *allocation model*, not a physical electron trace. A participant can be allocated grid energy even in their moment of overproduction—that production goes to the community pool, and they consume allocated local/grid energy at other times.
+Production goes into the community pool. A participant who produces more
+than they consume can still have a grid charge if the community as a whole
+needs grid energy in that interval.
 
 ## Worked Example
 
-**Timestamp:** 2026-01-15, 14:00 (solar peak)
+In the hour starting at 14:00, the community uses 25 kWh and produces 15 kWh.
+Alice uses 40% of the total, so she receives 40% of the 15 kWh local pool.
 
-**Community state:**
-- Total consumption: 25 kW (all participants)
-- Total production: 15 kW (all solar panels)
-- Local pool: min(15, 25) = 15 kW
-
-**Participant Alice:**
-- Consumption: 10 kW (40% of community)
-- As % of community demand: 10/25 = 40%
-- Alice's local share: 15 kW × 40% = 6.0 kW
-- Alice's grid share: 10 kW − 6.0 kW = 4.0 kW
-
-**Participant Bob:**
-- Consumption: 15 kW (60% of community)
-- As % of community demand: 15/25 = 60%
-- Bob's local share: 15 kW × 60% = 9.0 kW
-- Bob's grid share: 15 kW − 9.0 kW = 6.0 kW
-
-**Check:** 6.0 + 9.0 = 15.0 ✓ (all local pool allocated)
+| Participant | Consumption | Share | Local energy | Grid energy |
+| --- | ---: | ---: | ---: | ---: |
+| Alice | 10 kWh | 40% | 6 kWh | 4 kWh |
+| Bob | 15 kWh | 60% | 9 kWh | 6 kWh |
+| **Total** | **25 kWh** | **100%** | **15 kWh** | **10 kWh** |
 
 ## Period Aggregation
 
@@ -136,23 +108,15 @@ If the ZEV is VAT-registered (8.1%):
 
 ## Fixed-Fee Behavior
 
-Non-energy tariffs follow special rules:
+OpenZEV applies fixed fees for each month that overlaps the billing period.
+For yearly fees, the monthly amount is one twelfth of the annual price.
+Negative prices appear as credits.
 
-- **Monthly fee:** Charged once per billing month in the invoice period
-- **Yearly fee:** Charged as 1/12 per billing month (CHF price ÷ 12)
-- **Per-metering-point fee:** Charged for each *active meter* per month
-- **Shared fee:** One community-wide amount *divided* between the participants
-
-Exact invoice engine keys used for fixed-fee tariffs:
-
-- `monthly_fee`: charged per intersecting month in the invoice period
-- `yearly_fee`: monthly installment (`fixed_price_chf / 12`) per intersecting month
-- `per_metering_point_monthly_fee`: charged per active metering point per intersecting month
-- `per_metering_point_yearly_fee`: monthly installment (`fixed_price_chf / 12`) per active metering point per intersecting month
-- `shared_monthly_fee`: `fixed_price_chf` divided by the number of participants active in each intersecting month
-- `shared_yearly_fee`: monthly installment (`fixed_price_chf / 12`) divided the same way
-
-Negative fixed prices are represented as credit invoice items.
+| Fee applies to | Monthly tariff | Yearly tariff |
+| --- | --- | --- |
+| Each participant | `monthly_fee` | `yearly_fee` |
+| Each active metering point | `per_metering_point_monthly_fee` | `per_metering_point_yearly_fee` |
+| The whole community, split equally or by weight | `shared_monthly_fee` | `shared_yearly_fee` |
 
 **Example:** ZEV with 3 participants, each with 1 meter
 
@@ -303,31 +267,25 @@ Implementation reference: `backend/invoices/engine.py` (`generate_invoice`).
 
 ## Participant Trust & Verification
 
-Every participant should be able to verify their invoice:
+Check the invoice period, then compare the readings and tariffs with the invoice.
 
-1. **Period check:** Invoice period matches expected billing window ✓
-2. **Energy split check:** Local + Grid = Total consumption (minus feed-in) ✓
-3. **Tariff check:** Line item prices match published tariffs ✓
-4. **Credit check:** Feed-in and other credits appear as negatives ✓
-5. **Rounding check:** Line totals and VAT are CHF cents ✓
-6. **Total check:** Subtotal + VAT = Invoice total ✓
-
-If any check fails, the invoice should be reviewed and corrected.
+1. Local energy plus grid energy equals consumption. Check feed-in separately.
+2. Prices match the applicable tariffs. Credits reduce the amount due.
+3. Amounts are rounded to centimes. The subtotal plus any separately listed VAT
+   equals the invoice total.
 
 ## Why Timestamp-Level Allocation?
 
-Simpler approaches (monthly totals, last-hour precedence) can be unfair:
-
-- **Monthly total:** Participant might produce heavily in June but consume in January; monthly total loses timing fairness
-- **Allocation by timing:** Timestamp-level correctly captures the moment-by-moment local/grid split
+Two households can consume the same amount in a month and pay different
+amounts. A household that runs its appliances at noon can use solar energy
+produced then. A household that runs them after sunset draws from the grid.
 
 ## Edge Cases
 
 ### Zero Community Consumption
 
-If $C_z(t) = 0$ (no one is consuming), no one is allocated local energy:
-- $E_{local,p}(t) = 0$ for all participants
-- Participant feed-in is not charged
+When nobody consumes energy, the local pool is zero. All production goes
+to the grid.
 
 ### Partial Metering
 
@@ -338,43 +296,20 @@ If a participant's meter is missing readings in a period:
 
 ### Meter Replacement
 
-If a meter was replaced mid-period:
-- Old meter: **Valid To** = replacement date
-- New meter: **Valid From** = replacement date
-- Readings from both meters are included
-- No double-billing or gaps
+Assignment dates include both endpoints. If the new meter starts on
+1 February, set **Valid To** on the old assignment to 31 January and
+**Valid From** on the new one to 1 February.
 
 ## Worked Example: Two-Timestamp Period
 
-Assume two timestamps in the same invoice period:
+These two one-hour intervals show how the same households draw from the
+grid in the morning and use only local energy in the afternoon.
 
-**Timestamp t1** (morning, cloudy)
-- Community consumption: 20 kW
-- Community production: 10 kW
-- Local pool: min(10, 20) = 10 kW
-- Alice consumption: 8 kW → Local: 10 × (8/20) = 4.0 kW, Grid: 4.0 kW
-- Bob consumption: 12 kW → Local: 10 × (12/20) = 6.0 kW, Grid: 6.0 kW
+| Interval | Production | Consumption | Local pool | Alice (local + grid) | Bob (local + grid) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Morning | 10 kWh | 20 kWh | 10 kWh | 4 + 4 kWh | 6 + 6 kWh |
+| Afternoon | 30 kWh | 12 kWh | 12 kWh | 6 + 0 kWh | 6 + 0 kWh |
+| **Total** | **40 kWh** | **32 kWh** | **22 kWh** | **10 + 4 kWh** | **12 + 6 kWh** |
 
-**Timestamp t2** (afternoon, sunny)
-- Community consumption: 12 kW
-- Community production: 30 kW
-- Local pool: min(30, 12) = 12 kW
-- Alice consumption: 6 kW → Local: 12 × (6/12) = 6.0 kW, Grid: 0 kW
-- Bob consumption: 6 kW → Local: 12 × (6/12) = 6.0 kW, Grid: 0 kW
-
-**Period totals:**
-- Alice: 10 kWh local, 4 kWh grid (14 kWh total consumption)
-- Bob: 12 kWh local, 6 kWh grid (18 kWh total consumption)
-
-With tariffs:
-- Local: 0.10 CHF/kWh
-- Grid: 0.30 CHF/kWh
-
-Alice's energy charges:
-- Local: 10 × 0.10 = CHF 1.00
-- Grid: 4 × 0.30 = CHF 1.20
-- Subtotal: CHF 2.20
-
-## Questions?
-
-See [FAQ and Glossary](15-glossary.md) for more on energy allocation and billing concepts.
+At CHF 0.10/kWh for local energy and CHF 0.30/kWh for grid energy,
+Alice pays 10 × 0.10 + 4 × 0.30 = **CHF 2.20** for energy.

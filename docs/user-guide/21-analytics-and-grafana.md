@@ -1,25 +1,19 @@
 # Analytics Data and Grafana
 
 !!! warning "Beta"
-    The analytics data, analytics tokens and the Grafana example are a **beta feature**. They are
-    new and may still change in later releases: columns, parameters, limits (the maximum range per
-    granularity in particular), how tokens are created, and the example dashboard. If you build
-    dashboards or scripts on top of them, check the release notes when you update OpenZEV and
-    expect to adjust them. Feedback is welcome on the
+    Columns, query limits, token setup and the example dashboard may change.
+    Check the release notes when upgrading and report issues on the
     [issue tracker](https://github.com/splattner/openzev/issues/1058).
 
-OpenZEV can hand your metering data to tools that draw charts better than a fixed
-dashboard can — Grafana, a spreadsheet, a script. It does so through one read-only
-endpoint, the **analytics series**, that returns the same numbers your invoices and
-dashboards use, split into local energy, grid energy and feed-in.
-
-The endpoint only ever returns what you may already see in OpenZEV. Nobody gets
-access to the database, which is also why this is the only supported way to connect
-Grafana (see [Grafana on the database](#grafana-on-the-database-not-supported)).
+Use the read-only **analytics series** endpoint to connect Grafana, a
+spreadsheet or a script. OpenZEV applies your permissions and splits
+meter readings into local energy, grid energy and feed-in. [Direct database
+connections](#grafana-on-the-database-not-supported) are unsupported.
 
 ## What the data looks like
 
-One row per time bucket, per metering point or participant, per direction:
+Each row covers one time interval and direction, grouped by metering point,
+participant or ZEV.
 
 | Column | Meaning |
 | --- | --- |
@@ -43,12 +37,14 @@ the invoices.
 - **Administrators, managers and viewers** of a ZEV see every row of that ZEV.
 - **Participants** see only their own rows. A share of a meter that belongs to a
   neighbour is included in their consumption, but the meter is not named.
-- **ZEV-wide totals** (`group_by=zev`) are shown to participants only when at least
-  five participants shared the ZEV on every day of the range. In a smaller community
-  "the ZEV total minus mine" would be somebody else's load profile. Managers always
-  see the totals. An administrator can change the number under **Platform → Settings →
-  Security → Analytics privacy** (never below 3); left empty it follows the platform
-  default, which is 5 unless `ANALYTICS_MIN_PARTICIPANTS_FOR_ZEV_AGGREGATE` says otherwise.
+- **ZEV-wide totals** (`group_by=zev`) are available to participants only
+  when the community meets the privacy threshold every day in the range.
+  This prevents a household in a two-member community from inferring its
+  neighbour’s consumption by subtraction.
+
+The default threshold is five participants. Admins can adjust it under
+**Platform → Settings → Security → Analytics privacy**. An empty setting
+uses `ANALYTICS_MIN_PARTICIPANTS_FOR_ZEV_AGGREGATE`. The minimum is three.
 
 Data from your own system behind the meter (see [Your Own Energy Data](20-energy-data.md))
 is not part of the dataset.
@@ -66,8 +62,7 @@ Numbers are computed when you ask, so a request is bounded:
 
 A request is also refused when the ZEV holds more than 300,000 readings in the range
 (about four months for a ZEV with 25 meters), or would return more than 200,000 rows.
-The answer says what to narrow. Month and year charts over long periods of a large ZEV
-may therefore need a shorter range until a precomputed table exists.
+If you reach either limit, request shorter date ranges even for monthly or yearly charts.
 
 ## Reading the data with your account or an API key
 
@@ -113,14 +108,12 @@ curl -H "Authorization: Bearer oza_3f9a1c04b7e2_kR8vN2pQ..." \
   "https://your-openzev.example.com/api/v1/analytics/series/?from=2026-06-01&to=2026-06-30"
 ```
 
-A token that is scoped to a ZEV needs no `zev` parameter. The tab lists your tokens and
-revokes one at once; the same is available as `GET /api/v1/analytics/tokens/` and
-`DELETE /api/v1/analytics/tokens/<id>/`. A token is private to the account that created
-it: a manager does not see a participant's tokens (an administrator can list and revoke
-every credential on the platform). Creating and revoking are in the audit log.
-
-A token is only as strong as the account behind it: if its creator loses access to the
-ZEV (or a participant leaves), the token stops working.
+The token identifies its ZEV, so you can omit the `zev` parameter.
+List and revoke your own tokens under **Account → Tokens & keys** or via
+`GET /api/v1/analytics/tokens/` and `DELETE /api/v1/analytics/tokens/<id>/`.
+Admins can list and revoke all tokens. Creation and revocation appear in
+the audit log. A token stops working when its creator loses the required
+community or participant access.
 
 ## Grafana
 
@@ -147,10 +140,9 @@ and the kWh columns as **Number** columns. To draw one line per participant, add
 
 ### Grafana on the database (not supported)
 
-Pointing Grafana straight at PostgreSQL bypasses the access rules (the database user
-sees every ZEV), cannot show the local/grid split (it is computed, not stored) and
-ignores the Swiss calendar. It is only an option for a self-hoster who accepts all
-three, with an administrator-only account, at their own risk.
+Direct PostgreSQL access bypasses OpenZEV’s community permissions.
+The API also calculates the local/grid split and groups readings by the
+Swiss calendar. Use the analytics endpoint for both.
 
 ## Privacy
 

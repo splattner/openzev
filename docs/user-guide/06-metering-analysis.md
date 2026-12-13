@@ -1,16 +1,10 @@
 # Metering Analysis
 
-This guide covers analyzing metering data through charts and data quality views.
-
 ## Data Visualization
 
-OpenZEV provides charts of consumption and production per metering point.
+Open **Metering** to chart consumption and production for each metering point.
 
 ![Metering data charts](screenshots/05-metering-data.png)
-
-### Accessing Metering Charts
-
-Navigate to **Metering** to see charts.
 
 ### Filtering Your View
 

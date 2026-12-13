@@ -1,19 +1,8 @@
-"""Participant-facing PDF reports: annual statements and financial summaries.
+"""Reports for accounts with community read access.
 
-The third and last group extracted from ``InvoiceViewSet``. Like the template
-and dashboard endpoints before it, none of this is invoice-domain code — the
-reports are keyed on a participant, a ZEV and a year, and none of them touch
-the viewset's invoice queryset.
-
-Whole-ZEV annual-statement ZIPs moved to the async export-job flow
-(``exports`` app, ADR 0017); the downloads here are single-document and
-synchronous.
-
-The three handlers repeated the same three preambles (parse the year, resolve
-and authorise the ZEV, find the caller's own participant record), so those live
-here as module functions. What the handlers do *not* share is which parameters
-they require and which errors they raise for a missing one, and that is left
-spelled out in each handler rather than folded into a parameterised helper.
+These endpoints return single documents or JSON. Whole-ZEV statement ZIPs
+use asynchronous exports (ADR 0017). Participants read issued copies in
+their document inbox (ADR 0045).
 """
 
 from datetime import MAXYEAR, MINYEAR, date
@@ -78,11 +67,7 @@ def _parse_as_of(as_of_raw: str | None) -> tuple[date | None, Response | None]:
 
 
 def _get_authorised_zev(request, zev_id) -> tuple[Zev | None, Response | None]:
-    """Fetch ``zev_id`` and confirm the caller may read it.
-
-    Returns ``(zev, None)`` or ``(None, error response)``. Admins may read any
-    ZEV; everyone else only the ones they own.
-    """
+    """Return the ZEV or a 404 for an invalid ID or 403 for missing read access."""
     try:
         zev = Zev.objects.get(pk=zev_id)
     except (Zev.DoesNotExist, ValidationError):
@@ -111,18 +96,11 @@ def _get_participant_in_zev(participant_id, zev) -> tuple[Participant | None, Re
 
 
 def _is_participant_call(request) -> bool:
-    """Whether the caller would once have been served their own document here.
+    """Identify participant requests that should receive a 404 (ADR 0045).
 
-    The annual statement and the financial summary used to render a
-    participant's own, live. Since the document inbox (ADR 0045) a participant
-    reads what the operator issued to them (``inbox/documents/``), so these
-    endpoints are for managers and admins and answer a participant with 404.
-
-    A caller who can view the ZEV it names is a manager. An account that
-    manages or views anything is a participant call only for a ZEV it names and
-    holds a current participant row in. An account that only participates is
-    always one, as is a former participant. An account that never took part is
-    served as a manager (naming a ZEV it may not read is refused there, #761).
+    Read access to the named ZEV takes precedence. Accounts with read access
+    elsewhere count as participants only for a current participation here.
+    For accounts without community access, even a past participation counts.
     """
     from zev.services import own_participant_for_user
 
@@ -146,9 +124,10 @@ def _pdf_response(pdf_bytes: bytes, filename: str, *, disposition: str) -> HttpR
 
 
 class AnnualStatementView(APIView):
-    """Annual statement PDF for one participant, for owners and admins, who must
-    name both the ZEV and the participant. A participant gets theirs from the
-    document inbox, not here (404)."""
+    """Download an annual statement PDF for a given ZEV, participant and year.
+
+    Requires community read access. Participant requests return 404.
+    """
 
     permission_classes = [IsAuthenticated]
 
@@ -181,11 +160,11 @@ class AnnualStatementView(APIView):
 
 
 class FinancialSummaryView(APIView):
-    """Annual financial summary PDF for a producer participant, for owners and
-    admins (a participant gets theirs from the document inbox: 404 here). They
-    must name the ZEV, and may name the participant; without one it falls back
-    to their own record in that ZEV, then to the participation of the ZEV's
-    issuer on 31 December.
+    """Download a producer’s annual financial summary for a ZEV.
+
+    Requires community read access. Participant requests return 404.
+    If the participant ID is omitted, try the caller’s record, then the
+    participation of the issuer on 31 December of the requested year.
     """
 
     permission_classes = [IsAuthenticated]
@@ -232,11 +211,9 @@ class FinancialSummaryView(APIView):
 
 
 class AnnualReportView(APIView):
-    """A ZEV's year in figures: energy balance, monthly trend, participant savings.
+    """Return energy balance, monthly trends and participant savings as JSON.
 
-    Owner/admin only, JSON (it is drawn on the Reports page, not printed) —
-    see docs/specs/2026-09-annual-zev-report.md §5. Both parameters are
-    required: the report is about exactly one ZEV and one civil year.
+    Requires community read access, a ZEV ID and a calendar year.
     """
 
     permission_classes = [IsAuthenticated, HasZevAccess]
@@ -264,12 +241,10 @@ class AnnualReportView(APIView):
 
 
 class TariffOverviewView(APIView):
-    """Every tariff of a ZEV, as of a date, as a printable PDF.
+    """Download a community’s tariffs as a PDF. Requires community read access.
 
-    Owner/admin only — see docs/specs/2026-09-tariff-overview-pdf.md §3. There
-    is no self-service branch: unlike an invoice or a financial summary, this
-    document is not addressed to one participant, and the Tariffs page it is
-    downloaded from is itself owner/admin only.
+    The default scope includes tariffs valid on the requested date (today
+    if omitted). Use scope=all to include every tariff.
     """
 
     permission_classes = [IsAuthenticated, HasZevAccess]

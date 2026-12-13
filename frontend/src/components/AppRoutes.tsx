@@ -92,9 +92,7 @@ const appRoutes = (
           {/* The former "Live" page, kept for bookmarks and the Home Assistant docs. */}
           <Route path="live" element={<AliasNavigate to="/my-energy" />} />
           <Route path="account" element={<AccountProfilePage />} />
-          {/* Admin console (nav-regroup phase 3): four hub pages with
-              tab-as-route. Legacy /admin/* URLs redirect into the matching
-              hub tab so deep links keep working. */}
+          {/* Legacy admin URLs redirect to the corresponding tab. */}
           <Route
             path="admin"
             element={
@@ -156,7 +154,6 @@ const appRoutes = (
           ))}
           <Route path="admin/pdf-templates" element={<AliasNavigate to="/admin/templates/pdf" />} />
           <Route path="admin/email-templates" element={<AliasNavigate to="/admin/templates/email" />} />
-          {/* Legacy audit-log deep link → admin Overview audit tab. */}
           <Route path="admin/audit-logs" element={<AliasNavigate to="/admin/audit" />} />
           <Route
             path="admin/system-settings"
@@ -178,8 +175,6 @@ const appRoutes = (
               </ProtectedRoute>
             }
           />
-          {/* ZEV settings hub (phase 3): tabs are sub-routes; /zev-settings
-              renders the first tab. */}
           <Route
             path="zev-settings"
             element={
@@ -196,7 +191,6 @@ const appRoutes = (
               </ProtectedRoute>
             }
           />
-          {/* Current participants keep read-only deep links; former participants keep invoices only. */}
           <Route path="metering/points" element={<ProtectedRoute allowedRoles={ACTIVE_SCOPE}><MeteringPointsPage /></ProtectedRoute>} />
           <Route path="metering-points" element={<AliasNavigate to="/metering/points" />} />
           {/* Keep identical wrappers so tab navigation preserves page state. */}
@@ -234,8 +228,7 @@ const appRoutes = (
               </ProtectedRoute>
             }
           />
-          {/* Period work now lives on the manager Overview. Keep the former
-              tab URL as a guarded compatibility redirect. */}
+          {/* The old billing-period URL must still enforce community access. */}
           <Route
             path="billing/periods"
             element={
@@ -260,7 +253,6 @@ const appRoutes = (
               </ProtectedRoute>
             }
           />
-          {/* The participant documents moved out of the billing hub into a page of their own. */}
           <Route path="billing/documents" element={<AliasNavigate to="/documents" />} />
           <Route
             path="documents"
@@ -270,15 +262,11 @@ const appRoutes = (
               </ProtectedRoute>
             }
           />
-          {/* Annual statements moved to Reports with the other yearly documents. */}
           <Route path="billing/statements" element={<AliasNavigate to="/reports" />} />
           <Route path="billing/invoices/:invoiceId" element={<InvoiceDetailPage />} />
           <Route path="billing" element={<AliasNavigate to="/billing/invoices" />} />
           <Route path="invoices" element={<AliasNavigate to="/billing/invoices" />} />
           <Route path="invoices/:invoiceId" element={<InvoiceDetailAlias />} />
-          {/* Audit log moved into the hubs (phase 3): the ZEV log is a
-              ZEV-settings tab, the platform log an admin Overview tab.
-              Legacy URLs redirect so deep links keep working. */}
           <Route path="audit-logs" element={<AliasNavigate to="/zev-settings/audit" />} />
           <Route
             path="me/statement"
@@ -288,12 +276,8 @@ const appRoutes = (
               </ProtectedRoute>
             }
           />
-          {/* My invoices was folded into My documents (invoices and credit notes carry their amounts there); the
-              old address, the bell and bookmarks land on the list that has them. */}
           <Route path="me/invoices" element={<AliasNavigate to="/me/documents" />} />
-          {/* The participant document inbox (SPEC-2026-11-participant-document-inbox §7.1): what was
-              delivered to the account. A former participant keeps reading what it was sent; a manager who
-              is also a participant reads what was addressed to them. */}
+          {/* Former participants retain access to documents delivered to their account (ADR 0045). */}
           <Route
             path="me/documents"
             element={
@@ -302,8 +286,7 @@ const appRoutes = (
               </ProtectedRoute>
             }
           />
-          {/* The participant's own meters, and the energy data of those with generation behind
-              the meter. A manager who is also a participant lands here from their own call to action. */}
+          {/* Managers who also participate can open their own meters here. */}
           <Route
             path="me/metering-points"
             element={
@@ -329,8 +312,6 @@ const appRoutes = (
             }
           />
           <Route path="imports" element={<AliasNavigate to="/metering/imports" />} />
-          {/* Import history is a Metering-hub tab (phase 3); the same route
-              renders the hub shell so tab state stays consistent. */}
           <Route
             path="metering/imports"
             element={

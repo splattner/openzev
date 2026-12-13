@@ -274,9 +274,7 @@ class InvoiceListSerializer(serializers.ModelSerializer):
         return log.status if log else None
 
     def get_last_email_log_id(self, obj) -> str | None:
-        """Id of the newest email log — the retry endpoint is log-scoped, so
-        the Billing email-delivery tab (phase 3) can offer an inline retry
-        off the list payload without fetching the nested logs."""
+        """The retry endpoint needs the latest log ID, even when the list omits nested logs."""
         if "last_email_log_id" in obj.__dict__:
             annotated = obj.last_email_log_id
             return str(annotated) if annotated else None

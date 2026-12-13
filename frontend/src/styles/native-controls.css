@@ -1,5 +1,4 @@
-/* Native element defaults that component libraries may override: this file sits
-   in the `native` layer, below `vendor`, so a Mantine class always wins over it. */
+/* Keep native defaults below the vendor layer so Mantine can override them. */
 button,
 input,
 select {
@@ -13,8 +12,6 @@ input[type="radio"] {
   width: auto;
 }
 
-/* Field labels match Mantine's (theme `InputWrapper`): the label is quieter
-   than the value it names. */
 label {
   display: grid;
   gap: var(--field-gap);

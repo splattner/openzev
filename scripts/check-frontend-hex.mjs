@@ -1,25 +1,8 @@
 #!/usr/bin/env node
-// Color sweep — enforces "no raw color literals outside design/tokens.json and
-// its generated outputs" (SPEC-2026-08-ui-redesign-pdf-style).
-//
-// Two violation classes:
-//   1. Hex literals        — never allowed outside the exempt generated files.
-//   2. rgb()/rgba()/hsl()/hsla() function literals — same rule; these bypassed
-//      the original hex-only sweep (a legacy sky-blue rgba survived in the
-//      template editor because of that blind spot).
-//
-// Alpha scrims/shadows (white/black/slate fades) are the one sanctioned use of
-// raw color functions: allowlist them per file with a "@alpha" suffix in
-// scripts/hex-migration-allowlist.json. An "@alpha" file may still use
-// rgba()/hsla() but NOT hex or opaque rgb()/hsl() — new hues must go through
-// tokens. Entries without the suffix exempt the file from both classes.
-//
-// Frontend: CSS/TS/TSX failures except the generated token outputs (stylelint
-// covers CSS hex too; the script keeps one enforcement path for local runs).
-// Backend: PDF/HTML templates and invoices Python failures except the
-// generated _tokens.css / generated_chart_tokens.py; tests are exempt —
-// test_pdf.py asserts rendered SVG values that legitimately repeat the
-// generated palette.
+// Check frontend sources, backend templates and invoice code for raw colors.
+// Generated design tokens, invoice tests and migrations are exempt.
+// In hex-migration-allowlist.json, @alpha permits rgba() and hsla() only
+// (for shadows and scrims). An entry without the suffix exempts the whole file.
 
 import fs from 'node:fs'
 import path from 'node:path'
@@ -29,13 +12,11 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.resolve(__dirname, '..')
 const ALLOWLIST_PATH = path.join(__dirname, 'hex-migration-allowlist.json')
 
-// Exclude all-digit #-sequences of 3-5 chars (issue refs like #449).
-// Real hex values in this project always contain at least one letter a-f.
+// Skip three- to five-digit issue references such as #449.
 const HEX_RE = /#(?!(?:\d{3,5}\b))(?:[0-9a-fA-F]{3,8})\b/
 const COLOR_FN_RE = /\b(?:rgba?|hsla?)\(/i
 const OPAQUE_COLOR_FN_RE = /\b(?:rgb|hsl)\(/i
 
-// [root dir, file extension filter, generated/exempt files relative to root]
 const TREES = [
   {
     dir: path.join(ROOT, 'frontend', 'src'),
@@ -52,7 +33,6 @@ const TREES = [
     exts: /\.py$/,
     exempt: new Set(['generated_chart_tokens.py']),
     nameFilter: (name) => !name.startsWith('test_'),
-    // migrations may contain issue references like #401 in docstrings
     dirFilter: (name) => name !== 'migrations',
   },
 ]

@@ -6,12 +6,7 @@ import { confirmPasswordReset } from '../lib/api/auth'
 import { formatApiError } from '../lib/api/errors'
 import { Notice } from '../components/Notice'
 
-/**
- * Landing page of the emailed reset link. Public: the token is the authority and
- * may be opened on another device. It only sets the password and signs the
- * account out everywhere; no session starts, so success points at the sign-in
- * page, where a second factor is asked for as usual.
- */
+/** The link works across devices. Resetting the password ends all sessions and requires a fresh sign-in. */
 export function ResetPasswordPage() {
     const { t } = useTranslation()
     const [searchParams] = useSearchParams()

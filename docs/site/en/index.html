@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>OpenZEV</title>
-<meta name="description" content="Open source platform for operating and billing Swiss (v)ZEV energy communities — from quarter-hourly meter data to a paid, QR-bill invoice.">
+<meta name="description" content="Open-source billing for Swiss ZEV and vZEV energy communities. Import meter readings, allocate solar energy and send Swiss QR-bills.">
 <link rel="canonical" href="https://www.openzev.ch/en/">
 <link rel="alternate" hreflang="de" href="https://www.openzev.ch/">
 <link rel="alternate" hreflang="fr" href="https://www.openzev.ch/fr/">
@@ -13,7 +13,7 @@
 <link rel="alternate" hreflang="x-default" href="https://www.openzev.ch/">
 <link rel="icon" href="../assets/favicon.svg" type="image/svg+xml">
 <meta property="og:title" content="OpenZEV">
-<meta property="og:description" content="Open source platform for operating and billing Swiss (v)ZEV energy communities — from quarter-hourly meter data to a paid, QR-bill invoice.">
+<meta property="og:description" content="Open-source billing for Swiss ZEV and vZEV energy communities. Import meter readings, allocate solar energy and send Swiss QR-bills.">
 <meta property="og:type" content="website">
 <meta property="og:url" content="https://www.openzev.ch/en/">
 <meta property="og:locale" content="en_GB">
@@ -48,12 +48,12 @@
       <div>
         <p class="eyebrow">Open source · Swiss ZEV &amp; vZEV · <span class="nowrap">self-hosted</span> · AGPL-3.0</p>
         <h1>From quarter-hourly meter data to a <em>paid invoice</em>.</h1>
-        <p class="hero-lede">Import the load curves, split the solar between participants per 15-minute interval, price it against your tariffs, send a QR-bill invoice. I wrote it to bill my own ZEV, and put it out in case it is useful for yours.</p>
+        <p class="hero-lede">Import meter readings, split solar energy among participants every 15 minutes, apply your tariffs and send Swiss QR-bills.</p>
         <div class="cta-row">
           <a class="btn btn-primary" href="#quickstart">Start in one command</a>
           <a class="btn btn-ghost" href="https://github.com/splattner/openzev">View source on GitHub</a>
         </div>
-        <p class="selfhost"><b>Not a hosted service.</b> Built for personal use and self-hosting tinkerers who enjoy running their own stack. There is no sign-up and no subscription: you run OpenZEV on your own server, and your data stays there.</p>
+        <p class="selfhost"><b>Self-hosted.</b> You run OpenZEV on your own server. No subscription or registration with the project is required.</p>
       </div>
 
       <div class="flow-card">
@@ -103,7 +103,7 @@
           <span><i class="swatch" style="background:#62c8ff"></i>Grid exchange</span>
           <span><i class="swatch" style="background:#2f7a4d"></i>Production</span>
         </div>
-        <p class="flow-note">The same split the billing engine performs — <code class="mono">min(production, consumption)</code> per 15-minute interval — is what every invoice line is derived from.</p>
+        <p class="flow-note">Every 15 minutes, the billing engine calculates how much solar energy the community used locally with <code class="mono">min(production, consumption)</code>.</p>
       </div>
     </div>
 
@@ -123,14 +123,14 @@
     <div class="sec-head">
       <p class="eyebrow">What it does</p>
       <h2>Metering, tariffs, billing, documents</h2>
-      <p>Billing a ZEV is easy for one month. It gets harder when last year's tariff still has to exist, when someone who moved out in March has to be billed for March, and when the invoice has to be something a neighbour accepts without asking for the spreadsheet behind it.</p>
+      <p>OpenZEV uses the tariffs and meter assignments in effect during the billing period. Each invoice shows how the charges add up.</p>
     </div>
 
     <div class="features">
       <article class="feature wide">
         <span class="eyebrow">Metering &amp; imports</span>
         <h3>CSV, Excel and SDAT-CH</h3>
-        <p>The formats Swiss utilities actually send, plus whatever your own meter exports.</p>
+        <p>Check readings from your meter or grid operator before importing them.</p>
         <ul>
           <li>CSV and Excel with configurable column mapping, plus SDAT-CH for utility workflows</li>
           <li>Preview-based validation with a per-row import protocol</li>
@@ -154,28 +154,28 @@
       <article class="feature">
         <span class="eyebrow">Documents</span>
         <h3>Invoices, statements and contracts</h3>
-        <p>Invoices render as PDF/A-3b with a QR-bill payment slip, and move through draft, approved, sent, paid. Cancelling keeps the document and its number rather than deleting the row. Annual statements and participation contracts come out of the same renderer, and every issued version is kept as it was sent.</p>
+        <p>Approve and send PDF/A-3b invoices with Swiss QR payment slips, then record payments. Cancelled invoices keep their number. OpenZEV also keeps issued annual statements and participation contracts.</p>
       </article>
 
       <article class="feature">
         <span class="eyebrow">Community</span>
-        <h3>Roles, scope and moving dates</h3>
-        <p>Admins, ZEV owners and participants each get their own view of the same data. Assignments between participants and metering points carry validity dates, so someone moving out on 15 March is billed to 15 March.</p>
+        <h3>Access and moving dates</h3>
+        <p>Each community controls who can manage it, view its data or see their own records. Meter assignments have start and end dates. An assignment ending on 15 March includes that day’s readings.</p>
       </article>
 
       <article class="feature">
         <span class="eyebrow">Planning</span>
-        <h3>Feasibility before you found one</h3>
-        <p>Estimates savings, payback, ROI and NPV for a planned community. If you already run one, it can prefill from its participants and measured self-consumption.</p>
+        <h3>Estimate costs and savings</h3>
+        <p>Estimate savings, payback time, return on investment and net present value. For an existing ZEV, start with its participants and measured self-consumption.</p>
       </article>
 
       <article class="feature wide">
         <span class="eyebrow">Operations</span>
         <h3>Built to be run by one person</h3>
         <ul>
-          <li>Audit log across every privileged action, scoped to what you may see</li>
+          <li>Community audit logs for managers and viewers</li>
           <li>Asynchronous email delivery with per-invoice history and retry</li>
-          <li>API keys for scripting, with read-only scope and their own rate budget</li>
+          <li>API keys for scripts, with optional read-only access and a separate rate limit</li>
           <li>Export or move a whole community between instances as a versioned archive</li>
         </ul>
       </article>
@@ -232,7 +232,7 @@
           <p>A tariff is a series of versions, each with its own bands and validity window. An invoice raised last year still prices at last year's rate, and the chart shows when each change took effect.</p>
         </div>
         <figure>
-          <img src="../assets/site-tariffs.png" alt="Tariff detail drawer showing version history, a price history chart and the high and low tariff bands" width="1440" height="900" loading="lazy">
+          <img src="../assets/site-tariffs.png" alt="Tariff details with version history, a price chart and peak and off-peak rates" width="1440" height="900" loading="lazy">
         </figure>
       </article>
     </div>
@@ -243,15 +243,15 @@
   <div class="wrap">
     <div class="sec-head">
       <p class="eyebrow">Quick start</p>
-      <h2>Three ways to run it</h2>
-      <p>Pick the one that matches where you want it to live. All three pull prebuilt images from GHCR.</p>
+      <h2>Three ways to run OpenZEV</h2>
+      <p>The demo and Docker Compose commands below build OpenZEV locally. The Helm chart uses prebuilt images.</p>
     </div>
 
     <div class="paths">
       <article class="path">
         <span class="eyebrow">Try it</span>
         <h3>Demo community</h3>
-        <p>Starts the stack and seeds a full community — participants, meters, tariffs and readings — so there is something to look at.</p>
+        <p>Try billing with sample participants, meters, tariffs and readings. Use demo data only.</p>
 <pre><span class="c"># clone, then:</span>
 <span class="p">scripts/start-demo-environment.sh</span>
 
@@ -314,9 +314,9 @@
     </dl>
 
     <div class="note">
-      <h3>Read this before you bill someone with it</h3>
-      <p>I built OpenZEV to run my own ZEV, and I share it as-is, with no warranty. It suits people who enjoy running their own stack. Check your imports, your tariffs and your invoices before they reach a participant: responsibility for what the numbers say stays with you.</p>
-      <p>It is also built with a lot of AI assistance, down to the specs, ADRs and user documentation. Some choices will look unconventional to an experienced team. That is the trade I made: the project is optimised for learning, experimentation and running one real ZEV, rather than for enterprise process.</p>
+      <h3>Before you send your first invoice</h3>
+      <p>I built OpenZEV to run my own ZEV and share it as is, without warranty. You’re responsible for checking imports, tariffs and invoices before sending them to participants.</p>
+      <p>I use AI to help write the code, specifications, architecture decisions and user guide. The project gives me a way to learn and experiment while running a real ZEV.</p>
     </div>
   </div>
 </section>

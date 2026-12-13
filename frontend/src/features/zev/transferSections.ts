@@ -1,11 +1,6 @@
 /**
- * Section-selection rules for ZEV export and import.
- *
- * The dependency graph itself comes from the backend
- * (`/zev/zevs/transfer-sections/`) so it lives in one place — assignments need
- * participants because of a foreign key, not because of a UI convention. What
- * is here is what the *UI* does with it: which boxes to disable, and what
- * ticking one implies about the others.
+ * The server supplies archive section dependencies via /zev/zevs/transfer-sections/. These
+ * helpers propagate selections through that graph for both import and export.
  */
 
 import type { TransferSectionName } from '../../types/api'

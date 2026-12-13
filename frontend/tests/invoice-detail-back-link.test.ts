@@ -266,7 +266,7 @@ describe('InvoiceDetailPage return link', () => {
     it('hides the generate-PDF control from participants', async () => {
         mockRole('participant')
         const container = await renderDetail()
-        // Document-unavailable state renders, but no owner-only action.
+        // No management actions appear for an unavailable document.
         expect(container.textContent).toContain('pdf.noDocument')
         const buttons = Array.from(container.querySelectorAll('button'))
         expect(buttons.some((b) => b.textContent === 'pages.invoiceDetail.generatePdf')).toBe(false)

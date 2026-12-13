@@ -21,8 +21,7 @@ export async function fetchInvoices(
   zevId?: string,
   options?: { status?: string },
 ): Promise<Invoice[]> {
-  // Backend narrows by ?zev_id= on top of role scoping (issue #411); without it,
-  // admins and multi-ZEV owners get every ZEV they can see.
+  // Without zev_id the API returns invoices across all visible communities (#411).
   return fetchAllPages<Invoice>('/invoices/invoices/', {
     ...(zevId ? { zev_id: zevId } : {}),
     ...(options?.status ? { status: options.status } : {}),
@@ -153,11 +152,8 @@ export async function generateInvoicePdf(invoiceId: string): Promise<{ pdf_url: 
 }
 
 /**
- * Kill the access link printed on this invoice; resolves with the updated invoice.
- *
- * The printed token never expires, so this is the only way a leaked or
- * mis-sent invoice stops granting access. The next PDF render mints a fresh
- * one — this invalidates the paper already out there, nothing more.
+ * Revoke the printed invoice link. The token has no expiry, so revocation protects a lost or
+ * misdirected copy. A subsequent render can issue a new link.
  */
 export async function revokeInvoiceAccessLink(invoiceId: string): Promise<Invoice> {
   const { data } = await api.post<Invoice>(`/invoices/invoices/${invoiceId}/revoke-access/`)
@@ -173,7 +169,6 @@ export async function fetchInvoicePdfBlob(invoiceId: string, signal?: AbortSigna
   return response.data
 }
 
-/** Fetch the PDF blob and open it in a new tab via object URL. */
 export async function openInvoicePdf(invoiceId: string): Promise<void> {
   const blob = await fetchInvoicePdfBlob(invoiceId)
   const url = URL.createObjectURL(blob)
@@ -259,7 +254,6 @@ export async function downloadCreditPdf(creditId: string): Promise<Blob> {
   return response.data
 }
 
-/** Open the credit note's PDF in a new tab via object URL. */
 export async function openCreditPdf(creditId: string): Promise<void> {
   const blob = await downloadCreditPdf(creditId)
   const url = URL.createObjectURL(blob)

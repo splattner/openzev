@@ -1,17 +1,12 @@
-"""Who may manage or view a ZEV: the grant API (#761, SPEC-2026-10-zev-access-grants §7.1, §8).
+"""Manage per-ZEV access grants (access grants spec §§7.1, 8).
 
-Admins and the ZEV's own managers give, change and take away ``manager`` and
-``viewer`` access. Access is given to an email address or to a party of the
-ZEV: an existing account gets the grant and a notice; an address with no
-account gets an inactive account, the grant, and an invitation whose link
-activates it (the same email-verification flow self-registration uses, with a
-7-day link). A party without an account is invited at its own email address and
-the new account is linked to it (``Party.user``). A ZEV always keeps at least
-one manager.
+Admins and managers can grant access by email or party. An account with
+independent credentials receives a notice. A new account or one needing
+independent sign-in receives an invitation if the caller may invite it.
+Managers cannot remove the last manager.
 
-The list also shows the accounts that manage the ZEV through their party's
-issuer or representative role (ADR 0028, amended). Those entries are derived,
-read-only, and change only with the role.
+The list includes read-only management entries derived from issuer and
+representative roles. Change those through the party role (ADR 0028).
 """
 
 from __future__ import annotations
@@ -89,7 +84,7 @@ class ZevAccessGrantSerializer(serializers.ModelSerializer):
 
 
 def role_access_entry(account, row) -> dict:
-    """A read-only Zugang entry for an account managing the ZEV through its party's role."""
+    """Return read-only management access derived from a party role."""
     today = timezone.localdate()
     return {
         "id": f"role-{row.pk}-{account.pk}",
@@ -258,7 +253,10 @@ class _ZevAccessBase(APIView):
 
 
 class ZevAccessListView(_ZevAccessBase):
-    """``GET`` the ZEV's grants; ``POST {email, role, valid_to?}`` gives access."""
+    """List grants and role-based access, or grant access to an email or party.
+
+    POST requires ``role`` and either ``email`` or ``party``. ``valid_to`` is optional.
+    """
 
     def get(self, request, zev_id):
         zev = self.visible_zev(request, zev_id)
@@ -266,7 +264,6 @@ class ZevAccessListView(_ZevAccessBase):
         if request.query_params.get("include_ended") not in ("true", "1"):
             grants = grants.exclude(valid_to__lt=timezone.localdate())
         grants = grants.order_by("role", "user__email", "valid_from", "id")
-        # Then who manages it today through the issuer or representative role.
         roles = [role_access_entry(account, row) for account, row in access.role_managers(zev)]
         return Response(ZevAccessGrantSerializer(grants, many=True).data + roles)
 
@@ -322,7 +319,6 @@ class ZevAccessListView(_ZevAccessBase):
                 account = User.objects.create_user(
                     username=build_unique_username(first_name="", last_name="", email=email, fallback="user"),
                     email=email,
-                    # What the account may do comes from its grants (#761).
                     role=UserRole.USER,
                     is_active=False,
                 )

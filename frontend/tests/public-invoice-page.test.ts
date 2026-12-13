@@ -4,15 +4,8 @@ import { createRoot } from 'react-dom/client'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 /**
- * Render coverage for the page an invoice's QR opens.
- *
- * Two things make this page worth rendering in a test rather than trusting to
- * types. It is served to someone with **no session, no navigation and no
- * support channel** — a crash there is a dead end, and the one time this code
- * met a browser it white-screened on a payload shape no unit test had reason
- * to construct. And it is the one screen that must speak the *document's*
- * language rather than the reader's, which is invisible to every check that
- * does not actually render it.
+ * Render the public QR page without a session to catch payload mismatches and verify that the
+ * page uses the invoice language.
  */
 
 const fixedT = vi.fn((key: string) => key)

@@ -2,12 +2,8 @@ import { useEffect, useRef, type RefObject } from 'react'
 import { useLocation, useNavigationType } from 'react-router-dom'
 
 /**
- * After a pathname change, focus the new page's h1 (else `main`) — unless
- * focus is still inside the page or an open dialog, or the change is a
- * redirect while loading: a REPLACE before any user input or other
- * navigation (`/` → `/me/documents`). Navigations
- * run as transitions, so a lazy page's h1 is present when this runs.
- * Contract: SPEC-2026-04 §7.1.
+ * On a pathname change, focus the heading or main. Preserve focus inside the page or a dialog
+ * and ignore redirects before the first interaction or navigation (SPEC-2026-04 §7.1).
  */
 export function useRouteFocus(mainRef: RefObject<HTMLElement | null>) {
     const { pathname } = useLocation()

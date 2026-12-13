@@ -1,13 +1,6 @@
-"""Coverage for the OAuth 2.0 / OIDC flows.
+"""Test OAuth and OIDC with simulated provider responses.
 
-Before this module the OAuth block had three tests, all on
-``oauth_token_exchange``. ``oauth_callback`` — the 100-line function that
-validates CSRF state, talks to the provider, links accounts and auto-provisions
-local users — had none, despite being the most security-sensitive code in the
-project.
-
-Provider HTTP is faked at the opener's transport boundary; public DNS is
-faked separately so the address guard still runs.
+Stub transport and public DNS separately so address validation still runs.
 """
 
 import io

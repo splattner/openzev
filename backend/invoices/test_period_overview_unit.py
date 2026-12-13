@@ -150,7 +150,6 @@ class ComputePeriodOverviewTests(TestCase):
         mp = self._mp("CH-UNIT-PARTGAP")
         self._assign(mp, p, valid_from=date(2026, 3, 10), valid_to=date(2026, 3, 20))
         _fill_readings(mp, date(2026, 3, 10), date(2026, 3, 20))
-        # Delete March 15 reading
         MeterReading.objects.filter(
             metering_point=mp,
             timestamp__date=date(2026, 3, 15),

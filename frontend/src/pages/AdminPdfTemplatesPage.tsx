@@ -510,10 +510,7 @@ function TemplateEditor({
     )
 }
 
-/**
- * `embedded` drops the page header and picker (mounted inside the admin Templates hub
- * since phase 3; /admin/pdf-templates stays as a deep-link alias).
- */
+/** When embedded, the templates page supplies the heading and picker. */
 export function AdminPdfTemplatesPage({ embedded = false, template }: {
     embedded?: boolean
     template?: PdfTemplateTab
