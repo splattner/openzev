@@ -104,6 +104,11 @@ export function formatMeteringTimestamp(value: string, settings: AppSettings): s
     return `${formatBucketDateTime(value, settings)} ${offset}`
 }
 
+/** Keep axes compact and disambiguate the repeated autumn hour in details. */
+export function formatMeteringBucketDetail(bucket: string, resolution: 'day' | 'hour' | 'month', settings: AppSettings): string {
+    return resolution === 'hour' ? formatMeteringTimestamp(bucket, settings) : formatMeteringBucketLabel(bucket, resolution, settings)
+}
+
 /** Translate stored quality codes; preserve unknown codes. */
 export function conditionLabel(
     condition: string,

@@ -5,7 +5,7 @@ import { MemoryRouter, useLocation } from 'react-router-dom'
 import { MantineProvider } from '@mantine/core'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MeteringChartPage, ALL_METERING_POINTS_VALUE } from '../src/pages/MeteringChartPage'
-import type { MeteringPointDataQuality } from '../src/types/api'
+import type { ChartDataPoint, MeteringPointDataQuality } from '../src/types/api'
 
 type Relation = 'admin' | 'manager' | 'viewer' | 'participant'
 
@@ -14,6 +14,7 @@ const state = vi.hoisted(() => ({
     zevId: 'z1',
     meters: [] as Array<{ id: string; zev: string; meter_id: string }>,
     chartCalls: [] as Array<Record<string, unknown>>,
+    chartData: [] as ChartDataPoint[],
     meterCalls: [] as Array<string | undefined>,
     assignmentCalls: [] as string[],
     /** Holds the meter list back until released (default: answered at once). */
@@ -81,7 +82,7 @@ vi.mock('../src/lib/api/zev', () => ({
 vi.mock('../src/lib/api/metering', () => ({
     fetchChartData: (params: Record<string, unknown>) => {
         state.chartCalls.push(params)
-        return Promise.resolve([])
+        return Promise.resolve(state.chartData)
     },
     fetchMeteringDataQualityStatus: () => Promise.resolve({ date_from: '2026-01-01', date_to: '2026-01-31', metering_points: state.qualityPoints }),
     fetchRawMeteringData: () => Promise.resolve([]),
@@ -158,6 +159,7 @@ afterEach(() => {
     state.zevId = 'z1'
     state.meters = []
     state.chartCalls = []
+    state.chartData = []
     state.meterCalls = []
     state.assignmentCalls = []
     state.qualityPoints = []
@@ -286,6 +288,52 @@ describe('metering gap selection', () => {
 })
 
 describe('metering chart default selection', () => {
+    it('zooms locally, keeps the period totals and resets on a meter change', async () => {
+        state.meters = [meter('mp1')]
+        state.chartData = Array.from({ length: 8 }, (_, i) => ({
+            bucket: `2026-01-0${i + 1}`, in_kwh: i + 1, out_kwh: 0,
+        }))
+        const view = await renderChart('/metering/chart?period_start=2026-01-01&period_end=2026-01-08')
+        const summary = view.container.querySelector('.stat-grid')!.textContent
+        const calls = state.chartCalls.length
+        const range = () => view.container.querySelector('.metering-zoom-range')!.textContent
+        const click = async (action: string) => {
+            const button = view.container.querySelector<HTMLButtonElement>(`[aria-label="pages.meteringData.zoom.${action}"]`)!
+            await act(async () => button.click())
+        }
+        await click('in')
+        expect(range()).toBe('2026-01-03 – 2026-01-06')
+        await click('next')
+        expect(range()).toBe('2026-01-05 – 2026-01-08')
+        expect(view.container.querySelector('.stat-grid')!.textContent).toBe(summary)
+        expect(state.chartCalls).toHaveLength(calls)
+        expect(view.location()).toBe('/metering/chart?period_start=2026-01-01&period_end=2026-01-08')
+        await act(async () => {
+            view.select().value = 'mp1'
+            view.select().dispatchEvent(new Event('change', { bubbles: true }))
+        })
+        await view.settle()
+        expect(range()).toBe('pages.meteringData.zoom.hint')
+    })
+
+    it('defaults to daily and requests hourly data for a full year', async () => {
+        state.meters = [meter('mp1')]
+        const view = await renderChart('/metering/chart?period_start=2026-01-01&period_end=2026-12-31')
+        const hourly = view.container.querySelector<HTMLOptionElement>('option[value="hour"]')!
+        const resolution = hourly.closest('select')!
+        expect(resolution.value).toBe('day')
+        expect(hourly.disabled).toBe(false)
+        await act(async () => {
+            resolution.value = 'hour'
+            resolution.dispatchEvent(new Event('change', { bubbles: true }))
+        })
+        await view.settle()
+        expect(state.chartCalls.at(-1)).toMatchObject({
+            zevId: 'z1', dateFrom: '2026-01-01', dateTo: '2026-12-31', bucket: 'hour',
+        })
+        expect(view.container.textContent).toContain('pages.meteringData.stats.hoursShown')
+    })
+
     it.each<Relation>(['admin', 'manager', 'viewer'])('opens the whole-community total for a %s without touching the URL', async (relation) => {
         state.relation = relation
         state.meters = [meter('mp1'), meter('mp2')]
