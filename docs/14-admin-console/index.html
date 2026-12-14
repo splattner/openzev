@@ -1185,6 +1185,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#privacy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Privacy
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#vat" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2068,6 +2079,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#privacy" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Privacy
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#vat" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2535,7 +2557,7 @@ anchor links; the product term is now <strong>Platform</strong>.</p>
 <li><strong>Overview</strong> (<code>/admin</code>) — KPIs · ZEVs · All invoices · Dynamic price sources · Platform audit log · System health</li>
 <li><strong>Accounts</strong> (<code>/admin/accounts</code>) — Users · API keys</li>
 <li><strong>Templates</strong> (<code>/admin/templates</code>) — PDF templates · Email templates</li>
-<li><strong>Settings</strong> (<code>/admin/system-settings</code>) — Regional Settings · Functions · OAuth · Security · VAT · Backup</li>
+<li><strong>Settings</strong> (<code>/admin/system-settings</code>) — Regional Settings · Functions · OAuth · Security · Privacy · VAT · Backup</li>
 </ul>
 <p>The existing <code>/admin/zevs</code> and <code>/admin/invoices</code> addresses open their matching
 Overview tabs. Legacy routes (<code>/admin/audit-logs</code>, <code>/admin/api-keys</code>,
@@ -2715,6 +2737,39 @@ the matching tab on the Settings page.</p>
 period they get, in <strong>Platform → Settings → Security</strong>. See
 <a href="../11-roles-and-permissions/#requiring-it-for-everyone-administrators">Roles and Permissions → Requiring it for everyone</a>.</p>
 <p>If the policy cannot be loaded initially, the controls stay disabled. Choose <strong>Retry</strong> in the error notice to load it again without reloading the page.</p>
+<h3 id="privacy">Privacy<a class="headerlink" href="#privacy" title="Permanent link">&para;</a></h3>
+<p>Appendix B of the standard <a href="../03-participant-management/#participation-contract">participation contract</a>
+covers membership, metering and billing. Use <strong>Platform → Settings → Privacy</strong>
+to explain how the portal handles data for sign-in, security logs and any
+external services you use. Keep both notices consistent. Editing the public
+notice leaves the contract unchanged.</p>
+<p>Tell readers who is responsible, how to get in touch, why you use their data
+and who receives it. Anyone can read the notice. Leave out account details
+and credentials.</p>
+<p>If your installation runs in Switzerland, you can write “Diese Plattform
+wird in der Schweiz betrieben.” Check external services separately. If you
+share personal data abroad, name the destination countries and any applicable
+safeguards or exceptions.</p>
+<p>Enter up to 4,000 characters of plain text per language and choose <strong>Save</strong>.
+Invitations use the reader's language and invoices use the invoice language.
+If a translation is missing, OpenZEV tries English, German, French, then Italian.
+If all fields are empty, readers see that the operator has yet to publish a notice.
+Review each translation via <strong>Privacy notice</strong> in the login footer or account menu.</p>
+<p>Under <strong>Building map tiles</strong>, enter an HTTPS template such as
+<code>https://tiles.example.org/{z}/{x}/{y}.png</code> and the provider's credit.
+The <code>{s}.</code> subdomain and <code>{r}</code> suffix are optional. Viewers can see the URL,
+so omit secret keys. The provider sees the viewer's IP address and map area.
+Choose a provider that accepts plain-text credit on the map alongside
+OpenStreetMap. Custom links and logos are unsupported.</p>
+<p>To restore the default, choose <strong>Use OpenStreetMap</strong> to clear both fields,
+then <strong>Save</strong>. Open maps pick up changes on their next settings refresh.
+Reload the participants page to refresh immediately.</p>
+<p>Enable the <a href="../03-participant-management/#map">participants map</a> under <strong>Functions</strong>.
+When enabled, automatic lookup sends the building's street, postcode and city
+to OpenStreetMap Nominatim regardless of tile provider. <strong>Locate from address</strong>
+sends the same data even when the map is off. Enter coordinates manually to
+avoid this request. Keep personal and confidential data out of
+<a href="https://operations.osmfoundation.org/policies/nominatim/">public Nominatim queries</a>.</p>
 <h3 id="vat">VAT<a class="headerlink" href="#vat" title="Permanent link">&para;</a></h3>
 <p>Configure VAT rates in <strong>Platform → Settings → VAT</strong>. See <a href="#vat-settings">VAT Settings</a> for validity-window behavior and the workflow.</p>
 <h2 id="audit-logs">Audit Logs<a class="headerlink" href="#audit-logs" title="Permanent link">&para;</a></h2>

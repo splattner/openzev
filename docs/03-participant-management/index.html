@@ -2079,7 +2079,9 @@ use their normal login; sending or copying an onboarding link is refused.</p>
 <li>Create tariffs or invoices</li>
 </ul>
 <p>Every participant gets an account when they are added; the onboarding link
-is how they first sign in to it. In <strong>Account → Security</strong>, they can choose a
+is how they first sign in to it. The invitation page shows the operator's
+<a href="../14-admin-console/#privacy">privacy notice</a>. After direct sign-in, choose
+<strong>Open my account</strong> when ready. In <strong>Account → Security</strong>, they can choose a
 password without entering an old one. Their chosen password survives changes
 to participant details and subsequent link sign-ins. Their email address remains
 manager-maintained on the participant record. The <strong>Invitation</strong> status icon shows that
@@ -2238,13 +2240,11 @@ each assignment with its own validity period. A participant without any
 metering point is flagged <strong>Needs attention</strong>. See
 <a href="../04-metering-points/">Metering Points</a>.</p>
 <h2 id="map">Map<a class="headerlink" href="#map" title="Permanent link">&para;</a></h2>
-<p>The map shows the community's <strong>buildings</strong> — where the meters are, not where
-invoices go. It is <strong>off by default</strong>, because locating a building sends its
-address to the public OpenStreetMap Nominatim service. Participants' billing
-addresses are never sent. An admin turns it on
-under <strong>Platform → Settings → Functions</strong> (<code>participant_geocoding_enabled</code>).</p>
-<p>When it is on, the Participants page shows a small map with each
-<a href="../04-metering-points/#buildings">building</a> outlined on OpenStreetMap. It's built from the building's address fields (street, postal code, city), assuming a Swiss address, and updates automatically whenever a building's address is added or changed.</p>
+<p>The map shows the community's <a href="../04-metering-points/#buildings">buildings</a>.
+An admin can enable it under <strong>Platform → Settings → Functions</strong>. It is off by default.
+When you add or change a building address, the enabled map looks up its outline
+using OpenStreetMap. Participants' billing addresses are never sent.
+See <a href="../14-admin-console/#privacy">Privacy</a> for the data shared with external services.</p>
 <ul>
 <li>Click an outline for the building's name, its address and the participants who currently hold its meters (or "No participant has meters here"). Two buildings at the same place share a single outline.</li>
 <li>An address that can't be located (typo, incomplete, or simply not entered yet) is just left off the map — a note below it says how many buildings aren't shown. There's no manual pin-placement in this iteration.</li>
