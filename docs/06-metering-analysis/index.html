@@ -1971,14 +1971,11 @@
 </tr>
 </tbody>
 </table>
-<p>The chart selects a default automatically: admins, managers and viewers see
-the <strong>Whole ZEV total</strong>, and a participant with one metering point sees that
-meter. A participant with several metering points picks one from the
-selector; until then the chart area shows a prompt. If the community has no
-metering points yet, the page says so instead of showing a chart — admins,
-managers and viewers get a link to <strong>Metering points</strong>. Selecting the <strong>Whole
-ZEV total</strong> hides the Raw Readings Table below, since raw readings only make
-sense for one physical meter.</p>
+<p>Admins, managers and viewers start on <strong>Whole ZEV total</strong>. Choose a
+metering point to see its readings below the chart. If the community has
+none yet, follow the <strong>Metering points</strong> link.</p>
+<p>Participants with one meter see its ID and type under <strong>Metering point</strong>.
+Those with several can select one.</p>
 <p>Bookmark or share the chart URL to retain its exact date range and selected
 meter, including <strong>Whole ZEV total</strong> while the community is loading. Links use
 <code>period_start</code> and <code>period_end</code>; older <code>from</code>/<code>to</code> links still
@@ -2212,7 +2209,7 @@ order for when the filter is cleared.</p>
 </tr>
 <tr>
 <td><strong>Participant</strong></td>
-<td>The most recent holder within the selected period — not necessarily today's holder, if the meter has since changed hands</td>
+<td>The most recent holder within the selected period, or <strong>No assignment</strong> if nobody held the point during that period</td>
 </tr>
 <tr>
 <td><strong>Data Completeness</strong></td>

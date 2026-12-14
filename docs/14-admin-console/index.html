@@ -2593,9 +2593,9 @@ price series described in <a href="../07-tariff-configuration/#dynamic-tariffs">
 A source is <strong>global</strong>: it is not owned by any one ZEV, and any number of
 communities on the same operator product share one fetch, so this console is
 the only place to see and manage all of them at once.</p>
-<p>KPIs at the top show how many sources are configured, how many price points
-are stored across all of them, how many sources are reused by more than one
-ZEV, and how many currently have a failed fetch. The table lists every
+<p>Use <strong>New source</strong> in the empty list to add the first source. Once a source
+exists, the same action appears above the table. If any fetch failed, a count
+appears above the affected list. The table lists every
 source with its protocol version, billed component/product, current fetch
 status, last fetch time, stored point count, and how many tariffs/ZEVs
 reuse it.
@@ -2832,12 +2832,14 @@ best-effort — a failing probe never breaks the page.</p>
 <p>Automated integrations (imports, monitoring scripts) authenticate with per-user
 API keys.</p>
 <ul>
-<li><strong>Account Profile → API Keys</strong> — a user manages their own keys (create with a
+<li><strong>Account → Tokens &amp; keys</strong> — a user manages their own keys (create with a
   name and expiry, and revoke). See <a href="../16-api-keys/">API Keys</a>.</li>
 <li><strong>Platform → Accounts → Tokens &amp; keys</strong> (<code>/admin/accounts/tokens</code>) — admins can
   filter credentials by user, type or status above the list and <strong>revoke</strong> any
-  of them. Credential owners create their own credentials. The older API key
-  routes redirect here.</li>
+  of them. An empty inventory has no counts or filters. If your filters
+  exclude every credential, choose <strong>Clear filters</strong> to restore the list.
+  Credential owners create their own credentials. The older API key routes
+  redirect here.</li>
 </ul>
 <blockquote>
 <p><strong>Security:</strong> API keys grant the same access as the owning account. Treat them
@@ -3118,7 +3120,7 @@ message when available, so you can correct the template and retry.</p>
 </tr>
 <tr>
 <td><strong>Actions</strong></td>
-<td>Delete button, where the invoice can be deleted</td>
+<td>Trash icon where the invoice can be deleted</td>
 </tr>
 </tbody>
 </table>
@@ -3133,8 +3135,8 @@ message when available, so you can correct the template and retry.</p>
 recorded for it or credit notes issued for it; those rows show no Delete
 button (correct such an invoice by credit note instead):</p>
 <ol>
-<li>Click the <strong>Delete</strong> button in the Actions column.</li>
-<li>Confirm the deletion in the confirmation dialog.</li>
+<li>Select the trash icon in the <strong>Actions</strong> column.</li>
+<li>Check the invoice number, community and participant before confirming deletion.</li>
 </ol>
 <blockquote>
 <p><strong>Warning:</strong> Deleting an invoice is permanent and cannot be undone. The invoice and its associated PDF are removed.</p>
