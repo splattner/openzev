@@ -13,6 +13,9 @@ from django.test import TransactionTestCase
 from rest_framework.test import APIClient
 
 from accounts.models import UserRole
+from audit.models import AuditEvent
+from exports.models import ExportJob, ExportType
+from exports.tasks import execute_export_job
 from inbox.test_helpers import make_contract_issue
 from invoices import engine
 from invoices.models import InvoiceStatus, Payment
@@ -95,6 +98,28 @@ class RetentionLockTests(TransactionTestCase):
         self.assertEqual(response.status_code, 409)
         self.assertEqual(response.data["code"], "already_anonymized")
         self.assertFalse(self.member.invoices.exists())
+
+    def test_personal_export_waiting_on_membership_cannot_queue_after_archive(self):
+        response = self.during_archive(
+            "post", "/api/v1/exports/jobs/", export_type=ExportType.PARTICIPANT_DATA,
+            zev_id=str(self.zev.pk), params={"participant_id": str(self.member.pk)},
+        )
+        self.assertEqual(response.status_code, 400, response.content)
+        self.assertEqual(response.data["code"], "participant_unavailable")
+        self.assertFalse(ExportJob.objects.exists())
+
+    def test_personal_download_waiting_on_membership_cannot_start_after_archive(self):
+        job = ExportJob.objects.create(
+            requester=self.admin, zev=self.zev, participant=self.member, export_type=ExportType.PARTICIPANT_DATA,
+            params={"participant_id": str(self.member.pk)},
+        )
+        execute_export_job(str(job.pk))
+        job.refresh_from_db()
+        self.addCleanup(job.result_file.delete, save=False)
+        response = self.during_archive("get", f"/api/v1/exports/jobs/{job.pk}/download/")
+        self.assertEqual(response.status_code, 404)
+        self.assertFalse(AuditEvent.objects.filter(action_type="participant_data_export.downloaded").exists())
+        self.assertFalse(job.result_file.storage.exists(job.result_file.name))
 
     def test_archive_waits_for_credit_numbering_and_sees_the_new_balance(self):
         invoice = make_invoice(self.zev, self.member, InvoiceStatus.PAID, (START, END))

@@ -88,7 +88,8 @@ default list. If every participation has ended, it opens **Ended** instead.
 
 Administrators and managers can prepare a ZIP for one membership. Only
 administrators can do so for a disabled community. Download requires the
-same account and current permission.
+same account and current permission. If you need a ZIP for an ended
+membership, download it before you [remove contact details](#removing-contact-details-after-departure).
 
 1. In **Participants**, check the membership dates. Use **Ended** for a
    former participant.
@@ -351,6 +352,11 @@ membership notes, unlinks the account and revokes invitation and invoice links.
 Personal energy sources are disconnected. Access through this membership ends,
 including inbox access. Separate roles, grants and other memberships still work.
 
+OpenZEV cancels pending participant data ZIPs for this membership and blocks
+new requests and downloads, including those by administrators. It deletes
+finished ZIPs after saving the change and retries failed deletions.
+Downloads already underway may finish.
+
 ## Participant Communication
 
 ### Onboarding Email
@@ -382,7 +388,8 @@ Review what remains before responding to a request to erase personal data.
 - Issued PDFs, contracts, delivered documents and their titles stay as delivered.
   They can still identify the person. Authorised staff retain access to them.
 - The audit log records who performed the action and when. Earlier logs,
-  messages, exports, backups and copies already sent may still contain names.
+  messages, annual exports, backups and copies already downloaded or sent
+  may still contain names.
 
 OpenZEV does not decide which records you must keep or for how long. Review
 these remaining records and any separate access rights under your own policy.

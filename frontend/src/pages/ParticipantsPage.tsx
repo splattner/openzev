@@ -373,7 +373,8 @@ export function ParticipantsPage() {
 
     const participants = (data ?? []).filter((participant) => !isManagedScope || participant.zev === selectedZevId)
     const editingParticipant = participants.find((participant) => participant.id === editingId)
-    const exportParticipant = participants.find((participant) => participant.id === exportId)
+    // A refresh can reveal an archive while a ZIP is open. Unmounting aborts the download.
+    const exportParticipant = participants.find((participant) => participant.id === exportId && !participant.anonymized_at)
     const todayIso = todayBusinessIso()
     const participantCards = [...participants]
         .map((participant) => {

@@ -3,6 +3,7 @@
 from django.db.models import F, Q
 
 from zev import access
+from zev.models import Participant
 
 from .models import ExportJob, ExportType
 
@@ -15,6 +16,17 @@ def can_request(user, zev, export_type):
     return access.can_view(user, zev)
 
 
+def exportable_participants(zev_id):
+    """Ended memberships are eligible until their contact details are removed."""
+    return Participant.objects.filter(zev_id=zev_id, party__zev_id=zev_id, anonymized_at__isnull=True)
+
+
+def lock_export_participant(zev_id, participant_id):
+    """Lock only the membership. Release it before rendering or streaming."""
+    rows = exportable_participants(zev_id).filter(pk=participant_id).select_for_update(of=("self",))
+    return rows.order_by("pk").values_list("pk", flat=True).first() is not None
+
+
 def scoped_jobs(user):
     """Apply both access levels before list filters and the latest-job limit."""
     if not user or not user.is_active:
@@ -24,6 +36,7 @@ def scoped_jobs(user):
         export_type=ExportType.PARTICIPANT_DATA,
         participant__zev_id=F("zev_id"),
         participant__party__zev_id=F("zev_id"),
+        participant__anonymized_at__isnull=True,
     )
     if not user.is_admin:
         annual &= Q(zev_id__in=access.viewable_zev_ids(user))

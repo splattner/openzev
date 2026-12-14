@@ -1672,8 +1672,10 @@ is saved (SPEC-2026-10-buildings-and-sites §7.7). `ParticipantSerializer` no lo
 The row action **Export participant data** uses the separate
 [export jobs API](2026-12-participant-data-export.md). An active admin or
 current manager of an enabled community can request one membership, including
-an ended one. Admins can also request one in a disabled community. Only the
-requester can see the job or download its result while still authorised.
+an ended one until anonymisation. Admins can also request one in a disabled
+community. Only the requester can see the job or download its result while
+still authorised. Anonymisation ends access to that membership's ZIPs for
+all requesters and prevents new requests, including by admins.
 Viewers retain annual statement exports only among these two job types.
 
 | Action | URL | Method | Permission | Description |

@@ -21,8 +21,10 @@ irreversible way to remove the live billing contact after the last settlement.
 A departure is still recorded by dating the membership and assignments.
 Anonymisation applies to one ended membership. It does not erase accounts,
 other memberships, dated roles, accounting records, earlier audit snapshots,
-email logs, notifications, exports or backups. No retention deadline, bulk
-process or legal guarantee is implied.
+email logs, notifications, annual exports, downloaded copies or backups.
+It revokes [participant data ZIPs](2026-12-participant-data-export.md)
+for this membership. No retention deadline, bulk process or legal guarantee
+is implied.
 
 ## 3. Actors and scope
 
@@ -92,8 +94,10 @@ All billing refusals precede role handover and name confirmation.
   Independent permission, concurrency and last-manager guards retain their
   existing error responses. Anonymisation returns 200 with `id` (UUID),
   `anonymized_at` (ISO datetime), `shared_party_preserved` and `account_unlinked`
-  (booleans), `onboarding_links_revoked`, `invoice_links_revoked` and
-  `sources_disconnected` (counts), and `retained` (plain-language notice).
+  (booleans), `onboarding_links_revoked`, `invoice_links_revoked`,
+  `participant_exports_revoked` and `sources_disconnected` (counts), and
+  `retained` (plain-language notice). The export count includes queued and
+  running personal jobs stopped plus completed jobs whose expiry was shortened.
   The `participant.anonymize` audit event (category `participant`, target
   `zev.Participant`) includes the same metadata and the replacement display
   name. Its summary warns that PDFs and document titles may still identify
@@ -113,6 +117,10 @@ links stop resolving. Existing staff access, grants and any separate login
 remain. Anonymisation cannot recall messages already in transit. Prevent
 new drafts, public access, retries and new manager deliveries.
 
+- Revoke personal ZIPs for every requester in the same transaction.
+  [Export jobs](2026-12-participant-data-export.md#interaction-with-anonymisation)
+  become inaccessible even by a saved URL. Delete files only after commit.
+  An existing download may finish.
 - Check `Credit.objects.with_status(CreditStatus.OPEN)` for the participant in
   the same query as the invoice status check. Fully used or refunded credits
   still protect deletion. A released application restores the balance.
@@ -146,7 +154,8 @@ new drafts, public access, retries and new manager deliveries.
 ## 7. Frontend
 
 Under **Participants → Ended**, `ParticipantCardsSection` shows disabled actions
-with reasons. **Remove contact details** opens a typed confirmation. Archived
+with reasons. **Remove contact details** opens a typed confirmation that
+explains the loss of ZIP access and the risk of downloaded copies. Archived
 memberships are read-only. Check the submitting write scope and invalidate participant,
 inbox, billing and metering queries on success. Explain remaining data in
 all four locales and the user guide.
@@ -158,7 +167,7 @@ all four locales and the user guide.
   confirmation, audit rollback, shared identity and transfer.
 - `RetentionLockTests` uses separate PostgreSQL connections to exercise invoice
   generation, credit numbering, payment corrections, assignment edits, meter deletion, source rotation, charge
-  creation and delivery.
+  creation, delivery, participant ZIP requests and downloads.
 - `ListPerfTests` checks query counts for lists and nested community detail as bearers are added.
 - `test_purge_removes_protected_invoice_and_payments` covers intentional
   disabled-community purge.

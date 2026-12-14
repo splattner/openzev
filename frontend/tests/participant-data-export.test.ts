@@ -111,11 +111,11 @@ it('allows a status retry and a fresh attempt after a failed job', async () => {
     expect(button('download')).toBeUndefined()
 })
 
-it('removes both actions if management access is lost before download', async () => {
+it.each([403, 404])('removes both actions when access or the membership is lost before download (%s)', async status => {
     get.mockResolvedValue({ data: [ready()] })
     await render()
     await waitForCondition(() => !!button('download'), 'restored download')
-    get.mockRejectedValueOnce({ isAxiosError: true, response: { status: 403 } })
+    get.mockRejectedValueOnce({ isAxiosError: true, response: { status } })
     await act(async () => button('download')!.click())
     await waitForCondition(() => !!container.textContent?.includes(label('access')), 'permission loss notice')
     expect(button('download')).toBeUndefined()

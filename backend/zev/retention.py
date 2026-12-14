@@ -8,6 +8,7 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 
 from allocation.validity import active_during, active_on
+from exports.tasks import revoke_participant_exports
 from inbox.models import DeliveredDocument
 from invoices.charges import lines_for_charge
 from invoices.models import Charge, ChargeAllocation, ContractIssue, Credit, CreditStatus, Invoice, InvoiceAccessToken, InvoiceStatus
@@ -234,6 +235,7 @@ def anonymize_locked(participant):
     participant.notes = ""
     participant.anonymized_at = now
     participant.save(update_fields=["party", "user", "notes", "anonymized_at", "updated_at"])
+    exports_revoked = revoke_participant_exports(participant, now)
     return {
         "id": str(participant.pk),
         "anonymized_at": now.isoformat(),
@@ -241,6 +243,7 @@ def anonymize_locked(participant):
         "account_unlinked": unlinked,
         "onboarding_links_revoked": links,
         "invoice_links_revoked": invoice_links,
+        "participant_exports_revoked": exports_revoked,
         "sources_disconnected": len(sources),
         "retained": RETENTION_NOTICE,
     }

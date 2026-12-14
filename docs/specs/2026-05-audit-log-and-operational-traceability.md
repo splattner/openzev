@@ -460,7 +460,8 @@ follow-up work unless their feature spec defines an atomic transaction.
 `participant.anonymize` (category `participant`, target `zev.Participant`)
 inside the transaction that removes the contact and revokes access. The target
 display is the replacement identifier. Metadata contains the response summary,
-including link and source counts and the retention notice. The confirmation
+including link and source counts, `participant_exports_revoked` (personal jobs
+stopped or newly expired) and the retention notice. The confirmation
 and previous name are omitted. Existing audit snapshots remain unchanged.
 An invoice email skipped because the membership was archived records a denied
 `invoice.email_task` event without a recipient address.

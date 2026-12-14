@@ -659,6 +659,7 @@ for eligibility, filtering, formatting and billing rules.
 
 The [operator export](2026-12-participant-data-export.md) includes assignment
 history and readings within personal assignment and membership dates.
+Archived memberships retain that history but cannot be exported individually.
 
 ### 8.8 Search and empty lists
 

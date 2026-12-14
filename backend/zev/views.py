@@ -637,6 +637,7 @@ class ParticipantViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScope
             "account_unlinked": serializers.BooleanField(),
             "onboarding_links_revoked": serializers.IntegerField(),
             "invoice_links_revoked": serializers.IntegerField(),
+            "participant_exports_revoked": serializers.IntegerField(),
             "sources_disconnected": serializers.IntegerField(),
             "retained": serializers.CharField(),
         })},

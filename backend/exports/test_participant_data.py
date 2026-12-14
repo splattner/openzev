@@ -21,14 +21,16 @@ from config.urls import serve_dev_media
 from inbox.models import DeliveredDocument, DocumentKind
 from inbox.producers import deliver_credit_document, deliver_invoice_document
 from inbox.services import deliver
-from invoices.models import ContractIssue, Credit, CreditApplication, EmailLog, InvoiceAccessToken, InvoiceItem, Payment
+from invoices.models import (
+    ContractIssue, Credit, CreditApplication, EmailLog, InvoiceAccessToken, InvoiceItem, InvoiceStatus, Payment,
+)
 from invoices.pdf_origin import rendered_pdf_name
 from invoices.test_helpers import make_invoice, make_participant, make_zev
 from metering.models import MeterReading
 from testing.helpers import authenticate, make_user
 from zev.models import MeteringPoint, MeteringPointAssignment, Participant, ZevAccessRole
 
-from .exporters import ExportNotPossibleError, ExportResult
+from .exporters import ExportNotPossibleError, ExportResult, render_export
 from .models import ExportJob, ExportJobStatus
 from .tasks import execute_export_job, sweep_export_jobs_impl
 
@@ -59,12 +61,25 @@ class ParticipantDataTests(TestCase):
         self.assertEqual(response.status_code, 202, response.data)
         return ExportJob.objects.get(pk=response.data["job"]["id"])
 
-    def complete(self):
-        job = self.queue()
+    def complete(self, member=None):
+        job = self.queue(member)
         execute_export_job(str(job.pk))
         job.refresh_from_db()
         self.assertEqual(job.status, ExportJobStatus.COMPLETED)
         return job
+
+    def end_membership(self):
+        self.member.valid_from = date(2025, 1, 1)
+        self.member.valid_to = date(2025, 1, 31)
+        self.member.save(update_fields=["valid_from", "valid_to"])
+
+    def anonymize(self):
+        response = self.client.post(
+            f"/api/v1/zev/participants/{self.member.pk}/anonymize/",
+            {"confirm_name": self.member.full_name}, format="json",
+        )
+        self.assertEqual(response.status_code, 200, response.content)
+        return response.json()
 
     def archive(self):
         job = self.complete()
@@ -187,6 +202,130 @@ class ParticipantDataTests(TestCase):
         self.assertEqual(self.client.get(f"{JOBS}{job.pk}/download/").status_code, 404)
         with self.assertRaises(ExportNotPossibleError):
             execute_export_job(str(queued.pk))
+
+    def test_anonymization_preserves_other_exports_and_invoice_pdfs(self):
+        self.end_membership()
+        invoice = make_invoice(self.zev, self.member, InvoiceStatus.PAID, (self.member.valid_from, self.member.valid_to))
+        invoice.pdf_file.save("kept.pdf", ContentFile(b"%PDF-original"))
+        # Same party, login and community. These two jobs must remain downloadable.
+        other = self.complete(self.other)
+        annual = self.client.post(JOBS, {
+            "export_type": "annual_statements", "zev_id": str(self.zev.pk), "params": {"year": 2025},
+        }, format="json").data["job"]["id"]
+        with patch("exports.tasks.render_export", return_value=ExportResult(b"annual", 1, [])):
+            execute_export_job(annual)
+        self.complete()  # The newest job must disappear before applying the list limit.
+        with self.captureOnCommitCallbacks(execute=True):
+            self.anonymize()
+        self.assertEqual([job["id"] for job in self.client.get(JOBS, {"limit": 2}).data], [annual, str(other.pk)])
+        for pk in (annual, other.pk):
+            self.assertTrue(b"".join(self.client.get(f"{JOBS}{pk}/download/").streaming_content))
+        invoice.refresh_from_db()
+        with invoice.pdf_file.open("rb") as original:
+            self.assertEqual(original.read(), b"%PDF-original")
+
+    def test_anonymization_revokes_personal_jobs_for_all_requesters(self):
+        self.end_membership()
+        done = self.complete()
+        queued = self.queue()
+        admin = make_user("export_admin", UserRole.ADMIN)
+        authenticate(self.client, admin)
+        admin_done = self.complete()
+        admin_queued = self.queue()
+
+        with self.captureOnCommitCallbacks(execute=True):
+            result = self.anonymize()
+            self.assertEqual(result["participant_exports_revoked"], 4)
+            event = AuditEvent.objects.get(action_type="participant.anonymize")
+            self.assertEqual(event.metadata_json["participant_exports_revoked"], 4)
+            for job in (done, admin_done):
+                job.refresh_from_db()
+                self.assertTrue(job.expired)
+                self.assertTrue(job.result_file.storage.exists(job.result_file.name))
+
+        for actor, ready, pending in ((admin, admin_done, admin_queued), (self.manager, done, queued)):
+            authenticate(self.client, actor)
+            response = self.request_job()
+            self.assertEqual(response.status_code, 400)
+            self.assertEqual(response.data["code"], "participant_unavailable")
+            self.assertEqual(self.client.get(JOBS, {"participant_id": str(self.member.pk), "limit": 1}).data, [])
+            for job in (ready, pending):
+                self.assertEqual(self.client.get(f"{JOBS}{job.pk}/").status_code, 404)
+                self.assertEqual(self.client.get(f"{JOBS}{job.pk}/download/").status_code, 404)
+                self.assertEqual(self.client.head(f"{JOBS}{job.pk}/download/").status_code, 404)
+            self.assertFalse(ready.result_file.storage.exists(ready.result_file.name))
+            ready.refresh_from_db()
+            self.assertFalse(ready.result_file)
+            pending.refresh_from_db()
+            self.assertEqual((pending.status, pending.error_code), (ExportJobStatus.FAILED, "access_lost"))
+            with patch("exports.tasks.render_export") as render:
+                self.assertIsNone(execute_export_job(str(pending.pk)))
+                render.assert_not_called()
+        self.assertFalse(AuditEvent.objects.filter(action_type="participant_data_export.downloaded").exists())
+
+    def test_deferred_enqueue_failure_preserves_revocation(self):
+        self.end_membership()
+        with patch("exports.tasks.run_export_job.delay", side_effect=RuntimeError("broker down")) as delay:
+            with self.captureOnCommitCallbacks(execute=True):
+                job = self.queue()
+                self.anonymize()
+        delay.assert_called_once_with(str(job.pk))
+        job.refresh_from_db()
+        self.assertEqual((job.status, job.error_code), (ExportJobStatus.FAILED, "access_lost"))
+        self.assertFalse(AuditEvent.objects.filter(action_type="participant_data_export.failed").exists())
+
+    def test_anonymization_rollback_keeps_file_and_pending_job(self):
+        self.end_membership()
+        done = self.complete()
+        queued = self.queue()
+        with self.captureOnCommitCallbacks(execute=True):
+            with patch("zev.views.record_audit_event", side_effect=RuntimeError), self.assertRaises(RuntimeError):
+                self.anonymize()
+        queued.refresh_from_db()
+        self.assertEqual(queued.status, ExportJobStatus.QUEUED)
+        self.assertEqual(self.queue(), queued)
+        response = self.client.get(f"{JOBS}{done.pk}/download/")
+        self.assertTrue(b"".join(response.streaming_content))
+
+    def test_sweep_retries_failed_deletion_without_restoring_access(self):
+        self.end_membership()
+        job = self.complete()
+        name = job.result_file.name
+        with patch.object(job.result_file.storage, "delete", side_effect=OSError), self.captureOnCommitCallbacks(execute=True):
+            self.anonymize()
+        job.refresh_from_db()
+        self.assertTrue(job.expired)
+        self.assertEqual(job.result_file.name, name)
+        self.assertTrue(job.result_file.storage.exists(name))
+        self.assertEqual(self.client.get(f"{JOBS}{job.pk}/download/").status_code, 404)
+        sweep_export_jobs_impl()
+        self.assertFalse(job.result_file.storage.exists(name))
+
+    def test_anonymization_between_authorization_and_snapshot_refuses_render(self):
+        self.end_membership()
+        job = self.queue()
+        self.anonymize()
+        with self.assertRaises(ExportNotPossibleError) as refused:
+            render_export(job)
+        self.assertEqual(refused.exception.code, "participant_unavailable")
+
+    def test_anonymization_during_render_discards_late_zip_and_stops_redelivery(self):
+        self.end_membership()
+        job = self.queue()
+
+        def render(_job):
+            result = self.anonymize()
+            self.assertEqual(result["participant_exports_revoked"], 1)
+            return ExportResult(b"late", 1, [])
+
+        with patch("exports.tasks.render_export", side_effect=render), self.assertRaises(ExportNotPossibleError):
+            execute_export_job(str(job.pk))
+        job.refresh_from_db()
+        self.assertEqual((job.status, job.error_code), (ExportJobStatus.FAILED, "access_lost"))
+        self.assertFalse(job.result_file)
+        self.assertFalse(job.result_file.storage.exists(f"exports/participant_data-{job.pk}.zip"))
+        self.assertFalse(AuditEvent.objects.filter(action_type="participant_data_export.completed").exists())
+        self.assertIsNone(execute_export_job(str(job.pk)))
 
     def test_params_cannot_relabel_an_existing_export(self):
         job = self.complete()

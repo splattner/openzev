@@ -167,6 +167,19 @@ class ExportJobCreateTests(ExportJobApiTestCase):
         self.assertEqual(failed.status, AuditEventStatus.FAILED)
         self.assertEqual(failed.metadata_json.get("error"), "enqueue failed")
 
+    def test_deferred_enqueue_failure_marks_and_audits_the_job(self):
+        with mock.patch.object(run_export_job, "delay", side_effect=RuntimeError("broker down")) as delay:
+            with self.captureOnCommitCallbacks(execute=True):
+                resp = self._create_job()
+                self.assertEqual(resp.status_code, 202)
+                delay.assert_not_called()
+
+        job = ExportJob.objects.get(pk=resp.data["job"]["id"])
+        delay.assert_called_once_with(str(job.pk))
+        self.assertEqual(job.status, ExportJobStatus.FAILED)
+        failed = AuditEvent.objects.get(action_type="annual_statement_export.failed", target_id=str(job.pk))
+        self.assertEqual(failed.metadata_json["error"], "enqueue failed")
+
     def test_creation_records_a_queued_audit_event(self):
         resp = self._create_job()
         job = ExportJob.objects.get(pk=resp.data["job"]["id"])

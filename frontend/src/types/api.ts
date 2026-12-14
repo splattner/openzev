@@ -720,6 +720,7 @@ export interface ParticipantAnonymization {
     account_unlinked: boolean
     onboarding_links_revoked: number
     invoice_links_revoked: number
+    participant_exports_revoked: number
     sources_disconnected: number
     retained: string
 }
