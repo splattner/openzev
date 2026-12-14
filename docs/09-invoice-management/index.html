@@ -2707,6 +2707,14 @@ takes longer, a warning says it has not finished: reload the page to check the
 result before generating again. Changing period or
 community stops watching the previous period.</p>
 <p>The system calculates energy allocation and applies tariffs, creating a <strong>Draft</strong> invoice.</p>
+<p>Consumption and production readings in a community must use the same interval
+for the whole billing period. Statutory feed-in premium billing requires
+quarter-hour readings. Daily totals match production and consumption across
+the whole day, even if they occurred at different times. Static tariffs use
+the rate at the reading start for the entire interval. Use finer readings
+to distinguish time bands or match simultaneous use.</p>
+<p>For older hourly imports, see
+<a href="../05-metering-import/#repairing-older-hourly-imports">Repairing older hourly imports</a>.</p>
 <p>Concurrent generation requests for the same participant run in sequence.
 The regeneration rules below apply to overlapping billing periods.</p>
 <p>Price-source errors offer <strong>Review tariffs</strong>. Processing timeouts offer a status

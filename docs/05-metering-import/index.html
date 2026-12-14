@@ -832,6 +832,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#repairing-older-hourly-imports" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Repairing older hourly imports
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#import-protocol" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1896,6 +1907,17 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#repairing-older-hourly-imports" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Repairing older hourly imports
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#import-protocol" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2291,7 +2313,10 @@ file size is 50 MB.</p>
 <h3 id="file-format">File Format<a class="headerlink" href="#file-format" title="Permanent link">&para;</a></h3>
 <p>Prepare your data as CSV or Excel. Two row layouts are supported
 (select <strong>Row format</strong> in the wizard):</p>
-<p><strong>Standard — one reading per row:</strong></p>
+<p><strong>Standard — one reading per row</strong></p>
+<p>New standard readings use 15-minute intervals. Overwriting a standard
+reading keeps its interval. For hourly readings, use a daily profile with
+one column per hour.</p>
 <table>
 <thead>
 <tr>
@@ -2365,6 +2390,9 @@ file size is 50 MB.</p>
 </tr>
 </tbody>
 </table>
+<p>Use consecutive start or end times for clock headings. Label a trailing total
+(for example, <code>Total</code> or <code>Summe</code>) or remove it from a file without headers.
+Extra numeric values outside the selected intervals cause a row error.</p>
 <p>Empty interval cells are skipped. A daily row with no values at all is
 rejected with <code>Row contains no interval values.</code> — in preview and import
 alike. Delimiter may be any single character (for example <code>,</code>, <code>;</code>, <code>|</code>, or tab), or <code>\t</code> (typed escape for tab).</p>
@@ -2389,9 +2417,9 @@ alike. Delimiter may be any single character (for example <code>,</code>, <code>
 <p><strong>Check the detected settings</strong></p>
 <ul>
 <li>OpenZEV reads the first file and fills in the settings for you: delimiter, header row, one value per line or one day per row (with its interval and number of values), the meter ID, date/time and direction columns, and the date format. A note above the settings says what was detected.</li>
-<li>If something could not be detected, the note names it and the field keeps a default — fill it in yourself.</li>
+<li>Check any settings the wizard could not detect. If <strong>Interval</strong> is blank, select the interval used in the original file.</li>
 <li>Change anything that is wrong; your changes are kept when you go back and forth. <strong>Detect again</strong> discards them and re-reads the file.</li>
-<li>With several files, the settings come from the first file and apply to all of them.</li>
+<li>With several files, the settings come from the first file. Import different intervals separately. Preview checks each file for conflicting clock headings and extra interval columns.</li>
 </ul>
 <p><strong>Configure Mapping</strong> (only needed where the detection is wrong)</p>
 <ul>
@@ -2406,7 +2434,14 @@ alike. Delimiter may be any single character (for example <code>,</code>, <code>
 <li>Set <strong>Date/time format</strong> as a Python <code>strptime</code> pattern (e.g. <code>%d.%m.%Y</code>, <code>%Y-%m-%dT%H:%M:%S%z</code>), or leave empty for auto-detect. The format must capture the full calendar date (year + month + day); <code>%d.%m</code> is rejected. Day-of-year (<code>%Y-%j</code>) is accepted.</li>
 <li>Set <strong>Timestamps without an offset are</strong> to <em>Swiss time (CET/CEST)</em> (the
    default) or <em>UTC</em> — see <a href="#timestamp-handling">Timestamp Handling</a>.</li>
-<li>For daily profiles set <strong>Intervals per row</strong> and <strong>Minutes per interval</strong>.</li>
+<li>For daily profiles set <strong>Intervals per row</strong> and <strong>Interval</strong>.
+   Choose <strong>15 minutes</strong>, <strong>1 hour</strong>, or <strong>1 day</strong>. Put a daily total in
+   the first interval column. Set <strong>Intervals per row</strong> to <strong>1</strong> or leave
+   all other interval cells blank.
+   On the Swiss spring clock change, a file with 23 hourly values and
+   no clock headings needs an explicit <strong>1 hour</strong> selection.
+   For other intervals, such as 30 minutes,
+   request a source export with a supported interval.</li>
 </ul>
 <p>Native Excel datetime cells ignore <strong>Date/time format</strong> — they are read
  as-is, in the zone chosen above. The format only applies to text cells.</p>
@@ -2417,7 +2452,7 @@ alike. Delimiter may be any single character (for example <code>,</code>, <code>
 <li>Click <strong>Load Preview</strong>. Configuration changes, including toggling overwrite, invalidate the preview — reload before importing. Selecting or removing a file also requires a new preview. With several files, each gets its own preview section; one file with errors blocks the whole import, and a meter missing from any file is listed once.</li>
 <li>Check <strong>Metering point exists</strong> per row; missing IDs are listed with copy/download actions and block <strong>Start Import</strong> until the meters exist.</li>
 <li>Check <strong>Direction</strong>: where each row's readings will land — <em>Consumption (in)</em>, <em>Feed-in (out)</em>, or both when a bidirectional meter's row splits by sign. If a whole file shows the wrong direction, the <strong>Direction column</strong> mapping is wrong.</li>
-<li>Check <strong>Existing data</strong>: the database already holds that reading (standard rows), or the day already holds readings for that meter/direction (daily rows). Enabling overwrite shows how many existing readings the preview matched (identical values among them are skipped); fully duplicate rows never block the import — they are skipped in skip mode; overwrite mode replaces only changed values. Identical values keep their original source and batch.</li>
+<li>Check <strong>Existing data</strong>: the database already holds that reading (standard rows), or the day already holds readings for that meter/direction (daily rows). Enabling overwrite shows how many existing readings the preview matched. Overwrite updates changed energy values or a changed daily-profile interval. Readings with the same energy and interval keep their original source and batch.</li>
 <li>Review <strong>Errors</strong>: parse failures and empty daily rows. Values above 99999999.9999 kWh are rejected: they cannot be stored. Partially duplicate daily rows show no error — the existing slots are skipped and missing ones are imported (gap-fill).</li>
 </ul>
 </li>
@@ -2445,6 +2480,15 @@ alike. Delimiter may be any single character (for example <code>,</code>, <code>
 </ul>
 </li>
 </ol>
+<h3 id="repairing-older-hourly-imports">Repairing older hourly imports<a class="headerlink" href="#repairing-older-hourly-imports" title="Permanent link">&para;</a></h3>
+<p>Some older hourly CSV/Excel imports were saved as quarter-hour readings.
+Re-import the original hourly profile with the same ZEV, meter and interval
+column mapping, and time zone. Set <strong>Interval</strong> to <strong>1 hour</strong> and
+enable <strong>Overwrite existing readings</strong>. A changed SDAT reading becomes a
+CSV correction that future SDAT imports cannot replace.</p>
+<p>Only matching readings are corrected. Check the full billing period before
+billing again. Mixed intervals block billing, and the timestamps alone
+cannot identify an incorrect interval. The import flags affected invoices for <a href="../09-invoice-management/#metering-corrections-on-issued-invoices">review</a>.</p>
 <h3 id="import-protocol">Import Protocol<a class="headerlink" href="#import-protocol" title="Permanent link">&para;</a></h3>
 <p>Open <strong>Import Protocol</strong> from the history table to see totals
 (<strong>Total rows / Imported rows / Skipped rows</strong>), an informational
@@ -2564,12 +2608,10 @@ unchanged replays. Its counters distinguish billable writes, held values and
 intentional skips. A multi-file upload opens one protocol; the other files
 remain available in history.</p>
 <h3 id="recorded-reading-changes">Recorded reading changes<a class="headerlink" href="#recorded-reading-changes" title="Permanent link">&para;</a></h3>
-<p>Old readings are muted and the new readings are bold for easier comparison.</p>
-<p>Open an import's <strong>Protocol</strong> to inspect <strong>Reading changes</strong>: meter, Swiss
-interval with UTC offset, direction, change kind, old/new kWh and source
-document when available. CSV logs have no SDAT delivery identity. A missing
-previous value differs from zero; promotion means a held value became billable,
-not that an invoice changed. Before/after metadata was not recorded.</p>
+<p>Open an import's <strong>Protocol</strong> and go to <strong>Reading changes</strong>. The history shows
+the meter, timestamp, direction, energy values, and source document when
+available. Resolution corrections show the old and new interval when recorded.
+Promotion means a held reading became billable.</p>
 <p>Pages show up to 50 events and the retained count. An incompleteness warning
 means additional events were not saved; their number is unknown and pagination
 cannot recover them. Empty historical logs do not prove there were no changes;
@@ -2897,9 +2939,9 @@ a validated delivery can promote them. There is no manual release action.</p>
 <p>Direct reading API create/update/delete operations return <code>405</code>; corrections use
 imports or the protected deletion workflow. PostgreSQL is required for production
 metering correction and identity concurrency guarantees.</p>
-<p>CSV overwrite skips identical values and preserves their source evidence and
-import ownership. Changing an SDAT value deliberately makes it a CSV correction:
-it clears the SDAT provenance and later SDAT deliveries cannot replace that slot.
+<p>CSV overwrite keeps source evidence and import ownership for readings with
+matching energy and resolution. Changing an SDAT reading's energy or resolution
+transfers it to CSV, clears SDAT provenance, and protects the slot from SDAT replacement.
 The confirmation explains this before import. CSV meter lookup uses primary IDs;
 secondary SDAT aliases are not CSV identifiers.</p>
 <p>The completion message distinguishes new readings, corrections, held values and
