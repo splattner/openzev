@@ -36,11 +36,14 @@ How to use:
     }
 
     /* ══ 2. Utilities ════════════════════════════════════════ */
-    .eyebrow {
-        color: var(--muted);
-        font-size: 6.8pt;
+    .eyebrow,
+    .document-label,
+    .kpi-card .kpi-label {
+        color: var(--ink-soft);
+        font-size: 7.5pt;
         font-weight: 700;
-        letter-spacing: 0.08em;
+        letter-spacing: 0.03em;
+        line-height: 1.25;
         text-transform: uppercase;
     }
 
@@ -93,6 +96,7 @@ How to use:
     }
 
     .company-name {
+        overflow-wrap: anywhere;
         color: var(--brand-deep);
         font-size: 15pt;
         font-weight: 700;
@@ -108,12 +112,7 @@ How to use:
     }
 
     .document-label {
-        color: var(--muted);
-        font-size: 7pt;
-        font-weight: 700;
-        letter-spacing: 0.1em;
         text-align: right;
-        text-transform: uppercase;
         margin-bottom: 1mm;
     }
 
@@ -161,14 +160,6 @@ How to use:
         overflow-wrap: anywhere;
     }
 
-    .facts .fact dt {
-        color: var(--muted);
-        font-size: 6.8pt;
-        font-weight: 700;
-        letter-spacing: 0.08em;
-        text-transform: uppercase;
-    }
-
     .recipient-block .eyebrow {
         color: var(--brand-mid);
         margin-bottom: 1.5mm;
@@ -202,10 +193,20 @@ How to use:
     .facts {
         flex: 0 0 42mm;
         text-align: right;
+        overflow-wrap: anywhere;
     }
 
     .facts .fact + .fact {
-        margin-top: 1.5mm;
+        margin-top: 2mm;
+    }
+
+    .facts .fact dt {
+        font-size: 7.5pt;
+        line-height: 1.25;
+        text-transform: uppercase;
+        color: var(--muted);
+        font-weight: 600;
+        letter-spacing: 0.05em;
     }
 
     .facts .fact dd {
@@ -215,7 +216,6 @@ How to use:
         margin-top: 0.4mm;
         color: var(--ink);
         letter-spacing: -0.01em;
-        overflow-wrap: anywhere;
     }
 
     /* ══ 4. Page furniture: running header/footer meta ══════ */
@@ -228,14 +228,16 @@ How to use:
         margin: 0;
         padding: 0;
         box-sizing: border-box;
-        color: var(--muted);
-        font-size: 7pt;
+        color: var(--ink-soft);
+        font-size: 7.5pt;
+        line-height: 1.2;
         font-family: var(--font-print);
     }
 
+    /* Three 9pt lines plus padding and the rule fit the 12mm margin. */
     .page-meta-inner {
         margin: 0 16mm;
-        padding: 2.5mm 0 2mm 0;
+        padding: 1mm 0;
         display: flex;
         justify-content: space-between;
         align-items: center;
@@ -250,9 +252,16 @@ How to use:
         border-bottom: 0.5pt solid var(--line);
     }
 
+    .page-meta .meta-left,
+    .page-meta .meta-right {
+        flex: 1;
+        min-width: 0;
+        overflow-wrap: anywhere;
+    }
+
     .page-meta .meta-center { text-align: center; flex: 0 0 auto; }
-    .page-meta .meta-left { text-align: left; flex: 1; }
-    .page-meta .meta-right { text-align: right; flex: 1; }
+    .page-meta .meta-left { text-align: left; }
+    .page-meta .meta-right { text-align: right; }
 
     /* ══ 5. Shared document components ════════════════════════
        Used by every OpenZEV document, and mirrored on screen by the app's
@@ -288,16 +297,12 @@ How to use:
         background: var(--surface);
         border: 0.5pt solid var(--line);
         border-radius: 2mm;
-        padding: 2.5mm 3mm;
+        padding: 2.5mm;
         min-width: 0;
     }
 
     .kpi-card .kpi-label {
-        color: var(--muted);
-        font-size: 6.5pt;
-        font-weight: 700;
-        letter-spacing: 0.07em;
-        text-transform: uppercase;
+        overflow-wrap: anywhere;
         margin-bottom: 1mm;
     }
 
@@ -308,6 +313,7 @@ How to use:
         letter-spacing: -0.02em;
         line-height: 1.1;
         font-variant-numeric: tabular-nums;
+        white-space: nowrap;
     }
 
     .kpi-card .kpi-unit {
@@ -319,7 +325,8 @@ How to use:
 
     .kpi-card .kpi-hint {
         color: var(--ink-soft);
-        font-size: 7pt;
+        font-size: 7.5pt;
+        line-height: 1.3;
         margin-top: 1mm;
     }
 
@@ -331,7 +338,7 @@ How to use:
     }
 
     .kpi-card--accent .kpi-label {
-        color: var(--brand-accent);
+        color: var(--brand-light);
     }
 
     .kpi-card--accent .kpi-value {
@@ -391,26 +398,32 @@ How to use:
         margin-top: 1mm;
     }
 
-    .doc-table thead {
+    .doc-table thead,
+    .line-items thead {
         display: table-header-group;
     }
 
-    .doc-table thead th {
+    .doc-table thead th,
+    .line-items thead th {
         background: var(--brand-deep);
         color: var(--white);
-        font-size: 7pt;
+        font-size: 7.5pt;
         font-weight: 700;
         padding: 1.5mm 2.5mm;
         text-align: left;
-        letter-spacing: 0.04em;
+        letter-spacing: 0.02em;
+        line-height: 1.3;
+        overflow-wrap: break-word;
         text-transform: uppercase;
     }
 
-    .doc-table thead th:first-child {
+    .doc-table thead th:first-child,
+    .line-items thead th:first-child {
         border-top-left-radius: 1.5mm;
     }
 
-    .doc-table thead th:last-child {
+    .doc-table thead th:last-child,
+    .line-items thead th:last-child {
         border-top-right-radius: 1.5mm;
     }
 

@@ -561,8 +561,8 @@ This is the anchor the UI shares, not a spec to copy verbatim (see §5.1). The P
 | Token | Hex | Role (PDF) | UI role |
 |---|---|---|---|
 | `--ink` | `#0f172a` | primary text | `--text-primary` (already matches UI `:root` `color` `index.css:3`) |
-| `--ink-soft` | `#334155` | body in tables/cards | `--text-body` |
-| `--muted` | `#64748b` | labels, eyebrows, meta | `--text-muted` |
+| `--ink-soft` | `#334155` | table text, shared captions and running headers/footers | `--text-body` |
+| `--muted` | `#64748b` | fact captions, chart descriptions, units and notes | `--text-muted` |
 | `--line` | `#e2e8f0` | borders, row seps | `--border-default` |
 | `--line-subtle` | `#f1f5f9` | subtle seps | `--border-subtle` |
 | `--surface` | `#f8faf7` | warm paper | row hover, sunken panels inside sheets |
@@ -574,8 +574,8 @@ This is the anchor the UI shares, not a spec to copy verbatim (see §5.1). The P
 | `--brand-glow` | `#d4e0d7` | stronger pale | category panels |
 | `--gold` | `#bfa05a` | single decorative accent | decorative/display on dark only (see §5.2) |
 | `--brand-accent` | `#9ec3ac` | on-dark secondary | secondary text on `--brand-deep` |
-| `--brand-light` | `#d6ead9` | chart/hover | chart fills |
-| `--brand-muted` | `#c8dccf` | chart/hover | chart fills |
+| `--brand-light` | `#d6ead9` | labels on dark amount and KPI cards | chart fills |
+| `--brand-muted` | `#c8dccf` | grid cost comparison and dark KPI hint | chart fills |
 | `--zebra` | `#f3f6f2` | zebra rows | zebra rows (docs keep; UI optional) |
 | `--chart-surface` | `#fbfcfb` | chart card bg | chart card bg |
 | `--subtotal-color` | `#24352c` | subtotal text | totals text |
@@ -591,6 +591,12 @@ This is the anchor the UI shares, not a spec to copy verbatim (see §5.1). The P
 5. Shared document components — `.page-heading`, `.page-intro`; figure tiles `.kpi-row`/`.kpi-card` (`.kpi-label`, `.kpi-value`, `.kpi-unit`, `.kpi-hint`, `--accent`); `.chart-section` (top rule, forest `h3`), `.chart-description`, `.chart`; `.doc-table` (dark header with rounded top corners, zebra rows, `td.numeric` nowrap, headers wrap, `tr.total-row` in the grand-total treatment); `.summary-box` (the invoice's totals box at full width: rows, `.quantity`, `.grand-total`) and `.summary-note`. On screen: `StatCard` (figure tiles), `.section-title` and sheet titles (forest, no decoration), status pills.
 
 Kept document-only: the invoice `amount-card` itself (at most one dark KPI tile per screen view instead — the same flat forest — never a button skin), the contract `section-heading` masked rule, the line-items category panel, `@page` geometry and the QR slip.
+
+**A4 print labels.** Shared captions, table headings and running metadata
+use 7.5 pt. Fact captions stay muted so dates stand out. Savings labels may
+wrap to keep CHF amounts on one line. Running headers and footers shorten
+community names to 40 characters to fit the 12 mm margin. The first page
+shows the full name. The QR payment slip keeps its own typography and geometry.
 
 ---
 

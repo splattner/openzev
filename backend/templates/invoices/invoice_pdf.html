@@ -34,7 +34,7 @@
         /* ══ 3. Summary band ═════════════════════════════════════ */
         .invoice-summary {
             display: flex;
-            gap: 10mm;
+            gap: 8.5mm;
             justify-content: space-between;
             align-items: flex-start;
             margin: 6mm 0 5mm;
@@ -49,22 +49,20 @@
             background: var(--brand-deep);
             border-radius: 4mm;
             color: var(--white);
-            flex: 0 0 48mm;
-            padding: 3mm 4mm;
+            flex: 0 0 54mm;
+            padding: 3mm;
         }
 
         .amount-card .eyebrow {
-            color: var(--brand-accent);
-            font-size: 6.5pt;
-            font-weight: 700;
-            letter-spacing: 0.06em;
-            line-height: 1.4;
+            color: var(--brand-light);
         }
 
         .amount-card .eyebrow strong {
+            text-transform: none;
             color: var(--white);
             font-weight: 700;
             font-size: 8pt;
+            white-space: nowrap;
         }
 
         .amount-card .amount {
@@ -79,7 +77,7 @@
 
         /* Savings breakdown inside card */
         .savings-breakdown {
-            margin-top: 2mm;
+            margin-top: 1.5mm;
             padding-top: 1.5mm;
             border-top: 0.5pt solid rgba(255,255,255,0.15);
         }
@@ -88,29 +86,33 @@
             display: flex;
             justify-content: space-between;
             align-items: baseline;
-            gap: 2mm;
+            gap: 1.5mm;
             margin-bottom: 1mm;
         }
 
+        /* Reserve space for the CHF amount. */
         .savings-label {
-            font-size: 6pt;
-            color: var(--brand-accent);
+            min-width: 0;
+            overflow-wrap: anywhere;
+            font-size: 7.5pt;
+            color: var(--brand-light);
             font-weight: 600;
-            letter-spacing: 0.04em;
-            line-height: 1.3;
+            line-height: 1.2;
         }
 
         .savings-value {
+            flex: none;
             font-size: 8pt;
             font-weight: 500;
             color: var(--white);
-            letter-spacing: -0.01em;
+            font-variant-numeric: tabular-nums;
             text-align: right;
             white-space: nowrap;
         }
 
         .savings-row.highlight {
             margin-top: 1mm;
+            margin-bottom: 0;
         }
 
         .savings-row.highlight .savings-label {
@@ -145,7 +147,7 @@
         }
 
         .savings-value--muted {
-            color: rgba(255,255,255,0.45);
+            color: var(--brand-muted);
         }
 
         /* ══ 4. Line items ═══════════════════════════════════════ */
@@ -162,27 +164,9 @@
         .line-items col.price { width: 18%; }
         .line-items col.amount { width: 15%; }
 
-        .line-items thead {
-            display: table-header-group;
-        }
-
-        .line-items thead th {
-            background: var(--brand-deep);
-            color: var(--white);
-            font-size: 7pt;
-            font-weight: 700;
-            padding: 1.5mm 2.5mm;
-            text-align: left;
-            letter-spacing: 0.04em;
-            text-transform: uppercase;
-        }
-
-        .line-items thead th:first-child {
-            border-top-left-radius: 1.5mm;
-        }
-
-        .line-items thead th:last-child {
-            border-top-right-radius: 1.5mm;
+        /* Give translated headings more room without moving the right edge. */
+        .line-items thead th.numeric {
+            padding-left: 1.5mm;
         }
 
         .line-items .numeric {
@@ -284,10 +268,6 @@
 
         .notes-label {
             color: var(--ink);
-            font-size: 6.8pt;
-            font-weight: 700;
-            letter-spacing: 0.08em;
-            text-transform: uppercase;
             margin-bottom: 1.2mm;
         }
 
@@ -500,7 +480,7 @@
     {% if qr_svg %}
     <div style="position: running(header-meta)" class="page-meta page-meta--header">
       <div class="page-meta-inner">
-        <span class="meta-left">{{ zev.name }} · {{ tr.invoice_label }} {{ invoice.invoice_number }}</span>
+        <span class="meta-left">{{ zev.name|truncatechars:40 }} · {{ tr.invoice_label }} {{ invoice.invoice_number }}</span>
         <span class="meta-center"></span>
         <span class="meta-right">{{ formatted_dates.period_start }} – {{ formatted_dates.period_end }}</span>
       </div>
@@ -509,7 +489,7 @@
 
     <div style="position: running(footer-meta)" class="page-meta page-meta--footer">
       <div class="page-meta-inner">
-        <span class="meta-left">{{ zev.name }} · {{ tr.invoice_label }} {{ invoice.invoice_number }}</span>
+        <span class="meta-left">{{ zev.name|truncatechars:40 }} · {{ tr.invoice_label }} {{ invoice.invoice_number }}</span>
         <span class="meta-center"></span>
         <span class="meta-right">{{ formatted_dates.period_start }} – {{ formatted_dates.period_end }}</span>
       </div>
@@ -568,9 +548,8 @@
                 {% if savings_data %}
                 <aside class="amount-card" aria-label="{{ tr.savings_title }}">
                     <div class="eyebrow">
-                        {{ tr.savings_from }}
+                        {{ tr.savings_energy_label }} ·
                         <strong>{{ savings_data.local_kwh }} kWh</strong>
-                        {{ tr.savings_solar_energy }}
                     </div>
                     <div class="savings-breakdown">
                         <div class="savings-row">
@@ -644,7 +623,7 @@
 
             <section class="invoice-closing">
                 <div class="notes">
-                    <div class="notes-label">{{ tr.notes_label }}</div>
+                    <div class="eyebrow notes-label">{{ tr.notes_label }}</div>
                     {% if invoice.notes %}{{ invoice.notes }}{% else %}{{ tr.notes_default }}<br>{{ tr.notes_question }}{% endif %}
                     <div class="thank-you">{{ tr.thank_you }}</div>
                 </div>

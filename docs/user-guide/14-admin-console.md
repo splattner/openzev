@@ -383,6 +383,8 @@ Admins can manage the HTML/CSS template used for invoice PDF generation in **Pla
 On narrow screens, PDF and email editors place the field reference below the
 editor. PDF previews are shorter to keep the reference within easier reach.
 
+Open the preview PDF at 100% zoom to check the A4 layout.
+
 The default invoice PDF includes the recipient's optional second address line.
 For custom templates, insert this after the first address line, or reset the
 template to the default:
