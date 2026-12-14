@@ -116,6 +116,7 @@ export function TariffCategorySections({
                             return (
                                 <tr
                                     key={`${seriesKey}:${shown.id}`}
+                                    data-series-key={seriesKey}
                                     data-row-key={`${seriesKey}:${shown.id}`}
                                     className={[isOpen && 'is-selected', kind === 'history' && 'is-ended'].filter(Boolean).join(' ') || undefined}
                                     onClick={openRow}
@@ -185,6 +186,7 @@ export function TariffCategorySections({
                                             <button
                                                 type="button"
                                                 className="tariff-next-change"
+                                                data-change-key={upcomingVersion.id}
                                                 onClick={(event) => {
                                                     event.stopPropagation()
                                                     onOpenDetail(series, upcomingVersion.id)

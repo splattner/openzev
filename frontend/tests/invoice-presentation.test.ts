@@ -7,7 +7,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Invoice, InvoicePeriodParticipantRow } from '../src/types/api'
 
 const api = vi.hoisted(() => ({ list: vi.fn(), open: vi.fn(), remove: vi.fn() }))
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
+vi.mock('react-i18next', () => ({ useTranslation: () => ({
+    t: (key: string, values?: { name?: string, number?: string, participant?: string }) => {
+        if (key === 'common.deleteNamed') return key + ': ' + values?.name
+        if (key === 'adminInvoices.confirmDeleteMessage') return values?.number + ' / ' + values?.participant
+        return key
+    },
+}) }))
 vi.mock('../src/lib/api/invoices', () => ({ fetchInvoices: api.list, openInvoicePdf: api.open, deleteInvoice: api.remove }))
 vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ user: { role: 'user', memberships: [{ participants: [{ id: 'p1' }] }, { participants: [] }] } }) }))
 vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast: vi.fn() }) }))
@@ -144,6 +150,7 @@ describe('shared invoice presentation', () => {
     it('offers Delete in the admin list only where the server allows it', async () => {
         api.list.mockResolvedValue([
             invoice,
+            { ...invoice, id: 'i3', invoice_number: 'INV-3', zev_name: '' },
             // Paid: payments block deletion, for an admin too.
             { ...invoice, id: 'i2', invoice_number: 'INV-2', status: 'paid', allowed_actions: ['correct', 'adjust'] },
         ])
@@ -151,8 +158,10 @@ describe('shared invoice presentation', () => {
         const deleteButton = (number: string) => [...container.querySelectorAll('tbody tr')]
             .find(row => row.querySelector('a')?.textContent === number)!
             .querySelector('button.button-danger')
-        expect(deleteButton('INV-1')?.textContent).toBe('adminInvoices.delete')
+        expect(deleteButton('INV-1')?.getAttribute('aria-label')).toBe('common.deleteNamed: INV-1 · Community A')
+        expect(deleteButton('INV-1')?.textContent).toBe('')
         expect(deleteButton('INV-2')).toBeNull()
+        expect(deleteButton('INV-3')?.getAttribute('aria-label')).toBe('common.deleteNamed: INV-3')
     })
 
     it('refreshes the billing views and drops the cached detail after an admin deletes an invoice', async () => {
@@ -165,6 +174,7 @@ describe('shared invoice presentation', () => {
         await act(async () => row.querySelector<HTMLButtonElement>('button.button-danger')!.click())
         const dialog = [...document.querySelectorAll<HTMLElement>('[role="dialog"]')]
             .find(dialog => dialog.textContent?.includes('adminInvoices.confirmDeleteTitle'))!
+        expect(dialog.textContent).toContain('INV-1 · Community A / Anna')
         await act(async () => dialog.querySelector<HTMLButtonElement>('button.button-danger')!.click())
         const keys = () => invalidate.mock.calls.map(([filters]) => JSON.stringify(filters?.queryKey))
         await vi.waitFor(() => {

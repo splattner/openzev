@@ -47,7 +47,7 @@ import { GridOperatorSuggestion } from '../features/zev/GridOperatorSuggestion'
 import { PageHeader } from '../components/PageHeader'
 import { Notice } from '../components/Notice'
 import { FormModalCancelButton } from '../components/FormModalFooter'
-import { IssueText } from '../components/IssueText'
+import { IssueLegend, IssueText } from '../components/IssueText'
 
 const defaultCreateForm = (): ZevWizardInput => ({
     name: '',
@@ -434,7 +434,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
     const reviewBillingInterval = BILLING_INTERVAL_OPTIONS.find((option) => option.value === createForm.billing_interval)
 
     return (
-        <div className="page-stack">
+        <div className="page-stack issue-scope">
             {header}
 
             <div className="actions-row actions-row-gap-lg mb-1">
@@ -1005,6 +1005,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                     </div>
                 </div>
             )}
+            <IssueLegend />
         </div>
     )
 }

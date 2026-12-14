@@ -156,7 +156,8 @@ describe('TariffDetailPane', () => {
         const rows = [...container.querySelectorAll('.tariff-period-row')]
         expect(rows).toHaveLength(2)
         const trash = rows[1].querySelector<HTMLButtonElement>('.tariff-period-actions .button-danger')!
-        expect(trash.getAttribute('aria-label')).toBe('common.delete')
+        expect(rows[0].querySelector('[data-action-key="edit-period-p1"]')?.getAttribute('aria-label')).toBe('common.editNamed: p1')
+        expect(trash.getAttribute('aria-label')).toBe('common.deleteNamed: p2')
         act(() => trash.click())
         expect(onDeletePeriod.mock.calls[0][0].id).toBe('p2')
     })

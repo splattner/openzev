@@ -14,7 +14,7 @@ interface Props {
  */
 export function ZevPeopleSection({ zevId, canManage }: Props) {
     return (
-        <div className="page-stack">
+        <div className="page-stack issue-scope">
             <ZevPartiesSection zevId={zevId} canManage={canManage} />
         </div>
     )

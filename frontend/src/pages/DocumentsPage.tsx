@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { EmptyState } from '../components/EmptyState'
+import { IssueLegend } from '../components/IssueText'
 import { FilterTabs, hasFilterTabControls, type FilterTab } from '../components/FilterTabs'
 import { Notice } from '../components/Notice'
 import { PageHeader } from '../components/PageHeader'
@@ -62,7 +63,7 @@ export function DocumentsPage() {
   }
 
   return (
-    <div className="page-stack">
+    <div className="page-stack issue-scope">
       <PageHeader
         eyebrow={showCommunity ? t('inbox.allCommunities') : soleCommunityName(user)}
         title={t('inbox.title')}
@@ -113,6 +114,7 @@ export function DocumentsPage() {
           ) : (
             <DocumentsList documents={visible} showCommunity={showCommunity && !zevId} />
           )}
+          <IssueLegend />
         </>
       )}
     </div>

@@ -890,6 +890,10 @@ All samples and buckets are UTC instants; "today" and `peak_windows` days are Sw
 
 ### 7.2 Setup
 
+The **My connections** and community **Energy data** lists each display one
+**Needs attention** key immediately below the list when a visible capability
+has an `IssueText` warning. Individual problems stay beside the capability.
+
 Shipped in PR 3b; Solar Manager live arrived with PR 4 and the forecast with PR 5 (below).
 
 - **My connections** (`features/supplementary/MyConnections.tsx`): a card at the top of

@@ -168,7 +168,7 @@ describe('metering gap selection', () => {
         id: 'mp1', meter_id: 'CH-mp1', participant_name: 'Period holder',
         severity: 'yellow', data_completeness: 96.8, days_with_data: 30, total_days: 31,
         gaps: [{ start_date: '2026-10-02', end_date: '2026-10-02', duration_days: 1 }],
-        unassigned_days: 0, unassigned_readings: 0, assignment_overlap: false,
+        unassigned_days: 0, unassigned_readings: 0, assignment_overlap: false, has_period_assignment: true,
     }
     const drawer = () => document.querySelector('[role="dialog"]')
 
@@ -237,6 +237,17 @@ describe('metering gap selection', () => {
         expect(drawer()).toBeNull()
     })
 
+    it('localizes an absent assignment without renaming a real holder', async () => {
+        state.meters = [meter('mp1'), meter('mp2')]
+        state.qualityPoints = [
+            { ...point, participant_name: 'Unassigned' },
+            { ...point, id: 'mp2', participant_name: 'Unassigned', has_period_assignment: false },
+        ]
+        const { container } = await renderChart('/metering/quality', 'quality')
+        expect(container.querySelector('tbody')?.textContent).toContain('Unassigned')
+        expect(container.querySelector('tbody')?.textContent).toContain('meteringDataQuality.noAssignment')
+    })
+
     it('uses updated quality data while the selected point still has gaps', async () => {
         const view = await openGaps()
         state.qualityPoints = [{ ...point, participant_name: 'Updated holder' }]
@@ -285,7 +296,9 @@ describe('metering chart default selection', () => {
         // The total is always a choice: no empty placeholder.
         expect(view.options()).toEqual([ALL_METERING_POINTS_VALUE, 'mp1', 'mp2'])
         expect(view.location()).toBe('/metering/chart')
-        expect(view.container.textContent).toContain('pages.meteringData.rawTable.unavailableForZevTotal')
+        const hint = view.container.querySelector('.filter-bar-note')!
+        expect(hint.textContent).toContain('pages.meteringData.rawTable.unavailableForZevTotal')
+        expect(view.select().getAttribute('aria-describedby')).toBe(hint.id)
     })
 
     it('opens a participant\'s only meter, with its raw readings', async () => {
@@ -295,8 +308,9 @@ describe('metering chart default selection', () => {
         expect(state.meterCalls).toContain('z1')
         expect(state.chartCalls.length).toBeGreaterThan(0)
         expect(state.chartCalls.every((call) => call.meteringPoint === 'mp1')).toBe(true)
-        expect(view.select().value).toBe('mp1')
-        expect(view.options()).toEqual(['mp1'])
+        expect(view.container.querySelector('.filter-bar-value dt')?.textContent).toBe('pages.meteringPoints.columns.meter')
+        expect(view.container.querySelector('.filter-bar-value dd')?.textContent).toContain('CH-mp1')
+        expect(view.container.querySelector('.filter-bar option[value="mp1"]')).toBeNull()
         expect(view.location()).toBe('/metering/chart')
         expect(view.container.textContent).not.toContain('pages.meteringData.rawTable.unavailableForZevTotal')
         // Assignments are management data: a participant never requests them (403).

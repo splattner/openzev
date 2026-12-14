@@ -26,7 +26,7 @@ export function stepDetailText(step: ReadinessStep, t: TFunction): string | null
             })
         case 'assignments':
             if (step.status !== 'warn') return null
-            return d('assignmentsWarn', { readings: step.count })
+            return d('assignmentsWarn', { count: step.count })
         case 'tariffs':
             if (step.status === 'todo') return d('tariffsTodo')
             if (step.status === 'warn') {
@@ -37,7 +37,8 @@ export function stepDetailText(step: ReadinessStep, t: TFunction): string | null
             if (step.status !== 'todo') return null
             return d('generatedTodo', {
                 missing: step.detail_data?.missing ?? Math.max(0, (step.total ?? 0) - step.count),
-                total: step.total ?? 0,
+                // The noun is the full set of billable participants, even when only one invoice is missing.
+                count: step.total ?? 0,
             })
         case 'generation_conflicts': {
             if (step.status !== 'warn') return null

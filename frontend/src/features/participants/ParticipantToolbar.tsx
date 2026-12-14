@@ -49,7 +49,7 @@ export function ParticipantToolbar({
             label={t('pages.participants.summaryLabel')}
             tabs={[
               { value: 'active', label: t('pages.participants.summary.active'), count: activeCount },
-              { value: 'attention', label: t('pages.participants.summary.attention'), count: warningCount, attention: true },
+              { value: 'attention', label: t('common.needsAttention'), count: warningCount, attention: true },
               { value: 'noMetering', label: t('pages.participants.summary.noMetering'), count: noMeteringCount },
               { value: 'ended', label: t('pages.participants.validity.ended'), count: endedCount, distinct: true },
             ]}

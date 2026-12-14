@@ -4,6 +4,7 @@ import { faCheck, faPen, faPlus, faTrash, faXmark } from '@fortawesome/free-soli
 import { useState, type KeyboardEvent } from 'react'
 import { useForm } from 'react-hook-form'
 import { useTranslation } from 'react-i18next'
+import { IconActionButton } from '../../components/IconActionButton'
 import type { ItemFieldErrors } from '../../lib/api/errors'
 import { bandName } from './bands'
 import { MONTH_KEYS, WEEKDAY_KEYS } from './recurrence'
@@ -137,24 +138,12 @@ export function TariffDraftBands({
                     ))}
                   </div>
                   <div className="tariff-period-actions">
-                    <button
-                      className="button button-secondary button-compact"
-                      type="button"
-                      onClick={() => open(index)}
-                      title={t('common.edit')}
-                      aria-label={`${t('common.edit')}: ${name}`}
-                    >
+                    <IconActionButton label={t('common.editNamed', { name })} onClick={() => open(index)}>
                       <FontAwesomeIcon icon={faPen} fixedWidth />
-                    </button>
-                    <button
-                      className="button button-danger button-compact"
-                      type="button"
-                      onClick={() => remove(index)}
-                      title={t('common.delete')}
-                      aria-label={`${t('common.delete')}: ${name}`}
-                    >
+                    </IconActionButton>
+                    <IconActionButton danger label={t('common.deleteNamed', { name })} onClick={() => remove(index)}>
                       <FontAwesomeIcon icon={faTrash} fixedWidth />
-                    </button>
+                    </IconActionButton>
                   </div>
                 </div>
               )

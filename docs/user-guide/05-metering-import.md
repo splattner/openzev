@@ -78,9 +78,11 @@ alike. Delimiter may be any single character (for example `,`, `;`, `|`, or tab)
 1. **Go to Import history** (sidebar **Metering** → tab **Import history**, or `/metering/imports` directly). Select the target ZEV with the community name above the page title — CSV preview and import require it (`zev_id`, API 400 without it) and only meters in that ZEV are imported; other meters are reported as missing.
 
 2. **Upload File**
-   - Click **New Import**
+   - Choose **New Import** beside the filters or in the empty history.
+     Viewers can read protocols but cannot start or delete imports.
    - Select your CSV or Excel file — or several at once (Ctrl/Shift-click in the file dialog). Each file gets its own card with a **Remove** button
-   - Click **Next: Configuration**
+   - Click **Next: Configuration**. On a phone, scroll across the preview
+     table to see all six columns.
 
    All selected files are imported with the **same settings** (column mapping,
    date format, overwrite mode), so select files that share one layout. Each

@@ -294,6 +294,11 @@ Decision for this spec, to be honoured by #793:
   documents span multiple years, and a community select for multiple memberships.
   Kind counts reflect the selected year and community. An empty kind selection stays
   clearable (SPEC-2026-08 §15.3). Switching community clears a year it does not offer.
+- In both lists, desktop rows and phone cards show the document icon beside
+  the title for quick scanning. Keep it hidden from assistive technology
+  (`aria-hidden="true"`) because the type is written below the title.
+  In the personal inbox, show one **Needs attention** key when visible
+  documents have overdue payment or data-review warnings.
 - The list sorts by title, community, delivery timestamp, amount or status. Desktop rows and phone cards use the same order and keep the download attached to its document. See [management-page design §7.2](2026-04-frontend-management-page-design.md#72-information-architecture-rules).
 - Download fetches the PDF through the API as a blob and saves it under the row's `file_name`; nothing is served from a media URL.
 - Container: a page with a list and download actions, no dialogs, per the catalogue in `2026-10-ui-patterns-and-component-catalog.md`. Empty state: "Nothing has been delivered to you yet." Loading and error states with `PageSkeleton` and a `Notice` with retry; failed refetches keep the loaded rows under a warning.

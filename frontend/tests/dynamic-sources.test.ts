@@ -122,6 +122,15 @@ it('sorts source reuse by total links and keeps equal totals tied', async () => 
     expect(labels()).toEqual(['Both', 'Tariffs', 'Communities'])
     await act(async () => button.click())
     expect(labels()).toEqual(['Tariffs', 'Communities', 'Both'])
+    const createActions = () => Array.from(container.querySelectorAll('button'))
+      .filter(button => button.textContent === 'pages.dynamicSources.createAction')
+    expect(createActions()).toHaveLength(1)
+    await act(async () => {
+      client.setQueryData(queryKeys.tariffs.dynamicSources(), [])
+      await new Promise(resolve => setTimeout(resolve, 0))
+    })
+    expect(createActions()).toHaveLength(1)
+    expect(createActions()[0].closest('.empty-state')).not.toBeNull()
   } finally {
     act(() => root.unmount())
     container.remove()

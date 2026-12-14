@@ -79,7 +79,8 @@ export function ActionMenu({ label, items, icon, iconOnly = false, compact = tru
             position="bottom-end"
             withinPortal
             shadow="md"
-            middlewares={{ size: true }}
+            // Reserve the same viewport inset when positioning and sizing a wide menu.
+            middlewares={{ shift: { padding: 5 }, size: { padding: 5 } }}
             transitionProps={{ transition: 'pop-top-right' }}
         >
             <ActionTooltip label={tooltip} disabled={disabled}>

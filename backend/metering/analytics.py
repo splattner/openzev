@@ -921,6 +921,7 @@ def compute_data_quality_status(metering_points, date_from, date_to):
             "id": str(mp.id),
             "meter_id": mp.meter_id,
             "participant_name": participant_names.get(period_holder_by_mp.get(mp.id), "Unassigned"),
+            "has_period_assignment": mp.id in period_holder_by_mp,
             "severity": severity,
             "data_completeness": data_completeness,
             "days_with_data": len(days_with_data),

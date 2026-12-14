@@ -1416,14 +1416,20 @@ The components tab is an overview beside an in-flow detail pane
 (SPEC-2026-10-tariff-split-view; it replaced the Valid / Upcoming / All tabs and
 the overlay detail drawer). The overview lists a series once, under **Current**
 (a version is in force), **Upcoming** (only scheduled versions) or a collapsed
-**History**, with a link to the next version's price change. A tariff opens
+**Ended tariffs**, with a button for the next version's price change on current rows. A tariff opens
 beside the list when the content area is at least 62rem wide, otherwise the pane
 replaces the list (the list is `hidden`, so it leaves the tab order and the
-accessibility tree). Narrow lists use cards with visible, wrapping sort controls
-(see the split-view spec for the layout contract).
+accessibility tree). Below a 56rem list width, the card header shows the
+category only. Sortable headings return in table mode. Forced colours add
+a 3px inset `Highlight` outline to the selected row. Closing the pane
+restores focus to the original name or scheduled-change button when
+present, even after switching versions. See the split-view spec for the layout contract.
 Tariff create, edit, rename, duplicate, schedule price
 change, price-band create/edit and the dynamic source form are forms inside the
-pane; there are no edit dialogs. Delete is on the version card's `⋮` menu and the band row's trash icon, not in the forms, and asks through the shared confirmation.
+pane. Version and band rows offer pencil and trash controls to writers.
+Their accessible names and focus/hover tooltips include the version window
+or band name. Saved-record deletions use the shared confirmation. Draft
+bands use the same named icons before the tariff is saved.
 
 Selection lives in the URL (`tariff`, `version`): opening from the list adds one
 history step, switching tariff or version replaces it, X, Back, Forward and a

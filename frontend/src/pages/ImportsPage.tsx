@@ -5,7 +5,6 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
     faEye,
     faEllipsis,
-    faPlus,
     faTrash,
 } from '@fortawesome/free-solid-svg-icons'
 import { ConfirmDialog, useConfirmDialog } from '../components/ConfirmDialog'
@@ -938,28 +937,6 @@ export function ImportsContent() {
 
     return (
         <div className="page-stack plain-feedback">
-            {canWriteSelectedCommunity && (
-            <section className="card">
-                <div className="card-header">
-                    <h3>{t('pages.imports.startTitle')}</h3>
-                    <div className="actions-row actions-row-wrap">
-                        <button type="button" className="button button-primary" onClick={() => setWizardOpen(true)}>
-                            <FontAwesomeIcon icon={faPlus} fixedWidth />
-                            {t('pages.imports.actions.newImport')}
-                        </button>
-                        {/* Rare and destructive: last, and quiet — the confirm dialog carries the weight. */}
-                        {importLogs.length > 0 && (
-                            <button className="button button-secondary button-destructive" type="button" onClick={() => setShowBulkDeleteModal(true)}>
-                                <FontAwesomeIcon icon={faTrash} fixedWidth />
-                                {t('pages.imports.actions.deleteImports')}
-                            </button>
-                        )}
-                    </div>
-                </div>
-                <p className="muted">{t('pages.imports.startDescription')}</p>
-            </section>
-            )}
-
             {wizardOpen && (
                 <ImportWizardModal
                 step={wizardStep}
@@ -1026,6 +1003,7 @@ export function ImportsContent() {
                 filters={historyFilters}
                 onFiltersChange={setHistoryFilters}
                 onNewImport={canWriteSelectedCommunity ? () => setWizardOpen(true) : undefined}
+                onDeleteImports={canWriteSelectedCommunity ? () => setShowBulkDeleteModal(true) : undefined}
             />
 
             <BulkDeleteModal

@@ -447,10 +447,17 @@ corresponding hub tab or `/admin/system-settings` tab.
 Hub tab navigation uses `usePageNavigation`, retaining unrelated query
 parameters and the hash. Routed hubs keep replace history; System keeps
 query-based push history (the default Regional tab removes only `tab`).
-Admin invoice numbers use the shared invoice link; detail returns admins to
-the platform invoice tab. Shared status/action cells retain DataTable sorting,
-complete-dataset pagination and the existing delete confirmation. Admin totals
-retain their existing trailing currency format (`114.94 CHF`).
+Admin invoice numbers use the shared invoice link. Detail returns admins to
+the platform invoice tab. The list retains DataTable sorting and pagination
+over the full dataset. The Total heading names CHF. For rows permitting
+`delete`, `IconActionButton` shows a trash icon and includes the invoice number
+and community in the accessible name and tooltip. The confirmation repeats both
+alongside the participant name.
+
+The Accounts and ZEV tables have a single **Needs attention** key below
+the visible rows when they show MFA or IBAN warning triangles. On the
+Dynamic prices tab the hub supplies the heading. **New source** moves
+from the empty state to the toolbar once sources exist.
 
 The Overview hub's header description follows the active tab and names the
 platform-wide scope. Embedded KPI sections
@@ -513,7 +520,7 @@ link the invoice breakdown to `/admin/invoices` and email statistics to
     - Displays the registered feature flags in a table with toggle switches inside the shared `.table-scroll` wrapper. Load states follow the catalogue (§10.2 of SPEC-2026-ui-patterns-and-component-catalog): a `tableRows` `PageSkeleton`, `Notice tone="error"` (`features.loadError`) with **Retry**, and an `EmptyState` titled `features.emptyTitle` when none is registered.
     - A flag whose row has `follows_default` (a flag with a computed default, such as `supplementary_energy_data_enabled`, until an admin chooses) shows its current effective value and a hint that it follows the instance's default; toggling it stores a choice (`follows_default` becomes `false`). Every flag reads as its effective value, so a flag whose `controlled_by_env` is true (a `FEATURE_<NAME>` variable is set) shows the variable's name and a disabled switch. See [ADR 0033](../adr/0033-energy-data-flag-follows-the-integration-key.md).
     - Toggling uses `updateFeatureFlag`. After a successful toggle the flag list, system health, energy data (eligibility, sources, metering points) and the nav's Feasibility and Live entries (`queryKeys.feasibility.enabled()`, `queryKeys.live.enabled()`) refresh.
-    - The Accounts hub's second tab is **Tokens & keys** (`/admin/accounts/tokens`; `/admin/accounts/api-keys` and `/admin/api-keys` redirect): API keys, analytics tokens and energy data tokens of every account with owner, type, scope and status, filters for owner, type and status, and revoke through each kind's endpoint (SPEC-2026-tokens-and-keys §7.4).
+    - The Accounts hub's second tab is **Tokens & keys** (`/admin/accounts/tokens`; `/admin/accounts/api-keys` and `/admin/api-keys` redirect): API keys, analytics tokens and energy data tokens of every account with owner, type, scope and status, filters for owner, type and status, and revoke through each kind's endpoint (SPEC-2026-tokens-and-keys §7.4). An empty inventory hides filters. A filtered empty result retains the filters and offers **Clear filters**. Counts appear when the result contains credentials.
     - `analytics_tokens_enabled` (default off) gates creating analytics tokens and authenticating with them ([SPEC-2026-analytics-dataset-api](2026-10-analytics-dataset-api.md) §4.2); its description comes from the backend registry.
 - **OAuth tab:**
     - Uses `fetchOAuthProviderConfigs` with query key `['oauth-provider-configs']`.

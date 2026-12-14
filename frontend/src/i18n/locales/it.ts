@@ -195,6 +195,7 @@ export const it = {
         participantDescription: 'Il tuo consumo e la tua quota dal RCP.',
     },
     common: {
+        needsAttention: 'Da verificare',
         clearFilter: 'Cancella filtro',
         copy: 'Copia',
         copied: 'Copiato negli appunti.',
@@ -530,7 +531,6 @@ export const it = {
         impersonationRestrictions: 'Durante l’impersonificazione non è possibile modificare la sicurezza dell’account o creare credenziali.',
         title: 'Account',
         titleDescription: 'Gestisci profilo, password, account collegati, token e chiavi.',
-        profileSection: 'Profilo',
         passwordSection: 'Cambia password',
         username: 'Nome utente',
         usernameReadOnly: 'Il tuo nome utente non può essere modificato',
@@ -650,7 +650,6 @@ export const it = {
             removeConfirmMessage: '«{{name}}» non potrà più essere usata per accedere.',
         },
         tokens: {
-            section: 'Token e chiavi',
             description: 'Credenziali che permettono a uno script o a uno strumento di usare OpenZEV per te. Le chiavi API agiscono con i tuoi permessi, i token di analisi leggono solo i dati di analisi di una comunità o i tuoi, e i token dei dati energetici consegnano solo letture per un contatore.',
             filterLabel: 'Filtra per tipo',
             filterAll: 'Tutti',
@@ -999,16 +998,13 @@ export const it = {
         imports: {
             title: 'Importazioni dati di misurazione',
             description: 'Procedura guidata di importazione con anteprima e protocollo di import.',
-            startTitle: 'Avvia una nuova importazione',
-            startDescription: 'Flusso passo dopo passo con mappatura colonne e controlli di anteprima.',
             loadFailed: 'Impossibile caricare i registri di importazione.',
             requestedImportMissing: 'Questa importazione non è disponibile o non hai accesso.',
             emptyState: {
                 title: 'Ancora nessuna importazione',
                 description: "Qui compaiono i protocolli d’importazione di questa comunità.",
-                createAction: 'Avvia importazione',
             },
-            noRows: 'Nessun registro di importazione ancora.',
+            noRows: 'Nessuna importazione corrisponde a questi filtri.',
             columns: {
                 created: 'Creato',
                 source: 'Fonte',
@@ -2187,7 +2183,6 @@ export const it = {
             summaryLabel: 'Riepilogo partecipanti',
             summary: {
                 active: 'Attuali e futuri',
-                attention: 'Da controllare',
                 noMetering: 'Senza punto di misura',
             },
             filters: {
@@ -2949,7 +2944,6 @@ export const it = {
             sourceNotFound: 'Fonte non trovata.',
             viewActivity: 'Visualizza l’attività della fonte',
             tab: 'Prezzi dinamici',
-            title: 'Fonti di prezzo dinamiche',
             description: 'Feed degli operatori condivisi, prezzi importati, stato e manutenzione per tutti i RCP.',
             createAction: 'Nuova fonte',
             createTitle: 'Crea fonte di prezzo dinamica',
@@ -3109,7 +3103,6 @@ export const it = {
             moreActionsFor: 'Altre azioni per {{meterId}}',
             deleteNeedsNoHistory: 'Non possibile finché ha misure o una fonte di energia collegata.',
             summary: {
-                attention: 'Da verificare',
                 total: 'Tutti',
                 active: 'Attivi',
                 inactive: 'Inattivi',
@@ -3232,7 +3225,7 @@ export const it = {
                 behindMeterGeneration: 'Produzione dietro il contatore (misurazione del surplus)',
                 behindMeterGenerationHelp: 'Attivare quando dietro questo contatore si trova un impianto fotovoltaico, così il contatore registra solo il surplus immesso e il prelievo dalla rete.',
             },
-            typeLegend: 'Tipo di contatore',
+            typeLegend: 'Simboli dei punti di misurazione',
             meterTypes: {
                 consumption: 'Consumo',
                 production: 'Produzione',
@@ -3662,7 +3655,7 @@ export const it = {
                 heldRecorded: 'Registrato',
                 heldDeliveryCreated: 'Consegna creata',
                 heldNoAccepted: 'Nessuna lettura accettata',
-                unavailableForZevTotal: 'I dati grezzi per singola lettura non sono disponibili per il totale (v)ZEV — seleziona un punto di misurazione specifico per visualizzarli.',
+                unavailableForZevTotal: 'Seleziona un punto di misurazione per vedere le singole letture.',
             },
         },
         zevSettings: {
@@ -4144,11 +4137,14 @@ export const it = {
                 },
                 stepDetails: {
                     meteringWarn: '{{count}} punto/i di misurazione con lacune — {{days}} giorno/i mancante/i',
-                    assignmentsWarn: '{{readings}} lettura/e in giorni senza assegnazione di contatore',
+                    assignmentsWarn_one: '{{count}} lettura in un giorno senza assegnazione del contatore',
+                    assignmentsWarn_other: '{{count}} letture in giorni senza assegnazione del contatore',
                     tariffsTodo: 'Nessuna tariffa energetica configurata',
                     tariffsWarn: '{{days}} dei {{total}} giorni senza tariffa energetica',
-                    generatedTodo: 'Fatture ancora mancanti per {{missing}} di {{total}} partecipante/i',
-                    conflictsWarn: '{{count}} partecipante/i bloccato/i da fatture sovrapposte: {{names}}',
+                    generatedTodo_one: 'Manca la fattura per l’unico partecipante da fatturare.',
+                    generatedTodo_other: 'Manca la fattura per {{missing}} su {{count}} partecipanti.',
+                    conflictsWarn_one: 'Fatture sovrapposte bloccano la fatturazione per {{count}} partecipante ({{names}}).',
+                    conflictsWarn_other: 'Fatture sovrapposte bloccano la fatturazione per {{count}} partecipanti ({{names}}).',
                     correctionsWarn_one: '{{count}} fattura da rivedere dopo una correzione di misura: {{invoices}}',
                     correctionsWarn_other: '{{count}} fatture da rivedere dopo correzioni di misura: {{invoices}}',
                     approvedTodo: '{{count}} fattura/e in attesa di approvazione',
@@ -4698,6 +4694,7 @@ export const it = {
         },
     },
     meteringDataQuality: {
+        noAssignment: 'Nessuna assegnazione',
         meterId: 'ID contatore',
         participant: 'Partecipante',
         dataCompleteness: 'Completezza dei dati',
@@ -5266,7 +5263,6 @@ export const it = {
         allStatuses: 'Tutti gli stati',
         quickFilterPlaceholder: 'Cerca fatture…',
         noFilteredResults: 'Nessuna fattura corrisponde ai filtri attuali.',
-        delete: 'Elimina',
         deleted: 'Fattura eliminata.',
         confirmDeleteTitle: 'Eliminare la fattura',
         confirmDeleteMessage: 'Sei sicuro di voler eliminare la fattura {{number}} per {{participant}}? Questa azione non può essere annullata.',

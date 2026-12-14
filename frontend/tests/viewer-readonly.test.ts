@@ -63,7 +63,7 @@ describe('viewer read-only controls', () => {
 
     it('imports: an empty history offers no new import', async () => {
         const props = { rows: [], columns: [], getRowId: () => '', filters: [], onFiltersChange: vi.fn() }
-        expect(has(await render(createElement(ImportHistoryTable, props)), 'pages.imports.emptyState.createAction')).toBe(false)
-        expect(has(await render(createElement(ImportHistoryTable, { ...props, onNewImport: vi.fn() })), 'pages.imports.emptyState.createAction')).toBe(true)
+        expect(has(await render(createElement(ImportHistoryTable, props)), 'pages.imports.actions.newImport')).toBe(false)
+        expect(has(await render(createElement(ImportHistoryTable, { ...props, onNewImport: vi.fn() })), 'pages.imports.actions.newImport')).toBe(true)
     })
 })

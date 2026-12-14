@@ -780,7 +780,12 @@ metering | assignments | tariffs | data_corrections | generated | charges | gene
 approved | sent | paid;
 statuses ∈ ok | warn | todo | done (never `blocked` — data quality is
 soft-gated). `count`/`total` are real: `generated` compares invoices present
-against billable participants; approve/send/paid run over the period's active
+against billable participants. The Overview text for missing invoices uses
+the number of billable participants (`step.total`) for plural selection and
+`detail_data.missing` for the shortfall, falling back to the nonnegative
+difference between total and generated. Assignment warnings use the number of
+unassigned readings, and conflict warnings use the number of affected participants
+for plural selection. Approve/send/paid run over the period's active
 (non-cancelled) invoices. The `charges` step (#924, between `generated` and `approved`, `next_action: generate`) is `todo` while a draft was created before a charge dated in the period was last changed or no longer holds the charge lines that apply to it (a charge deleted, re-dated or taken off the participant), `warn` for a charge nobody bears, and otherwise `ok`/hidden when the period has no charges; `detail_data` carries `stale_drafts`, `unbilled_charges`, `more_unbilled`. The `generation_conflicts` step is `warn` for uncovered billable participants with an overlapping invoice `replacement_blocker` refuses (§4.4); they leave the `generated` step's missing set, and `detail_data` carries `conflict_count`, `conflicts` (first three, by name: `participant_id`, `participant_name`, `invoices: [{id, number, status, start, end}]`) and `more_conflicts`. The `tariffs` step counts the days an energy type has no priced tariff or an unpriced dynamic one: a dynamic tariff is priced on a day its series has no gap, and a statutory premium feed-in tariff also needs a reference point spanning that day's Zurich quarter (dynamic tariff spec §9.3). `detail` is an English API fallback never rendered;
 the UI localizes from `detail_data`. Both single-period and bulk readiness
 ignore failed email attempts for paid/cancelled invoices, and count the newest
@@ -1523,8 +1528,14 @@ The three invoice lists share presentation through
 period rows retain participants without invoices, metering details, eligibility
 and workflow actions; since #862 a participant's own invoices are the rows of
 My documents (SPEC-2026-11-participant-document-inbox §7.1), not a live list;
-`AdminInvoicesContent`
-retains sorting, filtering, pagination, stable row IDs, and confirmed deletion.
+`AdminInvoicesContent` retains sorting, filtering, pagination, stable row IDs
+and confirmed deletion. Only rows with `delete` in `allowed_actions` include a
+danger `IconActionButton` with `common.deleteNamed` and the invoice number
+and community in its accessible name and focus/hover tooltip. The confirmation
+includes the same identifier and the participant. The number
+alone is unique only within one community. While deletion is pending the
+control is disabled. The Emails table explains its failed-delivery triangle
+in a single key below the table when a visible row carries one.
 Its load states follow the catalogue (SPEC-2026-ui-patterns-and-component-catalog
 §10.2): a `table` `PageSkeleton`, an initial failure as `Notice tone="error"`
 (`adminInvoices.loadError`) with **Retry** and never the empty state, and a

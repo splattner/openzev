@@ -1,4 +1,5 @@
 import i18next from 'i18next'
+import { stepDetailText } from '../src/features/overview/readinessPresentation'
 import { describe, expect, it } from 'vitest'
 import { de } from '../src/i18n/locales/de'
 import { en } from '../src/i18n/locales/en'
@@ -36,6 +37,24 @@ describe('plural keys', () => {
         const i18n = i18next.createInstance()
         await i18n.init({ lng: lang, resources: { [lang]: { translation: locales[lang] } }, interpolation: { escapeValue: false } })
         expect(i18n.t(key, { count, from: 'A', to: 'B' })).toBe(expected)
+    })
+
+    it('uses the billable total for missing invoices and the affected count for warnings', async () => {
+        const i18n = i18next.createInstance()
+        await i18n.init({ lng: 'en', resources: { en: { translation: en } } })
+        const t = i18n.getFixedT('en')
+        expect(stepDetailText({ key: 'generated', status: 'todo', count: 0, total: 1 }, t))
+            .toBe('The only billable participant needs an invoice.')
+        expect(stepDetailText({ key: 'generated', status: 'todo', count: 4, total: 5 }, t))
+            .toBe('Invoices are missing for 1 of 5 participants.')
+        expect(stepDetailText({ key: 'assignments', status: 'warn', count: 1 }, t))
+            .toBe('1 reading on a day without an assignment')
+        expect(stepDetailText({ key: 'generation_conflicts', status: 'warn', count: 2,
+            detail_data: { conflicts: [
+                { participant_id: '1', participant_name: 'Anna', invoices: [] },
+                { participant_id: '2', participant_name: 'Ben', invoices: [] },
+            ] } }, t))
+            .toBe('Overlapping invoices block billing for 2 participants (Anna, Ben).')
     })
 
     it('puts the reuse counts into one sentence', async () => {

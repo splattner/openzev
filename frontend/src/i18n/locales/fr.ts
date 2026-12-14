@@ -195,6 +195,7 @@ export const fr = {
         participantDescription: 'Votre consommation et votre part issue du RCP.',
     },
     common: {
+        needsAttention: 'À vérifier',
         clearFilter: 'Effacer le filtre',
         copy: 'Copier',
         copied: 'Copié dans le presse-papiers.',
@@ -530,7 +531,6 @@ export const fr = {
         impersonationRestrictions: 'La modification de la sécurité du compte et la création d’identifiants sont indisponibles pendant la simulation du compte.',
         title: 'Compte',
         titleDescription: 'Gérez votre profil, votre mot de passe, vos comptes liés ainsi que vos jetons et clés.',
-        profileSection: 'Profil',
         passwordSection: 'Changer le mot de passe',
         username: 'Nom d\'utilisateur',
         usernameReadOnly: 'Votre nom d\'utilisateur ne peut pas être modifié',
@@ -650,7 +650,6 @@ export const fr = {
             removeConfirmMessage: '« {{name}} » ne pourra plus servir à se connecter.',
         },
         tokens: {
-            section: 'Jetons et clés',
             description: 'Identifiants qui permettent à un script ou à un outil d’utiliser OpenZEV pour vous. Les clés API agissent avec vos droits, les jetons d’analyse ne lisent que les données d’analyse d’une communauté ou les vôtres, et les jetons de données énergétiques ne livrent que des relevés pour un compteur.',
             filterLabel: 'Filtrer par type',
             filterAll: 'Tous',
@@ -999,16 +998,13 @@ export const fr = {
         imports: {
             title: 'Importations de données de mesure',
             description: 'Assistant d’import guidé avec aperçu et protocole d’import.',
-            startTitle: 'Démarrer une nouvelle importation',
-            startDescription: 'Flux pas à pas avec mappage des colonnes et contrôles d’aperçu.',
             loadFailed: 'Impossible de charger les journaux d’import.',
             requestedImportMissing: 'Cet import est indisponible ou vous n’y avez pas accès.',
             emptyState: {
                 title: 'Aucune importation pour l’instant',
                 description: "Les protocoles d’import de cette communauté apparaissent ici.",
-                createAction: 'Démarrer l’importation',
             },
-            noRows: 'Aucun journal d’import pour le moment.',
+            noRows: 'Aucun import ne correspond à ces filtres.',
             columns: {
                 created: 'Créé',
                 source: 'Source',
@@ -2187,7 +2183,6 @@ export const fr = {
             summaryLabel: 'Résumé des participants',
             summary: {
                 active: 'Actuels et à venir',
-                attention: 'À vérifier',
                 noMetering: 'Sans point de mesure',
             },
             filters: {
@@ -2949,7 +2944,6 @@ export const fr = {
             sourceNotFound: 'Source introuvable.',
             viewActivity: 'Voir l’activité de la source',
             tab: 'Prix dynamiques',
-            title: 'Sources de prix dynamiques',
             description: 'Flux des opérateurs partagés, prix importés, état et opérations de maintenance pour tous les RCP.',
             createAction: 'Nouvelle source',
             createTitle: 'Créer une source de prix dynamique',
@@ -3109,7 +3103,6 @@ export const fr = {
             moreActionsFor: 'Autres actions pour {{meterId}}',
             deleteNeedsNoHistory: 'Impossible tant qu’il contient des mesures ou une source d’énergie connectée.',
             summary: {
-                attention: 'À vérifier',
                 total: 'Tous',
                 active: 'Actifs',
                 inactive: 'Inactifs',
@@ -3232,7 +3225,7 @@ export const fr = {
                 behindMeterGeneration: 'Production derrière le compteur (comptage du surplus)',
                 behindMeterGenerationHelp: 'Cochez cette case lorsqu’une installation photovoltaïque se trouve derrière ce compteur, qui n’enregistre alors que le surplus injecté et le soutirage du réseau.',
             },
-            typeLegend: 'Type de compteur',
+            typeLegend: 'Symboles des points de mesure',
             meterTypes: {
                 consumption: 'Consommation',
                 production: 'Production',
@@ -3662,7 +3655,7 @@ export const fr = {
                 heldRecorded: 'Enregistrée',
                 heldDeliveryCreated: 'Livraison créée',
                 heldNoAccepted: 'Aucun relevé accepté',
-                unavailableForZevTotal: 'Les données brutes par relevé ne sont pas disponibles pour le total du (v)ZEV — sélectionnez un point de mesure spécifique pour les consulter.',
+                unavailableForZevTotal: 'Sélectionnez un point de mesure pour voir les relevés individuels.',
             },
         },
         zevSettings: {
@@ -4144,11 +4137,14 @@ export const fr = {
                 },
                 stepDetails: {
                     meteringWarn: '{{count}} point(s) de comptage avec des lacunes — {{days}} jour(s) manquant(s)',
-                    assignmentsWarn: '{{readings}} relevé(s) sur des jours sans affectation de compteur',
+                    assignmentsWarn_one: '{{count}} relevé un jour sans affectation de compteur',
+                    assignmentsWarn_other: '{{count}} relevés les jours sans affectation de compteur',
                     tariffsTodo: 'Aucun tarif d\'énergie configuré',
                     tariffsWarn: '{{days}} des {{total}} jour(s) sans tarif d\'énergie',
-                    generatedTodo: 'Factures encore manquantes pour {{missing}} des {{total}} participant(s)',
-                    conflictsWarn: '{{count}} participant(s) bloqué(s) par des factures qui se chevauchent : {{names}}',
+                    generatedTodo_one: 'Il manque la facture du seul participant à facturer.',
+                    generatedTodo_other: 'Il manque une facture pour {{missing}} des {{count}} participants.',
+                    conflictsWarn_one: 'Des factures qui se chevauchent bloquent la facturation pour {{count}} participant ({{names}}).',
+                    conflictsWarn_other: 'Des factures qui se chevauchent bloquent la facturation pour {{count}} participants ({{names}}).',
                     correctionsWarn_one: '{{count}} facture à revoir après une correction de comptage : {{invoices}}',
                     correctionsWarn_other: '{{count}} factures à revoir après des corrections de comptage : {{invoices}}',
                     approvedTodo: '{{count}} facture(s) en attente d\'approbation',
@@ -4698,6 +4694,7 @@ export const fr = {
         },
     },
     meteringDataQuality: {
+        noAssignment: 'Sans attribution',
         meterId: 'Identifiant du compteur',
         participant: 'Participant',
         dataCompleteness: 'Complétude des données',
@@ -5266,7 +5263,6 @@ export const fr = {
         allStatuses: 'Tous les statuts',
         quickFilterPlaceholder: 'Rechercher des factures…',
         noFilteredResults: 'Aucune facture ne correspond aux filtres actuels.',
-        delete: 'Supprimer',
         deleted: 'Facture supprimée.',
         confirmDeleteTitle: 'Supprimer la facture',
         confirmDeleteMessage: 'Voulez-vous vraiment supprimer la facture {{number}} pour {{participant}} ? Cette action est irréversible.',

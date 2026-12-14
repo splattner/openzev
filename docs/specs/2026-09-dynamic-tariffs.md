@@ -774,8 +774,11 @@ opens on (last 30 days within the tariff's validity; the same query key, so one
 request), from the existing `gaps` of the price-history response — no API change.
 Only admins see the maintenance link to `/admin/dynamic-sources?source=<id>`.
 
-`AdminDynamicSourcesPanel` presents source operations and global KPIs,
-uses the shared responsive stat grid and labels reuse counts as platform-wide.
+`AdminDynamicSourcesPanel` uses the **Dynamic prices** tab label and the hub's
+description. The unfiltered empty state owns the single **New source** action.
+With existing sources or a source filter the same action sits in the toolbar
+beside the operator-feed explanation. The responsive stat grid appears only
+for a nonzero count of failed fetches. Reuse counts are platform-wide.
 The Platform usage (`reuse`) column sorts by `linked_tariff_count + linked_zev_count`, descending
 first, with equal totals tied (`frontend/tests/dynamic-sources.test.ts`).
 The optional `source` query filters the table, survives reload, and has a

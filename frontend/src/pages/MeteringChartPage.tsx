@@ -258,6 +258,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
     const periodDays = daysInPeriod(period.from, period.to)
     const hourlyResolutionAvailable = periodDays <= MAX_HOURLY_RESOLUTION_DAYS
     const hourlyHintId = useId()
+    const rawHintId = useId()
     const effectiveBucket = bucket === 'hour' && !hourlyResolutionAvailable ? 'day' : bucket
 
     // Fall back to daily if the period grows past the hourly cap (e.g. a
@@ -307,6 +308,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
     // known, so an empty community never flashes a chart.
     const awaitingMeterList = !!chartMpId && !meterListResolved && !mpQuery.isError
     const showChart = !!chartMpId && !hasNoMeters && !awaitingMeterList
+    const showRawHint = tab === 'chart' && isZevTotal && meteringPoints.length > 0
     const chartQuery = useQuery({
         // Distinct cache entry per ZEV, since the "meteringPointId" slot of
         // the key is the same fixed sentinel regardless of which ZEV is
@@ -401,11 +403,17 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
         [handleSeverityFilterChange, severityFilter],
     )
 
+    // A holder can genuinely be named "Unassigned". Translate only an absent assignment.
+    const noAssignment = t('meteringDataQuality.noAssignment')
+    const qualityPoints = useMemo(() => (qualityQuery.data?.metering_points ?? []).map(point =>
+        point.has_period_assignment === false ? { ...point, participant_name: noAssignment } : point,
+    ), [qualityQuery.data, noAssignment])
+
     const [gapsSelection, setGapsSelection] = useState<{ id: string; context: string } | null>(null)
     const gapsContext = `${tab}:${selectedZevId}:${period.from}:${period.to}:${requestedMpId}:${severityFilter}`
     // Close immediately on a scope/filter change, even before the new query resolves.
     const gapsPoint = gapsSelection?.context === gapsContext
-        ? qualityQuery.data?.metering_points.find(mp => mp.id === gapsSelection.id && mp.gaps.length > 0) ?? null
+        ? qualityPoints.find(mp => mp.id === gapsSelection.id && mp.gaps.length > 0) ?? null
         : null
     // Drop a selection that no longer resolves, so a later refetch can't reopen it.
     useEffect(() => { if (!gapsPoint) setGapsSelection(null) }, [gapsPoint])
@@ -431,8 +439,8 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
     // Data Quality table rows: filtered to the active severity card, with a
     // sortable numeric rank alongside the string severity (#648).
     const qualityRows = useMemo(
-        () => filterAndRankQualityRows(qualityQuery.data?.metering_points ?? [], severityFilter),
-        [qualityQuery.data, severityFilter],
+        () => filterAndRankQualityRows(qualityPoints, severityFilter),
+        [qualityPoints, severityFilter],
     )
 
     const severityCounts = useMemo(() => {
@@ -452,7 +460,6 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                 <button
                     type="button"
                     className="table-inline-link"
-                    style={{ fontFamily: 'monospace', fontSize: '0.9em' }}
                     onClick={() => handleJumpToChart(ctx.row.original.id)}
                 >
                     {ctx.row.original.meter_id}
@@ -479,7 +486,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                                 }}
                             />
                         </div>
-                        <span style={{ fontSize: '0.875rem', fontWeight: 'bold' }}>{mp.data_completeness}%</span>
+                        <strong>{mp.data_completeness}%</strong>
                     </div>
                 )
             },
@@ -570,14 +577,20 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
 
                     {tab === 'chart' && (
                         <div className="filter-bar-fields">
-                            {!hasNoMeters && (
+                            {!isManagedScope && meteringPoints.length === 1 && selectedMp ? (
+                                <dl className="filter-bar-value">
+                                    <dt className="muted">{t('pages.meteringPoints.columns.meter')}</dt>
+                                    <dd>{meteringPointOptionLabel(selectedMp, undefined, t)}</dd>
+                                </dl>
+                            ) : !hasNoMeters && (
                                 <label>
                                     <span>{t('pages.meteringData.meteringPoint')}</span>
                                     <select
                                         value={chartMpId}
+                                        aria-describedby={showRawHint ? rawHintId : undefined}
                                         onChange={(e) => handleMpChange(e.target.value)}
                                     >
-                                            {!chartMpId && <option value="">{t('pages.meteringData.selectMeteringPoint')}</option>}
+                                        {!chartMpId && <option value="">{t('pages.meteringData.selectMeteringPoint')}</option>}
                                         {isManagedScope && selectedZevId && (
                                             <option value={ALL_METERING_POINTS_VALUE}>
                                                 {t('pages.meteringData.wholeZevTotal')}
@@ -613,6 +626,11 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                         </div>
                     )}
                     {/* Below the row, so the fields keep one baseline. */}
+                    {showRawHint && (
+                        <p id={rawHintId} className="muted filter-bar-note">
+                            {t('pages.meteringData.rawTable.unavailableForZevTotal')}
+                        </p>
+                    )}
                     {tab === 'chart' && !hourlyResolutionAvailable && (
                         <p id={hourlyHintId} className="muted filter-bar-note">
                             {t('pages.meteringData.resolutions.hourlyUnavailableHint', { maxDays: MAX_HOURLY_RESOLUTION_DAYS })}
@@ -772,9 +790,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                                     </div>
                                 )}
 
-                                {isZevTotal ? (
-                                    <p className="muted">{t('pages.meteringData.rawTable.unavailableForZevTotal')}</p>
-                                ) : (
+                                {!isZevTotal && (
                                     <RawMeteringTable
                                         meteringPointId={chartMpId}
                                         dateFrom={period.from}

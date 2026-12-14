@@ -138,6 +138,13 @@ describe('AdminCredentialsPage', () => {
         expect(credentialsApi.fetchAllCredentials).toHaveBeenLastCalledWith({ user: '', kind: 'energy_push', status: '' })
     })
 
+    it('waits for an unfiltered inventory before offering filters', async () => {
+        credentialsApi.fetchAllCredentials.mockReturnValueOnce(new Promise(() => {}))
+        const { container } = await renderWithProviders(createElement(AdminCredentialsPage, { embedded: true }), cleanups)
+        expect(credentialsApi.fetchAllCredentials).toHaveBeenCalled()
+        expect(container.querySelector('.filter-bar, .stat-grid, .empty-state')).toBeNull()
+    })
+
     it('says the list could not be loaded, shows no counts, and retries', async () => {
         credentialsApi.fetchAllCredentials.mockRejectedValueOnce(new Error('offline'))
         const { container } = await renderWithProviders(createElement(AdminCredentialsPage, { embedded: true }), cleanups)
@@ -147,19 +154,26 @@ describe('AdminCredentialsPage', () => {
         expect(alert.textContent).toContain('pages.adminCredentials.loadError')
         expect(container.textContent).not.toContain('pages.adminCredentials.statActive')
         expect(container.textContent).not.toContain('pages.adminCredentials.emptyTitle')
+        expect(container.querySelector('.filter-bar')).toBeNull()
 
         await click(alert.querySelector('button')!)
         await waitForCondition(() => container.querySelector('table') !== null, 'the table after retry')
         expect(container.textContent).toContain('pages.adminCredentials.statActive')
     })
 
-    it('tells an empty inventory apart from a filter that matches nothing', async () => {
+    it('omits filters and zero counts for an empty inventory', async () => {
         credentialsApi.fetchAllCredentials.mockResolvedValue([])
         const { container } = await renderWithProviders(createElement(AdminCredentialsPage, { embedded: true }), cleanups)
         await waitForCondition(() => container.querySelector('.empty-state') !== null, 'the empty state')
         expect(container.querySelector('.empty-state')!.textContent).toContain('pages.adminCredentials.emptyTitle')
         expect(container.querySelector('.empty-state button')).toBeNull()
 
+        expect(container.querySelector('.filter-bar, .stat-grid')).toBeNull()
+    })
+
+    it('keeps filters available for a no-match result and returns to the inventory', async () => {
+        const { container } = await mount()
+        credentialsApi.fetchAllCredentials.mockResolvedValueOnce([])
         const kind = Array.from(container.querySelectorAll<HTMLSelectElement>('select'))
             .find((s) => Array.from(s.options).some((o) => o.value === 'energy_push'))!
         await act(async () => {
@@ -167,8 +181,9 @@ describe('AdminCredentialsPage', () => {
             kind.dispatchEvent(new Event('change', { bubbles: true }))
         })
         await waitForCondition(() => container.textContent!.includes('pages.adminCredentials.noMatchesTitle'), 'the no-matches state')
+        expect(container.contains(kind)).toBe(true)
         await click(container.querySelector<HTMLButtonElement>('.empty-state button')!)
-        await waitForCondition(() => container.textContent!.includes('pages.adminCredentials.emptyTitle'), 'filters cleared')
+        await waitForCondition(() => container.querySelector('table') !== null, 'filters cleared')
         expect(kind.value).toBe('')
     })
 })

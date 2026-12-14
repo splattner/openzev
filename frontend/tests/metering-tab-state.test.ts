@@ -92,7 +92,7 @@ vi.mock('../src/lib/api/metering', () => ({
             gaps: [],
             unassigned_days: 0,
             unassigned_readings: 0,
-            assignment_overlap: false,
+            assignment_overlap: false, has_period_assignment: true,
         }],
     }),
 }))

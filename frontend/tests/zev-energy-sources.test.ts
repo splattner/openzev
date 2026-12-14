@@ -98,6 +98,7 @@ describe('ZevEnergySources', () => {
         expect(rows[2].textContent).toContain('live.points.zevOperated')
         // A working source says nothing; the quiet one names its problem, as text.
         expect(rows[0].querySelector('.issue-text')).toBeNull()
+        expect(rows[2].closest('.issue-scope')?.querySelector('.issue-legend')?.textContent).toContain('common.needsAttention')
         expect(rows[2].querySelector('.issue-text--warning')!.textContent).toBe('live.state.stale')
         expect(container.querySelector('.badge')).toBeNull()
     })

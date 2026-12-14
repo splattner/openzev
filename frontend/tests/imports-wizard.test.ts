@@ -243,6 +243,13 @@ afterEach(() => {
 })
 
 describe('ImportsPage wizard gating', () => {
+    it.each([false, true])('offers one way to start an import with existing history = %s', (hasHistory) => {
+        importLogsData = hasHistory ? [logRow()] : []
+        renderPage()
+        expect(buttons('pages.imports.actions.newImport')).toHaveLength(1)
+        expect(buttons('pages.imports.actions.deleteImports')).toHaveLength(hasHistory ? 1 : 0)
+    })
+
     it('follows same-mounted URL changes after opening a row and closes without reopening it', async () => {
         importLogsData = [logRow(), logRow({ id: 'log-8', filename: 'another.xml' })]
         renderPage('/metering/imports?keep=yes')
@@ -766,6 +773,11 @@ describe('ImportsPage wizard gating', () => {
     it('filters history by filename and source', () => {
         twoLogs()
         const search = container.querySelector('input[type=search]') as HTMLInputElement
+        setInputValue(search, 'no-match')
+        expect(container.textContent).toContain('pages.imports.noRows')
+        expect(buttons('pages.imports.actions.newImport')).toHaveLength(1)
+        expect(buttons('pages.imports.actions.deleteImports')).toHaveLength(1)
+        expect(container.querySelector('input[type=search]')).toBe(search)
         setInputValue(search, 'alpha')
         expect(container.textContent).toContain('alpha.csv')
         expect(container.textContent).not.toContain('beta.xml')

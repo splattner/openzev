@@ -195,6 +195,7 @@ export const de = {
         participantDescription: 'Ihr Verbrauch und Ihr Anteil aus dem ZEV.',
     },
     common: {
+        needsAttention: 'Handlungsbedarf',
         clearFilter: 'Filter zurücksetzen',
         copy: 'Kopieren',
         copied: 'In die Zwischenablage kopiert.',
@@ -530,7 +531,6 @@ export const de = {
         impersonationRestrictions: 'Während des Identitätswechsels können Kontosicherheit und Zugangsdaten nicht eingerichtet oder geändert werden.',
         title: 'Konto',
         titleDescription: 'Verwalten Sie Ihr Profil, Ihr Passwort, verknüpfte Konten sowie Token und Schlüssel.',
-        profileSection: 'Profil',
         passwordSection: 'Passwort ändern',
         username: 'Benutzername',
         usernameReadOnly: 'Ihr Benutzername kann nicht geändert werden',
@@ -650,7 +650,6 @@ export const de = {
             removeConfirmMessage: '«{{name}}» kann nicht mehr zur Anmeldung verwendet werden.',
         },
         tokens: {
-            section: 'Token & Schlüssel',
             description: 'Zugangsdaten, mit denen ein Skript oder ein Werkzeug OpenZEV für Sie nutzt. API-Schlüssel handeln mit Ihren Berechtigungen, Analyse-Token lesen nur die Analysedaten einer Gemeinschaft oder von Ihnen, und Energiedaten-Token liefern nur Messwerte für einen Zähler.',
             filterLabel: 'Nach Typ filtern',
             filterAll: 'Alle',
@@ -999,16 +998,13 @@ export const de = {
         imports: {
             title: 'Messdaten-Importe',
             description: 'Geführter Importassistent mit Vorschau und Importprotokoll.',
-            startTitle: 'Neuen Import starten',
-            startDescription: 'Schrittweiser Ablauf mit Spaltenzuordnung und Vorschauprüfung.',
             loadFailed: 'Importprotokolle konnten nicht geladen werden.',
             requestedImportMissing: 'Dieser Import ist nicht verfügbar oder Sie haben keinen Zugriff.',
             emptyState: {
                 title: 'Noch keine Importe',
                 description: "Hier erscheinen die Importprotokolle dieses ZEVs.",
-                createAction: 'Import starten',
             },
-            noRows: 'Noch keine Importprotokolle.',
+            noRows: 'Keine Importe entsprechen diesen Filtern.',
             columns: {
                 created: 'Erstellt',
                 source: 'Quelle',
@@ -2187,7 +2183,6 @@ export const de = {
             summaryLabel: 'Zusammenfassung Teilnehmende',
             summary: {
                 active: 'Aktuell & künftig',
-                attention: 'Benötigt Aufmerksamkeit',
                 noMetering: 'Ohne Messpunkt',
             },
             filters: {
@@ -2949,7 +2944,6 @@ export const de = {
             sourceNotFound: 'Quelle nicht gefunden.',
             viewActivity: 'Aktivitäten der Quelle anzeigen',
             tab: 'Dynamische Preise',
-            title: 'Dynamische Preisquellen',
             description: 'Gemeinsam genutzte Betreiber-Feeds, abgerufene Preise, Zustand und Wartungsaktionen für alle ZEVs.',
             createAction: 'Neue Quelle',
             createTitle: 'Dynamische Preisquelle erstellen',
@@ -3109,7 +3103,6 @@ export const de = {
             moreActionsFor: 'Aktionen für {{meterId}}',
             deleteNeedsNoHistory: 'Nicht möglich, solange Messwerte oder eine verbundene Energiequelle vorhanden sind.',
             summary: {
-                attention: 'Handlungsbedarf',
                 total: 'Alle',
                 active: 'Aktiv',
                 inactive: 'Inaktiv',
@@ -3232,7 +3225,7 @@ export const de = {
                 behindMeterGeneration: 'Erzeugung hinter dem Zähler (Überschussmessung)',
                 behindMeterGenerationHelp: 'Aktivieren, wenn hinter diesem Zähler eine PV-Anlage liegt, sodass der Zähler nur den eingespeisten Überschuss und den Netzbezug erfasst.',
             },
-            typeLegend: 'Typ',
+            typeLegend: 'Symbole der Messpunkte',
             meterTypes: {
                 consumption: 'Verbrauch',
                 production: 'Produktion',
@@ -3662,7 +3655,7 @@ export const de = {
                 heldRecorded: 'Erfasst',
                 heldDeliveryCreated: 'Lieferung erstellt',
                 heldNoAccepted: 'Kein anerkannter Messwert',
-                unavailableForZevTotal: 'Rohdaten pro Messwert sind für die gesamte (v)ZEV nicht verfügbar — wählen Sie einen bestimmten Messpunkt aus, um sie zu sehen.',
+                unavailableForZevTotal: 'Wählen Sie einen Messpunkt, um einzelne Messwerte zu sehen.',
             },
         },
         zevSettings: {
@@ -4144,11 +4137,14 @@ export const de = {
                 },
                 stepDetails: {
                     meteringWarn: '{{count}} Messpunkt(e) mit Lücken — {{days}} Tag(e) fehlen',
-                    assignmentsWarn: '{{readings}} Messwert(e) an Tagen ohne Messpunkt-Zuweisung',
+                    assignmentsWarn_one: '{{count}} Messwert an einem Tag ohne Messpunkt-Zuweisung',
+                    assignmentsWarn_other: '{{count}} Messwerte an Tagen ohne Messpunkt-Zuweisung',
                     tariffsTodo: 'Kein Energietarif konfiguriert',
                     tariffsWarn: '{{days}} von {{total}} Tag(en) ohne Energietarif',
-                    generatedTodo: 'Rechnungen fehlen noch für {{missing}} von {{total}} Teilnehmende(n)',
-                    conflictsWarn: 'Überschneidende Rechnungen verhindern die Erstellung für {{count}} Teilnehmende ({{names}}).',
+                    generatedTodo_one: 'Für die einzige abzurechnende Person fehlt die Rechnung.',
+                    generatedTodo_other: 'Für {{missing}} von {{count}} Teilnehmenden fehlt die Rechnung.',
+                    conflictsWarn_one: 'Überschneidende Rechnungen verhindern die Abrechnung für {{count}} Person ({{names}}).',
+                    conflictsWarn_other: 'Überschneidende Rechnungen verhindern die Abrechnung für {{count}} Personen ({{names}}).',
                     correctionsWarn_one: '{{count}} Rechnung braucht nach einer Messwertkorrektur Prüfung: {{invoices}}',
                     correctionsWarn_other: '{{count}} Rechnungen brauchen nach Messwertkorrekturen Prüfung: {{invoices}}',
                     approvedTodo: 'Ausstehende Freigaben: {{count}}',
@@ -4698,6 +4694,7 @@ export const de = {
         },
     },
     meteringDataQuality: {
+        noAssignment: 'Ohne Zuweisung',
         meterId: 'Messpunkt-ID',
         participant: 'Teilnehmer',
         dataCompleteness: 'Datenquote',
@@ -5266,7 +5263,6 @@ export const de = {
         allStatuses: 'Alle Status',
         quickFilterPlaceholder: 'Rechnungen suchen…',
         noFilteredResults: 'Keine Rechnungen entsprechen den aktuellen Filtern.',
-        delete: 'Löschen',
         deleted: 'Rechnung gelöscht.',
         confirmDeleteTitle: 'Rechnung löschen',
         confirmDeleteMessage: 'Möchten Sie die Rechnung {{number}} für {{participant}} wirklich löschen? Diese Aktion kann nicht rückgängig gemacht werden.',

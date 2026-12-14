@@ -124,7 +124,8 @@ export function TariffsPage() {
     // Opening or saving moves focus to the pane's title; closing moves it back
     // to the control or row that opened it.
     const focusPaneTitle = useRef(false)
-    const returnFocusTo = useRef<string | null>(null)
+    const listRef = useRef<HTMLDivElement>(null)
+    const returnFocusTo = useRef<typeof selected>(null)
     const returnFocusAction = useRef<string | null>(null)
     // Raised while the page navigates on its own account, which the unsaved-
     // input guard must not ask about.
@@ -154,7 +155,6 @@ export function TariffsPage() {
     // X takes back the step opening added; a pane reached by a link has no
     // step of ours behind it, so it returns to the list in place.
     function deselect() {
-        if (selected) returnFocusTo.current = `${selected.seriesKey}:${selected.versionId}`
         allowNavigation(bypassGuard, () => {
             if (location.state?.tariffPane) {
                 navigate(-1)
@@ -270,7 +270,8 @@ export function TariffsPage() {
     })
 
     // Switching tariff or version, or leaving the pane, asks first when a form has unsaved input.
-    const showVersion = (series: Pick<TariffSeries, 'zev' | 'name'>, versionId: string) => guard.run(() => {
+    const showVersion = (series: TariffSeries, versionId: string, fromOverview = false) => guard.run(() => {
+        if (fromOverview) returnFocusTo.current = { seriesKey: seriesKeyOf(series), versionId }
         resetEditing()
         select(series, versionId)
     })
@@ -294,6 +295,7 @@ export function TariffsPage() {
         const previous = lastScopeKey.current
         lastScopeKey.current = scopeKey
         if (previous === scopeKey || previous.startsWith('|')) return
+        returnFocusTo.current = null
         allowNavigation(bypassGuard, () => setSearchParams(withParams((params) => {
             params.delete(TARIFF_PARAM)
             params.delete(VERSION_PARAM)
@@ -333,8 +335,11 @@ export function TariffsPage() {
 
     // Where focus goes as the pane changes: to its title when it opens or a
     // save has landed; back to the control that opened a form when it is
-    // cancelled; back to the row, or the list's first heading, when it closes.
+    // cancelled; back to the opener or list when it closes.
+    // Reopening a row or switching versions can change only the location key.
     useEffect(() => {
+        // A deep link has no opener. Keep its initial target across changes inside the pane.
+        if (selected && returnFocusTo.current?.seriesKey !== selected.seriesKey) returnFocusTo.current = selected
         if (paneOpen && focusPaneTitle.current) {
             focusPaneTitle.current = false
             returnFocusAction.current = null
@@ -342,9 +347,15 @@ export function TariffsPage() {
             return
         }
         if (!paneOpen && returnFocusTo.current) {
-            const row = document.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(returnFocusTo.current)}"] .tariff-select`)
+            const { seriesKey, versionId } = returnFocusTo.current
             returnFocusTo.current = null
-            ;(row ?? document.getElementById('tariff-overview-current'))?.focus()
+            returnFocusAction.current = null
+            const list = listRef.current
+            const row = list?.querySelector<HTMLElement>(`[data-series-key="${CSS.escape(seriesKey)}"]`)
+            const folded = row?.closest('details:not([open])')
+            const change = row?.querySelector<HTMLElement>(`[data-change-key="${CSS.escape(versionId)}"]`)
+            const target = folded?.querySelector('summary') ?? change ?? row?.querySelector<HTMLElement>('.tariff-select') ?? list
+            target?.focus()
             return
         }
         if (editor === null && returnFocusAction.current) {
@@ -352,7 +363,7 @@ export function TariffsPage() {
             returnFocusAction.current = null
             ;(control ?? paneTitleRef.current)?.focus()
         }
-    }, [paneOpen, openSeries, editor])
+    }, [paneOpen, selected, editor, location.key])
 
     // The list comes back where the user left it.
     useLayoutEffect(() => {
@@ -475,7 +486,14 @@ export function TariffsPage() {
                         data-layout={fitsTwoPanes ? 'wide' : 'narrow'}
                         data-pane={paneOpen ? 'open' : 'closed'}
                     >
-                        <div className="detail-split-list" hidden={listHidden}>
+                        <div
+                            ref={listRef}
+                            className="detail-split-list"
+                            hidden={listHidden}
+                            role="group"
+                            aria-label={t('pages.tariffs.title')}
+                            tabIndex={-1}
+                        >
                             {tariffs.length === 0 ? (
                                 <TariffEmptyState onOpenCreateTariff={createTariff} readOnly={readOnly} />
                             ) : (
@@ -483,7 +501,7 @@ export function TariffsPage() {
                                     groups={overview}
                                     settings={settings}
                                     selected={selected}
-                                    onOpenDetail={showVersion}
+                                    onOpenDetail={(series, versionId) => showVersion(series, versionId, true)}
                                 />
                             )}
                         </div>

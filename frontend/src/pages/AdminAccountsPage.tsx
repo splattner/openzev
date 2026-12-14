@@ -8,6 +8,7 @@ import {
 import { useMemo, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { ActionMenu } from '../components/ActionMenu'
+import { IssueLegend } from '../components/IssueText'
 import { ConfirmDialog, consumeReportedError, useConfirmDialog } from '../components/ConfirmDialog'
 import { StatCard } from '../components/StatCard'
 import { FormModal } from '../components/FormModal'
@@ -300,7 +301,7 @@ export function AdminAccountsPage({ embedded = false }: { embedded?: boolean }) 
     const filtersActive = hasActiveFilters(filters)
 
     return (
-        <div className="page-stack">
+        <div className="page-stack issue-scope">
             {header}
 
             <div className="actions-row actions-row-end">
@@ -509,6 +510,8 @@ export function AdminAccountsPage({ embedded = false }: { embedded?: boolean }) 
                     </table>
                 </div>
             </div>
+
+            <IssueLegend />
 
             <FormModal isOpen={showCreateUserModal} title={t('pages.accounts.createModal.title')} onClose={() => setShowCreateUserModal(false)}>
                 <form onSubmit={submitCreateUser} className="form-grid">

@@ -179,6 +179,14 @@ describe('Overview period cards', () => {
         expect(container.querySelector('details')?.open).toBe(false)
     })
 
+    it.each([1, 6])('pluralizes the missing-invoice prompt by the billable population (%i)', (total) => {
+        const readiness = period()
+        readiness.next_action = 'generate'
+        readiness.steps = [{ key: 'generated', status: 'todo', count: total - 1, total, link: '/billing/invoices' }]
+        const container = render({ period: readiness.period, readiness, alerts: [] })
+        expect(container.textContent).toContain(`stepDetails.generatedTodo:${total}`)
+    })
+
     it('uses the backend-selected next action, not a different open step, and keeps other warnings visible', () => {
         const readiness = period()
         readiness.next_action = 'review_generation_conflicts'

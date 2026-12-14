@@ -153,7 +153,7 @@ describe('filterAndRankQualityRows', () => {  const mp = (id: string, severity: 
     gaps: [],
     unassigned_days: 0,
     unassigned_readings: 0,
-    assignment_overlap: false,
+    assignment_overlap: false, has_period_assignment: true,
   })
   const points = [mp('1', 'green'), mp('2', 'red'), mp('3', 'yellow')]
 

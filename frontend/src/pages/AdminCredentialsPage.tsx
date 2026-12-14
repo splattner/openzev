@@ -129,7 +129,7 @@ export function AdminCredentialsPage({ embedded = false }: { embedded?: boolean 
                 />
             )}
 
-            {credentialsQuery.data && (
+            {credentials.length > 0 && (
                 <div className="stat-grid">
                     <StatCard label={t('pages.adminCredentials.statActive')} value={activeCount} />
                     <StatCard label={t('pages.adminCredentials.statExpiring')} value={expiringCount} />
@@ -137,42 +137,44 @@ export function AdminCredentialsPage({ embedded = false }: { embedded?: boolean 
                 </div>
             )}
 
-            <section className="filter-bar">
-                <div className="filter-bar-fields">
-                    <label>
-                        <span>{t('pages.adminCredentials.filterUser')}</span>
-                        <select
-                            value={userFilter === '' ? '' : String(userFilter)}
-                            onChange={(event) => setUserFilter(event.target.value === '' ? '' : Number(event.target.value))}
-                        >
-                            <option value="">{t('pages.adminCredentials.filterAllUsers')}</option>
-                            {users.map((user) => (
-                                <option key={user.id} value={user.id}>{user.email || user.username}</option>
-                            ))}
-                        </select>
-                    </label>
+            {(credentials.length > 0 || filtered) && (
+                <section className="filter-bar">
+                    <div className="filter-bar-fields">
+                        <label>
+                            <span>{t('pages.adminCredentials.filterUser')}</span>
+                            <select
+                                value={userFilter === '' ? '' : String(userFilter)}
+                                onChange={(event) => setUserFilter(event.target.value === '' ? '' : Number(event.target.value))}
+                            >
+                                <option value="">{t('pages.adminCredentials.filterAllUsers')}</option>
+                                {users.map((user) => (
+                                    <option key={user.id} value={user.id}>{user.email || user.username}</option>
+                                ))}
+                            </select>
+                        </label>
 
-                    <label>
-                        <span>{t('pages.adminCredentials.filterKind')}</span>
-                        <select value={kindFilter} onChange={(event) => setKindFilter(event.target.value as KindFilter)}>
-                            <option value="">{t('pages.adminCredentials.filterAllKinds')}</option>
-                            <option value="api_key">{t('account.tokens.kind.api_key')}</option>
-                            <option value="analytics">{t('account.tokens.kind.analytics')}</option>
-                            <option value="energy_push">{t('account.tokens.kind.energy_push')}</option>
-                        </select>
-                    </label>
+                        <label>
+                            <span>{t('pages.adminCredentials.filterKind')}</span>
+                            <select value={kindFilter} onChange={(event) => setKindFilter(event.target.value as KindFilter)}>
+                                <option value="">{t('pages.adminCredentials.filterAllKinds')}</option>
+                                <option value="api_key">{t('account.tokens.kind.api_key')}</option>
+                                <option value="analytics">{t('account.tokens.kind.analytics')}</option>
+                                <option value="energy_push">{t('account.tokens.kind.energy_push')}</option>
+                            </select>
+                        </label>
 
-                    <label>
-                        <span>{t('pages.adminCredentials.filterStatus')}</span>
-                        <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}>
-                            <option value="">{t('pages.adminCredentials.filterAllStatuses')}</option>
-                            <option value="active">{t('pages.adminCredentials.statusActive')}</option>
-                            <option value="expired">{t('pages.adminCredentials.statusExpired')}</option>
-                            <option value="revoked">{t('pages.adminCredentials.statusRevoked')}</option>
-                        </select>
-                    </label>
-                </div>
-            </section>
+                        <label>
+                            <span>{t('pages.adminCredentials.filterStatus')}</span>
+                            <select value={statusFilter} onChange={(event) => setStatusFilter(event.target.value as StatusFilter)}>
+                                <option value="">{t('pages.adminCredentials.filterAllStatuses')}</option>
+                                <option value="active">{t('pages.adminCredentials.statusActive')}</option>
+                                <option value="expired">{t('pages.adminCredentials.statusExpired')}</option>
+                                <option value="revoked">{t('pages.adminCredentials.statusRevoked')}</option>
+                            </select>
+                        </label>
+                    </div>
+                </section>
+            )}
 
             {credentialsQuery.isError && credentialsQuery.data && (
                 <Notice tone="warning" onRetry={() => void credentialsQuery.refetch()} isRetrying={credentialsQuery.isFetching}>

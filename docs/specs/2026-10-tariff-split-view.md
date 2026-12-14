@@ -1,7 +1,7 @@
 # Feature Spec: Tariff split view (pilot for the detail pane)
 
 - Spec ID: SPEC-2026-10-tariff-split-view
-- Status: Implemented; ADR 0040 accepted 2026-10-28 (a screen-reader pass and forced-colours check are still open, §11)
+- Status: Implemented; ADR 0040 accepted 2026-10-28 (phase 9 accessibility follow-up in §11)
 - Scope: Major
 - Type: Change
 - Owners: Core maintainers
@@ -246,7 +246,7 @@ in the reference spec §12.
   and `2026-03-community-and-access` if URL or history behaviour is documented
   there.
 - The matching user-guide chapter and its screenshots, regenerated as a set.
-- ADR 0040 moved to Accepted on 2026-10-28, with the checks listed as not yet verified in §11 still open.
+- ADR 0040 moved to Accepted on 2026-10-28. Section 11 records the later accessibility follow-up.
 
 ## 10. Risks
 
@@ -317,8 +317,9 @@ German and French at a narrow card width and immediately either side of the
 56rem container breakpoint. It verifies category-only card headings, restored table sorting controls,
 card/table mode, sorting, keyboard focus recovery and forced-colours emulation.
 
-Not yet verified: a screen-reader pass, a full-screen forced-colours review and
-long translated labels beyond the existing narrow-band and category-header checks.
+**Phase 9.** In forced colours the selected row uses a 3px solid
+`Highlight` outline offset by −3px. See the [screen audit](2026-12-usability-audit.md)
+for keyboard and screen-reader evidence and limitations.
 
 ### 11.1 Usability audit of the tariff screens (§10.3, rollout phase 9)
 
@@ -332,10 +333,13 @@ checked with forced colours emulated. Changes the audit made:
 | 2 Field order | **Energy type** came before **Dynamic source**, which sets it (`impliedEnergyType`) | Source and **Create dynamic source** first, then energy type, then the minimum price and double-counting warning that depend on both |
 | 3 Visible information | **Source details** folded four short lines | Shown under the status; the `sourceDetails` key is gone |
 | 4 Consistent typography | Each section had the same text-style count at both widths; no one-off size, weight or casing was seen | No change |
-| 7 Icon usage | The grid, local and feed-in icons replace the energy type's name | `TariffTypeLegend` below the lists names the types of the rows in view |
+| 5 Icon names | Generic band actions were indistinguishable in a sequence of buttons | `TariffDetailPane` and `TariffDraftBands` use `IconActionButton` with `common.editNamed` and `common.deleteNamed`, interpolating `bandName` (translated type or the custom label/window) for the name and tooltip |
+| 7 Icon usage | The grid, local and feed-in icons replace the energy type's name | `TariffTypeLegend` below the lists names the types of the rows in view. The same key includes the warning triangle when the visible rows contain an issue. Folded history is excluded. |
+| 10 Keyboard operation | The name and next-price buttons open different versions of one series | `TariffsPage` reacts to a new location key even when the series remains the same. Closing or going Back returns to the original name or scheduled change, even after switching versions. A direct link uses its initial selection. Fall back to the series name, folded history summary or labelled list when needed. |
+| 11 Forced colours | Selection relied on two colour effects lost together | Inset system-colour outline in forced colours (§11) |
 | 11 Visible links | The one link, **Manage source in platform admin**, stays underlined at both widths, also with forced colours emulated; the next-change control is a button with underlined text | No change |
 | 12 No redundant text | An open dynamic card named its source in the price line and again in the source section below it | The open card's price line leaves the name out. Folded cards keep it, since versions can use different sources (ADR 0018); `tariff-detail-pane.test.ts` covers both |
 
 Rules 1 and 9 are no longer open: the coverage warning offers **Add a band for
 these hours** (§11) and the band has one term per locale (terminology row above).
-The checks still open are listed in §11.
+The [screen audit](2026-12-usability-audit.md) lists the open checks.

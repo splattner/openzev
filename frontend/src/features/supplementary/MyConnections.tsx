@@ -1,5 +1,6 @@
 import { useTranslation } from 'react-i18next'
 import { Badge } from '../../components/Badge'
+import { IssueLegend } from '../../components/IssueText'
 import { capabilityProblem } from '../../lib/supplementary'
 import { CapabilityProblemText } from './CapabilityProblemText'
 import type { EligibleMeteringPoint, SupplementarySource } from '../../types/api'
@@ -32,7 +33,7 @@ export function MyConnections({ sources, held, onOpenSource, selectedSourceId }:
     if (own.length < 2) return null
 
     return (
-        <section className="card" aria-labelledby="my-connections-title">
+        <section className="card issue-scope" aria-labelledby="my-connections-title">
             <h3 id="my-connections-title" className="mt-0">{t('pages.myMeteringPoints.connections.title')}</h3>
             <ul className="connection-list">
                 {own.map((source) => {
@@ -73,6 +74,7 @@ export function MyConnections({ sources, held, onOpenSource, selectedSourceId }:
                     )
                 })}
             </ul>
+            <IssueLegend />
         </section>
     )
 }

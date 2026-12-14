@@ -204,6 +204,7 @@ export const en = {
         participantDescription: 'Your consumption and your share from the ZEV.',
     },
     common: {
+        needsAttention: 'Needs attention',
         clearFilter: 'Clear filter',
         copy: 'Copy',
         copied: 'Copied to the clipboard.',
@@ -539,7 +540,6 @@ export const en = {
         impersonationRestrictions: 'Account security changes and credential creation are unavailable while impersonating.',
         title: 'Account',
         titleDescription: 'Manage your profile, password, linked accounts, and tokens and keys.',
-        profileSection: 'Profile',
         passwordSection: 'Change Password',
         username: 'Username',
         usernameReadOnly: 'Your username cannot be changed',
@@ -659,7 +659,6 @@ export const en = {
             removeConfirmMessage: '"{{name}}" will no longer work for signing in.',
         },
         tokens: {
-            section: 'Tokens & keys',
             description: 'Credentials that let a script or a tool use OpenZEV for you. API keys act with your permissions, analytics tokens only read the analytics data of one community or of you, and energy data tokens only deliver readings for one meter.',
             filterLabel: 'Filter by type',
             filterAll: 'All',
@@ -1008,16 +1007,13 @@ export const en = {
         imports: {
             title: 'Metering Imports',
             description: 'Guided import wizard with preview and import protocol.',
-            startTitle: 'Start new import',
-            startDescription: 'Step-by-step flow with column mapping and preview checks.',
             loadFailed: 'Failed to load import logs.',
             requestedImportMissing: 'This import is unavailable or you do not have access.',
             emptyState: {
                 title: 'No imports yet',
                 description: "Import logs for this community appear here.",
-                createAction: 'Start import',
             },
-            noRows: 'No import logs yet.',
+            noRows: 'No imports match these filters.',
             columns: {
                 created: 'Created',
                 source: 'Source',
@@ -2198,7 +2194,6 @@ export const en = {
             summaryLabel: 'Participant summary',
             summary: {
                 active: 'Current & upcoming',
-                attention: 'Needs attention',
                 noMetering: 'No metering point',
             },
             filters: {
@@ -2960,7 +2955,6 @@ export const en = {
             sourceNotFound: 'Source not found.',
             viewActivity: 'View source activity',
             tab: 'Dynamic prices',
-            title: 'Dynamic price sources',
             description: 'Shared operator feeds, fetched prices, health, and maintenance actions across all ZEVs.',
             createAction: 'New source',
             createTitle: 'Create dynamic price source',
@@ -3120,7 +3114,6 @@ export const en = {
             moreActionsFor: 'More actions for {{meterId}}',
             deleteNeedsNoHistory: 'Not possible while it has readings or a connected energy source.',
             summary: {
-                attention: 'Needs attention',
                 total: 'All',
                 active: 'Active',
                 inactive: 'Inactive',
@@ -3243,7 +3236,7 @@ export const en = {
                 behindMeterGeneration: 'Generation behind the meter (surplus metering)',
                 behindMeterGenerationHelp: 'Tick this when a PV system sits behind this meter, so the meter only records the surplus fed in and the grid draw.',
             },
-            typeLegend: 'Meter type',
+            typeLegend: 'Metering point symbols',
             meterTypes: {
                 consumption: 'Consumption',
                 production: 'Production',
@@ -3673,7 +3666,7 @@ export const en = {
                 heldRecorded: 'Recorded',
                 heldDeliveryCreated: 'Delivery created',
                 heldNoAccepted: 'No accepted reading',
-                unavailableForZevTotal: 'Raw per-reading data isn\'t available for the whole-ZEV total — select a specific metering point to see it.',
+                unavailableForZevTotal: 'Choose a metering point to see individual readings.',
             },
         },
         zevSettings: {
@@ -4155,11 +4148,14 @@ export const en = {
                 },
                 stepDetails: {
                     meteringWarn: '{{count}} metering point(s) with gaps — {{days}} day(s) missing',
-                    assignmentsWarn: '{{readings}} reading(s) on days without an assignment holder',
+                    assignmentsWarn_one: '{{count}} reading on a day without an assignment',
+                    assignmentsWarn_other: '{{count}} readings on days without an assignment',
                     tariffsTodo: 'No energy tariff configured',
                     tariffsWarn: '{{days}} of {{total}} day(s) without an energy tariff',
-                    generatedTodo: 'Invoices still missing for {{missing}} of {{total}} participant(s)',
-                    conflictsWarn: '{{count}} participant(s) blocked by overlapping invoices: {{names}}',
+                    generatedTodo_one: 'The only billable participant needs an invoice.',
+                    generatedTodo_other: 'Invoices are missing for {{missing}} of {{count}} participants.',
+                    conflictsWarn_one: 'Overlapping invoices block billing for {{count}} participant ({{names}}).',
+                    conflictsWarn_other: 'Overlapping invoices block billing for {{count}} participants ({{names}}).',
                     correctionsWarn_one: '{{count}} invoice needs review after a metering correction: {{invoices}}',
                     correctionsWarn_other: '{{count}} invoices need review after metering corrections: {{invoices}}',
                     approvedTodo: '{{count}} invoice(s) awaiting approval',
@@ -4709,6 +4705,7 @@ export const en = {
         },
     },
     meteringDataQuality: {
+        noAssignment: 'No assignment',
         meterId: 'Meter ID',
         participant: 'Participant',
         dataCompleteness: 'Data Completeness',
@@ -5277,7 +5274,6 @@ export const en = {
         allStatuses: 'All statuses',
         quickFilterPlaceholder: 'Search invoices…',
         noFilteredResults: 'No invoices match the current filters.',
-        delete: 'Delete',
         deleted: 'Invoice deleted.',
         confirmDeleteTitle: 'Delete Invoice',
         confirmDeleteMessage: 'Are you sure you want to delete invoice {{number}} for {{participant}}? This action cannot be undone.',

@@ -57,6 +57,7 @@ work without blocking generation: either way invoices are created without a
 QR bill. The issuer warning links to
 [ZEV settings → People & access](02-zev-setup.md#people-and-access-tab).
 
+The period card tells you how many billable participants still need an invoice.
 Invoice alerts appear in the matching period card: unresolved failed invoice
 emails (a later successful retry clears the item) and overdue sent invoices.
 Alerts without a billing period, including participant validity endings that

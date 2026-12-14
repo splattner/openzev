@@ -141,6 +141,7 @@ when the capability changes; do not treat them as baselines.
 | Analytics dataset API and analytics tokens | `2026-10-analytics-dataset-api.md` |
 | Tokens and keys | `2026-10-tokens-and-keys.md` |
 | Tariff split view (detail-pane pilot) | `2026-10-tariff-split-view.md` |
+| Phase 9 usability audit, findings by screen and verification limits | [Usability audit](2026-12-usability-audit.md) |
 | Combined tariff progression | `2026-11-tariff-progression.md` |
 | Notification center | `2026-11-notification-center.md` |
 | Participant document inbox | `2026-11-participant-document-inbox.md` |

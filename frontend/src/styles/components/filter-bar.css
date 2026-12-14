@@ -46,7 +46,22 @@
   margin-left: 0;
 }
 
-.filter-bar-fields > label {
+.filter-bar-value {
+  margin: 0;
+  align-self: center;
+  overflow-wrap: anywhere;
+}
+
+.filter-bar-value dt {
+  font-size: var(--font-size-13);
+}
+
+.filter-bar-value dd {
+  margin: 0;
+}
+
+.filter-bar-fields > label,
+.filter-bar-value {
   flex: 1 1 13rem;
   min-width: 0;
 }

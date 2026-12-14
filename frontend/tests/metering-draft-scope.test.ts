@@ -122,7 +122,7 @@ afterEach(() => {
 
 describe('metering draft context', () => {
     it('connects the counted attention tab to the scoped list and URL state', () => {
-        const attention = Array.from(container.querySelectorAll<HTMLButtonElement>('.filter-tab')).find(button => button.textContent?.includes('pages.meteringPoints.summary.attention'))!
+        const attention = Array.from(container.querySelectorAll<HTMLButtonElement>('.filter-tab')).find(button => button.textContent?.includes('common.needsAttention'))!
         expect(attention.textContent).toContain('1')
         act(() => attention.click())
         expect(state.actions!.view).toBe('attention')
