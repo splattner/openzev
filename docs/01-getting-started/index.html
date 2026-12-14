@@ -2578,8 +2578,9 @@ boundary: users share its audit address and per-IP throttle bucket. Increasing
 <a href="https://github.com/splattner/openzev/blob/main/charts/openzev/README.md#reverse-proxies-and-num_proxies">proxy reference</a>
 before changing this topology.</p>
 <blockquote>
-<p><strong><code>/media/</code> is never web-served in production</strong> — invoice files are served
-only through authenticated API endpoints.</p>
+<p><strong>Keep media private.</strong> The supplied production configuration does not serve
+<code>/media/</code>. Custom proxies and storage must also prevent direct access to
+invoice files and export ZIPs. Use the authenticated API for downloads.</p>
 </blockquote>
 <h3 id="5-create-the-first-admin-account">5. Create the first admin account<a class="headerlink" href="#5-create-the-first-admin-account" title="Permanent link">&para;</a></h3>
 <p>See <a href="#creating-the-first-admin-account">Creating the first admin account</a> below.</p>
