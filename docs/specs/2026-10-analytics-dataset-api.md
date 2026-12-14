@@ -302,16 +302,20 @@ No server code beyond §5/§8. Shipped artefacts:
 
 - `deploy/grafana/provisioning/datasources/openzev.yaml`: Infinity datasource, URL allow-list for the
   instance, bearer token from an environment variable.
-- `deploy/grafana/dashboards/openzev-analytics.json`: example dashboard (self-sufficiency per
-  month, load profile, consumption by participant) with `zev`/granularity variables. Panels use the
-  Infinity JSON parser with root selector `results` and the `${__from:date:YYYY-MM-DD}` macros for
-  `from`/`to`.
+- `deploy/grafana/dashboards/openzev-analytics.json`: both monthly panels follow the dashboard range.
+  Panel 3 (hourly local vs grid) sets `timeFrom` to `7d`. Absolute ranges override it and remain
+  subject to the 100-day hourly limit (§7). Infinity queries the series endpoint under `baseUrl`
+  with root selector `results`. Grafana formats `${__from:date:YYYY-MM-DD}` and
+  `${__to:date:YYYY-MM-DD}` in the browser's time zone.
 - User guide chapter `21-analytics-and-grafana.md`: creating a token, the Infinity query settings,
   the unsupported "Grafana on PostgreSQL" path and why, privacy notes (data leaves OpenZEV).
 
-The datasource provisioning and the example dashboard were checked by hand against Grafana (current OSS image) with the Infinity plugin, reading a seeded ZEV from a running backend with a token: the datasource provisions, the three panels draw the expected values (60 % self-sufficiency for 12 of 20 kWh local, one stacked series per participant, local vs grid per hour). There is no automated test for them.
+Manual checks confirmed 60 % self-sufficiency (12 of 20 kWh local), one series per participant
+and the hourly local/grid split. With Grafana 13.4.0 and Infinity 4.1.9, only panel 3 requested
+the last seven days by default. Selecting a fixed range sent the same dates for all three panels.
+`backend/analytics/test_grafana_dashboard.py` checks the panel overrides, date macros and hourly limit.
 
-## 11. Tests (`backend/analytics/`, 99 tests)
+## 11. Tests (`backend/analytics/`)
 
 Shared fixture `analytics/testing.py` (`Community`: four participants, one community-mode meter,
 known 10 kWh consumed / 6 kWh produced per interval; `enable_tokens`).
