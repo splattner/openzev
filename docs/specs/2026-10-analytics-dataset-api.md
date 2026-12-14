@@ -163,6 +163,11 @@ single `detail` line.
   `community_totals_by_timestamp` (physical, every meter, ADR 0013).
 - `group_by=zev`: per timestamp `local = min(consumed, produced)`, grid `= consumed − local`,
   feed-in `= produced − local`, summed per bucket. Identical to the dashboard's ZEV totals.
+  An explicit zero now produces a row, just as it does for attributed readings. Check membership
+  in the consumption and production timestamp maps independently. A production-only hour has no
+  consumption row, and a consumption-only hour has no production row.
+- A row sums available readings. Its presence alone cannot establish that every contributing
+  meter or interval reported. This applies to all groupings and both JSON and CSV.
 - `group_by=metering_point|participant`: every reading from `iter_allocated_readings` for
   consumption and production (split with `split_consumption` / `split_production`), attributed by
   `_attribute`: personal assignment → its holder; community assignment → each eligible participant
@@ -172,6 +177,8 @@ single `detail` line.
 - A reading is bucketed by its own timestamp. `bucket_start`: `15min`/`hour` are cut on the UTC
   instant (the two 02:00 hours of the autumn DST change stay apart); `day`, `week` (Monday), `month`
   and `year` follow the Swiss civil date, so a DST day is a 23- or 25-hour bucket (ADR 0026).
+  Every grouping now accumulates and sorts by the UTC instant of the bucket start. The response
+  restores its Swiss offset, so a single series can contain both `02:00+02:00` and `02:00+01:00`.
 - Readings that violate the split contracts (a negative `energy_kwh`) raise
   `AllocationError`; the endpoint answers `422` `inconsistent_readings` instead of a `500`.
 
@@ -322,7 +329,7 @@ known 10 kWh consumed / 6 kWh produced per interval; `enable_tokens`).
 
 | Module | Count | Covers |
 |---|---|---|
-| `test_series.py` | 34 | ZEV totals split local/grid/feed-in; community meter shared by weight; parity with `dashboard-summary` `participant_stats`; meter + holder grouping; filters; unassigned energy kept with `participant = null`; hourly and 15-minute Swiss buckets; `bucket_start` for DST days, month, week, year, autumn hour (10 parametrised cases); CSV header/rows; span, reading, row limits; 422 on inconsistent readings; invalid parameters (6 cases); required `from`/`to`; unknown ZEV; empty range |
+| `test_series.py` | 43 | ZEV totals split local/grid/feed-in, community meter shared by weight, parity with `dashboard-summary` `participant_stats`, meter + holder grouping, filters, unassigned energy kept with `participant = null`, hourly and 15-minute Swiss buckets, explicit zero vs absent direction for manager and participant (2 cases), both autumn occurrences in one series across two groupings and two resolutions (4 cases), 23/25-hour CSV days (2 cases), sparse readings and missing contributors, `bucket_start` for DST days, month, week, year, autumn hour (10 cases), CSV header/rows, span, reading and row limits, 422 on inconsistent readings, invalid parameters (6 cases), required `from`/`to`, unknown ZEV, empty range |
 | `test_policy.py` | 20 | threshold resolution (default, env, admin value over env, the floor for env and for a row written around the validators); the series follows the setting (default suppresses, lower shows, inclusive at *k*, managers never held back); admin read of value/default/floor, the default shown is the effective one, set and clear, refused values (6 cases), partial updates leave it alone, a participant cannot change it and does not see it, audit diff |
 | `test_scoping.py` | 17 | anonymous 401; manager own ZEV / other ZEV 403; admin any; viewer; stranger 403; participant own rows only; own meter named, shared meter not; foreign `participant` filter 403; shared meter not addressable; other-ZEV participant 403; ZEV totals suppressed below *k*, shown at *k*, never for managers; ended participant; disabled ZEV; manager-and-participant sees all |
 | `test_tokens.py` | 31 | create + secret once + hash only; impersonation creation is refused and audited, revocation stays available with attribution; audit without secret; participant/manager/viewer creation rules; foreign ZEV; participant of another ZEV; expiry in the past; tokens/keys cannot mint tokens; flag off hides endpoints; ZEV token reads without naming the ZEV; other ZEV 403; participant token narrowing (own, manager-made); reaches nothing else; garbage/foreign tokens 401; session still works; `last_used_at`; revoke (+audit); expired; flag off stops tokens; creator losing access; participant leaving; inactive creator; disabled ZEV; per-token throttle; list/revoke visibility (manager, participant, admin) |

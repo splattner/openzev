@@ -178,6 +178,12 @@ def bucket_start(ts: datetime, granularity: str) -> datetime:
     return _local_midnight(day)
 
 
+def _bucket_key(ts: datetime, granularity: str) -> datetime:
+    # Two datetimes with the same ZoneInfo compare equal across the autumn
+    # fold. Group and sort by instant, then restore the Swiss offset in _row.
+    return bucket_start(ts, granularity).astimezone(dt_timezone.utc)
+
+
 # ---------------------------------------------------------------------------
 # Attribution
 # ---------------------------------------------------------------------------
@@ -278,7 +284,7 @@ def _kwh(value: Decimal) -> float:
 def _row(bucket, metering_point, participant_id, participant_name, direction, cell) -> dict:
     total, local, other = cell
     return {
-        "bucket_start": bucket.isoformat(),
+        "bucket_start": bucket.astimezone(business_tz()).isoformat(),
         "metering_point": metering_point,
         "participant": participant_name,
         "participant_id": str(participant_id) if participant_id is not None else None,
@@ -312,10 +318,12 @@ def _zev_rows(query: SeriesQuery, visibility: Visibility, start_dt, end_dt) -> l
         consumed = cons_by_ts.get(ts, _ZERO)
         produced = prod_by_ts.get(ts, _ZERO)
         local = min(consumed, produced)
-        bucket = bucket_start(ts, query.granularity)
-        if "in" in query.directions and consumed:
+        bucket = _bucket_key(ts, query.granularity)
+        # A recorded zero is an observation. A reading in the other direction
+        # alone says nothing about this one.
+        if "in" in query.directions and ts in cons_by_ts:
             _accumulate(acc, (bucket, "in"), consumed, local, consumed - local)
-        if "out" in query.directions and produced:
+        if "out" in query.directions and ts in prod_by_ts:
             _accumulate(acc, (bucket, "out"), produced, local, produced - local)
 
     return [
@@ -354,7 +362,7 @@ def _attributed_rows(query: SeriesQuery, visibility: Visibility, start_dt, end_d
             ts = reading.timestamp
             bucket = bucket_cache.get(ts)
             if bucket is None:
-                bucket = bucket_cache[ts] = bucket_start(ts, query.granularity)
+                bucket = bucket_cache[ts] = _bucket_key(ts, query.granularity)
 
             for participant_id, share, community in _attribute(reading, shares_by_date):
                 if not visibility.sees(participant_id):
