@@ -87,8 +87,8 @@ need separate configuration.
 
 | Image | User and writable paths | Port |
 |---|---|---|
-| Backend (`backend/Dockerfile`) | UID/GID 10001; `/app/media` writable | 8000 |
-| Fullstack (`Dockerfile.fullstack`) | UID/GID 10001; media and nginx cache/log/lib directories writable | 8080 |
+| Backend (`backend/Dockerfile`) | UID/GID 10001; `/app/media` writable | 8000, optional private 9100 |
+| Fullstack (`Dockerfile.fullstack`) | UID/GID 10001; media and nginx cache/log/lib directories writable | 8080, optional private 9100 |
 | Frontend (`frontend/Dockerfile`) | UID/GID 10001; `/var/cache/nginx` and `/var/log/nginx` writable | 8080 |
 
 Nginx uses `/tmp/nginx.pid`; fullstack removes the Debian default site. Code,
@@ -157,6 +157,8 @@ Regression coverage:
   10001. A smoke-only task retries once and queues OAuth-token cleanup.
   A separate cleanup task checks that request context was cleared.
 
-CSP, NetworkPolicy, read-only root filesystems, and object-store smoke tests
-are outside this change. Network policies depend on the deployment's actual
-ingress, database/Valkey, SMTP, and egress requirements.
+The [private exporter](2026-09-observability-logging-and-metrics.md#72-deployment-and-lifetime)
+requires a choice of ingress NetworkPolicy when enabled. General policies still
+depend on the deployment's ingress, database/Valkey, SMTP and egress
+requirements. CSP, read-only root filesystems and object-store smoke tests
+are outside this change.

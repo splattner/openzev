@@ -71,7 +71,7 @@ COPY backend /app
 COPY --from=frontend-build /frontend/dist /usr/share/nginx/html
 COPY docker/nginx-logging.conf /etc/nginx/openzev-logging.conf
 COPY docker/fullstack-nginx.conf /etc/nginx/conf.d/default.conf
-COPY docker/start-fullstack.sh /start-fullstack.sh
+COPY docker/start-web.sh /start-fullstack.sh
 # Remove the Debian site and use writable nginx runtime paths.
 RUN chmod +x /start-fullstack.sh \
     && rm -f /etc/nginx/sites-enabled/default \

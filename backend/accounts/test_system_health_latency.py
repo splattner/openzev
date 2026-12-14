@@ -9,7 +9,7 @@ import pytest
 from kombu import Connection
 from kombu.pidbox import Mailbox
 
-from accounts import views_system
+from config import broker_health
 from config.celery import app
 
 
@@ -24,7 +24,7 @@ from config.celery import app
 def test_ping_stops_once_every_bound_worker_answered(monkeypatch, answering, silent, timeout, fast):
     namespace = f"health-{uuid.uuid4().hex}"  # the memory transport's broker state is process-global
     monkeypatch.setitem(app.conf, "control_exchange", namespace)
-    monkeypatch.setattr(views_system, "PING_TIMEOUT_SECONDS", timeout)
+    monkeypatch.setattr(broker_health, "PING_TIMEOUT_SECONDS", timeout)
     stop = threading.Event()
 
     def drain():
@@ -44,7 +44,7 @@ def test_ping_stops_once_every_bound_worker_answered(monkeypatch, answering, sil
         with Connection("memory://", transport_options={"polling_interval": 0.01}) as conn:
             started = time.monotonic()
             try:
-                replies = views_system._ping_workers(app, conn)
+                replies = broker_health._ping_workers(app, conn)
             finally:
                 elapsed = time.monotonic() - started
                 stop.set()

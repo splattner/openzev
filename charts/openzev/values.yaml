@@ -114,6 +114,35 @@ backend:
   # Trusted forwarded-address count; also gates HTTPS detection. See the README.
   numProxies: 0
 
+# One instance-wide exporter. Keep this unauthenticated port off all ingress.
+metrics:
+  enabled: false
+  port: 9100
+  portName: metrics
+  path: /metrics
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+  extraEnv: {} # LOG_LEVEL and LOG_FORMAT only
+  podSecurityContext: *defaultPodSecurityContext
+  securityContext: *defaultSecurityContext
+  resources:
+    requests:
+      cpu: 50m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  serviceMonitor:
+    enabled: false
+    interval: 30s
+    labels: {}
+  networkPolicy:
+    enabled: null # Choose true or false explicitly when enabling metrics.
+    monitoringNamespace: monitoring
+    podLabels: {} # Empty permits all pods in that namespace.
+
 worker:
   replicaCount: 1
   image:

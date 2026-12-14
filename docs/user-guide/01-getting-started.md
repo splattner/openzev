@@ -182,6 +182,34 @@ proxy failure details are unavailable. Configure external proxies separately
 to exclude paths, queries and headers. Restrict access and retention because
 logs can contain account and community IDs. Keep console mail off in production.
 
+#### Private Prometheus metrics
+
+Metrics are off by default. **Anyone who can reach the listener can read
+instance totals across all communities.** Restrict access to scrapers.
+Keep the port out of host mappings, public proxies and ingress.
+
+Set `METRICS_ENABLED=true` in the environment file and recreate the web
+container. In development set it in the shell running Compose. Scrape one
+exporter per installation over the private network. Use `backend:9100` in
+the split stack or this job for the release stack. Match any overrides of
+`METRICS_PORT` or `METRICS_PATH` (default `/metrics`) in Prometheus.
+
+```yaml
+scrape_configs:
+  - job_name: openzev
+    scrape_interval: 30s
+    scrape_timeout: 10s
+    static_configs:
+      - targets: ["app:9100"]
+```
+
+Alert on both `up{job="openzev"} == 0` and
+`openzev_metrics_collection_success{job="openzev"} == 0`. The first detects
+failed scrapes. The second detects missing readings even with HTTP 200.
+For delivery failures use `openzev_invoice_emails{status="failed"}`. A
+successful retry clears that invoice's failure. See the
+[metric reference](../specs/2026-09-observability-logging-and-metrics.md#7-private-prometheus-exporter-phase-2a).
+
 ### 3. Start the stack
 
 ```bash
@@ -453,6 +481,10 @@ The ingress needs TLS for the same reason as above (`Secure` cookies), and the
 backend runs the same configuration check on start. For every chart value,
 including TLS, existing secrets and `NUM_PROXIES` behind an ingress, see the
 [chart README](../../charts/openzev/README.md).
+
+To enable [private Prometheus metrics](#private-prometheus-metrics), use
+the [chart's metrics settings](../../charts/openzev/README.md#private-prometheus-metrics).
+The exporter has its own internal Service.
 
 For an existing media PVC, see the chart's [media upgrade guidance](../../charts/openzev/README.md#media-pvc)
 before switching from root-owned files to UID 10001.
@@ -834,6 +866,17 @@ rate-limit bucket.
 - **Understanding Roles:** See [Roles and Permissions](11-roles-and-permissions.md)
 
 ## Troubleshooting
+
+### Prometheus cannot scrape or some readings are missing
+
+Test the target from the scraper network. HTML means you reached the web
+port. Check `docker compose logs app` or the Kubernetes metrics Deployment.
+A bind failure leaves the web app running. Correct the port and recreate
+the affected container. A 503 can indicate the eight-second collection limit.
+
+For a failed `database` reading check migrations, access and slow queries.
+For `workers_responding` or `queue_depth` check broker access and permissions.
+Zero means no ping replies or an empty queue. Unavailable readings are omitted.
 
 ### Services won't start
 

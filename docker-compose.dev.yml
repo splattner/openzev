@@ -16,6 +16,9 @@ services:
       NUM_PROXIES: 0
       # runserver is threaded and leaks one persistent connection per request thread.
       DB_CONN_MAX_AGE: 0
+      METRICS_ENABLED: ${METRICS_ENABLED:-false}
+      METRICS_PORT: ${METRICS_PORT:-9100}
+      METRICS_PATH: ${METRICS_PATH:-/metrics}
     volumes:
       - ./backend:/app
       - backend_media:/app/media
@@ -24,7 +27,7 @@ services:
     depends_on:
       - db
       - valkey
-    command: sh -c "python manage.py migrate && python manage.py runserver 0.0.0.0:8000"
+    command: /start-web.sh python manage.py runserver 0.0.0.0:8000
 
   worker:
     build:

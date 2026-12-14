@@ -11,6 +11,9 @@ from unittest.mock import MagicMock
 
 import pytest
 from django.test import override_settings
+from kombu.exceptions import ChannelError
+
+from config import broker_health
 
 pytestmark = pytest.mark.django_db
 
@@ -21,7 +24,6 @@ URL = "/api/v1/auth/system-health/"
 def broker(monkeypatch):
     """No test relies on the developer's broker or broadcasts to real workers."""
     from config.celery import app
-    from accounts import views_system
 
     connection = MagicMock()
     connection.transport.driver_type = "redis"
@@ -29,7 +31,7 @@ def broker(monkeypatch):
     factory = MagicMock()
     factory.return_value.__enter__.return_value = connection
     monkeypatch.setattr(app, "connection_for_write", factory)
-    monkeypatch.setattr(views_system, "_ping_workers", MagicMock(return_value=[{"worker": {"ok": "pong"}}]))
+    monkeypatch.setattr(broker_health, "_ping_workers", MagicMock(return_value=[{"worker": {"ok": "pong"}}]))
     return connection, factory
 
 
@@ -138,6 +140,20 @@ def test_system_health_uses_configured_queue(admin_client, broker, monkeypatch):
     broker[0].default_channel.queue_declare.assert_called_once_with(queue="billing", passive=True)
 
 
+@pytest.mark.parametrize(("error", "expected"), [
+    (ChannelError("no list", (50, 10), "Channel.queue_declare", "404"), 0),
+    (ChannelError("no access", (50, 10), "Channel.queue_declare", "403"), None),
+    (ChannelError("unrelated", (60, 40), "Basic.publish", "404"), None),
+    (TimeoutError("private"), None),
+])
+def test_queue_depth_distinguishes_empty_from_unknown(admin_client, broker, error, expected):
+    broker[0].default_channel.queue_declare.side_effect = error
+    response = admin_client.get(URL)
+    assert response.json()["celery"]["queue_depth"] == expected
+    assert response.json()["celery"]["workers_responding"] == 1
+    assert b"private" not in response.content
+
+
 def test_probe_mailbox_uses_its_connection_without_publication_retries():
     """Exercise real Kombu publication, including a dropped connection.
 
@@ -148,7 +164,7 @@ def test_probe_mailbox_uses_its_connection_without_publication_retries():
 
     from kombu import Connection
     from kombu.exceptions import OperationalError
-    from accounts.views_system import _ProbeMailbox
+    from config.broker_health import _ProbeMailbox
 
     with Connection("memory://") as conn:
         mailbox = _ProbeMailbox("probe-test", connection=conn)
@@ -167,9 +183,7 @@ def test_probe_mailbox_uses_its_connection_without_publication_retries():
 
 
 def test_system_health_reports_no_workers_as_degraded(admin_client, monkeypatch):
-    from accounts import views_system
-
-    monkeypatch.setattr(views_system, "_ping_workers", lambda app, conn: [])
+    monkeypatch.setattr(broker_health, "_ping_workers", lambda app, conn: [])
     response = admin_client.get(URL)
     assert response.json()["celery"]["status"] == "degraded"
     assert response.json()["celery"]["workers_responding"] == 0
