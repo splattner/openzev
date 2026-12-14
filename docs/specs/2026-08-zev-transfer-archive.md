@@ -98,7 +98,7 @@ All under `ZevViewSet` (`/api/v1/zev/zevs/...`):
 | Endpoint | Method | Permission | Behaviour |
 |---|---|---|---|
 | `GET /api/v1/zev/zevs/transfer-sections/` | GET | any authenticated | `{"sections": [{"name": str, "requires": [str]}]}` — the section list and dependency graph, ordered as `SECTIONS`. Served so the rule lives in one place. |
-| `GET /api/v1/zev/zevs/{pk}/export/?sections=zev,participants,...` | GET | ZEV owner / admin | Builds the archive into a `SpooledTemporaryFile(max_size=8 MiB)`, returns it as `FileResponse` (`application/zip`, `as_attachment`, filename from `archive_filename(zev, today)` in `export.py`: `openzev-export-<community>-<date>.zip`). `sections` query param is a comma-separated list; absent = all sections. Errors (`ValueError` from `build_archive`) → 400 `{"detail": str}` with a FAILED audit event. |
+| `GET /api/v1/zev/zevs/{pk}/export/?sections=zev,participants,...` | GET | Admin, manager or viewer | Builds the archive into a `SpooledTemporaryFile(max_size=8 MiB)`, returns it as `FileResponse` (`application/zip`, `as_attachment`, filename from `archive_filename(zev, today)` in `export.py`: `openzev-export-<community>-<date>.zip`). `sections` query param is a comma-separated list; absent = all sections. Errors (`ValueError` from `build_archive`) → 400 `{"detail": str}` with a FAILED audit event. |
 | `POST /api/v1/zev/zevs/inspect-archive/` | POST multipart | admin | Reads the manifest only (`inspect_archive`); `ArchiveError`/`ValueError` → 400. Creates nothing. |
 | `POST /api/v1/zev/zevs/import-archive/` | POST multipart | admin | Fields: `file` (required, else 400 `{"detail": "A ZIP archive is required."}`), `sections` (repeated form field, comma-separated values, or absent = all), `name` (optional override). On failure: 400 with `{"detail", "errors", "total_errors"}` (ImportFailed) or `{"detail"}` (ArchiveError/ValueError) plus a FAILED audit event. On success: 201 with `{"zev_id", "zev_name", "sections", "counts", "warnings"}` and a SUCCESS audit event. |
 
@@ -306,7 +306,10 @@ format-version bump: an older archive has no credits and keeps the defaults. The
 past the highest imported credit number; the counts gain a `credits` sub-count of the invoices
 section. A credit's PDF bytes go into the `invoice_pdfs` section under
 `credit_pdf_member_name(credit_number)` (`invoices/pdf/credit-…pdf`) and are restored by
-`_import_invoice_pdfs`.
+`_import_invoice_pdfs`. Transfer does not preserve local render names or
+delivery audit receipts. The [participant ZIP](2026-12-participant-data-export.md)
+withholds imported originals because source access tokens do not travel.
+
 `READING_CSV_COLUMNS = ("meter_id", "timestamp",
 "energy_kwh", "direction", "resolution", "import_source",
 "source_creation", "source_document_id", "source_delivery_id",

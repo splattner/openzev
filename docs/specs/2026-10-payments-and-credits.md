@@ -440,7 +440,9 @@ Denied attempts are recorded with `AuditEventStatus.DENIED`, the same way
 ## 6. Async and integration behavior
 
 - **Credit-note PDF:** rendered the same way as invoices (`pdf_status` pending → ready/failed,
-  conditional update when the file is stored). Template `templates/invoices/credit_note_pdf.html`
+  conditional update when the file is stored). Local files follow the
+  [invoice render naming rule](2026-03-invoice-lifecycle-and-communication.md#81-pipeline)
+  using the credit UUID and PDF bytes. Template `templates/invoices/credit_note_pdf.html`
   on the shared PDF design base (SPEC-2026-08-contract-pdf-redesign), admin-editable like the other
   `PdfTemplate`s. The content: issuer, recipient, credit number and date, "Credit note for invoice
   INV-… dated …", the reason, the credit total and any rounding, and a

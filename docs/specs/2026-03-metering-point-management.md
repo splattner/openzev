@@ -584,6 +584,11 @@ their configured weight. See
 [shared metering points §8.2](2026-08-shared-metering-points.md#82-participants)
 for eligibility, filtering, formatting and billing rules.
 
+### 8.7 Participant data ZIP
+
+The [operator export](2026-12-participant-data-export.md) includes assignment
+history and readings within personal assignment and membership dates.
+
 ## 9. Observability, auditability, and security
 
 - **Timestamps:** `created_at` and `updated_at` on both models provide

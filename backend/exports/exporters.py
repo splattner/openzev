@@ -4,32 +4,46 @@ The generic job lifecycle (:mod:`exports.tasks`) knows nothing about what a
 job produces. Each ``export_type`` registers one :class:`ExportDefinition`
 here — request validator, renderer, audit vocabulary (prefix, category,
 display and summaries) and download file name — and the generic entry points
-(:func:`validate_export`, :func:`render_export`) resolve it by type. A new
-export type adds one definition and one entry in ``EXPORT_DEFINITIONS``.
+(:func:`validate_export`, :func:`render_export`) resolve it by type. New
+types also need an explicit visibility rule in :mod:`exports.scope`.
 """
 
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import MAXYEAR, MINYEAR
+from typing import BinaryIO
+from uuid import UUID
 
 from audit.models import AuditActionCategory
 
 from .models import ExportType
 
 
-class ExportValidationError(Exception):
+class ExportError(Exception):
+    def __init__(self, message, *, code=""):
+        super().__init__(message)
+        self.code = code
+
+
+class ExportValidationError(ExportError):
     """Bad request for an export type; ``message`` is safe to show to users."""
 
 
-class ExportNotPossibleError(Exception):
+class ExportNotPossibleError(ExportError):
     """The export could not be produced; ``message`` is safe to show to users."""
 
 
 @dataclass
 class ExportResult:
-    payload: bytes
+    payload: bytes | BinaryIO  # The runner closes file-backed results.
     generated_count: int
     omitted_ids: list[str]
+    omitted_files: int = 0
+    redacted_count: int = 0
+
+    @property
+    def omitted_count(self):
+        return len(self.omitted_ids) + self.omitted_files
 
 
 @dataclass
@@ -117,7 +131,39 @@ def _annual_statements_completed_summary(zev, params, result: ExportResult) -> s
     )
 
 
+def validate_participant_data(zev, params: dict) -> dict:
+    from zev.models import Participant
+
+    if set(params) != {"participant_id"} or not isinstance(params["participant_id"], str):
+        raise ExportValidationError("Provide exactly one participant_id.")
+    try:
+        participant_id = UUID(params["participant_id"])
+    except ValueError:
+        raise ExportValidationError("Invalid participant_id.") from None
+    if not Participant.objects.filter(pk=participant_id, zev=zev, party__zev=zev).exists():
+        raise ExportValidationError("Participant not found in this ZEV.", code="participant_unavailable")
+    return {"participant_id": str(participant_id)}
+
+
+def render_participant_data(job) -> ExportResult:
+    from .participant_data import build_participant_archive
+
+    return build_participant_archive(job)
+
+
 EXPORT_DEFINITIONS = {
+    ExportType.PARTICIPANT_DATA: ExportDefinition(
+        validator=validate_participant_data,
+        renderer=render_participant_data,
+        audit_prefix="participant_data_export",
+        audit_category=AuditActionCategory.PARTICIPANT,
+        filename=lambda params: f"participant-data-{params['participant_id']}.zip",
+        display_for=lambda zev, params: zev.name,
+        created_summary_for=lambda zev, params: "Queued a participant data export.",
+        enqueue_failed_summary_for=lambda zev, params: "Could not queue a participant data export.",
+        completed_summary_for=lambda zev, params, result: "Prepared a participant data export.",
+        audit_metadata_for=lambda params: {"participant_id": params["participant_id"]},
+    ),
     ExportType.ANNUAL_STATEMENTS: ExportDefinition(
         validator=validate_annual_statements,
         renderer=render_annual_statements,

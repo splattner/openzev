@@ -13,6 +13,7 @@ import logging
 
 from audit.models import AuditActionCategory, AuditEventSource, AuditEventStatus
 from audit.services import record_audit_event
+from invoices.pdf_origin import is_local_render
 
 from .models import DocumentKind
 from .services import deliver
@@ -31,11 +32,12 @@ def stored_invoice_bytes(invoice) -> bytes | None:
         return None
 
 
-def deliver_invoice_document(invoice, body: bytes, *, delivered_at=None, user=None):
+def deliver_invoice_document(invoice, body: bytes, *, delivered_at=None, user=None, rendered_now=False):
     """Deliver ``body`` as ``invoice``'s document. Idempotent: a second call returns the same row."""
     return deliver(
         participant=invoice.participant,
         kind=DocumentKind.INVOICE,
+        local_billing_pdf=rendered_now or is_local_render(invoice.pk, invoice.pdf_file.name, body),
         title=invoice.invoice_number,
         body=body,
         file_name=f"invoice_{invoice.invoice_number}.pdf",
@@ -59,7 +61,8 @@ def deliver_sent_invoice(invoice, *, body: bytes | None = None, delivered_at=Non
     try:
         if body is None:
             body = stored_invoice_bytes(invoice)
-        if body is None and render_missing:
+        rendered_now = body is None and render_missing
+        if rendered_now:
             # Rendered for the inbox only: ``pdf_file`` stays as it is, so the
             # invoice's own PDF state (cleared on approval, generated on request) is unchanged.
             from invoices.pdf import generate_pdf
@@ -67,7 +70,9 @@ def deliver_sent_invoice(invoice, *, body: bytes | None = None, delivered_at=Non
             body = generate_pdf(invoice)
         if body is None:
             raise FileNotFoundError(f"Invoice {invoice.invoice_number} has no document to deliver.")
-        document, _ = deliver_invoice_document(invoice, body, delivered_at=delivered_at or invoice.sent_at)
+        document, _ = deliver_invoice_document(
+            invoice, body, delivered_at=delivered_at or invoice.sent_at, rendered_now=rendered_now,
+        )
         return document
     except Exception as exc:
         logger.exception("Inbox delivery of invoice %s failed", getattr(invoice, "invoice_number", invoice))
@@ -115,6 +120,7 @@ def deliver_credit_document(credit, body: bytes, *, delivered_at=None):
     return deliver(
         participant=credit.participant,
         kind=DocumentKind.CREDIT_NOTE,
+        local_billing_pdf=is_local_render(credit.pk, credit.pdf_file.name, body),
         title=credit_note_title(credit),
         body=body,
         file_name=f"credit_{credit.credit_number}.pdf",

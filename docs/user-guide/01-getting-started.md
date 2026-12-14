@@ -233,8 +233,9 @@ boundary: users share its audit address and per-IP throttle bucket. Increasing
 [proxy reference](../../charts/openzev/README.md#reverse-proxies-and-num_proxies)
 before changing this topology.
 
-> **`/media/` is never web-served in production** — invoice files are served
-> only through authenticated API endpoints.
+> **Keep media private.** The supplied production configuration does not serve
+> `/media/`. Custom proxies and storage must also prevent direct access to
+> invoice files and export ZIPs. Use the authenticated API for downloads.
 
 ### 5. Create the first admin account
 

@@ -81,6 +81,27 @@ The search field beside the tabs
 finds a name, email address or address within the selected tab. To find a
 former participant, select **Ended** before searching.
 
+## Exporting participant data
+
+Administrators and managers can prepare a ZIP for one membership. Only
+administrators can do so for a disabled community. Download requires the
+same account and current permission.
+
+1. In **Participants**, check the membership dates. Use **Ended** for a
+   former participant.
+2. Choose **More** (⋯) → **Export participant data** → **Prepare ZIP**.
+   Reopen the same menu to check progress.
+3. Choose **Download ZIP** before the expiry shown (24 hours by default).
+   Prepare a new ZIP if the data has changed.
+4. Review **manifest.json** for withheld fields and omitted documents.
+   Verify the recipient’s identity and review notes and PDFs before
+   sharing the files securely.
+
+Account and login data are excluded. Check separately whether the request
+covers those records. Readings cover personal assignment periods only.
+See the [archive contents](https://github.com/splattner/openzev/blob/main/docs/specs/2026-12-participant-data-export.md)
+for details.
+
 ## Participant Account Access
 
 Onboarding and invoice sign-in links are available to participant-only accounts.

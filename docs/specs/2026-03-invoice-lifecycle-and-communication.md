@@ -669,12 +669,18 @@ gone.
 
 **Whole-ZEV annual-statement ZIP — export jobs** (`/api/v1/exports/`):
 
+The POST example covers annual statements. On every shared GET, the
+requester must still have read access for annual statements or current
+management access and a valid membership binding for [participant data](2026-12-participant-data-export.md).
+Only admins can export participant data from disabled communities.
+Successful GET responses use `Cache-Control: private, no-store`.
+
 | Method | URL | Permission | Description |
 |---|---|---|---|
-| `POST` | `/exports/jobs/` | `HasZevAccess` on the named ZEV | Create a job: body `{export_type: "annual_statements", zev_id, params: {year}}`. Validates the year range and that the ZEV has participants active that year (`400`); an identical in-flight job is returned instead of duplicated; the job is persisted as `queued` and enqueued after the row is committed — an enqueue failure marks the job `failed` and returns `503`. Success returns `202 {detail, job}` and is audit-logged (`annual_statement_export.created`, status `queued`) |
-| `GET` | `/exports/jobs/` | Requester only + ZEV readable | The caller's own jobs for ZEVs they may still read, newest first (optional `export_type` / `zev_id` filters, `limit` ≤ 100). The frontend restores an in-flight or completed export after a reload by reading the newest matching job |
-| `GET` | `/exports/jobs/{id}/` | Requester only + ZEV readable | Job status payload: `status`, `params`, counts, `file_expires_at`, computed `expired`, safe `error_message`. `404` for others' jobs, `403` once the ZEV is no longer readable |
-| `GET` | `/exports/jobs/{id}/download/` | Requester only + ZEV readable | Streams the completed ZIP (`Content-Disposition: attachment; filename="annual-statements-{year}.zip"`); `404` when not `completed`, `410` when expired |
+| `POST` | `/exports/jobs/` | `IsAuthenticated` and `can_view` on the named ZEV | Submit `{export_type: "annual_statements", zev_id, params: {year}}`. Invalid years or no active participants that year return `400`. Reuse an identical in-flight job or persist a queued job and enqueue after commit. Enqueue failure marks the job failed and returns `503`. Success returns `202 {detail, job}`, with `annual_statement_export.created` recorded for new jobs. |
+| `GET` | `/exports/jobs/` | Requester with type-specific access | Newest first. Apply access and optional `export_type`, `zev_id` and `participant_id` filters before `limit` (at most 100). |
+| `GET` | `/exports/jobs/{id}/` | Requester with type-specific access | Status, params, counts, expiry and safe failure details. Other owners and broken bindings get `404`. Lost authority returns `403`. |
+| `GET` | `/exports/jobs/{id}/download/` | Requester with type-specific access | Streams the ZIP attachment (`annual-statements-{year}.zip` for annual statements). Incomplete jobs return `404`, missing or expired artifacts `410`. |
 
 Omit `zev_id` or pass it empty to skip ZEV filtering on the export job list.
 A malformed UUID returns 400 with `{"zev_id": ["Must be a valid UUID."]}`.
@@ -1126,7 +1132,11 @@ The `participant_magic_link`, `zev_access_invitation`, `zev_access_granted` and 
    - Otherwise: render from the on-disk default using `render_to_string(template_name, context)`.
 3. Convert HTML → PDF via WeasyPrint through `render_pdf()` in `invoices/pdf_render.py`, which emits **PDF/A-3b** (`PDF_VARIANT = "pdf/a-3b"`) — a long-term archival format suitable for Swiss GeBüV retention, with WeasyPrint adding the XMP identification, sRGB OutputIntent, and font subsets. The same helper renders contract, annual statement, and financial summary PDFs. Because template content is admin-editable, the WeasyPrint fetcher is restricted to `data:` URIs (`ALLOWED_URL_PROTOCOLS` in `pdf_render.py`) — templates embed images as data URIs and cannot make the renderer read local files or request remote URLs.
    Text renders in Inter, the app's face (ADR 0032): the default templates set `var(--font-print)` from `pdf/_tokens.css`, and the generated chart SVGs carry the same stack on their root (`_CHART_FONT_FAMILY`), since inline SVG does not inherit the document font. Inter comes from Debian's `fonts-inter` in the backend images; without it the stack falls back to Helvetica Neue/Helvetica/Arial. The Swiss QR-bill payment part keeps the `qrbill` SVG's own `Arial,Helvetica` stack (resolved to the metric-compatible Liberation Sans in the image), as its standard requires.
-4. Save PDF to `invoice.pdf_file` (`invoices/pdf/invoice_{number}.pdf`).
+4. Save PDF to `invoice.pdf_file` under `invoices/pdf/`. Local renders use
+   `local_{sha256}.pdf` over the invoice UUID bytes followed by PDF bytes.
+   Storage may add a collision suffix. This lets the [participant ZIP](2026-12-participant-data-export.md)
+   distinguish a local render from an imported or legacy original.
+   Download names still use invoice numbers.
    `save_invoice_pdf()` publishes only while the row's status and
    `issuer`/`recipient` copies still match the render, updating `pdf_file`,
    `pdf_status = ready`, and `updated_at` together. Other rendered data is

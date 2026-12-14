@@ -298,7 +298,7 @@ Today the view renders the submitted `content` with a sample context and returns
 
 No new backend endpoint required, but the frontend behaviour is specified here because it is the "looks like the PDF" guarantee:
 
-- `frontend/src/pages/InvoiceDetailPage.tsx` — after loading `GET /api/v1/invoices/invoices/{id}/`, read `invoice.pdf_url` (from `InvoiceSerializer.pdf_url` / `Invoice.pdf_file` `FileField` `invoices/pdf/invoice_{number}.pdf`). If `pdf_url` is present, render:
+- `frontend/src/pages/InvoiceDetailPage.tsx` — after loading `GET /api/v1/invoices/invoices/{id}/`, read `invoice.pdf_url` (from `InvoiceSerializer.pdf_url` / `Invoice.pdf_file` [storage](2026-03-invoice-lifecycle-and-communication.md#81-pipeline)). If `pdf_url` is present, render:
   - operational chrome **above** a paper-style frame: page header (invoice number title, participant/period subtitle, back link), a `grid-4` card row (status pill from the `invoice.status.*` i18n namespace — there is no `status_display` field on `InvoiceSerializer` or the `Invoice` TS type — plus total/subtotal/VAT CHF cards), and an energy-totals card (local/grid/feed-in kWh), then
   - the blob-fetched artifact in an `<iframe src={objectUrl}>` inside `class="pdf-frame"` (`border: 1px solid var(--line)`, `border-radius: 8px`, `background: var(--surface)`), with `PdfPreview`'s open-in-new-tab fallback. The invoice and participant annual-statement embeds both fetch authenticated blobs and render object URLs, so they work with cookie- and token-based auth and across `Content-Disposition` values; an iframe `src` cannot attach an `Authorization` header, and the iframe never navigates to an API URL directly. `usePdfObjectUrl` associates state with the active request identity, removes a superseded document immediately, ignores out-of-order completions, and revokes object URLs on replacement, disable, and unmount.
 - If `pdf_url` is null (rare — invoice created but `generate_pdf` not yet run), show a "Generate PDF" affordance that calls the existing `POST /api/v1/invoices/invoices/{id}/generate-pdf/` (`HasZevAccess`, returns `{ pdf_url }`) and then embeds the result. No new generate-if-missing endpoint — reuse the existing action.
@@ -1169,8 +1169,9 @@ contracts are unchanged.
     place), Validity (from, then "– to" or "– Open"), Status, Allocation
     weight (today's share over `weight / total`; §8.2 of
     SPEC-2026-08-shared-metering-points) and an unlabelled actions column:
-    Contract PDF and, for a writer, the icon-only ⋯ menu (Edit, onboarding
-    links, account linking, delete).
+    Contract PDF and, for a writer, the icon-only ⋯ menu (Edit, contract
+    delivery, [participant data export](2026-12-participant-data-export.md),
+    onboarding links, account linking, delete).
   - A writer opens the edit dialog from the name (`.participant-name-button`).
   - Status: four `ProgressIcon`s (`frontend/src/components/ProgressIcon.tsx`,
     shared with the invoice progress column; it takes a rendered icon).

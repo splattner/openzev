@@ -145,6 +145,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Configurable map tile server / operator privacy notice for the participant map | `idea` | `medium` | Remaining parts of #796 — tiles still load from `tile.openstreetmap.org` unconditionally, and there's no privacy-notice surface for `/join` and `/i/` public pages |
 | Metering point management (consumption, production, bidirectional types) | `shipped` | — | Once readings exist, retire the meter by ending its assignment or deactivating it. [spec](specs/2026-03-metering-point-management.md) |
 | Assignment-only validity model (`MeteringPointAssignment` with date range) | `shipped` | — | [ADR 0009](adr/0009-remove-direct-meteringpoint-participant-fk.md) |
+| Operator-prepared participant data ZIP | `shipped` | — | One membership including personal readings, billing and documents. [Spec](specs/2026-12-participant-data-export.md), #794 |
 | Buildings and sites between a ZEV and its metering points (owner link, geocoded outlines) | `shipped` | — | [spec](specs/2026-10-buildings-and-sites.md), [ADR 0029](adr/0029-buildings-between-zev-and-metering-points.md), #761 |
 | Generation behind the meter on bidirectional / production metering points (excluded from local share) | `shipped` | — | [spec](specs/2026-09-behind-the-meter-generation.md) |
 | Community-allocated metering points (common-area meter split by `allocation_weight`) | `shipped` | — | [spec](specs/2026-08-shared-metering-points.md), #387 |
@@ -250,7 +251,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Password self-service (initial set + change) | `shipped` | — | — |
 | Notification center (in-app bell) | `shipped` | — | [spec](specs/2026-11-notification-center.md), #989 |
 | Participant document inbox | `shipped` | — | Download delivered invoices, credits, contracts, annual statements, financial summaries, and other PDFs. Managers can issue, upload, and withdraw documents. [spec](specs/2026-11-participant-document-inbox.md), #862 |
-| Participant raw-reading download | `deferred` | — | See [Metering & Data Quality](#metering--data-quality) for the daily totals CSV and scoped analytics CSV. |
+| Participant raw-reading download | `deferred` | — | An operator can provide a [membership ZIP](specs/2026-12-participant-data-export.md) with a readings CSV. Self-service remains deferred. |
 | Participant invoice dispute / comment channel | `idea` | `low` | Would require a messaging/comment thread model |
 | Participant notification preferences (email opt-in/out per event type) | `idea` | `low` | Currently no per-participant notification settings |
 | CO₂ savings display in participant dashboard | `idea` | `low` | Show estimated CO₂ avoided from local solar consumption; engagement feature seen in German EaaS platforms |

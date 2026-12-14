@@ -541,8 +541,15 @@ class ExportJobDownloadTests(ExportJobApiTestCase):
 
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp["Content-Type"], "application/zip")
+        self.assertEqual(resp["Cache-Control"], "private, no-store")
         self.assertIn('filename="annual-statements-2026.zip"', resp["Content-Disposition"])
         self.assertEqual(b"".join(resp.streaming_content), b"ZIP")
+
+    def test_missing_annual_file_returns_gone(self):
+        job = self._completed_job()
+        job.result_file.storage.delete(job.result_file.name)
+        auth(self.client, self.owner)
+        self.assertEqual(self.client.get(f"{EXPORTS}jobs/{job.pk}/download/").status_code, 410)
 
     def test_not_ready_job_has_no_download(self):
         job = ExportJob.objects.get(pk=self._create_job().data["job"]["id"])

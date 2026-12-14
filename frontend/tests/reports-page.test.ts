@@ -33,7 +33,7 @@ vi.mock('../src/lib/api/exports', () => ({
     createAnnualStatementsExport: vi.fn(),
     fetchAnnualStatementExports: vi.fn(() => Promise.resolve([])),
     fetchExportJob: vi.fn(),
-    downloadAnnualStatementsExport: vi.fn(() => Promise.resolve(new Blob())),
+    downloadExportJob: vi.fn(() => Promise.resolve(new Blob())),
 }))
 
 vi.mock('../src/lib/downloadBlob', () => ({

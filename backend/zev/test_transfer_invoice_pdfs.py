@@ -17,6 +17,7 @@ from rest_framework.test import APIClient
 
 from accounts.models import UserRole
 from invoices.models import Invoice, InvoicePdfStatus
+from invoices.pdf_origin import is_local_render
 from testing.helpers import authenticate as auth, make_user, create_managed_zev
 from zev.transfer import ImportFailed, import_archive
 from zev.transfer.export import pdf_member_name
@@ -82,6 +83,7 @@ class RoundTripTests(TestCase):
         imported = Invoice.objects.get(zev_id=result["zev_id"], invoice_number=invoice.invoice_number)
 
         self.assertTrue(imported.pdf_file.name)
+        self.assertFalse(is_local_render(imported.pk, imported.pdf_file.name, b"%PDF-1.4 the real bytes"))
         self.assertEqual(imported.pdf_status, InvoicePdfStatus.READY)
         with imported.pdf_file.open("rb") as f:
             self.assertEqual(f.read(), b"%PDF-1.4 the real bytes")

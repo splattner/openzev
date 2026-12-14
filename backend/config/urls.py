@@ -1,7 +1,11 @@
+import posixpath
+
 from django.contrib import admin
 from django.urls import path, include
 from django.conf import settings
 from django.conf.urls.static import static
+from django.http import Http404
+from django.views.static import serve
 from drf_spectacular.views import SpectacularAPIView, SpectacularRedocView, SpectacularSwaggerView
 
 urlpatterns = [
@@ -31,6 +35,14 @@ urlpatterns = [
 if settings.ADMIN_ENABLED:
     urlpatterns.insert(0, path("admin/", admin.site.urls))
 
+
+def serve_dev_media(request, path, **kwargs):
+    # Job IDs appear in audit logs. Even in development their ZIPs must
+    # go through the authenticated download and expiry checks.
+    if posixpath.normpath("/" + path).lstrip("/").startswith("exports/"):
+        raise Http404
+    return serve(request, path, **kwargs)
+
+
 if settings.DEBUG:
-    # Dev only: MEDIA_ROOT holds invoice PDFs under guessable names.
-    urlpatterns += static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
+    urlpatterns += static(settings.MEDIA_URL, view=serve_dev_media, document_root=settings.MEDIA_ROOT)

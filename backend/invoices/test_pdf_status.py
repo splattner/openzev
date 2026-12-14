@@ -60,6 +60,7 @@ class TestDefaultAndBackfill:
 class TestRenderOutcomes:
     def test_a_saved_pdf_is_ready(self):
         from invoices.pdf import save_invoice_pdf
+        from invoices.pdf_origin import is_local_render
 
         _owner, _zev, participant = _setup()
         invoice = _invoice(participant)
@@ -70,6 +71,8 @@ class TestRenderOutcomes:
         invoice.refresh_from_db()
         assert invoice.pdf_status == InvoicePdfStatus.READY
         assert invoice.pdf_file
+        assert is_local_render(invoice.pk, invoice.pdf_file.name, b"%PDF-1.7\n")
+        assert not is_local_render(invoice.pk, invoice.pdf_file.name, b"%PDF-other")
 
     def test_ready_is_written_with_the_file_not_before_it(self):
         """A status claiming a document the row does not have is worse than none."""

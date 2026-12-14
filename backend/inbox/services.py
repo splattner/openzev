@@ -121,6 +121,7 @@ def deliver(
     period: tuple | None = None,
     document_number: str = "",
     delivered_at=None,
+    local_billing_pdf=False,
 ) -> tuple[DeliveredDocument, bool]:
     """Record that a document reached ``participant``. Returns ``(row, created)``.
 
@@ -189,7 +190,10 @@ def deliver(
             _audit(
                 "delivered", document, user=delivered_by,
                 summary=f"Delivered {document.get_kind_display().lower()} “{document.title}” to a participant.",
-                metadata={"superseded": str(previous.pk) if previous else None},
+                metadata={
+                    "superseded": str(previous.pk) if previous else None,
+                    **({"local_billing_pdf": True} if local_billing_pdf else {}),
+                },
             )
     except IntegrityError:
         # Lost a race with an identical delivery: the other one stands.

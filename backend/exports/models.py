@@ -15,6 +15,7 @@ from django.utils import timezone
 
 class ExportType(models.TextChoices):
     ANNUAL_STATEMENTS = "annual_statements", "Annual statements"
+    PARTICIPANT_DATA = "participant_data", "Participant data"
 
 
 class ExportJobStatus(models.TextChoices):
@@ -54,6 +55,12 @@ class ExportJob(models.Model):
         related_name="export_jobs",
     )
     params = models.JSONField(default=dict, blank=True)
+    # A real link lets us scope a mixed job list before limiting it. If the
+    # membership disappears the job survives for expiry, but access ends.
+    participant = models.ForeignKey(
+        "zev.Participant", on_delete=models.SET_NULL, related_name="+",
+        null=True, blank=True,
+    )
 
     status = models.CharField(
         max_length=20,
@@ -74,11 +81,16 @@ class ExportJob(models.Model):
     generated_count = models.PositiveIntegerField(null=True, blank=True)
     omitted_count = models.PositiveIntegerField(null=True, blank=True)
     omitted_participant_ids = models.JSONField(default=list, blank=True)
+    redacted_count = models.PositiveIntegerField(default=0)
+    error_code = models.CharField(max_length=32, blank=True, default="")
     error_message = models.CharField(max_length=500, blank=True, default="")
 
     @property
     def expired(self) -> bool:
         """True once the completed artifact has passed its retention window."""
-        if self.status != ExportJobStatus.COMPLETED or self.file_expires_at is None:
+        if self.status != ExportJobStatus.COMPLETED:
             return False
+        # A missing deadline must never grant indefinite access to a disclosure.
+        if self.file_expires_at is None:
+            return self.export_type == ExportType.PARTICIPANT_DATA
         return self.file_expires_at <= timezone.now()

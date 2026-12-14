@@ -2747,11 +2747,9 @@ export interface PublicInvoice {
 
 export type ExportJobStatus = 'queued' | 'running' | 'completed' | 'failed'
 
-export interface ExportJob {
+interface ExportJobBase {
     id: string
-    export_type: 'annual_statements'
     zev_id: string
-    params: { year: number }
     status: ExportJobStatus
     created_at: string
     started_at: string | null
@@ -2763,6 +2761,20 @@ export interface ExportJob {
     error_message: string
     expired: boolean
 }
+
+export interface AnnualStatementsExportJob extends ExportJobBase {
+    export_type: 'annual_statements'
+    params: { year: number }
+}
+
+export interface ParticipantDataExportJob extends ExportJobBase {
+    export_type: 'participant_data'
+    redacted_count: number
+    error_code: '' | 'access_lost' | 'participant_unavailable' | 'overlap' | 'invalid_reading' | 'size_limit'
+    params: { participant_id: string }
+}
+
+export type ExportJob = AnnualStatementsExportJob | ParticipantDataExportJob
 
 // ── Backups (SPEC-2026-09-backup-and-restore) ────────────────────────────────
 

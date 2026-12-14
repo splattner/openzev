@@ -456,7 +456,7 @@ CELERY_BEAT_SCHEDULE = {
 }
 
 # ── Async export jobs (ADR 0017) ────────────────────────────────────────────
-# Completed export artifacts (whole-ZEV annual-statement ZIPs) are kept for
+# Completed export artifacts (annual statements and participant data) are kept for
 # this long after completion, then deleted by the periodic sweep
 # (exports.tasks.sweep_export_jobs). Job metadata rows are retained.
 EXPORT_RETENTION_HOURS = env.int("EXPORT_RETENTION_HOURS", default=24)

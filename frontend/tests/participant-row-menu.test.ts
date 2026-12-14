@@ -35,6 +35,7 @@ function render(entry: Card, overrides: Partial<Props> = {}) {
         participantCards: [entry], filteredParticipants: [entry],
         settings: { date_format_short: 'yyyy-MM-dd', date_format_long: 'yyyy-MM-dd', date_time_format: 'yyyy-MM-dd HH:mm', updated_at: '' },
         onOpenCreateModal: vi.fn(), onClearFilters: vi.fn(), onStartEdit: vi.fn(), onDownloadContract: vi.fn(), onDeliverContract: vi.fn(),
+        onExportData: vi.fn(),
         onSendOnboardingLink: vi.fn(), onCopyOnboardingLink: vi.fn(), onRevokeOnboardingLink: vi.fn(), onConfirmDelete: vi.fn(),
         onLinkAccount: vi.fn(), onUnlinkAccount: vi.fn(), canLinkAccount: false, canUnlinkAccount: false, accountActionPending: false,
         onboardingLinkPending: false, deletePendingOrDialogLoading: false, readOnly: false,
@@ -56,6 +57,18 @@ async function openMenu() {
     }
 }
 const unavailable = (item: HTMLElement) => item.getAttribute('aria-disabled') === 'true'
+
+it('offers an ended membership export only with management access', async () => {
+    const entry = card({ valid_to: '2026-01-31' })
+    entry.validityState = 'ended'
+    const onExportData = vi.fn()
+    render(entry, { readOnly: true, onExportData })
+    expect(container.querySelector(`button[aria-label="${i18n.t('pages.participants.moreActions')}"]`)).toBeNull()
+    render(entry, { onExportData })
+    const action = (await openMenu())('pages.participants.dataExport.action')
+    await act(async () => action.click())
+    expect(onExportData).toHaveBeenCalledWith(entry.participant)
+})
 
 it('says why the link cannot be sent while the email address is missing, and still offers copying', async () => {
     render(card())

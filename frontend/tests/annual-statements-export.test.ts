@@ -32,7 +32,7 @@ vi.mock('../src/lib/api/exports', () => ({
     createAnnualStatementsExport: vi.fn(),
     fetchAnnualStatementExports: vi.fn(() => Promise.resolve([])),
     fetchExportJob: vi.fn(),
-    downloadAnnualStatementsExport: vi.fn(() => Promise.resolve(new Blob())),
+    downloadExportJob: vi.fn(() => Promise.resolve(new Blob())),
 }))
 
 vi.mock('../src/lib/downloadBlob', () => ({
@@ -149,7 +149,7 @@ describe('ReportsPage restored annual-statements export', () => {
         const downloadButton = findButton(container, 'pages.reports.annualStatement.downloadAll')!
         expect(downloadButton).toBeTruthy()
         await click(downloadButton)
-        expect(exportsApi.downloadAnnualStatementsExport).toHaveBeenCalledWith('job-42')
+        expect(exportsApi.downloadExportJob).toHaveBeenCalledWith('job-42')
         expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), `annual-statements-${year}.zip`)
         unmount()
     })

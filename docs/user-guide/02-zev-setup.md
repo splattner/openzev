@@ -431,7 +431,7 @@ Access to a ZEV is given per community:
 | --- | --- |
 | **Admin** | Global access to all ZEVs, users, and settings |
 | **Manager** | Full operational management of this ZEV (whoever created it manages it as its issuer) |
-| **Viewer** | Sees everything a manager sees, may download and export, changes nothing |
+| **Viewer** | Reads community data and can download reports and transfer archives. Participant data ZIPs require management access. |
 | **Participant** | Read-only access to own metering data and invoices |
 
 Who may manage or view a ZEV is set on the
