@@ -2136,6 +2136,8 @@ export interface SdatReadingChange {
     kind: 'availability' | 'value' | 'metadata'
     old_energy: string | null
     new_energy: string
+    old_resolution?: string
+    new_resolution?: string
     promoted: boolean
     source_document_id: string
 }
@@ -2180,15 +2182,16 @@ export interface ImportPreviewRow {
 export interface CsvDetectResult {
     /** False when the file cannot be mapped without manual settings. */
     detected: boolean
-    /** Settings that could not be determined (`meter_id`, `timestamp`, `energy_kwh`, `timestamp_format`, `file`). */
+    /** Settings that need manual input, including a known unsupported interval. */
     undetected: string[]
+    unsupported_interval_minutes?: number
     settings: {
         has_header: boolean
         delimiter: string
         format_profile: 'standard' | 'daily_15min'
         timestamp_format: string
         timestamp_timezone: ImportTimestampTimezone
-        interval_minutes: number
+        interval_minutes: number | null
         values_count: number
         column_map: {
             meter_id: string | null

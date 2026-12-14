@@ -20,7 +20,10 @@ from decimal import Decimal
 from typing import NamedTuple
 
 import pytest
+from django.core.files.uploadedfile import SimpleUploadedFile
 
+from allocation.errors import AllocationError
+from metering.importers.csv_importer import import_csv
 from metering.models import MeterReading, ReadingDirection, ReadingResolution
 from tariffs.dynamic.adapters import DynamicApiVersion
 from tariffs.dynamic.bfe_rmp import QUARTERLY_URL
@@ -41,7 +44,7 @@ from .engine import (
     QuarterlyRmpMissingError,
     TariffResolver,
     generate_invoice,
-    preflight_dynamic_prices,
+    preflight_invoice_generation,
 )
 
 pytestmark = pytest.mark.django_db
@@ -475,7 +478,7 @@ BILLING_PATHS = ("preflight", "generate")
 
 def bill(path, participant):
     if path == "preflight":
-        preflight_dynamic_prices(participant.zev, *PERIOD)
+        preflight_invoice_generation(participant.zev, *PERIOD)
     else:
         generate_invoice(participant, *PERIOD)
 
@@ -528,7 +531,7 @@ def test_statutory_premium_reproduces_the_spec_and_retains_both_sources(premium_
     for reading in SPEC_READINGS:
         assert resolver.price_at(tariff, reading.ts, reading_resolution=ReadingResolution.FIFTEEN_MIN) == (Decimal(reading.rate), None)
 
-    preflight_dynamic_prices(participant.zev, *PERIOD)
+    preflight_invoice_generation(participant.zev, *PERIOD)
     invoice = generate_invoice(participant, *PERIOD)
     assert invoice.total_feed_in_kwh == Decimal("18.1100")
     assert invoice.items.get().total_chf == Decimal("-0.19")
@@ -596,6 +599,14 @@ def test_coarse_reading_in_the_community_totals_blocks_premium_billing(premium_i
     assert not participant.invoices.exists()
 
 
+@pytest.mark.parametrize("path", BILLING_PATHS)
+def test_unknown_resolution_is_an_allocation_error_even_with_a_premium(premium_invoice_inputs, path):
+    participant, _ = premium_invoice_inputs
+    MeterReading.objects.filter(timestamp=SPEC_READINGS[0].ts).update(resolution="QH")
+    with pytest.raises(AllocationError, match="Unsupported reading resolutions"):
+        bill(path, participant)
+
+
 def test_coarse_reading_outside_the_community_totals_does_not_block(premium_invoice_inputs):
     participant, _ = premium_invoice_inputs
     # The totals read only imports from consumption meters, so this export is unused.
@@ -604,6 +615,37 @@ def test_coarse_reading_outside_the_community_totals_does_not_block(premium_invo
     invoice = generate_invoice(participant, *PERIOD)
 
     assert invoice.items.get().total_chf == Decimal("-0.19")
+
+
+@pytest.mark.parametrize("path", BILLING_PATHS)
+def test_coarse_reading_outside_premium_window_raises_mixed_resolution_error(premium_invoice_inputs, path):
+    participant, tariff = premium_invoice_inputs
+    tariff.valid_to = PERIOD[0]
+    tariff.save(update_fields=["valid_to"])
+    MeterReading.objects.filter(timestamp=SPEC_READINGS[-1].ts).update(resolution=ReadingResolution.HOURLY)
+
+    with pytest.raises(AllocationError, match=r"Mixed reading resolutions.*15min, hourly"):
+        bill(path, participant)
+
+
+def test_premium_rechecks_new_hourly_import_when_reusing_a_batch_context(premium_invoice_inputs):
+    participant, _tariff = premium_invoice_inputs
+    zev = participant.zev
+    context = InvoiceGenerationContext.build(zev, *PERIOD)
+    generate_invoice(participant, *PERIOD, generation_context=context)
+    meter = factories.MeteringPointFactory(zev=zev, meter_type=MeteringPointType.PRODUCTION)
+    content = f"meter_id,date,00:00\n{meter.meter_id},{PERIOD[0]},1\n".encode()
+    log = import_csv(
+        SimpleUploadedFile("hourly.csv", content), factories.AdminFactory(), zev=zev,
+        format_profile="daily_15min", interval_minutes=60, values_count=1,
+        column_map={"timestamp": "date", "energy_start": "00:00"},
+    )
+    assert log.rows_imported == 1
+
+    with pytest.raises(DynamicTariffError, match="15-minute readings"):
+        generate_invoice(participant, *PERIOD, generation_context=context)
+
+    assert participant.invoices.count() == 1
 
 
 @pytest.mark.parametrize(("minimum", "rate", "total"), [
@@ -622,7 +664,7 @@ def test_floor_and_spot_only_tariffs_bill_without_a_reference(premium_invoice_in
     resolver = TariffResolver([tariff], InvoiceGenerationContext.build(participant.zev, *PERIOD))
     assert resolver.price_at(tariff, SPEC_READINGS[2].ts, reading_resolution=ReadingResolution.FIFTEEN_MIN) == (rate, None)
 
-    preflight_dynamic_prices(participant.zev, *PERIOD)
+    preflight_invoice_generation(participant.zev, *PERIOD)
     invoice = generate_invoice(participant, *PERIOD)
     assert invoice.items.get().total_chf == total
     assert invoice.dynamic_evidence.get().source_id == tariff.dynamic_source_id

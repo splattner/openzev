@@ -13,7 +13,7 @@ import { useTranslation } from 'react-i18next'
 import { Badge } from '../../components/Badge'
 import { FormModal } from '../../components/FormModal'
 import { FormModalCancelButton } from '../../components/FormModalFooter'
-import { MAX_UPLOAD_BYTES, type CsvColumnMap, type CsvFormatProfile, type DetectionState, type FilePreview } from './importUtils'
+import { DAILY_PROFILE_INTERVALS, MAX_UPLOAD_BYTES, type CsvColumnMap, type CsvFormatProfile, type DetectionState, type FilePreview } from './importUtils'
 import { SDAT_UPLOAD_ACCEPT } from './sdatOutcome'
 import { formatBytes } from '../../lib/numbers'
 import type { ImportTimestampTimezone } from '../../types/api'
@@ -104,6 +104,7 @@ function undetectedLabel(field: string, t: (key: string) => string): string {
         case 'timestamp': return t('pages.imports.wizard.timestampCol')
         case 'energy_kwh': return t('pages.imports.wizard.energyCol')
         case 'timestamp_format': return t('pages.imports.wizard.datetimeFormat')
+        case 'interval_minutes': return t('pages.imports.wizard.minutesPerInterval')
         default: return t('pages.imports.detection.fieldFile')
     }
 }
@@ -127,15 +128,23 @@ function DetectionNotice({ detection, onRedetect }: { detection: DetectionState;
             </div>
         )
     }
-    const undetected = detection.undetected
+    const unsupported = detection.unsupportedIntervalMinutes
+    const undetected = unsupported === undefined
+        ? detection.undetected
+        : detection.undetected.filter((field) => field !== 'interval_minutes')
     return (
-        <div className={`${undetected.length > 0 ? 'warning-banner' : 'info-banner'} import-detection`}>
+        <div className={`${detection.undetected.length ? 'warning-banner' : 'info-banner'} import-detection`}>
             <div>
                 <div>
                     {detection.fileCount > 1
                         ? t('pages.imports.detection.doneMulti', { filename: detection.fileName, count: detection.fileCount })
                         : t('pages.imports.detection.done', { filename: detection.fileName })}
                 </div>
+                {unsupported !== undefined && (
+                    <div className="import-detection-undetected">
+                        {t('pages.imports.detection.unsupportedInterval', { minutes: unsupported })}
+                    </div>
+                )}
                 {undetected.length > 0 && (
                     <div className="import-detection-undetected">
                         {t('pages.imports.detection.undetected', { fields: undetected.map((field) => undetectedLabel(field, t)).join(', ') })}
@@ -319,7 +328,7 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                         ))}
                         {files.length > 1 && (
                             <p className="muted m-0 import-wizard-note">
-                                {t('pages.imports.wizard.sameSettingsHint', { count: files.length })}
+                                {t('pages.imports.wizard.sameSettingsHint')}
                             </p>
                         )}
 
@@ -364,6 +373,9 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                                                 <option value="standard">{t('pages.imports.rowFormat.standard')}</option>
                                                 <option value="daily_15min">{t('pages.imports.rowFormat.daily15min')}</option>
                                             </select>
+                                            {formatProfile === 'standard' && (
+                                                <small className="muted">{t('pages.imports.wizard.standardIntervalHint')}</small>
+                                            )}
                                         </label>
                                         <label>
                                             <span>{t('pages.imports.wizard.delimiter')}</span>
@@ -455,7 +467,12 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                                                 </label>
                                                 <label>
                                                     <span>{t('pages.imports.wizard.minutesPerInterval')}</span>
-                                                    <input type="number" min={1} value={intervalMinutes} onChange={(event) => props.onIntervalMinutesChange(event.target.value)} />
+                                                    <select value={intervalMinutes} onChange={(event) => props.onIntervalMinutesChange(event.target.value)}>
+                                                        <option value="" disabled>{t('pages.imports.wizard.selectInterval')}</option>
+                                                        {DAILY_PROFILE_INTERVALS.map(({ minutes, label }) => (
+                                                            <option key={minutes} value={minutes}>{t(label)}</option>
+                                                        ))}
+                                                    </select>
                                                     {intervalMinutesError && (
                                                         <span className="field-error">{intervalMinutesError}</span>
                                                     )}

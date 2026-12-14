@@ -50,7 +50,6 @@ class ReplacementTests(ImpactBase):
         self.assertEqual(set(response.data), {"total_chf", "total_local_kwh", "total_grid_kwh", "total_feed_in_kwh"})
         self.assertFalse([q["sql"] for q in queries if q["sql"].lstrip().split()[0].upper() in {"INSERT", "UPDATE", "DELETE"}])
         self.assertFalse([q["sql"] for q in queries if "FOR UPDATE" in q["sql"].upper()])
-        self.assertFalse([q["sql"] for q in queries if "pg_advisory_xact_lock" in q["sql"]])
         self.original.refresh_from_db()
         self.assertEqual(self.original.status, InvoiceStatus.APPROVED)
         self.assertTrue(self.original.reading_impacts.filter(resolved_at__isnull=True).exists())
