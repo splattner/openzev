@@ -23,7 +23,7 @@ vi.mock('../src/lib/api/auth', () => ({
     updateAppSettings: api.update,
 }))
 vi.mock('../src/lib/appSettings', () => ({
-    useAppSettings: () => ({ settings: state.settings, isLoading: false, isError: state.isError }),
+    useAppSettings: () => ({ settings: state.settings, isLoading: false, isError: state.isError, applySettings: () => true }),
 }))
 
 const cleanups: (() => void)[] = []

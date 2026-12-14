@@ -1,5 +1,15 @@
-import type { PublicInvoice } from '../../types/api'
+import type { PrivacyNotices, PublicInvoice } from '../../types/api'
 import { api, API_BASE_URL } from './client'
+
+/** No cookies, token refresh or Referer containing the invoice or invitation secret. */
+export async function fetchPrivacyNotice(): Promise<PrivacyNotices> {
+    const response = await fetch(`${API_BASE_URL}/auth/privacy-notice/`, {
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+    })
+    if (!response.ok) throw new Error(response.statusText)
+    return response.json()
+}
 
 /**
  * Fetch one invoice by the credential printed on it.

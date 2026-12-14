@@ -40,6 +40,7 @@ const MeteringPointsPage = lazy(async () => ({ default: (await import('../pages/
 const NotFoundPage = lazy(async () => ({ default: (await import('../pages/NotFoundPage')).NotFoundPage }))
 const MagicSignInPage = lazy(async () => ({ default: (await import('../pages/MagicSignInPage')).MagicSignInPage }))
 const ParticipantOnboardingPage = lazy(async () => ({ default: (await import('../pages/ParticipantOnboardingPage')).ParticipantOnboardingPage }))
+const PrivacyPage = lazy(async () => ({ default: (await import('../pages/PrivacyPage')).PrivacyPage }))
 const PublicInvoicePage = lazy(async () => ({ default: (await import('../pages/PublicInvoicePage')).PublicInvoicePage }))
 const ParticipantsPage = lazy(async () => ({ default: (await import('../pages/ParticipantsPage')).ParticipantsPage }))
 const TariffsHubPage = lazy(async () => ({ default: (await import('../pages/TariffsHubPage')).TariffsHubPage }))
@@ -58,6 +59,7 @@ function AuthRouteFallback() {
 const appRoutes = (
       <>
         <Route path="/login" element={<LoginPage />} />
+        <Route path="/privacy" element={<PrivacyPage />} />
         <Route path="/verify-email" element={<VerifyEmailPage />} />
         {/* Link emailed to a new address: public, the token is the authority. */}
         <Route path="/confirm-email-change" element={<ConfirmEmailChangePage />} />

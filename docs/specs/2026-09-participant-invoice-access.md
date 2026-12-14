@@ -473,6 +473,7 @@ paying the wrong thing is the only failure here that costs money.
 - Query: `useQuery({ queryKey: ['public-invoice', prefix, s], queryFn: fetchPublicInvoice })`
 - Renders: ZEV name, participant name, period, status, line items grouped by
   category in the invoice's own order, total, and a PDF download.
+- The operator's [privacy notice](2026-03-admin-governance-and-settings.md#94-adminsystemsettingspage) appears before the sign-in link action. The notice and its retry button use the invoice language. Loading and invalid-link cards use the app language. Notice requests omit the invoice credential.
 - A **Send me a sign-in link** action posting to the request endpoint and then
   rendering "check your inbox" — the same panel whether or not an address
   exists, matching the 202. It is shown unconditionally: an earlier draft gated

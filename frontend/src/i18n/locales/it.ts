@@ -16,6 +16,11 @@ export const it = {
         documentTitle: '{{page}} – {{app}}',
         documentTitleScoped: '{{page}} · {{scope}} – {{app}}',
     },
+    privacyNotice: {
+        title: 'Informativa sulla privacy',
+        empty: 'Nessuna informativa sulla privacy pubblicata. Per domande rivolgetevi all’amministrazione della vostra comunità.',
+        loadError: 'Impossibile caricare l’informativa sulla privacy.',
+    },
     nav: {
         dashboard: 'Pannello di controllo',
         overview: 'Panoramica',
@@ -2237,6 +2242,7 @@ export const it = {
                 empty: 'Non è ancora stato possibile localizzare alcun indirizzo di edificio.',
                 notShown_one: '{{count}} edificio non mostrato (indirizzo non localizzabile).',
                 notShown_other: '{{count}} edifici non mostrati (indirizzi non localizzabili).',
+                tilePrivacy: 'Il browser invia il vostro indirizzo IP e l’area visualizzata sulla mappa a {{host}}.',
                 popupParticipants: 'Partecipanti:',
                 popupNoParticipants: 'Nessun partecipante ha contatori qui',
             },
@@ -2344,7 +2350,8 @@ export const it = {
             mfaPrompt: 'L\'autenticazione a due fattori è attiva per questo account. Inserisci il codice dell\'app di autenticazione o un codice di recupero per completare l\'accesso.',
             signingIn: 'Accesso in corso …',
             welcomeTitle: 'Benvenuto in {{zevName}}',
-            welcomeBody: 'Accesso effettuato. Reindirizzamento al vostro account …',
+            welcomeBody: 'Accesso effettuato.',
+            openAccount: 'Apri il mio account',
             errorTitle: 'Questo link non è più valido',
             errorBody: 'Potrebbe essere stato revocato. Chiedete a chi vi ha aggiunto di inviarne uno nuovo.',
         },
@@ -3199,7 +3206,7 @@ export const it = {
                 locate: 'Trova dall\'indirizzo',
                 locating: 'Ricerca…',
                 locateFailed: 'Impossibile trovare l\'indirizzo.',
-                locationHint: 'Facoltativo. Serve solo per la previsione di produzione; inviata arrotondata a circa un chilometro. «Trova dall\'indirizzo» invia l\'indirizzo a OpenStreetMap (Nominatim).',
+                locationHint: 'Facoltativo. La previsione usa la posizione arrotondata a circa un chilometro. «Trova dall’indirizzo» invia via, NPA e località a Nominatim anche se la mappa è disattivata.',
                 locationInvalid: 'Inserite entrambe le coordinate in gradi decimali (latitudine da -90 a 90, longitudine da -180 a 180) oppure lasciate vuote entrambe.',
                 egidInvalid: 'L\'EGID è un numero intero di al massimo 9 cifre.',
                 egidBadge: 'EGID {{egid}}',
@@ -5153,6 +5160,7 @@ export const it = {
         zevNote: 'Alcuni punti di misura hanno un impianto fotovoltaico dietro il contatore. Per questi, la produzione significa il surplus immesso, e i tassi descrivono l\'energia scambiata ai punti di connessione, non l\'autoconsumo dell\'impianto stesso.',
     },
     features: {
+        geocoding: 'La geocodifica automatica invia gli indirizzi degli edifici a OpenStreetMap (Nominatim).',
         title: 'Feature Flag',
         description: 'Attiva o disattiva le funzionalità dell\'applicazione.',
         loadError: 'Impossibile caricare i feature flag.',
@@ -5176,7 +5184,7 @@ export const it = {
     },
     adminSystemSettings: {
         title: 'Impostazioni di sistema',
-        description: 'Gestisci da un unico punto i formati data globali, le funzionalità, i provider OAuth e le aliquote IVA.',
+        description: 'Vale per tutte le comunità.',
         tabs: {
             regional: {
                 label: 'Impostazioni regionali',
@@ -5190,12 +5198,31 @@ export const it = {
             security: {
                 label: 'Sicurezza',
             },
+            privacy: {
+                label: 'Privacy',
+            },
             vat: {
                 label: 'IVA',
             },
             backup: {
                 label: 'Backup',
             },
+        },
+        privacy: {
+            description: 'Questa informativa è pubblica. Indicate il titolare del trattamento, i recapiti, le finalità e i destinatari. Per i trasferimenti all’estero, specificate i Paesi di destinazione e le eventuali garanzie o eccezioni applicabili.',
+            fallback: 'Testo semplice, fino a 4 000 caratteri per lingua. Se manca una traduzione, OpenZEV cerca nell’ordine inglese, tedesco, francese e italiano.',
+            tiles: 'Riquadri della mappa degli edifici',
+            tileDescription: 'Il fornitore vede l’indirizzo IP di chi consulta la mappa e l’area visualizzata. Lasciate vuoti entrambi i campi per OpenStreetMap.',
+            url: 'Modello di URL dei riquadri',
+            urlHint: 'HTTPS con {z}, {x} e {y}. Chi consulta la mappa vede l’URL. Omettete le chiavi segrete.',
+            attribution: 'Attribuzione del fornitore',
+            attributionHint: 'Inserite l’attribuzione richiesta dal fornitore in testo semplice.',
+            invalidUrl: 'Inserite un modello HTTPS valido con {z}, {x} e {y}.',
+            missingCredit: 'Inserite l’attribuzione per questo fornitore.',
+            resetTiles: 'Usa OpenStreetMap',
+            loadError: 'Impossibile caricare le impostazioni sulla privacy.',
+            saveError: 'Impossibile salvare le impostazioni sulla privacy.',
+            saved: 'Impostazioni sulla privacy salvate.',
         },
         analyticsPrivacy: {
             title: 'Privacy delle analisi',

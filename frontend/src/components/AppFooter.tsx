@@ -1,6 +1,9 @@
+import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
 import pkg from '../../package.json'
 
 export function AppFooter() {
+    const { t } = useTranslation()
     const version = (pkg as any).version ?? 'dev'
     return (
         <div className="app-footer">
@@ -11,6 +14,7 @@ export function AppFooter() {
                 <span className="app-footer-text">OpenZEV</span>
             </a>
             <div className="app-footer-version">v{version}</div>
+            <Link className="app-footer-link" to="/privacy">{t('privacyNotice.title')}</Link>
         </div>
     )
 }

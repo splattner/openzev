@@ -571,7 +571,7 @@ For custom templates that omit the second address line, ask an admin to
 
 Only relevant if you turned on **Participant QR code on the invoice** — see [ZEV Setup → Participant Access from the Invoice](02-zev-setup.md#participant-access-from-the-invoice). It is off by default.
 
-When it is on, every invoice you generate carries a QR code on its insights page that opens that one invoice without an account. The invoice detail page then shows a **Participant access link** card with:
+When it is on, every invoice you generate carries a QR code on its insights page that opens that one invoice without an account. The public page includes the [operator's privacy notice](14-admin-console.md#privacy) in the invoice language when available. The invoice detail page then shows a **Participant access link** card with:
 
 - **Printed since** — when the link was first minted, which is when the invoice first got a PDF.
 - **Last opened** — the last time somebody scanned it, or **Never opened**. Recorded at most once per hour, so it answers "has this been read at all?" rather than "how often". This is a useful thing to check before chasing a payment.

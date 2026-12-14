@@ -13,7 +13,7 @@ vi.mock('react-i18next', () => ({
 }))
 vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast }) }))
 vi.mock('../src/lib/api/auth', () => ({ updateAppSettings: api.update }))
-vi.mock('../src/lib/appSettings', () => ({ useAppSettings: () => ({ settings: state.settings, isLoading: false, isError: false }) }))
+vi.mock('../src/lib/appSettings', () => ({ useAppSettings: () => ({ settings: state.settings, applySettings: () => true }) }))
 
 const FORMATS = { date_format_short: 'dd.MM.yyyy', date_format_long: 'd. MMMM yyyy', date_time_format: 'dd.MM.yyyy HH:mm', updated_at: '2026-01-01T00:00:00Z' } as const
 const withPrivacy = (stored: number | null): AppSettings => ({

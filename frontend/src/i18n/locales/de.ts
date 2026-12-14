@@ -16,6 +16,11 @@ export const de = {
         documentTitle: '{{page}} – {{app}}',
         documentTitleScoped: '{{page}} · {{scope}} – {{app}}',
     },
+    privacyNotice: {
+        title: 'Datenschutzhinweis',
+        empty: 'Noch kein Datenschutzhinweis veröffentlicht. Bei Fragen hilft die Verwaltung Ihrer Gemeinschaft.',
+        loadError: 'Datenschutzhinweis konnte nicht geladen werden.',
+    },
     nav: {
         dashboard: 'Dashboard',
         overview: 'Übersicht',
@@ -2237,6 +2242,7 @@ export const de = {
                 empty: 'Es konnten noch keine Gebäudeadressen lokalisiert werden.',
                 notShown_one: '{{count}} Gebäude nicht angezeigt (Adresse konnte nicht lokalisiert werden).',
                 notShown_other: '{{count}} Gebäude nicht angezeigt (Adressen konnten nicht lokalisiert werden).',
+                tilePrivacy: 'Ihr Browser übermittelt Ihre IP-Adresse und den angezeigten Kartenausschnitt an {{host}}.',
                 popupParticipants: 'Teilnehmer:',
                 popupNoParticipants: 'Kein Teilnehmer hat hier Messpunkte',
             },
@@ -2344,7 +2350,8 @@ export const de = {
             mfaPrompt: 'Für dieses Konto ist die Zwei-Faktor-Authentifizierung aktiviert. Geben Sie Ihren Authenticator-Code oder einen Wiederherstellungscode ein, um die Anmeldung abzuschliessen.',
             signingIn: 'Sie werden angemeldet …',
             welcomeTitle: 'Willkommen bei {{zevName}}',
-            welcomeBody: 'Sie sind angemeldet. Sie werden zu Ihrem Konto weitergeleitet …',
+            welcomeBody: 'Sie sind angemeldet.',
+            openAccount: 'Mein Konto öffnen',
             errorTitle: 'Dieser Link ist nicht mehr gültig',
             errorBody: 'Er wurde möglicherweise widerrufen. Bitten Sie die Person, die Sie hinzugefügt hat, um einen neuen Link.',
         },
@@ -3199,7 +3206,7 @@ export const de = {
                 locate: 'Aus Adresse ermitteln',
                 locating: 'Ermittle…',
                 locateFailed: 'Die Adresse konnte nicht gefunden werden.',
-                locationHint: 'Optional. Nur für die Produktionsprognose nötig; wird auf etwa einen Kilometer gerundet gesendet. «Aus Adresse ermitteln» sendet die Adresse an OpenStreetMap (Nominatim).',
+                locationHint: 'Optional. Die Prognose verwendet den auf etwa einen Kilometer gerundeten Standort. «Aus Adresse ermitteln» sendet Strasse, PLZ und Ort auch bei ausgeschalteter Karte an Nominatim.',
                 locationInvalid: 'Beide Koordinaten als Dezimalgrad angeben (Breite -90 bis 90, Länge -180 bis 180) oder beide leer lassen.',
                 egidInvalid: 'Die EGID ist eine ganze Zahl mit höchstens 9 Stellen.',
                 egidBadge: 'EGID {{egid}}',
@@ -5153,6 +5160,7 @@ export const de = {
         zevNote: 'Einige Messpunkte haben eine Photovoltaikanlage hinter dem Zähler. Für diese bedeutet Produktion den eingespeisten Überschuss, und die Quoten beschreiben die an den Anschlusspunkten ausgetauschte Energie, nicht den Eigenverbrauch der Anlage selbst.',
     },
     features: {
+        geocoding: 'Die automatische Geokodierung sendet Gebäudeadressen an OpenStreetMap (Nominatim).',
         title: 'Feature-Flags',
         description: 'Anwendungsfunktionen aktivieren oder deaktivieren.',
         loadError: 'Feature-Flags konnten nicht geladen werden.',
@@ -5176,7 +5184,7 @@ export const de = {
     },
     adminSystemSettings: {
         title: 'Systemeinstellungen',
-        description: 'Verwalten Sie globale Datumsformate, Feature-Flags, OAuth-Anbieter und MWST-Sätze an einem Ort.',
+        description: 'Gilt für alle Gemeinschaften.',
         tabs: {
             regional: {
                 label: 'Regionale Einstellungen',
@@ -5190,12 +5198,31 @@ export const de = {
             security: {
                 label: 'Sicherheit',
             },
+            privacy: {
+                label: 'Datenschutz',
+            },
             vat: {
                 label: 'MWST',
             },
             backup: {
                 label: 'Datensicherung',
             },
+        },
+        privacy: {
+            description: 'Dieser Hinweis ist öffentlich. Nennen Sie die verantwortliche Stelle, Kontaktdaten, Zwecke und Empfänger. Geben Sie bei Übermittlungen ins Ausland die Zielländer und gegebenenfalls Garantien oder Ausnahmen an.',
+            fallback: 'Nur Text, bis zu 4’000 Zeichen pro Sprache. Fehlt eine Übersetzung, prüft OpenZEV der Reihe nach Englisch, Deutsch, Französisch und Italienisch.',
+            tiles: 'Kartenkacheln für Gebäude',
+            tileDescription: 'Der Anbieter sieht die IP-Adresse und den Kartenausschnitt. Für OpenStreetMap beide Felder leer lassen.',
+            url: 'URL-Vorlage für Kartenkacheln',
+            urlHint: 'HTTPS mit {z}, {x} und {y}. Wer die Karte öffnet, sieht die URL. Keine geheimen Schlüssel eingeben.',
+            attribution: 'Quellenangabe für Kartenkacheln',
+            attributionHint: 'Quellenangabe des Anbieters als reiner Text.',
+            invalidUrl: 'Geben Sie eine gültige HTTPS-Vorlage mit {z}, {x} und {y} ein.',
+            missingCredit: 'Geben Sie die Quelle für diesen Anbieter an.',
+            resetTiles: 'OpenStreetMap verwenden',
+            loadError: 'Die Datenschutzeinstellungen konnten nicht geladen werden.',
+            saveError: 'Die Datenschutzeinstellungen konnten nicht gespeichert werden.',
+            saved: 'Datenschutzeinstellungen gespeichert.',
         },
         analyticsPrivacy: {
             title: 'Datenschutz bei Analysen',

@@ -3,6 +3,7 @@ import { useEffect, useMemo } from 'react'
 import { GeoJSON, MapContainer, TileLayer, useMap } from 'react-leaflet'
 import { useTranslation } from 'react-i18next'
 import type { Building, BuildingFootprint } from '../../types/api'
+import type { BuildingMapTiles } from '../../lib/api/zev'
 import { CHART_LOCAL } from '../../lib/chartTokens'
 
 export interface BuildingMapEntry {
@@ -59,6 +60,8 @@ export function countUnlocated(entries: BuildingMapEntry[]): number {
 
 const SWITZERLAND_CENTER: [number, number] = [46.8182, 8.2275]
 const DEFAULT_ZOOM = 7
+const OSM_CREDIT = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+
 function FitToGroups({ groups }: { groups: BuildingMapGroup[] }) {
     const map = useMap()
 
@@ -99,10 +102,11 @@ function bindGroupPopup(group: BuildingMapGroup, labels: { participants: string;
 
 interface BuildingsMapProps {
     buildings: Building[]
+    tiles: BuildingMapTiles
 }
 
 /** The participants page map (ADR 0012, amended): where the meters are, not where invoices go. */
-export function BuildingsMap({ buildings }: BuildingsMapProps) {
+export function BuildingsMap({ buildings, tiles }: BuildingsMapProps) {
     const { t } = useTranslation()
     const entries = useMemo(() => toMapEntries(buildings), [buildings])
     const groups = useMemo(() => groupBuildingsByFootprint(entries), [entries])
@@ -113,8 +117,13 @@ export function BuildingsMap({ buildings }: BuildingsMapProps) {
         return <p className="muted">{t('pages.participants.map.empty')}</p>
     }
 
+    // Leaflet inserts the attribution as HTML. Only the fixed copyright link may contain markup.
+    const credit = tiles.attribution.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
     return (
-        <div>
+        <div style={{ overflowWrap: 'anywhere' }}>
+            <p className="muted">
+                {t('pages.participants.map.tilePrivacy', { host: tiles.host })}
+            </p>
             <div style={{ height: '350px', borderRadius: '0.75rem', overflow: 'hidden' }}>
                 <MapContainer
                     center={SWITZERLAND_CENTER}
@@ -123,8 +132,9 @@ export function BuildingsMap({ buildings }: BuildingsMapProps) {
                     style={{ height: '100%', width: '100%' }}
                 >
                     <TileLayer
-                        url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
-                        attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                        url={tiles.url}
+                        referrerPolicy="origin"
+                        attribution={credit ? `${credit} | ${OSM_CREDIT}` : OSM_CREDIT}
                     />
                     <FitToGroups groups={groups} />
                     {groups.map((group) => (

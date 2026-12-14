@@ -21,7 +21,7 @@ from drf_spectacular.utils import extend_schema
 from config.ui_notices import UiNotice, notice_data
 from accounts.permissions import IsAdmin
 from accounts.throttling import ApiKeyRateThrottle, TransferArchiveThrottle
-from accounts.models import FeatureFlag, User
+from accounts.models import AppSettings, FeatureFlag, User
 from allocation.validity import period_window
 from metering.models import MeterReading, QuarantinedReading, SupplementaryReading, SupplementarySource
 from . import access, onboarding
@@ -1489,21 +1489,27 @@ class GridOperatorSuggestionView(APIView):
 
 
 class ParticipantGeocodingEnabledView(APIView):
-    """Whether ``FeatureFlag.PARTICIPANT_GEOCODING_ENABLED`` is on, for any
-    authenticated user.
+    """Report the flag to signed-in users and the active provider to map readers.
 
-    Mirrors ``feasibility.views.feasibility_calculator_enabled``: a minimal
-    boolean the frontend uses to decide whether to render the participant
-    map section at all, rather than rendering it and letting it come up
-    empty. That distinction matters here specifically — unlike the
-    feasibility calculator, a cached building footprint can still exist from
-    before the flag was turned off (``get_cached_building_footprint`` never
-    calls Nominatim and so is deliberately not gated, see ``zev.geocoding``),
-    so without this check the map would keep showing old data on a disabled
-    instance instead of visibly reflecting the setting.
+    A cached building outline can outlive the flag, so it cannot authorize tile requests.
     """
 
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        return Response({"enabled": FeatureFlag.is_enabled(FeatureFlag.PARTICIPANT_GEOCODING_ENABLED)})
+        enabled = FeatureFlag.is_enabled(FeatureFlag.PARTICIPANT_GEOCODING_ENABLED)
+        if not enabled or not (request.user.is_admin or access.viewable_zev_ids(request.user)):
+            return Response({"enabled": enabled})
+        settings = AppSettings.load()
+        try:
+            AppSettings.validate_map_tiles(settings.map_tile_url, settings.map_tile_attribution)
+        except DjangoValidationError:
+            # Even an invalid restored configuration must not redirect traffic to the default.
+            return Response({"enabled": enabled})
+        return Response({
+            "enabled": enabled,
+            "tiles": {
+                "url": settings.map_tile_url or AppSettings.DEFAULT_MAP_TILE_URL,
+                "attribution": settings.map_tile_attribution,
+            },
+        })

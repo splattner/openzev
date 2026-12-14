@@ -4,6 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { appLocale } from '../lib/dates'
+import { PrivacyNotice } from '../components/PrivacyNotice'
 
 import { groupItemsByCategory } from '../features/publicInvoice/grouping'
 import { paymentState } from '../features/invoices/invoiceStatus'
@@ -89,26 +90,18 @@ export function PublicInvoicePage() {
         new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(value))
 
     // The invoice's own language, like the page itself.
-    useDocumentTitle(!prefix || !secret || isError
+    const invalid = !prefix || !secret || isError
+    useDocumentTitle(invalid
         ? t('pages.publicInvoice.invalidTitle')
         : data ? t('pages.publicInvoice.title', { number: data.invoice_number }) : t('pages.publicInvoice.loading'))
 
-    if (!prefix || !secret || isError) {
+    if (invalid || isPending || !data) {
         return (
             <div className="center-screen">
                 <div className="card public-invoice-card">
-                    <h2>{t('pages.publicInvoice.invalidTitle')}</h2>
-                    <p className="muted">{t('pages.publicInvoice.invalidBody')}</p>
-                </div>
-            </div>
-        )
-    }
-
-    if (isPending || !data) {
-        return (
-            <div className="center-screen">
-                <div className="card public-invoice-card">
-                    <p className="muted">{t('pages.publicInvoice.loading')}</p>
+                    {invalid && <h2>{t('pages.publicInvoice.invalidTitle')}</h2>}
+                    <p className="muted">{t(invalid ? 'pages.publicInvoice.invalidBody' : 'pages.publicInvoice.loading')}</p>
+                    <PrivacyNotice />
                 </div>
             </div>
         )
@@ -222,6 +215,8 @@ export function PublicInvoicePage() {
                         ))}
                     </section>
                 )}
+
+                <PrivacyNotice language={language} />
 
                 <section className="public-invoice-more">
                     {linkRequested ? (

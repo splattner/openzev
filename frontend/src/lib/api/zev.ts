@@ -2,6 +2,7 @@ import type { MeteringReadingsDeletionResult } from '../../types/api'
 import type {
   Building,
   BuildingInput,
+  MapTiles,
   PvPlane,
   PvPlaneInput,
   GridOperatorList,
@@ -147,16 +148,19 @@ export async function downloadIssuedParticipantContractPdf(participantId: string
   downloadBlob(response.data as Blob, filename)
 }
 
-/**
- * Whether `FeatureFlag.PARTICIPANT_GEOCODING_ENABLED` is on — checked by any
- * authenticated role, mirroring `fetchFeasibilityCalculatorEnabled`. Off by
- * default; the participant map section is not rendered at all when this is
- * false, rather than rendered empty, since a previously cached building
- * footprint can still exist from before the flag was turned off (see #796).
- */
-export async function fetchParticipantGeocodingEnabled(): Promise<boolean> {
-  const { data } = await api.get<{ enabled: boolean }>('/zev/participants/geocoding-enabled/')
-  return data.enabled
+export type BuildingMapTiles = MapTiles & { host: string }
+
+/** Never guess a provider while settings are unavailable or the map is disabled. */
+export async function fetchBuildingMapTiles(): Promise<BuildingMapTiles | null> {
+  const { data } = await api.get<{ enabled: boolean; tiles?: MapTiles }>('/zev/participants/geocoding-enabled/')
+  const tiles = data.tiles
+  if (data.enabled !== true || !tiles?.url?.startsWith('https://') || typeof tiles.attribution !== 'string') return null
+  try {
+    const { host } = new URL(tiles.url.replace(/^https:\/\/\{s\}\./, 'https://'))
+    return { ...tiles, host }
+  } catch {
+    return null
+  }
 }
 
 export async function fetchGridOperators(): Promise<GridOperatorList> {

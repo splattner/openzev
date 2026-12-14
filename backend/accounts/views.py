@@ -626,15 +626,23 @@ def reset_password(request):
     return response
 
 
+@api_view(["GET"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def privacy_notice(request):
+    """Public even with expired cookies. Never create settings on an anonymous read."""
+    fields = AppSettings.PRIVACY_NOTICE_FIELDS
+    notices = AppSettings.objects.filter(pk=1).values(*fields.values()).first() or {}
+    return Response({lang: notices.get(field, "") for lang, field in fields.items()})
+
+
 @api_view(["GET", "PATCH"])
 @permission_classes([IsAuthenticated])
 def app_settings(request):
-    """Everyone reads the date formats; only admins read or write the MFA policy."""
-    settings_instance = AppSettings.load()
-
+    """Signed-in users read the date formats. Only admins read and write all settings."""
     if request.method == "GET":
         serializer_class = AppSettingsSerializer if request.user.is_admin else PublicAppSettingsSerializer
-        return Response(serializer_class(settings_instance).data)
+        return Response(serializer_class(AppSettings.load()).data)
 
     if not request.user.is_admin:
         record_audit_event(
@@ -647,6 +655,13 @@ def app_settings(request):
         )
         raise PermissionDenied("Only admins can update application settings.")
 
+    return _update_app_settings(request)
+
+
+@transaction.atomic
+def _update_app_settings(request):
+    # Serialize singleton saves so concurrent edits cannot restore an old provider.
+    settings_instance = AppSettings.load(for_update=True)
     settings_fields = [
         "date_format_short",
         "date_format_long",
@@ -658,6 +673,12 @@ def app_settings(request):
     before = {field: getattr(settings_instance, field) for field in settings_fields}
     serializer = AppSettingsSerializer(settings_instance, data=request.data, partial=True)
     serializer.is_valid(raise_exception=True)
+    # A tile URL can carry a provider key. Keep URLs and notice content out of audit history.
+    privacy_fields = ("map_tile_url", "map_tile_attribution", *AppSettings.PRIVACY_NOTICE_FIELDS.values())
+    changed = [
+        key for key in privacy_fields
+        if key in serializer.validated_data and serializer.validated_data[key] != getattr(settings_instance, key)
+    ]
     updated = serializer.save()
     after = {field: getattr(updated, field) for field in settings_fields}
     record_audit_event(
@@ -670,6 +691,7 @@ def app_settings(request):
         target_display="AppSettings",
         summary="Updated application settings.",
         changes=build_diff(before, after, settings_fields),
+        metadata={"changed_fields": changed} if changed else {},
     )
     return Response(serializer.data)
 

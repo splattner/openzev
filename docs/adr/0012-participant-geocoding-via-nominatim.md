@@ -64,3 +64,12 @@ The map shows buildings, not participants: what is geocoded is a building's addr
 (`zev.Building`), and participant billing addresses are no longer sent to Nominatim. The
 caching, the flag (`PARTICIPANT_GEOCODING_ENABLED`, key kept) and the Swiss-only assumption are
 unchanged. See `docs/specs/2026-10-buildings-and-sites.md` §7.7.
+
+## Clarification (#796)
+
+The flag gates automatic building lookup and the map. Managers and admins can
+request a separate lookup from the building form. The [public Nominatim policy](https://operations.osmfoundation.org/policies/nominatim/)
+excludes personal or confidential data and limits applications to one request per second.
+Changing the [tile provider](../specs/2026-03-admin-governance-and-settings.md#41-appsettings-global-singleton)
+only changes where browsers request tiles. OpenStreetMap still supplies the building
+outlines and retains its attribution alongside the provider's credit.

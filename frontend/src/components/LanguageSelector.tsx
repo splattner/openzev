@@ -1,4 +1,5 @@
 import { useTranslation } from 'react-i18next'
+import { APP_LANGUAGES } from '../lib/options'
 
 interface LanguageSelectorProps {
     variant?: 'sidebar' | 'menu'
@@ -14,7 +15,7 @@ export function LanguageSelector({ variant = 'sidebar' }: LanguageSelectorProps)
                 {t('common.language')}
             </label>
             <div className="language-selector-options">
-                {(['en', 'de', 'fr', 'it'] as const).map((lang) => (
+                {APP_LANGUAGES.map((lang) => (
                     <button
                         key={lang}
                         type="button"

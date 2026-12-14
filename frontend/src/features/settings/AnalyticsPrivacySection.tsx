@@ -1,9 +1,8 @@
 import { useEffect, useState, type FormEvent } from 'react'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { updateAppSettings } from '../../lib/api/auth'
 import { formatApiError } from '../../lib/api/errors'
-import { queryKeys } from '../../lib/api/queryKeys'
 import { useAppSettings } from '../../lib/appSettings'
 import { useToast } from '../../lib/toast'
 
@@ -15,8 +14,7 @@ import { useToast } from '../../lib/toast'
 export function AnalyticsPrivacySection() {
     const { t } = useTranslation()
     const { pushToast } = useToast()
-    const queryClient = useQueryClient()
-    const { settings } = useAppSettings()
+    const { settings, applySettings } = useAppSettings()
 
     const loaded = settings.analytics_min_participants_default !== undefined
     const floor = settings.analytics_min_participants_floor ?? 3
@@ -33,8 +31,7 @@ export function AnalyticsPrivacySection() {
     const save = useMutation({
         mutationFn: () => updateAppSettings({ analytics_min_participants_for_aggregate: parsed }),
         onSuccess: (data) => {
-            queryClient.setQueryData(queryKeys.auth.appSettings(), data)
-            pushToast(t('adminSystemSettings.analyticsPrivacy.saved'), 'success')
+            if (applySettings(data)) pushToast(t('adminSystemSettings.analyticsPrivacy.saved'), 'success')
         },
         onError: (error) => pushToast(formatApiError(error, t('adminSystemSettings.analyticsPrivacy.saveFailed')), 'error'),
     })

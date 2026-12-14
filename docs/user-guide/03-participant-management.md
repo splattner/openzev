@@ -121,7 +121,9 @@ Participants **cannot**:
 - Create tariffs or invoices
 
 Every participant gets an account when they are added; the onboarding link
-is how they first sign in to it. In **Account → Security**, they can choose a
+is how they first sign in to it. The invitation page shows the operator's
+[privacy notice](14-admin-console.md#privacy). After direct sign-in, choose
+**Open my account** when ready. In **Account → Security**, they can choose a
 password without entering an old one. Their chosen password survives changes
 to participant details and subsequent link sign-ins. Their email address remains
 manager-maintained on the participant record. The **Invitation** status icon shows that
@@ -286,14 +288,11 @@ metering point is flagged **Needs attention**. See
 
 ## Map
 
-The map shows the community's **buildings** — where the meters are, not where
-invoices go. It is **off by default**, because locating a building sends its
-address to the public OpenStreetMap Nominatim service. Participants' billing
-addresses are never sent. An admin turns it on
-under **Platform → Settings → Functions** (`participant_geocoding_enabled`).
-
-When it is on, the Participants page shows a small map with each
-[building](04-metering-points.md#buildings) outlined on OpenStreetMap. It's built from the building's address fields (street, postal code, city), assuming a Swiss address, and updates automatically whenever a building's address is added or changed.
+The map shows the community's [buildings](04-metering-points.md#buildings).
+An admin can enable it under **Platform → Settings → Functions**. It is off by default.
+When you add or change a building address, the enabled map looks up its outline
+using OpenStreetMap. Participants' billing addresses are never sent.
+See [Privacy](14-admin-console.md#privacy) for the data shared with external services.
 
 - Click an outline for the building's name, its address and the participants who currently hold its meters (or "No participant has meters here"). Two buildings at the same place share a single outline.
 - An address that can't be located (typo, incomplete, or simply not entered yet) is just left off the map — a note below it says how many buildings aren't shown. There's no manual pin-placement in this iteration.

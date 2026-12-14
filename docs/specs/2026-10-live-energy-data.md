@@ -274,6 +274,8 @@ coordinates rounded to **2 decimals** (~1 km); the precise values never leave th
 building's mapped outline from `geocode_building_footprint`): it saves nothing, the form saves the values like any
 other field, and it answers `400` when the address does not resolve to a mapped building and `429` for a
 second lookup by the same user within two seconds (Nominatim's usage policy).
+The form explains that this explicit lookup sends the building's street, postal code and city to
+OpenStreetMap Nominatim even with automatic map geocoding disabled. Typing coordinates needs no lookup.
 
 ### 4.4 Live samples (cache, not a model)
 

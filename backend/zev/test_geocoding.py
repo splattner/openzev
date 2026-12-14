@@ -215,7 +215,7 @@ class TestTriggerBuildingGeocodeIfAddressPresent:
 
 class TestGeocodingFeatureFlag:
     """``FeatureFlag.PARTICIPANT_GEOCODING_ENABLED`` is off by default (#796):
-    no building address should reach Nominatim, and no cache warm-up
+    no automatic lookup should reach Nominatim, and no cache warm-up
     should be enqueued, until an admin turns it on.
     """
 

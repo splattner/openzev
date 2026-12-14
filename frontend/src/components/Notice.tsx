@@ -8,6 +8,8 @@ export type NoticeProps = {
     children: ReactNode
     /** Override the default live-region role. */
     role?: 'alert' | 'status'
+    /** Public invoices use the document's language for the retry action. */
+    language?: string
     onRetry?: () => void
     isRetrying?: boolean
     /** Other actions beside the message (not a retry): an admin's way to undo what the notice reports. */
@@ -19,8 +21,8 @@ const NOTICE_CLASS: Record<NoticeTone, string> = {
     warning: 'warning-banner',
 }
 
-export function Notice({ tone, children, role, onRetry, isRetrying, actions }: NoticeProps) {
-    const { t } = useTranslation()
+export function Notice({ tone, children, role, language, onRetry, isRetrying, actions }: NoticeProps) {
+    const { t } = useTranslation(undefined, { lng: language })
     return (
         <div
             className={`${NOTICE_CLASS[tone]}${onRetry || actions ? ' notice--retry' : ''}`}

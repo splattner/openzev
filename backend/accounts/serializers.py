@@ -318,7 +318,7 @@ class PublicAppSettingsSerializer(serializers.ModelSerializer):
 
 
 class AppSettingsSerializer(serializers.ModelSerializer):
-    """Admin read and write serializer: date formats, the MFA policy and the analytics privacy threshold."""
+    """Admin read and write serializer for the global settings."""
 
     # What an empty ``analytics_min_participants_for_aggregate`` resolves to, and the lowest value
     # it may take, so the form can show both without knowing the environment.
@@ -336,6 +336,9 @@ class AppSettingsSerializer(serializers.ModelSerializer):
             "analytics_min_participants_for_aggregate",
             "analytics_min_participants_default",
             "analytics_min_participants_floor",
+            "map_tile_url",
+            "map_tile_attribution",
+            *AppSettings.PRIVACY_NOTICE_FIELDS.values(),
             "updated_at",
         ]
         read_only_fields = ["updated_at"]
@@ -349,6 +352,17 @@ class AppSettingsSerializer(serializers.ModelSerializer):
         from analytics.policy import AGGREGATE_FLOOR
 
         return AGGREGATE_FLOOR
+
+    def validate(self, attrs):
+        if "map_tile_url" in attrs or "map_tile_attribution" in attrs:
+            try:
+                AppSettings.validate_map_tiles(
+                    attrs.get("map_tile_url", getattr(self.instance, "map_tile_url", "")),
+                    attrs.get("map_tile_attribution", getattr(self.instance, "map_tile_attribution", "")),
+                )
+            except DjangoValidationError as exc:
+                raise serializers.ValidationError(exc.message_dict) from exc
+        return attrs
 
     def validate_mfa_required(self, value):
         # The model's clean() is not run by a DRF serializer; share its rules

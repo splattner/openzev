@@ -1,6 +1,8 @@
+import re
 import uuid
 from collections.abc import Callable
 from datetime import date, timedelta
+from urllib.parse import urlsplit
 
 from asgiref.sync import sync_to_async
 
@@ -11,7 +13,7 @@ from django.conf import settings
 from django.contrib.auth.models import AbstractUser, UserManager
 from django.contrib.auth.hashers import check_password, make_password
 from django.core.exceptions import ValidationError
-from django.core.validators import MaxValueValidator, MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator, URLValidator
 from django.db import connection, models, transaction
 from django.utils import timezone
 
@@ -513,9 +515,42 @@ class AppSettings(models.Model):
         validators=[MinValueValidator(AGGREGATE_FLOOR), MaxValueValidator(100)],
         help_text="Empty: the platform default.",
     )
+    map_tile_url = models.CharField(max_length=2048, blank=True, default="")
+    map_tile_attribution = models.CharField(max_length=250, blank=True, default="")
+    privacy_notice_en = models.TextField(max_length=4000, blank=True, default="")
+    privacy_notice_de = models.TextField(max_length=4000, blank=True, default="")
+    privacy_notice_fr = models.TextField(max_length=4000, blank=True, default="")
+    privacy_notice_it = models.TextField(max_length=4000, blank=True, default="")
     updated_at = models.DateTimeField(auto_now=True)
 
     MFA_POLICY_FIELDS = ("mfa_required", "mfa_grace_period_days")
+    PRIVACY_NOTICE_FIELDS = {lang: f"privacy_notice_{lang}" for lang in ("en", "de", "fr", "it")}
+    DEFAULT_MAP_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+
+    @staticmethod
+    def validate_map_tiles(url, attribution):
+        if not url and not attribution:
+            return
+        if not attribution.strip():
+            raise ValidationError({"map_tile_attribution": "Give the tile provider's attribution."})
+        # Check a concrete URL, never request it. Leaflet throws on unknown template variables.
+        invalid = ValidationError({"map_tile_url": "Enter an HTTPS tile URL with {z}, {x} and {y}."})
+        if not url.startswith("https://") or re.search(r'[\s\x00-\x1f\x7f\\<>"#]', url):
+            raise invalid
+        template = re.sub(r"^https://\{s\}\.", "https://a.", url)
+        if not all(token in template for token in ("{z}", "{x}", "{y}")):
+            raise invalid
+        sample = re.sub(r"\{[zxyr]\}", "1", template)
+        if "{" in sample or "}" in sample:
+            raise invalid
+        try:
+            parts = urlsplit(template)
+            port = parts.port
+            URLValidator(schemes=["https"])(sample)
+        except (ValueError, ValidationError) as exc:
+            raise invalid from exc
+        if port == 0 or "@" in parts.netloc or "{" in parts.netloc:
+            raise invalid
 
     @staticmethod
     def validate_mfa_required(required):
@@ -534,6 +569,7 @@ class AppSettings(models.Model):
     def clean(self):
         super().clean()
         self.mfa_required = self.validate_mfa_required(self.mfa_required)
+        self.validate_map_tiles(self.map_tile_url, self.map_tile_attribution)
 
     def save(self, *args, **kwargs):
         self.pk = 1
@@ -547,16 +583,9 @@ class AppSettings(models.Model):
         super().save(*args, **kwargs)
 
     @classmethod
-    def load(cls):
-        obj, _ = cls.objects.get_or_create(
-            pk=1,
-            defaults={
-                "singleton_enforcer": True,
-                "date_format_short": cls.SHORT_DATE_DD_MM_YYYY,
-                "date_format_long": cls.LONG_DATE_D_MMMM_YYYY,
-                "date_time_format": cls.DATETIME_DD_MM_YYYY_HH_MM,
-            },
-        )
+    def load(cls, *, for_update=False):
+        rows = cls.objects.select_for_update() if for_update else cls.objects
+        obj, _ = rows.get_or_create(pk=1)
         return obj
 
     def __str__(self):

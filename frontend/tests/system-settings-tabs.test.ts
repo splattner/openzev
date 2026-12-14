@@ -1,15 +1,16 @@
 import { act, createElement } from 'react'
-import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MemoryRouter, useLocation } from 'react-router-dom'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { MantineProvider } from '@mantine/core'
+import { useLocation } from 'react-router-dom'
+import type { QueryClient } from '@tanstack/react-query'
 import { AdminSystemSettingsPage } from '../src/pages/AdminSystemSettingsPage'
+import { updateAppSettings } from '../src/lib/api/auth'
+import { renderWithDataRouter, setInputValue } from './helpers/render'
+import { waitForCondition } from './helpers/waitForCondition'
 
 const flagApi = vi.hoisted(() => ({ fetchFeatureFlags: vi.fn(), updateFeatureFlag: vi.fn() }))
 
 vi.mock('react-i18next', () => ({
-    useTranslation: () => ({ t: (key: string, options?: Record<string, unknown>) => (options?.variable ? `${key}:${options.variable}` : key) }),
+    useTranslation: () => ({ i18n: { language: 'en' }, t: (key: string, options?: Record<string, unknown>) => (options?.variable ? `${key}:${options.variable}` : key) }),
 }))
 vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast: vi.fn() }) }))
 vi.mock('../src/lib/api/auth', () => ({
@@ -33,9 +34,13 @@ vi.mock('../src/lib/appSettings', async (importOriginal) => {
                 date_time_format: 'dd.MM.yyyy HH:mm',
                 mfa_required: false,
                 mfa_grace_period_days: 14,
+                privacy_notice_en: 'Original',
+                map_tile_url: '',
+                map_tile_attribution: '',
                 updated_at: '2026-01-01T00:00:00Z',
             },
             isLoading: false,
+            applySettings: () => true,
         }),
     }
 })
@@ -60,17 +65,8 @@ beforeEach(() => flagApi.fetchFeatureFlags.mockResolvedValue([]))
 afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
 
 async function render(url: string) {
-    const container = document.createElement('div')
-    document.body.append(container)
-    const root = createRoot(container)
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+    const { client, container } = await renderWithDataRouter(createElement(RoutedPage), cleanups, [url])
     lastClient = client
-    cleanups.push(() => { act(() => root.unmount()); client.clear(); container.remove() })
-    await act(async () => root.render(
-        createElement(QueryClientProvider, { client },
-            createElement(MantineProvider, null,
-                createElement(MemoryRouter, { initialEntries: [url] }, createElement(RoutedPage)))),
-    ))
     // Let the empty feature-flag / OAuth queries settle.
     for (let i = 0; i < 20 && !container.querySelector('form'); i++) {
         await act(async () => { await new Promise((resolve) => setTimeout(resolve, 50)) })
@@ -96,7 +92,7 @@ describe('system settings tab strip', () => {
         expect(list).not.toBeNull()
         expect(list!.closest('section')).toBeNull()
         const tabs = container.querySelectorAll('[role="tab"]')
-        expect(tabs).toHaveLength(6)
+        expect(tabs).toHaveLength(7)
         for (const tabElement of Array.from(tabs)) {
             expect(tabElement.classList.contains('app-tabs-tab')).toBe(true)
             const panel = container.querySelector(`#${tabElement.getAttribute('aria-controls')}`)
@@ -104,7 +100,7 @@ describe('system settings tab strip', () => {
         }
         // Inactive panels render as empty shells (Mantine hides panel content
         // for inactive tabs in the test env); only the active panel has content.
-        expect(container.querySelectorAll('[role="tabpanel"]')).toHaveLength(6)
+        expect(container.querySelectorAll('[role="tabpanel"]')).toHaveLength(7)
         expect(tab(container, 'regional').hasAttribute('data-active')).toBe(true)
         expect(activePanel(container).textContent).toContain('adminSystemSettings.regional.title')
     })
@@ -126,6 +122,70 @@ describe('system settings tab strip', () => {
         const container = await render('/admin/system-settings?tab=backup')
         expect(tab(container, 'backup').hasAttribute('data-active')).toBe(true)
         expect(activePanel(container).textContent).toContain('backup-stub')
+    })
+
+    it('edits four public translations and saves only changed privacy settings', async () => {
+        const container = await render('/admin/system-settings?tab=privacy')
+        const notices = activePanel(container).querySelectorAll('textarea')
+        expect(Array.from(notices, el => el.lang)).toEqual(['en', 'de', 'fr', 'it'])
+        expect(notices[0].value).toBe('Original')
+        const url = container.querySelector<HTMLInputElement>('[name="map_tile_url"]')!
+        const credit = container.querySelector<HTMLInputElement>('[name="map_tile_attribution"]')!
+        const save = container.querySelector<HTMLButtonElement>('button[type="submit"]')!
+        expect(save.disabled).toBe(true)
+        const template = 'https://{s}.tiles.example.org/{z}/{x}/{y}{r}.png'
+        await act(async () => setInputValue(url, template))
+        expect(credit.required).toBe(true)
+        await act(async () => {
+            setInputValue(credit, 'Provider')
+            Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(notices[2], 'Texte')
+            notices[2].dispatchEvent(new Event('input', { bubbles: true }))
+        })
+        const invalidate = vi.spyOn(lastClient, 'invalidateQueries')
+        await act(async () => save.click())
+        expect(vi.mocked(updateAppSettings).mock.calls.at(-1)?.[0]).toEqual({
+            privacy_notice_fr: 'Texte', map_tile_url: template, map_tile_attribution: 'Provider',
+        })
+        expect(invalidate).toHaveBeenCalledWith({ queryKey: ['public', 'privacy-notice'] })
+        expect(invalidate).toHaveBeenCalledWith({ queryKey: ['zev', 'building-map-tiles'] })
+    })
+
+    it.each([
+        ['map_tile_url', 'invalidUrl'],
+        ['map_tile_attribution', 'missingCredit'],
+    ])('links the localized error to %s and resets the provider pair', async (field, message) => {
+        const container = await render('/admin/system-settings?tab=privacy')
+        const input = (name: string) => container.querySelector<HTMLInputElement>(`[name="${name}"]`)!
+        const save = container.querySelector<HTMLButtonElement>('button[type="submit"]')!
+        vi.mocked(updateAppSettings).mockRejectedValueOnce({
+            isAxiosError: true, response: { data: { [field]: ['Server error'] } },
+        })
+        await act(async () => {
+            setInputValue(input('map_tile_url'), 'https://tiles.example.org/{z}/{x}/{y}')
+            setInputValue(input('map_tile_attribution'), 'Custom')
+        })
+        await act(async () => save.click())
+        await waitForCondition(() => input(field).getAttribute('aria-invalid') === 'true', 'tile field error')
+        const hint = input(field).getAttribute('aria-describedby')
+        expect(container.querySelector(`#${hint}`)?.textContent).toBe(`adminSystemSettings.privacy.${message}`)
+        const reset = Array.from(container.querySelectorAll('button')).find(b => b.textContent === 'adminSystemSettings.privacy.resetTiles')!
+        await act(async () => reset.click())
+        expect(input('map_tile_url').value).toBe('')
+        expect(input('map_tile_attribution').value).toBe('')
+        expect(save.disabled).toBe(true)
+    })
+
+    it('asks before a tab switch discards privacy edits', async () => {
+        const container = await render('/admin/system-settings?tab=privacy')
+        const credit = container.querySelector<HTMLInputElement>('[name="map_tile_attribution"]')!
+        await act(async () => setInputValue(credit, 'Provider'))
+        await act(async () => tab(container, 'features').click())
+        await act(async () => container.querySelector<HTMLButtonElement>('[role="dialog"] .button-secondary')!.click())
+        expect(activePanel(container).contains(credit)).toBe(true)
+        expect(credit.value).toBe('Provider')
+        await act(async () => tab(container, 'features').click())
+        await act(async () => container.querySelector<HTMLButtonElement>('[role="dialog"] .button-danger')!.click())
+        expect(activePanel(container).textContent).toContain('features.title')
     })
 
     it('retains unrelated parameters and hash when changing tabs or returning to the default', async () => {
@@ -182,6 +242,7 @@ describe('the Functions tab', () => {
             ['auth', 'feature-flags'], ['auth', 'system-health'], ['metering', 'supplementary-eligible'],
             ['metering', 'supplementary-sources'], ['metering', 'points'],
             ['feasibility', 'enabled'], ['live', 'enabled'],
+            ['zev', 'building-map-tiles'],
         ]) {
             expect(keys, expected.join('/')).toContain(JSON.stringify(expected))
         }

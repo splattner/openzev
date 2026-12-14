@@ -35,6 +35,7 @@ import { FormModal } from '../components/FormModal'
 import { BackupSettingsSection } from '../features/backups/BackupSettingsSection'
 import { AnalyticsPrivacySection } from '../features/settings/AnalyticsPrivacySection'
 import { MfaPolicySection } from '../features/settings/MfaPolicySection'
+import { PrivacySettingsSection } from '../features/settings/PrivacySettingsSection'
 import { VatSettingsSection } from '../features/settings/VatSettingsSection'
 import { PageHeader } from '../components/PageHeader'
 import { FormModalCancelButton } from '../components/FormModalFooter'
@@ -42,7 +43,7 @@ import { Notice } from '../components/Notice'
 import { PageSkeleton } from '../components/PageSkeleton'
 import { EmptyState } from '../components/EmptyState'
 
-type SystemSettingsTab = 'regional' | 'features' | 'oauth' | 'security' | 'vat' | 'backup'
+type SystemSettingsTab = 'regional' | 'features' | 'oauth' | 'security' | 'privacy' | 'vat' | 'backup'
 
 const EMPTY_OAUTH_FORM: OAuthProviderConfigInput = {
     name: '',
@@ -59,7 +60,7 @@ const EMPTY_OAUTH_FORM: OAuthProviderConfigInput = {
     trust_missing_email_verified: false,
 }
 
-const TAB_ORDER: SystemSettingsTab[] = ['regional', 'features', 'oauth', 'security', 'vat', 'backup']
+const TAB_ORDER: SystemSettingsTab[] = ['regional', 'features', 'oauth', 'security', 'privacy', 'vat', 'backup']
 
 function getValidTab(value: string | null): SystemSettingsTab {
     return TAB_ORDER.includes(value as SystemSettingsTab) ? (value as SystemSettingsTab) : 'regional'
@@ -70,7 +71,7 @@ export function AdminSystemSettingsPage() {
     const { searchParams, updateParams } = usePageNavigation()
     const queryClient = useQueryClient()
     const { pushToast } = useToast()
-    const { settings, isLoading: appSettingsLoading } = useAppSettings()
+    const { settings, isLoading: appSettingsLoading, applySettings } = useAppSettings()
     const { dialog, confirm, handleConfirm, handleCancel, isLoading: dialogLoading } = useConfirmDialog()
 
     const activeTab = getValidTab(searchParams.get('tab'))
@@ -107,8 +108,7 @@ export function AdminSystemSettingsPage() {
     const saveRegionalMutation = useMutation({
         mutationFn: updateAppSettings,
         onSuccess: (data) => {
-            queryClient.setQueryData(queryKeys.auth.appSettings(), data)
-            pushToast(t('adminSystemSettings.regional.updated'), 'success')
+            if (applySettings(data)) pushToast(t('adminSystemSettings.regional.updated'), 'success')
         },
         onError: () => pushToast(t('adminSystemSettings.regional.updateFailed'), 'error'),
     })
@@ -117,6 +117,7 @@ export function AdminSystemSettingsPage() {
         mutationFn: ({ id, enabled }: { id: number; enabled: boolean }) => updateFeatureFlag(id, { enabled }),
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: queryKeys.auth.featureFlags() })
+            void queryClient.invalidateQueries({ queryKey: queryKeys.zev.buildingMapTiles() })
             // A flag decides what the shell offers and what the health tab reports; the energy data
             // flag in particular drives the eligibility check, the sources and the meters' status chip.
             void queryClient.invalidateQueries({ queryKey: queryKeys.feasibility.enabled() })
@@ -270,6 +271,7 @@ export function AdminSystemSettingsPage() {
                     <AppTabs.Tab value="features">{t('adminSystemSettings.tabs.features.label')}</AppTabs.Tab>
                     <AppTabs.Tab value="oauth">{t('adminSystemSettings.tabs.oauth.label')}</AppTabs.Tab>
                     <AppTabs.Tab value="security">{t('adminSystemSettings.tabs.security.label')}</AppTabs.Tab>
+                    <AppTabs.Tab value="privacy">{t('adminSystemSettings.tabs.privacy.label')}</AppTabs.Tab>
                     <AppTabs.Tab value="vat">{t('adminSystemSettings.tabs.vat.label')}</AppTabs.Tab>
                     <AppTabs.Tab value="backup">{t('adminSystemSettings.tabs.backup.label')}</AppTabs.Tab>
                 </AppTabs.List>
@@ -365,6 +367,10 @@ export function AdminSystemSettingsPage() {
                     </div>
                 </AppTabs.Panel>
 
+                <AppTabs.Panel value="privacy">
+                    <PrivacySettingsSection confirm={confirm} />
+                </AppTabs.Panel>
+
                 <AppTabs.Panel value="features">
                 <section className="card">
                     <div className="settings-intro mb-1">
@@ -395,7 +401,9 @@ export function AdminSystemSettingsPage() {
                                         <tr key={flag.id}>
                                             <td><code>{flag.name}</code></td>
                                             <td>
-                                                {flag.description || <span className="muted">—</span>}
+                                                {flag.name === 'participant_geocoding_enabled'
+                                                    ? t('features.geocoding')
+                                                    : flag.description || <span className="muted">—</span>}
                                                 {flag.controlled_by_env ? (
                                                     <small className="muted feature-flag-note">
                                                         {t('features.controlledByEnv', { variable: `FEATURE_${flag.name.toUpperCase()}` })}
