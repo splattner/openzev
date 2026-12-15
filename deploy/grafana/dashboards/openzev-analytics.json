@@ -224,6 +224,7 @@
       "id": 3,
       "type": "timeseries",
       "title": "Hourly consumption: local vs grid (kWh)",
+      "timeFrom": "7d",
       "datasource": {
         "type": "yesoreyeram-infinity-datasource",
         "uid": "openzev"

@@ -136,14 +136,22 @@ ZEV (or a participant leaves), the token stops working.
    and set its `baseUrl` variable to your address, or provision the whole
    `deploy/grafana/` folder.
 
-The example shows self-sufficiency per month, consumption per participant and month,
-and local versus grid energy per hour. For your own panels use a query of type **JSON**,
-source **URL**, **Root selector** `results`, the URL
-`https://your-openzev.example.com/api/v1/analytics/series/` and these parameters:
+The monthly charts for self-sufficiency and consumption per participant follow the
+dashboard range. The hourly chart compares local and grid energy over the **last 7 days**.
+If you set both dates explicitly, all three charts use that range. The [hourly limit](#limits)
+is **100 days**, including both dates.
+
+To update an imported dashboard, set the hourly panel's **Query options → Relative time**
+to `7d`. For a provisioned dashboard, add `"timeFrom": "7d"` to panel 3 in the source JSON.
+
+For your own panels, use query type **JSON**, source **URL** and **Root selector** `results`.
+Query `https://your-openzev.example.com/api/v1/analytics/series/` with
 `from` = `${__from:date:YYYY-MM-DD}`, `to` = `${__to:date:YYYY-MM-DD}`, plus
-`granularity`, `group_by` and `direction`. Map `bucket_start` as a **Timestamp** column
-and the kWh columns as **Number** columns. To draw one line per participant, add the
-*Partition by values* transformation on `participant`.
+`granularity`, `group_by` and `direction`. Grafana formats dates in your browser's time
+zone. OpenZEV reads them as Swiss dates.
+
+Map `bucket_start` as a **Timestamp** column and the kWh columns as **Number** columns.
+For one line per participant, apply *Partition by values* to `participant`.
 
 ### Grafana on the database (not supported)
 
