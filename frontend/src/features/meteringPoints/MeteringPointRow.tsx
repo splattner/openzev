@@ -25,6 +25,7 @@ import { formatDateTime, formatShortDate } from '../../lib/appSettings'
 import { formatBusinessIsoDate } from '../../lib/dates'
 import { formatNumber } from '../../lib/numbers'
 import type { AppSettings, MeteringPoint, MeteringPointAssignment } from '../../types/api'
+import type { MeteringPointSelection } from './useMeteringPointBulk'
 import {
   assignmentStateSortOrder,
   getAssignmentState,
@@ -48,6 +49,7 @@ export const METER_TYPE_ICON: Record<MeteringPoint['meter_type'], IconDefinition
 
 type MeteringPointRowProps = {
   point: MeteringPoint
+  selection?: MeteringPointSelection
   assignments: MeteringPointAssignment[]
   participantNameById: Map<string, string>
   settings: AppSettings
@@ -81,6 +83,7 @@ type MeteringPointRowProps = {
  */
 export function MeteringPointRow({
   point,
+  selection,
   assignments,
   participantNameById,
   settings,
@@ -299,6 +302,16 @@ export function MeteringPointRow({
         <td role="cell" className="metering-point-title">
           <div className="metering-point-id">
             <span className="metering-point-id-main">
+              {canWrite && selection && (
+                <input
+                  className="metering-point-select"
+                  type="checkbox"
+                  aria-label={t('pages.meteringPoints.bulk.select', { meterId: point.meter_id })}
+                  checked={selection.selected.has(point.id)}
+                  disabled={selection.isPending}
+                  onChange={() => selection.toggle(point.id)}
+                />
+              )}
               <span className="metering-point-type" role="img" aria-label={typeLabel} title={typeLabel}>
                 <FontAwesomeIcon icon={METER_TYPE_ICON[point.meter_type]} fixedWidth />
               </span>

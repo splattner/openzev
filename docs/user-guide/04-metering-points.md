@@ -53,6 +53,29 @@ actions and details remain available:
 
 ![Inactive metering point](screenshots/04c-metering-point-inactive.png)
 
+## Bulk meter actions
+
+Managers and admins can update meters and export the selected community’s
+inventory. In a disabled community only admins can do this.
+
+1. Filter the list. Tick individual rows or choose **Select all visible meters**
+   across buildings. Hiding a row removes it from the selection.
+2. Choose **Activate** or **Deactivate**. Check the count and confirm.
+   Meters already in the requested state are skipped.
+3. If updates fail, review the reasons beside the meter IDs. Successful changes
+   are saved. Failed meters still visible stay selected for retry.
+
+Inactive meters drop out of live data and production forecasts. Assignments
+and billing stay unchanged. To stop billing, [end the assignment](#decommissioning-a-meter).
+
+**Export CSV** downloads every visible meter in list order, regardless of
+selection. It includes ID, type, status, location, current holder, assignment
+dates and allocation mode. Use **Retry** if required data could not load.
+
+If Excel shows one column, import via **Data → From Text/CSV** and select
+UTF-8 and comma. Import text fields as text. Saving and reopening a CSV
+can remove protection against spreadsheet formulas.
+
 ## Metering Point Types
 
 OpenZEV supports three metering point types:
@@ -135,9 +158,8 @@ create or edit a meter, or create meters through the community setup wizard.
 If an SDAT import reports an ambiguous ID in older data, ask an administrator
 to reconcile the conflicting IDs before retrying the import.
 
-> **Tip:** **Active** only tracks whether a meter is in inventory; on its own
-> it does not affect billing. To *stop billing* a meter, end its assignment
-> instead — see [Decommissioning a Meter](#decommissioning-a-meter).
+> **Tip:** To stop billing a meter, [end its assignment](#decommissioning-a-meter).
+> Deactivating it leaves billing unchanged.
 
 ## Generation behind the meter
 

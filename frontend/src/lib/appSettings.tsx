@@ -172,7 +172,7 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
     const value = useMemo<AppSettingsContextValue>(
         () => ({
             settings: settingsQuery.data ?? DEFAULT_APP_SETTINGS,
-            isLoading: isAuthenticated ? settingsQuery.isLoading : false,
+            isLoading: isAuthenticated ? settingsQuery.isPending : false,
             isError: isAuthenticated ? settingsQuery.isError : false,
             // Every PATCH returns admin-only fields. Ignore late saves after a session change.
             applySettings(data) {
@@ -181,7 +181,7 @@ export function AppSettingsProvider({ children }: { children: ReactNode }) {
                 return true
             },
         }),
-        [isAuthenticated, isCurrentSession, queryClient, settingsQuery.data, settingsQuery.isLoading, settingsQuery.isError],
+        [isAuthenticated, isCurrentSession, queryClient, settingsQuery.data, settingsQuery.isPending, settingsQuery.isError],
     )
 
     return <AppSettingsContext.Provider value={value}>{children}</AppSettingsContext.Provider>

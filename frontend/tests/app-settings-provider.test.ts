@@ -1,7 +1,7 @@
 import { act, createElement, useEffect } from 'react'
 import { createRoot } from 'react-dom/client'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { fetchAppSettings, fetchSystemHealth } from '../src/lib/api/auth'
 import { queryKeys } from '../src/lib/api/queryKeys'
 import { AppSettingsProvider, useAppSettings } from '../src/lib/appSettings'
@@ -67,6 +67,21 @@ describe('AppSettingsProvider', () => {
         act(() => { client.setQueryData(key, incoming) })
         expect(applySettings(admin)).toBe(false)
         expect(client.getQueryData(key)).toEqual(incoming)
+    })
+
+    it('keeps fallback date settings in the loading state while the first request is paused', async () => {
+        onlineManager.setOnline(false)
+        try {
+            const { context } = await mountProvider()
+            expect(context().isLoading).toBe(true)
+            expect(fetchAppSettings).not.toHaveBeenCalled()
+            vi.mocked(fetchAppSettings).mockResolvedValueOnce(POLICY)
+            await act(async () => { onlineManager.setOnline(true) })
+            await waitForCondition(() => !context().isLoading, 'settings after reconnect')
+            expect(context().settings).toEqual(POLICY)
+        } finally {
+            onlineManager.setOnline(true)
+        }
     })
 
     it('exposes an authenticated fetch failure and recovers after a successful refetch', async () => {

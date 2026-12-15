@@ -12,7 +12,6 @@ import { MeteringPointsList } from '../features/meteringPoints/MeteringPointsLis
 import { MeteringPointFormModal } from '../features/meteringPoints/MeteringPointFormModal'
 import { BuildingFormModal } from '../features/zev/BuildingFormModal'
 import { BuildingHeader } from '../features/meteringPoints/BuildingHeader'
-import { groupMeteringPointsByBuilding } from '../features/meteringPoints/useMeteringPointForms'
 import { MeteringPointsToolbar } from '../features/meteringPoints/MeteringPointsToolbar'
 import { useMeteringPointActions } from '../features/meteringPoints/useMeteringPointActions'
 import { PvPlanesDialog } from '../features/meteringPoints/PvPlanesDialog'
@@ -127,6 +126,9 @@ function MeteringPointsView({ canWrite, canDeleteData }: { canWrite: boolean; ca
         assignParticipants,
         filteredAssignmentsByMeteringPoint,
         meteringPoints,
+        groups,
+        bulk,
+        inventoryExport,
         scopedMeteringPoints,
         activeCount,
         inactiveCount,
@@ -147,11 +149,6 @@ function MeteringPointsView({ canWrite, canDeleteData }: { canWrite: boolean; ca
         canDeleteData,
     })
 
-    // Every building is a group with the same header, one or several. A role that has no buildings loaded
-    // (participants), or a community whose buildings have not arrived yet, gets one plain list.
-    const groups = isManagedScope && buildings.length > 0
-        ? groupMeteringPointsByBuilding(buildings, meteringPoints, { filtersActive: hasFilters })
-        : null
     // An empty building still shows its header, so the page is not "empty".
     const hasGroups = !!groups && groups.length > 0
 
@@ -210,6 +207,8 @@ function MeteringPointsView({ canWrite, canDeleteData }: { canWrite: boolean; ca
                     onChangeTypeFilter={setTypeFilter}
                     onOpenCreateModal={openCreateMpModal}
                     onOpenCreateBuildingModal={openCreateBuildingModal}
+                    bulk={bulk}
+                    inventoryExport={inventoryExport}
                 />
                 {isManagedScope && (
                     <BuildingFormModal
@@ -266,6 +265,7 @@ function MeteringPointsView({ canWrite, canDeleteData }: { canWrite: boolean; ca
                     <MeteringPointsList
                         settings={settings}
                         meteringPoints={meteringPoints}
+                        selection={bulk}
                         sort={sort}
                         onChangeSort={setSort}
                         assignmentsAvailable={assignmentsQuery.data !== undefined}

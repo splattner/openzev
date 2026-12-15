@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { FormModal } from '../../components/FormModal'
 import { FormModalFooter } from '../../components/FormModalFooter'
 import { CivilDateInput } from '../../components/CivilDateInput'
+import { formatParticipantName } from '../../lib/participantFormat'
 import type { MeteringPointAssignmentInput, Participant } from '../../types/api'
 
 type MeteringAssignmentFormModalProps = {
@@ -55,7 +56,7 @@ export function MeteringAssignmentFormModal({
             <option value="">{t('pages.meteringPoints.assignForm.selectParticipant')}</option>
             {participants.map((participant) => (
               <option key={participant.id} value={participant.id}>
-                {participant.first_name} {participant.last_name}
+                {formatParticipantName(participant)}
               </option>
             ))}
           </select>

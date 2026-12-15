@@ -4,6 +4,8 @@ import {
   downloadParticipantContractPdf,
   fetchMeteringPointAssignments,
   fetchMeteringPoints,
+  updateMeteringPoint,
+  updateMeteringPointStatus,
 } from '../src/lib/api/zev'
 import { api } from '../src/lib/api/client'
 
@@ -57,6 +59,31 @@ describe('zev api module', () => {
 
     const result = await fetchMeteringPoints('zev-1')
     expect(result).toEqual([{ id: 'mp-1' }])
+  })
+
+  it('limits a status-only PATCH to the selected ZEV without moving the point', async () => {
+    apiMock.onPatch('/zev/metering-points/mp-1/').reply(200, { id: 'mp-1', is_active: false })
+    await updateMeteringPointStatus('mp-1', 'zev-1', false)
+    expect(apiMock.history.patch).toHaveLength(1)
+    expect(apiMock.history.patch[0].params).toEqual({ zev_id: 'zev-1' })
+    expect(JSON.parse(apiMock.history.patch[0].data)).toEqual({ is_active: false })
+  })
+
+  it('refreshes expired credentials without replaying a bulk status PATCH', async () => {
+    apiMock.onPatch('/zev/metering-points/mp-1/').replyOnce(401).onPatch().reply(200)
+    apiMock.onPost('/auth/token/refresh/').reply(200)
+    await expect(updateMeteringPointStatus('mp-1', 'zev-1', true)).rejects.toMatchObject({ response: { status: 401 } })
+    expect(apiMock.history.patch).toHaveLength(1)
+    expect(apiMock.history.post).toHaveLength(1)
+    await updateMeteringPointStatus('mp-2', 'zev-1', true)
+    expect(apiMock.history.patch.map(request => request.url)).toEqual(['/zev/metering-points/mp-1/', '/zev/metering-points/mp-2/'])
+  })
+
+  it('retains normal authentication retries for the individual point editor', async () => {
+    apiMock.onPatch('/zev/metering-points/mp-1/').replyOnce(401).onPatch().reply(200, { id: 'mp-1' })
+    apiMock.onPost('/auth/token/refresh/').reply(200)
+    await expect(updateMeteringPoint('mp-1', { location_description: 'Garden' })).resolves.toEqual({ id: 'mp-1' })
+    expect(apiMock.history.patch).toHaveLength(2)
   })
 
   it('downloads participant contract and revokes generated object URL', async () => {

@@ -1266,6 +1266,8 @@ contracts are unchanged.
 - Metering points (`features/meteringPoints/*`): buildings are sheets, meters
   are rows. Named issues sit beside the affected facts. Expanded rows show
   data-health details. Only management readers get links to Data quality.
+  - [Inventory actions](2026-03-metering-point-management.md#71-filtered-inventory-actions-626)
+    sit below the filters. Row checkboxes precede the type icon in the first cell.
   - **Building sheet** (`.metering-sheet` + `.building-group`; one per building, for one
     building as for several): a plain header on the sheet with a hairline below it
     (`BuildingHeader`) with the name, address, EGID and landowners, without a decorative icon.

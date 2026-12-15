@@ -196,6 +196,13 @@ export async function updateMeteringPoint(id: string, payload: Partial<MeteringP
   return data
 }
 
+export async function updateMeteringPointStatus(id: string, zevId: string, isActive: boolean): Promise<void> {
+  await api.patch(`/zev/metering-points/${id}/`, { is_active: isActive }, {
+    params: { zev_id: zevId },
+    skipAuthReplay: true,
+  })
+}
+
 export async function deleteMeteringPoint(id: string): Promise<void> {
   await api.delete(`/zev/metering-points/${id}/`)
 }
