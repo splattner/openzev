@@ -2585,6 +2585,10 @@ invoice files and export ZIPs. Use the authenticated API for downloads.</p>
 <h3 id="5-create-the-first-admin-account">5. Create the first admin account<a class="headerlink" href="#5-create-the-first-admin-account" title="Permanent link">&para;</a></h3>
 <p>See <a href="#creating-the-first-admin-account">Creating the first admin account</a> below.</p>
 <h3 id="6-back-up-and-update">6. Back up and update<a class="headerlink" href="#6-back-up-and-update" title="Permanent link">&para;</a></h3>
+<p><strong>Production requires PostgreSQL.</strong> With <code>DEBUG=False</code>, set <code>DATABASE_URL</code> to
+a <code>postgres://</code> or <code>postgresql://</code> URL before upgrading. Compose sets this
+automatically. For Helm, use <code>database.url</code> or the existing database secret.
+Both application images now omit the MySQL driver.</p>
 <blockquote>
 <p><strong>Credential-provenance upgrade:</strong> when upgrading across <code>accounts.0028</code>/<code>0029</code>,
 use the <a href="https://github.com/splattner/openzev/blob/main/docs/credential-provenance-upgrade.md">maintenance rollout</a> instead of
