@@ -90,6 +90,7 @@ const appRoutes = (
         >
           <Route index element={<HomePage />} />
           <Route path="dashboard" element={<ProtectedRoute allowedRoles={ACTIVE_SCOPE}><DashboardPage /></ProtectedRoute>} />
+          <Route path="analysis" element={<ProtectedRoute allowedRoles={ACTIVE_SCOPE}><AliasNavigate to="/dashboard?tab=analysis" /></ProtectedRoute>} />
           <Route path="my-energy" element={<ProtectedRoute allowedRoles={ACTIVE_SCOPE}><MyEnergyPage /></ProtectedRoute>} />
           {/* The former "Live" page, kept for bookmarks and the Home Assistant docs. */}
           <Route path="live" element={<AliasNavigate to="/my-energy" />} />

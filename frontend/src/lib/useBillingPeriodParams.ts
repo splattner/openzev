@@ -17,7 +17,7 @@ type BillingPeriodParamsPolicy = {
     /** False until the consumer has the scope/interval data it needs. */
     ready: boolean
     scopeId: string
-    fallback: 'current' | 'previous-complete'
+    fallback: 'current' | 'previous-complete' | BillingRange
     /** URL ranges are bounded by community start, never today's aligned floor. */
     minimumRangeStart?: string | null
     /** Only the default period is bounded by this aligned range. */
@@ -73,9 +73,9 @@ export function useBillingPeriodParams({
     const [resolvedContext, setResolvedContext] = useState<string | null>(() => ready ? context : null)
     const scopeChanged = ready && resolvedContext !== null && resolvedContext !== context
 
-    const defaultRange = interval === undefined ? UNRESOLVED_RANGE : fallback === 'previous-complete'
-        ? getPreviousBillingPeriod(interval)
-        : getCurrentBillingPeriod(interval)
+    const defaultRange = interval === undefined ? UNRESOLVED_RANGE
+        : typeof fallback === 'object' ? fallback
+        : fallback === 'previous-complete' ? getPreviousBillingPeriod(interval) : getCurrentBillingPeriod(interval)
     const fallbackRange = minimumFallback && defaultRange.from < minimumFallback.from ? minimumFallback : defaultRange
     const requested = readBillingPeriodParams(searchParams, legacyParams)
     const validRange = invoiceRangeFromParams(requested?.from, requested?.to, minimumRangeStart)

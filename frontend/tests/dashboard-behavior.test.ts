@@ -2,7 +2,7 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import { createElement, type ReactElement } from 'react'
 import { createRoot } from 'react-dom/client'
 import { act } from 'react'
-import { MemoryRouter } from 'react-router-dom'
+import { MemoryRouter, useLocation } from 'react-router-dom'
 import { MantineProvider } from '@mantine/core'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { GrossEnergy, HourlyProfileEntry, MembershipParticipant } from '../src/types/api'
@@ -24,11 +24,13 @@ const eligibility = vi.hoisted(() => ({
 const mockState = vi.hoisted(() => ({
     // The account's relation to the selected community (#761).
     relation: 'manager',
+    userId: 11,
     selectedZevId: 'z1',
     membershipInterval: 'monthly' as string | undefined,
     secondMembershipInterval: null as string | null,
     secondMembershipSelectable: true,
     summary: null as unknown,
+    analysisCalls: [] as Array<{ zev: string; scope: string; date: string; participant?: string }>,
     summaryCalls: [] as Array<Record<string, unknown>>,
     hourlyProfile: null as ProfileMock,
     hourlyCalls: [] as Array<Record<string, unknown>>,
@@ -61,6 +63,7 @@ vi.mock('../src/lib/supplementary', async (importOriginal) => {
 vi.mock('../src/lib/auth', () => ({
     useAuth: () => ({
         user: {
+            id: mockState.userId,
             role: 'user',
             memberships: mockState.membershipsAvailable
                 ? [
@@ -97,6 +100,10 @@ vi.mock('../src/lib/appSettings', () => ({
 }))
 
 vi.mock('../src/lib/api/metering', () => ({
+    fetchAnalysisSeries: async (zev: string, scope: string, period: { from: string }, _: string, _signal: AbortSignal, participant?: string) => {
+        mockState.analysisCalls.push({ zev, scope, date: period.from, participant })
+        return { meta: { zev, scope: 'zev', group_by: scope }, results: [] }
+    },
     fetchMeteringDashboardSummary: (args: Record<string, unknown>) => {
         mockState.summaryCalls.push(args ?? {})
         const value =
@@ -131,6 +138,7 @@ const cleanups: Array<() => void> = []
 afterEach(() => {
     cleanups.splice(0).forEach((cleanup) => cleanup())
     mockState.selectedZevId = 'z1'
+    mockState.userId = 11
     vi.clearAllMocks()
     vi.useRealTimers()
     mockState.membershipInterval = 'monthly'
@@ -201,6 +209,11 @@ function participantSummary(currentParticipantId: string | null) {
 // Re-renders the last mounted dashboard, as a community switch in the provider would.
 let rerenderDashboard: () => Promise<void> = async () => {}
 
+function DashboardLocation() {
+    const location = useLocation()
+    return createElement('span', { 'data-dashboard-url': location.pathname + location.search })
+}
+
 async function renderDashboard(page?: ReactElement, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
     const container = document.createElement('div')
     document.body.appendChild(container)
@@ -215,7 +228,7 @@ async function renderDashboard(page?: ReactElement, client = new QueryClient({ d
                     { client },
                     // The page header's community switcher confirms through a toast.
                     createElement(ToastProvider, null,
-                        createElement(MemoryRouter, null, page ?? createElement(DashboardPage))),
+                        createElement(MemoryRouter, null, page ?? createElement(DashboardPage), createElement(DashboardLocation))),
                 ),
             ),
         )
@@ -267,6 +280,11 @@ function profileNotice(container: HTMLElement, key = 'failed') {
 
 async function changeParticipant(container: HTMLElement, id: string) {
     await act(async () => {
+        const choice = container.querySelector<HTMLInputElement>(`.dashboard-filter input[value="${id}"]`)
+        if (choice) {
+            choice.click()
+            return
+        }
         const select = participantSelect(container)
         select.value = id
         select.dispatchEvent(new Event('change', { bubbles: true }))
@@ -463,6 +481,76 @@ describe('dashboard behavior preservation', () => {
         expect(container.textContent).toContain('behindMeter.zevNote')
     })
 
+    it.each(['manager', 'participant'])('shares the %s period and scope across balance and analysis', async relation => {
+        mockState.relation = relation
+        mockState.analysisCalls = []
+        mockState.summary = relation === 'manager' ? managerSummary() : participantSummary('me')
+        mockState.hourlyProfile = null
+        const container = await renderDashboard()
+        await previousPeriod(container)
+        await flush()
+        if (relation === 'manager') {
+            await changeParticipant(container, 'p1')
+            await flush()
+        }
+        const date = mockState.summaryCalls.at(-1)?.dateFrom
+        const tab = (i: number) => container.querySelectorAll<HTMLButtonElement>('[role="tab"]')[i]
+        expect(mockState.analysisCalls).toHaveLength(0)
+        act(() => tab(1).click())
+        await waitForCondition(() => mockState.analysisCalls.length >= 2, 'shared date and participant')
+        const url = container.querySelector('[data-dashboard-url]')?.getAttribute('data-dashboard-url')
+        expect(url).toMatch(/^\/dashboard\?/)
+        expect(url).toContain('tab=analysis')
+        expect(mockState.analysisCalls[0]).toEqual({
+            date, zev: 'z1', scope: 'participant', participant: relation === 'manager' ? 'p1' : 'me',
+        })
+        expect(container.querySelectorAll('.period-selector')).toHaveLength(1)
+        const count = mockState.analysisCalls.length
+        act(() => container.querySelector<HTMLInputElement>('input[value="year"]')!.click())
+        await waitForCondition(() => mockState.analysisCalls.length > count, '52-week comparison')
+        expect(mockState.analysisCalls.at(-1)?.date).not.toBe(mockState.analysisCalls[1].date)
+        act(() => tab(0).click())
+        await flush()
+        expect(container.querySelector('.period-selector-range')?.textContent).toContain(date)
+        if (relation === 'manager') expect(participantSelect(container).value).toBe('p1')
+    })
+
+    it('starts Analysis on the last 28 closed Swiss days when Balance has no explicit dates', async () => {
+        vi.useFakeTimers({ toFake: ['Date'] })
+        vi.setSystemTime(new Date('2026-09-30T22:30:00Z'))
+        mockState.relation = 'manager'
+        mockState.analysisCalls = []
+        mockState.summary = managerSummary()
+        const container = await renderDashboard()
+        await act(async () => {
+            container.querySelectorAll<HTMLButtonElement>('[role="tab"]')[1].click()
+            await vi.dynamicImportSettled()
+        })
+        await flush()
+        expect(mockState.analysisCalls.map(call => call.date)).toEqual(['2026-09-03', '2026-08-06'])
+        expect(container.querySelector('.period-selector-trigger')?.textContent).toContain('pages.analysis.lastDays')
+        expect(container.querySelectorAll('.dashboard-filter input')).toHaveLength(2)
+
+        await previousPeriod(container)
+        await flush()
+        expect(container.querySelector('.period-selector-range')?.textContent).toContain('2026-08-06 → 2026-09-02')
+        act(() => container.querySelectorAll<HTMLButtonElement>('[role="tab"]')[0].click())
+        await previousPeriod(container)
+        await flush()
+        expect(mockState.summaryCalls.at(-1)).toMatchObject({ dateFrom: '2026-07-09', dateTo: '2026-08-05' })
+    })
+
+    it('offers both choices directly when there is only one participant', async () => {
+        mockState.relation = 'manager'
+        const summary = managerSummary()
+        mockState.summary = { ...summary, participant_stats: summary.participant_stats.slice(0, 1) }
+        const container = await renderDashboard()
+        expect(container.querySelectorAll('.dashboard-filter input[type=radio]')).toHaveLength(2)
+        await changeParticipant(container, 'p1')
+        await flush()
+        expect(mockState.summaryCalls.at(-1)?.participantId).toBe('p1')
+    })
+
     it('manager row click selects the participant and loads the hourly profile', async () => {
         mockState.relation = 'manager'
         mockState.summaryCalls = []
@@ -548,8 +636,28 @@ describe('dashboard behavior preservation', () => {
         expect(z2Summaries.length).toBeGreaterThan(0)
         expect(z2Summaries.every((call) => call.participantId === undefined)).toBe(true)
         expect(mockState.hourlyCalls.some((call) => call.zevId === 'z2')).toBe(false)
-        expect(participantSelect(container).value).toBe('')
-        expect(participantSelect(container).textContent).not.toContain('Alice')
+        expect(container.querySelector('.filter-bar-fields')?.textContent).not.toContain('pages.dashboard.participant')
+        expect(container.textContent).not.toContain('Alice')
+    })
+
+    it('drops the manager selection and choices across an account change in the same community', async () => {
+        mockState.relation = 'manager'
+        mockState.summary = managerSummary()
+        mockState.hourlyProfile = null
+        const client = new QueryClient()
+        const container = await renderDashboard(undefined, client)
+        await changeParticipant(container, 'p1')
+        await flush()
+        expect(participantSelect(container).value).toBe('p1')
+
+        client.clear() // Auth clears cached data when the account changes.
+        mockState.userId++
+        mockState.summary = new Promise(() => {})
+        await rerenderDashboard()
+        await flush()
+        expect(mockState.summaryCalls.at(-1)?.participantId).toBeUndefined()
+        expect(container.textContent).not.toContain('Alice')
+        expect(container.textContent).not.toContain('Bob')
     })
 
     it('manager participant buttons and numeric cells select their rows', async () => {
@@ -825,8 +933,15 @@ describe('dashboard behavior preservation', () => {
         await waitForCondition(() => mockState.hourlyCalls.length === 2, 'new period profile request')
         expect(mockState.summaryCalls.at(-1)?.dateFrom).not.toBe(initialDate)
         expect(container.querySelector('.participant-table')).toBeNull()
-        expect(participantSelect(container).value).toBe('p1')
-        expect(participantSelect(container).selectedOptions[0].textContent).toBe('Alice')
+        if (summaryState === 'loading') {
+            expect(participantSelect(container).value).toBe('p1')
+            expect(participantSelect(container).selectedOptions[0].textContent).toBe('Alice')
+        } else {
+            await waitForCondition(() => !!container.querySelector('.dashboard-filter input:checked'), 'selected participant fallback')
+            const selected = container.querySelector<HTMLInputElement>('.dashboard-filter input:checked')!
+            expect(selected.value).toBe('p1')
+            expect(selected.closest('label')?.textContent).toBe('Alice')
+        }
 
         await act(async () => profile.resolve([{ hour: 10, from_zev_kwh: 1.5, from_grid_kwh: 0.5 }]))
         await waitForCondition(() => profileHeading(container) !== undefined, 'new period profile')
@@ -838,7 +953,7 @@ describe('dashboard behavior preservation', () => {
         expect(container.querySelectorAll('[role="alert"]')).toHaveLength(summaryState === 'error' ? 1 : 0)
         await changeParticipant(container, '')
         expect(profileHeading(container)).toBeUndefined()
-        expect(participantSelect(container).value).toBe('')
+        expect(container.querySelector('.filter-bar-fields [value="p1"]:checked')).toBeNull()
         expect(mockState.hourlyCalls).toHaveLength(2)
         expect(mockState.summaryCalls.at(-1)?.participantId).toBeUndefined()
     })
@@ -955,7 +1070,7 @@ describe('manager dashboard: the manager as a participant', () => {
         expect(selectedOption.value).toBe('p2')
         expect(selectedOption.textContent).toContain('Bob')
         expect(selectedOption.textContent).toContain('pages.dashboard.youBadge')
-        expect(participantSelect(container).textContent).not.toContain('Alice')
+        expect(participantSelect(container).textContent).toContain('Alice')
     })
 
     const note = (container: Element) => container.querySelector('p.muted a[href^="/my-energy"]')

@@ -212,7 +212,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Per-user API keys for automated integrations | `shipped` | — | Owner-managed keys with revoke; backend key auth + throttling — [guide](user-guide/16-api-keys.md) |
 | Admin console for API key management | `shipped` | — | PR #409 |
 | MCP server for AI assistants (read-only, in-process over the REST views) | `shipped` | — | [spec](specs/2026-09-mcp-server.md), [ADR 0025](adr/0025-mcp-server-in-process-over-rest.md) |
-| Analytics dataset API and analytics tokens (beta) | `shipped` | — | [spec](specs/2026-10-analytics-dataset-api.md), [ADR 0039](adr/0039-analytics-through-a-scoped-dataset-api.md), #1058. Not built: the Analysis page (§13) |
+| Analytics dataset API and analytics tokens (beta) | `shipped` | — | [spec](specs/2026-10-analytics-dataset-api.md), [ADR 0039](adr/0039-analytics-through-a-scoped-dataset-api.md), #1058. See also the [Analysis tab](specs/2026-12-analysis-page.md) for hourly consumption, period comparisons and ZEV feed-in. |
 | Tokens & keys: one page for API keys, analytics tokens and energy data tokens | `shipped` | — | [spec](specs/2026-10-tokens-and-keys.md) |
 | External SSO / enterprise IdP (SAML, OIDC beyond current OAuth) | `deferred` | — | Out of scope; requires significant auth infrastructure work |
 

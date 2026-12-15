@@ -7,7 +7,7 @@
 - Owners: Sebastian Plattner
 - Created: 2026-10-17
 - Target Release: 1.26.0
-- Related Issues: [#1058](https://github.com/splattner/openzev/issues/1058) (parts 1 and 3 of the proposal; the Analysis page and in-browser exploration, parts 2, are follow-ups)
+- Related Issues: [#1058](https://github.com/splattner/openzev/issues/1058) (parts 1 and 3, with the curated [Analysis tab](2026-12-analysis-page.md) in part 2)
 - Related ADRs: [ADR 0039](../adr/0039-analytics-through-a-scoped-dataset-api.md), ADR 0013 (shared allocation), ADR 0026 (Swiss civil time), ADR 0027 (per-ZEV access grants), ADR 0030 (supplementary data is not billing input)
 - Impacted Areas: backend | docs | infra
 
@@ -23,8 +23,8 @@ feed-in) are not stored; they are computed by the allocation read model.
 Outcome of this iteration: one read-only endpoint that returns a **scoped, tidy dataset** computed
 from the allocation read model, plus **analytics tokens** so a tool that cannot hold a session
 (Grafana's Infinity datasource, a spreadsheet, n8n) can read exactly one ZEV's, or one participant's,
-dataset. Nobody gets SQL or database access (ADR 0039). The in-app Analysis page, Perspective/DuckDB
-exploration and saved views build on this endpoint later.
+dataset. Nobody gets SQL or database access (ADR 0039). The in-app
+[Analysis tab](2026-12-analysis-page.md) uses the same endpoint with session authentication.
 
 ## 2. Scope
 
@@ -41,7 +41,8 @@ exploration and saved views build on this endpoint later.
 
 ### Out of scope
 
-- The in-app **Analysis** page, curated charts, Perspective / DuckDB-WASM, saved views (#1058 parts 2).
+- The [Analysis tab](2026-12-analysis-page.md) has its own spec. Perspective / DuckDB-WASM
+  exploration and saved views remain follow-ups.
 - A **frontend UI for tokens**: delivered by [SPEC-2026-tokens-and-keys](2026-10-tokens-and-keys.md) (Account → Tokens & keys).
 - The **hourly allocation fact table** and Parquet/Arrow output. Measured numbers are in §9; the
   fact table is a follow-up decision.
@@ -349,8 +350,7 @@ Validation: `ruff check .`, `manage.py check`, `makemigrations --check`, full `p
 ## 13. Follow-ups
 
 1. Hourly allocation fact table (§9) once the caps hurt in practice.
-2. Frontend: the Analysis page with curated Recharts views;
-   Perspective / DuckDB-WASM exploration; saved views.
+2. Perspective / DuckDB-WASM exploration and saved views.
 3. Supplementary data as `source = "supplementary"`.
 4. Parquet/Arrow output for the in-browser engine.
 5. MCP tools on the same dataset; savings simulator (#939) and load-shifting tips (#940) as consumers.

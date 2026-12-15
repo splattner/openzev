@@ -348,7 +348,7 @@ export function Layout() {
 
                         {isParticipantScope && !isFormerParticipant && (
                             <>
-                                <SidebarLink to="/" label={t('nav.dashboard')} icon={<DashboardIcon />} collapsed={isNavigationCollapsed} />
+                                <SidebarLink to="/" label={t('nav.dashboard')} icon={<DashboardIcon />} active={location.pathname === '/' || location.pathname === '/dashboard'} collapsed={isNavigationCollapsed} />
                                 {showMyEnergy && <SidebarLink to="/my-energy" label={t('nav.myEnergy')} icon={<LiveIcon />} collapsed={isNavigationCollapsed} />}
                                 <SidebarLink to="/me/documents" label={t('nav.myDocuments')} icon={<DocumentIcon />} collapsed={isNavigationCollapsed} />
                                 <SidebarLink to="/me/statement" label={t('nav.annualStatement')} icon={<ReportsIcon />} collapsed={isNavigationCollapsed} />

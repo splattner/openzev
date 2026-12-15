@@ -2565,6 +2565,30 @@ export interface AnnualReport {
     uplift_total_chf: string | null
 }
 
+/** Analytics uses consumption plus recorded exports for the community view. */
+export type AnalysisScope = 'zev' | 'participant'
+
+export type AnalysisRow = {
+    bucket_start: string
+    participant_id: string | null
+    total_kwh: number
+} & (
+    | { direction: 'in'; local_kwh: number; grid_kwh: number }
+    | { direction: 'out'; feed_in_kwh: number }
+)
+
+export interface AnalysisSeries {
+    meta: {
+        zev: string
+        scope: AnalysisScope
+        group_by: AnalysisScope
+        from: string
+        to: string
+        granularity: 'hour' | 'day'
+    }
+    results: AnalysisRow[]
+}
+
 export interface HourlyProfileEntry {
     hour: number
     from_zev_kwh: number

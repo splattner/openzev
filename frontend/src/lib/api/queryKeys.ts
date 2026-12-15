@@ -132,6 +132,9 @@ export const queryKeys = {
     ) =>
       ['metering', 'held-readings', meteringPointId, dateFrom, dateTo, importBatch, page] as const,
     dashboardSummary: (params: Record<string, string | undefined>) => ['metering', 'dashboard-summary', params] as const,
+    analysisForZev: (zevId: string) => ['metering', 'analysis', zevId] as const,
+    analysis: (zevId: string, params: { userId: number; scope: string; participants: string[]; from: string; to: string; communityAccess: boolean; granularity: 'hour' | 'day' }) =>
+      [...queryKeys.metering.analysisForZev(zevId), params] as const,
     qualityStatusRoot: ['metering', 'quality-status'] as const,
     qualityStatus: (dateFrom: string, dateTo: string, zevId?: string, meteringPointId?: string) =>
       [...queryKeys.metering.qualityStatusRoot, dateFrom, dateTo, zevId ?? 'all', meteringPointId ?? 'all'] as const,

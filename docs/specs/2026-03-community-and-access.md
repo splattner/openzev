@@ -1760,7 +1760,8 @@ reaches every ZEV-scope route and sees its pages read-only
 | Route | Allowed roles | Page component |
 |---|---|---|
 | `/` | any authenticated | `HomePage`: `OverviewPage` in ZEV scope, `DashboardPage` for current participants, `/me/documents` redirect for former participants, `GuestHomePage` for shell role `none` (linking explanation + secondary account link) |
-| `/dashboard` | ZEV scope, `participant` | `DashboardPage` (manager title/navigation: Energy balance; participant root remains `/`) |
+| `/dashboard` | ZEV scope, `participant` | `DashboardPage` shows Energy balance for ZEV scope and Dashboard for participants. `?tab=analysis` opens [Analysis](2026-12-analysis-page.md) with the same explicit dates and participant selection, defaulting to the last 28 closed Swiss days. Selecting Analysis from the participant home also opens this dashboard URL. |
+| `/analysis` | ZEV scope, `participant` | Alias for `/dashboard?tab=analysis`, retaining other query keys and the fragment. The personal view filters to live participations even when the API allows broader visibility. |
 | `/my-energy` | ZEV scope, `participant` | `MyEnergyPage` ("My energy system"): live energy of the selected community and the own-system history, Today / 7 days / Period via `?range=` (SPEC-2026-live-energy-data §7.1); shows notices while the live flag or the energy data feature is off |
 | `/live` | alias | `AliasNavigate` to `/my-energy` (query and hash kept) |
 | `/account` | any authenticated | `AccountProfilePage` — tabs `profile` (default) · `security` (password, linked accounts, two-factor) · `tokens` (Tokens & keys, legacy `api-keys` accepted), chosen by `?tab=`. The selected tab names the Profile and Tokens & keys panels without a duplicate heading. A forced password change and an OAuth link return open `security` (`resolveAccountTab`) |
@@ -1862,9 +1863,9 @@ The sidebar (`Layout.tsx`) shows sections conditionally:
 | Overview (`/`), Energy balance (`/dashboard`), Metering (`/metering/chart`, active on `/metering/chart` + `/metering/quality` + `/metering/imports`), Billing (`/billing/invoices`, active on `/billing/*`), Documents (`/documents`, right after Billing; `nav.documents`), Reports | `isZevScope` (shell role `admin`, `manager` or `viewer`; the `/reports` route itself also allows participants) |
 | Live energy (`/my-energy`, right after Energy balance) | `isZevScope` + `live_energy_data_enabled` effective (`GET /metering/live/enabled/`) |
 | Account (`/account`) | shell role `none` (only nav entry; landing page explains the unlinked state) |
-| Dashboard (`/`) | shell role `participant` |
+| Dashboard (`/`, also active on `/dashboard`) | shell role `participant` |
 | My energy system (`/my-energy`, right after Dashboard) | shell role `participant` (not `former`) + (live flag effective, or the energy data feature on and a held meter an own system can be connected to) |
-| My documents (`/me/documents`, after My energy system) | shell role `participant` or `former` (a former participant sees only these two entries: what it was sent stays readable, the inbox has no end date); also in a management shell, when the account holds a participation in any community (`ownParticipantIds`), in the *Personal* block (below) |
+| My documents (`/me/documents`) | Shell role `participant` or `former`. Former participants retain access to delivered documents. In a management shell the *Personal* block (below) shows this link when the account holds a participation in any community (`ownParticipantIds`). |
 | Annual statement (`/me/statement`) | shell role `participant` (consumption is available on the participant dashboard) |
 | My metering points (`/me/metering-points`) | shell role `participant` (not `former`); for a participant it also lights on `/metering/chart` and `/metering/points`, which they reach from it (they have no Metering hub entry); also `admin`, `manager` or `viewer` who personally hold a flagged metering point in the selected community while the energy data feature is on, in the *Personal* block (below) |
 | Personal group (*Personal*, `nav.personalGroup`: My metering points and My documents), after the Setup group and Feasibility and before the Platform group | `isZevScope` and the account holds a flagged meter (My metering points) or a participation (My documents); empty, the group is not drawn. It keeps a manager's own side apart from the community they manage, and is styled like the Setup group |
@@ -1914,7 +1915,7 @@ flight, and closing an open form on a community change. The community cases in
 `screenshots/layout-overflow.spec.ts` cover named switch targets at desktop and
 phone widths, keyboard navigation past the disabled current item, selection,
 and focus return on Escape. Pages with the switch:
-Overview, Energy balance (`DashboardPage`), Metering chart and imports,
+Overview, Energy balance and its Analysis tab (`DashboardPage`), Metering chart and imports,
 Metering points, Billing hub and invoices, Reports, Participants, Tariffs, ZEV
 settings, and the owner audit log (not its `/admin` view). The invoice
 detail page (the invoice's own community), My documents and every `/admin/*`
@@ -1968,7 +1969,7 @@ owner audit-logs page follows the Setup convention (selected ZEV name); every
 platform headers never name a community and never a role.
 Group labels (`nav.setupGroup`, `nav.platformGroup`) separate ZEV-scoped
 entries from platform tooling; the operational links above Setup
-(Overview, Energy balance, Metering, Billing, Reports) have no group heading.
+(Overview, Energy balance, optional Live energy, Metering, Billing, Documents, Reports) have no group heading.
 Platform reuses `Overview` and `Settings`; its link accessible names include
 the translated Platform group label (`nav.scopedLabel`: `{{scope}}: {{label}}`).
 Tooltips appear only in the collapsed desktop rail; visible labels wrap.

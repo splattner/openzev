@@ -37,6 +37,9 @@ type PeriodSelectorProps = {
     title?: string
     /** When false, only whole billing periods are offered — no calendar. */
     allowCustomRange?: boolean
+    /** Replace billing shortcuts for views with a smaller reporting window. */
+    shortcuts?: Array<{ id: string; label: string; range: PeriodRange }>
+    stepRange?: (direction: -1 | 1) => PeriodRange
     /** Community start (aligned floor): the previous button stops here. */
     minFrom?: string
     /** Named period with accessible stepping chevrons. */
@@ -62,6 +65,8 @@ export function PeriodSelector({
     onChange,
     title,
     allowCustomRange = true,
+    shortcuts,
+    stepRange,
     minFrom,
     compact = false,
 }: PeriodSelectorProps) {
@@ -76,18 +81,19 @@ export function PeriodSelector({
     const locale = i18n.resolvedLanguage || i18n.language
 
     // Prev stops at the community's earliest billable period — never a pre-start range.
-    // A custom range cannot step; a whole-period selector steps from any
+    // Custom ranges step only when a view supplies a shift. Whole-period selectors step from any
     // range to the nearest whole period, so a range carried over from another
     // community's interval never strands the chevrons.
     const aligned = isBillingAlignedPeriod(from, to, interval)
-    const canStep = !!from && (aligned || !allowCustomRange)
-    const step = (direction: -1 | 1) => allowCustomRange
+    const canStep = !!from && (aligned || !allowCustomRange || !!stepRange)
+    const step = (direction: -1 | 1) => (stepRange && !aligned) ? stepRange(direction) : allowCustomRange
         ? shiftBillingPeriod(from, interval, direction)
         : adjacentBillingPeriod(from, interval, direction)
     const previous = canStep ? step(-1) : null
     const canGoPrevious = !!previous && (!minFrom || previous.from >= minFrom)
 
     const presets = useMemo<Array<{ id: string; label: string; hint?: string; range: PeriodRange }>>(() => {
+        if (shortcuts && allowCustomRange) return shortcuts
         const current = getCurrentBillingPeriod(interval)
 
         if (!allowCustomRange) {
@@ -113,9 +119,10 @@ export function PeriodSelector({
                 range: quickRangeToDates(preset),
             })),
         ]
-    }, [interval, allowCustomRange, minFrom, t, settings, compact, locale])
+    }, [interval, allowCustomRange, shortcuts, minFrom, t, settings, compact, locale])
 
     // A compact trigger names whole periods; anything else keeps its dates.
+    const shortcut = allowCustomRange && shortcuts?.find(({ range }) => range.from === from && range.to === to)
     const named = compact && aligned
     const year = from.slice(0, 4)
     const sizingNames = useMemo(() => named
@@ -143,7 +150,9 @@ export function PeriodSelector({
             <span className="period-selector-range">
                 {from && to ? formatRange({ from, to }) : '—'}
             </span>
-            {aligned ? (
+            {shortcut ? (
+                <Badge tone="info">{shortcut.label}</Badge>
+            ) : aligned ? (
                 <span className="muted period-selector-interval">
                     <span className="period-selector-interval-label">{t('pages.invoices.billingInterval')}{' '}</span>
                     {t(`pages.zevs.billingIntervals.${interval}`)}
@@ -231,6 +240,7 @@ export function PeriodSelector({
                     {allowCustomRange && (
                         <DatePicker
                             type="range"
+                            allowSingleDateInRange={!!shortcuts}
                             value={draft}
                             onChange={([nextFrom, nextTo]) => {
                                 setDraft([nextFrom, nextTo])

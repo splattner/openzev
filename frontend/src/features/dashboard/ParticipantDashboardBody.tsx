@@ -12,7 +12,7 @@ import { behindMeterHintKey, useEnergyDataEligibility } from '../../lib/suppleme
 import { PageSkeleton } from '../../components/PageSkeleton'
 import { Notice } from '../../components/Notice'
 import { StatCard } from '../../components/StatCard'
-import { PeriodSelector } from '../../components/PeriodSelector'
+import { DashboardViews } from './DashboardViews'
 import { ConsumptionSplitCard } from '../../components/dashboard/ConsumptionSplitCard'
 import { OwnSystemNote } from '../../components/dashboard/OwnSystemNote'
 import { EnergyFlowCard } from '../../components/dashboard/EnergyFlowCard'
@@ -20,7 +20,8 @@ import { HourlyProfileSection } from '../../components/dashboard/HourlyProfileSe
 import { type DashboardBodyProps, type DashboardBucket, useBucketLabelFormatters, useHourlyProfileRows } from './dashboardShared'
 import { ResolutionSelect } from './ResolutionSelect'
 
-export function ParticipantDashboardBody({ interval, period, onPeriodChange, periodReady }: DashboardBodyProps) {
+export function ParticipantDashboardBody(props: DashboardBodyProps) {
+    const { period, periodReady, analysis } = props
     const { t } = useTranslation()
     const { user } = useAuth()
     const { entries, selectedZevId, selectedZev } = useManagedZev()
@@ -47,7 +48,7 @@ export function ParticipantDashboardBody({ interval, period, onPeriodChange, per
                 bucket,
                 zevId: participantZevId,
             }),
-        enabled: periodReady,
+        enabled: periodReady && !analysis,
     })
     const hourlyProfileQuery = useQuery({
         queryKey: queryKeys.metering.hourlyProfile(period.from, period.to, selectedZevId || undefined),
@@ -57,7 +58,7 @@ export function ParticipantDashboardBody({ interval, period, onPeriodChange, per
                 dateTo: period.to,
                 zevId: participantZevId,
             }),
-        enabled: periodReady,
+        enabled: periodReady && !analysis,
     })
 
     const summary = summaryQuery.data
@@ -90,14 +91,10 @@ export function ParticipantDashboardBody({ interval, period, onPeriodChange, per
     const hourlyProfileData = useHourlyProfileRows(hourlyProfileQuery.data?.hourly_profile)
 
     return (
-        <>
-            <section className="filter-bar">
-                {interval && <PeriodSelector interval={interval} from={period.from} to={period.to} onChange={onPeriodChange} />}
-                <div className="filter-bar-fields">
-                    <ResolutionSelect value={bucket} onChange={setBucket} />
-                </div>
-            </section>
-
+        <DashboardViews
+            {...props}
+            resolution={<ResolutionSelect value={bucket} onChange={setBucket} />}
+        >
             {summaryQuery.isLoading && <PageSkeleton variant="kpiRow" />}
             {summaryQuery.isError && (
                 <Notice tone="error" onRetry={() => void summaryQuery.refetch()} isRetrying={summaryQuery.isFetching}>
@@ -152,6 +149,6 @@ export function ParticipantDashboardBody({ interval, period, onPeriodChange, per
                 </>
             )}
             <HourlyProfileSection query={hourlyProfileQuery} data={hourlyProfileData} />
-        </>
+        </DashboardViews>
     )
 }

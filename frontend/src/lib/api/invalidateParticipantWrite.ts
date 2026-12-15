@@ -11,6 +11,7 @@ export function invalidateParticipantWrite(queryClient: QueryClient, zevId: stri
         invoices.readinessList(zevId), invoices.attention(zevId), invoices.annualReportsForZev(zevId),
         invoices.listsForZev(zevId), invoices.platformLists(), invoices.dashboard(),
         metering.dashboardSummary({ zevId }), metering.dashboardSummary({ zevId: undefined }),
+        metering.analysisForZev(zevId),
         live.ownSeriesForZev(zevId), inbox.list('outbox', { zevId }), charges.preview({ zev: zevId }),
     ]
     if (anonymized) {
