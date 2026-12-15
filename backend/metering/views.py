@@ -25,11 +25,12 @@ from .deletion import (
     OVERWRITE_PROTECTED,
     QUARANTINE_REPLACE_PROTECTED,
     collect_deleted_slots,
+    deletion_scope,
     protection_code,
 )
 from zev import access
 from zev.scoping import ZevScopedQuerySetMixin, assert_zev_not_disabled
-from .locks import lock_billing_inputs, protect_billing_scope
+from zev.locks import lock_billing_inputs, lock_zev_key_share
 from .serializers import (
     ImportLogListSerializer,
     ImportLogSerializer,
@@ -614,32 +615,28 @@ class ImportLogViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.
         containing one protected import changes nothing.
         """
         with transaction.atomic():
-            # Freeze and lock the selection before checking protection. Avoid
-            # locking nullable select_related joins from get_queryset().
-            selected_ids = list(queryset.values_list("pk", flat=True))
-            logs = list(ImportLog.objects.filter(pk__in=selected_ids).order_by("pk"))
-            batch_ids = {log.batch_id for log in logs}
-            affected_zev_ids = {log.zev_id for log in logs if log.zev_id}
-            # Flags follow the readings' ZEV, not the log's: a metering point
-            # may have moved ZEVs since the import, and a legacy log can carry
-            # no ZEV while its readings live in a real one.
-            for model in (MeterReading, QuarantinedReading):
-                for batch_id, zev_id in (
-                    model.objects.filter(import_batch__in=batch_ids)
-                    .values_list("import_batch", "metering_point__zev_id")
-                    .distinct()
-                ):
-                    if zev_id is not None:
-                        affected_zev_ids.add(zev_id)
-            def authorize():
-                if not self.request.user.is_admin and affected_zev_ids - access.managed_zev_ids(self.request.user):
-                    raise PermissionDenied("You do not have access to all ZEVs affected by this deletion.")
+            # Freeze the visible selection, then lock parents before logs as restore does.
+            selected = list(queryset.select_related(None).only("batch_id", "zev", "imported_by"))
+            _, affected_zev_ids = deletion_scope(selected)
+            user = self.request.user
 
-            authorize()
-            zevs = Zev.objects.in_bulk(affected_zev_ids)
-            for zev_id in sorted(zevs):
-                protect_billing_scope(zevs[zev_id])
-            logs = list(ImportLog.objects.filter(pk__in=selected_ids).order_by("pk").select_for_update())
+            def authorize(logs):
+                if user.is_admin:
+                    return
+                if affected_zev_ids - access.managed_zev_ids(user):
+                    raise PermissionDenied("You do not have access to all ZEVs affected by this deletion.")
+                if any(log.zev_id is None and log.imported_by_id != user.pk for log in logs):
+                    raise PermissionDenied("You do not have access to all selected imports.")
+
+            authorize(selected)
+            ordered_zev_ids = sorted(affected_zev_ids)
+            for zev_id in ordered_zev_ids:
+                lock_zev_key_share(zev_id)
+            logs = list(
+                ImportLog.objects.filter(pk__in=[log.pk for log in selected])
+                .only("batch_id", "zev", "imported_by", "rows_overwritten", "result_counts")
+                .order_by("pk").select_for_update()
+            )
             codes = {protection_code(log) for log in logs}
             if OVERWRITE_PROTECTED in codes:
                 raise ValidationError({
@@ -651,20 +648,17 @@ class ImportLogViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.
                     "code": QUARANTINE_REPLACE_PROTECTED,
                     "error": "Imports that replaced held readings cannot be deleted. No imports were deleted.",
                 })
-            current_batches = {log.batch_id for log in logs}
-            current_scopes = {log.zev_id for log in logs if log.zev_id}
-            for model in (MeterReading, QuarantinedReading):
-                current_scopes.update(model.objects.filter(import_batch__in=current_batches).values_list(
-                    "metering_point__zev_id", flat=True,
-                ))
+            batch_ids, current_scopes = deletion_scope(logs)
             if current_scopes - affected_zev_ids:
                 raise ValidationError("Import scope changed while waiting; retry the deletion.")
-            batch_ids = current_batches
-            for zev_id in sorted(zevs):
-                lock_billing_inputs(zevs[zev_id])
-            authorize()  # Access may have changed while waiting for a writer.
+            for zev_id in ordered_zev_ids:
+                lock_billing_inputs(zev_id)
+            access.refresh_write_access(user)
+            self.check_permissions(self.request)
+            authorize(logs)
+            zevs = Zev.objects.in_bulk(ordered_zev_ids)
             for zev in zevs.values():
-                assert_zev_not_disabled(self.request.user, zev)
+                assert_zev_not_disabled(user, zev)
             by_zev = {}
 
             def counts_for(zev):

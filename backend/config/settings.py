@@ -133,15 +133,24 @@ WSGI_APPLICATION = "config.wsgi.application"
 # ── Database ──────────────────────────────────────────────────────────────────
 import dj_database_url
 
-DATABASES = {
-    "default": dj_database_url.config(
-        default=env("DATABASE_URL", default=f"sqlite:///{BASE_DIR}/db.sqlite3"),
-        # Seconds a DB connection is kept open per thread. The dev stack sets 0:
-        # runserver spawns a thread per request and a finished thread never
-        # closes its connection, so persistent connections pile up there.
+_require_postgres = not DEBUG and env("DJANGO_SETTINGS_MODULE", default="") != "config.settings_test"
+_database_error = "Set DATABASE_URL to a PostgreSQL URL when DEBUG=False."
+
+try:
+    _database = dj_database_url.config(
+        default=f"sqlite:///{BASE_DIR}/db.sqlite3",
+        # A threaded dev server needs 0 to avoid accumulating connections.
         conn_max_age=env.int("DB_CONN_MAX_AGE", default=600),
     )
-}
+except (dj_database_url.UnknownSchemeError, dj_database_url.ParseError):
+    if _require_postgres:
+        raise ImproperlyConfigured(_database_error) from None
+    raise
+
+if _require_postgres and _database.get("ENGINE") != "django.db.backends.postgresql":
+    raise ImproperlyConfigured(_database_error)
+
+DATABASES = {"default": _database}
 
 # ── Custom user model ─────────────────────────────────────────────────────────
 AUTH_USER_MODEL = "accounts.User"

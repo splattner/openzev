@@ -74,4 +74,3 @@ weasyprint==70.0
 webauthn==3.0.1  # direct: WebAuthn/passkey registration and authentication ceremonies
 webencodings==0.6.1
 zopfli==0.4.3
-# MariaDB/MySQL support: install libmariadb-dev then add mysqlclient

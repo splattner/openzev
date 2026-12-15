@@ -8,6 +8,7 @@ from unittest import skipUnless
 from unittest.mock import patch
 from datetime import date, datetime, timezone
 from decimal import Decimal
+from concurrent.futures import ThreadPoolExecutor
 
 from django.test import TestCase, TransactionTestCase
 from django.apps import apps
@@ -15,7 +16,7 @@ from django.db import connection, OperationalError, transaction
 from django.core.files.uploadedfile import SimpleUploadedFile
 from rest_framework.test import APIClient
 
-from accounts.models import UserRole
+from accounts.models import User, UserRole
 from audit.models import AuditEvent
 from invoices.models import Invoice, InvoiceReadingImpact, InvoiceStatus
 from metering.importers import csv_importer
@@ -23,9 +24,10 @@ from metering.deletion import collect_deleted_slots
 from metering.models import ImportLog, ImportSource, MeterReading, QuarantinedReading, ReadingDirection, ReadingResolution
 from metering.testing import upload_csv
 from metering.importers.csv_importer import ImportFileError, import_csv, _upsert_reading
+from testing.postgres import blocked_call
 from testing.sdat import build_block, build_e66, quarter_block
 from testing.helpers import authenticate as auth, make_user, create_managed_zev
-from zev.models import MeteringPoint, MeteringPointAssignment, MeteringPointType, Participant, ZevAccessGrant, ZevAccessRole
+from zev.models import MeteringPoint, MeteringPointAssignment, MeteringPointType, Participant, Zev, ZevAccessGrant, ZevAccessRole
 
 
 class ImportLogDeletionTests(TestCase):
@@ -538,13 +540,7 @@ class ImportLogDeletionTests(TestCase):
 
 
 class ImportLogCommitVisibilityTests(TransactionTestCase):
-    """The successful import log must not exist before the import commits.
-
-    Two-connection regression test: pause the importer inside its
-    transaction and assert a second connection sees (and therefore cannot
-    delete) no log row yet. Deleting an unfinished import and having it
-    reappear on commit must be impossible by construction.
-    """
+    """Check import and deletion boundaries across separate PostgreSQL transactions."""
 
     def setUp(self):
         self.owner = make_user("import_visibility_owner", UserRole.USER)
@@ -555,10 +551,89 @@ class ImportLogCommitVisibilityTests(TransactionTestCase):
             zev=self.zev, meter_id="CH-VIS-1", meter_type=MeteringPointType.CONSUMPTION
         )
 
+    def _log_with_reading(self):
+        log = ImportLog.objects.create(zev=self.zev, source=ImportSource.CSV, filename="restore.csv")
+        MeterReading.objects.create(
+            metering_point=self.metering_point, timestamp=datetime(2026, 2, 10, tzinfo=timezone.utc),
+            energy_kwh=Decimal("1"), import_batch=log.batch_id,
+        )
+        return log
+
+    def _waiting_deletion(self, pool, log):
+        def delete():
+            client = APIClient()
+            client.force_authenticate(user=self.owner)
+            return client.delete(f"/api/v1/metering/import-logs/{log.pk}/")
+
+        return blocked_call(pool, delete, "FOR KEY SHARE")
+
+    @skipUnless(connection.vendor == "postgresql", "requires cross-connection row locks")
+    def test_deletion_waits_for_live_restore_before_locking_import_logs(self):
+        from backups import restore_zev
+        from backups.test_archive import build
+        from backups.test_restore_zev import restore_from
+
+        log = self._log_with_reading()
+        raw, _ = build("zev", self.zev)
+        clear_zev = restore_zev._clear_zev
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            def clear_while_deletion_waits(*args, **kwargs):
+                nonlocal pending
+                pending = self._waiting_deletion(pool, log)
+                return clear_zev(*args, **kwargs)
+
+            pending = None
+            with patch.object(restore_zev, "_clear_zev", clear_while_deletion_waits):
+                result = restore_from(raw, self.zev.pk)
+            response = pending.result(timeout=15)
+
+        self.assertEqual(result.plan["restored"]["metering.ImportLog"], 1)
+        self.assertEqual(response.status_code, 200, response.content)
+        self.assertEqual(response.data["deleted_readings"], 1)
+        self.assertFalse(ImportLog.objects.filter(pk=log.pk).exists())
+
+    @skipUnless(connection.vendor == "postgresql", "requires cross-connection row locks")
+    def test_deletion_rechecks_authority_after_waiting(self):
+        log = self._log_with_reading()
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            for change, expected in (("disable", 400), ("demote", 403)):
+                with self.subTest(change=change):
+                    with transaction.atomic():
+                        zev = Zev.objects.select_for_update().get(pk=self.zev.pk)
+                        pending = self._waiting_deletion(pool, log)
+                        if change == "disable":
+                            zev.disabled_at = datetime.now(timezone.utc)
+                            zev.save(update_fields=["disabled_at"])
+                        else:
+                            # Another process would not invalidate the request's in-memory grant cache.
+                            ZevAccessGrant.objects.filter(user=self.owner, zev=zev).update(role=ZevAccessRole.VIEWER)
+                    response = pending.result(timeout=15)
+                    self.assertEqual(response.status_code, expected, response.content)
+                    self.assertTrue(ImportLog.objects.filter(pk=log.pk).exists())
+                    self.assertTrue(MeterReading.objects.filter(import_batch=log.batch_id).exists())
+                    Zev.objects.filter(pk=zev.pk).update(disabled_at=None)
+
+    @skipUnless(connection.vendor == "postgresql", "requires cross-connection row locks")
+    def test_deletion_rechecks_legacy_importer_after_admin_demotion(self):
+        log = self._log_with_reading()
+        ImportLog.objects.filter(pk=log.pk).update(zev=None)
+        self.owner.role = UserRole.ADMIN
+        self.owner.save(update_fields=["role"])
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            with transaction.atomic():
+                Zev.objects.select_for_update().get(pk=self.zev.pk)
+                pending = self._waiting_deletion(pool, log)
+                User.objects.filter(pk=self.owner.pk).update(role=UserRole.USER)
+            response = pending.result(timeout=15)
+
+        self.assertEqual(response.status_code, 403, response.content)
+        self.assertTrue(ImportLog.objects.filter(pk=log.pk).exists())
+        self.assertTrue(MeterReading.objects.filter(import_batch=log.batch_id).exists())
+
     @skipUnless(connection.vendor == "postgresql", "requires cross-connection visibility")
     def test_sdat_log_is_not_deletable_before_readings_commit(self):
         from metering.importers import sdatch_importer
-        from testing.sdat import build_e66, quarter_block
+
         meter_id = "CH9999901234500000000000000000001"
         self.metering_point.meter_id = meter_id
         self.metering_point.save(update_fields=["meter_id"])

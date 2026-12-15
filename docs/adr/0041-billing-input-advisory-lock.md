@@ -22,23 +22,24 @@ numbering — ADR 0038) and would block unrelated readers of the same rows.
 
 ## Decision
 
-`metering/locks.py::lock_billing_inputs(zev)` first protects the ZEV row with `FOR KEY SHARE`, then takes
-`pg_advisory_xact_lock(1641412, zlib.crc32(str(zev.id)))` — one fixed class
-keyed per community — inside the calling transaction. The participating call sites
-take it at the start of their guarded block:
+`zev.locks.lock_zev_key_share(zev_id)` protects the ZEV row from live restore.
+`lock_billing_inputs(zev_id)` takes the advisory lock in namespace 1641412,
+keyed by ZEV. Call both inside the transaction that performs the protected work.
+With autocommit, the locks are released at the end of each statement.
 
-- the SDAT-CH importer's commit block,
-- the CSV importer's commit block,
-- import-log deletion (`metering.views` bulk delete),
-- metering-point (reading) deletion,
-- legacy CSV timestamp repair,
-- single-invoice generation (after the ADR 0038 ZEV key-share and
-  participant locks, before pricing work).
+- Generation and issued-invoice replacement take the shared participant-link
+  lock, ZEV key-share, participant row lock and billing lock before locking
+  invoices (ADRs 0038 and 0049).
+- Import-log deletion and legacy CSV timestamp repair take key-share on all
+  affected ZEVs in ID order, lock the selected logs, and recheck scope before
+  taking the billing locks in the same ZEV order.
+- SDAT-CH and CSV import commits and metering-point reading deletion take
+  ZEV key-share and the billing lock before locking points or readings.
 
 An advisory lock needs no table and releases at commit or rollback. All
 participating operations must follow a compatible advisory- and row-lock order;
 advisory locks can participate in deadlocks if that order is inverted. The
-PostgreSQL-only call is a no-op on SQLite, which is supported for development/tests. MariaDB does not implement this lock protocol and is not supported for these workflows.
+PostgreSQL lock helpers are no-ops on SQLite.
 
 ## Consequences
 
@@ -62,11 +63,9 @@ openzev installations share no keyspace.
 - Extending the lock to bulk generation would serialize a whole batch
   behind every import and forfeit per-participant failure isolation.
 
-The legacy CSV timestamp-repair command follows import deletion's order
-(sorted ZEV key-share protection, selected log rows, then sorted billing locks)
-and replans before writing. Import deletion follows the same parent-before-child
-order. This prevents live restore, which locks the ZEV exclusively before its
-children, from deadlocking with deferred foreign-key checks at import commit.
+Taking the parent lock first matches live restore, which locks the ZEV
+exclusively before its children. This prevents lock-order inversions and
+deadlocks with deferred foreign-key checks at import commit.
 Generic reading writes are closed; point history guards and commit-time point
 locks are specified in ADR 0042. With these participating paths serialized,
 regeneration settles incorporated impacts directly; no tracked correction can
