@@ -700,6 +700,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#bulk-meter-actions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Bulk meter actions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#metering-point-types" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1673,6 +1684,17 @@
 </li>
       
         <li class="md-nav__item">
+  <a href="#bulk-meter-actions" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Bulk meter actions
+      
+    </span>
+  </a>
+  
+</li>
+      
+        <li class="md-nav__item">
   <a href="#metering-point-types" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -1947,6 +1969,25 @@ Use <strong>Retry</strong> in the warning to refresh the list.</p>
 <p>Inactive metering points use a grey row and a grey <strong>Inactive</strong> pill. Their
 actions and details remain available:</p>
 <p><img alt="Inactive metering point" src="../screenshots/04c-metering-point-inactive.png" /></p>
+<h2 id="bulk-meter-actions">Bulk meter actions<a class="headerlink" href="#bulk-meter-actions" title="Permanent link">&para;</a></h2>
+<p>Managers and admins can update meters and export the selected community’s
+inventory. In a disabled community only admins can do this.</p>
+<ol>
+<li>Filter the list. Tick individual rows or choose <strong>Select all visible meters</strong>
+   across buildings. Hiding a row removes it from the selection.</li>
+<li>Choose <strong>Activate</strong> or <strong>Deactivate</strong>. Check the count and confirm.
+   Meters already in the requested state are skipped.</li>
+<li>If updates fail, review the reasons beside the meter IDs. Successful changes
+   are saved. Failed meters still visible stay selected for retry.</li>
+</ol>
+<p>Inactive meters drop out of live data and production forecasts. Assignments
+and billing stay unchanged. To stop billing, <a href="#decommissioning-a-meter">end the assignment</a>.</p>
+<p><strong>Export CSV</strong> downloads every visible meter in list order, regardless of
+selection. It includes ID, type, status, location, current holder, assignment
+dates and allocation mode. Use <strong>Retry</strong> if required data could not load.</p>
+<p>If Excel shows one column, import via <strong>Data → From Text/CSV</strong> and select
+UTF-8 and comma. Import text fields as text. Saving and reopening a CSV
+can remove protection against spreadsheet formulas.</p>
 <h2 id="metering-point-types">Metering Point Types<a class="headerlink" href="#metering-point-types" title="Permanent link">&para;</a></h2>
 <p>OpenZEV supports three metering point types:</p>
 <table>
@@ -2052,9 +2093,8 @@ create or edit a meter, or create meters through the community setup wizard.
 If an SDAT import reports an ambiguous ID in older data, ask an administrator
 to reconcile the conflicting IDs before retrying the import.</p>
 <blockquote>
-<p><strong>Tip:</strong> <strong>Active</strong> only tracks whether a meter is in inventory; on its own
-it does not affect billing. To <em>stop billing</em> a meter, end its assignment
-instead — see <a href="#decommissioning-a-meter">Decommissioning a Meter</a>.</p>
+<p><strong>Tip:</strong> To stop billing a meter, <a href="#decommissioning-a-meter">end its assignment</a>.
+Deactivating it leaves billing unchanged.</p>
 </blockquote>
 <h2 id="generation-behind-the-meter">Generation behind the meter<a class="headerlink" href="#generation-behind-the-meter" title="Permanent link">&para;</a></h2>
 <p>In a vZEV, a producer's PV system usually sits <strong>behind</strong> their own grid
