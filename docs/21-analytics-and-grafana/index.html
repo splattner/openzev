@@ -1849,14 +1849,19 @@ ZEV (or a participant leaves), the token stops working.</p>
    and set its <code>baseUrl</code> variable to your address, or provision the whole
    <code>deploy/grafana/</code> folder.</li>
 </ol>
-<p>The example shows self-sufficiency per month, consumption per participant and month,
-and local versus grid energy per hour. For your own panels use a query of type <strong>JSON</strong>,
-source <strong>URL</strong>, <strong>Root selector</strong> <code>results</code>, the URL
-<code>https://your-openzev.example.com/api/v1/analytics/series/</code> and these parameters:
+<p>The monthly charts for self-sufficiency and consumption per participant follow the
+dashboard range. The hourly chart compares local and grid energy over the <strong>last 7 days</strong>.
+If you set both dates explicitly, all three charts use that range. The <a href="#limits">hourly limit</a>
+is <strong>100 days</strong>, including both dates.</p>
+<p>To update an imported dashboard, set the hourly panel's <strong>Query options → Relative time</strong>
+to <code>7d</code>. For a provisioned dashboard, add <code>"timeFrom": "7d"</code> to panel 3 in the source JSON.</p>
+<p>For your own panels, use query type <strong>JSON</strong>, source <strong>URL</strong> and <strong>Root selector</strong> <code>results</code>.
+Query <code>https://your-openzev.example.com/api/v1/analytics/series/</code> with
 <code>from</code> = <code>${__from:date:YYYY-MM-DD}</code>, <code>to</code> = <code>${__to:date:YYYY-MM-DD}</code>, plus
-<code>granularity</code>, <code>group_by</code> and <code>direction</code>. Map <code>bucket_start</code> as a <strong>Timestamp</strong> column
-and the kWh columns as <strong>Number</strong> columns. To draw one line per participant, add the
-<em>Partition by values</em> transformation on <code>participant</code>.</p>
+<code>granularity</code>, <code>group_by</code> and <code>direction</code>. Grafana formats dates in your browser's time
+zone. OpenZEV reads them as Swiss dates.</p>
+<p>Map <code>bucket_start</code> as a <strong>Timestamp</strong> column and the kWh columns as <strong>Number</strong> columns.
+For one line per participant, apply <em>Partition by values</em> to <code>participant</code>.</p>
 <h3 id="grafana-on-the-database-not-supported">Grafana on the database (not supported)<a class="headerlink" href="#grafana-on-the-database-not-supported" title="Permanent link">&para;</a></h3>
 <p>Pointing Grafana straight at PostgreSQL bypasses the access rules (the database user
 sees every ZEV), cannot show the local/grid split (it is computed, not stored) and
