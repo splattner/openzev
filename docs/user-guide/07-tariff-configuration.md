@@ -830,12 +830,15 @@ per-kWh tariffs using the same pricing rules as invoices.
   hours*) is its own stepped line. When a tariff changes its hours, the old
   line ends and a new one starts.
 - **Net and gross.** The community's VAT setting decides what you can switch
-  between. *VAT-registered:* **Excl. VAT** and **Incl. VAT**. *Not registered,
+  between. *VAT-registered:* **Excl. VAT** and **Incl. VAT**. Both views show
+  the same **Feed-in** price because OpenZEV excludes feed-in from the
+  participant's VAT base. Switching views still changes taxable fixed fees.
+  The local price shows what a consumer pays. *Not registered,
   upstream VAT folded into prices:* the **published price** and the **billed
   price**, where only the tariffs that carry VAT (grid energy, grid fees,
   levies, metering) are grossed. *Not registered:* one value, because prices are
   billed as entered. The VAT rate in force on each day is used, so a rate change
-  shows as a step even when no tariff changed.
+  can cause a step in prices that include VAT even when no tariff changed.
 - **The price on a day.** Under the chart, the table breaks one line down on a
   chosen day into **subtotals per category** and the tariffs behind them. Click
   the chart, or pick the line, to change what it shows. A percentage tariff

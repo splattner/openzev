@@ -697,6 +697,7 @@ class TestDynamic:
         assert nets == {str(low.pk): "0.07500", str(high.pk): "0.09000"}
 
     def test_a_premium_tariff_adds_the_premium_of_each_quarter(self, zev):
+        set_vat(zev, VatMode.REGISTERED)
         market, reference = premium_sources()
         seed_period_price(reference, date(2027, 1, 1), date(2027, 3, 31), "0.04210")
         seed_period_price(reference, date(2027, 4, 1), date(2027, 6, 30), "0.06350")
@@ -707,6 +708,7 @@ class TestDynamic:
 
         # Not floored: Q1 adds 0.06 - 0.0421 to the negative price, Q2 nothing.
         assert totals(result) == [["0.00790"], ["-0.01000"]]
+        assert all(slot["gross"] == slot["net"] for interval in result["intervals"] for slot in interval["slots"])
         assert all(interval["incomplete"] == [] for interval in result["intervals"])
 
     def test_a_quarter_without_its_reference_price_is_reported_as_no_data(self, zev):
@@ -775,7 +777,7 @@ class TestVat:
         assert interval["vat_rate"] is None
         assert interval["slots"][0]["gross"] is None
 
-    def test_registered_grosses_every_component(self, zev):
+    def test_registered_grosses_grid_and_local_consumption(self, zev):
         set_vat(zev, VatMode.REGISTERED)
         make(zev, "Energie", [flat("0.20")])
         make(zev, "Solar", [flat("0.10")], energy_type=EnergyType.LOCAL)
@@ -786,6 +788,24 @@ class TestVat:
         assert grid["vat_rate"] == "0.0810"
         assert (grid["slots"][0]["net"], grid["slots"][0]["gross"]) == ("0.20000", "0.21620")
         assert local["slots"][0]["gross"] == "0.10810"
+
+    def test_registered_feed_in_keeps_net_prices_but_fixed_fees_still_include_vat(self, zev):
+        set_vat(zev, VatMode.REGISTERED)
+        make(zev, "Einspeisung", [flat("0.10")], energy_type=EnergyType.FEED_IN)
+        make(zev, "HKN", [flat("0.01")], energy_type=EnergyType.FEED_IN, feed_in_role="add_on")
+        make(zev, "Messung", [], mode=BillingMode.MONTHLY_FEE, category=TariffCategory.METERING,
+             energy_type=EnergyType.FEED_IN, fixed_price_chf=D("10.00"))
+
+        result = progress(zev, "feed_in")
+
+        interval = result["intervals"][0]
+        assert interval["vat_rate"] == "0.0810"
+        slot = interval["slots"][0]
+        category = slot["categories"][0]
+        assert slot["gross"] == slot["net"] == "0.11000"
+        assert category["gross"] == category["net"] == "0.11000"
+        assert all(row["gross"] == row["net"] for row in category["components"])
+        assert result["fixed_fees"][0]["versions"][0]["amount_gross"] == "10.81"
 
     def test_inclusive_grosses_only_the_bearing_tariffs(self, zev):
         set_vat(zev, VatMode.INCLUSIVE)

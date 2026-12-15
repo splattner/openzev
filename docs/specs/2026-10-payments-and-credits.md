@@ -237,6 +237,8 @@ same way `invoice_counter` is in `zev/transfer/importer.py`).
 
 The correction accepts a gross amount, so it treats a partial credit as an invoice-wide reduction.
 On a mixed invoice, the operator can reverse and regenerate the invoice to correct specific lines.
+Use the original invoice's stored VAT for reversals. Apply current rules only
+when generating the replacement (tariffs spec §4.8).
 
 - Under the invoice lock, sum exact credit amounts (`amount_chf − rounding_chf`) before and after
   the new note. For each sum, divide by the source's issued payable `total_chf`, cap the share at 1,

@@ -598,10 +598,10 @@ produced by the engine:
 | `local_sale_feed_in_chf` | What the same locally sold kWh would have earned at the feed-in tariff, priced per reading through `TariffResolver.price_at` (fetched series and minimum included) by `_feed_in_value`; null if any such reading has no feed-in tariff or a gap in a fetched series, which never fails billing. Informational: it does not enter any line item, subtotal or VAT. See `2026-09-annual-zev-report.md` |
 | `subtotal_chf` | Sum of all line-item totals |
 | `vat_rate` | Resolved VAT rate (decimal fraction, e.g. `0.0810`); 0 unless `vat_mode = registered` |
-| `vat_base_chf` | Under `vat_mode = registered`: `subtotal_chf` minus the producer-credit groups, i.e. what the ZEV itself supplies (§4.8); null otherwise |
+| `vat_base_chf` | Under `vat_mode = registered`, the ZEV's supplies to the participant. Excludes local producer credits, feed-in and pass-through charges (§4.8). Null in the other modes |
 | `vat_chf` | `(vat_base_chf ?? subtotal_chf) × vat_rate`, rounded to 0.01 |
 | `embedded_vat_chf` | Non-recoverable VAT folded into the line totals under `vat_mode = inclusive`; null otherwise (§4.8) |
-| `total_chf` | `subtotal_chf + vat_chf` |
+| `total_chf` | `subtotal_chf + vat_chf + rounding_chf` (§5.1) |
 | `credit_applied_chf` | Open credit notes of the participant set against the total after VAT (default 0), see §4.9. The derived model property `amount_due_chf` is `max(total_chf − credit_applied_chf, 0)` for a positive total, else `total_chf` |
 
 **InvoiceItem** (one per tariff per bucket):
@@ -1147,7 +1147,7 @@ All tariff applications use a shared **accumulator map** keyed by `"{tariff_id}:
 or by `"{tariff_id}:{bucket}:{period_id}"` when the ZEV sets `itemize_tariff_bands`
 and the tariff has more than one band (§4.7a).
 
-- Default bucket: `"default"` (consumers).
+- Default bucket: `"default"` (personal consumption, personal feed-in and ordinary fees).
 - Producer-credit bucket: `"producer_credit"` (for local-energy credits on producers).
 - Community buckets (§4.3a, §4.6.4): `"shared"` (community energy, feed-in credit, and per-metering-point fee lines) and `"shared_producer_credit"` (community local-energy production credit, kept distinct from `"shared"` so a consumption charge and a production credit under the same local-energy tariff render as separate lines). Entries in a `"shared"*` bucket get a `community_marker` appended to their description (§7.2).
 
@@ -1207,44 +1207,35 @@ windows, and the rate active on `period_end` applies to the whole invoice.
 that had a non-empty `vat_number` into it (the number is now required in this
 mode and forbidden in the other two).
 
-**One-off charges** (`Charge.vat_treatment`) are billed as entered in every mode and add to
-`subtotal_chf`. Under `registered`, a `pass_through` charge (an expense passed on at cost in the
-participant's name) stays out of the VAT base: `vat_base_chf = subtotal_chf − Σ producer-credit
-groups − Σ pass-through charge shares`. A `taxable` charge is part of the base. `inclusive` does not
-gross charges up and `embedded_vat_chf` is unaffected.
+**Participant VAT base** (`registered`, [#969](https://github.com/splattner/openzev/issues/969)).
+All lines enter the subtotal. Subtract the **signed, rounded** totals for local
+producer credits (`producer_credit` and `shared_producer_credit` buckets),
+feed-in and [pass-through expenses](2026-10-variable-charges.md).
 
-**Producer credits do not reduce the VAT base** (`registered` only). What the ZEV
-pays a producer for the solar electricity it takes over — the `producer_credit`
-and `shared_producer_credit` accumulator buckets (`PRODUCER_CREDIT_BUCKETS`) — is
-a purchase by the ZEV, a supply apart from the one it makes to the participant.
-It stays a negative line and stays in `subtotal_chf` and `total_chf` (the
-participant still settles one balance), but the VAT is charged on
-`vat_base_chf = subtotal_chf − Σ producer-credit groups`:
+`vat_base_chf = subtotal_chf − local_credit_chf − Σ FEED_IN lines − pass_through_chf`
 
-| | |
-|---|---|
-| ZEV supplies (fee, energy) | CHF 100.00 |
-| VAT 8.1 % on `vat_base_chf` | CHF 8.10 |
-| Producer credit | −CHF 40.00 |
-| `subtotal_chf` / `total_chf` | CHF 60.00 / CHF 68.10 |
+Use `ItemType.FEED_IN` for personal and shared exports, including add-ons and
+itemised bands. A negative export price produces a positive line to subtract.
+Shared consumption, fees and taxable charges stay in the base. Discounts on
+these supplies still reduce it, with no floor at zero.
 
-A participant whose only lines are local producer credits therefore has
-`vat_base_chf = 0` and no VAT (it was negative before). Genuine price
-reductions on the ZEV's own supply — negative fee lines (`ItemType.CREDIT`) —
-are not producer-credit groups and still reduce the base. The feed-in credit
-(`ItemType.FEED_IN`) is *not* a producer-credit bucket and still reduces the
-base, so a registered producer who also exports can still get negative VAT
-(−0.81 on a −10.00 base); whether it is a purchase by the ZEV or a
-pass-through of the grid operator's payment is open (#969, pinned by
-`test_feed_in_credit_still_reduces_the_vat_base`).
+For 100 kWh sold locally at CHF 0.20 and 100 kWh exported at CHF 0.10 with
+no other lines, the subtotal is −CHF 30.00. The base is −30.00 − (−20.00)
+− (−10.00) = CHF 0.00, VAT is CHF 0.00 and the total is −CHF 30.00.
 
-This rests on the assumption that the ZEV buys the locally consumed production
-from the producer. The contract template does not say so (its production clause
-covers exported energy only), and the engine does not check it: the operator's
-agreements decide. The producer's own VAT
-treatment (a VAT-registered producer's supply) is not modelled: it needs a VAT
-status with effective dates on the party (#515). Invoices issued before
-`vat_base_chf` existed keep their stored VAT (null base, so `subtotal × rate`).
+**Release hold.** OpenZEV treats exports as separate from supplies to the
+participant both when the ZEV buys and resells the electricity and when it
+collects payment on the producer's behalf. [ESTV, MWST-Branchen-Info 17
+§8.4.3](https://www.gate.estv.admin.ch/mwst-webpublikationen/public/MBI/17/8-8.4-8.4.3)
+calls for assessing the parties' dealings and contracts case by case.
+Before release, obtain written external accountant confirmation for both
+arrangements covering the participant VAT base, who issues each invoice or
+credit note, and positive charges from negative export prices. Confirmation
+is outstanding. This calculation does not determine the producer's own VAT.
+
+Previews and regenerated drafts use this rule. Regenerate affected older
+drafts before approval, including bulk approval. Issued invoices, PDFs and
+reversals retain the stored figures, including legacy null bases.
 
 **`inclusive`** is for a ZEV that is not VAT-registered but buys in costs that
 carry VAT it cannot reclaim. Tariff prices stay net in storage. At invoice
@@ -1257,8 +1248,7 @@ shown on the participant invoice.
 
 A tariff **bears input VAT** (`tariffs.pricing.bears_input_vat`) when its category is `grid_fees`, `levies` or
 `metering`, or its category is `energy` and its `energy_type` is `grid`. Local
-(solar) energy and the feed-in credit do not: the ZEV pays no input VAT on its
-own production, and the feed-in credit is money paid out, not a purchased cost.
+(solar) energy and feed-in in the `energy` category keep their entered prices.
 
 **Percentage tariffs under `inclusive`** (#1173). A `percentage_of_energy` tariff
 means "x % of what the participant would otherwise pay for grid power". Under
@@ -1279,8 +1269,8 @@ the net sum. Consequences, all in `_price_energy` (the base choice is
   percentage of the gross base.
 - A rate change inside the period is ignored, as for the grossing: the rate
   active on `period_end` applies to the whole invoice.
-- `not_registered` and `registered` are unchanged (net base; in `registered` VAT
-  is added on top of both sides).
+- `not_registered` and `registered` retain the net grid base. Under `registered`,
+  VAT applies to consumption and excludes the corresponding producer credit.
 - It is always the behaviour under `inclusive`, not an option. Existing
   `inclusive` ZEVs with a percentage tariff bill about `rate` higher local prices
   for periods generated after this change; already issued invoices store their
@@ -1323,7 +1313,7 @@ cascade away and the replacement sees the credit as free. Specified in `2026-10-
 | Line-item `total_chf` | 2 decimal places (`0.01`) | `ROUND_HALF_UP` |
 | Line-item `unit_price_chf` | 5 decimal places (`0.00001`) | `ROUND_HALF_UP` |
 | `subtotal_chf` | 2 decimal places | `ROUND_HALF_UP` |
-| `vat_base_chf` | exact: `subtotal_chf` minus the producer-credit groups | (already rounded) |
+| `vat_base_chf` | exact difference using signed local credits, feed-in and pass-through shares (§4.8) | (already rounded) |
 | `vat_chf` | 2 decimal places | `ROUND_HALF_UP` |
 | `rounding_chf` | the difference to the nearest CHF 0.05 of `subtotal_chf + vat_chf`; `0` unless the ZEV rounds (§5.1) | `ROUND_HALF_UP` to a multiple of 0.05 |
 | `total_chf` | exact: `subtotal_chf + vat_chf + rounding_chf` | (already rounded) |
@@ -1406,9 +1396,11 @@ one.
 adds up every per-kWh tariff of one energy type over time with the engine's own
 rules (`tariffs.pricing`, §4.4): band resolution by `tariffs.periods.resolve_band`,
 a percentage tariff as a share of the grid bands in force at the same time
-(`percentage_base`), and VAT by `zev.vat_mode` with the input-VAT classifier of §4.8 (`registered` grosses every
-component, `inclusive` only the tariffs that bear input VAT, `not_registered`
-has no gross). It returns one line per time-of-use slot, category subtotals and
+(`percentage_base`), and VAT by `zev.vat_mode` (§4.8). Under `registered`,
+grid and local consumption and fixed fees include VAT in the gross view,
+while feed-in has `gross == net`. Under `inclusive` only tariffs bearing input
+VAT are grossed. Under `not_registered` there is no gross value.
+It returns one line per time-of-use slot, category subtotals and
 the fixed fees listed separately; a dynamic tariff is included as the
 duration-weighted mean of its fetched prices per slot and calendar month, with
 missing or partial months reported. It
@@ -2004,9 +1996,9 @@ values after refusal.
 |---|---|
 | `InvoiceVatRateSelectionTests` | `registered`: rate resolved at `period_end`, VAT line added; missing rate → 0% (class clears the migration-installed defaults and owns its history) |
 | `InvoiceVatInclusiveModeTests` | `inclusive`: VAT-bearing lines grossed by `1 + rate`, `embedded_vat_chf` recorded, no VAT line; no active rate → prices unchanged; `not_registered` bills verbatim (class clears the migration-installed defaults) |
-| `ProducerCreditVatRegisteredTests` (`invoices/test_engine_vat_producer_credit.py`, 6 tests) | #957, `registered`: VAT on the ZEV's supplies (100.00 fee − 40.00 credit → VAT 8.10, total 68.10); consumer unchanged; a participant with only local producer credits owes no VAT; a producer who exports still gets negative VAT from the feed-in credit (#969); `shared_producer_credit` also kept out of the base; a negative fee line still reduces the base |
+| `ProducerCreditVatRegisteredTests` (`invoices/test_engine_vat_producer_credit.py`, 12 tests) | Local and shared production, export-only VAT base, fees and discounts, pass-through charges, signed itemised bands and add-ons, annual reporting, rendered PDF totals, preview and historical reversal |
 | `PercentageBaseInclusiveVatTests`, `PercentageBaseOtherVatModesTests` (`invoices/test_engine_percentage_inclusive_vat.py`) | #1173: `inclusive` local 65 % line bills 0.14053/kWh (base 0.2162 with VAT, 28.11 on 200 kWh), no VAT added to it, producer credit nets the charge to zero, a VAT-bearing percentage levy is grossed once (2.16); `not_registered` keeps the net base (26.00; levy 2.00) |
-| `ProducerCreditVatNotRegisteredTests`, `ProducerCreditVatInclusiveTests` | no VAT base recorded, no VAT, credit nets off verbatim (inclusive: fee grossed, credit not) |
+| `ProducerCreditVatNotRegisteredTests`, `ProducerCreditVatInclusiveTests` (2 tests each) | Null base, zero charged VAT, local and feed-in credits settle at entered prices. Only `inclusive` grosses the fee and records embedded VAT |
 | `InvoiceSeededVatHistoryTests` (5 tests, seeded via the real migration function) | `registered` 2023 → VAT 0.77/total 10.77 and 2024 → 0.81/10.81 on CHF 10.00 net; `inclusive` 2023/2024 gross 10.77/10.81 with embedded 0.77/0.81 and zero explicit VAT; cross-year period ending 2024 uses `0.0810` for the whole invoice; `not_registered` ignores seeds (10.00, null embedded); pre-2018 periods use the zero fallback in `registered` and `inclusive` |
 
 ### Backend (`tariffs/test_pricing.py`) — pricing rules (§4.4, 16 tests)
@@ -2060,7 +2052,7 @@ Tariff overview rows sort within categories by name, actual unit (`kWh`, `month`
 - [x] Shared fees divide by the participant count of each billed month, and charge only the months the participant was a member (§4.6.3)
 - [x] A full ZEV run recovers each shared-fee month exactly once, up to the documented rounding shortfall (§4.6.3)
 - [x] Rounding matches §5 for all output fields
-- [x] VAT treatment follows `zev.vat_mode` (§4.8): `not_registered` bills tariff prices verbatim with no VAT line, `registered` adds the active `VatRate` on top of the subtotal, and `inclusive` grosses the VAT-bearing lines by the active rate. None of the three depends on `zev.vat_number` being set.
+- [x] VAT treatment follows `zev.vat_mode` (§4.8). `not_registered` bills tariff prices verbatim with no VAT line, `registered` applies the active `VatRate` to the ZEV's supplies to the participant, and `inclusive` grosses the VAT-bearing lines by the active rate. The calculation uses the mode independently of `zev.vat_number`.
 - [x] Worked examples (§8) pass as automated tests
 - [x] Historical invoice totals remain stable across non-historical tariff changes
 - [x] A dynamic tariff (§3.1.2) prices from its fetched series via the same `price_at` funnel as a static tariff, and generation refuses rather than bills zero when the series does not cover a billed reading (§4.4.3)

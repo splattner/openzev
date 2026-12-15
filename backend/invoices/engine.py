@@ -919,7 +919,7 @@ def _band_key(ts: datetime) -> tuple:
 
 
 def _resolve_vat_rate(zev: Zev, period_end: date) -> Decimal:
-    """The rate charged *on top of* the subtotal — REGISTERED only.
+    """The rate applied to the participant VAT base — REGISTERED only.
 
     NOT_REGISTERED bills prices as entered; INCLUSIVE folds VAT into the line
     totals instead of adding a line, so both return 0 here.
@@ -1657,8 +1657,7 @@ def _round_to_group_total(raw_totals: list[Decimal], target: Decimal) -> list[De
     return quantized
 
 
-# What the ZEV pays a producer for their solar electricity; kept out of the
-# VAT base (#957, tariffs spec §4.8).
+# Local sales only. Exports use the default and shared buckets (#969).
 PRODUCER_CREDIT_BUCKETS = frozenset({"producer_credit", "shared_producer_credit"})
 
 
@@ -1742,6 +1741,7 @@ def _build_item_payloads(
             )
             payloads.append({
                 "tariff": entry["tariff"],
+                "item_type": _get_item_type(entry["tariff"]),
                 "quantity": quantity.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP),
                 "unit": str(entry["unit"]),
                 "unit_price": unit_price,
@@ -2129,15 +2129,24 @@ def generate_invoice(
     charge_lines = generation_context.charge_lines(zev, participant.pk)
     subtotal += sum((line.total_chf for line in charge_lines), Decimal("0"))
 
-    # VAT is charged on the ZEV's own supplies; producer credits only settle (#957).
-    producer_credit_chf = sum(
+    # The annual report compares local sales alone with their feed-in value.
+    local_credit_chf = sum(
         (p["total"] for p in item_payloads if p["bucket"] in PRODUCER_CREDIT_BUCKETS),
         Decimal("0"),
     )
-    pass_through_chf = pass_through_total(charge_lines)
-    vat_base_chf = subtotal - producer_credit_chf - pass_through_chf
     vat_rate = _resolve_vat_rate(zev, period_end)
-    vat_chf = (vat_base_chf * vat_rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+    vat_base_chf = None
+    pass_through_chf = Decimal("0")
+    vat_chf = Decimal("0.00")
+    if zev.vat_mode == VatMode.REGISTERED:
+        # Exclude signed feed-in totals, including positive charges (§4.8).
+        feed_in_chf = sum(
+            (p["total"] for p in item_payloads if p["item_type"] == InvoiceItem.ItemType.FEED_IN),
+            Decimal("0"),
+        )
+        pass_through_chf = pass_through_total(charge_lines)
+        vat_base_chf = subtotal - local_credit_chf - feed_in_chf - pass_through_chf
+        vat_chf = (vat_base_chf * vat_rate).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
     # Rounding to 5 Rappen is applied to the payable total only: lines and VAT
     # stay as calculated and the difference is kept apart (invoices.rounding).
     rounding_chf = rounding_difference(subtotal + vat_chf, rounding_step(zev))
@@ -2154,7 +2163,7 @@ def generate_invoice(
         total_grid_kwh=grid_kwh,
         total_feed_in_kwh=exported_kwh_acc.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP),
         total_local_sold_kwh=local_sold_kwh_acc.quantize(Decimal("0.0001"), rounding=ROUND_HALF_UP),
-        local_sale_chf=Decimal("0") - producer_credit_chf,
+        local_sale_chf=Decimal("0") - local_credit_chf,
         local_sale_feed_in_chf=(
             None
             if local_sale_feed_in_acc is None
@@ -2162,8 +2171,8 @@ def generate_invoice(
         ),
         subtotal_chf=subtotal,
         vat_rate=vat_rate,
-        vat_base_chf=vat_base_chf if zev.vat_mode == VatMode.REGISTERED else None,
-        pass_through_chf=pass_through_chf if zev.vat_mode == VatMode.REGISTERED else Decimal("0"),
+        vat_base_chf=vat_base_chf,
+        pass_through_chf=pass_through_chf,
         vat_chf=vat_chf,
         embedded_vat_chf=embedded_vat_chf if zev.vat_mode == VatMode.INCLUSIVE else None,
         rounding_chf=rounding_chf,
@@ -2183,7 +2192,7 @@ def generate_invoice(
         lang = participant.zev.invoice_language or "de"
         items.append(InvoiceItem(
             invoice=invoice,
-            item_type=_get_item_type(tariff),
+            item_type=payload["item_type"],
             tariff_category=tariff.category,
             description=_build_description(
                 tariff, period_start, period_end, payload["quantity"], lang,

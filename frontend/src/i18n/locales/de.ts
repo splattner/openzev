@@ -2863,6 +2863,7 @@ export const de = {
                 },
                 composition: {
                     title: 'Preis am {{date}}',
+                    feedInVat: 'Beide Preise sind gleich, da die Einspeisung auf der Teilnehmerrechnung nicht zur MWST-Basis zählt.',
                     line: 'Tarifzeit',
                     none: 'Für diese Tarifzeit gibt es an diesem Datum keinen Preis.',
                     caption: 'Bestandteile des Preises für {{line}}',

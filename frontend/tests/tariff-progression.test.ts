@@ -286,13 +286,34 @@ describe('ProgressionComposition', () => {
         expect(container.querySelector('tfoot')?.textContent).toContain('0.324')
     })
 
-    it('says so when the line has no price on that day', async () => {
+    it('shows only the missing price message for unpriced registered feed-in', async () => {
         const container = await render(createElement(ProgressionComposition, {
-            ...props, progression: progression(), day: '2025-02-01', lineKey: 'line-2', basis: 'net',
+            ...props, progression: progression({ energy_type: 'feed_in', vat_mode: 'registered' }),
+            day: '2025-02-01', lineKey: 'line-2', basis: 'net',
         }))
 
         expect(container.querySelector('table')).toBeNull()
         expect(container.textContent).toContain('pages.tariffs.progression.composition.none')
+        expect(container.textContent).not.toContain('pages.tariffs.progression.composition.feedInVat')
+    })
+
+    it('explains equal feed-in prices only for registered communities', async () => {
+        const note = 'pages.tariffs.progression.composition.feedInVat'
+        for (const vat_mode of ['registered', 'inclusive', 'not_registered'] as const) {
+            const feedIn = progression({
+                energy_type: 'feed_in', vat_mode,
+                intervals: [interval('2025-01-01', '2025-12-31', [
+                    slot('line-1', '0.10000', vat_mode === 'not_registered' ? null : '0.10000'),
+                ])],
+            })
+            const container = await render(createElement(ProgressionComposition, {
+                ...props, progression: feedIn, day: '2025-08-01', lineKey: 'line-1',
+                basis: vat_mode === 'not_registered' ? 'net' : 'gross',
+            }))
+
+            expect(container.querySelector('tfoot')?.textContent).toContain('0.100')
+            expect(container.textContent?.includes(note)).toBe(vat_mode === 'registered')
+        }
     })
 
     it('offers the lines of the day, and only when there is a choice', async () => {

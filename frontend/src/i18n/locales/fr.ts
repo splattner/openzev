@@ -2863,6 +2863,7 @@ export const fr = {
                 },
                 composition: {
                     title: 'Prix au {{date}}',
+                    feedInVat: 'Les deux prix sont identiques car l’injection est exclue de la base TVA du participant.',
                     line: 'Plage horaire',
                     none: 'Aucun prix pour cette plage horaire à cette date.',
                     caption: 'Composantes du prix pour {{line}}',

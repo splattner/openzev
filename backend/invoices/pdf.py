@@ -40,7 +40,7 @@ from .pdf_stats import (
     _build_savings_data,
     _compute_period_participant_stats,
 )
-from .pdf_translations import INVOICE_TRANSLATIONS
+from .pdf_translations import INVOICE_TRANSLATIONS, PRODUCER_SETTLEMENT
 
 logger = logging.getLogger(__name__)
 
@@ -353,12 +353,14 @@ def _build_template_context(
     # The 5-Rappen rounding lines of the totals block (ZEV setting, normally absent).
     content_mm += _TABLE_ROW_MM * (bool(invoice.rounding_chf) + bool(invoice.due_rounding_chf))
 
-    # Producer credits (#957) and pass-through charges (#924) sit outside the
-    # VAT base and are listed after the VAT; None when there are none or the
-    # invoice has no recorded VAT base.
+    # Use the stored base so producer remuneration includes feed-in only on
+    # invoices that excluded it from VAT (#969). Pass-through stays separate.
     producer_credit_chf = None
     if invoice.vat_base_chf is not None:
         producer_credit_chf = (invoice.subtotal_chf - invoice.vat_base_chf - invoice.pass_through_chf) or None
+        # Keep the original label for local-only settlements on older invoices.
+        if producer_credit_chf and producer_credit_chf > 0 and producer_credit_chf != -invoice.local_sale_chf:
+            tr["producer_credit"] = PRODUCER_SETTLEMENT.get(lang, PRODUCER_SETTLEMENT["de"])
 
     return {
         "invoice": invoice,

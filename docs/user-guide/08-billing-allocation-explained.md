@@ -104,7 +104,7 @@ Over a full billing period (e.g., calendar month), readings are summed:
 
 - **Total period local energy:** Sum of $E_{local,p}(t)$ for all timestamps
 - **Total period grid energy:** Sum of $E_{grid,p}(t)$ for all timestamps
-- **Total period feed-in:** Sum of any participant production (`OUT` readings)
+- **Total period feed-in:** The participant's share of the surplus exported to the grid, summed across intervals
 
 Example: Over January (744 hours)
 - Alice accumulated: 168 kWh local + 98 kWh grid = 266 kWh total
@@ -130,9 +130,12 @@ Alice's charges (Jan, sample rates):
 
 **Invoice subtotal:** 18.48 + 22.54 − 0.40 + 50.00 = **CHF 90.62**
 
-If the ZEV is VAT-registered (8.1%):
-- VAT: 90.62 × 0.081 = **CHF 7.34** (rounded)
-- **Invoice total:** CHF 97.96
+For a VAT-registered ZEV at 8.1%, the CHF 0.40 feed-in credit reduces the
+amount Alice pays. Her VAT base covers the energy she consumed and the fee.
+
+- **VAT base** = 18.48 + 22.54 + 50.00 = **CHF 91.02**
+- **VAT** = 91.02 × 0.081 = **CHF 7.37** (rounded)
+- **Invoice total** = 90.62 + 7.37 = **CHF 97.99** before any 5-Rappen rounding
 
 ## Fixed-Fee Behavior
 
@@ -267,8 +270,12 @@ nothing is billed twice.
 - Line item totals: Rounded to 2 decimals (CHF 0.01)
 - Invoice subtotal: Rounded to 2 decimals
 
-**VAT** depends on the ZEV's [VAT treatment](02-zev-setup.md#vat-configuration):
-- **VAT-registered** — VAT is added on top of the subtotal as its own line
+**VAT** depends on the ZEV's [VAT treatment](02-zev-setup.md#vat-configuration).
+
+- **VAT-registered** — OpenZEV adds VAT on the ZEV's supplies to the participant.
+  Consumption, fees and taxable charges count towards the VAT base. Discounts
+  on these supplies reduce it. Producer remuneration and
+  [pass-through expenses](07-tariff-configuration.md#vat) stay outside it.
 - **Not registered — fold VAT into prices** — grid energy, grid fees, levies
   and metering lines are grossed up by the rate; no VAT line
 - **Not VAT-registered** — no VAT at all
@@ -276,8 +283,13 @@ nothing is billed twice.
   [Platform → Settings → VAT](14-admin-console.md#vat-settings)
 - If no rate is active, VAT defaults to 0%
 
-**Final total:**
-$$\text{Invoice Total} = \text{Subtotal} + \text{VAT}$$
+Personal and shared feed-in stay outside the participant's VAT base, even
+when a negative export price creates a charge. Check your grid agreement
+and producer VAT obligations with your accountant.
+
+**Final total**
+
+$$\text{Invoice Total} = \text{Subtotal} + \text{VAT} + \text{Rounding adjustment}$$
 
 ## Billing Flow Diagram
 
@@ -291,7 +303,7 @@ flowchart TD
   F --> G[Allocate participant local share proportionally]
   G --> H[Compute participant grid remainder]
   H --> I[Apply local/grid energy tariffs at timestamp]
-  I --> J[Apply feed-in tariffs to participant OUT readings]
+  I --> J[Credit local sales and price exports at feed-in tariffs]
   J --> K[Apply fixed-fee tariffs by month / metering point rules]
   K --> L[Round item totals + subtotal]
   L --> M[Apply VAT per the ZEV's VAT treatment]
@@ -306,11 +318,11 @@ Implementation reference: `backend/invoices/engine.py` (`generate_invoice`).
 Every participant should be able to verify their invoice:
 
 1. **Period check:** Invoice period matches expected billing window ✓
-2. **Energy split check:** Local + Grid = Total consumption (minus feed-in) ✓
+2. **Energy split check:** Local + Grid = Total consumption. Exports are tracked separately ✓
 3. **Tariff check:** Line item prices match published tariffs ✓
-4. **Credit check:** Feed-in and other credits appear as negatives ✓
+4. **Credit check:** A positive feed-in price gives a credit, a negative price gives a charge ✓
 5. **Rounding check:** Line totals and VAT are CHF cents ✓
-6. **Total check:** Subtotal + VAT = Invoice total ✓
+6. **Total check:** Subtotal + VAT + any rounding adjustment = Invoice total ✓
 
 If any check fails, the invoice should be reviewed and corrected.
 
@@ -327,7 +339,7 @@ Simpler approaches (monthly totals, last-hour precedence) can be unfair:
 
 If $C_z(t) = 0$ (no one is consuming), no one is allocated local energy:
 - $E_{local,p}(t) = 0$ for all participants
-- Participant feed-in is not charged
+- All production goes to the grid and is settled at the feed-in tariff
 
 ### Partial Metering
 

@@ -383,6 +383,9 @@ def _vat_boundaries(rates: list) -> set[date]:
 def _gross(vat_mode: str, tariff, net: Decimal, rate: Decimal) -> Decimal | None:
     """What ``net`` becomes once VAT is accounted for, by the ZEV's VAT mode."""
     if vat_mode == VatMode.REGISTERED:
+        # Feed-in is outside participant VAT (§4.8). Fixed fees still bear VAT.
+        if tariff.billing_mode in _ENERGY_MODES and tariff.energy_type == EnergyType.FEED_IN:
+            return net
         return net * (_ONE + rate)
     if vat_mode == VatMode.INCLUSIVE:
         return with_input_vat(tariff, net, rate)

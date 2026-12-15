@@ -2863,6 +2863,7 @@ export const it = {
                 },
                 composition: {
                     title: 'Prezzo al {{date}}',
+                    feedInVat: 'I prezzi coincidono perché l’immissione è esclusa dalla base imponibile IVA del partecipante.',
                     line: 'Fascia oraria',
                     none: 'Nessun prezzo per questa fascia oraria in questa data.',
                     caption: 'Componenti del prezzo per {{line}}',
