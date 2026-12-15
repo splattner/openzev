@@ -2184,7 +2184,7 @@
 <ul>
 <li><strong>Total period local energy:</strong> Sum of <span class="arithmatex">\(E_{local,p}(t)\)</span> for all timestamps</li>
 <li><strong>Total period grid energy:</strong> Sum of <span class="arithmatex">\(E_{grid,p}(t)\)</span> for all timestamps</li>
-<li><strong>Total period feed-in:</strong> Sum of any participant production (<code>OUT</code> readings)</li>
+<li><strong>Total period feed-in:</strong> The participant's share of the surplus exported to the grid, summed across intervals</li>
 </ul>
 <p>Example: Over January (744 hours)</p>
 <ul>
@@ -2228,10 +2228,12 @@
 <li>Fixed fee: CHF 50/month = <strong>CHF 50.00</strong></li>
 </ul>
 <p><strong>Invoice subtotal:</strong> 18.48 + 22.54 − 0.40 + 50.00 = <strong>CHF 90.62</strong></p>
-<p>If the ZEV is VAT-registered (8.1%):</p>
+<p>For a VAT-registered ZEV at 8.1%, the CHF 0.40 feed-in credit reduces the
+amount Alice pays. Her VAT base covers the energy she consumed and the fee.</p>
 <ul>
-<li>VAT: 90.62 × 0.081 = <strong>CHF 7.34</strong> (rounded)</li>
-<li><strong>Invoice total:</strong> CHF 97.96</li>
+<li><strong>VAT base</strong> = 18.48 + 22.54 + 50.00 = <strong>CHF 91.02</strong></li>
+<li><strong>VAT</strong> = 91.02 × 0.081 = <strong>CHF 7.37</strong> (rounded)</li>
+<li><strong>Invoice total</strong> = 90.62 + 7.37 = <strong>CHF 97.99</strong> before any 5-Rappen rounding</li>
 </ul>
 <h2 id="fixed-fee-behavior">Fixed-Fee Behavior<a class="headerlink" href="#fixed-fee-behavior" title="Permanent link">&para;</a></h2>
 <p>Non-energy tariffs follow special rules:</p>
@@ -2420,9 +2422,12 @@ nothing is billed twice.</p>
 <li>Line item totals: Rounded to 2 decimals (CHF 0.01)</li>
 <li>Invoice subtotal: Rounded to 2 decimals</li>
 </ul>
-<p><strong>VAT</strong> depends on the ZEV's <a href="../02-zev-setup/#vat-configuration">VAT treatment</a>:</p>
+<p><strong>VAT</strong> depends on the ZEV's <a href="../02-zev-setup/#vat-configuration">VAT treatment</a>.</p>
 <ul>
-<li><strong>VAT-registered</strong> — VAT is added on top of the subtotal as its own line</li>
+<li><strong>VAT-registered</strong> — OpenZEV adds VAT on the ZEV's supplies to the participant.
+  Consumption, fees and taxable charges count towards the VAT base. Discounts
+  on these supplies reduce it. Producer remuneration and
+  <a href="../07-tariff-configuration/#vat">pass-through expenses</a> stay outside it.</li>
 <li><strong>Not registered — fold VAT into prices</strong> — grid energy, grid fees, levies
   and metering lines are grossed up by the rate; no VAT line</li>
 <li><strong>Not VAT-registered</strong> — no VAT at all</li>
@@ -2430,8 +2435,11 @@ nothing is billed twice.</p>
   <a href="../14-admin-console/#vat-settings">Platform → Settings → VAT</a></li>
 <li>If no rate is active, VAT defaults to 0%</li>
 </ul>
-<p><strong>Final total:</strong>
-$<span class="arithmatex">\(\text{Invoice Total} = \text{Subtotal} + \text{VAT}\)</span>$</p>
+<p>Personal and shared feed-in stay outside the participant's VAT base, even
+when a negative export price creates a charge. Check your grid agreement
+and producer VAT obligations with your accountant.</p>
+<p><strong>Final total</strong></p>
+<div class="arithmatex">\[\text{Invoice Total} = \text{Subtotal} + \text{VAT} + \text{Rounding adjustment}\]</div>
 <h2 id="billing-flow-diagram">Billing Flow Diagram<a class="headerlink" href="#billing-flow-diagram" title="Permanent link">&para;</a></h2>
 <pre class="mermaid"><code>flowchart TD
   A[Start invoice generation] --&gt; B[Load participant IN/OUT readings in period]
@@ -2442,7 +2450,7 @@ $<span class="arithmatex">\(\text{Invoice Total} = \text{Subtotal} + \text{VAT}\
   F --&gt; G[Allocate participant local share proportionally]
   G --&gt; H[Compute participant grid remainder]
   H --&gt; I[Apply local/grid energy tariffs at timestamp]
-  I --&gt; J[Apply feed-in tariffs to participant OUT readings]
+  I --&gt; J[Credit local sales and price exports at feed-in tariffs]
   J --&gt; K[Apply fixed-fee tariffs by month / metering point rules]
   K --&gt; L[Round item totals + subtotal]
   L --&gt; M[Apply VAT per the ZEV's VAT treatment]
@@ -2453,11 +2461,11 @@ $<span class="arithmatex">\(\text{Invoice Total} = \text{Subtotal} + \text{VAT}\
 <p>Every participant should be able to verify their invoice:</p>
 <ol>
 <li><strong>Period check:</strong> Invoice period matches expected billing window ✓</li>
-<li><strong>Energy split check:</strong> Local + Grid = Total consumption (minus feed-in) ✓</li>
+<li><strong>Energy split check:</strong> Local + Grid = Total consumption. Exports are tracked separately ✓</li>
 <li><strong>Tariff check:</strong> Line item prices match published tariffs ✓</li>
-<li><strong>Credit check:</strong> Feed-in and other credits appear as negatives ✓</li>
+<li><strong>Credit check:</strong> A positive feed-in price gives a credit, a negative price gives a charge ✓</li>
 <li><strong>Rounding check:</strong> Line totals and VAT are CHF cents ✓</li>
-<li><strong>Total check:</strong> Subtotal + VAT = Invoice total ✓</li>
+<li><strong>Total check:</strong> Subtotal + VAT + any rounding adjustment = Invoice total ✓</li>
 </ol>
 <p>If any check fails, the invoice should be reviewed and corrected.</p>
 <h2 id="why-timestamp-level-allocation">Why Timestamp-Level Allocation?<a class="headerlink" href="#why-timestamp-level-allocation" title="Permanent link">&para;</a></h2>
@@ -2471,7 +2479,7 @@ $<span class="arithmatex">\(\text{Invoice Total} = \text{Subtotal} + \text{VAT}\
 <p>If <span class="arithmatex">\(C_z(t) = 0\)</span> (no one is consuming), no one is allocated local energy:</p>
 <ul>
 <li><span class="arithmatex">\(E_{local,p}(t) = 0\)</span> for all participants</li>
-<li>Participant feed-in is not charged</li>
+<li>All production goes to the grid and is settled at the feed-in tariff</li>
 </ul>
 <h3 id="partial-metering">Partial Metering<a class="headerlink" href="#partial-metering" title="Permanent link">&para;</a></h3>
 <p>If a participant's meter is missing readings in a period:</p>

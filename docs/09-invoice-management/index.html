@@ -2824,11 +2824,14 @@ PDF does:</p>
 <ul>
 <li><strong>Total CHF</strong> (the dark tile) — the final invoiced amount.</li>
 <li><strong>Subtotal CHF</strong> — amount before VAT.</li>
-<li><strong>VAT CHF</strong> — the VAT portion. For a VAT-registered ZEV that pays a producer
-  for their electricity, the VAT is charged on what the ZEV supplies, so it
-  does not equal the subtotal times the rate; the invoice PDF below lists the
-  producer credit after the VAT.</li>
+<li><strong>VAT CHF</strong> — the VAT recorded on the invoice. For a VAT-registered ZEV,
+  the PDF shows a supplies subtotal when it lists a producer settlement or
+  pass-through expense separately after VAT. This breakdown follows the VAT
+  base stored on that invoice. Credit notes also use the original VAT.</li>
 </ul>
+<p>If your registered ZEV has drafts from before the feed-in VAT change,
+regenerate those with feed-in before individual or bulk approval. Approval
+alone does not apply the current <a href="../08-billing-allocation-explained/#rounding-and-vat">billing rules</a>.</p>
 <p>When the ZEV rounds to 5 Rappen (<a href="../02-zev-setup/#rounding-to-5-rappen">setup</a>),
 the total tile notes the rounding it contains, for example <em>incl. rounding
 CHF -0.01</em>.</p>
