@@ -4,7 +4,7 @@ import {
     PDF_POLL_MS,
     PDF_WATCH_MS,
     countPendingPdfs,
-    countPendingInvoiceWork,
+    pendingInvoiceWork,
     pdfWatchIsFinished,
 } from '../src/features/invoices/pdfWatch'
 import type { InvoicePdfStatus, InvoicePeriodParticipantRow } from '../src/types/api'
@@ -82,33 +82,46 @@ describe('pdfWatchIsFinished', () => {
 })
 
 describe('queued invoice work', () => {
-    const watch = { startedAt: 0, until: PDF_WATCH_MS, generationParticipantIds: ['p1'] }
+    const watch = { startedAt: 0, until: PDF_WATCH_MS, targets: new Map([['p1', null]]) }
 
     it('waits for queued generation before there is an invoice or PDF status', () => {
-        expect(countPendingInvoiceWork([{ ...row(null), participant_id: 'p1' }], watch)).toBe(1)
-        expect(countPendingInvoiceWork([], watch)).toBe(1)
+        expect(pendingInvoiceWork([{ ...row(null), participant_id: 'p1' }], watch).count).toBe(1)
+        expect(pendingInvoiceWork([], watch).count).toBe(1)
     })
 
     it('does not mistake a cancelled invoice for the queued replacement', () => {
         const cancelled = { ...row('ready', '/old.pdf'), participant_id: 'p1' }
         cancelled.invoice!.status = 'cancelled'
-        expect(countPendingInvoiceWork([cancelled], watch)).toBe(1)
+        expect(pendingInvoiceWork([cancelled], watch).count).toBe(1)
+    })
+
+    it('waits for a replacement even after the missing invoice arrives', () => {
+        const batch = { ...watch, targets: new Map([['p1', null], ['p2', 'old']]) }
+        const first = { ...row('ready'), participant_id: 'p1' }
+        const draft = { ...row('pending'), participant_id: 'p2' }
+        draft.invoice!.status = 'draft'
+        draft.invoice!.id = 'old'
+        expect(pendingInvoiceWork([first, draft], batch).count).toBe(1)
+        draft.invoice!.pdf_status = 'ready'
+        expect(pendingInvoiceWork([first, draft], batch).count).toBe(1)
+        draft.invoice!.id = 'new'
+        expect(pendingInvoiceWork([first, draft], batch).count).toBe(0)
     })
 
     it('moves from awaited generation to pending PDF, then stops on ready or failed', () => {
         const generated = { ...row('pending'), participant_id: 'p1' }
         generated.invoice!.status = 'draft'
-        expect(countPendingInvoiceWork([generated], watch)).toBe(1)
+        expect(pendingInvoiceWork([generated], watch).count).toBe(1)
         generated.invoice!.pdf_status = 'ready'
-        expect(countPendingInvoiceWork([generated], watch)).toBe(0)
+        expect(pendingInvoiceWork([generated], watch).count).toBe(0)
         generated.invoice!.pdf_status = 'failed'
-        expect(countPendingInvoiceWork([generated], watch)).toBe(0)
+        expect(pendingInvoiceWork([generated], watch).count).toBe(0)
     })
 
     it('watches only the generation targets, with the existing timeout for failed jobs', () => {
         const unrelated = { ...row(null), participant_id: 'p2' }
-        expect(countPendingInvoiceWork([unrelated], watch)).toBe(1)
+        expect(pendingInvoiceWork([unrelated], watch).count).toBe(1)
         expect(pdfWatchIsFinished(watch, 1, PDF_WATCH_MS)).toBe(true)
-        expect(countPendingInvoiceWork([unrelated], null)).toBe(0)
+        expect(pendingInvoiceWork([unrelated], null).count).toBe(0)
     })
 })

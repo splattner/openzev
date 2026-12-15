@@ -10,34 +10,35 @@ import { PageSkeleton } from '../../components/PageSkeleton'
 function SetupWarnings({ setup }: { setup: ReadinessSetupBlock | null | undefined }) {
     const { t } = useTranslation()
     if (!setup) return null
-    const showSetupWarning = !setup.complete && !!setup.assignment_link
-    const showIbanWarning = !setup.billing_settings_complete && !!setup.billing_settings_link
-    const showIssuerWarning = !setup.issuer_complete && !!setup.issuer_link
-    if (!showSetupWarning && !showIbanWarning && !showIssuerWarning) return null
+    const [meterMessage, meterAction] = setup.metering_points
+        ? ['pages.dashboard.cockpit.setupIncomplete', 'pages.dashboard.cockpit.setupAssignLink']
+        : ['common.noMeteringPoints', 'pages.dashboard.cockpit.setupMeteringPoints']
+    const meterLink = setup.complete ? null : setup.assignment_link
+    const ibanLink = setup.billing_settings_complete ? null : setup.billing_settings_link
+    const issuerLink = setup.issuer_complete ? null : setup.issuer_link
+    if (!meterLink && !ibanLink && !issuerLink) return null
     return (
         <div className="setup-guidance-warnings" role="status">
-            {showSetupWarning ? (
-                <p className="error-banner">
-                    {t('pages.dashboard.cockpit.setupIncomplete')}{' '}
-                    <Link to={setup.assignment_link as string}>
-                        {t('pages.dashboard.cockpit.setupAssignLink')}
-                    </Link>
+            {meterLink ? (
+                <p className="warning-banner">
+                    {t(meterMessage)}{' '}
+                    <Link to={meterLink}>{t(meterAction)}</Link>
                 </p>
             ) : null}
-            {showIbanWarning ? (
+            {ibanLink ? (
                 <p className="warning-banner">
                     {t('pages.dashboard.cockpit.setupIban')}{' '}
-                    <Link to={setup.billing_settings_link as string}>
+                    <Link to={ibanLink}>
                         {t('pages.dashboard.cockpit.setupIbanLink')}
                     </Link>
                 </p>
             ) : null}
-            {showIssuerWarning ? (
+            {issuerLink ? (
                 <p className="warning-banner">
                     {t(setup.issuer_missing === 'address'
                         ? 'pages.dashboard.cockpit.setupIssuerAddress'
                         : 'pages.dashboard.cockpit.setupIssuer')}{' '}
-                    <Link to={setup.issuer_link as string}>
+                    <Link to={issuerLink}>
                         {t('pages.dashboard.cockpit.setupIssuerLink')}
                     </Link>
                 </p>
@@ -99,7 +100,6 @@ export function SetupGuidance({
     return (
         <section className="card">
             <h3 className="mt-0">{t('pages.dashboard.cockpit.firstRunTitle')}</h3>
-            <p className="muted">{t('pages.dashboard.cockpit.firstRunDescription')}</p>
             <SetupChecklist setup={readiness.setup} />
         </section>
     )

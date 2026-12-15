@@ -9,6 +9,11 @@ export function liveInvoice(row: InvoicePeriodParticipantRow): Invoice | null {
     return row.invoice && row.invoice.status !== 'cancelled' ? row.invoice : null
 }
 
+/** Only drafts outside the current membership dates lack an eligibility decision. */
+export function isHistoricalDraft(row: InvoicePeriodParticipantRow): boolean {
+    return row.invoice?.status === 'draft' && row.generation_eligibility === null
+}
+
 /** Status of the newest email attempt, from the annotation or the logs. */
 function latestDeliveryStatus(invoice: Invoice | null): 'pending' | 'sent' | 'failed' | null {
     const status = invoice?.last_email_status ?? getLatestEmailLog(invoice)?.status
@@ -19,21 +24,17 @@ function latestDeliveryStatus(invoice: Invoice | null): 'pending' | 'sent' | 'fa
 const DELIVERING = new Set(['approved', 'sent'])
 
 /** Problems an operator has to act on before the row can be billed cleanly. */
-type InvoiceRowIssue = 'correction' | 'metering' | 'conflict' | 'pdf' | 'delivery' | 'noEmail'
+type InvoiceRowIssue = 'correction' | 'outsideMembership' | 'metering' | 'conflict' | 'pdf' | 'delivery' | 'noEmail'
 
 /** Locally pending invoice, PDF or email work the overview may not show yet. */
 export type InvoiceRowWork = { generating?: boolean; pdfPending?: boolean; sending?: boolean }
 
-/** A sent/paid invoice whose meters were unassigned since: nothing left to read. */
-function settledWithoutMeters(row: InvoicePeriodParticipantRow, invoice: Invoice | null): boolean {
-    return row.metering_points_total === 0 && !!invoice && ['sent', 'paid'].includes(invoice.status)
-}
-
 export function invoiceRowIssues(row: InvoicePeriodParticipantRow, work: InvoiceRowWork = {}): InvoiceRowIssue[] {
     const invoice = liveInvoice(row)
     const issues: InvoiceRowIssue[] = []
+    if (isHistoricalDraft(row)) issues.push('outsideMembership')
     if (invoice?.needs_data_review) issues.push('correction')
-    if (!row.metering_data_complete && !settledWithoutMeters(row, invoice)) issues.push('metering')
+    if (row.metering_points_total > 0 && !row.metering_data_complete) issues.push('metering')
     // A draft whose regeneration is blocked still bills the period; only a
     // row the conflict leaves without an invoice is a problem.
     if (!invoice && row.generation_eligibility?.state === 'blocked') issues.push('conflict')
@@ -70,8 +71,8 @@ export function invoiceRowProgress(row: InvoicePeriodParticipantRow, work: Invoi
     const issues = invoiceRowIssues(row, work)
 
     const invoiceStep = (): Omit<InvoiceRowStep, 'step'> => {
+        if (work.generating) return { state: 'active', reason: 'generating' }
         if (!invoice) {
-            if (work.generating) return { state: 'active', reason: 'generating' }
             return issues.includes('conflict') ? { state: 'issue', reason: 'conflict' } : { state: 'open' }
         }
         if (isPdfPending(invoice, work)) return { state: 'active', reason: 'pdfPending' }
@@ -81,10 +82,11 @@ export function invoiceRowProgress(row: InvoicePeriodParticipantRow, work: Invoi
     const steps: Record<InvoiceProgressStep, Omit<InvoiceRowStep, 'step'>> = {
         metering: issues.includes('correction') ? { state: 'issue', reason: 'correction' }
             : issues.includes('metering') ? { state: 'issue', reason: 'metering' }
-                : !row.metering_data_complete && settledWithoutMeters(row, invoice) ? { state: 'done', reason: 'noMeters' }
+                : row.metering_points_total === 0 ? { state: 'done', reason: 'noMeters' }
                     : { state: 'done' },
         invoice: invoiceStep(),
-        approved: { state: reached('approved') ? 'done' : 'open' },
+        approved: issues.includes('outsideMembership') ? { state: 'issue', reason: 'outsideMembership' }
+            : { state: reached('approved') ? 'done' : 'open' },
         sent: issues.includes('delivery') ? { state: 'issue', reason: 'delivery' }
             : work.sending || (delivering && delivery === 'pending') ? { state: 'active', reason: 'sending' }
                 : issues.includes('noEmail') ? { state: 'issue', reason: 'noEmail' }

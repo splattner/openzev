@@ -669,7 +669,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                             isManagedScope ? (
                                 <EmptyState
                                     titleKey="pages.meteringData.noMetersTitle"
-                                    descriptionKey="pages.meteringData.noMeters"
+                                    descriptionKey="common.noMeteringPoints"
                                     actions={[{ labelKey: 'nav.meteringPoints', to: '/metering/points' }]}
                                 />
                             ) : (

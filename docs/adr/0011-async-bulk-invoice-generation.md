@@ -42,14 +42,11 @@ Trade-offs:
 - Results are eventually consistent; the UI relies on period-overview refresh
   rather than a direct response payload.
 - Engine validation errors surface in the audit log, not as HTTP errors.
-- **Partial success is audit-log-only.** A participant whose invoice failed is
-  simply absent from that period's invoice overview — nothing in the UI points
-  at the Audit Log entry that names them. This is deliberate isolation: the
-  batch never blocks on a single bad participant. The operator discovers and
-  repairs partial success by re-running `generate-all` (it generates exactly the
-  missing invoices again) or by opening the Audit Log for the ZEV, whose final
-  `invoice.generate_all` event carries generated/failed counts and per-participant
-  errors.
+- The period overview retains every period-active participant after a partial
+  batch failure. The row shows the existing invoice, if any. The final
+  `invoice.generate_all` event in the ZEV's Audit Log records generated and
+  failed counts and each participant's error. Retrying the batch uses the
+  same membership dates and regeneration rules.
 
 ## Alternatives considered
 

@@ -59,7 +59,7 @@ const rows: InvoicePeriodParticipantRow[] = [
         participant_id: 'p2', participant_name: 'Beat', metering_data_complete: true, metering_points_total: 1,
         participant_kind: 'person', participant_name_addition: '', participant_valid_from: '2026-01-01',
         participant_valid_to: null, party_id: 'party-1', metering_point_labels: [],
-        metering_points_with_data: 1, missing_meter_ids: [], generation_eligibility: null,
+        metering_points_with_data: 1, missing_meter_ids: [], generation_eligibility: { state: 'eligible', invoice_id: null, invoice_number: null },
         invoice: {
             ...invoice, id: 'i2', invoice_number: 'INV-2', participant: 'p2', participant_name: 'Beat', status: 'draft', pdf_url: null,
             allowed_actions: ['approve', 'delete'],
@@ -127,13 +127,14 @@ describe('invoices page filters', () => {
 
     it('never lets a filter change what a batch action covers', async () => {
         const { container } = await render()
-        // One eligible participant: the recommended action names that population.
-        expect(batchButton(container)?.textContent).toContain('pages.invoices.batch.generateAllCount({"count":1})')
+        // The action names both the new invoice and the draft it will replace.
+        const label = batchButton(container)?.textContent
+        expect(label).toContain('pages.invoices.batch.generateAndReplace')
 
         act(() => segment(container, 'pages.invoices.filters.drafts').click())
         await waitForCondition(() => names(container).length === 1, 'the filtered rows')
         // The visible rows changed, the batch population did not.
-        expect(batchButton(container)?.textContent).toContain('pages.invoices.batch.generateAllCount({"count":1})')
+        expect(batchButton(container)?.textContent).toBe(label)
         expect(container.querySelector('p.muted[role="status"]')?.textContent)
             .toContain('pages.invoices.filters.showing({"shown":1,"total":3})')
 
@@ -153,7 +154,7 @@ describe('invoices page filters', () => {
         act(() => segment(container, 'pages.invoices.filters.drafts').click())
         await waitForCondition(() => names(container).length === 1, 'the filtered rows')
         api.overview.mockResolvedValue({ rows: rows.map((row) => row.participant_id === 'p2'
-            ? { ...row, invoice: { ...row.invoice!, status: 'approved', allowed_actions: ['mark_sent', 'send_email'] } } : row) })
+            ? { ...row, generation_eligibility: null, invoice: { ...row.invoice!, status: 'approved', allowed_actions: ['mark_sent', 'send_email'] } } : row) })
         await act(async () => { await client.invalidateQueries() })
         await waitForCondition(() => container.textContent?.includes('pages.invoices.filters.noMatches') === true, 'filtered empty state')
         expect(names(container)).toHaveLength(0)

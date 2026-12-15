@@ -115,7 +115,7 @@ class ComputePeriodOverviewTests(TestCase):
         self.assertFalse(row["metering_data_complete"])
         self.assertEqual(row["missing_meter_details"][0]["missing_days"], 1)
 
-    def test_participant_without_assignment_in_period_excluded(self):
+    def test_ending_an_assignment_keeps_the_participant_in_the_period(self):
         p = make_participant(self.zev, first="No", last="Assignment")
         # assignment ends before period starts
         mp = self._mp("CH-UNIT-NOASSIGN")
@@ -128,7 +128,11 @@ class ComputePeriodOverviewTests(TestCase):
 
         rows = self._run()
 
-        self.assertEqual(rows, [])
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["participant_id"], str(p.id))
+        self.assertEqual(rows[0]["metering_points_total"], 0)
+        self.assertEqual(rows[0]["missing_meter_ids"], [])
+        self.assertEqual(rows[0]["generation_eligibility"]["state"], "eligible")
 
     def test_partial_assignment_restricts_required_days(self):
         """Only days within the assignment window are required to have readings."""

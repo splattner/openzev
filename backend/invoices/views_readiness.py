@@ -25,7 +25,6 @@ from .readiness import (
     period_end,
     period_starts,
     resolve_cockpit_period,
-    _has_master_data,
 )
 
 # Explicit ranges must stay small enough for the per-day readiness checks.
@@ -115,21 +114,18 @@ def _parse_period(request) -> tuple[date_type | None, date_type | None, Response
 def _no_period_response(zev, today: date_type) -> Response:
     """The parameterless cockpit form when no period needs work.
 
-    Three ``period: null`` states are distinguished so the dashboard picks the
-    right message: setup (master data empty, ``setup`` block present),
-    awaiting_first_period (nothing has ended yet — still carrying ``setup`` so
-    incomplete assignment/IBAN guidance shows before the first period ends),
-    caught_up (no open work; the newest ended period is shown — trailing steps
-    may remain).
+    Setup-only and awaiting-first-period responses have a null period.
+    Otherwise show the newest ended period, including any trailing steps.
     """
-    if not _has_master_data(zev):
+    setup = first_run_setup(zev, today)
+    if setup["reason"] == "no_master_data":
         return Response(
             {
                 "zev_id": str(zev.id),
                 "period": None,
                 "steps": [],
                 "next_action": "none",
-                "setup": first_run_setup(zev),
+                "setup": setup,
             }
         )
     anchor = max(zev.start_date, HISTORY_FLOOR)
@@ -145,7 +141,7 @@ def _no_period_response(zev, today: date_type) -> Response:
                 "period": None,
                 "steps": [],
                 "next_action": "none",
-                "setup": first_run_setup(zev, today),
+                "setup": setup,
                 "awaiting_first_period": True,
             }
         )
@@ -153,7 +149,6 @@ def _no_period_response(zev, today: date_type) -> Response:
     end = period_end(start, zev.billing_interval)
     payload = compute_readiness(zev, start, end)
     payload["zev_id"] = str(zev.id)
-    setup = first_run_setup(zev, today)
     payload["setup"] = setup
     payload["caught_up"] = bool(setup["complete"])
     return Response(payload)
@@ -162,8 +157,8 @@ def _no_period_response(zev, today: date_type) -> Response:
 class ReadinessView(APIView):
     """GET /api/v1/invoices/invoices/readiness/
 
-    Parameterless: the resolved cockpit period, or one of the three
-    ``period: null`` forms. With ``period_start`` + ``period_end``: one
+    Parameterless: the resolved cockpit period or the no-work response.
+    With ``period_start`` + ``period_end``: one
     explicit period. With ``periods=all``: the full bounded history, reporting
     ``total_periods`` / ``truncated`` instead of silently capping it.
     """

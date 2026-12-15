@@ -1739,8 +1739,7 @@ export interface InvoicePeriodParticipantRow {
     /** Locations (else IDs) of the meters assigned during the period. */
     metering_point_labels: string[]
     invoice: Invoice | null
-    /** Generation eligibility for rows without a live exact-period invoice
-     * (null when the row's own invoice governs the actions). */
+    /** Available for missing, draft or cancelled invoices of period members. */
     generation_eligibility: GenerationEligibility | null
     metering_data_complete: boolean
     metering_points_total: number
@@ -1851,7 +1850,7 @@ export interface ReadinessStepDetailData {
     more_corrections?: number
     /** paid todo: active invoices not yet paid. */
     unpaid?: number
-    /** charges todo: drafts generated before a charge changed. */
+    /** charges todo: drafts with outdated charge lines. */
     stale_drafts?: number
     /** charges warn: charges nobody can be billed for (first three descriptions). */
     unbilled_charges?: string[]
@@ -1936,7 +1935,7 @@ export interface ReadinessResponse {
     } | null
     steps: ReadinessStep[]
     next_action: ReadinessNextAction
-    /** Present only in first-run mode (period null, master data empty). */
+    /** Included with the cockpit summary, even when it selects an open period. */
     setup?: ReadinessSetupBlock | null
     /** Master data exists but no billing period has ended yet. */
     awaiting_first_period?: boolean

@@ -74,7 +74,7 @@ export function InvoiceRowProgress({ row, period, work }: InvoiceRowProgressProp
         : t(`pages.invoices.progress.${state === 'done' ? 'done' : 'open'}.${step}`)
     // A card has room for words, not for a legend to decode five icons. A
     // problem already reads as red text under the name; this is the next step.
-    const next = steps.find(({ state }) => state === 'open' || state === 'active')
+    const next = !work?.generating && steps.find(({ state }) => state === 'open' || state === 'active')
 
     return (
         <div className="invoice-progress-wrap">

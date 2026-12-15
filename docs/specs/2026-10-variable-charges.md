@@ -235,10 +235,10 @@ added. The step is added in `_bulk_period_readiness` (`BulkData.charges` and `Bu
 loaded in `_load_bulk`: one query for the draft invoices of the span, one for the charges over the span
 widened to the drafts' own periods, and, when there are drafts, one for the charge lines the drafts hold
 (`BulkData.draft_charge_lines`)), between `generated` and `approved`: `_select_next_action` returns the first
-`todo`/`warn` step, and stale drafts must be regenerated before they are approved.
-`NEXT_ACTION_BY_STEP["charges"] = "generate"` reuses the existing action, so no new frontend
-next-action value is needed (it is also what a `warn` step points at; the warning text carries the
-meaning).
+`todo`/`warn` step. The API maps `charges` to `generate`. The period card links
+stale drafts to **Review invoices**. Regenerate eligible drafts before approval.
+If a membership edit excludes a draft from the batch, review the dates and
+correct them or delete the obsolete draft.
 
 ### 4.6 `TariffCategory.OTHER`
 
@@ -299,7 +299,7 @@ target display is the description; metadata carries `zev_id` and `charge_date`.
 No new task. `generate_invoices_for_zev` and `generate_invoice` are unchanged except for the charge
 step; failures stay isolated per participant (ADR 0011). The charge endpoints take no row locks (§4.5 is a check, not a lock): a charge written in the instant
 between a generation reading the period's charges and an approval can miss that invoice. This is
-accepted because the `charges` readiness step then asks for the draft to be regenerated (the charge's
+accepted because the `charges` readiness step then flags the draft for review (the charge's
 `updated_at` is newer than the draft's `created_at`), and an approved invoice is corrected, not
 edited (ADR 0037).
 
@@ -364,8 +364,8 @@ period overview has loaded (also when the period has no invoice rows). Props: `z
 
 ### 7.2 Readiness and invoice cockpit
 
-`readinessPresentation.ts` renders the `charges` step: `todo` reads "N draft invoice(s) predate a
-charge change. Regenerate them." (`detail_data.stale_drafts`) and `warn` names the unbilled
+`readinessPresentation.ts` shows the number of drafts with outdated charges
+(`detail_data.stale_drafts`) for `todo`. A `warn` step names unbilled
 charges (`unbilled_charges`, `more_unbilled`). Keys
 `pages.dashboard.cockpit.stepLabels.charges` and `stepDetails.chargesTodo/chargesWarn` in all four
 locales. `BillingPeriodCard` hides a verified `charges` step whose count is 0.

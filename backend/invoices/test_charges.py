@@ -289,6 +289,21 @@ def test_a_draft_billing_a_charge_that_no_longer_applies_asks_for_regeneration(c
     assert charges_step(zev)[0]["status"] == "done"
 
 
+def test_moving_membership_outside_the_period_leaves_a_stale_draft_for_review():
+    zev = factories.ZevFactory()
+    (member,) = members(zev, 1)
+    charge(zev)
+    draft = generate_invoice(member, JAN, JAN_END)
+    member.valid_from = FEB
+    member.save(update_fields=["valid_from"])
+
+    assert not generate_invoices_for_zev(zev, JAN, JAN_END).invoices
+    step, _ = charges_step(zev)
+    assert step["detail_data"]["stale_drafts"] == 1
+    draft.delete()
+    assert charges_step(zev)[0]["detail_data"]["unbilled_charges"] == ["Porto"]
+
+
 def test_a_charge_nobody_can_bear_is_a_warning():
     zev = factories.ZevFactory()
     members(zev, 1)
