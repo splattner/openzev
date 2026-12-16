@@ -965,8 +965,8 @@ def _apply_plan(*, batch_id, blocks, reason, creation, delivery_id, is_replace, 
             elif action == "overwrite-billable":
                 old_energy, old_resolution = existing.energy_kwh, existing.resolution
                 input_changed = old_energy != obs.energy or old_resolution != RESOLUTION_LABEL
-                for field, value in values.items():
-                    setattr(existing, field, value)
+                for attr, value in values.items():
+                    setattr(existing, attr, value)
                 update_billable.append(existing)
                 run.counts["overwritten"] += 1
                 record_change(obs, kind=ReadingChangeKind.VALUE if input_changed else ReadingChangeKind.METADATA,
@@ -979,8 +979,8 @@ def _apply_plan(*, batch_id, blocks, reason, creation, delivery_id, is_replace, 
                 ))
                 run.counts["held"] += 1
             else:
-                for field, value in values.items():
-                    setattr(quarantined, field, value)
+                for attr, value in values.items():
+                    setattr(quarantined, attr, value)
                 update_quarantine.append(quarantined)
                 run.counts["held"] += 1
                 run.counts["quarantine_overwritten"] += 1
