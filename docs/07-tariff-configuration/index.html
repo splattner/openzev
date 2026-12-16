@@ -993,6 +993,45 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#feed-in-with-a-statutory-premium" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Feed-in with a statutory premium
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Feed-in with a statutory premium">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#add-a-fixed-supplement-for-exported-electricity" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Add a fixed supplement for exported electricity
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changing-and-billing-a-premium-tariff" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changing and billing a premium tariff
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#operating-a-price-source-administrators" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -2193,6 +2232,45 @@
 </li>
         
           <li class="md-nav__item">
+  <a href="#feed-in-with-a-statutory-premium" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Feed-in with a statutory premium
+      
+    </span>
+  </a>
+  
+    <nav class="md-nav" aria-label="Feed-in with a statutory premium">
+      <ul class="md-nav__list">
+        
+          <li class="md-nav__item">
+  <a href="#add-a-fixed-supplement-for-exported-electricity" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Add a fixed supplement for exported electricity
+      
+    </span>
+  </a>
+  
+</li>
+        
+          <li class="md-nav__item">
+  <a href="#changing-and-billing-a-premium-tariff" class="md-nav__link">
+    <span class="md-ellipsis">
+      
+        Changing and billing a premium tariff
+      
+    </span>
+  </a>
+  
+</li>
+        
+      </ul>
+    </nav>
+  
+</li>
+        
+          <li class="md-nav__item">
   <a href="#operating-a-price-source-administrators" class="md-nav__link">
     <span class="md-ellipsis">
       
@@ -3043,7 +3121,8 @@ uses its historical base, not the latest average of an ongoing grid tariff.</p>
 </ul>
 <p>Invoices require a price for the entire meter reading interval. For example,
 an hourly reading can use an hourly price or four uninterrupted quarter-hour
-prices that all give the same billed rate. If the rate changes during the
+prices that all give the same billed rate. <a href="#feed-in-with-a-statutory-premium">Feed-in with a statutory premium</a>
+always requires 15-minute readings. If the rate changes during the
 reading, import readings that align with the price changes. If part of the
 interval has no price, refresh the source or wait for the provider to publish
 the missing prices. If finer readings are unavailable, use an applicable
@@ -3085,6 +3164,80 @@ guaranteed minimum.</p>
   OpenZEV — a newsletter, your own report — requires naming the source, the
   Swiss Federal Office of Energy (BFE).</li>
 </ul>
+<h3 id="feed-in-with-a-statutory-premium">Feed-in with a statutory premium<a class="headerlink" href="#feed-in-with-a-statutory-premium" title="Permanent link">&para;</a></h3>
+<p>The <strong>Pricing model</strong> choice appears only when OpenZEV has a BFE market
+price source. Adding a BFE
+<em>reference</em> market price alone leaves the choice hidden.</p>
+<p>With <strong>Market price plus statutory premium</strong>, each 15-minute interval earns
+its own market price plus the same premium per kWh throughout the quarter.
+The premium is the statutory minimum minus the quarterly reference price,
+with a lower limit of zero. Keep any agreed supplements separate from the
+statutory minimum.</p>
+<ol>
+<li>In <strong>New Tariff</strong>, choose <strong>By energy (kWh)</strong> and set <strong>Energy type</strong> to
+   <strong>Feed-in</strong>. Choose <strong>Market price plus statutory premium</strong> above the source
+   picker.</li>
+<li>Select the BFE <strong>Market price source</strong> for the 15-minute prices.</li>
+<li>Under <strong>BFE reference market price (quarterly)</strong>, choose <strong>Solar (PV)</strong> or
+   <strong>Hydropower</strong> for your plant. If the technology is missing, choose
+   <strong>Add quarterly reference</strong>, enter a display label, select the
+   technology and save. OpenZEV selects the quarterly reference for you.</li>
+<li>Enter the plant's <strong>Statutory minimum (CHF/kWh)</strong>, set the validity dates
+   and save. Switching back to <strong>Fetched price, optional minimum</strong> clears
+   the quarterly reference and keeps the amount as a price floor.</li>
+</ol>
+<p><img alt="Example solar feed-in tariff with a BFE market price, quarterly solar reference and statutory minimum" src="../screenshots/07h-tariff-feed-in-premium.png" /></p>
+<p>A premium tariff pays the <strong>Base remuneration</strong>. End the previous base
+tariff the day before the new one starts.</p>
+<h4 id="add-a-fixed-supplement-for-exported-electricity">Add a fixed supplement for exported electricity<a class="headerlink" href="#add-a-fixed-supplement-for-exported-electricity" title="Permanent link">&para;</a></h4>
+<p>For a separate payment such as guarantees of origin (HKN), create one tariff
+per supplement. It can run alongside the base tariff.</p>
+<ol>
+<li>Choose <strong>New Tariff</strong>, give it a distinct name such as <strong>HKN</strong>, and select
+   <strong>By energy (kWh)</strong> and <strong>Feed-in</strong>.</li>
+<li>Leave <strong>Fetched price, optional minimum</strong> selected and choose <strong>Use fixed
+   bands instead</strong>. Set <strong>Remuneration type</strong> to <strong>Add-on</strong>.</li>
+<li>Set the dates the supplement applies. Choose <strong>Add price band</strong> and <strong>Flat</strong>.
+   For 2 Rp/kWh, enter <strong>0.02</strong> in CHF/kWh. Choose <strong>Keep price band</strong> and save.</li>
+</ol>
+<p>For example, a statutory minimum of 6 Rp/kWh and a quarterly reference price
+of 4 Rp/kWh give a premium of 2 Rp/kWh. In an interval with a market price of
+3 Rp/kWh the producer receives the following credit.</p>
+<table>
+<thead>
+<tr>
+<th>Component</th>
+<th style="text-align: right;">Rp/kWh</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Market price</td>
+<td style="text-align: right;">3</td>
+</tr>
+<tr>
+<td>Statutory premium</td>
+<td style="text-align: right;">2</td>
+</tr>
+<tr>
+<td>Separate HKN add-on</td>
+<td style="text-align: right;">2</td>
+</tr>
+<tr>
+<td><strong>Total per exported kWh</strong></td>
+<td style="text-align: right;"><strong>7</strong></td>
+</tr>
+</tbody>
+</table>
+<p>The HKN rate stays at 2 Rp/kWh as the market price changes.
+<strong>Percentage of energy tariffs</strong> uses grid energy prices as its basis.
+It cannot express a percentage of the feed-in payment.</p>
+<h4 id="changing-and-billing-a-premium-tariff">Changing and billing a premium tariff<a class="headerlink" href="#changing-and-billing-a-premium-tariff" title="Permanent link">&para;</a></h4>
+<p><strong>Schedule price change</strong> and <strong>Duplicate</strong> keep the original market price
+source. You can create a missing quarterly reference in either form.
+For billing, the community needs 15-minute readings and both price series.
+If invoice generation reports a missing quarterly reference, try again once
+BFE has published the price for the indicated quarter and OpenZEV has fetched it.</p>
 <h3 id="operating-a-price-source-administrators">Operating a price source (administrators)<a class="headerlink" href="#operating-a-price-source-administrators" title="Permanent link">&para;</a></h3>
 <p>Sources live under <strong>Platform → Overview → Dynamic prices</strong> and are shared across
 communities: two ZEVs on the same operator product fetch once, together.</p>
@@ -3622,6 +3775,10 @@ invoice uses the old price for January and the new one from February.</p>
 <td>Two tariffs <em>called the same thing</em> can't both be valid on the same date — see below</td>
 </tr>
 <tr>
+<td><strong>One base feed-in payment with a premium</strong></td>
+<td>A <a href="#feed-in-with-a-statutory-premium">statutory premium</a> tariff can overlap a feed-in add-on, but no other base feed-in tariff.</td>
+</tr>
+<tr>
 <td><strong>Versions agree on identity</strong></td>
 <td>All versions of a name share one category, billing mode and energy type</td>
 </tr>
@@ -3637,7 +3794,7 @@ invoice uses the old price for January and the new one from February.</p>
 </table>
 <p>If validation fails, you'll see a clear error message. Fix and retry.</p>
 <h3 id="several-tariffs-at-once-is-normal">Several Tariffs at Once Is Normal<a class="headerlink" href="#several-tariffs-at-once-is-normal" title="Permanent link">&para;</a></h3>
-<p>You can have <strong>as many tariffs applying simultaneously as you need</strong>, including
+<p>Several tariffs can apply simultaneously, including
 in the same category, with the same billing mode and the same energy type. This
 is the usual shape of a Swiss tariff sheet:</p>
 <div class="highlight"><pre><span></span><code>Grid Fees
@@ -3650,9 +3807,8 @@ Levies
 </code></pre></div>
 <p>All four apply at once, and each becomes its own line on the invoice, so
 participants see what they are paying for rather than one merged figure.</p>
-<p>The <strong>only</strong> thing OpenZEV blocks is two tariffs with the <strong>same name</strong> whose
-validity windows overlap — because same name means same tariff, so an overlap
-means two prices claim the same day:</p>
+<p>OpenZEV treats tariffs with the <strong>same name</strong> as versions of the same tariff.
+It blocks overlapping dates so two versions cannot charge for the same day.</p>
 <div class="highlight"><pre><span></span><code>✗ Local Energy   2026-01-01 → (open)      ← old version, never closed
   Local Energy   2026-04-01 → (open)      ← new version
     Both apply. Every participant is billed twice.
@@ -3660,10 +3816,9 @@ means two prices claim the same day:</p>
 ✓ Local Energy   2026-01-01 → 2026-03-31  ← closed automatically
   Local Energy   2026-04-01 → (open)
 </code></pre></div>
-<p>Use <strong>Schedule price change</strong> and you never hit this: OpenZEV closes the old window for
-you. You only see this error when editing validity dates by hand. If two tariffs
-really are meant to apply together, give them different names — which you would
-want anyway, since the name is what appears on the invoice line.</p>
+<p>Use <strong>Schedule price change</strong> to close the old window automatically. Give
+separate components different names so participants can identify them on
+the invoice. The base feed-in payment rule also applies across different names.</p>
 <p>Because a shared name makes two tariffs versions of each other, they must also
 <strong>agree on what the tariff is</strong> — same category, same billing mode, same energy
 type. OpenZEV rejects a version that disagrees and tells you which value the
