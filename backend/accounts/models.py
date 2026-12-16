@@ -344,7 +344,7 @@ class TotpDevice(models.Model):
         now = timezone.now()
         base_step = totp.timecode(now)
         for offset in range(-valid_window, valid_window + 1):
-            if strings_equal(str(code), str(totp.at(now, offset))):
+            if strings_equal(str(code), str(totp.at(now, counter_offset=offset))):
                 return base_step + offset
         return None
 
