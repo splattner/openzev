@@ -35,13 +35,15 @@ DAY = date(2026, 1, 15)
 NOON = datetime(2026, 1, 15, 11, tzinfo=timezone.utc)
 
 
-def add_reading(assignment, timestamp=NOON, *, resolution=ReadingResolution.HOURLY, direction=ReadingDirection.IN):
+def add_reading(
+    assignment, timestamp=NOON, *, resolution=ReadingResolution.HOURLY, direction=ReadingDirection.IN, kwh="4",
+):
     return MeterReading.objects.create(
         metering_point=assignment.metering_point,
         timestamp=timestamp,
         resolution=resolution,
         direction=direction,
-        energy_kwh=Decimal("4"),
+        energy_kwh=Decimal(kwh),
     )
 
 
@@ -293,7 +295,7 @@ def test_rate_cache_distinguishes_reading_resolutions_at_the_same_instant():
     resolver = TariffResolver([tariff], generation_context=context)
 
     energy, _ = resolver.rates(EnergyType.GRID, NOON, DAY, reading_resolution=ReadingResolution.FIFTEEN_MIN)
-    assert energy == ((tariff, Decimal("0.20"), None),)
+    assert energy == ((tariff.pk, Decimal("0.20"), None),)
     with pytest.raises(DynamicPriceGapError):
         resolver.rates(EnergyType.GRID, NOON, DAY, reading_resolution=ReadingResolution.HOURLY)
 
@@ -381,3 +383,84 @@ def test_hourly_reading_uses_elapsed_time_during_the_repeated_swiss_hour():
 
     preflight_invoice_generation(participant.zev, day, day)
     assert generate_invoice(participant, day, day).subtotal_chf == Decimal("2.00")
+
+
+def assert_price_gap_before_queueing(client, participant, source):
+    with pytest.raises(DynamicPriceGapError) as gap:
+        generate_invoice(participant, DAY, DAY + timedelta(days=1))
+    assert gap.value.source_id == source.pk
+    assert gap.value.missing_at == NOON
+    with patch("invoices.views.generate_zev_invoices_task.delay") as queue:
+        response = submit_generation(client, participant, "generate-all")
+    assert response.status_code == 409, response.json()
+    assert response.json() == gap.value.as_dict()
+    queue.assert_not_called()
+
+
+@pytest.mark.parametrize("allocation_mode", [AllocationMode.PERSONAL, AllocationMode.COMMUNITY])
+def test_positive_grid_remainder_blocks_generation_before_queueing(owner_client, owner_user, allocation_mode):
+    zev = factories.ZevFactory(owner=owner_user)
+    participant = factories.ParticipantFactory(zev=zev)
+    other = factories.ParticipantFactory(zev=zev)
+    # 3 * (1 / 3) leaves a positive grid remainder before invoice rounding.
+    draw = factories.MeteringPointAssignmentFactory(
+        participant=participant, metering_point__zev=zev, allocation_mode=allocation_mode,
+    )
+    add_reading(draw, kwh="1")
+    add_reading(factories.assignment_for(other), kwh="2")
+    producer = factories.assignment_for(other, meter_type=MeteringPointType.PRODUCTION)
+    add_reading(producer, direction=ReadingDirection.OUT, kwh="3")
+    source = make_source()
+    dynamic_tariff(zev, source)
+
+    assert_price_gap_before_queueing(owner_client, participant, source)
+
+
+def test_only_an_actual_export_requires_a_feed_in_price(owner_client, owner_user):
+    zev = factories.ZevFactory(owner=owner_user)
+    participant = factories.ParticipantFactory(zev=zev)
+    other = factories.ParticipantFactory(zev=zev)
+    for producer, kwh in ((participant, "1"), (other, "2")):
+        meter = factories.assignment_for(producer, meter_type=MeteringPointType.PRODUCTION)
+        add_reading(meter, direction=ReadingDirection.OUT, kwh=kwh)
+    demand = add_reading(factories.assignment_for(other), kwh="3")
+    source = make_source(tariff_type=EnergyType.FEED_IN)
+    dynamic_tariff(zev, source, name="Feed-in", energy_type=EnergyType.FEED_IN, category=TariffCategory.ENERGY)
+    # The sole consumer has no grid remainder or nonzero percentage base.
+    dynamic_tariff(zev, make_source())
+    factories.percentage_tariff(zev, energy_type=EnergyType.LOCAL, percentage="0")
+
+    # The local sale also uses thirds, but the export pool is exactly zero.
+    invoice = generate_invoice(participant, DAY, DAY + timedelta(days=1))
+    assert invoice.total_local_sold_kwh == 1
+    assert invoice.total_feed_in_kwh == 0
+    assert invoice.local_sale_feed_in_chf is None
+    with patch("invoices.views.generate_zev_invoices_task.delay") as queue:
+        response = submit_generation(owner_client, participant, "generate-all")
+        assert response.status_code == 202, response.json()
+        queue.assert_called_once()
+
+    demand.energy_kwh = Decimal("2")
+    demand.save(update_fields=["energy_kwh"])
+    assert_price_gap_before_queueing(owner_client, participant, source)
+
+
+def test_no_grid_price_for_zero_quantity_zero_weight_or_unassigned_readings(owner_client, owner_user):
+    zev = factories.ZevFactory(owner=owner_user)
+    participant = factories.ParticipantFactory(zev=zev, allocation_weight=Decimal("0"))
+    shared = factories.MeteringPointAssignmentFactory(
+        participant=participant, metering_point__zev=zev, allocation_mode=AllocationMode.COMMUNITY,
+    )
+    add_reading(shared)
+    add_reading(factories.assignment_for(participant), kwh="0")
+    # A correction in an unrelated assignment gap must never reach the split.
+    gap = factories.assignment_for(participant, valid_from=DAY + timedelta(days=1))
+    add_reading(gap, NOON + timedelta(hours=1), kwh="-1")
+    add_reading(gap, NOON + timedelta(hours=2), kwh="1")
+    dynamic_tariff(zev, make_source())
+
+    assert generate_invoice(participant, DAY, DAY + timedelta(days=1)).total_grid_kwh == 0
+    with patch("invoices.views.generate_zev_invoices_task.delay") as queue:
+        response = submit_generation(owner_client, participant, "generate-all")
+    assert response.status_code == 202, response.json()
+    queue.assert_called_once()

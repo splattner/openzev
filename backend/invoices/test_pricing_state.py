@@ -1,12 +1,4 @@
-"""Unit tests for ``TariffResolver`` and ``ItemAccumulator``.
-
-Both were closures inside ``generate_invoice``, capturing mutable state that
-nothing outside the function could reach. As objects their behaviour can be
-stated directly — in particular the two properties the caller silently depends
-on: that the resolver's memoisation is keyed on day as well as energy type, and
-that the accumulator preserves first-seen order, which the caller's stable sort
-uses to break ties between lines from the same tariff.
-"""
+"""Tests for tariff selection and the resolver's day and band caches."""
 
 from datetime import date, datetime, timezone
 from decimal import Decimal
@@ -20,7 +12,7 @@ from tariffs import pricing
 from tariffs.models import BillingMode, EnergyType, PeriodType, TariffCategory
 from testing import factories
 
-from .engine import ItemAccumulator, TariffResolver
+from .engine import TariffResolver
 
 pytestmark = pytest.mark.django_db
 
@@ -157,124 +149,3 @@ def test_an_empty_tariff_list_resolves_to_nothing():
 
     assert resolver.energy(EnergyType.GRID, JAN) == []
     assert resolver.percentage(EnergyType.LOCAL, JAN) == []
-
-
-# ---------------------------------------------------------------------------
-# ItemAccumulator
-# ---------------------------------------------------------------------------
-
-def test_repeated_adds_for_one_tariff_accumulate_into_a_single_entry():
-    zev = factories.ZevFactory()
-    tariff = energy_tariff(zev)
-    accumulator = ItemAccumulator()
-
-    accumulator.add(tariff=tariff, quantity=Decimal("2"), total=Decimal("0.40"), unit="kWh")
-    accumulator.add(tariff=tariff, quantity=Decimal("3"), total=Decimal("0.60"), unit="kWh")
-
-    entry, = list(accumulator)
-    assert entry["quantity"] == Decimal("5")
-    assert entry["total"] == Decimal("1.00")
-
-
-def test_buckets_keep_a_charge_and_a_credit_apart():
-    """A bidirectional participant is billed and credited under one tariff."""
-    zev = factories.ZevFactory()
-    tariff = energy_tariff(zev, energy_type=EnergyType.LOCAL)
-    accumulator = ItemAccumulator()
-
-    accumulator.add(tariff=tariff, quantity=Decimal("6"), total=Decimal("0.78"), unit="kWh")
-    accumulator.add(tariff=tariff, quantity=Decimal("3"), total=Decimal("-0.39"), unit="kWh",
-                    bucket="producer_credit")
-
-    assert len(accumulator) == 2
-    assert [entry["total"] for entry in accumulator] == [Decimal("0.78"), Decimal("-0.39")]
-
-
-def test_different_tariffs_never_share_an_entry():
-    zev = factories.ZevFactory()
-    accumulator = ItemAccumulator()
-
-    for energy_type in (EnergyType.LOCAL, EnergyType.GRID):
-        accumulator.add(tariff=energy_tariff(zev, energy_type=energy_type),
-                        quantity=Decimal("1"), total=Decimal("0.2"), unit="kWh")
-
-    assert len(accumulator) == 2
-
-
-def test_entries_come_back_in_first_seen_order():
-    """The caller sorts these with a stable sort and relies on this order to
-    break ties between lines that are otherwise indistinguishable."""
-    zev = factories.ZevFactory()
-    first = energy_tariff(zev, energy_type=EnergyType.LOCAL)
-    second = energy_tariff(zev, energy_type=EnergyType.GRID)
-    accumulator = ItemAccumulator()
-
-    accumulator.add(tariff=second, quantity=Decimal("1"), total=Decimal("1"), unit="kWh")
-    accumulator.add(tariff=first, quantity=Decimal("1"), total=Decimal("2"), unit="kWh")
-    accumulator.add(tariff=second, quantity=Decimal("1"), total=Decimal("3"), unit="kWh")
-
-    assert [entry["tariff"] for entry in accumulator] == [second, first]
-
-
-def test_a_wholly_empty_add_is_dropped():
-    """Keeps zero-value lines off the invoice."""
-    zev = factories.ZevFactory()
-    accumulator = ItemAccumulator()
-
-    accumulator.add(tariff=energy_tariff(zev), quantity=Decimal("0"), total=Decimal("0"), unit="kWh")
-
-    assert len(accumulator) == 0
-
-
-def test_a_zero_quantity_carrying_a_total_is_kept():
-    """A fee can be charged without a metered quantity behind it."""
-    zev = factories.ZevFactory()
-    accumulator = ItemAccumulator()
-
-    accumulator.add(tariff=energy_tariff(zev), quantity=Decimal("0"), total=Decimal("5"), unit="month")
-
-    assert len(accumulator) == 1
-
-
-def test_base_total_accumulates_only_when_supplied():
-    """Percentage tariffs carry the grid rate they were derived from; energy
-    tariffs pass nothing and must not be given a spurious base."""
-    zev = factories.ZevFactory()
-    tariff = percentage_tariff(zev)
-    accumulator = ItemAccumulator()
-
-    accumulator.add(tariff=tariff, quantity=Decimal("2"), total=Decimal("0.1"), unit="kWh",
-                    base_total=Decimal("0.4"))
-    accumulator.add(tariff=tariff, quantity=Decimal("2"), total=Decimal("0.1"), unit="kWh")
-
-    entry, = list(accumulator)
-    assert entry["base_total"] == Decimal("0.4")
-    assert entry["quantity"] == Decimal("4")
-
-
-def test_a_zero_base_records_no_sign():
-    """A CHF 0 grid base is neither positive nor negative, so it must not
-    count as an opposite sign and suppress the line's blended percentage."""
-    zev = factories.ZevFactory()
-    tariff = percentage_tariff(zev)
-    accumulator = ItemAccumulator()
-
-    accumulator.add(tariff=tariff, quantity=Decimal("2"), total=Decimal("0.1"), unit="kWh",
-                    base_total=Decimal("0.4"))
-    accumulator.add(tariff=tariff, quantity=Decimal("2"), total=Decimal("0"), unit="kWh",
-                    base_total=Decimal("0"))
-
-    entry, = list(accumulator)
-    assert entry["base_signs"] == {True}
-
-
-def test_the_unit_of_the_first_add_wins():
-    zev = factories.ZevFactory()
-    tariff = energy_tariff(zev)
-    accumulator = ItemAccumulator()
-
-    accumulator.add(tariff=tariff, quantity=Decimal("1"), total=Decimal("1"), unit="kWh")
-    accumulator.add(tariff=tariff, quantity=Decimal("1"), total=Decimal("1"), unit="month")
-
-    entry, = list(accumulator)
-    assert entry["unit"] == "kWh"

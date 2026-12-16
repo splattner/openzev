@@ -6,7 +6,7 @@ over time, the way the invoice engine would price a kWh:
 * band resolution is ``tariffs.periods.resolve_band``, the one rule shared with
   the engine;
 * a percentage-of-energy tariff is a share of the grid tariffs' bands *at the
-  same time* (``invoices.engine._price_energy``);
+  same time* (``invoices.engine.TariffResolver.rates``);
 * VAT follows ``Zev.vat_mode`` and ``tariffs.pricing``.
 
 The summed price depends on when the energy is used, so the year is cut into
