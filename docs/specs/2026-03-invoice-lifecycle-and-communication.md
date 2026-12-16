@@ -1861,7 +1861,7 @@ visibility, restored access, and strict selection with a second membership.
   `frontend/tests/invoice-data-review.test.ts` (evidence rendering, import link,
   participant and no-source-import cases),
   `frontend/tests/invoice-data-review-actions.test.ts` (confirmation, replacement,
-  failure recovery and action eligibility), and
+  failure recovery, the stated cause of a tariff error and action eligibility), and
   `frontend/tests/imports-wizard.test.ts` (deep link opens the linked import;
   an out-of-scope id shows the missing-import notice).
 - Containers up to 56rem render cards; see the [shared sorting contract](2026-04-frontend-management-page-design.md#72-information-architecture-rules).

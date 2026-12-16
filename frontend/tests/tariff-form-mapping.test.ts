@@ -6,6 +6,8 @@ import {
   mapTariffPeriodFormValuesToInput,
   mapTariffPeriodToFormValues,
   mapTariffToFormValues,
+  tariffFormSchema,
+  type TariffFormValues,
 } from '../src/features/tariffs/useTariffForms'
 import type { Tariff, TariffPeriod } from '../src/types/api'
 
@@ -63,6 +65,9 @@ describe('tariff form mapping', () => {
       notes: '',
       dynamic_source: null,
       minimum_price_chf_per_kwh: null,
+      feed_in_pricing_mode: 'floor',
+      rmp_source: null,
+      feed_in_role: 'base',
     })
     // Not a percentage tariff at all, so the field is absent, not null.
     expect(payload).not.toHaveProperty('initial_percentage')
@@ -356,5 +361,89 @@ describe('tariff form mapping: initial bands', () => {
     const payload = mapTariffFormValuesToInput({ ...newEnergy, initial_periods: [labelled, { ...labelled, period_type: 'band' }] }, 'z-1')
 
     expect(payload.initial_periods?.map((entry) => entry.label)).toEqual(['', 'Peak'])
+  })
+})
+
+describe('tariff form mapping: statutory premium and feed-in role (SPEC-2026-feed-in-spot-premium §7.1)', () => {
+  const premium: TariffFormValues = {
+    ...defaultTariffFormValues,
+    name: 'Feed-in',
+    billing_mode: 'energy',
+    energy_type: 'feed_in',
+    dynamic_source: 'bfe-market',
+    feed_in_pricing_mode: 'statutory_premium',
+    rmp_source: 'rmp-pv',
+    minimum_price_chf_per_kwh: '0.06000',
+  }
+
+  it('defaults to floor pricing, no reference price and the base remuneration', () => {
+    expect(defaultTariffFormValues).toMatchObject({ feed_in_pricing_mode: 'floor', rmp_source: '', feed_in_role: 'base' })
+  })
+
+  it('reads the pricing model, reference price and role of an existing tariff', () => {
+    const older = {
+      id: 't-1', zev: 'z-1', name: 'Feed-in', category: 'energy', billing_mode: 'energy', energy_type: 'feed_in',
+      fixed_price_chf: null, valid_from: '2027-01-01', valid_to: null, notes: '',
+      dynamic_source: 'bfe-market', minimum_price_chf_per_kwh: '0.06000',
+    } as unknown as Tariff
+    const tariff: Tariff = { ...older, feed_in_pricing_mode: 'statutory_premium', rmp_source: 'rmp-pv', feed_in_role: 'base' }
+
+    expect(mapTariffToFormValues(tariff)).toMatchObject({
+      feed_in_pricing_mode: 'statutory_premium', rmp_source: 'rmp-pv', feed_in_role: 'base',
+    })
+    // A response without the fields reads as the defaults.
+    expect(mapTariffToFormValues(older)).toMatchObject({ feed_in_pricing_mode: 'floor', rmp_source: '', feed_in_role: 'base' })
+  })
+
+  it('sends the premium with its sources and minimum, always as the base remuneration', () => {
+    expect(mapTariffFormValuesToInput({ ...premium, feed_in_role: 'add_on' }, 'z-1')).toMatchObject({
+      dynamic_source: 'bfe-market',
+      feed_in_pricing_mode: 'statutory_premium',
+      rmp_source: 'rmp-pv',
+      minimum_price_chf_per_kwh: '0.06000',
+      feed_in_role: 'base',
+    })
+  })
+
+  it('clears the reference price in floor mode', () => {
+    expect(mapTariffFormValuesToInput({ ...premium, feed_in_pricing_mode: 'floor' }, 'z-1')).toMatchObject({
+      dynamic_source: 'bfe-market', feed_in_pricing_mode: 'floor', rmp_source: null, minimum_price_chf_per_kwh: '0.06000',
+    })
+  })
+
+  it('drops a premium left behind by a switch away from feed-in energy', () => {
+    expect(mapTariffFormValuesToInput({ ...premium, energy_type: 'grid' }, 'z-1')).toMatchObject({
+      feed_in_pricing_mode: 'floor', rmp_source: null, feed_in_role: 'base', minimum_price_chf_per_kwh: null,
+    })
+    expect(mapTariffFormValuesToInput({ ...premium, billing_mode: 'monthly_fee', fixed_price_chf: '5.00' }, 'z-1')).toMatchObject({
+      feed_in_pricing_mode: 'floor', rmp_source: null, feed_in_role: 'base', dynamic_source: null,
+    })
+  })
+
+  it('keeps an add-on role only for a feed-in tariff billed by energy', () => {
+    const addOn: TariffFormValues = { ...defaultTariffFormValues, billing_mode: 'energy', energy_type: 'feed_in', feed_in_role: 'add_on' }
+    expect(mapTariffFormValuesToInput(addOn, 'z-1').feed_in_role).toBe('add_on')
+    expect(mapTariffFormValuesToInput({ ...addOn, energy_type: 'local' }, 'z-1').feed_in_role).toBe('base')
+    expect(mapTariffFormValuesToInput({ ...addOn, billing_mode: 'percentage_of_energy', initial_percentage: '10' }, 'z-1').feed_in_role).toBe('base')
+  })
+
+  it('never sends drafted bands with a premium tariff', () => {
+    const band = { ...defaultTariffPeriodFormValues, price_chf_per_kwh: '0.10' }
+    expect(mapTariffFormValuesToInput({ ...premium, dynamic_source: '', initial_periods: [band] }, 'z-1')).not.toHaveProperty('initial_periods')
+  })
+
+  it.each(['', '0', '-0.01', 'Infinity', 'invalid'])('rejects premium minimum %s', minimum => {
+    expect(tariffFormSchema.safeParse({ ...premium, minimum_price_chf_per_kwh: minimum }).success).toBe(false)
+  })
+
+  it('requires both BFE sources and the minimum in premium mode only', () => {
+    const issues = (values: TariffFormValues) => {
+      const result = tariffFormSchema.safeParse(values)
+      return result.success ? [] : result.error.issues.map((issue) => issue.path.join('.')).sort()
+    }
+    expect(issues(premium)).toEqual([])
+    expect(issues({ ...premium, dynamic_source: '', rmp_source: '', minimum_price_chf_per_kwh: '' }))
+      .toEqual(['dynamic_source', 'minimum_price_chf_per_kwh', 'rmp_source'])
+    expect(issues({ ...premium, feed_in_pricing_mode: 'floor', rmp_source: '', minimum_price_chf_per_kwh: '' })).toEqual([])
   })
 })

@@ -1,24 +1,29 @@
 import { zodResolver } from '@hookform/resolvers/zod'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faCheck, faPlus, faXmark } from '@fortawesome/free-solid-svg-icons'
-import { useQuery } from '@tanstack/react-query'
+import { faCheck, faXmark } from '@fortawesome/free-solid-svg-icons'
+import { useTariffSources } from './useTariffSources'
 import { Controller, useForm, useWatch } from 'react-hook-form'
-import { useEffect, useId, useMemo, useRef, useState } from 'react'
+import { useEffect, useId, useMemo, useRef, useState, type FormEvent } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FormModalFooter } from '../../components/FormModalFooter'
 import { CivilDateInput } from '../../components/CivilDateInput'
 import type { ItemFieldErrors } from '../../lib/api/errors'
-import { fetchDynamicTariffSources } from '../../lib/api/tariffs'
-import { queryKeys } from '../../lib/api/queryKeys'
-import type { Tariff, TariffBillingMode, TariffInput, TariffPeriod } from '../../types/api'
-import { dynamicSourceOptions, impliedEnergyType } from './dynamicSources'
-import { DynamicSourceForm } from './DynamicSourceFormModal'
+import type { DynamicTariffSource, Tariff, TariffBillingMode, TariffInput, TariffPeriod } from '../../types/api'
+import {
+  dynamicSourceOptions,
+  impliedEnergyType,
+  isMarketPriceSource,
+  isQuarterlyReferenceSource,
+} from './dynamicSources'
+import { useSourceEditor } from './useSourceEditor'
+import { MinimumPrice, PricingMode, QuarterlyReference, RemunerationRole, SourceStatus } from './FeedInFields'
 import { FIXED_PRICE_LABELS } from './labels'
 import { Notice } from '../../components/Notice'
 import { useFocusFirstField } from './useFocusFirstField'
 import { TariffDraftBands } from './TariffDraftBands'
 import {
   defaultTariffFormValues,
+  isStatutoryPremium,
   mapTariffFormValuesToInput,
   mapTariffToFormValues,
   tariffFormSchema,
@@ -60,8 +65,6 @@ export function TariffForm({
 }: TariffFormProps) {
   const { t } = useTranslation()
   const formId = useId()
-  const [showSourceSection, setShowSourceSection] = useState(false)
-  const [sourceDirty, setSourceDirty] = useState(false)
   // A band open in the editor is not part of the tariff until it is kept.
   const [bandEditorOpen, setBandEditorOpen] = useState(false)
   const [bandEditorBlocked, setBandEditorBlocked] = useState(false)
@@ -84,6 +87,8 @@ export function TariffForm({
     control: form.control,
     name: 'split_key',
   })
+  // Keep both selects controlled. A newly saved source can reach the form
+  // before React renders the corresponding option from the refreshed list.
   const dynamicSourceId = useWatch({
     control: form.control,
     name: 'dynamic_source',
@@ -92,6 +97,8 @@ export function TariffForm({
     control: form.control,
     name: 'energy_type',
   })
+  const pricingMode = useWatch({ control: form.control, name: 'feed_in_pricing_mode' })
+  const feedInRole = useWatch({ control: form.control, name: 'feed_in_role' })
   const draftBands = useWatch({ control: form.control, name: 'initial_periods' })
   const validFrom = useWatch({ control: form.control, name: 'valid_from' })
   const validTo = useWatch({ control: form.control, name: 'valid_to' })
@@ -105,34 +112,70 @@ export function TariffForm({
   // letting the pick fail at submit with a raw field-name toast.
   const hasExistingPeriods = isVersion && (initialTariff?.periods?.length ?? 0) > 0
 
-  // Fetched once per modal session, not gated on billing_mode: the picker
-  // only *renders* for an energy tariff, but the list has to be ready by
-  // then rather than triggering a fetch (and a loading flash) on every
-  // billing-mode change.
-  const sourcesQuery = useQuery({
-    queryKey: queryKeys.tariffs.dynamicSources(),
-    queryFn: fetchDynamicTariffSources,
-    staleTime: 5 * 60 * 1000,
-  })
+  const sourcesQuery = useTariffSources()
   const sourcesData = sourcesQuery.data
-  const availableSources = dynamicSourceOptions(sourcesData ?? [], isVersion ? initialTariff?.energy_type : undefined)
+  const isFeedInEnergy = billingMode === 'energy' && energyType === 'feed_in'
+  const isPremium = isStatutoryPremium({ billing_mode: billingMode, energy_type: energyType, feed_in_pricing_mode: pricingMode })
+  const marketPriceSources = (sourcesData ?? []).filter(isMarketPriceSource)
+  // Both choices stay hidden until a BFE market-price source exists: before
+  // that no premium can be configured, and the role only matters beside one.
+  const offersPremium = isFeedInEnergy && !hasExistingPeriods
+    && (marketPriceSources.length > 0 || pricingMode === 'statutory_premium')
+  const offersRole = isFeedInEnergy && !isPremium && (marketPriceSources.length > 0 || feedInRole === 'add_on')
+  const availableSources = isPremium
+    ? marketPriceSources
+    : dynamicSourceOptions(sourcesData ?? [], isVersion ? initialTariff?.energy_type : undefined)
   const selectedSourceAggregatedTypes = useMemo(() => {
     const source = sourcesData?.find((candidate) => candidate.id === dynamicSourceId)
     return source?.aggregated_tariff_types ?? []
   }, [sourcesData, dynamicSourceId])
 
-  const isDirty = form.formState.isDirty || (showSourceSection && sourceDirty)
+  function selectCreatedSource(source: DynamicTariffSource) {
+    if (isPremium) {
+      if (isQuarterlyReferenceSource(source)) {
+        form.setValue('rmp_source', source.id, { shouldValidate: true, shouldDirty: true })
+      }
+      return
+    }
+    if (isVersion) return
+    form.setValue('dynamic_source', source.id, { shouldValidate: true, shouldDirty: true })
+    const energyType = impliedEnergyType(source)
+    if (energyType) form.setValue('energy_type', energyType, { shouldValidate: true })
+  }
+
+  const editor = useSourceEditor(isPremium, selectCreatedSource)
+  const blocked = editor.open || (isFeedInEnergy && !sourcesData)
+  const isDirty = form.formState.isDirty || editor.dirty
   useEffect(() => { onDirtyChange(isDirty) }, [isDirty, onDirtyChange])
 
-  // A field's problem is told by the field. The schema's own messages are
-  // English and generic; the form says it in the user's language.
+  // Native required/min checks run before the resolver. Show the same inline
+  // translations for both paths, including when the browser language differs.
+  function premiumValidation(name: 'dynamic_source' | 'rmp_source' | 'minimum_price_chf_per_kwh') {
+    if (!isPremium) return {}
+    return {
+      onInvalid(event: FormEvent) {
+        event.preventDefault()
+        form.setError(name, { type: 'validate' })
+      },
+      onInput(event: FormEvent<HTMLInputElement | HTMLSelectElement>) {
+        if (event.currentTarget.validity.valid) form.clearErrors(name)
+      },
+    }
+  }
+
   const errors = form.formState.errors
   const fieldError = (field: keyof TariffFormValues) => {
     if (!errors[field]) return null
     const value = form.getValues(field)
+    const premiumError = isPremium && (
+      field === 'dynamic_source' ? t('pages.tariffs.apiErrors.premiumMarketSource')
+        : field === 'rmp_source' ? t('pages.tariffs.apiErrors.premiumQuarterlySource')
+          : field === 'minimum_price_chf_per_kwh' ? t('pages.tariffs.apiErrors.premiumMinimumRequired')
+            : null
+    )
     return (
       <small className="field-error" role="alert">
-        {t(typeof value === 'string' && value.trim() ? 'pages.tariffs.form.errorNumber' : 'pages.tariffs.form.errorRequired')}
+        {premiumError || t(typeof value === 'string' && value.trim() ? 'pages.tariffs.form.errorNumber' : 'pages.tariffs.form.errorRequired')}
       </small>
     )
   }
@@ -152,9 +195,20 @@ export function TariffForm({
 
   // A new static energy tariff can start with its bands; a fetched series
   // prices a dynamic one, and every other mode has none.
-  const takesInitialBands = !isVersion && billingMode === 'energy' && !dynamicSourceId
+  const takesInitialBands = !isVersion && billingMode === 'energy' && !dynamicSourceId && !isPremium
+
+  function changePricingMode(mode: string) {
+    form.clearErrors(['rmp_source', 'dynamic_source', 'minimum_price_chf_per_kwh'])
+    if (mode === 'statutory_premium') {
+      const source = sourcesData?.find((candidate) => candidate.id === form.getValues('dynamic_source'))
+      if (!source || !isMarketPriceSource(source)) form.setValue('dynamic_source', '', { shouldDirty: true })
+    } else {
+      form.setValue('rmp_source', '', { shouldDirty: true })
+    }
+  }
 
   function submit(values: TariffFormValues) {
+    if (blocked) return
     if (takesInitialBands && bandEditorOpen) {
       setBandEditorBlocked(true)
       return
@@ -167,8 +221,9 @@ export function TariffForm({
       {error && <Notice tone="error">{error}</Notice>}
       {bandEditorBlocked && bandEditorOpen && <Notice tone="error">{t('pages.tariffs.form.finishBandFirst')}</Notice>}
       {isVersion && <p className="muted m-0">{t('pages.tariffs.form.correctionHint')}</p>}
+      {billingMode === 'energy' && <SourceStatus query={sourcesQuery} />}
       <form ref={formRef} id={formId} onSubmit={form.handleSubmit(submit)} className="form-grid" aria-busy={isPending || undefined}>
-       <fieldset className="tariff-pane-fieldset" disabled={isPending}>
+       <fieldset className="tariff-pane-fieldset" disabled={isPending || editor.open}>
         {/* Editing an existing tariff means editing one *version* of it: the pane
             header already names the tariff, and the name, category, billing mode
             and energy type are shared by all versions, so none of them is shown
@@ -206,43 +261,6 @@ export function TariffForm({
           </>
         )}
 
-        {/* Only a plain energy tariff can be dynamic — a percentage-of-energy
-            or fixed-fee tariff has nothing a fetched series could price. */}
-        {billingMode === 'energy' && (
-          <div style={{ gridColumn: '1 / -1', display: 'grid', gap: '0.5rem' }}>
-            <label>
-              <span>{t('pages.tariffs.form.dynamicSource')}</span>
-              <select {...form.register('dynamic_source')} disabled={sourcesQuery.isLoading || hasExistingPeriods}>
-                <option value="">{t('pages.tariffs.form.dynamicSourceNone')}</option>
-                {availableSources.map((source) => (
-                  <option key={source.id} value={source.id}>{source.label}</option>
-                ))}
-              </select>
-              <small className="muted">
-                {hasExistingPeriods
-                  ? t('pages.tariffs.form.dynamicSourceBlockedByPeriods')
-                  : dynamicSourceId
-                    ? t('pages.tariffs.form.dynamicSourceHintActive')
-                    : t('pages.tariffs.form.dynamicSourceHint')}
-              </small>
-            </label>
-            <p className="muted m-0">{t('pages.tariffs.form.sharedSourceHint')}</p>
-            {!isVersion && (
-              <div>
-                <button
-                  className="button button-secondary button-compact"
-                  type="button"
-                  onClick={() => setShowSourceSection(true)}
-                >
-                  <FontAwesomeIcon icon={faPlus} fixedWidth />
-                  {t('pages.tariffs.form.createDynamicSource')}
-                </button>
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* The energy type follows the dynamic source: picking a source sets it. */}
         {!isVersion && (billingMode === 'energy' || billingMode === 'percentage_of_energy') && (
           <label className={billingMode === 'energy' ? 'grid-span-full' : undefined}>
             <span>{t('pages.tariffs.form.energyType')}</span>
@@ -254,20 +272,52 @@ export function TariffForm({
           </label>
         )}
 
-        {billingMode === 'energy' && energyType === 'feed_in' && dynamicSourceId && (
-          <label className="grid-span-full">
-            <span>{t('pages.tariffs.form.minimumPrice')}</span>
-            <input
-              type="number"
-              step="0.00001"
-              min="0"
-              placeholder={t('pages.tariffs.form.minimumPricePlaceholder')}
-              {...form.register('minimum_price_chf_per_kwh')}
-            />
-            <small className="muted">{t('pages.tariffs.form.minimumPriceHint')}</small>
-            {fieldError('minimum_price_chf_per_kwh')}
-          </label>
+        {offersPremium && (
+          <PricingMode premium={isPremium} {...form.register('feed_in_pricing_mode', {
+            onChange: event => changePricingMode(event.target.value),
+          })} />
         )}
+
+        {/* Only a plain energy tariff can be dynamic — a percentage-of-energy
+            or fixed-fee tariff has nothing a fetched series could price. */}
+        {billingMode === 'energy' && (
+          <div style={{ gridColumn: '1 / -1', display: 'grid', gap: '0.5rem' }}>
+            <label>
+              <span>{t(isPremium ? 'pages.tariffs.form.marketPriceSource' : 'pages.tariffs.form.dynamicSource')}</span>
+              <Controller control={form.control} name="dynamic_source" render={({ field }) => (
+                <select {...field} {...premiumValidation('dynamic_source')} disabled={!sourcesData || hasExistingPeriods} required={isPremium}>
+                  <option value="">{t(isPremium ? 'pages.tariffs.form.sourcePlaceholder' : 'pages.tariffs.form.dynamicSourceNone')}</option>
+                  {availableSources.map((source) => (
+                    <option key={source.id} value={source.id}>{source.label}</option>
+                  ))}
+                </select>
+              )} />
+              {!isPremium && (
+                <small className="muted">
+                  {t(hasExistingPeriods ? 'pages.tariffs.form.dynamicSourceBlockedByPeriods'
+                    : dynamicSourceId ? 'pages.tariffs.form.dynamicSourceHintActive' : 'pages.tariffs.form.dynamicSourceHint')}
+                </small>
+              )}
+              {fieldError('dynamic_source')}
+            </label>
+            {isPremium && (
+              <Controller control={form.control} name="rmp_source" render={({ field }) => (
+                <QuarterlyReference query={sourcesQuery} {...field} {...premiumValidation('rmp_source')}>{fieldError('rmp_source')}</QuarterlyReference>
+              )} />
+            )}
+            <p className="muted m-0">{t('pages.tariffs.form.sharedSourceHint')}</p>
+            {sourcesData && (!isVersion || isPremium) && editor.button}
+          </div>
+        )}
+
+        {isFeedInEnergy && (dynamicSourceId || isPremium) && (
+          <MinimumPrice premium={isPremium} {...form.register('minimum_price_chf_per_kwh')}
+            {...premiumValidation('minimum_price_chf_per_kwh')}>
+            {fieldError('minimum_price_chf_per_kwh')}
+          </MinimumPrice>
+        )}
+
+        {offersRole && <RemunerationRole {...form.register('feed_in_role')} />}
 
         {billingMode === 'energy' && selectedSourceAggregatedTypes.length > 0 && (
           <div className="warning-banner grid-span-full">
@@ -352,28 +402,16 @@ export function TariffForm({
           onChange={(next) => form.setValue('initial_periods', next, { shouldDirty: true })}
           validity={{ valid_from: validFrom, valid_to: validTo || null }}
           serverErrors={bandErrors}
-          disabled={isPending}
+          disabled={isPending || editor.open}
           onEditingChange={(open) => {
             setBandEditorOpen(open)
             if (!open) setBandEditorBlocked(false)
           }}
         />
       )}
-      {showSourceSection && (
-        <section className="tariff-pane-section" aria-labelledby={`${formId}-source`}>
-          <h3 id={`${formId}-source`}>{t('pages.dynamicSources.createTitle')}</h3>
-          <DynamicSourceForm
-            onClose={() => setShowSourceSection(false)}
-            onDirtyChange={setSourceDirty}
-            onSaved={(source) => {
-              form.setValue('dynamic_source', source.id, { shouldValidate: true, shouldDirty: true })
-              const energyType = impliedEnergyType(source)
-              if (energyType) form.setValue('energy_type', energyType, { shouldValidate: true })
-            }}
-          />
-        </section>
-      )}
+      {editor.section}
       <FormModalFooter
+        disabled={blocked}
         formId={formId}
         onCancel={onCancel}
         isPending={isPending}

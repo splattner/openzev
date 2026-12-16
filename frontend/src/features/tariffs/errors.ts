@@ -18,6 +18,15 @@ export const tariffErrorKeys: Record<string, string> = {
   dynamic_bands: 'dynamicBands',
   minimum_dynamic: 'minimumDynamic',
   minimum_feed_in: 'minimumFeedIn',
+  premium_feed_in_only: 'premiumFeedInOnly',
+  premium_market_source: 'premiumMarketSource',
+  premium_minimum_required: 'premiumMinimumRequired',
+  premium_quarterly_source: 'premiumQuarterlySource',
+  rmp_source_mode: 'rmpSourceMode',
+  premium_base_overlap: 'premiumBaseOverlap',
+  premium_add_on: 'premiumAddOn',
+  add_on_feed_in_only: 'addOnFeedInOnly',
+  bfe_market_price_unavailable: 'bfeMarketPriceUnavailable',
   source_missing: 'sourceMissing',
   storage_refund: 'storageRefund',
   bands_energy_only: 'bandsEnergyOnly',
@@ -98,6 +107,8 @@ const fieldKeys: Record<string, string> = {
   category: 'pages.tariffs.form.category', billing_mode: 'pages.tariffs.form.billingMode',
   energy_type: 'pages.tariffs.form.energyType', dynamic_source: 'pages.tariffs.form.dynamicSource',
   minimum_price_chf_per_kwh: 'pages.tariffs.form.minimumPrice',
+  feed_in_pricing_mode: 'pages.tariffs.form.feedInPricingMode', rmp_source: 'pages.tariffs.form.rmpSource',
+  feed_in_role: 'pages.tariffs.form.feedInRole',
   price_chf_per_kwh: 'pages.tariffs.form.pricePerKwh', percentage: 'pages.tariffs.form.percentage',
   initial_percentage: 'pages.tariffs.form.initialPercentage', fixed_price_chf: 'pages.tariffs.form.fixedPrice',
   period_type: 'pages.tariffs.form.periodType', time_from: 'pages.tariffs.form.timeFrom',
@@ -111,7 +122,7 @@ const fieldKeys: Record<string, string> = {
 }
 
 const parameterKeys: Record<string, string[]> = {
-  duplicate_date: ['name', 'date'], name_exists: ['name'], overlap: ['name'], series_identity: ['name'],
+  duplicate_date: ['name', 'date'], premium_base_overlap: ['name', 'date'], name_exists: ['name'], overlap: ['name'], series_identity: ['name'],
   source_in_use: ['tariff_count', 'community_count'],
   confirmation_mismatch: ['name'], host_unresolved: ['host'], http_status: ['status'], document_size: ['size'],
   timestamp_missing: ['field'], timestamp_invalid: ['field', 'received'], timestamp_offset_missing: ['field'],

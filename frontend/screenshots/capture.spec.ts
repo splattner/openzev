@@ -15,9 +15,11 @@
 import { test, expect, type Page } from '@playwright/test'
 import path from 'path'
 import { fileURLToPath } from 'url'
+import { BFE_RMP_URLS } from '../src/features/tariffs/dynamicSources'
 import type { DynamicTariffSource, MeteringPoint, TariffSeries } from '../src/types/api'
 import {
   assertPdfLoaded,
+  collectBrowserErrors,
   closePdfSidebar,
   findDemoInvoice,
   getAdminToken,
@@ -429,6 +431,38 @@ test.describe('User Guide Screenshots', () => {
     await expect(page.locator('.tariff-progression-chart svg').first(), `Progression chart missing — ${SEED_HINT}`).toBeVisible({ timeout: 15_000 })
     await expect(page.locator('.tariff-progression-composition table')).toBeVisible()
     await screenshotFull(page, '07g-tariff-progression')
+  })
+
+  test('07h-tariff-feed-in-premium', async ({ page }) => {
+    const errors = collectBrowserErrors(page)
+    // The demo has no BFE market prices. Mock only the fields the pickers read.
+    const results = [
+      { id: 'market', api_version: 'bfe_market_price', tariff_type: 'feed_in', label: 'BFE-Marktpreis',
+        url: 'https://example.invalid/market', tariff_name: '' },
+      { id: 'pv', api_version: 'bfe_rmp', tariff_type: 'feed_in', label: 'BFE Photovoltaik',
+        url: BFE_RMP_URLS.quarterly, tariff_name: 'pv' },
+    ] satisfies Pick<DynamicTariffSource, 'id' | 'api_version' | 'tariff_type' | 'label' | 'url' | 'tariff_name'>[]
+    await page.route(url => url.pathname === '/api/v1/tariffs/dynamic-sources/', route => route.fulfill({
+      json: { count: results.length, next: null, previous: null, results },
+    }))
+    await page.clock.setFixedTime(new Date('2027-01-01T12:00:00Z'))
+    await page.setViewportSize({ width: 1440, height: 1800 })
+    await navigateTo(page, '/tariffs')
+    await page.getByRole('button', { name: 'Neuer Tarif' }).first().click()
+    const pane = page.locator('.detail-pane')
+    await pane.getByLabel('Name', { exact: true }).fill('Einspeisung Photovoltaik')
+    await pane.getByLabel('Energietyp').selectOption('feed_in')
+    await pane.getByLabel('Vergütungsmodell').selectOption('statutory_premium')
+    await pane.getByLabel('Marktpreisquelle').selectOption('market')
+    await pane.getByLabel('BFE-Referenzmarktpreis (vierteljährlich)').selectOption('pv')
+    const minimum = pane.getByLabel('Minimalvergütung (CHF/kWh)')
+    await minimum.fill('0.06')
+    await minimum.blur()
+    await resetHover(page)
+    const file = path.join(SCREENSHOT_DIR, '07h-tariff-feed-in-premium.png')
+    await pane.screenshot({ path: file })
+    await quantizePng(file)
+    expect(errors).toEqual([])
   })
 
   // The fetched-price history modal that once had its own shot is gone: the same

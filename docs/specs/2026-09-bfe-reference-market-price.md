@@ -254,10 +254,16 @@ No new endpoints. Changed shapes:
 - The source wizard offers a **source kind**: an operator endpoint (the
   existing two-step discovery flow) or the BFE reference market price, which
   is single-step — pick the series (quarterly/monthly) and the technology,
-  and the URL follows from the series.
+  and the URL follows from the series. When opened from a
+  [statutory premium](2026-11-feed-in-spot-premium.md) tariff or version,
+  the inline form fixes the series to quarterly BFE reference prices and
+  offers only solar (PV) and hydropower.
 - The tariff form shows a **minimum price** field when a feed-in tariff has a
-  dynamic source selected; the new-version and duplicate dialogs carry it.
-- Zod validation mirrors the DRF rules, and the payload mapper clears the
+  dynamic source selected. The schedule and duplicate forms carry it over.
+  In premium mode the field is labelled **Statutory minimum** and requires
+  a positive amount.
+- Zod checks required sources and a finite positive premium minimum.
+  The server verifies source identities. The payload mapper clears the
   floor for anything that is not a dynamic feed-in tariff, so a value left
   behind by switching energy type can never reach the server.
 
@@ -308,6 +314,8 @@ change, and the importing instance re-fetches the series itself.
   `TZ` rather than depending on the runner's.
 - `tests/tariff-form-mapping.test.ts` — the floor is carried for a dynamic
   feed-in tariff and dropped otherwise.
+- `tests/tariff-feed-in-premium-form.test.ts` — both forms create a quarterly
+  PV or hydropower reference inline and select it after the source list refreshes.
 
 ## 15. Acceptance criteria
 

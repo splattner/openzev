@@ -353,3 +353,43 @@ it.each(['de', 'en', 'fr', 'it'])('shares fetch codes and parameter rules with t
     .toBe(formatDynamicFetchError({ last_fetch_diagnostics: fetchContract.expected }, t))
   expect(formatDynamicFetchError(mixed, t)).not.toContain(t('pages.dynamicSources.fetchFailed'))
 })
+
+it.each(['de', 'en', 'fr', 'it'])('localizes statutory premium and feed-in role codes in %s', language => {
+  const t = translations.getFixedT(language)
+  for (const [code, field, key] of [
+    ['premium_feed_in_only', 'feed_in_pricing_mode', 'premiumFeedInOnly'],
+    ['premium_market_source', 'dynamic_source', 'premiumMarketSource'],
+    ['premium_minimum_required', 'minimum_price_chf_per_kwh', 'premiumMinimumRequired'],
+    ['premium_quarterly_source', 'rmp_source', 'premiumQuarterlySource'],
+    ['rmp_source_mode', 'rmp_source', 'rmpSourceMode'],
+    ['premium_add_on', 'feed_in_role', 'premiumAddOn'],
+    ['add_on_feed_in_only', 'feed_in_role', 'addOnFeedInOnly'],
+    ['bfe_market_price_unavailable', 'api_version', 'bfeMarketPriceUnavailable'],
+  ] as const) {
+    const text = formatTariffError(codedResponse([coded(code, field)]), 'fallback', t)
+    expect(text).toBe(t(`pages.tariffs.apiErrors.${key}`))
+    expect(text).not.toContain('pages.tariffs.')
+  }
+  const settings = { date_format_short: 'dd.MM.yyyy', date_format_long: 'd MMMM yyyy', date_time_format: 'dd.MM.yyyy HH:mm', updated_at: '' }
+  const overlap = formatTariffError(codedResponse([
+    coded('premium_base_overlap', 'valid_from', { name: 'Feed-in 2026', date: '2027-01-01' }),
+  ]), 'fallback', t, settings)
+  expect(overlap).toBe(t('pages.tariffs.apiErrors.premiumBaseOverlap', { name: 'Feed-in 2026', date: '01.01.2027' }))
+  expect(overlap).toContain('Feed-in 2026')
+  expect(overlap).not.toContain('{{')
+  // Without a usable date the readable server text stays, named by its field.
+  expect(formatTariffError(codedResponse([coded('premium_base_overlap', 'valid_from', { name: 'Feed-in 2026' })]), 'fallback', t))
+    .toBe(`${t('pages.tariffs.form.validFrom')}: Arbitrarily reworded server diagnostic.`)
+})
+
+it('names the premium fields when the server reports an unknown problem on them', () => {
+  const t = translations.getFixedT('en')
+  for (const [field, label] of [
+    ['feed_in_pricing_mode', 'pages.tariffs.form.feedInPricingMode'],
+    ['rmp_source', 'pages.tariffs.form.rmpSource'],
+    ['feed_in_role', 'pages.tariffs.form.feedInRole'],
+  ]) {
+    expect(formatTariffError(codedResponse([coded('future_code', field)]), 'fallback', t))
+      .toBe(`${t(label)}: Arbitrarily reworded server diagnostic.`)
+  }
+})

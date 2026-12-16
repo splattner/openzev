@@ -334,12 +334,8 @@ class TariffSerializer(TariffValidationMixin, serializers.ModelSerializer):
         initial_percentage = validated_data.pop("initial_percentage", None)
         initial_periods = validated_data.pop("initial_periods", [])
         tariff = Tariff(**validated_data)
-        try:
-            tariff.full_clean()
-        except DjangoValidationError as exc:
-            self._raise_validation_error_from_model(exc)
         with transaction.atomic():
-            tariff.save()
+            self._save_model(tariff)
             for band in initial_periods:
                 TariffPeriod.objects.create(tariff=tariff, **band)
             if initial_percentage is not None:
@@ -352,13 +348,16 @@ class TariffSerializer(TariffValidationMixin, serializers.ModelSerializer):
         for field_name, value in validated_data.items():
             setattr(instance, field_name, value)
 
+        self._save_model(instance)
+        return instance
+
+    def _save_model(self, tariff):
+        # Tariff.save() validates under the tariff lock, so a tariff saved
+        # concurrently is part of the check; its refusal is a 400 like any other.
         try:
-            instance.full_clean()
+            tariff.save()
         except DjangoValidationError as exc:
             self._raise_validation_error_from_model(exc)
-
-        instance.save()
-        return instance
 
     class Meta:
         model = Tariff

@@ -1,12 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
+import { Notice } from '../../components/Notice'
 import { FormModal } from '../../components/FormModal'
 import {
   createDynamicTariffSource,
   discoverDynamicTariffSource,
   updateDynamicTariffSource,
 } from '../../lib/api/tariffs'
+import { BFE_RMP_URLS, PREMIUM_TECHNOLOGIES } from './dynamicSources'
 import { formatTariffError } from './errors'
 import { useAppSettings } from '../../lib/appSettings'
 import { queryKeys } from '../../lib/api/queryKeys'
@@ -23,19 +25,16 @@ type VersionChoice = 'auto' | DynamicApiVersion
 
 type SourceKind = 'vse' | 'bfe_rmp'
 
-/** BFE's two published series — see docs/adr/0018-dynamic-tariff-price-series.md. */
-const BFE_RMP_URLS: Record<'quarterly' | 'monthly', string> = {
-  quarterly: 'https://www.bfe-ogd.ch/ogd60_rmp_quartalspreise.csv',
-  monthly: 'https://www.bfe-ogd.ch/ogd60_rmp_monatspreise.csv',
-}
-
-const BFE_RMP_TECHNOLOGIES: BfeRmpTechnology[] = ['pv', 'wasserkraft', 'windenergie', 'biomasse']
+const BFE_RMP_TECHNOLOGIES: BfeRmpTechnology[] = [...PREMIUM_TECHNOLOGIES, 'windenergie', 'biomasse']
 
 type FormProps = {
-  /** Cancel: leave without saving. */
+  /** Close after saving or cancelling. */
   onClose: () => void
   onSaved?: (source: DynamicTariffSource) => void
   source?: DynamicTariffSource | null
+  onCancel?: () => void
+  /** Create only a quarterly reference usable by a statutory premium tariff. */
+  premiumReference?: boolean
   /** Whether anything was typed, for the caller's unsaved-input guard. */
   onDirtyChange?: (dirty: boolean) => void
 }
@@ -56,7 +55,7 @@ function componentKey(component: DynamicSourceDiscovery['components'][number]): 
  * section beside the tariff form (a pane has no second dialog). Mount it
  * fresh each time it opens.
  */
-export function DynamicSourceForm({ onClose, onSaved, source, onDirtyChange }: FormProps) {
+export function DynamicSourceForm({ onClose, onCancel = onClose, onSaved, source, onDirtyChange, premiumReference = false }: FormProps) {
   const { t } = useTranslation()
   const { settings } = useAppSettings()
   const queryClient = useQueryClient()
@@ -69,9 +68,14 @@ export function DynamicSourceForm({ onClose, onSaved, source, onDirtyChange }: F
   const [selection, setSelection] = useState('')
   const [tariffName, setTariffName] = useState('')
   const [enabled, setEnabled] = useState(true)
-  const [sourceKind, setSourceKind] = useState<SourceKind>('vse')
-  const [bfeSeries, setBfeSeries] = useState<'quarterly' | 'monthly'>('quarterly')
-  const [bfeTechnology, setBfeTechnology] = useState<BfeRmpTechnology>('pv')
+  const [selectedKind, setSourceKind] = useState<SourceKind>('vse')
+  const [selectedSeries, setBfeSeries] = useState<'quarterly' | 'monthly'>('quarterly')
+  const [selectedTechnology, setBfeTechnology] = useState<BfeRmpTechnology>('pv')
+
+  const sourceKind = premiumReference ? 'bfe_rmp' : selectedKind
+  const bfeSeries = premiumReference ? 'quarterly' : selectedSeries
+  const technologies = premiumReference ? PREMIUM_TECHNOLOGIES : BFE_RMP_TECHNOLOGIES
+  const bfeTechnology = technologies.includes(selectedTechnology) ? selectedTechnology : 'pv'
 
   useEffect(() => {
     setStep(1)
@@ -92,6 +96,7 @@ export function DynamicSourceForm({ onClose, onSaved, source, onDirtyChange }: F
   const dirty = label !== (source?.label ?? '')
     || url !== (source?.url ?? '')
     || enabled !== (source?.enabled ?? true)
+    || (premiumReference && bfeTechnology !== 'pv')
   useEffect(() => { onDirtyChange?.(dirty) }, [dirty, onDirtyChange])
 
   const discoverMutation = useMutation({
@@ -142,7 +147,13 @@ export function DynamicSourceForm({ onClose, onSaved, source, onDirtyChange }: F
       })
     },
     onSuccess: async (saved) => {
-      await queryClient.invalidateQueries({ queryKey: queryKeys.tariffs.dynamicSources() })
+      const queryKey = queryKeys.tariffs.dynamicSources()
+      // A failed refresh must still leave the just-created option selectable.
+      if (!source) {
+        queryClient.setQueryData<DynamicTariffSource[]>(queryKey, current =>
+          current && !current.some(item => item.id === saved.id) ? [...current, saved] : current)
+      }
+      await queryClient.invalidateQueries({ queryKey })
       pushToast(t(source ? 'pages.dynamicSources.updated' : 'pages.dynamicSources.created'), 'success')
       // Units the endpoint publishes but this source cannot bill — surfaced
       // right when the source is configured, not only in the audit trail.
@@ -152,10 +163,6 @@ export function DynamicSourceForm({ onClose, onSaved, source, onDirtyChange }: F
       onSaved?.(saved)
       onClose()
     },
-    onError: (error) => pushToast(
-      formatTariffError(error, t('pages.dynamicSources.saveError'), t, settings),
-      'error',
-    ),
   })
 
   function submit(event: React.FormEvent) {
@@ -169,14 +176,21 @@ export function DynamicSourceForm({ onClose, onSaved, source, onDirtyChange }: F
   const pending = discoverMutation.isPending || saveMutation.isPending
 
   return (
-      <form className="form-grid" onSubmit={submit}>
+      <form className="form-grid" onSubmit={submit} aria-busy={pending} inert={pending}>
+        {saveMutation.isError && (
+          <div className="grid-span-full">
+            <Notice tone="error">{formatTariffError(saveMutation.error, t('pages.dynamicSources.saveError'), t, settings)}</Notice>
+          </div>
+        )}
         {!source && sourceKind === 'vse' && (
           <div className="muted grid-span-full">
             {t('pages.dynamicSources.discovery.step', { current: step, total: 2 })}
           </div>
         )}
 
-        {!source && (
+        {premiumReference ? (
+          <p className="muted grid-span-full m-0">{t('pages.tariffs.form.rmpSource')}</p>
+        ) : !source && (
           <label className="grid-span-full">
             <span>{t('pages.dynamicSources.form.kind')}</span>
             <select value={sourceKind} onChange={(event) => setSourceKind(event.target.value as SourceKind)}>
@@ -188,23 +202,25 @@ export function DynamicSourceForm({ onClose, onSaved, source, onDirtyChange }: F
 
         <label className="grid-span-full">
           <span>{t('pages.dynamicSources.form.label')}</span>
-          <input value={label} onChange={(event) => setLabel(event.target.value)} required />
+          <input autoFocus={premiumReference} value={label} onChange={(event) => setLabel(event.target.value)} required />
         </label>
 
         {!source && sourceKind === 'bfe_rmp' ? (
           <>
-            <label className="grid-span-full">
-              <span>{t('pages.dynamicSources.form.bfeSeries')}</span>
-              <select value={bfeSeries} onChange={(event) => setBfeSeries(event.target.value as 'quarterly' | 'monthly')}>
-                <option value="quarterly">{t('pages.dynamicSources.form.bfeSeriesQuarterly')}</option>
-                <option value="monthly">{t('pages.dynamicSources.form.bfeSeriesMonthly')}</option>
-              </select>
-              <small className="muted">{t('pages.dynamicSources.form.bfeSeriesHint')}</small>
-            </label>
+            {!premiumReference && (
+              <label className="grid-span-full">
+                <span>{t('pages.dynamicSources.form.bfeSeries')}</span>
+                <select value={bfeSeries} onChange={(event) => setBfeSeries(event.target.value as 'quarterly' | 'monthly')}>
+                  <option value="quarterly">{t('pages.dynamicSources.form.bfeSeriesQuarterly')}</option>
+                  <option value="monthly">{t('pages.dynamicSources.form.bfeSeriesMonthly')}</option>
+                </select>
+                <small className="muted">{t('pages.dynamicSources.form.bfeSeriesHint')}</small>
+              </label>
+            )}
             <label className="grid-span-full">
               <span>{t('pages.dynamicSources.form.bfeTechnology')}</span>
               <select value={bfeTechnology} onChange={(event) => setBfeTechnology(event.target.value as BfeRmpTechnology)}>
-                {BFE_RMP_TECHNOLOGIES.map((technology) => (
+                {technologies.map((technology) => (
                   <option key={technology} value={technology}>
                     {t(`pages.dynamicSources.bfeTechnologies.${technology}` as Parameters<typeof t>[0])}
                   </option>
@@ -312,7 +328,7 @@ export function DynamicSourceForm({ onClose, onSaved, source, onDirtyChange }: F
               {t('pages.dynamicSources.discovery.back')}
             </button>
           )}
-          <FormModalCancelButton onCancel={onClose} disabled={pending} />
+          <FormModalCancelButton onCancel={onCancel} disabled={pending} />
           <button
             className="button button-primary"
             type="submit"

@@ -164,6 +164,8 @@ This needs no feature flag: `statutory_premium` accepts only a `bfe_market_price
 
 `Tariff.clean()` enforces this from both sides: saving a premium tariff checks every other `base` feed-in energy tariff of the ZEV, and saving or extending a `base` feed-in tariff checks every premium tariff. The refusal is a `valid_from` field error with code `premium_base_overlap` and parameters `name` (the other tariff) and `date` (the first shared day). It applies on the tariff API, the `new-version` and `duplicate` actions and archive import alike.
 
+On PostgreSQL, `Tariff.save()` takes a ZEV key-share lock for restore safety and a transaction advisory lock keyed by `tariffs:<ZEV UUID>` before validation. Concurrent saves for the same ZEV check against the committed result. Scheduling and duplication acquire these locks before reloading the source and planning any window. Invoice generation can still lock dynamic sources and allocate a number while a tariff insert awaits foreign-key checks ([ADR 0038](../adr/0038-invoice-generation-lock-order.md)). SQLite has no equivalent row or advisory lock.
+
 ### 6.2 Formula
 
 *i* is a quarter-hour interval of BFE's market-price series starting at `ts(i)` (S21), and `q` is the calendar quarter of `ts(i)` in **Europe/Zurich**. `spot_CHF(i)` is BFE's CHF market price for that interval.
@@ -237,10 +239,26 @@ HKN is a separate product (EKZ: opt-in, suspended at negative prices, capped, S1
 | `tariffs/dynamic/pricing.py:PERIOD_PUBLISHED_API_VERSIONS` | Include `bfe_market_price`, so displays anchor on the last covered day as for `bfe_rmp` (BFE spec §9) |
 | `metering/models.py:MeterReading.resolution` | `15min` required in premium mode |
 | ZEV transfer archive | Add `feed_in_pricing_mode` (format 12) and `feed_in_role` (format 13) to `TARIFF_FIELDS`. Transfer `rmp_source` by its natural key, as for `dynamic_source`. Older archives use the defaults in §7.1 |
-| `frontend/src/types/api.ts`, `TariffForm`, `TariffVersionForm` | Extend `Tariff` and `TariffInput` with the §7.1 fields. In premium mode, show the statutory minimum, a market-price selector filtered to `bfe_market_price` sources and an RMP selector filtered to quarterly BFE sources. Phase D specifies the display layout and copy |
+| `frontend/src/types/api.ts`, `TariffForm`, `TariffVersionForm` | Extend `Tariff`, `TariffInput` and `TariffVersionInput` with the §7.1 fields; the forms are described below. The displays are Phase D |
+| `frontend/src/features/tariffs/errors.ts` (`tariffErrorKeys`) | Translate the §6.1 and §7.1 codes: `premium_feed_in_only`, `premium_market_source`, `premium_minimum_required`, `premium_quarterly_source`, `rmp_source_mode`, `premium_base_overlap` (`name`, `date`), `premium_add_on`, `add_on_feed_in_only`, and `bfe_market_price_unavailable` on a source |
+| `frontend/src/features/invoices/invoiceTariffProblem.ts` | `quarterly_rmp_missing` (`tariff_name`, `missing_at`, as `dynamic_price_gap`) gets its own message in single and batch generation and in the correction preview: no BFE reference market price yet for the quarter that includes the reading; generate after BFE publishes it. Its recovery action opens the tariffs, as for `dynamic_price_gap` |
 | `tariffs/tasks.py` | Fetch both BFE sources through `refresh_dynamic_tariff_sources` and `fetch_dynamic_prices`, as the period-published `bfe_rmp` source is fetched today (BFE spec §6). Store a market-price quarter only when it covers every interval of the Zurich quarter (§5.3) |
 
 Both feed-in credit loops in `generate_invoice` and `_feed_in_value` read prices through `price_at`, so personal, community and the informational `local_sale_feed_in_chf` pick up the premium. Signed totals already work.
+
+**Forms.** New tariffs offer premium pricing once a `bfe_market_price` source exists (Phase C). Such a source's API version reads *BFE market price* / *BFE-Marktpreis* (`pages.dynamicSources.versions`). Labels (en / de):
+
+| Field | Shown | Behaviour |
+|---|---|---|
+| **Pricing model** / *Vergütungsmodell*: *Fetched price, optional minimum* (`floor`) or *Market price plus statutory premium* (`statutory_premium`) | `TariffForm`: a new feed-in energy tariff or an existing one without price bands, once a `bfe_market_price` source exists or the tariff is already in premium mode; placed before the source picker it filters. `TariffVersionForm`: a version whose `dynamic_source` is a `bfe_market_price` source, or one in premium mode, since a new version or duplicate keeps its source | Switching to premium clears a `dynamic_source` that is not a market-price source and sends `base`. Returning to floor clears `rmp_source` and restores the previous role |
+| **Market price source** / *Marktpreisquelle* (the existing source picker) | Premium mode in `TariffForm` | Lists only `bfe_market_price` sources; required |
+| **BFE reference market price (quarterly)** / *BFE-Referenzmarktpreis (vierteljährlich)* | Premium mode | Lists eligible §7.1 references by technology. Required. *Add quarterly reference* opens the inline editor. In both forms the inline section fixes the source to quarterly BFE prices and asks for a display label and technology (PV or hydropower). Saving selects the returned reference after the list refreshes and keeps the market price source |
+| **Statutory minimum** / *Minimalvergütung* (the existing minimum field) | Premium mode | Required and above zero; in floor mode the field keeps its *Minimum price* label |
+| **Remuneration type** / *Vergütungsanteil*: *Base remuneration* or *Add-on, e.g. guarantees of origin (HKN)* | A feed-in energy tariff outside premium mode, once a `bfe_market_price` source exists or the tariff is already an add-on | A premium tariff always sends `base` |
+
+Energy type precedes the pricing model on creation. In premium mode both forms explain how to create a separate per-kWh add-on and convert 2 Rp/kWh to CHF 0.02/kWh. Both forms wait for the initial source list before saving feed-in pricing. Initial failure offers retry. A failed refresh retains cached choices with a warning. Only a successful empty reference lookup prompts setup. While the inline editor is open, the parent fields and submit action are disabled. Cancel asks before discarding a changed source draft.
+
+`TariffForm` sends the mode, `rmp_source` and role on every save: `rmp_source` only in premium mode, `add_on` only for a feed-in energy tariff outside it, so an edit that leaves feed-in pricing also leaves the premium. `TariffVersionForm` sends them only where the fields are shown and otherwise lets the new version or duplicate copy them (§7.1).
 
 ## 8. Meter quantities and reconciliation
 
@@ -283,14 +301,9 @@ reading check, evidence for both sources, `feed_in_role` with its
 base-overlap guard (§6.1), readiness for both sources (§7.2) and transfer
 archive format 13. The Phase D displays are implemented for the tariff price
 summary, tariff progression, tariff overview PDF, Tariffs page and price history.
-The feature stays disabled until the Phase C importer can create a
-`bfe_market_price` source. Still open before activation:
-
-- the tariff forms and frontend error messages.
-- concurrent writes: like the same-name `overlap` check, the base-overlap guard
-  reads before it saves, so two simultaneous saves on one ZEV can both pass it.
-  Serialize feed-in tariff saves on the ZEV row (as `zev/models.py` does for
-  its own writes) with a PostgreSQL test, or accept the risk explicitly.
+The tariff forms and the frontend error messages (§7.2) are implemented and
+stay hidden until a `bfe_market_price` source exists. The feature stays
+disabled until the Phase C importer can create one.
 
 Phases A and B can merge before BFE documents its publication; their tests use stored series. Final premium invoices need Phase C and the release gate (§5.3). If either is open in April 2027, the first final premium invoices wait.
 
@@ -340,9 +353,12 @@ Encode §10 as fixtures with exact figures:
 | Missing RMP vs. missing market price | Each refused with its own code |
 | Coarse reading | `hourly` reading in premium mode is refused |
 | Partial market-price coverage | A market-price point covering only the first five minutes of a reading triggers `dynamic_price_gap` |
-| Base overlap | A fixed-price `base` tariff overlapping a premium tariff is refused; an `add_on` HKN tariff is accepted and still credits |
+| Base overlap | Reject conflicting base payments, allow supplements and verify PostgreSQL serialization alongside invoice numbering (§6.1) |
 | Dual-source evidence | A premium invoice stores one evidence row per source; changing a billed tariff's `rmp_source` is refused with `billed_source_change` |
 | Billed RMP revision | Changing the RMP of an already billed quarter is rejected (`BilledPriceChanged`); the invoice keeps its frozen evidence for both sources |
+| Premium forms (`frontend/tests/tariff-feed-in-premium-form.test.ts`, `tariff-form-mapping.test.ts`, `dynamic-sources.test.ts`) | Source loading and retry, guarded reference creation, mode and role transitions, positive minimum and payload inheritance (§7.2) |
+| User guide (`frontend/screenshots/capture.spec.ts`) | `07h-tariff-feed-in-premium` captures a solar tariff with a market price, quarterly PV reference and statutory minimum. The browser supplies both source options for this capture only. |
+| Frontend codes (`tariff-errors.test.ts`, `invoice-actions-hook.test.ts`, `invoice-data-review-actions.test.ts`) | Every §6.1/§7.1 code is translated in four languages, `premium_base_overlap` with the tariff name and a formatted date (its advice: change the dates, or mark the tariff without the premium as an add-on); `quarterly_rmp_missing` shows its own message with the tariffs action in single and bulk generation and the correction preview |
 
 ### Acceptance criteria
 
