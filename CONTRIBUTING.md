@@ -53,6 +53,10 @@ python manage.py runserver
 
 `requirements-dev.txt` adds lint and test tools to `requirements.txt`.
 
+On macOS and Windows, Python can detect system proxies. If OAuth sign-in or
+tariff downloads log `proxy_required`, check [`NO_PROXY`](docs/user-guide/01-getting-started.md#outbound-proxies).
+OpenZEV ignores the system bypass list for these requests.
+
 Frontend, with the Node version pinned in `.node-version`:
 
 ```bash

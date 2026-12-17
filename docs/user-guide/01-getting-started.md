@@ -158,12 +158,17 @@ migration step stops with an error such as `accounts.E003` (hosts),
 
 OAuth sign-in and tariff downloads require direct connections. A matching
 `HTTP_PROXY` or `HTTPS_PROXY`, or any `ALL_PROXY`, blocks a request unless
-`NO_PROXY` covers its host. Lowercase variables such as `no_proxy` take
-precedence. A blocked request logs `proxy_required`.
+`NO_PROXY` covers its host. A blocked request logs `proxy_required`.
+Lowercase variables take precedence, so if Docker sets `no_proxy`, update
+that list too.
 
 Where network policy permits direct access, extend the app's `NO_PROXY`
 list with token, userinfo and tariff hosts. Include tariff redirect targets
 and give the worker the same tariff exceptions for scheduled updates.
+
+Use comma-separated hostnames. Each entry also matches subdomains, so
+`example.org` covers `login.example.org`. Python does not support CIDR
+ranges or wildcard domains such as `*.example.org` here.
 
 #### Application logs
 
