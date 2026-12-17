@@ -1817,10 +1817,18 @@ visibility, restored access, and strict selection with a second membership.
   when documents exist. Rows and the batch toolbar show a labelled button
   for a single remaining action or a named ellipsis for multiple actions.
   Controls with no targets are omitted. In-flight operations disable their controls.
-- Filters are **All**, **Drafts**, **Approved**, **Sent** and **Issues** (SPEC-2026-08 §15).
-  **Sent** matches the sent status. If a selection empties, the list explains that
-  no rows match and offers **Show all rows**. Batch actions use the full period.
-  Filters reset on account, community or period changes and remain available read-only.
+- `InvoiceRowToolbar` combines **All**, **Drafts**, **Approved**, **Sent** (sent status)
+  and **Issues** with search, including in read-only views. Search appears for
+  multiple rows and stays editable if the period shrinks mid-query.
+  `searchInvoiceRows` matches all terms in any order, ignoring case and accents,
+  across both participant name lines, the invoice number, the first **Replaces**
+  reference, the covering or blocking number without a live invoice, missing meter
+  IDs (details take precedence) and meter locations for parties repeated in the period.
+  Only visible rows change. Tab counts and batch actions cover the whole period.
+  The result count is announced separately from the batch reminder. If a workflow
+  filter hides all search hits, **Show matching rows** clears only that filter.
+  **Show all rows** clears both and focuses search or, if it disappears, main content.
+  Changing account, community or period also clears both.
 - Accepted generation tracks each eligible participant and their previous invoice
   ID. A new live ID finishes generation for that row. The watch then follows
   PDF status, polling every 2.5 seconds for up to 90 seconds in total. New

@@ -1,7 +1,7 @@
+import type { createSearch } from '../../lib/search'
 import type { InvoicePeriodParticipantRow } from '../../types/api'
-import { invoiceRowIssues, type InvoiceRowWork } from './invoiceRowState'
+import { invoiceRowIssues, liveInvoice, type InvoiceRowWork } from './invoiceRowState'
 
-/** Filters affect visible rows only. Batch actions use the whole period. */
 export type InvoiceRowFilter = 'drafts' | 'approved' | 'sent' | 'issues' | null
 
 export type InvoiceRowCounts = {
@@ -45,4 +45,25 @@ export function filterInvoiceRows(
     getWork: WorkResolver = noWork,
 ): InvoicePeriodParticipantRow[] {
     return filter ? rows.filter(row => matches(row, filter, getWork(row))) : rows
+}
+
+/** Match the names and references shown in the period table. A person may
+ * have several rows, distinguished by the locations printed under the name. */
+export function searchInvoiceRows(
+    rows: InvoicePeriodParticipantRow[],
+    search: ReturnType<typeof createSearch>,
+    repeatedPartyIds: ReadonlySet<string>,
+): InvoicePeriodParticipantRow[] {
+    if (!search.text) return rows
+    return rows.filter(row => search.matches(
+        row.participant_name,
+        row.participant_name_addition,
+        row.invoice?.invoice_number,
+        row.invoice?.replaces?.[0]?.invoice_number,
+        !liveInvoice(row) ? row.generation_eligibility?.invoice_number : null,
+        repeatedPartyIds.has(row.party_id) ? row.metering_point_labels.join(' ') : null,
+        row.missing_meter_details?.length
+            ? row.missing_meter_details.map(item => item.meter_id).join(' ')
+            : row.missing_meter_ids.join(' '),
+    ))
 }

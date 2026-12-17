@@ -10,16 +10,21 @@ type ResetProps = {
 
 type FilterSummaryProps = ResetProps & {
     countKey: string
+    noteKey?: string
     /** null when unfiltered. Zero is announced while NoMatches provides the reset. */
     shown: number | null
     total: number
 }
 
-export function FilterSummary({ countKey, shown, total, clearLabelKey, onClear }: FilterSummaryProps) {
+export function FilterSummary({ countKey, noteKey, shown, total, clearLabelKey, onClear }: FilterSummaryProps) {
     const { t } = useTranslation()
+    const note = shown !== null && noteKey ? t(noteKey) : null
     return (
-        <div className={shown ? 'list-filter-summary' : 'visually-hidden'}>
-            <span role="status" aria-atomic="true">{shown !== null && t(countKey, { shown, total })}</span>
+        <div className={shown || note ? 'list-filter-summary' : 'visually-hidden'}>
+            <span role="status" aria-atomic="true" className={shown === 0 ? 'visually-hidden' : undefined}>
+                {shown !== null && t(countKey, { shown, total })}
+            </span>
+            {note && <span>{note}</span>}
             {!!shown && (
                 <button type="button" className="button button-ghost button-compact" onClick={onClear}>
                     <FontAwesomeIcon icon={faFilterCircleXmark} fixedWidth aria-hidden="true" />
@@ -32,7 +37,7 @@ export function FilterSummary({ countKey, shown, total, clearLabelKey, onClear }
 
 type NoMatchesProps = ResetProps & {
     titleKey: string
-    descriptionKey: string
+    descriptionKey?: string
     /** Offer the narrower reset only if the retained search will return records. */
     showMatches?: { labelKey: string; onClick: () => void }
 }

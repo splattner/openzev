@@ -1142,7 +1142,7 @@ contracts are unchanged.
 - Filter tabs (`FilterTabs`, `frontend/src/components/FilterTabs.tsx`;
   `.filter-tabs`, `.filter-tab`, `.filter-tab-count`,
   `.filter-tab--attention`): one segmented group of counted, mutually
-  exclusive views of a list, used by invoices (`InvoiceRowFilterTabs`),
+  exclusive views of a list, used by invoices (`InvoiceRowToolbar`),
   participants, metering points, My documents and account tokens. The first
   tab is the default. Press the selected tab again to reset. Zero-count tabs are
   hidden. A nonempty alternative with the default count is hidden unless selected,
@@ -1157,9 +1157,10 @@ contracts are unchanged.
   The group is as tall as a field
   (`--field-height`). The wrapping `.list-filters` row contains a search
   field (full width at 700px and below), further tab groups and compact selects
-  with accessible names. Participants and metering points use `SearchInput`,
-  a native search field with a decorative magnifier. See
-  [search and empty lists](2026-03-metering-point-management.md#88-search-and-empty-lists).
+  with accessible names. Participants, metering points and billing invoices
+  use `SearchInput`, a native search field with a decorative magnifier.
+  See [search and empty lists](2026-03-metering-point-management.md#88-search-and-empty-lists)
+  and [invoice filters](2026-03-invoice-lifecycle-and-communication.md#frontend).
   Participants: Current & upcoming (default) · Needs attention · No metering
   point · Ended (`distinct`), with the search in the same `.list-filters` row
   (nothing else narrows them). Ended participations show only under Ended;

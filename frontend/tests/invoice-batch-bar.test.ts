@@ -9,7 +9,7 @@ import type { InvoiceRowFilter } from '../src/features/invoices/invoiceRowFilter
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 
 import { InvoiceBatchActions } from '../src/features/invoices/InvoiceBatchActions'
-import { InvoiceRowFilterTabs } from '../src/features/invoices/InvoiceRowFilterTabs'
+import { InvoiceRowToolbar } from '../src/features/invoices/InvoiceRowToolbar'
 
 const COUNTS = { all: 9, invoices: 6, drafts: 2, approved: 3, sent: 1, issues: 2, pdfs: 4 }
 const cleanups: Array<() => void> = []
@@ -44,8 +44,9 @@ function mountActions(overrides: Partial<ActionProps> = {}) {
 
 function mountFilters(activeFilter: InvoiceRowFilter = null, counts = COUNTS) {
     const changes: InvoiceRowFilter[] = []
-    const container = render(createElement(InvoiceRowFilterTabs, {
+    const container = render(createElement(InvoiceRowToolbar, {
         counts, activeFilter, onFilterChange: (next) => changes.push(next),
+        searchTerm: '', onSearchTermChange: vi.fn(), shown: null, hasSearchMatches: false, hasBatchActions: false,
     }))
     return { container, changes }
 }
@@ -100,9 +101,12 @@ describe('empty invoice row filter segments', () => {
         expect(segments(pressed.container).map((button) => button.textContent)).toEqual(
             segments(container).map((button) => button.textContent),
         )
-        // All left on its own offers no choice: the group is left out.
+        // With no status choices, search is still useful across multiple rows.
         const nothing = mountFilters(null, { ...COUNTS, drafts: 0, approved: 0, sent: 0, issues: 0 })
-        expect(nothing.container.querySelector('.page-toolbar')).toBeNull()
+        expect(segments(nothing.container)).toHaveLength(0)
+        expect(nothing.container.querySelector('input[type="search"]')).not.toBeNull()
+        const single = mountFilters(null, { ...COUNTS, all: 1, drafts: 0, approved: 0, sent: 0, issues: 0 })
+        expect(single.container.querySelector('.page-toolbar')).toBeNull()
     })
 
     it('leave out a segment that counts the whole period, as it shows the same rows', () => {

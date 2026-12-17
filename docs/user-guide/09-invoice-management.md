@@ -300,9 +300,10 @@ The period is automatically set based on the selected ZEV's billing interval.
   offering Generate, while partly overlapping locked invoices surface as a
   generation conflict with a link to the blocking invoices.
 
-Choosing a period preserves unrelated URL parameters and clears the row filter. Reload and browser Back read the period from that URL. Switching
-community keeps the period you were looking at where it can: when the other
-community bills in a different interval, you land on its billing period that
+Changing period, community or account clears both search and the workflow filter.
+Choosing a period preserves unrelated URL parameters. Reload and browser Back
+read the period from that URL. Switching community keeps the period you were
+looking at where it can. If the billing interval differs, you land on the period that
 contains the end of the previous one (September in a monthly community becomes
 July – September in a quarterly one, and back), and a period before the
 community's start falls back to the default. A failed refresh retains the loaded period rows with
@@ -382,15 +383,20 @@ Admins also see **Delete invoice** for approved, sent and paid invoices without
 payments or credit notes. A cancelled invoice that had been approved offers no **Delete
 invoice** to managers: it stays on record with its number.
 
-The filter above the table counts the period's rows: **All**, **Drafts**,
-**Approved**, **Sent** and **Issues** (rows with missing metering data, a
-generation conflict, a failed PDF, a failed email or no email address). Select one to show just
-those rows. Select it again or choose **All** to clear it. If the selected
-category empties, choose **Show all rows**. Paid invoices appear under **All**
-only. The **Issues** count remains visible while there are problems,
-including when the filter is selected. Changing period or community clears the filter.
+When a period has several rows, search by name, invoice number or missing
+meter ID. For participants with several rows, you can also search by meter
+location. Words can be in any order. For example, `muller 014` finds
+Müller’s invoice `OZV-00014`.
 
-**Batch actions** cover the whole period, including filtered-out rows.
+Combine search with **Drafts**, **Approved**, **Sent** or **Issues**.
+**Issues** lists rows with problems, including approved invoices without an
+email address and paid invoices with corrected readings. Its count stays
+visible while problems remain, even when selected.
+Choose **All** or select the active filter again to keep only your search.
+If the filter hides every match, **Show matching rows** does the same.
+**Show all rows** clears both.
+
+Counts and **batch actions** cover the whole period, including hidden rows.
 The filled button shows the recommended action and its scope, such as
 *Approve 4 invoices*. Other actions appear beside it or under **More batch
 actions**. **Send all** counts approved invoices with an email address.
