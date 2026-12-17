@@ -149,13 +149,9 @@ Changing the meter, period or resolution resets zoom.
 
 ### Raw Readings Table
 
-Below the chart (single meter only — not shown for a whole-ZEV total), the
-**Raw Data by Day** table shows one row per day in the selected period — day,
-consumption total, feed-in/production total (when the meter exports), and the
-number of readings. Bars show each day's total relative to the largest total
-for that direction in the selected period, so an outlier stands out without
-reading every value. Long periods are paginated a month
-(31 days) at a time.
+Select one meter to see **Raw Data by Day**. Each row shows consumption,
+any production or feed-in, and the reading count. Bars compare each total
+with the period maximum for that direction. Each page covers up to 31 days.
 
 Both CSV downloads cover all pages for the selected meter and dates.
 Participants see only readings from their assignment periods.

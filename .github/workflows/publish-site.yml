@@ -1,18 +1,8 @@
 name: Publish Site
 
-# The site is deployed as a GitHub Pages artifact (actions/deploy-pages), so
-# no copy of it is committed anywhere and the user-guide screenshots do not
-# pile up in git history. Pages must use the "GitHub Actions" source in the
-# repository settings.
-#
-# The gh-pages branch is now only the Helm repository: chart-releaser owns
-# `index.yaml` and every `openzev-*.tgz` there. Because a Pages deployment
-# replaces everything that is served, this workflow copies those files from
-# gh-pages into the artifact next to the landing page (`index.html`,
-# `assets/`, one directory per extra language) and the user guide (`docs/`,
-# built from docs/user-guide with MkDocs), so `helm repo add` keeps resolving
-# `index.yaml` from the same origin. release-please.yml calls this workflow
-# again after every chart release so a new chart goes live.
+# Set Pages to GitHub Actions. Each deployment replaces the whole site,
+# so include chart-releaser's index and packages from gh-pages to keep Helm
+# installs working. Release Please republishes after each chart release.
 
 on:
     push:

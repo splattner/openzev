@@ -12,8 +12,9 @@ Meter assignments determine which readings count towards their invoices.
 As a manager, open **Participants** in the community you want to edit.
 If the list fails to load, select **Retry**. A failed refresh keeps your selection and draft.
 
-Switching community or losing write access closes open participant forms and confirmations. Save your draft before switching. A save already started can still finish in
-the original community; its completion leaves a new draft in another community open.
+Save before switching communities. Switching or losing write access closes
+forms and confirmations. A pending save can finish in the original community
+without closing a new draft elsewhere.
 
 1. Click **New Participant**, or **Create first participant** if the list is empty.
 2. Enter participant details:
@@ -69,12 +70,10 @@ upcoming** (the default), **Needs attention**, **No metering point** and
 **Ended**. Select the active tab again or choose **Current & upcoming** to return
 to the default list.
 
-Search by name, email or postal address within the selected tab.
-You can combine a town and surname in either order and omit accents.
-If another tab has a match and this one has none,
-choose **Show ended** or **Show current and upcoming** to switch tabs and
-keep your search. **Clear filters** clears the search and returns to the
-default list. If every participation has ended, it opens **Ended** instead.
+Search this tab by name, email or address. Town and surname work in either
+order, with or without accents. If only the other tab has matches, **Show
+ended** or **Show current and upcoming** keeps your search. **Clear filters**
+returns to the default list, or **Ended** if all memberships have ended.
 
 ## Exporting participant data
 
@@ -116,7 +115,7 @@ The **Invitation** icon shows *Not invited*, *Invited* (with expiry), *Invitatio
 [privacy notice](14-admin-console.md#privacy). After direct sign-in, choose
 **Open my account** to continue. Participants can set a password under
 **Account → Security**. This revokes the onboarding link. Later participant edits
-and link sign-ins preserve the password. If an older version removed it, the
+and link sign-ins preserve a password the participant chose. If an older version removed it, the
 participant must set a new one. Managers maintain the email address on the
 participant record.
 
@@ -139,8 +138,9 @@ An entry also shows the roles the participant holds in the community today:
 
 ### A Participant Forgot Their Password
 
-**By email.** For an active account with a password or independent access, choose
-**Forgot your password?** on the sign-in page. The [reset link](12-troubleshooting.md#forgot-password)
+**By email.** Choose **Forgot your password?** for an active account with a
+password or independent access. Independent accounts can use the
+[reset link](12-troubleshooting.md#forgot-password) even before setting a first password. It
 works once for one hour. Resetting signs the participant out on all devices. They sign
 in again with the new password and any required second factor.
 
@@ -152,9 +152,12 @@ to reset an existing password under **Account → Security → Reset password**.
 After that, sign in through a participant link again. Resetting keeps the current
 device signed in and signs out other devices.
 
-For active accounts with independent access, use **Forgot your password?**
-even if the person has yet to set a password. If they use an external sign-in
-provider, they can also sign in there. See
+If an admin required a password change, signing in through a participant link
+clears the old password. Choose **Set password** under **Account → Security**.
+The 15-minute limit does not apply in this case.
+
+Both methods revoke outstanding onboarding and invoice sign-in links across
+the account’s communities. For external sign-in or recovery without email, see
 [Roles and Permissions](11-roles-and-permissions.md#user-cannot-login).
 
 ### Give a Participant Independent Access

@@ -168,8 +168,7 @@ ranges or wildcard domains such as `*.example.org` here.
 
 #### Application logs
 
-The API, worker and scheduler share two optional environment settings.
-Recreate the containers after changing them.
+Recreate the API, worker and scheduler after changing either log setting.
 
 | Setting | Default | Accepted values |
 |---|---|---|
@@ -612,7 +611,7 @@ between them.
 - **Landowners:** each house of the second ZEV has its own (Paula, Clara, Lukas). The
   role grants no access.
 
-Try these examples with the demo accounts.
+### Exploring the demo
 
 - Compare **ZEV STWEG Sonnenhof** (quarterly billing, VAT included) with
   **ZEV Sonnenfirma AG** (monthly billing, itemised tariff bands and shared fees).
@@ -686,15 +685,13 @@ your choice of language. Invoice and contract PDFs use the community’s
 
 ![Login page](screenshots/01-login.png)
 
-The community name above the page title shows where you're working. If you
-have access to several communities, select the name to switch. A check mark
-identifies the current community. A viewer sees **Viewer (read only)** beside
-the name. The [notification bell](22-notifications.md) sits on the right
-of this row, or in the top bar on a phone.
+Select the community name above the page title to switch communities.
+A check mark identifies the current community. **Viewer (read only)** indicates limited
+access. The [notification bell](22-notifications.md) appears on the right
+or in the top bar on phones.
 
-If the tabs don’t fit, swipe sideways or use the scrollbar. With a tab
-focused, use **Left** and **Right** to move between tabs. In Reports,
-press **Enter** or **Space** to open the focused document.
+Scroll or swipe to reveal hidden tabs. Use **Left** and **Right** between
+tabs. In Reports, **Enter** or **Space** opens the focused document.
 
 Overview, Energy balance (including Analysis), Reports, Billing, community
 Settings and Metering offer **Retry** if the community list fails to load.
@@ -827,9 +824,8 @@ invoice line items and the hour/minute readings grid keep their fixed order.
 Wide admin tables scroll horizontally inside their panel, with the scrollbar
 at its bottom edge.
 
-Use the arrows below a table to move one page at a time. Where the page
-number is editable, type a number and press Enter or **Go** to jump there.
-Escape cancels the edit.
+Use the arrows to change pages. To jump to a page, edit its number where
+available and press **Enter** or **Go**. **Escape** cancels.
 
 ## API Access
 

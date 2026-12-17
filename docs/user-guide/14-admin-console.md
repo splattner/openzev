@@ -5,7 +5,7 @@ To resume work in a community, choose **Overview → ZEVs → Manage**.
 OpenZEV remembers your previous selection.
 
 - **Overview** (`/admin`) — Overview · ZEVs · Invoices · Dynamic prices · Audit Logs · System health
-- **Accounts** (`/admin/accounts`) — Users · API keys
+- **Accounts** (`/admin/accounts`) — Users · Tokens & keys
 - **Templates** (`/admin/templates`) — PDF templates · Email templates
 - **Settings** (`/admin/system-settings`) — Regional Settings · Functions · OAuth · Security · Privacy · VAT · Backup
 

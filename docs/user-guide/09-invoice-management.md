@@ -2,30 +2,28 @@
 
 ## Billing Work by Period (Overview)
 
-The manager **Overview** groups billing work by period, oldest open period
-first. Each card shows the next action, overdue invoices, failed deliveries
-and other warnings.
+The manager **Overview** lists open billing periods oldest first. Each card
+shows the next action and any warnings.
 
-Gold text highlights items to review: corrected meter data, data gaps, outdated
-drafts, charges without a recipient, overdue payments and participant validity
-notices. Red highlights delivery failures, missing tariff coverage, unassigned
-readings, and generation conflicts. Routine steps such as approval and sending
-stay neutral.
+- **Gold** flags corrected readings, data gaps, outdated drafts, charges
+  without a recipient, overdue payments and participant validity issues.
+- **Red** flags failed deliveries, missing tariffs, unassigned readings and
+  generation conflicts.
 
-Open **Period details** for remaining steps and invoice alerts. Select a
-step title to open its workflow. Steps waiting on earlier work have no link.
-Expand **Checked and complete** to see which checks have passed.
+In **Period details**, select a step to start it. Steps waiting on earlier
+work have no link. Expand **Checked and complete** to review passed checks.
 
 **Current billing period** appears below the cards unless an invoice alert
 puts that period among the open tasks. **Completed periods** lists past
 periods newest first. Choose **Open invoices** beside the relevant dates.
 
-Overview reports data problems as warnings. Invoice generation also checks
-whether every billable reading can be priced. When locked
-invoices from an earlier interval overlap the period (for example, paid monthly invoices under a
-new quarterly rhythm), the card shows a generation conflict with a link to the
-blocking invoices instead of offering generation. A draft that reaches past the
-period also blocks it: regenerate the draft's full period, or delete it.
+Generation stops if a required dynamic price is missing. Check static tariff
+coverage before generating invoices. A static energy tariff with no price bands
+bills zero.
+
+If locked invoices overlap the period, the card links to them. Paid monthly invoices
+can block a new quarterly bill. If a draft extends beyond the period,
+regenerate its full period or delete it.
 
 For [statutory feed-in premiums](07-tariff-configuration.md#feed-in-with-a-statutory-premium),
 the card lists the problems it finds. If readings and prices both need attention,
