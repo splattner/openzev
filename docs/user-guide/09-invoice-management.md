@@ -472,6 +472,10 @@ history. Reviewing it does not clear the invoice's flag.
 | **Approved / Sent** | With no payments, **Create replacement invoice** cancels the original and creates a new draft in one confirmed operation. A sent invoice with payments needs **Correct invoice → Reverse the invoice** first. |
 | **Paid** | Use **Correct invoice → Reverse the invoice**, then **Create replacement invoice**. Payments and partial credits leave the review flag open. |
 
+Finish corrections before [removing a departed participant’s contact details](03-participant-management.md#removing-contact-details-after-departure).
+Afterwards you can still view the original invoice, but you cannot preview
+a new calculation, regenerate the invoice or create a replacement.
+
 Before **Regenerate invoice** or **Create replacement invoice**, the detail page
 shows the expected total and energy changes using current readings and tariffs,
 beside the button on wide screens and above it on phones. The current amount,
@@ -771,6 +775,10 @@ The transfer itself happens outside OpenZEV. Credit set against a draft counts
 as used, so it can be refunded only after that draft is deleted or cancelled. A
 credit note shows its status (**Open**, **Used** or **Refunded**), what remains,
 and which invoices it was applied to.
+
+An open credit balance prevents you from [removing a former participant’s
+contact details](03-participant-management.md#removing-contact-details-after-departure),
+even if their last invoice is paid.
 
 ## Deleting Invoices
 

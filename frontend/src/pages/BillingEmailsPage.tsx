@@ -212,7 +212,7 @@ function BillingEmailsContent() {
                                                     ? t('common.loading')
                                                     : t('pages.billingEmails.viewHistory')}
                                             </button>
-                                            {canWriteSelectedCommunity && invoice.last_email_status === 'failed' && invoice.last_email_log_id && (
+                                            {canWriteSelectedCommunity && !invoice.participant_anonymized_at && invoice.last_email_status === 'failed' && invoice.last_email_log_id && (
                                                 <button
                                                     type="button"
                                                     className="button button-primary button-compact"
@@ -247,7 +247,7 @@ function BillingEmailsContent() {
                     setHistoryLogs([])
                     setHistoryLoadingId(null)
                 }}
-                onRetry={canWriteSelectedCommunity ? (emailLogId) => {
+                onRetry={canWriteSelectedCommunity && !historyInvoice?.participant_anonymized_at ? (emailLogId) => {
                     if (historyInvoice) retryMutation.mutate({ invoice: historyInvoice, emailLogId })
                 } : undefined}
                 isRetrying={retryMutation.isPending}

@@ -135,12 +135,14 @@ export function InvoiceDetailPage() {
     const refreshBillingViews = () => refreshInvoiceViews(queryClient)
     const handleInvoiceChanged = (updated: Invoice) => {
         queryClient.setQueryData(queryKeys.invoices.detail(updated.id), updated)
+        void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(updated.zev) })
         refreshBillingViews()
     }
 
     // A refund leaves the invoice's own payload alone but changes what its credit notes show.
     const handleCreditChanged = () => {
         if (invoiceId) void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.detail(invoiceId) })
+        void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(inv.zev) })
         void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.credits() })
         void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.mine() })
     }

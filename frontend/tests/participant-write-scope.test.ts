@@ -12,8 +12,9 @@ import type { ParticipantToolbar } from '../src/features/participants/Participan
 import type { ComponentProps } from 'react'
 
 const state = vi.hoisted(() => ({
-    zevId: 'A', userId: 1, session: 0, relation: 'manager', write: vi.fn(), remove: vi.fn(), onboardingWrite: vi.fn(), toast: vi.fn(),
+    zevId: 'A', userId: 1, session: 0, relation: 'manager', write: vi.fn(), remove: vi.fn(), anonymize: vi.fn(), onboardingWrite: vi.fn(), toast: vi.fn(),
     mapTiles: vi.fn().mockResolvedValue(null),
+    fetchExport: vi.fn(), download: vi.fn(), saveBlob: vi.fn(),
     form: null as ComponentProps<typeof ParticipantFormModal> | null,
     cards: null as ComponentProps<typeof ParticipantCardsSection> | null,
     toolbar: null as ComponentProps<typeof ParticipantToolbar> | null,
@@ -28,9 +29,13 @@ vi.mock('../src/lib/managedZev', () => {
 })
 vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast: state.toast }) }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
-vi.mock('../src/lib/appSettings', () => ({ useAppSettings: () => ({ settings: {} }) }))
+vi.mock('../src/lib/appSettings', () => ({
+    useAppSettings: () => ({ settings: {} }), formatShortDate: (date: string) => date, formatDateTime: (date: string) => date,
+}))
+vi.mock('../src/lib/api/exports', () => ({ fetchParticipantDataExport: state.fetchExport, downloadExportJob: state.download }))
+vi.mock('../src/lib/downloadBlob', () => ({ downloadBlob: state.saveBlob }))
 vi.mock('../src/lib/api/zev', async importOriginal => ({
-    ...await importOriginal(), createParticipant: state.write, updateParticipant: state.write, deleteParticipant: state.remove,
+    ...await importOriginal(), createParticipant: state.write, updateParticipant: state.write, deleteParticipant: state.remove, anonymizeParticipant: state.anonymize,
     sendOnboardingLink: state.onboardingWrite, getOnboardingLink: state.onboardingWrite, revokeOnboardingLink: state.onboardingWrite,
     fetchParticipants: async () => participants, fetchBuildingMapTiles: state.mapTiles, fetchBuildings: async () => [],
 }))
@@ -88,6 +93,27 @@ beforeEach(async () => {
     await render()
 })
 afterEach(() => { act(() => root.unmount()); client.clear(); container.remove() })
+
+it('closes an open ZIP and discards its late download when the membership refreshes as archived', async () => {
+    state.fetchExport.mockResolvedValue({
+        id: 'zip', status: 'completed', completed_at: new Date().toISOString(),
+        file_expires_at: new Date(Date.now() + 60_000).toISOString(),
+    })
+    const download = Promise.withResolvers<Blob>()
+    state.download.mockReturnValueOnce(download.promise)
+    act(() => state.cards!.onExportData(participants[0]))
+    const button = () => [...container.querySelectorAll('button')].find(node => node.textContent === 'pages.participants.dataExport.download')
+    await waitForCondition(() => !!button(), 'ready ZIP')
+    await act(async () => button()!.click())
+    const signal = state.download.mock.calls[0][1] as AbortSignal
+    act(() => {
+        client.setQueryData(queryKeys.zev.participants('A'), [{ ...participants[0], anonymized_at: new Date().toISOString() }])
+    })
+    await waitForCondition(() => signal.aborted, 'download aborted')
+    expect(container.textContent).not.toContain('pages.participants.dataExport.action')
+    await act(async () => download.resolve(new Blob()))
+    expect(state.saveBlob).not.toHaveBeenCalled()
+})
 
 it('suspends a mounted map during refresh and respects a new provider or disabled map', async () => {
     const key = queryKeys.zev.buildingMapTiles()
@@ -450,4 +476,45 @@ it.each(onboarding)('keeps ordinary $name error messages', async (action) => {
     await start(action)
     await waitForCondition(() => state.toast.mock.calls.length > 0, 'failure toast')
     expect(state.toast).toHaveBeenCalledWith('Network failure', 'error')
+})
+
+const ended = { ...participants[0], full_name: 'Name A', valid_to: '2026-01-02' }
+
+it('requires the current full name for irreversible anonymisation and reports retained shared data', async () => {
+    state.anonymize.mockResolvedValueOnce({ shared_party_preserved: true })
+    act(() => state.cards!.onConfirmAnonymize(ended))
+    const dialog = container.querySelector('.confirm-dialog')!
+    expect(dialog.textContent).toContain('pages.participants.anonymize.retained')
+    const button = dialog.querySelector<HTMLButtonElement>('.button-danger')!
+    const input = dialog.querySelector('input')!
+    const type = (value: string) => act(() => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
+        input.dispatchEvent(new Event('input', { bubbles: true }))
+    })
+    type('Name B')
+    expect(button.disabled).toBe(true)
+    expect(state.anonymize).not.toHaveBeenCalled()
+    type('Name A')
+    expect(button.disabled).toBe(false)
+    await act(async () => button.click())
+    await waitForCondition(() => state.toast.mock.calls.length > 0, 'anonymisation toast')
+    expect(state.anonymize).toHaveBeenCalledWith('pA', 'Name A')
+    expect(state.remove).not.toHaveBeenCalled()
+    expect(state.toast).toHaveBeenCalledWith('pages.participants.anonymize.shared', 'success')
+})
+
+it('drops the name confirmation when switching communities', async () => {
+    act(() => state.cards!.onConfirmAnonymize(ended))
+    expect(container.querySelector('.confirm-dialog input')).not.toBeNull()
+    state.zevId = 'B'
+    await render()
+    expect(container.querySelector('.confirm-dialog')).toBeNull()
+    expect(state.anonymize).not.toHaveBeenCalled()
+})
+
+it('localises a server refusal when an invoice appeared after the list was loaded', async () => {
+    state.remove.mockRejectedValueOnce({ isAxiosError: true, response: { data: { code: 'accounting_history', detail: 'Retained' } } })
+    await startDelete()
+    await waitForCondition(() => state.toast.mock.calls.length > 0, 'retention toast')
+    expect(state.toast).toHaveBeenCalledWith('pages.participants.blockers.accounting_history', 'error')
 })

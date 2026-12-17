@@ -36,9 +36,9 @@ function render(entry: Card, overrides: Partial<Props> = {}) {
         settings: { date_format_short: 'yyyy-MM-dd', date_format_long: 'yyyy-MM-dd', date_time_format: 'yyyy-MM-dd HH:mm', updated_at: '' },
         onOpenCreateModal: vi.fn(), onClearFilters: vi.fn(), onStartEdit: vi.fn(), onDownloadContract: vi.fn(), onDeliverContract: vi.fn(),
         onExportData: vi.fn(),
-        onSendOnboardingLink: vi.fn(), onCopyOnboardingLink: vi.fn(), onRevokeOnboardingLink: vi.fn(), onConfirmDelete: vi.fn(),
+        onSendOnboardingLink: vi.fn(), onCopyOnboardingLink: vi.fn(), onRevokeOnboardingLink: vi.fn(), onConfirmDelete: vi.fn(), onConfirmAnonymize: vi.fn(),
         onLinkAccount: vi.fn(), onUnlinkAccount: vi.fn(), canLinkAccount: false, canUnlinkAccount: false, accountActionPending: false,
-        onboardingLinkPending: false, deletePendingOrDialogLoading: false, readOnly: false,
+        onboardingLinkPending: false, removalPending: false, readOnly: false,
         ...overrides,
     }
     act(() => root.render(createElement(MantineProvider, null, createElement(MemoryRouter, null, createElement(ParticipantCardsSection, props)))))
@@ -95,4 +95,50 @@ it('marks revoking the link as destructive and hands over the name for its confi
     expect(revoke.classList.contains('action-menu-item-danger')).toBe(true)
     await act(async () => revoke.click())
     expect(onRevokeOnboardingLink).toHaveBeenCalledWith('anna', 'Anna Example')
+})
+
+it.each(['open_invoices', 'open_credits', 'unbilled_periods', 'unbilled_charges', 'unverified_charges'] as const)('explains both refusals on a departed participant with %s', async blocker => {
+    const onConfirmDelete = vi.fn()
+    const onConfirmAnonymize = vi.fn()
+    render({
+        ...card({ deletion_blocker: 'accounting_history', anonymization_blocker: blocker }),
+        validityState: 'ended',
+    }, { onConfirmDelete, onConfirmAnonymize })
+    const item = await openMenu()
+    const remove = item('common.delete')
+    const anonymize = item('pages.participants.anonymize.action')
+    expect(unavailable(remove)).toBe(true)
+    expect(remove.textContent).toContain(i18n.t('pages.participants.blockers.accounting_history'))
+    expect(unavailable(anonymize)).toBe(true)
+    expect(anonymize.textContent).toContain(i18n.t(`pages.participants.blockers.${blocker}`))
+    await act(async () => { remove.click(); anonymize.click() })
+    expect(onConfirmDelete).not.toHaveBeenCalled()
+    expect(onConfirmAnonymize).not.toHaveBeenCalled()
+})
+
+it('offers anonymisation separately from protected deletion after settlement', async () => {
+    const onConfirmAnonymize = vi.fn()
+    const entry = card({ deletion_blocker: 'accounting_history', anonymization_blocker: null })
+    render({ ...entry, validityState: 'ended' }, { onConfirmAnonymize })
+    const item = await openMenu()
+    expect(unavailable(item('common.delete'))).toBe(true)
+    await act(async () => item('pages.participants.anonymize.action').click())
+    expect(onConfirmAnonymize).toHaveBeenCalledWith(entry.participant)
+})
+
+it('allows deleting a current mistaken entry without offering anonymisation', async () => {
+    const onConfirmDelete = vi.fn()
+    const entry = card({ deletion_blocker: null })
+    render(entry, { onConfirmDelete })
+    const item = await openMenu()
+    expect(document.querySelector('[role="menu"]')!.textContent).not.toContain(i18n.t('pages.participants.anonymize.action'))
+    await act(async () => item('common.delete').click())
+    expect(onConfirmDelete).toHaveBeenCalledWith(entry.participant, entry.displayName)
+})
+
+it('replaces editing and issuing actions with an anonymised status', () => {
+    render({ ...card({ anonymized_at: '2026-10-01T10:00:00Z', has_issued_contract: false }), validityState: 'ended' })
+    const row = container.querySelector('#participant-row-anna')!
+    expect(row.textContent).toContain(i18n.t('pages.participants.anonymize.status'))
+    expect(row.querySelector('button')).toBeNull()
 })

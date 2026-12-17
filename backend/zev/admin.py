@@ -1,14 +1,19 @@
 from django.contrib import admin
 from django.db import transaction
 from .models import Building, Zev, Participant, Party, MeteringPoint, MeteringPointAssignment, ZevAccessGrant
+from .retention import with_retention
 
 
 class ParticipantInline(admin.TabularInline):
     model = Participant
     extra = 0
     show_change_link = True
+    can_delete = False  # Deletion goes through the guarded participant detail view.
     fields = ("party", "valid_from", "valid_to", "allocation_weight")
     raw_id_fields = ("party",)
+
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(anonymized_at__isnull=True)
 
 
 class MeteringPointAssignmentInline(admin.TabularInline):
@@ -32,6 +37,9 @@ class PartyAdmin(admin.ModelAdmin):
     list_filter = ("kind", "zev")
     search_fields = ("organisation_name", "first_name", "last_name", "email")
 
+    def get_queryset(self, request):
+        return super().get_queryset(request).filter(pk__in=Party.available())
+
 
 @admin.register(Participant)
 class ParticipantAdmin(admin.ModelAdmin):
@@ -40,6 +48,21 @@ class ParticipantAdmin(admin.ModelAdmin):
     search_fields = ("party__organisation_name", "party__first_name", "party__last_name", "party__email")
     raw_id_fields = ("party", "user")
     inlines = [MeteringPointAssignmentInline]
+
+    def has_change_permission(self, request, obj=None):
+        return super().has_change_permission(request, obj) and (obj is None or not obj.anonymized_at)
+
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        actions.pop("delete_selected", None)
+        return actions
+
+    def has_delete_permission(self, request, obj=None):
+        if not super().has_delete_permission(request, obj):
+            return False
+        if obj is None:
+            return True
+        return with_retention(Participant.objects.filter(pk=obj.pk)).filter(deletion_blocker__isnull=True).exists()
 
 
 @admin.register(Building)
@@ -64,7 +87,9 @@ class MeteringPointAdmin(admin.ModelAdmin):
 
     def has_delete_permission(self, request, obj=None):
         return super().has_delete_permission(request, obj) and (
-            obj is None or not obj.has_reading_history()
+            obj is None or not (
+                obj.has_reading_history() or obj.assignments.filter(participant__anonymized_at__isnull=False).exists()
+            )
         )
 
     def get_readonly_fields(self, request, obj=None):

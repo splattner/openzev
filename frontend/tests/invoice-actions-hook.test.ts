@@ -489,6 +489,17 @@ describe('recommendedBatchAction ordering', () => {
     expect(result.batchMenuItems.map(item => item.key)).not.toContain('generate-all')
   })
 
+  it('does not offer generation for an archived cancelled invoice', () => {
+    const cancelled = withStatus('p1', 'cancelled')
+    const row = {
+      ...cancelled, generation_eligibility: null,
+      invoice: { ...cancelled.invoice, participant_anonymized_at: '2026-06-01T12:00:00Z' },
+    }
+    const result = mountRows([row])
+    expect(result.getPrimaryRowAction(row as any)).toBeNull()
+    expect(result.recommendedBatchAction).toBeNull()
+  })
+
   it('no longer recommends a PDF pass — PDFs arrive with the invoice', () => {
     expect(recommend([withStatus('p1', 'sent'), withStatus('p2', 'sent')])).toBeNull()
   })

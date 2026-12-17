@@ -14,6 +14,7 @@ from unittest import mock
 
 import pytest
 from django.core.files.base import ContentFile
+from django.utils import timezone
 
 from audit.models import AuditEvent, AuditEventSource, AuditEventStatus
 from config.logging import Event, SafeFormatter
@@ -21,6 +22,7 @@ from invoices.models import EmailLog, EmailTemplate, Invoice, InvoiceStatus
 from invoices.pdf import InvoicePdfSupersededError
 from invoices.tasks import send_invoice_email_task
 from testing import factories
+from zev.models import Participant
 
 pytestmark = pytest.mark.django_db
 
@@ -92,6 +94,26 @@ def test_deletion_during_pdf_generation_skips_email(mailoutbox):
         send_invoice_email_task.run(str(invoice.pk))
 
     assert len(mailoutbox) == 0
+    assert not EmailLog.objects.filter(invoice=invoice).exists()
+
+
+@pytest.mark.parametrize("during_render", [False, True])
+def test_archived_membership_skips_retry_without_logging_the_recipient(mailoutbox, during_render):
+    invoice = factories.InvoiceFactory(status=InvoiceStatus.PAID)
+
+    def archive(*args):
+        Participant.objects.filter(pk=invoice.participant_id).update(anonymized_at=timezone.now(), user=None)
+
+    if not during_render:
+        archive()
+    with mock.patch("invoices.pdf.save_invoice_pdf", side_effect=archive):
+        send_invoice_email_task.run(str(invoice.pk), "old@example.com")
+
+    event = AuditEvent.objects.get(action_type="invoice.email_task")
+    assert event.status == AuditEventStatus.DENIED
+    assert event.metadata_json["reason"] == "already_anonymized"
+    assert "old@example.com" not in str((event.summary, event.metadata_json))
+    assert not mailoutbox
     assert not EmailLog.objects.filter(invoice=invoice).exists()
 
 

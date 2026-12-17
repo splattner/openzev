@@ -132,16 +132,13 @@ def _annual_statements_completed_summary(zev, params, result: ExportResult) -> s
 
 
 def validate_participant_data(zev, params: dict) -> dict:
-    from zev.models import Participant
-
+    """Normalize the ID. Job creation checks membership eligibility under lock."""
     if set(params) != {"participant_id"} or not isinstance(params["participant_id"], str):
         raise ExportValidationError("Provide exactly one participant_id.")
     try:
         participant_id = UUID(params["participant_id"])
     except ValueError:
         raise ExportValidationError("Invalid participant_id.") from None
-    if not Participant.objects.filter(pk=participant_id, zev=zev, party__zev=zev).exists():
-        raise ExportValidationError("Participant not found in this ZEV.", code="participant_unavailable")
     return {"participant_id": str(participant_id)}
 
 

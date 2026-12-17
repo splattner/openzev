@@ -1194,8 +1194,11 @@ contracts are unchanged.
     SPEC-2026-08-shared-metering-points) and an unlabelled actions column:
     Contract PDF and, for a writer, the icon-only ⋯ menu (Edit, contract
     delivery, [participant data export](2026-12-participant-data-export.md),
-    onboarding links, account linking, delete).
-  - A writer opens the edit dialog from the name (`.participant-name-button`).
+    onboarding links, account linking, remove contact details for ended
+    memberships, delete). Archived rows have no menu or export action.
+    They show the archive date and allow reading an existing issued contract.
+  - A writer opens the edit dialog from the name (`.participant-name-button`)
+    on unarchived rows.
   - Status: four `ProgressIcon`s (`frontend/src/components/ProgressIcon.tsx`,
     shared with the invoice progress column; it takes a rendered icon).
     Email, address and metering point (the sidebar's `PlugIcon`,

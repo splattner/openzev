@@ -68,7 +68,7 @@ export function Outbox() {
     [participantsQuery.data, selectedZevId],
   )
   const today = todayBusinessIso()
-  const current = participants.filter((participant) => !participant.valid_to || participant.valid_to >= today)
+  const current = participants.filter((participant) => !participant.anonymized_at && (!participant.valid_to || participant.valid_to >= today))
   const byId = useMemo(() => new Map(participants.map((participant) => [participant.id, participant])), [participants])
 
   const withdraw = useMutation({

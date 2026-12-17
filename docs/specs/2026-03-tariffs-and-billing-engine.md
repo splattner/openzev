@@ -665,11 +665,12 @@ before locking invoices. PostgreSQL holds the locks until the transaction ends.
 
 1. Shared advisory lock on participant links for this ZEV ([ADR 0049](../adr/0049-coordinate-participant-links-and-invoice-numbering.md)).
 2. ZEV `FOR KEY SHARE` to synchronize with restore ([ADR 0038](../adr/0038-invoice-generation-lock-order.md)).
-3. Participant `FOR UPDATE`, selecting only its primary key to avoid locking the related party.
+3. Participant `FOR UPDATE` by primary key, excluding the related party. Refuse a missing or archived recipient before changing any existing invoice.
 4. The community's billing-input advisory lock, shared with SDAT/CSV writes and reading deletions, before reading prices or metering inputs ([ADR 0041](../adr/0041-billing-input-advisory-lock.md)).
 5. Overlapping invoice rows `FOR UPDATE`, ordered by primary key, before checking their status or deleting them. Approval uses the same invoice-row lock.
 
-A calculation preview takes only locks 2 and 4 so it prices the same readings whose intervals it validates.
+A calculation preview checks the same recipient without locking it. It takes
+only locks 2 and 4 so it prices the same readings whose intervals it validates.
 
 Pricing and numbering may still serialize on shared dynamic-price sources and the ZEV row.
 
@@ -803,12 +804,14 @@ batch's participant rows and stored in `InvoiceGenerationContext`; every
 participant invoice reads the same map. Direct single-invoice generation
 builds it on demand and produces the same totals.
 
-`zev.participants.for_billing_period(start, end)` selects all memberships
+`zev.participants.for_billing_period(start, end)` selects unarchived memberships
 with `valid_from <= end` and either an open `valid_to` or `valid_to >= start`.
 The queued participant count and the worker
 use this selection even when a member has no assigned meter or no charges.
 The overview and readiness use the same membership dates (invoice lifecycle
-§5.5–5.6a). Community energy is still apportioned on each reading's date.
+§5.5–5.6a). Historical weight windows use `include_archived=True` so removing
+contact details leaves every other member's share unchanged. Community energy
+is still apportioned on each reading's date.
 
 **Shared-build failure.** `generate_invoices_for_zev` builds the
 `InvoiceGenerationContext` once, before the per-participant loop. If that
@@ -1688,6 +1691,8 @@ Generation sorts tariff lines by rank and case-insensitive tariff name,
 then appends charge lines in charge date, creation time and ID order
 (`CHARGE_SORT_ORDER = 950`). `InvoiceItem.Meta.ordering` sorts stored items by
 `sort_order`, `item_type`, `description` and `id`.
+Charge lines snapshot the [charge revision](2026-10-variable-charges.md) in
+`InvoiceItem.charge_revision`.
 
 ---
 

@@ -249,7 +249,7 @@ def _build_access_qr(invoice, energy_summary) -> str | None:
     ``.insights-page`` both carry ``break-before: page``, so that separation is
     structural rather than a placement someone has to remember not to break.
     """
-    if not invoice.zev.participant_invoice_access or not energy_summary:
+    if not invoice.zev.participant_invoice_access or not energy_summary or invoice.participant.anonymized_at:
         return None
     try:
         from . import access_tokens

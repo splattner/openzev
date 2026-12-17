@@ -101,6 +101,16 @@ class ChargeArchiveTests(TestCase):
 
         self.assertFalse(Charge.objects.exists())
 
+    def test_dropping_a_missing_bearer_changes_the_imported_charge_revision(self):
+        raw = export_and_clear(self.zev, ["zev", "participants", SECTION_CHARGES])
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            rows = json.loads(archive.read("charges.json"))
+        selected = next(row for row in rows if row["participant_ids"])
+        selected["participant_ids"].append("unknown-id")
+        result = self.import_(rewrite_archive(raw, replace={"charges.json": rows}))
+        charge = Charge.objects.get(zev_id=result["zev_id"], description="Reparatur")
+        self.assertNotEqual(charge.billing_revision, self.chosen.billing_revision)
+
     def test_a_selected_charge_whose_participants_are_missing_rejects_the_import(self):
         raw = export_to_bytes(self.zev, ["zev", "participants", SECTION_CHARGES])
         rows = json.loads(zipfile.ZipFile(io.BytesIO(raw)).read("charges.json"))

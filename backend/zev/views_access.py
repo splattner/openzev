@@ -110,7 +110,7 @@ class ZevAccessCreateSerializer(serializers.Serializer):
     """Give access to an ``email`` address or to a ``party`` of the ZEV (one of the two)."""
 
     email = serializers.EmailField(required=False)
-    party = serializers.PrimaryKeyRelatedField(queryset=Party.objects.all(), required=False)
+    party = serializers.PrimaryKeyRelatedField(queryset=Party.available(), required=False)
     role = serializers.ChoiceField(choices=ZevAccessRole.choices)
     valid_to = serializers.DateField(required=False, allow_null=True)
 

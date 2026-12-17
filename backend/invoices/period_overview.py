@@ -108,7 +108,7 @@ def compute_period_overview(*, zev, period_start: date_type, period_end: date_ty
         invoice = invoice_map.get(participant.id)
 
         eligibility = None
-        if is_active_during(participant, period_start, period_end) and (
+        if participant.anonymized_at is None and is_active_during(participant, period_start, period_end) and (
             invoice is None or invoice.status in (InvoiceStatus.DRAFT, InvoiceStatus.CANCELLED)
         ):
             overlaps = overlap_by_pid.get(participant.id, ())

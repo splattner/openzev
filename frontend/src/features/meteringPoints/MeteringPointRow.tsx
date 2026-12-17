@@ -124,6 +124,7 @@ export function MeteringPointRow({
   const current = sortedAssignments.filter((assignment) => getAssignmentState(assignment, todayIso) === 'current')
   const upcoming = sortedAssignments.filter((assignment) => getAssignmentState(assignment, todayIso) === 'upcoming')
   const earlierCount = sortedAssignments.length - current.length - upcoming.length
+  const hasArchivedAssignment = assignments.some(assignment => assignment.participant_anonymized_at)
 
   const typeLabel = t(`pages.meteringPoints.meterTypes.${point.meter_type}`)
   const location = point.location_description?.trim() ?? ''
@@ -172,7 +173,7 @@ export function MeteringPointRow({
       icon: <FontAwesomeIcon icon={faUserPlus} fixedWidth />,
       onClick: () => onOpenCreateAssignModal(point.id),
     })
-    if (assignmentsAvailable && current.length === 1) {
+    if (assignmentsAvailable && current.length === 1 && !current[0].participant_anonymized_at) {
       pointMenuItems.push({
         key: 'edit-assignment',
         label: t('pages.meteringPoints.editAssignTitle'),
@@ -218,8 +219,9 @@ export function MeteringPointRow({
       section: pointSection,
       label: t('common.delete'),
       icon: <FontAwesomeIcon icon={faTrash} fixedWidth />,
-      disabled: point.history_protected || deleteMeteringPointPending || dialogLoading,
-      hint: point.history_protected ? t('pages.meteringPoints.deleteNeedsNoHistory') : undefined,
+      disabled: hasArchivedAssignment || point.history_protected || deleteMeteringPointPending || dialogLoading,
+      hint: hasArchivedAssignment ? t('pages.meteringPoints.deleteArchivedAssignment')
+        : point.history_protected ? t('pages.meteringPoints.deleteNeedsNoHistory') : undefined,
       danger: true,
       onClick: () =>
         confirm({
@@ -422,7 +424,7 @@ export function MeteringPointRow({
                               {assignment.valid_to ? formatShortDate(assignment.valid_to, settings) : t('pages.meteringPoints.openEnded')}
                             </span>
                           </div>
-                          {canWrite && assignmentsAvailable && (
+                          {canWrite && assignmentsAvailable && !assignment.participant_anonymized_at && (
                             <div className="metering-assignment-actions">
                               <IconActionButton
                                   label={t('common.editNamed', { name: nameOf(assignment) })}

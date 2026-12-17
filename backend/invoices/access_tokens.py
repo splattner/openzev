@@ -20,6 +20,8 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
+from zev.models import Participant
+
 from .models import InvoiceAccessToken
 
 PREFIX_BYTES = 8
@@ -35,6 +37,7 @@ def generate() -> tuple[str, str]:
     return secrets.token_hex(PREFIX_BYTES), secrets.token_urlsafe(SECRET_BYTES)
 
 
+@transaction.atomic
 def get_or_create_for_invoice(invoice) -> InvoiceAccessToken:
     """The active token for ``invoice``, minting one if there is none.
 
@@ -43,9 +46,11 @@ def get_or_create_for_invoice(invoice) -> InvoiceAccessToken:
     link that is already in someone's folder. Minting per render would kill
     every link ever printed, silently and in bulk.
 
-    Revoking is therefore the only way a printed link stops working, which is
-    the intended design and not a limitation.
+    A render can have loaded its invoice before the operator anonymised the
+    participant. Serialize minting with revocation and check the current row.
     """
+    if not Participant.objects.select_for_update().filter(pk=invoice.participant_id, anonymized_at__isnull=True).exists():
+        raise ValueError("An anonymised participant cannot receive an invoice access link.")
     existing = invoice.access_tokens.filter(revoked_at__isnull=True).first()
     if existing is not None:
         return existing
@@ -83,7 +88,7 @@ def resolve(prefix: str, secret: str) -> InvoiceAccessToken | None:
     token = (
         InvoiceAccessToken.objects
         .select_related("invoice__zev", "invoice__participant")
-        .filter(prefix=prefix, revoked_at__isnull=True)
+        .filter(prefix=prefix, revoked_at__isnull=True, invoice__participant__anonymized_at__isnull=True)
         .first()
     )
     if token is None:

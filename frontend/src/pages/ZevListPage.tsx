@@ -148,11 +148,6 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
     const [showMeteringPointErrors, setShowMeteringPointErrors] = useState(false)
     const [focusMeteringPointKey, setFocusMeteringPointKey] = useState<string | null>(null)
     const createSubmittedRef = useRef(false)
-    const [purgeTarget, setPurgeTarget] = useState<Zev | null>(null)
-    const [purgeConfirmation, setPurgeConfirmation] = useState('')
-    // State controls the button; the ref supplies current input at dispatch.
-    const purgeConfirmationRef = useRef('')
-
     const accountsQuery = useQuery({
         queryKey: queryKeys.auth.users(),
         queryFn: fetchUsers,
@@ -219,24 +214,13 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
     })
 
     function openPurgeDialog(zev: Zev) {
-        setPurgeTarget(zev)
-        setPurgeConfirmation('')
-        purgeConfirmationRef.current = ''
         confirmPurge({
             title: t('pages.zevs.purgeTitle'),
             message: t('pages.zevs.purgeMessage', { name: zev.name }),
             confirmText: t('pages.zevs.purgeConfirm'),
             isDangerous: true,
-            onConfirm: () => {
-                const confirmation = purgeConfirmationRef.current
-                if (confirmation.trim() !== zev.name.trim()) return false
-                return consumeReportedError(purgeMutation.mutateAsync({ id: zev.id, confirmation }))
-            },
-            onCancel: () => {
-                setPurgeTarget(null)
-                setPurgeConfirmation('')
-                purgeConfirmationRef.current = ''
-            },
+            confirmation: { expected: zev.name, label: t('pages.zevs.purgeConfirmLabel', { name: zev.name }) },
+            onConfirm: (confirmation: string) => consumeReportedError(purgeMutation.mutateAsync({ id: zev.id, confirmation })),
         })
     }
 
@@ -858,26 +842,9 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                 />
             )}
 
-            {purgeDialog && purgeTarget && (
-                <ConfirmDialog
-                    {...purgeDialog}
-                    isLoading={purgeMutation.isPending}
-                    confirmDisabled={purgeConfirmation.trim() !== purgeTarget.name.trim()}
-                    onCancel={handlePurgeCancel}
-                    onConfirm={handlePurgeConfirm}
-                >
-                    <label className="grid-span-full">
-                        <span>{t('pages.zevs.purgeConfirmLabel', { name: purgeTarget.name })}</span>
-                        <input
-                            value={purgeConfirmation}
-                            onChange={(event) => {
-                                purgeConfirmationRef.current = event.target.value
-                                setPurgeConfirmation(event.target.value)
-                            }}
-                            required
-                        />
-                    </label>
-                </ConfirmDialog>
+            {purgeDialog && (
+                <ConfirmDialog {...purgeDialog} isLoading={purgeMutation.isPending}
+                    onCancel={handlePurgeCancel} onConfirm={handlePurgeConfirm} />
             )}
 
             {!data || data.length === 0 ? (

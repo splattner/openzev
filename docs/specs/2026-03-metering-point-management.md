@@ -393,6 +393,22 @@ The `MeteringPointAssignmentViewSet` queryset uses `select_related("metering_poi
 |---|---|---|
 | All model fields | Read/write | `fields = "__all__"` |
 | `id`, `created_at`, `updated_at` | Read-only | Auto-generated |
+| `participant_anonymized_at` | Read-only | Nullable `participant.anonymized_at` |
+
+The assignment API locks both holders in primary-key order, then locks and
+reloads the assignment. A concurrent move or removal returns 400. It refuses
+creation, reassignment, edits or deletion involving an anonymised membership
+(400). The form omits these participants and the meter row hides assignment
+edit and removal controls. A participant with any assignment cannot be deleted
+via the participant API. [Anonymisation](2026-12-participant-retention.md)
+preserves assignment windows and readings. The meter menu and Django admin
+disable deletion for a meter with an archived assignment. On instance or bulk
+meter deletion, `protect_archived_assignments` locks holders in primary-key
+order before their assignments, matching the assignment API. It refuses the
+cascade if the holder set changed while waiting or any holder is archived
+(API 400), even without readings.
+Community restore already cleared assignments, so it needs no additional row
+locks. Whole-community purge still cascades from the ZEV.
 
 The serializer's `validate()` method enforces all four assignment validation
 rules from §3.4. This runs on both create and update, resolving fields from the
@@ -416,6 +432,7 @@ interface MeteringPointAssignment {
   id: string
   metering_point: string
   participant: string
+  participant_anonymized_at?: string | null
   valid_from: string
   valid_to?: string | null
   created_at: string
@@ -605,15 +622,16 @@ refresh or another deep link re-triggers cleanly. URL consumption and the
 scroll/flash lifecycle are separate effects, so removing the parameters
 never cancels the highlight timers. Edit-intent links wait for community loading
 to resolve before consumption; writable users get the edit modal and read-only
-users get the highlight alone. Participant create/edit and delete confirmations
+users get the highlight alone. Rows marked **Archived** only receive the highlight.
+Participant forms and confirmations for **Delete** or **Remove contact details**
 reset on account, selected community or effective write-capability changes,
 including a switch between two writable communities. Deferred delete callbacks
 check their original scope against the current scope before dispatch. Successful
 participant writes invalidate related participant, People and access, building,
 community, metering, billing and outbox queries for the affected community and
-shared views. Deletion also invalidates meter lists, charge lists, My Documents
-and all meter assignments. Assignment keys are per meter and deletion cascades
-to assignments. Active queries refetch, including an in-flight first read that
+shared views. Deletion and anonymisation also invalidate meter lists, charge
+lists, My Documents and all meter assignments. Anonymisation additionally
+invalidates accounts, supplementary sources and audit events. Active queries refetch, including an in-flight first read that
 started before the write succeeded.
 Only completions in the submitting auth session invalidate queries. A community
 switch still allows the original data to refresh. Dialogs and notifications also
@@ -641,6 +659,7 @@ for eligibility, filtering, formatting and billing rules.
 
 The [operator export](2026-12-participant-data-export.md) includes assignment
 history and readings within personal assignment and membership dates.
+Archived memberships retain that history but cannot be exported individually.
 
 ### 8.8 Search and empty lists
 
@@ -832,4 +851,4 @@ participant who personally holds it ([2026-10-supplementary-energy-data.md](2026
 `null` while the feature flag is off, without a source, and for anyone who could not read the
 source themselves. Clearing the flag is refused while a source exists. The community's sources are managed in
 [ZEV settings → Energy data](2026-10-supplementary-energy-data.md#72-owner-the-energy-data-tab).
-Deleting a metering point deletes its source and readings.
+An existing source or readings prevent ordinary metering point deletion.

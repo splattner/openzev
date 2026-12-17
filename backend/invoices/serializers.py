@@ -1,6 +1,9 @@
 from decimal import Decimal
+from uuid import uuid4
 
+from django.db import transaction
 from rest_framework import serializers
+from allocation.validity import active_on
 from zev import access
 from zev.models import Participant
 from . import charges as charge_rules
@@ -23,7 +26,7 @@ class InvoiceItemSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = InvoiceItem
-        fields = "__all__"
+        exclude = ["charge_revision"]
         read_only_fields = ["id"]
 
 
@@ -182,6 +185,7 @@ class InvoiceListSerializer(serializers.ModelSerializer):
     """
 
     participant_name = serializers.CharField(source="participant.full_name", read_only=True)
+    participant_anonymized_at = serializers.DateTimeField(source="participant.anonymized_at", read_only=True)
     zev_name = serializers.CharField(source="zev.name", read_only=True)
     pdf_url = serializers.SerializerMethodField()
     last_email_status = serializers.SerializerMethodField()
@@ -501,10 +505,48 @@ class ChargeSerializer(serializers.ModelSerializer):
         if self.instance is not None:
             state.update(
                 zev=self.instance.zev, charge_date=self.instance.charge_date,
-                allocation=self.instance.allocation, participants=list(self.instance.participants.all()),
+                allocation=self.instance.allocation,
             )
+            if "participants" not in attrs:
+                state["participants"] = list(self.instance.participants.all())
         state.update({key: attrs[key] for key in state if key in attrs})
         return state
+
+    def check_recipients(self, state):
+        members = state["zev"].participants
+        if state["allocation"] == ChargeAllocation.ALL_PARTICIPANTS:
+            unavailable = active_on(members, state["charge_date"]).filter(anonymized_at__isnull=False).exists()
+        else:
+            # A previously selected member can also have been deleted while we waited.
+            selected = {p.pk for p in state["participants"]}
+            unavailable = members.filter(pk__in=selected, anonymized_at__isnull=True).count() != len(selected)
+        if unavailable:
+            raise serializers.ValidationError({
+                "participants": ["A removed or archived participant cannot be billed. Choose the participants to charge."],
+            })
+
+    @transaction.atomic
+    def save(self, **kwargs):
+        # The departure workflow holds this same ZEV lock while checking
+        # outstanding shares. Resolve PATCH defaults again after waiting.
+        zev = self.instance.zev if self.instance else self.validated_data["zev"]
+        access.lock_zevs(zev)
+        if self.instance:
+            self.instance.refresh_from_db()
+        state = self.resolve(self.validated_data)
+        self.check_recipients(state)
+        if self.instance:
+            # Only economic changes invalidate a draft's settlement evidence.
+            fields = ("amount_chf", "charge_date", "allocation", "split_key", "vat_treatment")
+            changed = any(
+                name in self.validated_data and self.validated_data[name] != getattr(self.instance, name)
+                for name in fields
+            )
+            if changed or (
+                "participants" in self.validated_data and set(state["participants"]) != set(self.instance.participants.all())
+            ):
+                kwargs["billing_revision"] = uuid4()
+        return super().save(**kwargs)
 
     def validate(self, attrs):
         state = self.resolve(attrs)

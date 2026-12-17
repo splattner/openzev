@@ -63,6 +63,7 @@ class SupplementarySourceSerializer(serializers.ModelSerializer):
 
     metering_point_meter_id = serializers.SerializerMethodField()
     participant_name = serializers.SerializerMethodField()
+    participant_anonymized_at = serializers.DateTimeField(source="participant.anonymized_at", read_only=True, allow_null=True)
     has_credential = serializers.SerializerMethodField()
     live_state = serializers.SerializerMethodField()
     api_key = serializers.CharField(write_only=True, required=False, allow_blank=False, trim_whitespace=True)
@@ -75,7 +76,7 @@ class SupplementarySourceSerializer(serializers.ModelSerializer):
         model = SupplementarySource
         fields = [
             "id", "zev", "target", "held_by", "metering_point", "metering_point_meter_id", "participant",
-            "participant_name", "provides_history", "provides_live", "provides_forecast",
+            "participant_name", "participant_anonymized_at", "provides_history", "provides_live", "provides_forecast",
             "provider", "label", "external_id", "enabled", "status", "consented_at", "last_sync_at",
             "last_success_at", "last_error", "synced_through", "covers_from", "reconciliation",
             "live_last_seen_at", "live_state",
@@ -437,6 +438,10 @@ class SupplementarySourceSerializer(serializers.ModelSerializer):
             source.set_credential(credential)
         elif source.provider == SupplementaryProvider.PUSH:
             self.push_token = source.issue_push_token()
+        if source.participant_id and not Participant.objects.select_for_update().filter(
+            pk=source.participant_id, anonymized_at__isnull=True,
+        ).exists():
+            raise serializers.ValidationError({"participant": ["This participant can no longer connect a source."]})
         source.save()
         return source
 

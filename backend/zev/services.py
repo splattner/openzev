@@ -123,6 +123,8 @@ def ensure_participant_account(participant):
     account preserves its password and pending password-change requirement.
     Accounts with their own login keep their password, email and name.
     """
+    if participant.anonymized_at:
+        raise ValidationError({"user": "An anonymised participant cannot have an account."})
     user = User.objects.locked().get(pk=participant.user_id) if participant.user_id else None
     if user is not None:
         participant.user = user
@@ -191,7 +193,7 @@ class LinkRefused(Exception):
         super().__init__(message)
 
 
-def lock_participant_account(participant, *, for_save=False, update_fields=None):
+def lock_participant_account(participant, *, for_save=False, update_fields=None, for_retention=False):
     """Lock old/new parties, old/new users, then the participant; return its previous links.
 
     Lookups reload both related objects. Saves reload links outside update_fields
@@ -219,13 +221,20 @@ def lock_participant_account(participant, *, for_save=False, update_fields=None)
     users = {u.pk: u for u in User.objects.locked().filter(
         pk__in={user_id, (previous or {}).get("user_id")} - {None},
     ).order_by("pk")}
-    locked = rows.select_for_update().first()
+    locked = rows.select_for_update().values("party_id", "user_id", "anonymized_at").first()
+    if locked is not None:
+        archived = locked.pop("anonymized_at")
+        if archived and not for_retention:
+            raise ValidationError({"participant": "An anonymised participant is read-only."})
     if locked is None and previous is not None:
         raise Participant.DoesNotExist("This participant no longer exists.")
     if locked != previous:
         raise ValidationError("This participant changed during locking. Please try again.", code="participant_changed")
     if party_id is not None and party_id not in parties:
         raise ValidationError({"party": "This party no longer exists."})
+    if for_save and party_id and (not previous or party_id != previous["party_id"]):
+        if parties[party_id].participations.filter(anonymized_at__isnull=False).exists():
+            raise ValidationError({"party": "This contact is reserved for an anonymised participant."})
     if user_id is not None and user_id not in users:
         raise ValidationError({"user": "This account no longer exists."})
     if not for_save or participant.party_id != party_id:

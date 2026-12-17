@@ -5,6 +5,8 @@ from django.db import models, transaction
 from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MaxValueValidator, MinValueValidator
+from django.db.models.signals import pre_delete
+from django.dispatch import receiver
 from django.utils import timezone
 
 from allocation.validity import active_during
@@ -292,9 +294,10 @@ class ParticipantManager(models.Manager):
     def get_queryset(self):
         return super().get_queryset().select_related("party")
 
-    def for_billing_period(self, start: date, end: date):
-        """Return memberships overlapping the inclusive billing period."""
-        return active_during(self, start, end)
+    def for_billing_period(self, start: date, end: date, *, include_archived=False):
+        """Select invoice recipients, or all bearers for historical allocation."""
+        members = active_during(self, start, end)
+        return members if include_archived else members.filter(anonymized_at__isnull=True)
 
 
 class PartyKind(models.TextChoices):
@@ -381,6 +384,11 @@ class Party(models.Model):
     class Meta:
         ordering = ["sort_name", "first_name", "id"]
         verbose_name_plural = "parties"
+
+    @classmethod
+    def available(cls):
+        """Contact and role selection must never reuse an archived placeholder."""
+        return cls.objects.exclude(participations__anonymized_at__isnull=False)
 
     def clean(self):
         super().clean()
@@ -491,6 +499,7 @@ class Participant(models.Model):
     )
     valid_from = models.DateField()
     valid_to = models.DateField(null=True, blank=True)
+    anonymized_at = models.DateTimeField(null=True, blank=True, editable=False)
     notes = models.TextField(blank=True)
     allocation_weight = models.DecimalField(
         max_digits=12,
@@ -510,6 +519,12 @@ class Participant(models.Model):
     class Meta:
         ordering = ["party__sort_name", "party__first_name", "id"]
         base_manager_name = "objects"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(anonymized_at__isnull=True) | models.Q(user__isnull=True),
+                name="anonymized_participant_unlinked",
+            ),
+        ]
 
     for _name in PARTY_FACADE_FIELDS:
         locals()[_name] = _facade_property(_name)
@@ -579,8 +594,19 @@ class Participant(models.Model):
                 pending.setdefault(name, getattr(self._party_or_none(), name, ""))
         with transaction.atomic():
             writes_links = update_fields is None or {"user", "user_id", "party", "party_id"}.intersection(update_fields)
-            if writes_links:
-                previous = lock_participant_account(self, for_save=True, update_fields=update_fields)
+            if not pending and update_fields and update_fields <= {"notes", "valid_from", "valid_to", "allocation_weight"}:
+                # Guard the write itself against a concurrent departure. No need
+                # to load or lock either link for membership-only changes.
+                from . import access
+
+                live = Participant.objects.using(kwargs.get("using") or self._state.db).filter(
+                    pk=self.pk, anonymized_at__isnull=True,
+                )
+                if not live.update(**{name: getattr(self, name) for name in update_fields}):
+                    raise ValidationError({"participant": "A removed or anonymised participant is read-only."})
+                access.bump_generation()  # QuerySet.update bypasses the post_save receiver.
+                return
+            previous = lock_participant_account(self, for_save=True, update_fields=update_fields)
             if self.party_id is None:
                 party = Party(zev_id=self.zev_id, **pending)
                 party.save()
@@ -951,6 +977,27 @@ class MeteringPoint(models.Model):
 
     def _has_history_source(self) -> bool:
         return self.supplementary_sources.filter(provides_history=True).exists()
+
+
+@receiver(pre_delete, sender=MeteringPoint)
+def protect_archived_assignments(sender, instance, origin, using, **kwargs):
+    """Guard instance and bulk meter deletes, leaving the whole-ZEV cascade intact."""
+    if not isinstance(origin, MeteringPoint) and getattr(origin, "model", None) is not MeteringPoint:
+        return
+    assignments = instance.assignments.using(using)
+    holder_ids = set(assignments.order_by().values_list("participant_id", flat=True))
+    if not holder_ids:
+        # A community restore clears assignments before deleting its meters.
+        return
+    # Match assignment edits: a joined FOR UPDATE can lock an assignment first
+    # and deadlock with an editor already holding the participant.
+    holders = Participant.objects.using(using).select_for_update().filter(pk__in=holder_ids).order_by("pk")
+    markers = dict(holders.values_list("pk", "anonymized_at"))
+    current = assignments.select_for_update().order_by("pk").values_list("participant_id", flat=True)
+    if set(current) != markers.keys():
+        raise ValidationError("Meter assignments changed. Refresh and try again.")
+    if any(markers.values()):
+        raise ValidationError("This meter has an assignment to an anonymised participant and must be retained.")
 
 
 class AllocationMode(models.TextChoices):

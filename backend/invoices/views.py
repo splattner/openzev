@@ -28,7 +28,10 @@ from .serializers import (
     RecordPaymentSerializer, RefundCreditSerializer,
 )
 from . import access_tokens
-from .engine import DynamicTariffError, InvoiceNotReplaceableError, generate_invoice, preflight_invoice_generation
+from .engine import (
+    DynamicTariffError, InvoiceNotReplaceableError, InvoiceParticipantUnavailable, generate_invoice,
+    preflight_invoice_generation,
+)
 from .pdf import InvoicePdfSupersededError, save_invoice_pdf
 from .replacement import replace_invoice
 from .tasks import (
@@ -141,6 +144,15 @@ def _deny_unless_status(request, invoice: Invoice, allowed, message: str, *, act
         invoice=invoice,
     )
     return Response({"error": message}, status=status.HTTP_400_BAD_REQUEST)
+
+
+def _deny_email(request, invoice, allowed, message, *, action_type, denied_verb):
+    if invoice.participant.anonymized_at:
+        return Response({"error": "An archived participant cannot be emailed."}, status=status.HTTP_400_BAD_REQUEST)
+    denial = _deny_if_zev_disabled(request, invoice, action_type=action_type, denied_verb=denied_verb)
+    if denial is not None:
+        return denial
+    return _deny_unless_status(request, invoice, allowed, message, action_type=action_type, denied_verb=denied_verb)
 
 
 def _queue_generated_invoice_pdf(request, invoice):
@@ -418,6 +430,8 @@ class InvoiceViewSet(
                 s.validated_data["period_start"],
                 s.validated_data["period_end"],
             )
+        except InvoiceParticipantUnavailable as exc:
+            return Response(exc.as_dict(), status=status.HTTP_409_CONFLICT)
         except ValueError as exc:
             _record_invoice_event(
                 request=request,
@@ -652,10 +666,7 @@ class InvoiceViewSet(
     def send_email(self, request, pk=None):
         """Queue an invoice PDF email to the participant."""
         invoice = self.get_object()
-        denial = _deny_if_zev_disabled(request, invoice, action_type="invoice.send_email", denied_verb="email send")
-        if denial is not None:
-            return denial
-        denial = _deny_unless_status(
+        denial = _deny_email(
             request, invoice, EMAILABLE_STATUSES, "Only approved or sent invoices can be emailed.",
             action_type="invoice.send_email", denied_verb="email send",
         )
@@ -926,7 +937,7 @@ class InvoiceViewSet(
             calculation = generate_invoice(
                 invoice.participant, invoice.period_start, invoice.period_end, preview=True,
             )
-        except DynamicTariffError as exc:
+        except (DynamicTariffError, InvoiceParticipantUnavailable) as exc:
             return Response(exc.as_dict(), status=status.HTTP_409_CONFLICT)
         except (ValueError, AllocationError) as exc:
             return Response({"error": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
@@ -942,6 +953,8 @@ class InvoiceViewSet(
             return denial
         try:
             replacement, before = replace_invoice(original)
+        except InvoiceParticipantUnavailable as exc:
+            return Response(exc.as_dict(), status=status.HTTP_409_CONFLICT)
         except DynamicTariffError as exc:
             _record_invoice_event(
                 request=request, action_type="invoice.replace", invoice=original,
@@ -976,10 +989,7 @@ class InvoiceViewSet(
     def retry_email(self, request, pk=None, email_log_id=None):
         """Retry sending a failed invoice email."""
         invoice = self.get_object()
-        denial = _deny_if_zev_disabled(request, invoice, action_type="invoice.retry_email", denied_verb="email retry")
-        if denial is not None:
-            return denial
-        denial = _deny_unless_status(
+        denial = _deny_email(
             request, invoice, EMAIL_RETRY_STATUSES, "Draft and cancelled invoices cannot be emailed.",
             action_type="invoice.retry_email", denied_verb="email retry",
         )
@@ -1101,7 +1111,7 @@ class InvoiceViewSet(
         if error:
             return error
 
-        approved = list(invoices.filter(status=InvoiceStatus.APPROVED))
+        approved = list(invoices.filter(status=InvoiceStatus.APPROVED, participant__anonymized_at__isnull=True))
         queued = 0
         skipped = 0
         for invoice in approved:

@@ -294,7 +294,14 @@ the writes. It locks old and new links, then rechecks them under the participant
 a change raises `ValidationError`; callers can refresh and retry.
 Lookup reloads both related objects. With `for_save=True`, links outside `update_fields`
 are refreshed, while unchanged cached objects are preserved. Empty saves do nothing;
-unrelated partial saves skip link locking. `Participant.clean()` is advisory.
+partial saves limited to notes, dates and allocation weight without pending
+party edits use an update conditional on `anonymized_at IS NULL`. They skip
+link locking and invalidate the access cache directly. `Participant.clean()`
+is advisory.
+[Anonymisation](2026-12-participant-retention.md) revokes the participant's
+onboarding tokens and unlinks the account. Both minting and resolution exclude
+anonymised participants. Other memberships' links remain independent.
+
 Full saves refuse to recreate deleted participants. Link-writing saves enforce promotion
 checks under the locks. Participant updates repeat the immutable-party and protected-account
 admin checks after locking. Grant creation locks an existing account before its duplicate-grant

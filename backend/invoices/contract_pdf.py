@@ -6,6 +6,7 @@ using WeasyPrint.
 from datetime import date
 from decimal import Decimal
 
+from django.core.exceptions import ValidationError
 from django.template.loader import render_to_string
 from django.template import Template, Context
 from django.utils import timezone
@@ -20,7 +21,8 @@ from .tariff_pricing import percentage_band_rows
 
 from tariffs.display_pricing import display_grid_base_summary
 from tariffs.models import BillingMode, EnergyType, PeriodType
-from zev.models import MeteringPointType
+from zev.access import lock_zevs
+from zev.models import MeteringPointType, Participant
 
 CONTRACT_TEMPLATE_NAME = "contracts/participant_contract_pdf.html"
 
@@ -372,20 +374,13 @@ def issue_contract_pdf(participant, issued_by=None) -> tuple:
         )
         return sha256(html.encode("utf-8")).hexdigest() == issue.context_hash
 
-    latest = ContractIssue.objects.filter(participant=participant).order_by("-version").first()
-    if latest and _matches_issue(latest):
-        return latest, False
-
-    # Number minting and issue creation share one transaction. The number is
-    # minted under a row lock (see Zev.next_contract_number), which serializes
-    # concurrent issuances for the same ZEV. ``latest`` is re-read and
-    # re-compared under that lock — before minting and again after it — so a
-    # competing issuance that committed while we waited is either reused
-    # (identical content mints no redundant version) or taken into account for
-    # the next version. A lost race can never collide on ``(participant,
-    # version)``. If rendering or creation fails, the counter bump rolls back
-    # with it.
     with transaction.atomic():
+        # Take the numbering lock before rendering. Participant removal takes
+        # this same ZEV lock, so even a stale request sees the final recipient.
+        lock_zevs(zev)
+        participant = Participant.objects.filter(pk=participant.pk, zev=zev, anonymized_at__isnull=True).first()
+        if participant is None:
+            raise ValidationError("A removed or anonymised participant cannot receive a new contract.")
         latest = ContractIssue.objects.filter(participant=participant).order_by("-version").first()
         if latest and _matches_issue(latest):
             return latest, False

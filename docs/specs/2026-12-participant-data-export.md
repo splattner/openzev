@@ -13,8 +13,9 @@
 ## 1. Outcome and scope
 
 An operator can prepare a response for one membership, including an ended
-one. Never expand through a party, account, address, building or shared
-meter. Self-service, bulk export, restore, login data, live sources,
+one until [anonymisation](2026-12-participant-retention.md). Never expand
+through a party, account, address, building or shared meter. Self-service,
+bulk export, restore, login data, live sources,
 supplementary sources and quarantined readings are excluded.
 
 ## 2. Permissions and lifecycle
@@ -34,6 +35,25 @@ Migration `exports.0002_participant_data` adds the type, `error_code`,
 `redacted_count` and nullable indexed `participant` FK (`SET_NULL`). Annual
 jobs leave the FK empty. For participant jobs the FK must match the sole
 canonical UUID in params. Membership, party and job must share a ZEV.
+Filter out archived memberships before applying the list limit, even for admins.
+
+### Interaction with anonymisation
+
+- After parsing the ID, lock the participant row through job creation or reuse.
+  Recheck requester access after waiting. The worker checks the binding
+  before rendering and reads only an eligible participant in its snapshot.
+- Render and save without holding the participant lock. Reacquire it in a
+  short transaction, recheck authority and publish only if still running.
+  Discard a late file. Redelivery can only claim a queued job.
+- Under the same membership lock, anonymisation fails queued and running
+  personal jobs with `access_lost` and brings future expiry times on completed
+  jobs forward to `anonymized_at`. Keep job rows. Delete the expired artifacts
+  for this membership after commit. If storage fails, keep the file reference
+  for the normal expiry sweep. Rollback preserves the jobs and files.
+  Other memberships and annual statements are unaffected.
+- Hold the membership lock through opening the file and auditing the download
+  start. Release it before streaming. Anonymisation cannot recall a transfer
+  that has already started or a copy held by a recipient.
 
 ## 3. API
 
@@ -41,8 +61,10 @@ Use authenticated `/api/v1/exports/jobs/` endpoints.
 
 - POST `{export_type: "participant_data", zev_id, params: {participant_id}}`
   returns 202 with a new or identical active job. Invalid input returns 400,
-  including `code=participant_unavailable` for missing or foreign targets.
-  Lost authority returns 403, unknown ZEV 404 and enqueue failure 503.
+  including `code=participant_unavailable` for missing, foreign or archived targets.
+  Lost authority returns 403, unknown ZEV 404 and immediate enqueue failure 503.
+  [Deferred enqueue failures](2026-03-invoice-lifecycle-and-communication.md)
+  are visible on the job.
 - GET lists owned jobs newest first. Filter by `export_type`, `zev_id` and
   `participant_id` before `limit` (1–100, default 20, use 1 for latest).
   Malformed UUID filters return 400.
@@ -52,9 +74,10 @@ Use authenticated `/api/v1/exports/jobs/` endpoints.
   are `overlap`, `invalid_reading`, `size_limit`, `access_lost` and
   `participant_unavailable`. Otherwise the code is empty.
 - GET `{id}/download/` streams `participant-data-{participant_id}.zip`.
-  Other owners, broken links and incomplete downloads return 404, lost
+  Other owners, broken bindings and incomplete downloads return 404, lost
   authority 403 and unavailable or expired files 410. Successful GETs use
-  `Cache-Control: private, no-store`.
+  `Cache-Control: private, no-store`. Archived memberships have a broken
+  binding, so even an authorised requester gets 404 on a saved job URL.
 
 Audit `participant_data_export.created`, `.completed`, `.failed` and
 `.downloaded` on `exports.ExportJob` in category `participant`. Creation and
@@ -137,7 +160,9 @@ Never export the event.
 
 ## 5. Operator dialog
 
-The writable participant row menu opens `ParticipantDataExportModal`. Restore
+The writable participant row menu opens `ParticipantDataExportModal`. Hide the
+action on archived rows. Unmount the dialog and abort an outstanding download
+if a refresh shows the membership has been archived. Restore
 the requester’s latest job on open. Prepare explicitly, then poll by job ID
 every 2.5 seconds while pending. Reject mismatched responses and stale
 downloads. Show expiry, separate omission and redaction warnings, localized
@@ -149,3 +174,6 @@ running. Verify identity and review original documents before handover.
 Cover requester isolation and revocation, annual viewer access, moves and
 DST, conflicting records, original bytes, omission reasons, redactions,
 resource limits, expiry, recovery, stale downloads and private media routes.
+`ParticipantDataTests` covers revocation across requesters, isolation, rollback,
+storage retries and delayed rendering. `RetentionLockTests` races creation and
+download against anonymisation on PostgreSQL.

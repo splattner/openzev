@@ -602,8 +602,19 @@ Result stored in `SupplementarySource.reconciliation` (the on-demand view adds `
   credential was encrypted under a key this instance lacks. Those sources come back as they were
   and become `reconnect_required` at their first sync, when decryption fails.
 - **Key rotation:** `manage.py rotate_integration_key`, idempotent, one transaction.
-- **Deletion cascades:** deleting a participant, a metering point or a ZEV removes their
-  sources and readings (`CASCADE`); the ZEV purge (`zev/purge.py`) needs no change beyond the models being covered by the backup registry.
+- **Retention.** A source prevents deletion through the participant API.
+  [Anonymisation](2026-12-participant-retention.md) disconnects participant-held
+  sources and clears credentials, labels, external IDs, last errors and the
+  creator link if it points at the unlinked account. A disabled Solar Manager
+  source belonging to an anonymised participant can have a blank installation
+  ID, including during archive import. The source and its readings remain.
+  PATCH, disconnect and push-token actions lock the source before reading
+  its holder and refuse archived memberships (400). Creation rechecks the
+  holder under lock before saving. The nullable read-only
+  `participant_anonymized_at` hides reconnection and token actions, leaving
+  authorised data deletion and source removal available. Ordinary meter
+  deletion refuses connected sources and archived assignments. Community
+  purge still removes its sources and readings.
 
 ## 7. Frontend
 
@@ -853,7 +864,7 @@ participant row and `MeteringPoint` gain `gross_energy: GrossEnergy | null` /
 | Two workers refresh concurrently and invalidate each other | Medium | `select_for_update` plus per-source lease |
 | A rate shown from partial data reads as a real figure | Medium | Coverage threshold, `covered_from/to` shown, rates `null` below it |
 | Vendor changes or removes the API (v1 already deprecated) | Medium | One provider module, fixed v3 contract, `error` state surfaces failures, tests against a fixture shaped like the real response |
-| Privacy: household profile retained after the tenant leaves | High | Consent bound to the holder; daily orphan job disconnects at assignment end; purge and delete actions; participant delete cascades |
+| Privacy: household profile retained after the tenant leaves | High | Consent bound to the holder; daily orphan job disconnects at assignment end; purge and delete actions; anonymisation disconnects sources |
 | Credential leaked via logs, audit, errors, backups | High | Write-only field; redacted audit metadata; safe error text; dedicated key, ciphertext only in backups (ADR 0031) |
 | Push endpoint abused or token leaked | Medium | Hashed token, per-token throttle, one source per token, rotate action, strict validation, 2000-row cap |
 | Unit mistakes in a push client (Wh sent as kWh) | Medium | Reconciliation deviation shows it; user-guide recipe states units; values are rejected only if non-numeric/negative |

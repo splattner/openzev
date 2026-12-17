@@ -72,11 +72,13 @@ def lock_role_assignment(zev, party, role):
     if role in MANAGING_ROLES:
         lock_zevs(zev)
     rows = list(ZevPartyRole.objects.select_for_update().filter(zev=zev, role=role).order_by("valid_from"))
+    try:
+        party.refresh_from_db(from_queryset=Party.objects.select_for_update())
+    except Party.DoesNotExist as exc:
+        raise ValidationError({"party": "This party no longer exists."}) from exc
+    if party.participations.filter(anonymized_at__isnull=False).exists():
+        raise ValidationError({"party": "An anonymised participant cannot hold a role."})
     if role in MANAGING_ROLES:
-        try:
-            party.refresh_from_db(from_queryset=Party.objects.select_for_update())
-        except Party.DoesNotExist as exc:
-            raise ValidationError({"party": "This party no longer exists."}) from exc
         list(User.objects.locked().filter(pk__in=[user.pk for user in party_accounts(party)]).order_by("pk"))
     return rows
 

@@ -148,6 +148,7 @@ when the capability changes; do not treat them as baselines.
 | Participant data ZIP | [2026-12-participant-data-export.md](2026-12-participant-data-export.md) |
 | Feasibility participant allocation | `2026-12-feasibility-participant-allocation.md` |
 | Feasibility operating break-even | `2026-12-feasibility-operating-break-even.md` |
+| Participant retention and anonymisation | `2026-12-participant-retention.md` |
 
 ## In progress
 

@@ -20,7 +20,7 @@ A **participant** is a member of a ZEV community:
 
 **Managers** add new participants in **Participants**.
 
-Switching community or losing write access closes open participant forms and delete confirmations. Save your draft before switching. A save already started can still finish in
+Switching community or losing write access closes open participant forms and confirmations. Save your draft before switching. A save already started can still finish in
 the original community; its completion leaves a new draft in another community open.
 
 1. Click **New Participant**, or **Create first participant** if the list is empty.
@@ -88,7 +88,8 @@ default list. If every participation has ended, it opens **Ended** instead.
 
 Administrators and managers can prepare a ZIP for one membership. Only
 administrators can do so for a disabled community. Download requires the
-same account and current permission.
+same account and current permission. If you need a ZIP for an ended
+membership, download it before you [remove contact details](#removing-contact-details-after-departure).
 
 1. In **Participants**, check the membership dates. Use **Ended** for a
    former participant.
@@ -314,9 +315,47 @@ them**:
 Past invoices and data remain intact. Invoice periods after **Valid To** skip
 the participant.
 
-> **Warning:** **Delete** (in the **⋯** menu) removes the participant *and every
-> invoice issued to them*, including sent and paid ones. Use it only for a
-> participant created by mistake.
+End the corresponding assignments under **Metering Points** too. Ending a
+membership leaves the former participant's access to past documents in place.
+
+### Deleting an entry made by mistake
+
+Use **⋯ → Delete** only for an entry created by mistake. This permanently
+removes the membership. The contact and login account remain. OpenZEV refuses
+to delete a membership with any invoice (even a draft or a cancelled invoice),
+credit, meter assignment, personal energy source, issued contract or inbox
+document. A charge also prevents deletion if it names the participant or
+applies to everyone on a date during their membership.
+
+### Removing contact details after departure
+
+Managers and platform administrators can remove an ended membership’s contact
+details. **This cannot be undone.** You can no longer create invoices or change
+assignments for that membership. [Some records still identify the person](#participant-data-retention).
+
+1. Wait until the day after **Valid To**. End each assignment within the membership dates.
+2. Finish billing. Paid invoices must cover personal and shared meter assignments
+   and recurring fees. Cancelling a draft leaves those dates open.
+   OpenZEV applies open credits when it generates the final invoice. If a balance remains,
+   pay it out and [record the refund](09-invoice-management.md#refunding-a-credit-note).
+3. Check [one-off charges](07-tariff-configuration.md#one-off-charges).
+   A share rounded to CHF 0.00 needs no invoice. Each positive share needs
+   its own verified line on a paid invoice. Older invoices may lack the link
+   to the original charge. Without that evidence, removal can remain blocked
+   indefinitely. Keep the membership and review the records. Do not bill again.
+4. Hand over any issuer or representative role that depends on this membership.
+5. Open **Participants → Ended** and choose **⋯ → Remove contact details**.
+   Read the warning, type the displayed name and confirm.
+
+The row shows **Archived**, a date and a short identifier. OpenZEV clears
+membership notes, unlinks the account and revokes invitation and invoice links.
+Personal energy sources are disconnected. Access through this membership ends,
+including inbox access. Separate roles, grants and other memberships still work.
+
+OpenZEV cancels pending participant data ZIPs for this membership and blocks
+new requests and downloads, including those by administrators. It deletes
+finished ZIPs after saving the change and retries failed deletions.
+Downloads already underway may finish.
 
 ## Participant Communication
 
@@ -336,12 +375,24 @@ How often invoices go out depends on your ZEV's
 
 ## Participant Data Retention
 
-Participant records are kept permanently for:
-- Audit trail and history
-- Reproducibility of past invoices
-- Regulatory compliance
+Review what remains before responding to a request to erase personal data.
 
-**Data Privacy:** Only managers, viewers and admins can view participant details. Participants cannot see other members.
+- OpenZEV replaces the name, address and other contact fields with an identifier
+  and clears the contact notes when only this membership uses the contact.
+  If another membership, a dated role or a separate account link uses it,
+  OpenZEV keeps the contact and gives this membership its own placeholder.
+  The login account and its details remain.
+- Membership dates, weights, meter assignments and readings preserve the basis
+  for historical calculations. Invoices, credits, payments and their recorded
+  recipient details preserve the accounting trail.
+- Issued PDFs, contracts, delivered documents and their titles stay as delivered.
+  They can still identify the person. Authorised staff retain access to them.
+- The audit log records who performed the action and when. Earlier logs,
+  messages, annual exports, backups and copies already downloaded or sent
+  may still contain names.
+
+OpenZEV does not decide which records you must keep or for how long. Review
+these remaining records and any separate access rights under your own policy.
 
 ## Troubleshooting
 

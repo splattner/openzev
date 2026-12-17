@@ -5,7 +5,7 @@ from django.conf import settings as django_settings
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.cache import cache
 from django.db import IntegrityError, transaction
-from django.db.models import Count, Exists, OuterRef, Prefetch, Q, Subquery
+from django.db.models import Count, Exists, OuterRef, Prefetch, ProtectedError, Q, Subquery
 from django.db.models.functions import Coalesce
 from django.http import FileResponse, Http404, HttpResponse
 from config.http import content_disposition, sanitize_filename
@@ -17,7 +17,7 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import extend_schema, inline_serializer
 from config.ui_notices import UiNotice, notice_data
 from accounts.permissions import IsAdmin
 from accounts.throttling import ApiKeyRateThrottle, TransferArchiveThrottle
@@ -31,6 +31,7 @@ from .buildings import ensure_initial_building
 from .geocoding import footprint_centroid, geocode_building_footprint
 from .parties import assign_role, end_role, lock_role_assignment, lock_role_end, set_landowner_building
 from .purge import ZevPurgeError, purge_zev
+from .retention import REFUSALS, anonymize_locked, resolve_anonymization_blockers, with_retention
 from .scoping import ZevScopedQuerySetMixin
 from .serializers import (
     PvPlaneSerializer,
@@ -147,7 +148,10 @@ class ZevViewSet(ZevScopedQuerySetMixin, viewsets.ModelViewSet):
             queryset=ZevPartyRole.objects.filter(role=PartyRole.ISSUER).select_related("party"),
             to_attr="issuer_roles",
         )
-        return self.scope_queryset(Zev.objects.prefetch_related(issuer_roles))
+        queryset = Zev.objects.prefetch_related(issuer_roles)
+        if self.action == "retrieve":
+            queryset = queryset.prefetch_related(Prefetch("participants", queryset=participant_queryset(for_list=True)))
+        return self.scope_queryset(queryset)
 
     def get_serializer_class(self):
         if self.action == "create_with_owner":
@@ -579,6 +583,18 @@ def metering_points_with_stats():
     )
 
 
+def participant_queryset(*, for_list):
+    queryset = Participant.objects.select_related("user").prefetch_related(
+        Prefetch("metering_point_assignments", MeteringPointAssignment.objects.order_by("metering_point__meter_id")),
+        Prefetch("metering_point_assignments__metering_point", queryset=metering_points_with_stats()),
+        "party__roles",
+    )
+    if for_list:
+        # Detail actions can mint or revoke links before serializing the response.
+        return with_retention(queryset).prefetch_related("onboarding_tokens")
+    return queryset
+
+
 class ParticipantViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScopedQuerySetMixin, viewsets.ModelViewSet):
     serializer_class = ParticipantSerializer
     permission_classes = [IsAuthenticated, BaseZevScopedPermission]
@@ -595,16 +611,7 @@ class ParticipantViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScope
         return instance.full_name
 
     def get_queryset(self):
-        prefetches = [
-            # Ordered by meter so the serializer lists each participant's meters without a query.
-            Prefetch("metering_point_assignments", MeteringPointAssignment.objects.order_by("metering_point__meter_id")),
-            Prefetch("metering_point_assignments__metering_point", queryset=metering_points_with_stats()),
-            "party__roles",
-        ]
-        if self.action == "list":
-            # Not on detail actions: they mint or revoke a link, then serialize, and must read it afresh.
-            prefetches.append("onboarding_tokens")
-        return self.scope_queryset(Participant.objects.select_related("user").prefetch_related(*prefetches))
+        return self.scope_queryset(participant_queryset(for_list=self.action == "list"))
 
     def get_audit_create_summary(self, instance):
         return f"Created participant {instance.full_name}."
@@ -619,22 +626,83 @@ class ParticipantViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScope
         return {"zev_id": str(instance.zev_id)}
 
     def destroy(self, request, *args, **kwargs):
+        return self._remove(request, anonymize=False)
+
+    @extend_schema(
+        request=inline_serializer("AnonymizeParticipant", fields={"confirm_name": serializers.CharField()}),
+        responses={200: inline_serializer("ParticipantAnonymization", fields={
+            "id": serializers.UUIDField(),
+            "anonymized_at": serializers.DateTimeField(),
+            "shared_party_preserved": serializers.BooleanField(),
+            "account_unlinked": serializers.BooleanField(),
+            "onboarding_links_revoked": serializers.IntegerField(),
+            "invoice_links_revoked": serializers.IntegerField(),
+            "participant_exports_revoked": serializers.IntegerField(),
+            "sources_disconnected": serializers.IntegerField(),
+            "retained": serializers.CharField(),
+        })},
+    )
+    @action(detail=True, methods=["post"])
+    def anonymize(self, request, pk=None):
+        """Remove an ended membership's contact details and revoke its access."""
+        return self._remove(request, anonymize=True)
+
+    def _remove(self, request, *, anonymize):
         participant = self.get_object()
+
+        def refuse(code):
+            return Response({"code": code, "detail": REFUSALS[code]}, status=status.HTTP_400_BAD_REQUEST)
+
         try:
             # The issuer's or representative's participant may carry the ZEV's only manager.
             with access.keeping_a_manager(participant.zev_id):
-                lock_participant_account(participant)
-                participant.refresh_from_db()
+                lock_participant_account(participant, for_retention=True)
+                if anonymize:
+                    # Payment corrections can reopen an invoice. Recheck status
+                    # in a fresh statement after any in-flight correction finishes.
+                    list(participant.invoices.select_for_update().order_by("pk").values_list("pk", flat=True))
+                participant = with_retention(Participant.objects.all()).get(pk=participant.pk, zev_id=participant.zev_id)
                 access.refresh_write_access(request.user, participant.zev)
                 self.check_object_permissions(request, participant)
-                self.perform_destroy(participant)
+                if not anonymize:
+                    if participant.deletion_blocker:
+                        return refuse(participant.deletion_blocker)
+                    self.perform_destroy(participant)
+                    return Response(status=status.HTTP_204_NO_CONTENT)
+
+                resolve_anonymization_blockers([participant])
+                if participant.anonymization_blocker:
+                    return refuse(participant.anonymization_blocker)
+                return self._anonymize_confirmed(request, participant)
+        except ProtectedError:
+            return refuse("accounting_history")
         except Participant.DoesNotExist as exc:
             raise Http404 from exc
         except DjangoValidationError as exc:
             raise django_validation_error(exc) from exc
         except access.NoManagerLeft:
             return Response({"detail": access.NO_MANAGER_LEFT}, status=status.HTTP_400_BAD_REQUEST)
-        return Response(status=status.HTTP_204_NO_CONTENT)
+
+    @staticmethod
+    def _anonymize_confirmed(request, participant):
+        name = request.data.get("confirm_name") if hasattr(request.data, "get") else None
+        name = name.strip() if isinstance(name, str) else ""
+        if not name or name != participant.full_name.strip():
+            code = "confirmation_mismatch"
+            return Response({"code": code, "detail": REFUSALS[code]}, status=status.HTTP_400_BAD_REQUEST)
+        result = anonymize_locked(participant)
+        record_audit_event(
+            request=request,
+            action_category=AuditActionCategory.PARTICIPANT,
+            action_type="participant.anonymize",
+            target_type="zev.Participant",
+            target=participant,
+            target_id=str(participant.pk),
+            target_display=participant.full_name,
+            summary="Membership archived. Original PDFs and operator titles may still identify the participant.",
+            metadata=result,
+        )
+        return Response(result)
 
     def _contract_pdf_access_denied(self, request, participant):
         """True when the caller may not reach this participant's contract.
@@ -713,7 +781,10 @@ class ParticipantViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScope
         from invoices.contract_pdf import issue_contract_pdf
 
         self.assert_target_not_disabled(participant)
-        issue, created = issue_contract_pdf(participant, issued_by=request.user)
+        try:
+            issue, created = issue_contract_pdf(participant, issued_by=request.user)
+        except DjangoValidationError as exc:
+            raise django_validation_error(exc) from exc
         if created:
             record_audit_event(
                 request=request,
@@ -1145,6 +1216,38 @@ class MeteringPointAssignmentViewSet(AuditedCreateDestroyMixin, AuditedUpdateMix
 
         return qs
 
+    @staticmethod
+    def _lock_holders(*ids):
+        rows = Participant.objects.select_for_update().filter(pk__in=ids).order_by("pk")
+        markers = list(rows.values_list("anonymized_at", flat=True))
+        if len(markers) != len(set(ids)) or any(markers):
+            raise serializers.ValidationError({"participant": "A removed or anonymised participant cannot be assigned."})
+
+    def _lock_assignment(self, instance, new_holder=None):
+        # A move may have committed since validation. Never overwrite or delete
+        # an assignment unless its current holder is among the locked rows.
+        self._lock_holders(instance.participant_id, new_holder or instance.participant_id)
+        current = MeteringPointAssignment.objects.select_for_update().filter(pk=instance.pk).first()
+        if current is None or current.participant_id != instance.participant_id:
+            raise serializers.ValidationError({"detail": "The assignment changed. Refresh and try again."})
+        return current
+
+    @transaction.atomic
+    def perform_create(self, serializer):
+        self._lock_holders(serializer.validated_data["participant"].pk)
+        return super().perform_create(serializer)
+
+    @transaction.atomic
+    def perform_update(self, serializer):
+        participant = serializer.validated_data.get("participant")
+        serializer.instance = self._lock_assignment(serializer.instance, participant.pk if participant else None)
+        serializer.validate(serializer.validated_data)
+        return super().perform_update(serializer)
+
+    @transaction.atomic
+    def perform_destroy(self, instance):
+        return super().perform_destroy(self._lock_assignment(instance))
+
     def get_audit_create_summary(self, instance):
         return f"Created metering point assignment for {instance.metering_point.meter_id}."
 
@@ -1179,7 +1282,7 @@ class PartyViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScopedQuery
 
     def get_queryset(self):
         return self.scope_queryset(
-            Party.objects.select_related("zev", "user").prefetch_related(
+            Party.available().select_related("zev", "user").prefetch_related(
                 Prefetch("participations", queryset=Participant.objects.select_related(None).select_related("user")),
                 "roles",
             )

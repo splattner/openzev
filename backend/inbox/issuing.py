@@ -29,7 +29,7 @@ from zev.access import live_participant_q
 from zev.models import Participant
 
 from .models import DocumentKind
-from .services import StoredFile, deliver, discard_file, store_file
+from .services import StoredFile, deliver, discard_file, lock_recipients, store_file
 
 
 @dataclass
@@ -51,7 +51,7 @@ def _title(translations: dict, zev, key: str, suffix: str = "") -> str:
 
 def current_participants(zev):
     """Participants whose link is current today, the audience of a broadcast."""
-    return Participant.objects.filter(live_participant_q(), zev=zev).select_related("zev", "user")
+    return Participant.objects.filter(live_participant_q(), zev=zev, anonymized_at__isnull=True).select_related("zev", "user")
 
 
 def one_per_person(participants) -> list:
@@ -117,6 +117,9 @@ def issue_per_participant(zev, participants, *, kind, year, render, user) -> Del
     batch_id = uuid.uuid4()
     results = []
     with transaction.atomic():
+        # A late refusal must not orphan another recipient's already stored file.
+        if len(rendered) > 1:
+            lock_recipients(zev.pk, [participant.pk for participant, _ in rendered])
         for participant, body in rendered:
             results.append(
                 deliver(

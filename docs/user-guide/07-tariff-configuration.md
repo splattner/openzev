@@ -1213,6 +1213,11 @@ people who pay are the members **on that date**. Somebody who joined after the
 date is not charged; somebody who left before it is not either. Both a single
 invoice and a batch run therefore agree on who pays what.
 
+If **All participants** includes someone whose membership was
+[archived](03-participant-management.md#removing-contact-details-after-departure),
+OpenZEV blocks the new charge. Use **Selected participants** if the cost
+belongs to other members. Existing charges keep the original split.
+
 ### Rounding
 
 Each share is rounded to the centime on its own, exactly as for

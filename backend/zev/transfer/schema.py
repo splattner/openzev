@@ -10,6 +10,9 @@ what a v1 archive contains, and a field removed from the API must not silently
 break every archive already sitting on someone's disk.
 """
 
+# Version 15 carries the anonymisation marker and one-off charge revisions.
+# Older importers must reject it to keep archived participants from being
+# linked to accounts with access to old PDFs.
 # Version 14 records the operator's agreement to distribute a common feed-in premium.
 # Version 13 adds a feed-in tariff's role (base remuneration or add-on).
 # Version 12 preserves feed-in premium tariffs and both source links.
@@ -33,8 +36,8 @@ break every archive already sitting on someone's disk.
 # provenance. Version 1 remains readable for static exports and legacy
 # adapter-based dynamic descriptors. An archive naming a version that is not
 # listed here is rejected outright rather than imported half-understood.
-FORMAT_VERSION = 14
-SUPPORTED_FORMAT_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14})
+FORMAT_VERSION = 15
+SUPPORTED_FORMAT_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15})
 
 MANIFEST_NAME = "manifest.json"
 READINGS_DIR = "readings"
@@ -247,6 +250,7 @@ PV_PLANE_FIELDS = (
 # A participant from format 5 on: the billing relationship, plus the archive
 # ``party_id`` of its party.
 PARTICIPANT_FIELDS = (
+    "anonymized_at",
     "valid_from",
     "valid_to",
     "notes",
@@ -333,6 +337,7 @@ ASSIGNMENT_FIELDS = (
 # A one-off charge (#924). The participants who bear it travel as archive
 # participant ids (``participant_ids``), not as a field.
 CHARGE_FIELDS = (
+    "billing_revision",
     "description",
     "amount_chf",
     "charge_date",
@@ -482,6 +487,7 @@ CREDIT_APPLICATION_FIELDS = (
 )
 
 INVOICE_ITEM_FIELDS = (
+    "charge_revision",
     "item_type",
     "tariff_category",
     "description",

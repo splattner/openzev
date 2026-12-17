@@ -705,7 +705,7 @@ All samples and buckets are UTC instants; "today" and `peak_windows` days are Sw
   `building.update` covers the coordinates. No per-sample or per-poll events.
 - **Backups and transfer:** `PvPlane` and the new source fields are covered; `ProductionForecastPoint`
   is in `EXCLUDED_MODELS`; the cache is never backed up.
-- **Deletion:** ZEV, metering point and participant cascades as today; cache keys expire by TTL.
+- **Deletion.** ZEV and metering point cascades remain. The participant API refuses deletion while a source exists. Anonymisation disconnects participant-held sources. Cache keys expire by TTL.
 - **System check:** `metering.W002` when `FEATURE_LIVE_ENERGY_DATA_ENABLED` is forced on in the
   environment while the cache backend is not Redis/Valkey (`LocMemCache` would split live data per
   process). `metering.W003` when `LIVE_PULL_INTERVAL_S >= LIVE_MAX_AGE_S` (a pulled value would expire before

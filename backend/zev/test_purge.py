@@ -14,7 +14,7 @@ from audit.models import AuditActionCategory, AuditEvent
 from audit.services import record_audit_event
 from backups.models import BackupJob
 from exports.models import ExportJob, ExportType
-from invoices.models import ContractIssue, Credit, CreditApplication, Invoice
+from invoices.models import ContractIssue, Credit, CreditApplication, Invoice, Payment
 from invoices.test_helpers import make_invoice
 from metering.models import ImportLog, ImportSource, MeterReading
 from tariffs.models import BillingMode, EnergyType, Tariff, TariffCategory, TariffPeriod
@@ -131,6 +131,14 @@ class PurgeServiceTests(_FullyWiredZev):
         with self.assertRaises(ZevPurgeError):
             purge_zev(self.zev)
         self.assertTrue(Zev.objects.filter(pk=self.zev.pk).exists())
+
+    def test_purge_removes_protected_invoice_and_payments(self):
+        payment = Payment.objects.create(invoice=self.invoice, amount_chf="42", paid_on=date(2026, 2, 1))
+        Participant.objects.filter(pk=self.participant.pk).update(anonymized_at=timezone.now())
+        purge_zev(self.zev)
+        self.assertFalse(MeteringPointAssignment.objects.filter(pk=self.assignment.pk).exists())
+        self.assertFalse(Payment.objects.filter(pk=payment.pk).exists())
+        self.assertFalse(Invoice.objects.filter(pk=self.invoice.pk).exists())
 
     def test_deletes_the_zev_and_every_cascade_child(self):
         invoice_pdf_name = self.invoice.pdf_file.name

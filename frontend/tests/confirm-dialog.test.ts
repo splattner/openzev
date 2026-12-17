@@ -41,6 +41,23 @@ afterEach(() => {
 })
 
 describe('confirmation ownership', () => {
+    it('discards typed confirmation and stale callbacks when reopening the same target', async () => {
+        const onConfirm = vi.fn()
+        const options = { title: 'Remove', message: 'Confirm', confirmation: { expected: 'Ada', label: 'Name' }, onConfirm }
+        act(() => current.confirm(options))
+        const input = container.querySelector('input')!
+        act(() => {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, 'Ada')
+            input.dispatchEvent(new Event('input', { bubbles: true }))
+        })
+        expect(current.dialog?.confirmDisabled).toBe(false)
+        const stale = current.handleConfirm
+        act(() => current.confirm(options))
+        expect(container.querySelector('input')!.value).toBe('')
+        await act(async () => { await stale(); await current.handleConfirm() })
+        expect(onConfirm).not.toHaveBeenCalled()
+    })
+
     it('keeps the opening callback stable across dialog updates', () => {
         const confirm = current.confirm
         act(() => confirm({ title: 'A', message: 'A', onConfirm: vi.fn() }))

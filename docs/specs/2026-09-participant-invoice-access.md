@@ -235,8 +235,8 @@ depends on.
 
 | Status | When |
 |---|---|
-| 200 | Token found, not revoked, secret matches, ZEV opted in, ZEV not disabled |
-| 404 | Unknown prefix, revoked token, secret mismatch, ZEV not opted in, or ZEV disabled (ZEV lifecycle phase 2 — `access_tokens.resolve()`; the same indistinguishable-404 argument as the other cases applies, so a bearer of an old link cannot tell a disabled ZEV apart from any other failure) |
+| 200 | Token found, not revoked, secret matches, ZEV opted in, ZEV enabled, participant not anonymised |
+| 404 | Unknown prefix, revoked token, anonymised participant, secret mismatch, ZEV not opted in, or ZEV disabled (ZEV lifecycle phase 2 — `access_tokens.resolve()`; the same indistinguishable-404 argument as the other cases applies, so a bearer of an old link cannot tell a disabled ZEV apart from any other failure) |
 
 `language` is the ZEV's `invoice_language`, and it is **not a reader
 preference**: the line items were written in it by the billing engine and the
@@ -379,6 +379,10 @@ asserts it — the cost of being wrong is script execution on a page served
 without a session.
 
 ### 5.6 Revoking a printed link
+
+[Participant anonymisation](2026-12-participant-retention.md) revokes active
+invoice links for that membership. Stored PDFs retain their original QR bytes.
+The link stops resolving, and a new render omits the participant-access QR.
 
 `POST /api/v1/invoices/invoices/<id>/revoke-access/` — `HasZevAccess`,
 object scope inherited from `InvoiceViewSet.get_queryset`.
