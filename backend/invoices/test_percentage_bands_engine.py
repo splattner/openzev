@@ -246,11 +246,11 @@ class TestPercentageFeedInBilling:
         assert invoice.embedded_vat_chf == (Decimal("0.00") if vat_mode == VatMode.INCLUSIVE else None)
         assert invoice.local_sale_feed_in_chf == -Decimal(credit)
 
-    @pytest.mark.parametrize(("price", "total", "embedded"), [
-        ("0.20", "-10.00", "0.00"),
-        ("-0.20", "10.81", "0.81"),
+    @pytest.mark.parametrize(("price", "base", "total"), [
+        ("0.20", "0.2162", "-10.81"),
+        ("-0.20", "-0.2162", "10.81"),
     ])
-    def test_vat_bearing_percentage_grosses_only_a_charge(self, price, total, embedded):
+    def test_feed_in_levy_uses_gross_grid_base_without_adding_vat(self, price, base, total):
         clear_vat_rates()
         VatRate.objects.create(rate=Decimal("0.0810"), valid_from=JANUARY[0])
         participant, consumption, production = _participant_with_meters(vat_mode=VatMode.INCLUSIVE)
@@ -260,8 +260,10 @@ class TestPercentageFeedInBilling:
         _read(production, 12, "200", direction=ReadingDirection.OUT)
 
         invoice = generate_invoice(participant, *JANUARY)
-        assert invoice.subtotal_chf == Decimal(total)
-        assert invoice.embedded_vat_chf == Decimal(embedded)
+        item = invoice.items.get(item_type=InvoiceItem.ItemType.FEED_IN)
+        assert f"50% von CHF {base}/kWh" in item.description
+        assert item.total_chf == invoice.subtotal_chf == Decimal(total)
+        assert invoice.embedded_vat_chf == Decimal("0.00")
         assert invoice.local_sale_feed_in_chf == -Decimal(total)
 
 

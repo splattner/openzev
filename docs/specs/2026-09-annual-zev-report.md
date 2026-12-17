@@ -492,9 +492,9 @@ part of production consumed in the ZEV at the same timestamp):
 
 - **ZEV revenue** — what the invoices credited for them (`local_sale_chf`).
 - **Feed-in benchmark** — `local_sale_feed_in_chf` prices those kWh per interval
-  through `TariffResolver.rates` ([billing spec](2026-03-tariffs-and-billing-engine.md)
-  §4.5.2). Under inclusive VAT, a negative percentage rate in a VAT-bearing
-  category includes input VAT on the resulting interval charge.
+  through `TariffResolver.feed_in_rates` ([billing spec](2026-03-tariffs-and-billing-engine.md)
+  §4.5.2). Under inclusive VAT, percentage feed-in rates use the gross grid
+  base. The benchmark adds no further VAT, even when the rate is negative.
 - **Uplift** — revenue minus benchmark. Signed: a ZEV price below the feed-in
   tariff gives a negative uplift, which the report shows rather than hides
   (unlike `compute_savings`, which returns `null` when local is not cheaper).
