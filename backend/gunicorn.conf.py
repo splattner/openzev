@@ -1,5 +1,7 @@
 import os
 
+from config.settings import LOGGING
+
 # Django owns forwarded-scheme trust through NUM_PROXIES; keep Gunicorn neutral.
 secure_scheme_headers = {}
 forwarded_allow_ips = os.environ.get("GUNICORN_FORWARDED_ALLOW_IPS", "127.0.0.1")
@@ -10,7 +12,6 @@ workers = int(os.environ.get("GUNICORN_WORKERS", "3"))
 # forking, so no first request pays for it and the workers share the code.
 preload_app = True
 accesslog = "-"
-access_log_format = (
-    '%({x-forwarded-for}i)s %(l)s %(u)s %(t)s '
-    '"%(m)s %(U)s %(H)s" %(s)s %(b)s "%(a)s"'
-)
+# Apply the same safe handlers at master startup, in Django and on reload.
+logconfig_dict = LOGGING
+logger_class = "config.gunicorn.AccessLogger"

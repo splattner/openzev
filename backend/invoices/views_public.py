@@ -15,6 +15,7 @@ import logging
 from django.db import transaction
 from django.core.cache import cache
 from django.http import FileResponse
+from config.logging import Event
 from config.http import sanitize_filename
 from rest_framework import status
 from rest_framework.decorators import (
@@ -239,10 +240,8 @@ def magic_link_request(request):
             link = magic_links.issue(user)
         send_magic_link_email(invoice.participant, invoice.zev, link)
     except Exception:
-        # The requester is told the same thing either way; the operator gets
-        # the traceback. Leaking a send failure would distinguish a reachable
-        # participant from an unreachable one.
-        logger.exception("Magic-link delivery failed for invoice %s", invoice.pk)
+        # A different response would reveal whether the participant is reachable.
+        logger.exception(Event.MAGIC_LINK_FAILED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
         return accepted
 
     record_audit_event(
@@ -386,7 +385,7 @@ def public_invoice_charts(request, prefix):
     except Exception:
         # The invoice already rendered without these. Failing the whole page
         # for a missing picture would be the wrong trade.
-        logger.exception("Public charts failed for invoice %s", invoice.pk)
+        logger.exception(Event.CHARTS_FAILED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
         return Response(_empty_charts())
 
     payload = {

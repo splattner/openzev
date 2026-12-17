@@ -9,3 +9,21 @@ import re
 
 # Accept bounded request IDs only; anything else gets a server UUID.
 REQUEST_ID_PATTERN = re.compile(r"[A-Za-z0-9._:-]{1,64}")
+
+# Shared by audit metadata and operational log fields.
+SENSITIVE_KEYS = {
+    "password",
+    "user_password",
+    "token",
+    "access_token",
+    "refresh",
+    "access",
+    "client_secret",
+    "secret_key",
+    "email_host_password",
+    "authorization",
+    "api_key",
+    "api_key_value",
+    "push_token",
+    "refresh_token",
+}

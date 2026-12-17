@@ -48,6 +48,7 @@ from zev.models import MANAGING_ROLES
 from zev.services import has_independent_login_credentials, is_pending_invitation, protect_account_login
 
 
+from config.logging import Event
 from . import archive
 from .registry import ZEV_SECTIONS
 from .restore import (
@@ -529,10 +530,10 @@ def restore_zev(
                 _restore_media(zf, manifest, referenced, report, undo, only_zev=zev_id)
                 _reconcile_sequences(report, [p.label for _, parts in _scoped_parts() for p in parts])
         except (IntegrityError, DatabaseError) as exc:
-            logger.exception("Per-ZEV restore was rejected by the database")
+            logger.exception(Event.RESTORE_FAILED, extra={"error_code": "database_rejected"})
             undo.rollback()
             raise RestoreError(
-                "The database rejected the backup's data; nothing was restored. The server log has the details."
+                "The database rejected the backup's data; nothing was restored."
             ) from exc
         except BaseException:
             undo.rollback()

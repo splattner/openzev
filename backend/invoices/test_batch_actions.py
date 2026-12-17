@@ -16,6 +16,7 @@ from django.core.files.base import ContentFile
 from rest_framework.test import APIClient
 
 from audit.models import AuditEvent, AuditEventStatus
+from config.logging import Event, SafeFormatter
 from invoices.models import EmailLog, InvoiceStatus
 from testing.factories import AdminFactory, InvoiceFactory, OwnerFactory, ParticipantFactory, ZevFactory
 from testing.helpers import authenticate
@@ -159,8 +160,12 @@ class TestInvoiceBatchActions:
             record for record in caplog.records
             if record.name == "invoices.views" and record.levelno == logging.WARNING
         ]
-        assert warning.args[:2] == (missing.invoice_number, missing.pk)
-        assert storage_name not in logging.Formatter().format(warning)
+        assert warning.msg is Event.PDF_SKIPPED
+        assert warning.invoice_id == missing.pk
+        line = SafeFormatter("json").format(warning)
+        assert str(missing.pk) in line
+        assert missing.invoice_number not in line
+        assert storage_name not in line
 
     def test_download_pdfs_returns_empty_zip_when_all_files_are_missing(self):
         owner = OwnerFactory()

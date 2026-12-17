@@ -9,6 +9,7 @@ from decimal import Decimal
 from types import SimpleNamespace
 
 from accounts.models import AppSettings
+from config.logging import Event
 from django.conf import settings
 from django.core.files.base import ContentFile
 from django.utils import timezone
@@ -97,7 +98,6 @@ def save_credit_pdf(credit) -> bytes:
             pdf_file=stored_name, pdf_status=InvoicePdfStatus.READY,
         )
     except Exception:
-        logger.exception("Credit PDF database update failed for %s", credit.credit_number)
         delete_stored_pdf(storage, stored_name)
         raise
     if not updated:
@@ -106,5 +106,5 @@ def save_credit_pdf(credit) -> bytes:
     credit.pdf_status = InvoicePdfStatus.READY
     if previous_name and previous_name != stored_name:
         delete_stored_pdf(storage, previous_name)
-    logger.info("Saved PDF for credit note %s", credit.credit_number)
+    logger.debug(Event.CREDIT_SAVED, extra={"credit_id": credit.pk, "zev_id": credit.zev_id})
     return pdf_bytes

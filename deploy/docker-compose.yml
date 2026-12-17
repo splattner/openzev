@@ -40,7 +40,7 @@ services:
 
   worker:
     <<: *openzev
-    command: celery -A config worker -l info
+    command: celery -A config --quiet worker
     depends_on:
       - app
       - valkey
@@ -49,7 +49,7 @@ services:
 
   beat:
     <<: *openzev
-    command: celery -A config beat -l info --scheduler django_celery_beat.schedulers:DatabaseScheduler
+    command: celery -A config --quiet beat --scheduler django_celery_beat.schedulers:DatabaseScheduler
     depends_on:
       - app
       - valkey

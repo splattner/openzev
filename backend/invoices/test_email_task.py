@@ -8,12 +8,15 @@ EmailLog status records, and the APPROVED→SENT transition.
 
 from datetime import date
 from decimal import Decimal
+import json
+import logging
 from unittest import mock
 
 import pytest
 from django.core.files.base import ContentFile
 
 from audit.models import AuditEvent, AuditEventSource, AuditEventStatus
+from config.logging import Event, SafeFormatter
 from invoices.models import EmailLog, EmailTemplate, Invoice, InvoiceStatus
 from invoices.pdf import InvoicePdfSupersededError
 from invoices.tasks import send_invoice_email_task
@@ -110,16 +113,25 @@ def test_no_recipient_skips_and_logs_failed(mailoutbox):
     assert invoice.status == InvoiceStatus.APPROVED  # unchanged
 
 
-def test_successful_send_records_sent_log_and_transitions_status(mailoutbox):
+def test_successful_send_records_sent_log_and_transitions_status(mailoutbox, caplog):
     invoice = _approved_invoice_with_pdf()
 
-    send_invoice_email_task.run(str(invoice.pk), "recipient@example.com")
+    with caplog.at_level(logging.INFO, logger="invoices.tasks"):
+        send_invoice_email_task.run(str(invoice.pk), "recipient@example.com")
 
     assert len(mailoutbox) == 1
     log = EmailLog.objects.get(invoice=invoice)
     assert log.status == EmailLog.Status.SENT
     assert log.sent_at is not None
     assert log.recipient == "recipient@example.com"
+    record, = [record for record in caplog.records if record.msg is Event.EMAIL_SENT]
+    line = SafeFormatter("json").format(record)
+    assert log.recipient not in line
+    assert invoice.invoice_number not in line
+    fields = json.loads(line)["openzev"]
+    assert fields["invoice_id"] == str(invoice.pk)
+    assert fields["zev_id"] == str(invoice.zev_id)
+    assert fields["email_log_id"] == str(log.pk)
 
     invoice.refresh_from_db()
     assert invoice.status == InvoiceStatus.SENT

@@ -149,6 +149,10 @@ when the capability changes; do not treat them as baselines.
 | Feasibility participant allocation | `2026-12-feasibility-participant-allocation.md` |
 | Feasibility operating break-even | `2026-12-feasibility-operating-break-even.md` |
 
+## In progress
+
+- [Operational logging and the metrics boundary](2026-09-observability-logging-and-metrics.md) (In Progress) — phase 1 covers structured logs. The private metrics exporter is a separate follow-up.
+
 ## Drafts
 
 - `2026-06-leg-billing-model.md` (Draft) — LEG billing model; design review pending (see the spec for

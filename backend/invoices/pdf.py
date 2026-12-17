@@ -18,6 +18,7 @@ from allocation.read_model import (
 )
 from allocation.validity import period_window
 from allocation.windows import AssignmentWindows
+from config.logging import Event
 from django.conf import settings
 from django.core.files.base import ContentFile
 from django.template import Context, Template
@@ -97,20 +98,14 @@ def _normalize_text(value: str | None) -> str:
     return (value or "").strip()
 
 
-def _build_qr_party(*, name: str | None, line1: str | None, postal_code: str | None, city: str | None, role: str):
+def _build_qr_party(*, name: str | None, line1: str | None, postal_code: str | None, city: str | None):
     normalized = {
         "name": _normalize_text(name),
         "line1": _normalize_text(line1),
         "postal_code": _normalize_text(postal_code),
         "city": _normalize_text(city),
     }
-    missing = [field for field, value in normalized.items() if not value]
-    if missing:
-        logger.warning(
-            "Skipping QR-Rechnung generation: missing %s fields: %s",
-            role,
-            ", ".join(missing),
-        )
+    if not all(normalized.values()):
         return None
 
     return {
@@ -199,16 +194,15 @@ def _build_qr_svg(invoice, issuer: dict | None = None, recipient: dict | None = 
         line1=issuer.get("address_line1"),
         postal_code=issuer.get("postal_code"),
         city=issuer.get("city"),
-        role="creditor",
     )
     debtor = _build_qr_party(
         name=_qr_name(recipient),
         line1=recipient.get("address_line1"),
         postal_code=recipient.get("postal_code"),
         city=recipient.get("city"),
-        role="debtor",
     )
     if not creditor or not debtor:
+        logger.warning(Event.QR_SKIPPED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
         return None
 
     lang = invoice.zev.invoice_language or "de"
@@ -233,8 +227,8 @@ def _build_qr_svg(invoice, issuer: dict | None = None, recipient: dict | None = 
             svg_text = io.StringIO()
             bill.as_svg(svg_text)
             return svg_text.getvalue()
-    except Exception as exc:
-        logger.warning("Skipping QR-Rechnung generation due to invalid QR data: %s", exc)
+    except Exception:
+        logger.warning(Event.QR_SKIPPED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id}, exc_info=True)
         return None
 
 
@@ -261,11 +255,9 @@ def _build_access_qr(invoice, energy_summary) -> str | None:
         from . import access_tokens
 
         return access_tokens.qr_svg(access_tokens.get_or_create_for_invoice(invoice))
-    except Exception as exc:
+    except Exception:
         # A missing QR costs a convenience. Raising here would cost the invoice.
-        logger.warning(
-            "Skipping participant-access QR for %s: %s", invoice.invoice_number, exc
-        )
+        logger.warning(Event.QR_SKIPPED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id}, exc_info=True)
         return None
 
 
@@ -502,11 +494,7 @@ def generate_pdf(
     pdf_bytes = render_pdf(html_string)
 
     if context.get("inline_qr_payment") and _count_qr_slips(pdf_bytes) > 1:
-        logger.info(
-            "Invoice %s: inline QR would duplicate across pages; "
-            "falling back to dedicated payment page",
-            invoice.invoice_number,
-        )
+        logger.debug(Event.QR_FALLBACK, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
         context["inline_qr_payment"] = False
         html_string = _render_template(TEMPLATE_NAME, context)
         pdf_bytes = render_pdf(html_string)
@@ -523,7 +511,7 @@ def delete_stored_pdf(storage, stored_name) -> None:
     try:
         storage.delete(stored_name)
     except Exception:
-        logger.exception("Orphaned invoice PDF could not be removed: %s", stored_name)
+        logger.exception(Event.PDF_CLEANUP_FAILED)
 
 
 def save_invoice_pdf(
@@ -561,15 +549,12 @@ def save_invoice_pdf(
                 updated_at=saved_at,
             )
         except Exception:
-            logger.exception(
-                "Invoice PDF database update failed for invoice %s", invoice.invoice_number,
-            )
             delete_stored_pdf(storage, stored_name)
             raise
         if updated:
             invoice.pdf_status = InvoicePdfStatus.READY
             invoice.updated_at = saved_at
-            logger.info("Saved PDF for invoice %s", invoice.invoice_number)
+            logger.debug(Event.PDF_SAVED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
             return
         delete_stored_pdf(storage, stored_name)
         try:

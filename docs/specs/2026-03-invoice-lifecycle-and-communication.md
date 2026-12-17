@@ -1240,8 +1240,8 @@ deployment shape) for `EXPORT_RETENTION_HOURS` (default 24 h).
   and lists it in an `omitted.txt` manifest (ID plus name) inside the archive;
   the job still completes and the UI shows the omission counts. If every
   statement fails, or the shared yearly-data calculation fails, the job is
-  `failed` with a safe error message and no download; tracebacks stay in the
-  server logs. Retry means creating a new job, never silent re-rendering.
+  `failed` with a safe error message and no download. Server logs retain
+  exception classes and bounded frame locations. Retry means creating a new job.
 - Expiry and audit: the sweep deletes the stored file after the retention
   window (job metadata rows are retained); the download endpoint returns `410`
   once expired. Job creation (`queued`), completion and failure are recorded on
@@ -1634,7 +1634,7 @@ the cockpit readiness and attention caches.
 
 - **Email audit trail:** every send attempt is recorded with recipient, subject, status, error, and timestamps.
 - **Transition events:** state changes are persisted immediately via `save(update_fields=[...])`.
-- **Logging:** engine logs invoice number + participant + total on generation; email task logs success/failure.
+- **Logging:** the engine emits invoice and ZEV UUIDs on generation. The email task adds the email log UUID on SMTP success or failure. Names, recipients, invoice numbers, amounts and exception text stay out of operational logs. The stored email and audit trails are unchanged.
 - **Role enforcement:** backend queryset scoping is the source of truth; frontend route guards are UX-only.
 - **Export-job audit trail:** whole-ZEV annual-statement exports record creation (`annual_statement_export.created`, `queued`) and outcome (`annual_statement_export.completed`/`failed`) events with counts and partial-failure metadata; artifacts expire after the retention window while job metadata is retained.
 - **Sensitive data:** invoice payloads (PDF, totals, participant details) are protected by role and ZEV-scope checks.

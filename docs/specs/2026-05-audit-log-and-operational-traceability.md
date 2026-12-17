@@ -392,8 +392,11 @@ metadata:
 | `request.audit_user_agent` | Request header, truncated to 500 chars before save |
 | `request.audit_source` | `api`; overridden per request by `ApiKeyAuthentication` (`api_key`), `McpApiKeyAuthentication` and MCP sub-requests (`mcp`), and the public invoice/onboarding-link views (`invoice_link`, `onboarding_link`) |
 
-The middleware must not persist events itself. It only prepares context for the
-audit service.
+The middleware runs first and never persists events. It also binds the
+[operational log context](2026-09-observability-logging-and-metrics.md)
+until the response or exception. Operational logs fingerprint client request
+IDs and preserve server-generated UUIDs. Audit keeps the original validated
+`request_id`. Both pipelines use `audit.constants.SENSITIVE_KEYS`.
 
 IP selection follows DRF's throttle identity hop selection. Empty, invalid, or
 scoped IPv6 addresses are stored as `NULL`; scoped IPv6 is excluded because
@@ -921,7 +924,7 @@ import-without-file failure each emit the correct audit event.
 | `test_request_id_boundaries` | Absent/empty/65-char/space/`<`/newline `X-Request-ID` yield a server UUID; valid and 64-char values pass through (middleware level, subtests) |
 | `test_long_user_agent_is_truncated` | 600-char user agent is truncated to 500 chars |
 | `test_long_request_id_is_replaced_with_server_uuid` | 65-char `X-Request-ID` yields a server UUIDv4; response 2xx |
-| `test_missing_request_id_generates_server_uuid` | Absent `X-Request-ID` yields a server UUIDv4; response 2xx |
+| `test_missing_request_id_generates_server_uuid` | Missing `X-Request-ID` yields the same UUIDv4 in the audit row and the single access record, with the authenticated user ID and HTTP 200 |
 | `test_invalid_forwarded_for_results_in_null_ip` | `X-Forwarded-For: notanip` with `NUM_PROXIES=1` yields `ip_address=None`; response 2xx |
 | `test_valid_request_id_and_ip_are_preserved` | Valid `X-Request-ID` / IP pass through unchanged |
 | `test_invalid_context_is_dropped_before_insert` | Overlong request ID, garbage IP, and long user agent are sanitized without a retry |

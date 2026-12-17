@@ -486,25 +486,18 @@ this is noted in the module docstring.
 
 The digest returned is `sha256` of the exact bytes received.
 
-**What a failure is allowed to say.** A blocked request that names the address
-it blocked is still an answer: aim the import at an internal hostname, read the
-resolution off the error, and the guard above has been walked around without
-being defeated. So `TariffFetchError` carries two strings — the message
-returned to the user, which is either a literal or built from what the user
-typed, and `log_detail`, which holds the resolved address, the socket or TLS
-error, and the operator server's own reason phrase. `views_import._fetch_failed`
-logs the second and returns the first. Concretely:
+**Fetch failures.** `views_import._fetch_failed` returns the caller-safe
+message and logs the ZEV UUID, exception type and reviewed reason code.
+Resolved addresses, TLS details, URLs and remote reason phrases stay out
+of both. A timeout retains the API's `download_failed` code.
 
-| Situation | Returned | Logged |
-|---|---|---|
-| Resolves into private space | "`<host>` does not resolve to a public address…" | the address it resolved to |
-| DNS failure | "The host `<host>` could not be resolved…" | the `gaierror` |
-| Transport failure | "The document could not be downloaded…" | exception type and message |
-| Operator returned an error | "…answered HTTP 403." | status *and* reason phrase, plus the URL |
-| Not JSON | "…is not valid JSON. Check that the link points at…" | the `JSONDecodeError` |
-
-`TariffDocumentError` needs no such split: every message it carries is a
-literal.
+| Situation | Operational `error.code` |
+|---|---|
+| Private address or disallowed scheme | `public_url` |
+| DNS failure | `host_unresolved` |
+| Transport failure | `timeout` or `download_failed` |
+| Operator returned an HTTP error | `http_status` |
+| Invalid JSON | `import_json` |
 
 ## 11. Audit
 
@@ -677,7 +670,7 @@ result, messages, errors) and `pages.zevSettings.fields.tariffSourceUrl` /
 | Re-import creates duplicates or trips the overlap guard | High | `duplicate` status; planning re-run inside the write transaction |
 | A published document drifts from the OpenAPI shape | Medium | Defensive parsing (§7); per-entry failure |
 | Preview lets an authenticated user make the server fetch arbitrary public URLs | Low | Role- and ownership-gated, public addresses only, 5 MB / 20 s caps. Not rate-limited yet — worth adding if the endpoint is ever exposed more widely |
-| A refused fetch describes the deployment's network back to the user | Medium | Resolved addresses and raw socket errors are logged, never returned (§10) |
+| A refused fetch describes the deployment's network back to the user | Medium | Resolved addresses and raw socket errors stay out of responses and application logs (§10) |
 
 ## 14. Test plan
 
@@ -736,14 +729,10 @@ candidate is refused rather than ignored.
 `tariffs.pricing.price_at` — daytime at HT, night and evening at NT,
 and the boundaries at 06:59/07:00 and 20:59/21:00.
 
-**`RemoteFetchTests`** (10): a literal private address and `localhost` both
-refused *with the guard's own message* (a connection error would otherwise let
-the test pass with the guard gone); non-http schemes; a redirect into private
-space; an oversized body with no `Content-Length`; an HTML page instead of JSON;
-the digest covering the downloaded bytes. Three more cover what a failure is
-allowed to say: the refusal does not report what the name resolved to (while
-`log_detail` does), a TLS error's paths do not reach the response, and the
-operator's own reason phrase is not echoed back.
+**`RemoteFetchTests`** (14) cover shared and private addresses, localhost,
+malformed URLs and DNS labels, unsupported schemes, private redirects,
+oversized responses, invalid JSON, raw-byte digesting, timeout classification
+and omission of DNS results, TLS details and HTTP reason phrases.
 
 **`ImportEndpointTests`** (17): auth; participants forbidden; an owner refused
 another owner's ZEV; preview writes nothing; the stored URL as fallback; a ZEV

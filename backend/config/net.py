@@ -7,11 +7,10 @@ import urllib.parse
 
 
 class PublicHostError(ValueError):
-    def __init__(self, message: str, *, reason: str = "not_public", log_detail: str | None = None):
+    def __init__(self, message: str, *, reason: str = "not_public"):
         super().__init__(message)
         # "invalid_url" | "unresolved" | "not_public" — callers branch on this, not on the text.
         self.reason = reason
-        self.log_detail = log_detail or message
 
 
 def check_public_host(
@@ -30,7 +29,7 @@ def check_public_host(
         host = parsed.hostname
         port = parsed.port
     except ValueError as exc:
-        raise PublicHostError("The URL is invalid.", reason="invalid_url", log_detail=str(exc)) from exc
+        raise PublicHostError("The URL is invalid.", reason="invalid_url") from exc
     if parsed.scheme not in allowed_schemes:
         raise PublicHostError(f"Unsupported URL scheme: {parsed.scheme or '(missing)'}", reason="invalid_url")
     if not host:
@@ -38,7 +37,7 @@ def check_public_host(
     try:
         addresses = socket.getaddrinfo(host, port or (443 if parsed.scheme == "https" else 80))
     except UnicodeError as exc:  # e.g. a DNS label over 63 characters
-        raise PublicHostError("The URL has an invalid host name.", reason="invalid_url", log_detail=str(exc)) from exc
+        raise PublicHostError("The URL has an invalid host name.", reason="invalid_url") from exc
     except socket.gaierror as exc:
         raise PublicHostError(f"Host could not be resolved: {host}", reason="unresolved") from exc
     if not addresses:
@@ -49,7 +48,4 @@ def check_public_host(
         address = ipaddress.ip_address(sockaddr[0])
         # Some multicast scopes count as global, so refuse them explicitly.
         if not address.is_global or address.is_multicast:
-            raise PublicHostError(
-                "Host does not resolve to a public address.",
-                log_detail=f"{host!r} resolved to {address}, which is not globally routable.",
-            )
+            raise PublicHostError("Host does not resolve to a public address.")

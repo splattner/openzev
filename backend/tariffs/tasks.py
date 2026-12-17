@@ -19,6 +19,7 @@ from django.utils import timezone as djtimezone
 
 from audit.models import AuditActionCategory, AuditEventSource, AuditEventStatus
 from audit.services import record_audit_event
+from config.logging import Event
 
 from .dynamic.fetch import refresh_source
 from .dynamic.storage import PriceSeriesConflict
@@ -52,7 +53,7 @@ def _audit_best_effort(
             metadata=metadata or {},
         )
     except Exception:  # pragma: no cover - defensive
-        logger.exception("Could not record audit event for dynamic tariff source %s", source.pk)
+        logger.exception(Event.AUDIT_FAILED, extra={"source_id": source.pk})
 
 
 def fetch_dynamic_prices_impl(
@@ -62,12 +63,12 @@ def fetch_dynamic_prices_impl(
     source = DynamicTariffSource.objects.filter(pk=source_id).first()
     if source is None:
         # A source deleted between fan-out and execution is not an error.
-        logger.info("Dynamic tariff source %s no longer exists; nothing to fetch.", source_id)
+        logger.debug(Event.SOURCE_MISSING, extra={"source_id": source_id})
         return {"source_id": str(source_id), "skipped": "missing"}
 
     with dynamic_source_lock(source.pk) as acquired:
         if not acquired:
-            logger.info("Dynamic tariff source %s is already being maintained; skipping.", source.pk)
+            logger.debug(Event.SOURCE_BUSY, extra={"source_id": source.pk})
             return {"source_id": str(source.pk), "skipped": "busy"}
 
         try:
@@ -89,10 +90,7 @@ def fetch_dynamic_prices_impl(
         except Exception as exc:
             _audit_best_effort(
                 source,
-                summary=(
-                    f"Dynamic tariff fetch failed with unexpected {type(exc).__name__}; "
-                    "see the server log."
-                ),
+                summary=f"Dynamic tariff fetch failed with unexpected {type(exc).__name__}.",
                 status=AuditEventStatus.FAILED, metadata={"source_id": str(source.pk)},
                 correlation_id=correlation_id,
             )

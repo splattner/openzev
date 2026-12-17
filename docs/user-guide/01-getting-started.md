@@ -154,6 +154,34 @@ migration step stops with an error such as `accounts.E003` (hosts),
 `accounts.E005` (trusted origins) or `accounts.E006` (email backend), and the
 `app` container exits — read it with `docker compose logs app`.
 
+#### Application logs
+
+The API, worker and scheduler share two optional environment settings.
+Recreate the containers after changing them.
+
+| Setting | Default | Accepted values |
+|---|---|---|
+| `LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR`, `CRITICAL` |
+| `LOG_FORMAT` | `json` in production, `plain` with `DEBUG=True` | `json`, `plain` |
+
+Run `docker compose logs --no-log-prefix app worker beat` on a release
+installation. Collect both stderr (application logs) and stdout (access).
+Configure your collector for nested Elastic Common Schema JSON Lines (JSONL).
+Startup commands may also print text. Keep `INFO` to see successful requests,
+invoice generation and deliveries.
+
+Find an invoice by `openzev.invoice_id`, then follow `http.request.id` into
+the worker. Use `openzev.task_id` for retries. Server-generated IDs match
+audit directly. Client IDs, including UUIDs, appear as `sha256-` plus the
+first 32 hex digits of the SHA-256 fingerprint of the original ID.
+
+Bundled nginx always uses JSONL. Check `nginx.access` for proxy failures
+and `openzev.completed=false` for incomplete transfers. Native server
+errors are suppressed to protect request data, so socket errors and other
+proxy failure details are unavailable. Configure external proxies separately
+to exclude paths, queries and headers. Restrict access and retention because
+logs can contain account and community IDs. Keep console mail off in production.
+
 ### 3. Start the stack
 
 ```bash

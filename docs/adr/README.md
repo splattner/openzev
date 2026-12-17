@@ -54,6 +54,8 @@ This directory captures key architectural decisions for OpenZEV.
 - [0048: Require PostgreSQL at production startup](0048-require-postgresql-at-production-startup.md)
 - [0049: Coordinate participant links and invoice numbering](0049-coordinate-participant-links-and-invoice-numbering.md)
 - [0050: Bind a participant export to one membership and its requester](0050-participant-data-export.md)
+- [0051: Separate correlated application logs from private aggregate metrics](0051-operational-logs-and-metrics-boundary.md)
+- [0052: Emit operational JSON Lines using Elastic Common Schema](0052-ecs-json-lines.md)
 
 ## Conventions
 

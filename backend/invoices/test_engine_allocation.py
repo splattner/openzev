@@ -27,6 +27,7 @@ from decimal import Decimal
 
 import pytest
 
+from config.logging import Event
 from metering.models import MeterReading, ReadingDirection
 from tariffs.models import EnergyType
 from testing import factories
@@ -376,7 +377,7 @@ def test_a_producer_transferred_mid_period_keeps_its_export_credit():
 def test_gap_readings_on_community_meters_land_in_their_own_counters(caplog):
     """§4.3 'gap visibility' covers shared meters: a reading falling into a
     hole between two COMMUNITY windows of a meter the billed member does not
-    hold increments the community counter (count + kWh), and the personal
+    hold increments the community counter, and the personal
     counters stay untouched."""
     community = Community()
     community.producer((T1, "10"))  # keeps the ZEV pool honest
@@ -402,9 +403,10 @@ def test_gap_readings_on_community_meters_land_in_their_own_counters(caplog):
     with caplog.at_level(logging.WARNING, logger="invoices.engine"):
         generate_invoice(billed, PERIOD_START, PERIOD_END)
 
-    assert "0 personal consumption reading(s)" in caplog.text
-    assert "1 community consumption reading(s) / 2.0000 kWh" in caplog.text
-    assert "0 community production reading(s)" in caplog.text
+    record, = (r for r in caplog.records if r.msg is Event.ASSIGNMENT_GAPS)
+    assert record.zev_id == community.zev.pk
+    assert (record.personal_consumption, record.personal_production) == (0, 0)
+    assert (record.community_consumption, record.community_production) == (1, 0)
 
 
 def test_a_gap_reading_on_a_mixed_mode_meter_is_counted_only_once(caplog):
@@ -432,5 +434,5 @@ def test_a_gap_reading_on_a_mixed_mode_meter_is_counted_only_once(caplog):
     with caplog.at_level(logging.WARNING, logger="invoices.engine"):
         generate_invoice(member, PERIOD_START, PERIOD_END)
 
-    assert "1 personal consumption reading(s) / 2.0000 kWh" in caplog.text
-    assert "0 community consumption reading(s)" in caplog.text
+    record, = (r for r in caplog.records if r.msg is Event.ASSIGNMENT_GAPS)
+    assert (record.personal_consumption, record.community_consumption) == (1, 0)

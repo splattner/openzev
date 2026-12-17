@@ -8,6 +8,8 @@ from datetime import datetime, timedelta, timezone
 
 from django.db.models import F, Max, Min, RowRange, Window
 
+from config.logging import Event
+
 from ..importers.remote import TariffFetchError, fetch_tariff_document, fetch_tariff_text
 from .adapters import MAX_WINDOW_DAYS, DynamicApiVersion, FetchWindow, request_url
 from .diagnostics import normalize_fetch_diagnostics
@@ -170,22 +172,21 @@ def refresh_source(source: DynamicTariffSource, *, backfill: bool = False, now: 
             # Surface deterministic conflicts before transport failures.
             raise PriceSeriesConflict("; ".join(str(exc) for exc in refused[:3]))
         if failed and result.requests == 0:
-            raise TariffFetchError(
-                "; ".join(str(exc) for exc in failed[:3]),
-                log_detail="; ".join(exc.log_detail for exc in failed[:3]),
-            )
+            raise TariffFetchError("; ".join(str(exc) for exc in failed[:3]))
         if failed:
             # Partial success remains OK; retain failed windows for recovery.
             summary = "; ".join(str(exc) for exc in failed[:3])
-            logger.warning(
-                "Dynamic tariff fetch for %s answered %s window(s) and failed %s: %s",
-                source.pk, result.requests, len(failed), summary,
-            )
+            logger.warning(Event.FETCH_PARTIAL, extra={
+                "source_id": source.pk, "failed": len(failed), "error_code": failed[0].log_code,
+            })
             result.warnings.append(
                 f"{len(failed)} price window(s) could not be fetched: {summary}"
             )
     except TariffFetchError as exc:
-        logger.warning("Dynamic tariff fetch failed for %s: %s", source.pk, exc.log_detail, exc_info=True)
+        logger.warning(Event.FETCH_FAILED, exc_info=True, extra={
+            "source_id": source.pk,
+            "error_code": (failed or [exc])[0].log_code,
+        })
         DynamicTariffSource.objects.filter(pk=source.pk).update(
             last_fetch_status=FetchStatus.FAILED,
             last_fetch_at=now,
@@ -194,7 +195,10 @@ def refresh_source(source: DynamicTariffSource, *, backfill: bool = False, now: 
         )
         raise
     except (PriceSeriesConflict, DynamicTariffResponseError) as exc:
-        logger.warning("Dynamic tariff prices refused for %s: %s", source.pk, exc)
+        logger.warning(Event.FETCH_FAILED, exc_info=True, extra={
+            "source_id": source.pk,
+            "error_code": "price_conflict" if isinstance(exc, PriceSeriesConflict) else "invalid_response",
+        })
         DynamicTariffSource.objects.filter(pk=source.pk).update(
             last_fetch_status=FetchStatus.FAILED,
             last_fetch_at=now,
@@ -203,12 +207,15 @@ def refresh_source(source: DynamicTariffSource, *, backfill: bool = False, now: 
         )
         raise
     except Exception as exc:
-        logger.warning("Dynamic tariff fetch failed for %s: %s", source.pk, exc, exc_info=True)
+        logger.warning(Event.FETCH_FAILED, exc_info=True, extra={
+            "source_id": source.pk,
+            "error_code": "unexpected",
+        })
         DynamicTariffSource.objects.filter(pk=source.pk).update(
             last_fetch_status=FetchStatus.FAILED,
             last_fetch_at=now,
-            # Keep operator-facing errors generic; full details are logged above.
-            last_fetch_error=f"Unexpected {type(exc).__name__} while fetching; see the server log."[:500],
+            # Keep operator-facing errors generic.
+            last_fetch_error=f"Unexpected {type(exc).__name__} while fetching."[:500],
             last_fetch_diagnostics=[],
         )
         raise

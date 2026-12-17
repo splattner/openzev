@@ -170,7 +170,7 @@ of this spec.
 | Unknown tool / invalid arguments (schema) | `-32602 Invalid params`, `data.errors` lists field messages |
 | Tool ran, sub-request answered 4xx | **Tool result** with `isError: true`, `content[0].text` = the view's error message (e.g. `"ZEV not found."`, `"Permission denied."`) — per MCP, tool-level failures are results, not protocol errors, so the model can react |
 | Tool ran, a business rule was violated (e.g. `consumption_summary`'s 400-day span cap, §6.6) | Same shape as the row above — a `ToolError` raised by the tool's own `run()`, not a JSON Schema violation, so it is `isError: true` rather than `-32602` |
-| Unexpected exception in a tool | `isError: true`, generic text `"Internal error while running <tool>."`; logged with traceback; audit status `failed` |
+| Unexpected exception in a tool | `isError: true`, generic text `"Internal error while running <tool>."`; logged with exception class and call site; audit status `failed` |
 | HTTP-level 401/403/404 (§5.1) | Plain DRF error body, not JSON-RPC |
 
 Batches are capped at 10 messages (`-32600` if more).

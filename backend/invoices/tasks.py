@@ -4,6 +4,7 @@ from billiard.exceptions import SoftTimeLimitExceeded
 from celery import shared_task
 from django.core.mail import EmailMessage
 from django.utils import timezone as djtimezone
+from config.logging import Event
 from config.safe_format import render_with_fallback
 from audit.models import AuditActionCategory, AuditEventSource, AuditEventStatus
 from audit.services import record_audit_event
@@ -28,7 +29,7 @@ def send_invoice_email_task(self, invoice_id: str, recipient_email: str = None):
     try:
         invoice = Invoice.objects.select_related("participant__party", "zev").get(pk=invoice_id)
     except Invoice.DoesNotExist:
-        logger.error("Invoice %s not found for email task", invoice_id)
+        logger.error(Event.INVOICE_MISSING, extra={"invoice_id": invoice_id})
         record_audit_event(
             action_category=AuditActionCategory.INVOICE,
             action_type="invoice.email_task",
@@ -63,12 +64,12 @@ def send_invoice_email_task(self, invoice_id: str, recipient_email: str = None):
                 )
             raise self.retry(exc=exc, countdown=60)
         except Invoice.DoesNotExist:
-            logger.info("Invoice %s was deleted before email delivery", invoice_id)
+            logger.info(Event.INVOICE_DELETED, extra={"invoice_id": invoice_id, "zev_id": invoice.zev_id})
             return
 
     recipient = recipient_email or invoice.participant.email
     if not recipient:
-        logger.warning("No email for participant %s — skipping", invoice.participant)
+        logger.warning(Event.NO_RECIPIENT, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
         record_audit_event(
             action_category=AuditActionCategory.INVOICE,
             action_type="invoice.email_task",
@@ -112,10 +113,7 @@ def send_invoice_email_task(self, invoice_id: str, recipient_email: str = None):
     body_tpl = invoice.zev.email_body_template or global_body
 
     def _log_fallback(exc):
-        logger.warning(
-            "Email template rendering failed for ZEV %s (%s); falling back to defaults: %s",
-            invoice.zev.name, invoice.zev_id, exc,
-        )
+        logger.warning(Event.TEMPLATE_FALLBACK, extra={"zev_id": invoice.zev_id}, exc_info=exc)
 
     subject = render_with_fallback(subject_tpl, defaults["subject"], template_ctx, on_error=_log_fallback)
     body = render_with_fallback(body_tpl, defaults["body"], template_ctx, on_error=_log_fallback)
@@ -126,6 +124,7 @@ def send_invoice_email_task(self, invoice_id: str, recipient_email: str = None):
         subject=subject,
         status=EmailLog.Status.PENDING,
     )
+    log_fields = {"invoice_id": invoice.pk, "email_log_id": log.pk, "zev_id": invoice.zev_id}
 
     # The SMTP send itself is the only step that may retry (which resends the
     # message) or mark this EmailLog FAILED — everything after it is
@@ -147,7 +146,7 @@ def send_invoice_email_task(self, invoice_id: str, recipient_email: str = None):
         log.status = EmailLog.Status.FAILED
         log.error_message = str(exc)
         log.save()
-        logger.error("Failed to send invoice %s: %s", invoice.invoice_number, exc)
+        logger.exception(Event.EMAIL_FAILED, extra=log_fields)
         record_audit_event(
             action_category=AuditActionCategory.INVOICE,
             action_type="invoice.email_sent",
@@ -163,7 +162,7 @@ def send_invoice_email_task(self, invoice_id: str, recipient_email: str = None):
         raise self.retry(exc=exc, countdown=60)
 
     sent_at = djtimezone.now()
-    logger.info("Sent invoice %s to %s", invoice.invoice_number, recipient)
+    logger.info(Event.EMAIL_SENT, extra=log_fields)
     try:
         log.status = EmailLog.Status.SENT
         log.sent_at = sent_at
@@ -197,10 +196,7 @@ def send_invoice_email_task(self, invoice_id: str, recipient_email: str = None):
         # rolled back, and whatever didn't is a visible, correctable gap:
         # an operator can bring the invoice status in line by hand (the
         # existing "Mark sent" action), same as if this task had never run.
-        logger.exception(
-            "Invoice %s was emailed to %s but post-delivery bookkeeping failed",
-            invoice.invoice_number, recipient,
-        )
+        logger.exception(Event.DELIVERY_FAILED, extra=log_fields)
         try:
             record_audit_event(
                 action_category=AuditActionCategory.INVOICE,
@@ -222,10 +218,7 @@ def send_invoice_email_task(self, invoice_id: str, recipient_email: str = None):
                 },
             )
         except Exception:
-            logger.exception(
-                "Additionally failed to audit-log invoice %s's post-delivery bookkeeping failure",
-                invoice.invoice_number,
-            )
+            logger.exception(Event.AUDIT_FAILED, extra=log_fields)
 
 
 def _render_pdfs(invoices) -> int:
@@ -249,7 +242,7 @@ def _render_pdfs(invoices) -> int:
         try:
             Invoice.objects.filter(pk=invoice.pk, **pdf_state).update(pdf_status=pdf_status)
         except Exception:
-            logger.exception("Could not record PDF status for invoice %s", invoice.pk)
+            logger.exception(Event.PDF_STATUS_FAILED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
 
     invoices = list(invoices)
     prefetch_related_objects(invoices, "items")
@@ -276,12 +269,7 @@ def _render_pdfs(invoices) -> int:
                 failed += 1
                 failed_periods.add(key)
                 set_pdf_status(invoice, pdf_state, InvoicePdfStatus.FAILED)
-                logger.exception(
-                    "PDF period context generation failed for ZEV %s, %s to %s",
-                    invoice.zev_id,
-                    invoice.period_start,
-                    invoice.period_end,
-                )
+                logger.exception(Event.PDF_FAILED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
                 continue
 
         try:
@@ -292,11 +280,11 @@ def _render_pdfs(invoices) -> int:
             set_pdf_status(
                 invoice, {**pdf_state, "pdf_status": InvoicePdfStatus.PENDING}, InvoicePdfStatus.NONE,
             )
-            logger.info("PDF generation superseded for invoice %s", invoice.invoice_number)
-        except Exception as exc:
+            logger.debug(Event.PDF_SUPERSEDED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
+        except Exception:
             failed += 1
             set_pdf_status(invoice, pdf_state, InvoicePdfStatus.FAILED)
-            logger.error("PDF generation failed for invoice %s: %s", invoice.invoice_number, exc)
+            logger.exception(Event.PDF_FAILED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
     return failed
 
 
@@ -334,7 +322,7 @@ def _record_aborted_batch_event(
             },
         )
     except Exception:
-        logger.exception("Aborted-batch audit event could not be recorded")
+        logger.exception(Event.AUDIT_FAILED, extra={"zev_id": zev.pk})
 
 
 @shared_task(bind=True, max_retries=1)
@@ -349,7 +337,7 @@ def generate_invoice_pdf_task(self, invoice_id: str):
     try:
         invoice = Invoice.objects.select_related("participant__party", "zev").get(pk=invoice_id)
     except Invoice.DoesNotExist:
-        logger.error("Invoice %s not found for PDF generation", invoice_id)
+        logger.error(Event.INVOICE_MISSING, extra={"invoice_id": invoice_id})
         return
 
     if _render_pdfs([invoice]):
@@ -375,18 +363,18 @@ def generate_credit_pdf_task(self, credit_id: str):
     try:
         credit = Credit.objects.select_related("zev", "participant__party", "source_invoice").get(pk=credit_id)
     except Credit.DoesNotExist:
-        logger.error("Credit %s not found for PDF generation", credit_id)
+        logger.error(Event.CREDIT_MISSING, extra={"credit_id": credit_id})
         return
 
     try:
         body = save_credit_pdf(credit)
     except Credit.DoesNotExist:
-        logger.info("Credit %s was deleted before its PDF finished", credit_id)
+        logger.info(Event.CREDIT_DELETED, extra={"credit_id": credit_id, "zev_id": credit.zev_id})
         return
     except SoftTimeLimitExceeded:
         raise
-    except Exception as exc:
-        logger.error("PDF generation failed for credit note %s: %s", credit.credit_number, exc)
+    except Exception:
+        logger.exception(Event.CREDIT_FAILED, extra={"credit_id": credit_id, "zev_id": credit.zev_id})
         Credit.objects.filter(pk=credit.pk).update(pdf_status=InvoicePdfStatus.FAILED)
         record_audit_event(
             action_category=AuditActionCategory.INVOICE,
@@ -419,7 +407,7 @@ def generate_zev_invoices_task(self, zev_id: str, period_start: str, period_end:
     try:
         zev = Zev.objects.get(pk=zev_id)
     except Zev.DoesNotExist:
-        logger.error("ZEV %s not found for bulk invoice generation", zev_id)
+        logger.error(Event.ZEV_MISSING, extra={"zev_id": zev_id})
         record_audit_event(
             action_category=AuditActionCategory.INVOICE,
             action_type="invoice.generate_all",
@@ -441,7 +429,7 @@ def generate_zev_invoices_task(self, zev_id: str, period_start: str, period_end:
     except BaseException as exc:
         # Creation never returned — record the abort (see
         # _record_aborted_batch_event for the policy), then re-raise.
-        logger.exception("Invoice creation aborted for ZEV %s", zev.name)
+        logger.exception(Event.INVOICE_FAILED, extra={"zev_id": zev.pk})
         notification_producers.notify_invoice_generation_failed(zev, period_start, period_end)
         _record_aborted_batch_event(
             action_type="invoice.generate_all",
@@ -469,7 +457,7 @@ def generate_zev_invoices_task(self, zev_id: str, period_start: str, period_end:
     except BaseException as exc:
         # Invoices (and some PDFs) may already be saved — record the abort,
         # then re-raise.
-        logger.exception("Invoice generation aborted after saving %d invoices", len(invoices))
+        logger.exception(Event.INVOICE_FAILED, extra={"zev_id": zev.pk, "generated": len(invoices)})
         notification_producers.notify_invoice_generation_failed(zev, period_start, period_end)
         _record_aborted_batch_event(
             action_type="invoice.generate_all",
@@ -484,10 +472,9 @@ def generate_zev_invoices_task(self, zev_id: str, period_start: str, period_end:
         )
         raise
 
-    logger.info(
-        "Generated %d invoices for ZEV %s (%d participant(s) failed, %d PDFs failed)",
-        len(invoices), zev.name, len(failures), pdf_failed,
-    )
+    logger.info(Event.INVOICES_GENERATED, extra={
+        "zev_id": zev.pk, "generated": len(invoices), "failed": len(failures), "pdf_failed": pdf_failed,
+    })
     summary = (
         f"Generated {len(invoices)} invoices for ZEV {zev.name}"
         + (f"; {len(failures)} participant(s) failed" if failures else "")
@@ -530,7 +517,7 @@ def generate_zev_pdfs_task(self, zev_id: str, period_start: str, period_end: str
     try:
         zev = Zev.objects.get(pk=zev_id)
     except Zev.DoesNotExist:
-        logger.error("ZEV %s not found for bulk PDF generation", zev_id)
+        logger.error(Event.ZEV_MISSING, extra={"zev_id": zev_id})
         record_audit_event(
             action_category=AuditActionCategory.INVOICE,
             action_type="invoice.generate_pdfs_all",
@@ -553,7 +540,7 @@ def generate_zev_pdfs_task(self, zev_id: str, period_start: str, period_end: str
         failed = _render_pdfs(invoices)
     except BaseException as exc:
         # Some PDFs may already be saved — record the abort, then re-raise.
-        logger.exception("Bulk PDF generation aborted for ZEV %s", zev.name)
+        logger.exception(Event.PDF_FAILED, extra={"zev_id": zev.pk})
         _record_aborted_batch_event(
             action_type="invoice.generate_pdfs_all",
             zev=zev,
@@ -565,7 +552,7 @@ def generate_zev_pdfs_task(self, zev_id: str, period_start: str, period_end: str
 
     count = len(invoices) - failed
 
-    logger.info("Generated %d invoice PDFs for ZEV %s (%d failed)", count, zev.name, failed)
+    logger.info(Event.PDFS_GENERATED, extra={"zev_id": zev.pk, "generated": count, "failed": failed})
     record_audit_event(
         action_category=AuditActionCategory.INVOICE,
         action_type="invoice.generate_pdfs_all",

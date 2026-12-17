@@ -7,26 +7,9 @@ from itertools import islice
 from typing import Any, Iterable
 from uuid import UUID
 
-from .constants import REQUEST_ID_PATTERN
+from .constants import REQUEST_ID_PATTERN, SENSITIVE_KEYS
 from .models import AuditEvent, AuditEventSource, AuditEventStatus
 
-
-SENSITIVE_KEYS = {
-    "password",
-    "user_password",
-    "token",
-    "access_token",
-    "refresh",
-    "access",
-    "client_secret",
-    "secret_key",
-    "email_host_password",
-    "authorization",
-    "api_key",
-    "api_key_value",
-    "push_token",
-    "refresh_token",
-}
 
 MAX_AUDIT_STRING_LENGTH = 500
 MAX_AUDIT_LIST_ITEMS = 20

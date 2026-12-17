@@ -43,6 +43,7 @@ from allocation.validity import (
     wall_clock,
 )
 from allocation.windows import AssignmentWindows
+from config.logging import Event
 from zev.locks import lock_billing_inputs, lock_participant_links, lock_zev_key_share
 from zev.models import AllocationMode, Zev, Participant, MeteringPoint, MeteringPointAssignment, VatMode
 from tariffs.dynamic.evidence import fetch_sources, record_invoice_evidence
@@ -289,7 +290,6 @@ def _gather_period_readings(
 @dataclass
 class _ReadingGap:
     count: int = 0
-    kwh: Decimal = Decimal("0")
 
 
 @dataclass
@@ -326,7 +326,6 @@ def _billable_readings(
                     if not is_community:
                         personal_gap_ids.add(reading_id)
                     gap.count += 1
-                    gap.kwh += kwh
                 elif is_community:
                     share = share_by_date.get(day)
                     if assignment.allocation_mode == AllocationMode.COMMUNITY and share is not None:
@@ -1656,20 +1655,13 @@ def generate_invoice(
         gaps.personal_consumption.count or gaps.personal_production.count
         or gaps.community_consumption.count or gaps.community_production.count
     ):
-        logger.warning(
-            "Invoice for participant %s (period %s..%s) excluded %d personal consumption "
-            "reading(s) / %s kWh, %d personal production reading(s) / %s kWh, "
-            "%d community consumption reading(s) / %s kWh and "
-            "%d community production reading(s) / %s kWh "
-            "that fall in assignment gaps within the period",
-            participant.id,
-            period_start,
-            period_end,
-            gaps.personal_consumption.count, gaps.personal_consumption.kwh,
-            gaps.personal_production.count, gaps.personal_production.kwh,
-            gaps.community_consumption.count, gaps.community_consumption.kwh,
-            gaps.community_production.count, gaps.community_production.kwh,
-        )
+        logger.warning(Event.ASSIGNMENT_GAPS, extra={
+            "zev_id": zev.pk,
+            "personal_consumption": gaps.personal_consumption.count,
+            "personal_production": gaps.personal_production.count,
+            "community_consumption": gaps.community_consumption.count,
+            "community_production": gaps.community_production.count,
+        })
 
     invoice_values = dict(
         zev=zev,
@@ -1740,7 +1732,7 @@ def generate_invoice(
     # Replaced drafts release their credit applications before the new invoice uses them.
     apply_open_credits(invoice)
 
-    logger.info("Generated invoice %s for %s: %s CHF", invoice_number, participant.full_name, priced.totals.total_chf)
+    logger.info(Event.INVOICE_GENERATED, extra={"invoice_id": invoice.pk, "zev_id": zev.pk})
     return invoice
 
 
@@ -1777,10 +1769,7 @@ def generate_invoices_for_zev(zev: Zev, period_start: date, period_end: date) ->
     except SoftTimeLimitExceeded:
         raise
     except Exception as exc:
-        logger.exception(
-            "Shared invoice context build failed for ZEV %s, %s to %s",
-            zev.pk, period_start, period_end,
-        )
+        logger.exception(Event.INVOICE_FAILED, extra={"zev_id": zev.pk})
         failures = [{
             "participant_id": str(participant.id),
             "participant_name": participant.full_name,
@@ -1801,7 +1790,7 @@ def generate_invoices_for_zev(zev: Zev, period_start: date, period_end: date) ->
             # hard limit and drop the audit event entirely.
             raise
         except Exception as exc:
-            logger.exception("Invoice generation failed for participant %s", participant.full_name)
+            logger.exception(Event.INVOICE_FAILED, extra={"zev_id": zev.pk})
             failure = {
                 "participant_id": str(participant.id),
                 "participant_name": participant.full_name,
