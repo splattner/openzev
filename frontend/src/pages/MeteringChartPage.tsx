@@ -8,16 +8,7 @@ import { StatCard } from '../components/StatCard'
 import { ImportsContent } from './ImportsPage'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '../components/Badge'
-import {
-    Bar,
-    BarChart,
-    CartesianGrid,
-    Legend,
-    ResponsiveContainer,
-    Tooltip,
-    XAxis,
-    YAxis,
-} from 'recharts'
+import { MeteringChart } from '../features/meteringPoints/MeteringChart'
 import { fetchZevs, fetchMeteringPoints } from '../lib/api/zev'
 import { fetchChartData, fetchMeteringDataQualityStatus } from '../lib/api/metering'
 import { formatApiError } from '../lib/api/errors'
@@ -34,54 +25,16 @@ import {
 import { readBillingPeriodParams, useBillingPeriodParams } from '../lib/useBillingPeriodParams'
 import { usePageNavigation } from '../lib/usePageNavigation'
 import { formatShortDate, useAppSettings } from '../lib/appSettings'
-import { daysInPeriod, formatBusinessIsoDate } from '../lib/dates'
+import { formatBusinessIsoDate } from '../lib/dates'
 import { formatKwh } from '../lib/numbers'
-import { formatMeteringBucketLabel, meteringPointOptionLabel, outReadingLabelKey } from '../lib/meteringLabels'
-import type { AppSettings, ChartDataPoint, DataQualitySeverity, MeteringPoint, MeteringPointDataQuality } from '../types/api'
-import { AXIS_COLOR, CHART_CONSUMPTION, CHART_GRIDLINE, CHART_LOCAL, DIVERGING_POSITIVE, NEGATIVE_COLOR } from '../lib/chartTokens'
-import { CHART_AXIS_TICK, CHART_TOOLTIP_STYLE } from '../lib/chartTheme'
+import { formatMeteringBucketDetail, meteringPointOptionLabel, outReadingLabelKey } from '../lib/meteringLabels'
+import type { ChartDataPoint, DataQualitySeverity, MeteringPoint, MeteringPointDataQuality } from '../types/api'
+import { CHART_LOCAL, DIVERGING_POSITIVE, NEGATIVE_COLOR } from '../lib/chartTokens'
 import { selectedCommunityName } from '../lib/membership'
 import { PageHeader } from '../components/PageHeader'
 import { ScopeGuard } from '../components/ScopeGuard'
 import { Notice } from '../components/Notice'
 import { MeteringGapsModal } from '../features/meteringPoints/MeteringGapsModal'
-
-// ── Custom Tooltip ────────────────────────────────────────────────────────────
-
-function CustomTooltip({
-    active,
-    payload,
-    label,
-    resolution,
-    settings,
-}: {
-    active?: boolean
-    payload?: Array<{ name: string; value: number; color: string }>
-    label?: string
-    resolution: 'day' | 'hour' | 'month'
-    settings: AppSettings
-}) {
-    if (!active || !payload?.length || !label) return null
-    return (
-        <div
-            style={CHART_TOOLTIP_STYLE}
-        >
-            <p style={{ margin: '0 0 4px', fontWeight: 600 }}>{formatMeteringBucketLabel(label, resolution, settings)}</p>
-            {payload.map((entry) => (
-                <p key={entry.name} style={{ margin: '2px 0', color: entry.color }}>
-                    {entry.name}: <strong>{formatKwh(entry.value, { maxDecimals: 3 })} kWh</strong>
-                </p>
-            ))}
-        </div>
-    )
-}
-
-/**
- * Beyond this many days, hourly resolution renders too many bars to be
- * useful (or safe) in the browser — a ZEV on an annual billing interval
- * defaults to a ~365-day period, which would otherwise be 8,760 bars.
- */
-const MAX_HOURLY_RESOLUTION_DAYS = 31
 
 /**
  * `data.length` is a count of chart *buckets*, not readings — the raw-data
@@ -254,21 +207,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
         scopeChange: 'preserve-url',
     })
     const [bucket, setBucket] = useState<'day' | 'hour' | 'month'>('day')
-
-    const periodDays = daysInPeriod(period.from, period.to)
-    const hourlyResolutionAvailable = periodDays <= MAX_HOURLY_RESOLUTION_DAYS
-    const hourlyHintId = useId()
     const rawHintId = useId()
-    const effectiveBucket = bucket === 'hour' && !hourlyResolutionAvailable ? 'day' : bucket
-
-    // Fall back to daily if the period grows past the hourly cap (e.g. a
-    // billing-interval switch, or navigating to a longer period) while
-    // hourly was selected.
-    useEffect(() => {
-        if (bucket === 'hour' && !hourlyResolutionAvailable) {
-            setBucket('day')
-        }
-    }, [bucket, hourlyResolutionAvailable])
 
     // Data queries
     // Operator-only lookup; /zevs/ is 403 for participants.
@@ -317,12 +256,12 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
             isZevTotal ? `zev:${selectedZevId}` : chartMpId,
             period.from,
             period.to,
-            effectiveBucket,
+            bucket,
         ),
         queryFn: () =>
             isZevTotal
-                ? fetchChartData({ zevId: selectedZevId, dateFrom: period.from, dateTo: period.to, bucket: effectiveBucket })
-                : fetchChartData({ meteringPoint: chartMpId, dateFrom: period.from, dateTo: period.to, bucket: effectiveBucket }),
+                ? fetchChartData({ zevId: selectedZevId, dateFrom: period.from, dateTo: period.to, bucket })
+                : fetchChartData({ meteringPoint: chartMpId, dateFrom: period.from, dateTo: period.to, bucket }),
         enabled: periodReady && tab === 'chart' && !hasNoMeters && (isZevTotal ? !!selectedZevId : !!chartMpId),
     })
 
@@ -433,8 +372,6 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
         const resolvable = isSentinelRequested ? scopeResolved : meterListResolved
         if (requestedMpId && !validMpSelection && resolvable) handleMpChange('')
     }, [requestedMpId, validMpSelection, handleMpChange, meterListResolved, isSentinelRequested, scopeLoading, scopeError, selectedZev, isManagedScope])
-
-    const tickFormatter = (value: string) => formatMeteringBucketLabel(value, effectiveBucket, settings)
 
     // Data Quality table rows: filtered to the active severity card, with a
     // sortable numeric rank alongside the string severity (#648).
@@ -610,15 +547,8 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                                 <select
                                     value={bucket}
                                     onChange={(e) => setBucket(e.target.value as 'day' | 'hour' | 'month')}
-                                    aria-describedby={hourlyResolutionAvailable ? undefined : hourlyHintId}
                                 >
-                                    <option
-                                        value="hour"
-                                        disabled={!hourlyResolutionAvailable}
-                                        title={hourlyResolutionAvailable ? undefined : t('pages.meteringData.resolutions.hourlyUnavailableHint', { maxDays: MAX_HOURLY_RESOLUTION_DAYS })}
-                                    >
-                                        {t('pages.meteringData.resolutions.hour')}
-                                    </option>
+                                    <option value="hour">{t('pages.meteringData.resolutions.hour')}</option>
                                     <option value="day">{t('pages.meteringData.resolutions.day')}</option>
                                     <option value="month">{t('pages.meteringData.resolutions.month')}</option>
                                 </select>
@@ -629,11 +559,6 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                     {showRawHint && (
                         <p id={rawHintId} className="muted filter-bar-note">
                             {t('pages.meteringData.rawTable.unavailableForZevTotal')}
-                        </p>
-                    )}
-                    {tab === 'chart' && !hourlyResolutionAvailable && (
-                        <p id={hourlyHintId} className="muted filter-bar-note">
-                            {t('pages.meteringData.resolutions.hourlyUnavailableHint', { maxDays: MAX_HOURLY_RESOLUTION_DAYS })}
                         </p>
                     )}
 
@@ -692,7 +617,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
 
                         {showChart && chartQuery.data && (
                             <>
-                                <div className="stat-grid">
+                                <div className="stat-grid metering-stats">
                                     <StatCard
                                         label={t('pages.meteringData.stats.totalConsumption')}
                                         value={formatKwh(totalIn, { maxDecimals: 2 })}
@@ -701,15 +626,15 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                                     {peakIn && (
                                         <>
                                             <StatCard
-                                                label={t('pages.meteringData.stats.averageConsumption')}
+                                                label={t(`pages.meteringData.stats.averageConsumption.${bucket}`)}
                                                 value={formatKwh(averageIn, { maxDecimals: 2 })}
                                                 unit="kWh"
                                             />
                                             <StatCard
-                                                label={t('pages.meteringData.stats.peakConsumption')}
+                                                label={t(`pages.meteringData.stats.peakConsumption.${bucket}`)}
                                                 value={formatKwh(peakIn.in_kwh, { maxDecimals: 2 })}
                                                 unit="kWh"
-                                                hint={formatMeteringBucketLabel(peakIn.bucket, bucket, settings)}
+                                                hint={formatMeteringBucketDetail(peakIn.bucket, bucket, settings)}
                                             />
                                         </>
                                     )}
@@ -721,7 +646,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                                         />
                                     )}
                                     <StatCard
-                                        label={t(BUCKET_COUNT_LABEL_KEY[effectiveBucket])}
+                                        label={t(BUCKET_COUNT_LABEL_KEY[bucket])}
                                         value={data.length}
                                     />
                                 </div>
@@ -740,54 +665,14 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                                         }] : undefined}
                                     />
                                 ) : (
-                                    <div className="card" style={{ padding: '1.5rem' }}>
-                                        <ResponsiveContainer width="100%" height={380}>
-                                            <BarChart
-                                                data={data}
-                                                margin={{ top: 8, right: 16, left: 0, bottom: 8 }}
-                                                barCategoryGap="20%"
-                                            >
-                                                <CartesianGrid stroke={CHART_GRIDLINE} strokeDasharray="3 3" vertical={false} />
-                                                <XAxis
-                                                    dataKey="bucket"
-                                                    tickFormatter={tickFormatter}
-                                                    tick={CHART_AXIS_TICK}
-                                                    stroke={AXIS_COLOR}
-                                                    tickLine={false}
-                                                    interval="preserveStartEnd"
-                                                />
-                                                <YAxis
-                                                    unit=" kWh"
-                                                    tick={CHART_AXIS_TICK}
-                                                    stroke={AXIS_COLOR}
-                                                    tickLine={false}
-                                                    axisLine={false}
-                                                    width={72}
-                                                    tickFormatter={(v: number) => formatKwh(v)}
-                                                />
-                                                <Tooltip
-                                                    content={<CustomTooltip resolution={effectiveBucket} settings={settings} />}
-                                                />
-                                                <Legend itemSorter={null} />
-                                                <Bar
-                                                    dataKey="in_kwh"
-                                                    name={t('pages.meteringData.series.consumption')}
-                                                    fill={CHART_CONSUMPTION}
-                                                    radius={[3, 3, 0, 0]}
-                                                    maxBarSize={48}
-                                                />
-                                                {hasOut && (
-                                                    <Bar
-                                                        dataKey="out_kwh"
-                                                        name={t(outReadingLabelKey(selectedMp?.meter_type, 'pages.meteringData.series.production', 'pages.meteringData.series.feedIn'))}
-                                                        fill={CHART_LOCAL}
-                                                        radius={[3, 3, 0, 0]}
-                                                        maxBarSize={48}
-                                                    />
-                                                )}
-                                            </BarChart>
-                                        </ResponsiveContainer>
-                                    </div>
+                                    <MeteringChart
+                                        key={JSON.stringify([selectedZevId, chartMpId, period.from, period.to, bucket, data.length])}
+                                        data={data}
+                                        bucket={bucket}
+                                        hasOut={hasOut}
+                                        meterType={selectedMp?.meter_type}
+                                        settings={settings}
+                                    />
                                 )}
 
                                 {!isZevTotal && (

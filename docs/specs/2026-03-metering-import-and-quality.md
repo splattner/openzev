@@ -1403,9 +1403,33 @@ For a participant with a single point, the chart shows **Metering point**
 and its value as a definition list. The value wraps and includes the same
 ID, type and inactive indication as an option. Several points keep
 the selector. Management readers can still switch between a single point
-and the total. For a total with available points the selector references the
+and the total. For a whole-community total with available points the selector references the
 adjacent raw-readings hint via `aria-describedby`. A single point replaces
 the hint with the raw table below the chart.
+
+**Chart resolution.** Hourly, daily (default) and monthly totals are available
+for any period. The choice survives date changes. The summary counts intervals
+with readings and reports their average consumption and highest total.
+Hourly details include the Swiss UTC offset to distinguish repeated hours.
+
+**Chart density.** Grouped bars switch to lines when the bars would be too
+narrow. The chart flags missing intervals, omits them from the axis and breaks
+lines at gaps. Production or feed-in stays visible if positive anywhere in the
+period. The initial request still fetches every bucket. To support long hourly
+periods beyond the former 31-day limit, the chart limits tick labels and
+retains the extremes of both series where multiple readings share a pixel.
+Zooming reveals individual readings.
+
+**Chart zoom.** With three or more readings, drag in either direction or use
+**Select range** to choose the first and last readings without dragging.
+A drag previews the range. Escape or lost capture cancels it. Taps and small
+movements leave the zoom unchanged. Vertical scrolling remains available.
+
+Zoom buttons halve or double the visible count around the centre (round up,
+minimum two). Arrows move by one window. The toolbar announces the range and
+**Show all** restores the full view. Zoom makes no request and leaves the URL,
+summary and raw table unchanged. Changing community, meter, dates, resolution
+or the number of returned buckets resets zoom.
 
 Import history is the third tab of the same hub —
 `/metering/imports` renders `MeteringChartPage tab="imports"`, which
@@ -2069,7 +2093,9 @@ both streams stay locked until the transaction commits.
 - Wizard step 2 (CSV) is grouped into `form-section` blocks with the shared `form-section-header` style: **File format** (row format, delimiter, date/time format, header-row checkbox), **Column mapping** (meter ID, date/timestamp, energy column or first-interval column, then intervals per row and interval for daily profiles, and the optional direction column last so its long hint cannot stretch a row; it spans two columns in the standard layout via `.grid-span-2`, which only applies above 640 px), **Options** (overwrite changed energy or intervals) and **Preview**. Standard rows show the 15-minute default. The overwrite confirmation warns about irreversible changes and SDAT ownership. The target ZEV is a read-only line, not a disabled input. Locale keys: `pages.imports.wizard.targetZev`, `sections.*`, `overwriteExistingHint`.
 - Settings detection (frontend side of §4.3.1): entering step 2 of a CSV import calls `detectCsvSettings` (`frontend/src/lib/api/metering.ts`) for the first selected file — once per selection, tracked by a signature of the selection, so moving back and forth never overwrites manual edits; SDAT-CH skips it. A detected result or one requiring an explicit interval is applied through `settingsFromDetection` (`importUtils.ts`): header, delimiter (a tab shown as the `\t` escape the field accepts), profile, timestamp format, interval, values count and the column map, with defaults for unmapped required columns and empty values for direction and the unused energy field when unmapped. A null interval clears the selection and blocks preview even if another required mapping is missing. Applying settings clears previews. `DetectionState` drives a notice above the settings: loading (Load Preview disabled), done (info; warning naming `undetected` fields via the existing field labels), or failed (defaults kept, preview not blocked), each with a **Detect again** button that re-runs and overwrites edits; with several files the notice says the settings apply to all of them. Locale keys: `pages.imports.detection.*`. Covered by `imports-wizard.test.ts` (`ImportsPage settings detection`) and `api-metering.test.ts`.
 - Multi-file import (frontend only; the backend contract is unchanged — one file per request, one `ImportLog` per file): the wizard's file input is `multiple` and a pick replaces the selection (`files: File[]` in `ImportsPage`; per-file cards with their own Remove button and per-file `fileErrors` for `.xls`/50 MB, any of which blocks Next). All files share one configuration. `frontend/src/lib/api/metering.ts` adds `previewCsvImports` / `uploadMeteringFiles`, which call the single-file endpoints sequentially (not in parallel: one transaction per file, and each call counts against the per-user `import` throttle, preview and import alike) and return `BatchFileOutcome<T>[]` (`{ file, value, error }`) so one failing file never stops the rest. The preview stamp carries `files: StampFile[]` (name/size/lastModified per file) instead of a single file; previews are `FilePreview[]` (one per file, `preview` or a per-file request `error`) and the wizard renders one `FilePreviewBlock` per file (with a filename heading when there are several). Start Import needs every file previewed under the current stamp, no per-file request error or preview error, and no missing meters; missing meters are unioned across files by `aggregateMissingMeters` (a meter missing from several files counts once; each file's truncated remainder is added), feeding one banner with copy/download. Overwrite confirmation combines `overwriteConfirmMessage[Multi][WithCount]` (the preview's matching readings, summed over files, so a reading in two files counts twice) with the shared `overwriteConfirmConsequences`; its confirm button is `overwriteConfirmAction` ("Import and Overwrite"). Result handling: all files imported → wizard resets, one summary toast (`importBatchSuccess`, or `importBatchSuccessWithIssues` when any file had row errors); the protocol modal opens on the first log with errors (else warnings); some files failed → wizard stays open with only the failed files selected and their previews kept (`importBatchPartial` names them), so a retry does not re-import the rest; all failed → `importBatchAllFailed` plus the first error, wizard open. A single-file import keeps its previous toasts. A rejected SDAT-CH file arrives as HTTP 201 with a persisted log (`result_status: rejected`), not as a thrown error: `isFailedBatchOutcome` (`sdatOutcome.ts`) treats it as failed for the same retry selection, toast (`importSdatRejected` for a single file) and protocol auto-open. Covered by `frontend/tests/imports-wizard.test.ts` (`ImportsPage multi-file import`), `frontend/tests/imports-sdat-batch.test.ts` (SDAT-CH batch outcomes) and `frontend/tests/api-metering.test.ts` (batch upload).
-- Chart data and raw data display
+- Chart display and zoom. Verify a full year of hourly readings, line breaks
+  at gaps, both zoom methods without refetching, and readable tooltips on
+  narrow screens and across the repeated autumn hour.
 - Dashboard summary role-differentiated behavior; energy-flow headings identify
   the selected community for management and participant views. Participant
   headings use the membership’s community name when no community record is loaded.

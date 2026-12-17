@@ -1,0 +1,122 @@
+.stat-grid.metering-stats {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+}
+
+.metering-plot {
+  height: 23.75rem;
+}
+
+.metering-zoom,
+.metering-zoom-range,
+.metering-zoom-actions {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.metering-zoom {
+  margin-bottom: 1rem;
+  flex-wrap: wrap;
+  font-size: var(--font-size-13);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-muted);
+}
+
+.metering-zoom-range {
+  flex: 1 1 10rem;
+}
+
+.metering-zoom-range:has(button) {
+  flex: 0 1 auto;
+  color: var(--text-heading);
+  font-weight: 600;
+  text-align: center;
+}
+
+.metering-zoom-actions {
+  margin-left: auto;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.metering-zoom .button {
+  min-height: var(--field-height);
+}
+
+.metering-zoom .button-icon {
+  flex: 0 0 var(--field-height);
+  font-size: var(--font-size-15);
+}
+
+.metering-zoom .button[aria-disabled="true"] {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+/* Touch gestures are negotiated on the SVG surface, not its individual shapes. */
+.metering-chart .recharts-surface {
+  touch-action: pan-y pinch-zoom;
+  user-select: none;
+}
+
+.metering-zoom-target {
+  cursor: crosshair;
+}
+
+.metering-zoom-preview {
+  fill: var(--surface-card);
+  fill-opacity: 0.65;
+}
+
+.metering-chart:has(.metering-zoom-preview) :is(.recharts-tooltip-wrapper, .recharts-active-dot, .recharts-tooltip-cursor) {
+  /* Recharts sets the tooltip visibility inline. */
+  visibility: hidden !important;
+}
+
+.metering-zoom-label {
+  overflow-wrap: anywhere;
+  width: fit-content;
+  max-width: 100%;
+  margin: auto;
+  padding: 0.25rem 0.5rem;
+  border-radius: var(--radius-sm);
+  background: var(--brand-deep);
+  color: var(--white);
+  font-size: var(--font-size-13);
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+.metering-zoom .button[aria-disabled="true"]:hover {
+  background: var(--surface-card);
+}
+
+.metering-picker {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+  gap: 1rem;
+  align-items: end;
+  margin-bottom: 1rem;
+}
+
+.metering-endpoint {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.5rem;
+  font-size: var(--font-size-13);
+  font-variant-numeric: tabular-nums;
+}
+
+.metering-endpoint span {
+  grid-column: 1 / -1;
+}
+
+.metering-endpoint input {
+  width: 100%;
+  margin: 0;
+  accent-color: var(--brand);
+}
+
+.metering-gap-note {
+  font-size: var(--font-size-13);
+}

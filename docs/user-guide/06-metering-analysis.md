@@ -53,32 +53,37 @@ The date range picker offers:
 Selecting a period updates the page's URL, so a link to a specific
 metering point and period can be shared or bookmarked.
 
-#### Resolution Levels
+#### Resolution
 
-- **Hourly:** Each bar = 1 hour of data (detailed view)
-- **Daily:** Each bar = 24 hours (weekly/monthly view, less detail)
-- **Monthly:** Each bar = 1 month (yearly view, highest level)
-
-Choose hourly for troubleshooting; daily/monthly for trend analysis. Hourly
-resolution is only available for periods of 31 days or less — for a longer
-period the option is disabled and the view falls back to daily, since an
-hourly chart over e.g. a full year would be thousands of bars.
+Choose **Hourly**, **Daily** or **Monthly** for any date range. The chart
+opens in **Daily** view and keeps your choice when you change the dates.
 
 ### Chart Display
 
-The chart shows:
+The chart shows energy in kWh. When bars would be too thin, the chart
+switches to lines. Missing intervals are skipped and break the line.
+Hover or tap to see exact values. Zoom in to see more readings.
 
-- **X-axis:** Time periods
-- **Y-axis:** Energy (kWh)
-- **Grouped bars** (side by side, not stacked):
-  - **Green:** Production or feed-in (`OUT`) — only shown when the meter
-    has exported energy in the period. The label reads "Production" for a
-    pure production meter and "Feed-in" for a bidirectional one.
-  - **Grey:** Consumption (`IN`)
-- **Tooltips:** Hover to see exact values
-- **Summary cards** above the chart: total consumption, average and peak
-  consumption per bar (with the peak card naming which bar it was), total
-  production/feed-in (when present), and the number of bars shown
+- **Green** shows consumption (`IN`).
+- **Gold** shows production or feed-in (`OUT`) when the meter exported
+  energy during the period. A production meter uses the label “Production”
+  and a bidirectional meter uses “Feed-in”.
+
+The summary shows total consumption and any production or feed-in.
+The count, average and highest consumption cover only hours, days or
+months with readings.
+
+### Zoom
+
+Drag across the chart to preview a range. Release to zoom or press **Esc**
+to cancel. To choose the endpoints without dragging, use **Select range**,
+adjust **Start** and **End** with the arrows or sliders, then press **Apply range**.
+
+The magnifying glasses zoom in and out. The arrows beside the dates move
+to earlier or later readings. **Show all** restores the full chart.
+
+Zoom leaves the summary and raw readings on the full period.
+Changing the meter, period or resolution resets zoom.
 
 ### Raw Readings Table
 

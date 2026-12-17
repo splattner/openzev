@@ -161,7 +161,7 @@ All five are pure derivations; hand-editing them is a lint/test error.
 |---|---|---|
 | `frontend/src/styles/tokens.css` | `primitives + semantics + fields + spacing + fontSize + radius + shadow` → `:root` map, plus `--font-sans` from `type.fontFamily.screen`. `themes` supplies alternate `[data-theme]` maps when a second theme ships. | Imported by `frontend/src/styles/index.css` in the `tokens` layer. |
 | `frontend/src/styles/generatedTheme.ts` | Mantine theme object: `primitives.brand` ramp + semantics (`primaryColor: "brand"`, `primaryShade: 6`, `fontFamily` sync with `index.css:2`) — replaces sky ramp `#f0f9ff … #0c4a6e` | Imported by `MantineProvider` in `main.tsx`; the entrypoint stays hand-written — generated code lives only in visibly generated files |
-| `frontend/src/lib/chartTokens.ts` | `charts` block, emitted as **resolved literal strings** (Recharts props and SVG `fill="…"` need real color values; they do not resolve `var(--…)`) | dashboard cards (`components/dashboard/`), `MeteringChartPage`, `TariffPriceHistoryChart`, `DynamicPriceHistoryModal`, `AnnualReportSection`, feasibility charts, `EnergyFlowChart`, `RawMeteringTable` (recharts); `BuildingsMap` (building footprints, Leaflet) |
+| `frontend/src/lib/chartTokens.ts` | `charts` block, emitted as **resolved literal strings** (Recharts props and SVG `fill="…"` need real color values; they do not resolve `var(--…)`) | dashboard cards (`components/dashboard/`), `MeteringChartPage`, `MeteringChart`, `TariffPriceHistoryChart`, `DynamicPriceHistoryModal`, `AnnualReportSection`, feasibility charts, `EnergyFlowChart`, `RawMeteringTable` (recharts); `BuildingsMap` (building footprints, Leaflet) |
 | `backend/invoices/generated_chart_tokens.py` | `charts` block as plain Python constants (same literals as `chartTokens.ts`), plus `_CHART_FONT_FAMILY` from `type.fontFamily.print` | imported by `invoices/pdf_charts.py` and `invoices/annual_statement.py` (its SVG chart) — no duplicated color literals in Python; every chart `<svg>` root sets `font-family='{_CHART_FONT_FAMILY}'` because inline SVG does not inherit the document font |
 | `backend/templates/pdf/_tokens.css` | `primitives` (same block as `shared_pdf_base.html:23-42`), plus `--font-print` from `type.fontFamily.print` (body and page-meta use `font-family: var(--font-print)`) | `{% include "pdf/_tokens.css" %}` from `shared_pdf_base.html` (or an equivalent `_tokens.html` partial) — the PDF stays the source of the same hex values; no hex drift between screen and print |
 
@@ -1099,9 +1099,9 @@ contracts are unchanged.
   split around the period. Without a period the fields start the line. Used
   by `ManagementDashboardBody`, `ParticipantDashboardBody`, `MyEnergyView`,
   `AdminAccountsPage`, `AdminCredentialsPage` and `BillingEmailsPage` (no period),
-  and `MeteringChartPage` (whose hourly-resolution
-  hint moved below the row as `.filter-bar-note`, linked with
-  `aria-describedby`). `PeriodSelector` step buttons show only their arrow in
+  and `MeteringChartPage`. For a whole-community total with available meters,
+  the meter selector links to the raw-readings hint below the row
+  (`.filter-bar-note`) with `aria-describedby`. `PeriodSelector` step buttons show only their arrow in
   both variants; the label is a visually-hidden span (non-compact) or
   `aria-label` (compact), plus `title`. The group never wraps; the range text
   ellipsizes first. From 769px the non-compact trigger sets the range and its

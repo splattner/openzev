@@ -114,6 +114,7 @@
 @import '../components/InvoicePresentation.css' layer(pages);
 @import '../features/imports/ImportWizardModal.css' layer(pages);
 @import '../pages/AdminSystemSettingsPage.css' layer(pages);
+@import '../features/meteringPoints/MeteringChart.css' layer(pages);
 
 @import './layout/responsive.css' layer(responsive);
 

@@ -518,7 +518,7 @@ The bulk-delete response type's `timezone` becomes `'Europe/Zurich'`.
 | A legacy batch actually had offsets and gets re-anchored | High | Command is opt-in per batch with a dry run showing the first/last target instants; the protocol modal shows the batch's zone |
 | A day assumed to be 24 h / 96 intervals somewhere not listed in §4.3 | Medium | `day_length` helper; DST-day tests for every changed module (§9); review rule: no `timedelta(days=1)` added to an instant |
 | Chart consumers read bucket strings as UTC dates | Medium | Buckets carry offsets (§5.1); frontend formats via `zonedParts`; MCP tools consume the same endpoints and return dates only |
-| Hourly chart on the autumn DST day shows 02:00 twice | Low | Intended: two distinct hours. Tooltip uses the full date-time label |
+| Hourly chart on the autumn DST day shows 02:00 twice | Low | Intended: two distinct hours. Tooltips and range labels include the Swiss UTC offset |
 | Frontend constant drifts from `settings.TIME_ZONE` | Low | Unit test pins both to `Europe/Zurich` |
 | Existing tests hard-code UTC-midnight boundaries | Medium | Updated in the same PR; readings at 12:00Z in fixtures are unaffected |
 
