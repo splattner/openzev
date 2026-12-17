@@ -1,19 +1,19 @@
 import { SortableHeader, useTableSorting } from './tableSorting'
 import { Badge } from './Badge'
-import { useQuery } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { CHART_CONSUMPTION, CHART_LOCAL } from '../lib/chartTokens'
 import { CHART_AXIS_TICK } from '../lib/chartTheme'
 import { formatNumber } from '../lib/numbers'
-import { Fragment, useId, useState } from 'react'
+import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faChevronDown, faDownload } from '@fortawesome/free-solid-svg-icons'
+import { faChevronDown, faDownload, faSpinner } from '@fortawesome/free-solid-svg-icons'
 import { useTranslation } from 'react-i18next'
 import { Area, AreaChart, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
-import { fetchRawMeteringData, fetchRawMeteringDay } from '../lib/api/metering'
+import { fetchRawMeteringData, fetchRawMeteringDay, fetchRawReadingsCsv } from '../lib/api/metering'
 import { fetchMeteringPointAssignments } from '../lib/api/zev'
 import { queryKeys } from '../lib/api/queryKeys'
 import { formatShortDate, useAppSettings } from '../lib/appSettings'
-import { zonedParts } from '../lib/dates'
+import { daysInPeriod, zonedParts } from '../lib/dates'
 import { downloadBlob } from '../lib/downloadBlob'
 import { conditionLabel, formatMeteringTimestamp, outReadingLabelKey } from '../lib/meteringLabels'
 import { HeldReadingsPanel } from './HeldReadingsPanel'
@@ -550,6 +550,88 @@ function BarCell({ value, percent }: { value: number; percent: number }) {
     )
 }
 
+const MAX_EXPORT_DAYS = 3660
+
+function RawTableHeader({ days, meteringPointId, dateFrom, dateTo, meterId }: {
+    days: RawMeteringDailyRow[]
+    meteringPointId: string
+    dateFrom: string
+    dateTo: string
+    meterId: string
+}) {
+    const { t } = useTranslation()
+    const prefix = `${meterId}_${dateFrom}_${dateTo}`
+    const limitId = useId()
+    const tooLong = daysInPeriod(dateFrom, dateTo) > MAX_EXPORT_DAYS
+    const request = useRef<AbortController | null>(null)
+    useEffect(() => () => request.current?.abort(), [])
+    const readings = useMutation({
+        mutationFn: (signal: AbortSignal) =>
+            fetchRawReadingsCsv({ meteringPoint: meteringPointId, dateFrom, dateTo, signal }),
+        gcTime: 0,
+    })
+    const downloadReadings = () => {
+        request.current = new AbortController()
+        // Per-call callbacks stop when a selection change unmounts this header.
+        readings.mutate(request.current.signal, {
+            onSuccess: (blob) => {
+                downloadBlob(blob, `${prefix}_readings.csv`)
+                readings.reset()
+            },
+        })
+    }
+
+    return (
+        <>
+            <div className="actions-row actions-row-wrap actions-row-between mb-1">
+                <p className="muted m-0">{t('pages.meteringData.rawTable.description')}</p>
+                {days.length > 0 && (
+                    <div className="actions-row actions-row-wrap">
+                        <button
+                            type="button"
+                            className="button button-secondary button-compact"
+                            onClick={() => downloadBlob(
+                                new Blob([rawDailySummaryCsv(days)], { type: 'text/csv;charset=utf-8' }),
+                                `${prefix}_daily-totals.csv`,
+                            )}
+                        >
+                            <FontAwesomeIcon icon={faDownload} fixedWidth />
+                            {t('pages.meteringData.rawTable.downloadCsv')}
+                        </button>
+                        <button
+                            type="button"
+                            className="button button-secondary button-compact"
+                            onClick={downloadReadings}
+                            disabled={readings.isPending || tooLong}
+                            aria-busy={readings.isPending}
+                            aria-describedby={tooLong ? limitId : undefined}
+                        >
+                            <FontAwesomeIcon
+                                icon={readings.isPending ? faSpinner : faDownload}
+                                spin={readings.isPending}
+                                fixedWidth
+                            />
+                            {t('pages.meteringData.rawTable.downloadReadingsCsv')}
+                        </button>
+                    </div>
+                )}
+            </div>
+            {days.length > 0 && tooLong && (
+                <p id={limitId} className="muted">
+                    {t('pages.meteringData.rawTable.readingsCsvLimit', { limit: MAX_EXPORT_DAYS })}
+                </p>
+            )}
+            {days.length > 0 && readings.isError && (
+                <div className="mb-1">
+                    <Notice tone="error" onRetry={downloadReadings}>
+                        {t('pages.meteringData.rawTable.readingsCsvError')}
+                    </Notice>
+                </div>
+            )}
+        </>
+    )
+}
+
 export function RawMeteringTable({
     meteringPointId,
     dateFrom,
@@ -629,26 +711,14 @@ export function RawMeteringTable({
     return (
         <div className="table-card raw-metering">
             <h3>{t('pages.meteringData.rawTable.title')}</h3>
-            <div className="actions-row actions-row-wrap actions-row-between mb-1">
-                <p className="muted m-0">
-                    {t('pages.meteringData.rawTable.description')}
-                </p>
-                {!summaryQuery.isError && days.length > 0 && (
-                    <button
-                        type="button"
-                        className="button button-secondary button-compact"
-                        onClick={() =>
-                            downloadBlob(
-                                new Blob([rawDailySummaryCsv(days)], { type: 'text/csv;charset=utf-8' }),
-                                `${meterId ?? meteringPointId}_${dateFrom}_${dateTo}_daily-totals.csv`,
-                            )
-                        }
-                    >
-                        <FontAwesomeIcon icon={faDownload} fixedWidth />
-                        {t('pages.meteringData.rawTable.downloadCsv')}
-                    </button>
-                )}
-            </div>
+            <RawTableHeader
+                key={selection}
+                days={summaryQuery.isError ? [] : days}
+                meteringPointId={meteringPointId}
+                meterId={meterId ?? meteringPointId}
+                dateFrom={dateFrom}
+                dateTo={dateTo}
+            />
 
             {summaryQuery.isError && summaryQuery.data && (
                 <Notice tone="warning" onRetry={() => void summaryQuery.refetch()} isRetrying={summaryQuery.isFetching}>

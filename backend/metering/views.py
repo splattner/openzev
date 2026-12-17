@@ -7,6 +7,8 @@ from django.db import connection, transaction
 from django.db.models import Case, Count, DateTimeField, Exists, F, Func, OuterRef, Q, Subquery, Sum, Value, When
 from django.db.models.functions import TruncDate, TruncDay, TruncHour, TruncMonth
 from django.utils.dateparse import parse_date
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import extend_schema
 from rest_framework import mixins, viewsets, status
 from rest_framework.decorators import action
 from rest_framework.exceptions import PermissionDenied, ValidationError
@@ -21,6 +23,7 @@ from zev.models import Zev, Participant, MeteringPoint, MeteringPointAssignment
 from notifications import producers as notification_producers
 
 from .models import MeterReading, ImportLog, QuarantinedReading
+from .readings_csv import ReadingsCsvNegotiation, ReadingsCsvParams, readings_csv_response
 from .deletion import (
     OVERWRITE_PROTECTED,
     QUARANTINE_REPLACE_PROTECTED,
@@ -370,6 +373,18 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
                 day["out_kwh"] = float(row["total_kwh"])
 
         return Response(sorted(day_map.values(), key=lambda row: row["date"]))
+
+    @extend_schema(
+        parameters=[ReadingsCsvParams],
+        responses={(200, "text/csv"): OpenApiTypes.BINARY, (400, "application/json"): OpenApiTypes.OBJECT},
+    )
+    @action(
+        detail=False, methods=["get"], url_path="raw-data-csv", permission_classes=[IsAuthenticated],
+        content_negotiation_class=ReadingsCsvNegotiation,
+    )
+    def raw_data_csv(self, request):
+        """Download one meter's readings for up to 3,660 Swiss calendar days, both dates inclusive."""
+        return readings_csv_response(self.get_queryset(), request.query_params)
 
     @action(detail=False, methods=["get"], url_path="dashboard-summary", permission_classes=[IsAuthenticated])
     def dashboard_summary(self, request):
