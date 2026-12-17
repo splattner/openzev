@@ -274,6 +274,7 @@ export const de = {
     invoice: {
         totalRevenue: 'Gesamtumsatz',
         statusBreakdown: 'Rechnungsstatus-Übersicht',
+        statusShareHint: 'Anteil an allen Rechnungen, auch den stornierten.',
         status: {
             label: 'Status',
             draft: 'Entwurf',

@@ -283,6 +283,7 @@ export const en = {
     invoice: {
         totalRevenue: 'Total Revenue',
         statusBreakdown: 'Invoice Status Breakdown',
+        statusShareHint: 'Share of all invoices, including cancelled ones.',
         status: {
             label: 'Status',
             draft: 'Draft',

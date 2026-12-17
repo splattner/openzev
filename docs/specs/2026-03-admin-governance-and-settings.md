@@ -224,7 +224,7 @@ Django admin can still write counters directly.
   "participants": { "total": int },
   "invoices": {
     "draft": int, "approved": int, "sent": int, "paid": int, "cancelled": int,
-    "total_revenue": float   // sum of total_chf for SENT + PAID invoices
+    "total_revenue": float   // billed revenue less adjustment credits
   },
   "emails": { "total": int, "sent": int, "failed": int, "pending": int },
   "recent_invoices": [
@@ -234,7 +234,7 @@ Django admin can still write counters directly.
 }
 ```
 
-**Implementation:** `InvoiceDashboardView(APIView)` in `views_dashboard.py` (`permission_classes = [IsAdmin]`). Aggregates using Django ORM `Count` and `Sum` with `Q` filters. Invoice stats exclude cancelled invoices from count. Revenue = `Sum('total_chf', filter=Q(status__in=[SENT, PAID]))`.
+**Implementation:** `InvoiceDashboardView(APIView)` in `views_dashboard.py` (`permission_classes = [IsAdmin]`). Each invoice status has its own filtered count, including cancelled invoices. Revenue sums `total_chf` for invoices matching `issued()` with cancelled invoices excluded, then subtracts `amount_chf` for `ADJUSTMENT` credits against those invoices.
 
 ### 5.4 PDF Templates (invoice, contract, annual statement, credit note)
 
@@ -467,22 +467,18 @@ Dynamic prices tab the hub supplies the heading. **New source** moves
 from the empty state to the toolbar once sources exist.
 
 The Overview hub's header description follows the active tab and names the
-platform-wide scope. Embedded KPI sections
-link the invoice breakdown to `/admin/invoices` and email statistics to
-`/admin/health`.
+platform-wide scope.
 
 ### 9.3 AdminDashboardPage
 
 **File:** `frontend/src/pages/AdminDashboardPage.tsx`
 
-- Mounted as the Overview tab of `AdminOverviewHubPage`
-  (`embedded` drops the page header; the hub renders it). Standalone KPI
-  behavior is otherwise unchanged.
-- Query: `useQuery({ queryKey: queryKeys.invoices.dashboard(), queryFn: fetchDashboardStats, refetchInterval: 30000 })` — auto-refreshes every 30 seconds.
-- Header: `eyebrow` + `h2` (page-contract) inside `.page-stack`; loading/error/no-data states are inline (`muted` / `card error-banner`) without separate early returns so the header is always visible.
-- KPI row: three `StatCard` in `.grid.grid-3` — ZEVs, Participants, and Total revenue (`formatChf` from `frontend/src/lib/numbers.ts`, without thousands grouping, e.g. `CHF 1234.56`) as the single dark `accent` card. Pending/failed email counts are deliberately not repeated here — they live in the Email Statistics breakdown below.
-- Invoice status breakdown: `card` with `h2` and five figure tiles (`draft/approved/sent/paid/cancelled`). Tiles use the card surface and ink values; paid values use `--success-700` (`frontend/src/styles/components/stat-tiles.css`). These are status counts, not `StatCard` actions.
-- Email statistics: `card` with `h2` + `.grid.grid-4` of four flat `StatCard` (`flat`, no card chrome) — `total` (no tone), `sent`/`pending`/`failed` (`flat` + conditional `tone="success"`/`"warning"`/`"danger"` only when the count is > 0; zero renders neutral to avoid alarmist coloring, unlike the always-colored invoice status legend).
+- `AdminOverviewHubPage` renders the Overview tab with `embedded` and supplies the header. The standalone header remains visible during loading, errors and empty states.
+- `fetchDashboardStats` refreshes `queryKeys.invoices.dashboard()` every 30 seconds. A failed refresh keeps cached statistics visible with a retry notice.
+- Three `StatCard` components show ZEVs, participants and total revenue. The dark revenue card uses `formatChfAmount` with `currency="CHF"` and spans the next row at viewport widths up to 56rem.
+- The breakdowns stack unless two 26rem columns fit with their gap.
+- The invoice breakdown links to `/admin/invoices`. A description list shows counts in order of draft, approved, sent, paid and cancelled. A translated hint explains that shares include cancelled invoices. Each decorative bar shows its count divided by the sum of all five counts. A zero total leaves all bars empty. Forced colours use `CanvasText` for the fill.
+- Email statistics link to `/admin/health`. Four flat `StatCard` components form a two-column grid. Total and zero counts are neutral. Positive sent, pending and failed counts use success, warning and danger respectively.
 
 ### 9.3a AdminSystemHealthPanel
 
@@ -935,8 +931,7 @@ ignored counter input on create/update, timestamps, and concurrent VAT edits.
   failure, retry, empty state, active row, and dates with no applicable rate.
   It also covers the two-factor status skeleton and recovery action.
 - `templates-hub.test.ts` covers the two-row hub, all PDF/email template keys, category switching, and fallbacks. `field-reference.test.ts` covers token parsing, whitespace/filter normalization, syntax-aware occurrence counting, and caret insertion; `zev-email-template-fields.test.ts` checks keyboard focusability, example rendering, catalog loading/error states, insertion into the last-focused subject, and the pending per-field inheritance cue. `admin-email-template-source.test.ts` and `admin-pdf-template-source.test.ts` cover dirty refetches, definitive mutation responses after failed refreshes, reset confirmation, single failure reporting, and preservation of server validation messages. `admin-pdf-template-source.test.ts` also verifies that delayed error bodies from older previews cannot overwrite a newer successful or failed render. `zev-email-template-fields.test.ts` also covers clearing and retyping inherited subject/body text without losing focus; `zev-settings-tabs.test.ts` covers returning to the inherited preview after Discard or Save. `email-template-parity.test.ts` checks frontend/backend email-key parity, tabs, and that every backend email/PDF catalog description key has an English translation; `locale-parity.test.ts` covers structural parity across all four locales. The hub tests mock the editor pages; real PDF preview rendering remains outside the unit tests.
-- AdminDashboardPage: stats display, auto-refresh at 30s interval (as the
-  Overview hub tab).
+- `frontend/tests/admin-dashboard-page.test.ts` covers status order and counts, shares including cancellations, zero totals, both links and cached counts with retry after a failed 30-second poll.
 - `accounts/test_system_health.py` (10 tests): 401 unauthenticated,
   403 for owner/participant, response shape for all probes, the `mfa` probe
   (unconfigured by default, configured key), unknown-broker
@@ -957,7 +952,7 @@ ignored counter input on create/update, timestamps, and concurrent VAT edits.
 - [x] VAT rate overlap and invalid date range produce clear error messages
 - [x] Non-admin users cannot access VAT management, dashboard, PDF templates, email-template list/mutations, or account management
 - [x] ZEV owners can read the global invoice-email detail and its `fields`, but no other global email template; participants and unauthenticated users cannot
-- [x] Admin dashboard shows ZEV count, participant count, invoice status breakdown, email stats, and recent invoices with 30-second auto-refresh
+- [x] Admin dashboard refreshes ZEV and participant counts, revenue, invoice status counts and shares, and email statistics every 30 seconds
 - [x] Admin can view and edit the invoice PDF HTML template through the browser
 - [x] ZEV owner can configure billing interval, invoice prefix, language, banking, email templates, and contract notes for their ZEV
 - [x] Invoice email resolution falls back per ZEV override → global `invoice_email` override → shipped default; `KeyError`/`ValueError` rendering failures fall back, while other formatting errors are not guaranteed to degrade gracefully

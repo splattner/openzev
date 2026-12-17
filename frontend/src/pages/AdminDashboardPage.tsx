@@ -1,3 +1,4 @@
+import { Fragment } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { StatCard } from '../components/StatCard'
@@ -10,10 +11,6 @@ import { Notice } from '../components/Notice'
 import { Link } from 'react-router-dom'
 import { Toolbar } from '../components/Toolbar'
 
-/**
- * `embedded` drops the page header (mounted as the Overview tab of the
- * admin hub since phase 3).
- */
 export function AdminDashboardPage({ embedded = false }: { embedded?: boolean }) {
     const { t } = useTranslation()
     const { data: stats, isLoading, error, isFetching, refetch } = useQuery({
@@ -55,48 +52,59 @@ export function AdminDashboardPage({ embedded = false }: { embedded?: boolean })
         )
     }
 
+    const statuses = [
+        { key: 'draft', label: t('invoice.status.draft'), value: stats.invoices.draft },
+        { key: 'approved', label: t('invoice.status.approved'), value: stats.invoices.approved },
+        { key: 'sent', label: t('invoice.status.sent'), value: stats.invoices.sent },
+        { key: 'paid', label: t('invoice.status.paid'), value: stats.invoices.paid },
+        { key: 'cancelled', label: t('invoice.status.cancelled'), value: stats.invoices.cancelled },
+    ]
+    const invoiceCount = statuses.reduce((sum, status) => sum + status.value, 0)
+
     return (
         <div className="page-stack">
             {header}
 
             {error && <Notice tone="error" onRetry={() => void refetch()} isRetrying={isFetching}>{t('common.error')}</Notice>}
 
-            <div className="grid grid-3">
+            <div className="grid admin-totals">
                 <StatCard label={t('entity.zevs')} value={stats.zevs.total} />
                 <StatCard label={t('entity.participants')} value={stats.participants.total} />
                 <StatCard label={t('invoice.totalRevenue')} value={formatChfAmount(stats.invoices.total_revenue)} currency="CHF" accent />
             </div>
 
-            <div className="card">
-                <Toolbar actions={<Link to="/admin/invoices">{t('nav.adminInvoices')}</Link>}>
-                    <h2>{t('invoice.statusBreakdown')}</h2>
-                </Toolbar>
-                <div className="stat-grid">
-                    {[
-                        { key: 'draft', label: t('invoice.status.draft'), value: stats.invoices.draft },
-                        { key: 'approved', label: t('invoice.status.approved'), value: stats.invoices.approved },
-                        { key: 'sent', label: t('invoice.status.sent'), value: stats.invoices.sent },
-                        { key: 'paid', label: t('invoice.status.paid'), value: stats.invoices.paid },
-                        { key: 'cancelled', label: t('invoice.status.cancelled'), value: stats.invoices.cancelled },
-                    ].map((status) => (
-                        <div key={status.key} className={`status-tile status-tile-${status.key}`}>
-                            <div className="status-tile-label">{status.label}</div>
-                            <div className="status-tile-value">{status.value}</div>
-                        </div>
-                    ))}
-                </div>
-            </div>
+            <div className="grid admin-breakdowns">
+                <section className="card">
+                    <Toolbar actions={<Link to="/admin/invoices">{t('nav.adminInvoices')}</Link>}>
+                        <h2>{t('invoice.statusBreakdown')}</h2>
+                    </Toolbar>
+                    <p className="muted mt-05">{t('invoice.statusShareHint')}</p>
+                    <dl className="invoice-status-chart">
+                        {statuses.map(({ key, label, value }) => (
+                            <Fragment key={key}>
+                                <dt>{label}</dt>
+                                <dd>
+                                    <span className="invoice-status-track" aria-hidden="true">
+                                        <span style={{ width: invoiceCount ? `${100 * value / invoiceCount}%` : '0%' }} />
+                                    </span>
+                                    {value}
+                                </dd>
+                            </Fragment>
+                        ))}
+                    </dl>
+                </section>
 
-            <div className="card">
-                <Toolbar actions={<Link to="/admin/health">{t('pages.adminOverview.tabs.health')}</Link>}>
-                    <h2>{t('email.statistics')}</h2>
-                </Toolbar>
-                <div className="grid grid-4">
-                    <StatCard label={t('email.totalEmails')} value={stats.emails.total} flat />
-                    <StatCard label={t('email.sent')} value={stats.emails.sent} flat tone={stats.emails.sent > 0 ? 'success' : undefined} />
-                    <StatCard label={t('email.pending')} value={stats.emails.pending} flat tone={stats.emails.pending > 0 ? 'warning' : undefined} />
-                    <StatCard label={t('email.failed')} value={stats.emails.failed} flat tone={stats.emails.failed > 0 ? 'danger' : undefined} />
-                </div>
+                <section className="card">
+                    <Toolbar actions={<Link to="/admin/health">{t('pages.adminOverview.tabs.health')}</Link>}>
+                        <h2>{t('email.statistics')}</h2>
+                    </Toolbar>
+                    <div className="grid admin-email-counts">
+                        <StatCard label={t('email.totalEmails')} value={stats.emails.total} flat />
+                        <StatCard label={t('email.sent')} value={stats.emails.sent} flat tone={stats.emails.sent > 0 ? 'success' : undefined} />
+                        <StatCard label={t('email.pending')} value={stats.emails.pending} flat tone={stats.emails.pending > 0 ? 'warning' : undefined} />
+                        <StatCard label={t('email.failed')} value={stats.emails.failed} flat tone={stats.emails.failed > 0 ? 'danger' : undefined} />
+                    </div>
+                </section>
             </div>
         </div>
     )

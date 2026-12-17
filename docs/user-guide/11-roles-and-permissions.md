@@ -54,13 +54,9 @@ role. Participants get theirs by being linked to a participant entry.
 
 ### Platform Overview
 
-Accessible via **Platform → Overview**:
-
-- System health and status
-- Account count and active users
-- Total invoices generated
-- Email delivery metrics
-- Recent alerts and issues
+**Platform → Overview** shows the number of ZEVs and participants, total
+revenue, invoice counts and shares by status, and email delivery statistics
+across all communities.
 
 ![Admin dashboard](screenshots/10-admin-dashboard.png)
 

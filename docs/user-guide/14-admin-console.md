@@ -7,7 +7,7 @@ This guide covers all administration features available to users with the **Admi
 
 The Platform group has four entries (hubs with tabs-as-routes):
 
-- **Overview** (`/admin`) — KPIs · ZEVs · All invoices · Dynamic price sources · Platform audit log · System health
+- **Overview** (`/admin`) — Overview · ZEVs · Invoices · Dynamic prices · Audit Logs · System health
 - **Accounts** (`/admin/accounts`) — Users · API keys
 - **Templates** (`/admin/templates`) — PDF templates · Email templates
 - **Settings** (`/admin/system-settings`) — Regional Settings · Functions · OAuth · Security · Privacy · VAT · Backup
@@ -18,9 +18,10 @@ Overview tabs. Legacy routes (`/admin/audit-logs`, `/admin/api-keys`,
 
 For general role information, see [Roles and Permissions](11-roles-and-permissions.md).
 
-Each Overview tab describes its platform-wide scope. The invoice-status
-summary links to **All invoices**, and email statistics links to **System
-health**. Your selected community is preserved when you open these views.
+**Overview** shows totals across all communities. Each invoice status shows
+its count and share of all invoices, including cancelled ones. Open
+**Invoices** for individual records or **System health** to investigate
+email delivery issues.
 
 In the ZEV, account, OAuth-provider and VAT-rate lists, the pencil is **Edit**
 and the bin is **Delete** where deletion is offered. Use **⋯** for more actions.

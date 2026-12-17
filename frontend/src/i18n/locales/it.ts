@@ -274,6 +274,7 @@ export const it = {
     invoice: {
         totalRevenue: 'Ricavo totale',
         statusBreakdown: 'Ripartizione dello stato delle fatture',
+        statusShareHint: 'Quota sul totale delle fatture, incluse quelle annullate.',
         status: {
             label: 'Stato',
             draft: 'Bozza',

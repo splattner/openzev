@@ -1,0 +1,66 @@
+.admin-totals {
+  grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(16rem, 1.25fr);
+}
+
+.admin-breakdowns {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+}
+
+.admin-email-counts {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* Align the start and end of every bar, even when translated labels wrap. */
+.invoice-status-chart {
+  display: grid;
+  grid-template-columns: fit-content(45%) 1fr auto;
+  gap: var(--space-12);
+  align-items: center;
+  margin: var(--space-16) 0 0;
+  font-size: var(--font-size-14);
+}
+
+.invoice-status-chart dt {
+  overflow-wrap: anywhere;
+  color: var(--text-body);
+}
+
+.invoice-status-chart dd {
+  display: grid;
+  grid-column: 2 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  margin: 0;
+  text-align: end;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.invoice-status-track {
+  height: var(--space-8);
+  background: var(--border-subtle);
+  border-radius: var(--radius-pill);
+}
+
+.invoice-status-track > span {
+  display: block;
+  height: 100%;
+  background: var(--interactive);
+  border-radius: inherit;
+}
+
+@media (forced-colors: active) {
+  .invoice-status-track > span {
+    background: CanvasText;
+  }
+}
+
+@media (max-width: 56rem) {
+  .admin-totals {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .admin-totals .stat-card--accent {
+    grid-column: 1 / -1;
+  }
+}
