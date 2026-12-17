@@ -1337,12 +1337,12 @@ the net sum. Consequences (`TariffResolver.rates` chooses the base with
   description — and `effective_percentage` use that base.
 - A producer credit (`sign=-1`) takes the same base, so the credit and the
   consumers' charges for the same kWh still net to zero.
-- Under `inclusive`, a percentage feed-in tariff in category `energy` uses the
-  gross grid base. Under `registered` it uses the net base and the credit
-  is excluded from `vat_base_chf` (#969).
-- VAT-bearing percentage tariffs (e.g. `levies`) use the net base.
-  `_build_item_payloads` adds input VAT only to positive line totals, including
-  charges resulting from a negative export rate. Credits stay net.
+- Under `inclusive`, percentage feed-in tariffs use the gross grid base in
+  every category, including `levies`. Neither credits nor charges from
+  negative export rates incur additional input VAT. Under `registered`,
+  feed-in uses the net base and stays outside `vat_base_chf` (#969).
+- VAT-bearing percentage tariffs such as local levies use the net base.
+  Only positive line totals incur input VAT. Credits stay net.
 - A rate change inside the period is ignored, as for the grossing: the rate
   active on `period_end` applies to the whole invoice.
 - `not_registered` and `registered` retain the net grid base. Under `registered`,
