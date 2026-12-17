@@ -146,9 +146,9 @@ export const en = {
         forgot: {
             link: 'Forgot your password?',
             title: 'Reset your password',
-            description: 'Enter the email address of your account. If it has a password, we send a link to choose a new one.',
+            description: 'Enter your account email address to request a password reset link.',
             submit: 'Send reset link',
-            success: 'If this address belongs to an account with a password, we sent a reset link to it. It is valid for one hour. Requesting another link right away does not send one.',
+            success: 'If you can reset your password by email, we sent you a link. It works for one hour. Wait 15 minutes before requesting another.',
             back: 'Back to sign-in',
         },
         reset: {
@@ -166,7 +166,9 @@ export const en = {
             toLogin: 'Go to sign-in',
         },
         verify: {
+            step: 'Step {{step}} of 2',
             verifying: 'Verifying your email…',
+            missingToken: 'The verification link is incomplete. Open it again from your email.',
             errorTitle: 'Verification failed',
             passwordTitle: 'Set your password',
             passwordDescription: 'Choose a secure password to protect your account.',

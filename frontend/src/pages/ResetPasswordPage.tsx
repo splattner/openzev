@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { focusOnMount } from '../lib/useRouteFocus'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { confirmPasswordReset } from '../lib/api/auth'
 import { formatApiError } from '../lib/api/errors'
@@ -44,36 +45,36 @@ export function ResetPasswordPage() {
 
     if (!token) {
         return (
-            <div className="center-screen">
+            <main className="center-screen">
                 <div className="card verify-card">
-                    <h2>{t('auth.reset.errorTitle')}</h2>
-                    <Notice tone="error" role="status">{t('auth.reset.missingToken')}</Notice>
-                    <Link to="/forgot-password" className="button button-outline" style={{ textAlign: 'center' }}>
+                    <h1>{t('auth.reset.errorTitle')}</h1>
+                    <Notice tone="error">{t('auth.reset.missingToken')}</Notice>
+                    <Link to="/forgot-password" className="button button-outline">
                         {t('auth.reset.requestNew')}
                     </Link>
                 </div>
-            </div>
+            </main>
         )
     }
 
     if (done) {
         return (
-            <div className="center-screen">
+            <main className="center-screen">
                 <div className="card verify-card">
-                    <h2>{t('auth.reset.successTitle')}</h2>
+                    <h1 ref={focusOnMount} tabIndex={-1}>{t('auth.reset.successTitle')}</h1>
                     <p className="muted">{t('auth.reset.successMessage')}</p>
-                    <Link to="/login" className="button button-primary" style={{ textAlign: 'center' }}>
+                    <Link to="/login" className="button button-primary">
                         {t('auth.reset.toLogin')}
                     </Link>
                 </div>
-            </div>
+            </main>
         )
     }
 
     return (
-        <div className="center-screen">
+        <main className="center-screen">
             <form className="card verify-card" onSubmit={handleSubmit}>
-                <h2>{t('auth.reset.title')}</h2>
+                <h1>{t('auth.reset.title')}</h1>
                 <p className="muted">{t('auth.reset.description')}</p>
 
                 <label>
@@ -106,10 +107,10 @@ export function ResetPasswordPage() {
                 <button className="button button-primary" type="submit" disabled={loading}>
                     {loading ? t('common.loading') : t('auth.reset.submit')}
                 </button>
-                <Link to="/forgot-password" className="button button-ghost" style={{ textAlign: 'center' }}>
+                <Link to="/forgot-password" className="button button-ghost">
                     {t('auth.reset.requestNew')}
                 </Link>
             </form>
-        </div>
+        </main>
     )
 }

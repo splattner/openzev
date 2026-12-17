@@ -137,9 +137,9 @@ export const it = {
         forgot: {
             link: 'Password dimenticata?',
             title: 'Reimposta la password',
-            description: 'Inserisci l\'indirizzo e-mail del tuo account. Se ha una password, inviamo un link per sceglierne una nuova.',
+            description: 'Inserisci l’indirizzo e-mail del tuo account per richiedere un link per reimpostare la password.',
             submit: 'Invia il link',
-            success: 'Se questo indirizzo appartiene a un account con password, abbiamo inviato un link per reimpostarla, valido un\'ora. Una nuova richiesta immediata non invia un altro link.',
+            success: 'Se puoi reimpostare la password via e-mail, ti abbiamo inviato un link valido per un’ora. Attendi 15 minuti prima di richiederne un altro.',
             back: 'Torna all\'accesso',
         },
         reset: {
@@ -157,7 +157,9 @@ export const it = {
             toLogin: 'Vai all\'accesso',
         },
         verify: {
+            step: 'Passaggio {{step}} di 2',
             verifying: 'Verifica della tua e-mail…',
+            missingToken: 'Il link di verifica è incompleto. Aprilo di nuovo dalla tua e-mail.',
             errorTitle: 'Verifica fallita',
             passwordTitle: 'Imposta la tua password',
             passwordDescription: 'Scegli una password sicura per proteggere il tuo account.',

@@ -1,6 +1,7 @@
-import { useEffect, useState, type FormEvent } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { focusOnMount } from '../lib/useRouteFocus'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { useAuth } from '../lib/auth'
 import { verifyEmail, setInitialPassword, type VerificationPurpose } from '../lib/api/auth'
@@ -19,7 +20,8 @@ export function VerifyEmailPage() {
     const { t } = useTranslation()
     const navigate = useNavigate()
     const [searchParams] = useSearchParams()
-    const { refreshUser } = useAuth()
+    const { refreshUser, user } = useAuth()
+    const started = useRef(false)
 
     const [step, setStep] = useState<Step>('verifying')
     const [purpose, setPurpose] = useState<VerificationPurpose>('signup')
@@ -48,11 +50,13 @@ export function VerifyEmailPage() {
     const [zevLoading, setZevLoading] = useState(false)
     const [zevError, setZevError] = useState<string | null>(null)
 
-    // Step 0: auto-verify on mount
     useEffect(() => {
-        const token = searchParams.get('token') ?? ''
+        // The token is single-use, even when Strict Mode replays this effect.
+        if (started.current) return
+        started.current = true
+        const token = searchParams.get('token')?.trim()
         if (!token) {
-            setErrorMsg('No verification token found in the URL.')
+            setErrorMsg(t('auth.verify.missingToken'))
             setStep('error')
             return
         }
@@ -69,9 +73,7 @@ export function VerifyEmailPage() {
                 setErrorMsg(formatApiError(err))
                 setStep('error')
             })
-        // only run once
-        // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [])
+    }, [searchParams, refreshUser, t])
 
     // Step 1: set password
     async function handleSetPassword(e: FormEvent) {
@@ -144,40 +146,46 @@ export function VerifyEmailPage() {
 
     if (step === 'verifying') {
         return (
-            <div className="center-screen">
+            <main className="center-screen">
                 <div className="card verify-card">
-                    <p className="muted">{t('auth.verify.verifying')}</p>
+                    <p className="muted" role="status">{t('auth.verify.verifying')}</p>
                 </div>
-            </div>
+            </main>
         )
     }
 
     if (step === 'error') {
         return (
-            <div className="center-screen">
+            <main className="center-screen">
                 <div className="card verify-card">
-                    <h2>{t('auth.verify.errorTitle')}</h2>
+                    <h1>{t('auth.verify.errorTitle')}</h1>
                     <Notice tone="error">{errorMsg}</Notice>
-                    <a href="/login" className="button button-outline" style={{ textAlign: 'center' }}>
+                    <Link to="/login" className="button button-outline">
                         {t('auth.submit')}
-                    </a>
+                    </Link>
                 </div>
-            </div>
+            </main>
         )
     }
 
     if (step === 'set-password') {
         return (
-            <div className="center-screen">
+            <main className="center-screen">
                 <form className="card verify-card" onSubmit={handleSetPassword}>
-                    <div className="verify-step-badge">1 / 2</div>
-                    <h2>{t('auth.verify.passwordTitle')}</h2>
+                    {purpose === 'signup' && (
+                        <div id="verify-step" className="verify-step-badge">{t('auth.verify.step', { step: 1 })}</div>
+                    )}
+                    <h1 key={step} ref={focusOnMount} tabIndex={-1} aria-describedby={purpose === 'signup' ? 'verify-step' : undefined}>
+                        {t('auth.verify.passwordTitle')}
+                    </h1>
                     <p className="muted">{t('auth.verify.passwordDescription')}</p>
 
+                    {user?.email && <input hidden readOnly autoComplete="username" name="username" value={user.email} />}
                     <label>
                         <span>{t('auth.verify.passwordLabel')}</span>
                         <input
                             type="password"
+                            autoComplete="new-password"
                             value={password}
                             onChange={(e) => setPassword(e.target.value)}
                             minLength={8}
@@ -189,6 +197,7 @@ export function VerifyEmailPage() {
                         <span>{t('auth.verify.passwordConfirm')}</span>
                         <input
                             type="password"
+                            autoComplete="new-password"
                             value={confirmPassword}
                             onChange={(e) => setConfirmPassword(e.target.value)}
                             minLength={8}
@@ -202,16 +211,16 @@ export function VerifyEmailPage() {
                         {pwLoading ? t('common.loading') : t('auth.verify.passwordSubmit')}
                     </button>
                 </form>
-            </div>
+            </main>
         )
     }
 
     if (step === 'create-zev') {
         return (
-            <div className="center-screen">
+            <main className="center-screen">
                 <form className="card verify-card" onSubmit={handleCreateZev}>
-                    <div className="verify-step-badge">2 / 2</div>
-                    <h2>{t('auth.verify.zevTitle')}</h2>
+                    <div id="verify-step" className="verify-step-badge">{t('auth.verify.step', { step: 2 })}</div>
+                    <h1 key={step} ref={focusOnMount} tabIndex={-1} aria-describedby="verify-step">{t('auth.verify.zevTitle')}</h1>
                     <p className="muted">{t('auth.verify.zevDescription')}</p>
 
                     <label>
@@ -363,7 +372,7 @@ export function VerifyEmailPage() {
                         {zevLoading ? t('common.loading') : t('auth.verify.zevSubmit')}
                     </button>
                 </form>
-            </div>
+            </main>
         )
     }
 

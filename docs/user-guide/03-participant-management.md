@@ -176,9 +176,9 @@ it cannot be restored; the participant chooses a new one. The emailed reset also
 revokes sign-in links, then asks the participant to sign in normally with the new
 password and any required second factor.
 
-For accounts with independent access, use **Forgot your password?** if they have
-a password, or their external sign-in provider. If neither is available, ask
-someone with server access to recover the account; see
+For active accounts with independent access, use **Forgot your password?**
+even if the person has yet to set a password. If they use an external sign-in
+provider, they can also sign in there. See
 [Roles and Permissions](11-roles-and-permissions.md#user-cannot-login).
 
 ### Give a Participant Independent Access

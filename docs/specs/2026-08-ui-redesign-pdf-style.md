@@ -394,7 +394,17 @@ A `rg --pcre2 '#[0-9a-fA-F]{3,8}\b' frontend/src` inventory is committed as a Ph
 - Interactive `StatCard` severity filters use value tones, a selection outline
   and the shared focus ring. Labels, values and hints remain phrasing content
   inside the native button; `aria-pressed` always exposes the toggle state.
-- Login (`frontend/src/pages/LoginPage.tsx`): quiet `var(--surface)` paper; the sign-in sheet carries the stacked logo (200px) over the documents' rule (hairline with a centred `--accent-rule` segment), one `1.5rem` heading and the form.
+- Login (`frontend/src/pages/LoginPage.tsx`) places the sign-in or MFA form
+  beside the logo, optional registration action and decorative solar village.
+  Recovery sits beside the password label. Tab moves from email to password
+  to recovery. At 45rem and below the logo moves above the form and the
+  lower panel appears only when registration is enabled. Forced colours hide
+  the illustration. The footer follows the sheet in document flow.
+- Verification, password recovery, email change, OAuth callback, sign-in links
+  and participant onboarding share a centred `.card.verify-card` inside `main`.
+  Titled steps use one 24px `h1`. Pending link and callback messages use
+  `role="status"`. When a link resolves in place, focus the next heading or
+  MFA input unless an alert announces the error.
 
 ### 7.6 Date pickers
 
@@ -1010,7 +1020,7 @@ contracts are unchanged.
   with its white halo, `alt=""`) and `public/brand/openzev-wordmark-light.png`
   (white wordmark, `alt` = `app.title`); collapsed, the mark stacks above the
   expand button and the wordmark hides. The phone app bar carries the same
-  dark-background lockup. The stacked logo files stay for the login page.
+  dark-background lockup, as does the login page (§7.5).
 - Navigation: compact rows (tighter on short viewports) in `--sidebar-text`
   (sage) with icons in the same colour, group labels as muted sage kickers;
   hover `--sidebar-hover` with white text. Current page: pale

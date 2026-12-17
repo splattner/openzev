@@ -57,31 +57,27 @@ export function OAuthCallbackPage() {
 
     if (error) {
         return (
-            <div className="login-shell">
-                <div className="login-split login-split-single">
-                    <div className="card login-card">
-                        <h1>{t('auth.oauth.errors.title')}</h1>
-                        <Notice tone="error">{error}</Notice>
-                        <button
-                            className="button button-primary"
-                            type="button"
-                            onClick={() => navigate('/login', { replace: true })}
-                        >
-                            {t('auth.oauth.backToLogin')}
-                        </button>
-                    </div>
+            <main className="center-screen">
+                <div className="card verify-card">
+                    <h1>{t('auth.oauth.errors.title')}</h1>
+                    <Notice tone="error">{error}</Notice>
+                    <button
+                        className="button button-primary"
+                        type="button"
+                        onClick={() => navigate('/login', { replace: true })}
+                    >
+                        {t('auth.oauth.backToLogin')}
+                    </button>
                 </div>
-            </div>
+            </main>
         )
     }
 
     return (
-        <div className="login-shell">
-            <div className="login-split login-split-single">
-                <div className="card login-card">
-                    <p className="muted">{t('auth.oauth.completing')}</p>
-                </div>
+        <main className="center-screen">
+            <div className="card verify-card">
+                <p className="muted" role="status">{t('auth.oauth.completing')}</p>
             </div>
-        </div>
+        </main>
     )
 }

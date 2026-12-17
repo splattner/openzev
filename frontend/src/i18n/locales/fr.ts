@@ -137,9 +137,9 @@ export const fr = {
         forgot: {
             link: 'Mot de passe oublié ?',
             title: 'Réinitialiser votre mot de passe',
-            description: 'Saisissez l\'adresse e-mail de votre compte. Si celui-ci a un mot de passe, nous envoyons un lien pour en choisir un nouveau.',
+            description: 'Saisissez l’adresse e-mail de votre compte pour demander un lien de réinitialisation du mot de passe.',
             submit: 'Envoyer le lien',
-            success: 'Si cette adresse correspond à un compte avec mot de passe, nous y avons envoyé un lien de réinitialisation, valable une heure. Une nouvelle demande immédiate n\'envoie pas de nouveau lien.',
+            success: 'Si vous pouvez réinitialiser votre mot de passe par e-mail, nous vous avons envoyé un lien valable une heure. Attendez 15 minutes avant d’en demander un autre.',
             back: 'Retour à la connexion',
         },
         reset: {
@@ -157,7 +157,9 @@ export const fr = {
             toLogin: 'Aller à la connexion',
         },
         verify: {
+            step: 'Étape {{step}} sur 2',
             verifying: 'Vérification de votre e-mail…',
+            missingToken: 'Le lien de vérification est incomplet. Ouvrez-le à nouveau depuis votre e-mail.',
             errorTitle: 'Échec de la vérification',
             passwordTitle: 'Définir votre mot de passe',
             passwordDescription: 'Choisissez un mot de passe sécurisé pour protéger votre compte.',

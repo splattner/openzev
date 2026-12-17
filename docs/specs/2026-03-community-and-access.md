@@ -672,6 +672,14 @@ If session issuance fails after activation, the link stays spent. Active
 invitees and self-registrants without a password can use the emailed password
 reset in §5.6d, then sign in. A failed issuance leaves `last_login` unchanged.
 
+`VerifyEmailPage` shows the `auth.verify.missingToken` alert for a missing or
+blank token. Otherwise it requests verification once per mount, including under
+React Strict Mode. After session refresh the password form supplies the account
+email for username autofill and marks both password fields as `new-password`.
+Signup shows two numbered steps, password and community setup. Each step
+focuses its heading, with the translated step count as its description.
+Invitees see no step count and go directly to `/` after setting their password.
+
 OAuth exchange codes are consumed under a user lock followed by the code lock.
 Redemption requires an active account and a valid 60-second code; concurrent
 redemptions allow one success. If the sign-in audit write fails, redemption
@@ -2500,9 +2508,9 @@ prior readings for that community, including rows outside the new seed window.
   keeps typed meter IDs when advancing, deletes the right row, flags only the
   row without a meter ID (all rows stay visible), and rejects a duplicate
   meter ID.
-- `frontend/tests/verify-email-self-setup.test.ts` — the verify-email
-  self-setup card sends `bank_iban` + `bank_name` with `createSelfSetupZev`
-  and sends `""` when left blank (no client-side required).
+- `frontend/tests/verify-email-self-setup.test.ts` covers incomplete links, one
+  verification request under Strict Mode, signup progress and focus, invitation
+  navigation, and populated or blank bank fields in `createSelfSetupZev`.
 
 ---
 

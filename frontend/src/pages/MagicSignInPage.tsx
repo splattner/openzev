@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react'
 import { useNavigate, useParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { focusOnMount } from '../lib/useRouteFocus'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 
 import { useAuth } from '../lib/auth'
@@ -85,20 +86,20 @@ export function MagicSignInPage() {
 
     if (step === 'error') {
         return (
-            <div className="center-screen">
-                <div className="card public-invoice-card">
-                    <h2>{t('pages.magicSignIn.errorTitle')}</h2>
+            <main className="center-screen">
+                <div className="card verify-card">
+                    <h1 ref={focusOnMount} tabIndex={-1}>{t('pages.magicSignIn.errorTitle')}</h1>
                     <p className="muted">{t('pages.magicSignIn.errorBody')}</p>
                 </div>
-            </div>
+            </main>
         )
     }
 
     if (step === 'mfa-required') {
         return (
-            <div className="center-screen">
-                <form className="card public-invoice-card" onSubmit={handleMfaSubmit}>
-                    <h2>{t('auth.mfa.title')}</h2>
+            <main className="center-screen">
+                <form className="card verify-card" onSubmit={handleMfaSubmit}>
+                    <h1>{t('auth.mfa.title')}</h1>
                     <p className="muted">
                         {t(recoveryOnly ? 'auth.mfa.recoveryOnlyHint' : 'pages.magicSignIn.mfaPrompt')}
                     </p>
@@ -118,15 +119,15 @@ export function MagicSignInPage() {
                         {mfaLoading ? t('common.loading') : t('auth.submit')}
                     </button>
                 </form>
-            </div>
+            </main>
         )
     }
 
     return (
-        <div className="center-screen">
-            <div className="card public-invoice-card">
-                <p className="muted">{t('pages.magicSignIn.signingIn')}</p>
+        <main className="center-screen">
+            <div className="card verify-card">
+                <p className="muted" role="status">{t('pages.magicSignIn.signingIn')}</p>
             </div>
-        </div>
+        </main>
     )
 }

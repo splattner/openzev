@@ -1,0 +1,16 @@
+.login-shell,
+.center-screen {
+  min-height: 100dvh;
+  padding: clamp(0.75rem, 4vw, 2rem);
+  background: var(--surface);
+}
+
+.center-screen {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+}
+
+.not-found-card {
+  width: min(100%, 30rem);
+}

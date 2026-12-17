@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
+import { focusOnMount } from '../lib/useRouteFocus'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { confirmEmailChange } from '../lib/api/auth'
 import { Notice } from '../components/Notice'
@@ -40,27 +41,27 @@ export function ConfirmEmailChangePage() {
     }[step]))
 
     return (
-        <div className="center-screen">
+        <main className="center-screen">
             <div className="card verify-card">
-                {step === 'confirming' && <p className="muted">{t('auth.emailChange.confirming')}</p>}
+                {step === 'confirming' && <p className="muted" role="status">{t('auth.emailChange.confirming')}</p>}
                 {step === 'done' && (
                     <>
-                        <h2>{t('auth.emailChange.successTitle')}</h2>
+                        <h1 ref={focusOnMount} tabIndex={-1}>{t('auth.emailChange.successTitle')}</h1>
                         <p className="muted">{t('auth.emailChange.successMessage')}</p>
                     </>
                 )}
                 {step === 'error' && (
                     <>
-                        <h2>{t('auth.emailChange.errorTitle')}</h2>
+                        <h1>{t('auth.emailChange.errorTitle')}</h1>
                         <Notice tone="error">{t('auth.emailChange.errorMessage')}</Notice>
                     </>
                 )}
                 {step !== 'confirming' && (
-                    <Link to="/login" className="button button-outline" style={{ textAlign: 'center' }}>
+                    <Link to="/login" className="button button-outline">
                         {t('auth.emailChange.toLogin')}
                     </Link>
                 )}
             </div>
-        </div>
+        </main>
     )
 }
