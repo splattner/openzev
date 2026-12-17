@@ -13,9 +13,10 @@
   width: 2.5rem;
   height: 2.5rem;
   border: 1px solid var(--border-default);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
+  box-shadow: var(--shadow-sheet);
   background: var(--surface-card);
-  color: var(--text-body);
+  color: var(--text-heading);
   cursor: pointer;
 }
 

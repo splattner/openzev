@@ -9,23 +9,31 @@
   gap: 1.5rem;
 }
 
-/* The strip under a page header: its hairline is the header's rule, the
-   active tab's underline the forest accent. */
 .app-tabs-list {
-  gap: 1.5rem;
-  /* One row that scrolls, not a strip that wraps into two or three on a narrow screen. */
+  gap: 1rem;
   flex-wrap: nowrap;
   overflow-x: auto;
+  overflow-y: hidden;
   scrollbar-width: thin;
+  scrollbar-color: var(--border-strong) transparent;
+  /* A local background spans the scrollable width, unlike Mantine's pseudo-element. */
+  background: linear-gradient(var(--border-default) 0 0) bottom / 100% 1px no-repeat local content-box;
 }
 
-/* The hairline sits on the scrolling strip itself: a pseudo-element would end with the visible width. */
+.app-tabs-list[data-overlay-scrollbar] {
+  /* Fit the thin track into the existing gap, just below the underline. */
+  padding-bottom: 10px;
+  margin-bottom: -10px;
+}
+
 .app-tabs-list::before {
   display: none;
 }
 
-.app-tabs-list {
-  border-bottom: 1px solid var(--border-default);
+@media (max-width: 40rem) {
+  .app-tabs-list {
+    gap: 0.5rem;
+  }
 }
 
 .app-tabs-panel {
@@ -35,17 +43,18 @@
   align-content: start;
 }
 
-.app-tabs-list::before {
-  border-color: var(--border-default);
-}
-
 .app-tabs-tab {
   flex: none;
   white-space: nowrap;
-  padding: 0.6rem 0.125rem;
+  padding: 0.6rem 0.375rem;
   font-size: var(--font-size-15);
-  font-weight: 500;
+  /* Selection must not resize the labels or the scrollbar thumb. */
+  font-weight: 550;
   color: var(--text-muted);
+}
+
+.app-tabs-tab:focus-visible {
+  outline-offset: -2px;
 }
 
 .app-tabs-tab:hover {
@@ -59,7 +68,6 @@
 
 .app-tabs-tab[data-active] {
   color: var(--text-heading);
-  font-weight: 650;
   border-bottom-color: var(--accent-rule);
 }
 

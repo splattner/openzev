@@ -27,6 +27,11 @@
   font-size: var(--font-size-14);
 }
 
+.warning-banner {
+  border-color: color-mix(in srgb, var(--gold) 55%, var(--border-default));
+  background: color-mix(in srgb, var(--gold) 10%, var(--surface-card));
+}
+
 .warning-banner a {
   color: var(--interactive);
   font-weight: 600;

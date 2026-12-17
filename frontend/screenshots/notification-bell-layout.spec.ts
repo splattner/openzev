@@ -88,10 +88,12 @@ test('the switcher and bell are operable at the desktop boundary and the bell mo
     await expect(bell).toHaveCount(1)
     await bell.click()
     await expect(panel).toBeVisible()
+    // Chromium can include the reserved scrollbar gutter in the root's clientWidth.
+    const availableWidth = await page.evaluate(() => document.body.clientWidth)
     const box = (await panel.boundingBox())!
     expect(box.x).toBeGreaterThanOrEqual(0)
-    expect(box.x + box.width).toBeLessThanOrEqual(width)
-    expect(await banner.evaluate(element => element.scrollWidth)).toBe(width)
+    expect(box.x + box.width).toBeLessThanOrEqual(availableWidth)
+    expect(await banner.evaluate(element => element.scrollWidth)).toBe(availableWidth)
     if (width === 320) await page.screenshot({ path: testInfo.outputPath('mobile-panel.png') })
     await page.keyboard.press('Escape')
     await expect(bell).toBeFocused()
@@ -138,5 +140,6 @@ test('My metering points aligns a plain scope and Account retains a separate bel
   expect(title!.y).toBeGreaterThan(trigger.y + trigger.height)
   await page.setViewportSize({ width: 320, height: 860 })
   await expect(page.getByRole('banner')).toHaveCSS('position', 'sticky')
-  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320)
+  const availableWidth = await page.evaluate(() => document.body.clientWidth)
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(availableWidth)
 })

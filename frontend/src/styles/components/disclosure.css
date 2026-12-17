@@ -4,12 +4,13 @@
    their own layout through a modifier class, not by restyling the summary. */
 .disclosure > summary {
   display: flex;
-  align-items: baseline;
+  align-items: center;
+  font-weight: 550;
   justify-content: space-between;
   gap: 1rem;
   padding: 0.25rem 0;
   cursor: pointer;
-  color: var(--text-muted);
+  color: var(--text-body);
   list-style: none;
 }
 
@@ -19,6 +20,15 @@
 
 .disclosure > summary::after {
   content: '+';
+  font-size: var(--font-size-18);
+  line-height: 1;
+  color: var(--interactive);
+}
+
+.disclosure > summary:hover {
+  color: var(--interactive);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
 }
 
 .disclosure[open] > summary::after {

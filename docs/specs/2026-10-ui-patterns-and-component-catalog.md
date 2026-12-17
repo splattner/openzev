@@ -205,8 +205,10 @@ a section. The backup restore tab keeps job status and the restore plan together
   contract: `xs` 480px (one to three fields: record a payment, refund, correct an
   invoice), `sm` 600px (the current default, so default callers do not change),
   `md` 760px, `lg` 960px, `xl` 1080px (wide read-mostly content such as price
-  history or import review). `ConfirmDialog` stays 400px. Responsive bounds
-  (90% width, 90dvh) and the no-horizontal-overflow requirement stay. Existing
+  history or import review). `ConfirmDialog` stays 400px. At widths above 768px, panels use
+  90% width and at most 90dvh. At 768px and below the scrim leaves 1rem on
+  each edge and panels can use the remaining area up to their size limit.
+  Content must fit without horizontal overflow. Existing
   widths map to the nearest size in phase 4 (480/520 → `xs`; 560–640 → `sm`;
   720/760 → `md`; 900/960 → `lg`; 1000/1080 → `xl`); a width change is checked
   visually.
@@ -363,15 +365,19 @@ buttons share one `.disclosure-toggle` style.
 
 ### 7.4 `AppTabs`
 
-A thin wrapper over Mantine `Tabs` that fixes the class mapping (`root:
-app-tabs`, `list: app-tabs-list`, `tab: app-tabs-tab`) and re-exports
-`List`/`Tab`/`Panel`. Preserve Mantine's props, refs, keyboard behaviour and
-compound components; merge extra classes without dropping the shared ones; all
-panels stay under one root.
+`AppTabs` applies the shared classes to Mantine `Tabs`, wraps `List` and
+re-exports `Tab` and `Panel`. Preserve props, refs and keyboard behaviour.
+Merge caller classes with the shared ones. All panels share one root.
 
-The strip is one row that scrolls (`flex-wrap: nowrap`, the hairline on the list itself), not
-a strip that wraps into two or three rows on a narrow screen, and the active tab is scrolled
-into view, also when a tab is added after the first render. Under `forced-colors: active` the
+- Keep one horizontally scrolling row with a thin scrollbar below the underline.
+  Selection must preserve label widths. The [templates hub](2026-03-admin-governance-and-settings.md)
+  has two labelled lists that wrap independently.
+- On mount, selection, tab insertion or removal, or row or label resize, reveal
+  a clipped active tab by scrolling only its row to the nearest edge. Preserve
+  manual scrolling and the page’s vertical position.
+- Draw the keyboard focus outline inside the tab to avoid clipping.
+
+Under `forced-colors: active` the
 current tab is underlined (a colour alone must not mark it) and an inactive tab's transparent
 border is set to `Canvas` so it does not turn into a bar. A tab that holds unsaved edits may
 carry `.app-tabs-dot` with a visually hidden text (§8.4).

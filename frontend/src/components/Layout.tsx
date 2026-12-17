@@ -195,6 +195,9 @@ export function Layout() {
     }, [isUserMenuOpen, isMobileMenuOpen])
 
     const displayName = `${user?.first_name ?? ''} ${user?.last_name ?? ''}`.trim() || user?.username || ''
+    const initials = [user?.first_name, user?.last_name]
+        .map((name) => Array.from(name?.trim() ?? '')[0])
+        .join('') || Array.from(displayName)[0]
     const impersonationLabel = t('nav.impersonatingAs', { name: displayName })
     // What the shell shows follows the account's relation to the selected
     // community, not a platform role (#761).
@@ -437,6 +440,7 @@ export function Layout() {
                                 }
                             }}
                         >
+                            <span className="user-initials" aria-hidden="true">{initials}</span>
                             <span className="user-meta">
                                 <strong>{displayName}</strong>
                             </span>

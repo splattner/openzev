@@ -148,7 +148,7 @@ Semantic examples (final map decided in Phase 0; names below are normative):
 - `--border-default` → `var(--line)`; `--border-subtle` → `var(--line-subtle)`
 - `--interactive` → `var(--brand-mid)`; `--interactive-hover` → `var(--brand)`; `--focus-ring` → `var(--brand-mid)` 2px / 2px offset
 - `--status-neutral` supplies neutral status fills; `--status-danger` remains for the public invoice cancellation notice. Badge treatments use the shared classes in §15; the unused info/success/warning status aliases are removed.
-- `--sidebar-bg` → `var(--brand-deep)` (§15.2); `--sidebar-active` → `var(--brand-pale)`; `--sidebar-hover` → `var(--brand)`; `--sidebar-line` → `var(--brand-mid)` (hairlines and scrollbar on the sidebar)
+- `--sidebar-bg` → `var(--brand-deep)` (§15.2); `--sidebar-active` → `var(--brand-pale)`; `--sidebar-hover` → `var(--brand-mid)`; `--sidebar-line` → `var(--brand-mid)` (hairlines and scrollbar on the sidebar)
 - §15 additions: `--text-heading` → `var(--brand-deep)` (h1–h4, as the documents set headings), `--border-strong` → `var(--line-strong)` (control borders: inputs, secondary buttons), `--surface-sunken` → `var(--zebra)` (table header band, hover, segmented tracks), `--accent-rule` → `var(--brand-mid)` (the header rule, active tab), `--sidebar-text` → `var(--brand-accent)` (sage, 7.9:1 on `--brand-deep`)
 
 No raw hex may appear outside `design/tokens.json` and its generated outputs, and neither may raw `rgb()/rgba()/hsl()/hsla()` function literals — the original hex-only sweep missed an `rgba(0, 102, 204, …)` legacy sky-blue in the template editor, so the sweep now covers color functions too. Enforcement is split by surface: `stylelint` `color-no-hex` covers `frontend/src/**/*.css` (only the generated `frontend/src/styles/tokens.css` is allowlisted); hand-written TSX is enforced by the `scripts/check-frontend-hex.mjs` color sweep, which also walks the backend PDF/HTML templates and `invoices` Python (generated outputs, tests, and migrations exempt). The sweep's allowlist (`scripts/hex-migration-allowlist.json`) supports per-file `"path@alpha"` entries that sanction *neutral alpha scrims/shadows only* (`rgba()`/`hsla()` white/black/slate fades in `index.css`, the overlay modals, and the invoice/contract dark headers); hex and opaque `rgb()`/`hsl()` are never allowlistable. The JSON source is enforced by `node scripts/generate-tokens.mjs --check` + the idempotence test — JSON is not CSS and never sits in a stylelint allowlist.
@@ -230,8 +230,8 @@ The PDF language is an excellent print system and a mediocre spec for a dense bi
 > and in every document), and so are the documents' meaning-carrying elements:
 > the header rule, the forest headings, the figure tile, the sage status
 > pill and the kicker table labels. Page geometry, `@page` machinery and
-> gradient chrome stay print-only; gold stays on dark surfaces, except the
-> sidebar's current-page mark (§15.2). The table
+> print-specific gradients stay in documents. The screen sidebar uses a
+> subtle forest gradient (§15.2). The table
 > below is kept as the historical baseline; where it disagrees, §15 wins.
 
 | Keep from the PDF | Do NOT copy to screen | Improve on both |
@@ -259,9 +259,9 @@ The PDF language is an excellent print system and a mediocre spec for a dense bi
 ### 5.3 Screen quality bar (review checklist on every PR)
 
 - Page title + description; toolbar = filters left, primary action right, no second card wrapper.
-- Sidebar: deep forest (`var(--sidebar-bg)`), sage text; active item = pale row (`--sidebar-active`, `--brand-deep`, 600) (§15).
+- Sidebar: forest gradient (§15.2), sage text; active item = pale row (`--sidebar-active`, `--brand-deep`, 600) (§15).
 - Page header ends in the documents' rule (hairline + short `--accent-rule` segment) unless the page has tabs, whose strip carries it; sheet titles are plain forest headings (no dot).
-- Focus: `2px solid var(--focus-ring)` / `2px` offset, everywhere — including Mantine widgets (`DatePickerInput`, `Menu`, `Switch`) via global `:focus-visible` + Mantine `focusRing`. Exception: programmatic focus targets that are not tab stops (the shell's `main` and the page `h1`, focused by the skip link and after navigation) show no outline.
+- Focus uses `2px solid var(--focus-ring)` with a default 2px offset. Sidebar links and tabs draw the ring inside their scrolling area. The ring covers Mantine widgets (`DatePickerInput`, `Menu`, `Switch`) via global `:focus-visible` + Mantine `focusRing`. Exception: programmatic focus targets that are not tab stops (the shell's `main` and the page `h1`, focused by the skip link and after navigation) show no outline.
 - Readability > "premium": for a Swiss billing tool, clear > ornamental.
 
 ---
@@ -361,12 +361,12 @@ A `rg --pcre2 '#[0-9a-fA-F]{3,8}\b' frontend/src` inventory is committed as a Ph
 | Role | Size | Treatment |
 |---|---|---|
 | Page title | `--font-size-28`, `--font-size-24` at ≤640px | 700, `-0.025em` tracking, `--text-heading` |
-| Page description | `--font-size-15` | Muted, up to 90ch |
+| Page description | `--font-size-15` | Muted, up to 76ch |
 | Page kicker | `--font-size-11` | 650, `0.1em` tracking, uppercase, `--accent-rule` |
 | Form dialog title | `--font-size-18` | 650 |
 | Sheet title | `--font-size-16` | 650, `--text-heading` |
 | Body | `--font-size-15` | 400 |
-| Field label | `--field-label-size` | 500, `--text-body` |
+| Field label | `--field-label-size` | 550, `--text-body` |
 | KPI and table label | `--font-size-11` | 650, uppercase |
 
 - Use shared sizes where they fit the role. Field tokens define form typography.
@@ -381,8 +381,8 @@ A `rg --pcre2 '#[0-9a-fA-F]{3,8}\b' frontend/src` inventory is committed as a Ph
 ### 7.4 Tables
 
 - Plain tables (`.page-stack table`) + the shared `frontend/src/components/DataTable.tsx` (TanStack) styled by the `.data-table` CSS contract (sticky header, `td.numeric`, hover). The planned bridging module `frontend/src/lib/dataGridTheme.ts` was never needed — MUI was retired in one sweep rather than re-themed first.
-- **Header:** sticky cells on a `--brand-deep` band, with matching bottom border and white uppercase labels (`--font-size-11 / 650 / 0.05em`). Sort buttons inherit the label styling. Document line-item tables and `.participant-table` use the same band; the raw metering grid keeps its light header. Fractional-pixel seam handling lives in `table.css`.
-- **Rows:** `44px` (`2.75rem`) at `--font-size-14`, `--border-default` separators except under the last row, hover `--surface`, selection `--brand-pale`. Quantities and money align right with tabular numerals. DataTable cells have `0.75rem` horizontal padding; `td code` identifiers do not wrap. Optional zebra rows use `--zebra`.
+- **Header:** sticky cells on a `--brand-deep` band, with matching bottom border and white uppercase labels (`--font-size-11 / 650 / 0.05em`). Sort buttons inherit the label styling and use a white focus ring on dark headers. Document line-item tables and `.participant-table` use the same band; the raw metering grid keeps its light header. Fractional-pixel seam handling lives in `table.css`.
+- **Rows:** `44px` (`2.75rem`) at `--font-size-14`, `--border-default` separators except under the last row, hover and keyboard focus within a row use `--surface`, selection `--brand-pale`. Quantities and money align right with tabular numerals. DataTable cells have `0.75rem` horizontal padding; `td code` identifiers do not wrap. Optional zebra rows use `--zebra`.
 - **Sheet alignment:** tables meet the sheet's sides, and its top/bottom edges when they open/close the sheet. Outer-cell text aligns with sheet headings. Corners match the sheet at its outer edges and remain square within it. A nested final table opts into bottom alignment with `.sheet-table-body`; do not infer that intent from an unclassed wrapper. Document scrollbars meet the panel's bottom above the hidden phone cards. The margin and corner rules live in `sheet.css` and `DocumentCards.css`.
 - **Scrolling:** wide tables stay inside `.table-scroll`. Its height is bounded; headers stick within that scrollport, while page scrolling moves the panel as a whole. ZEV, account, VAT and feature lists use this shared wrapper.
 - **Cards and sorting:** follow the approved [responsive-table contract](2026-04-frontend-management-page-design.md#72-information-architecture-rules), including category-only tariff headings, retained order and focus recovery. Card dividers still span the sheet; content keeps the sheet inset.
@@ -390,9 +390,9 @@ A `rg --pcre2 '#[0-9a-fA-F]{3,8}\b' frontend/src` inventory is committed as a Ph
 
 ### 7.5 Cards and chrome
 
-- KPI cards: `StatCard` (`frontend/src/components/StatCard.tsx`) mirrors the documents' `.kpi-card` — uppercase kicker label (`.stat-label`, hyphenated), the figure with its unit set apart (`.stat-figure` + `.stat-unit`: the caller passes the figure as `value` and the unit as `unit`, set after it, or `currency`, set before it, joined by a no-break space; `value={null}` shows a dash without the unit). A figure never wraps (`white-space: nowrap`); a string value with neither unit nor currency (a date and time, a label) is `.stat-figure--text` and wraps (`overflow-wrap: anywhere`), optional hint, and an optional `info` note (a small info mark beside the label that shows the text in a bubble on hover, keyboard focus and tap; `.stat-info*`; never the only route to what a figure means, UI patterns §10.3 rule 8; not on a pressable tile) — one dark accent variant max per view (`stat-card--accent` `var(--brand-deep)`/`--brand-accent` on dark). `.stat-grid` is `repeat(auto-fill, minmax(min(100%, 150px), 1fr))` (`.stat-grid--wide`: 220px): `auto-fill` keeps the empty columns, so a tile is as wide as in a full row and one or two tiles do not stretch over the card, while a narrow screen still shares the row from the minimum up. In `.stat-grid`, `.kpi-row` and `.grid`, tiles are subgrids spanning three rows, so label, figure and hint align across a row; the value line is the size container and figures scale with `clamp(1.125rem, 16cqi, 1.625rem)` (the tile itself cannot be a container: layout containment disables subgrid). No hover lift. The accent tile is flat `var(--brand-deep)`, like the documents' dark cards: the PDF's `.kpi-card--accent`, the invoice `.amount-card` and the contract `.tariff-card` carry no gradient, glow or shadow, because transparency prints unevenly (WeasyPrint draws a blurred `box-shadow` in tiles that leave hairline seams).
+- KPI cards: `StatCard` (`frontend/src/components/StatCard.tsx`) mirrors the documents' `.kpi-card` — uppercase kicker label (`.stat-label`, hyphenated), the figure with its unit set apart (`.stat-figure` + `.stat-unit`: the caller passes the figure as `value` and the unit as `unit`, set after it, or `currency`, set before it, joined by a no-break space; `value={null}` shows a dash without the unit). A figure never wraps (`white-space: nowrap`); a string value with neither unit nor currency (a date and time, a label) is `.stat-figure--text` and wraps (`overflow-wrap: anywhere`), optional hint, and an optional `info` note (a small info mark beside the label that shows the text in a bubble on hover, keyboard focus and tap; `.stat-info*`; never the only route to what a figure means, UI patterns §10.3 rule 8; not on a pressable tile) — one dark accent variant max per view (`stat-card--accent` `var(--brand-deep)`/`--brand-accent` on dark). `.stat-grid` is `repeat(auto-fill, minmax(min(100%, 150px), 1fr))` (`.stat-grid--wide`: 220px): `auto-fill` keeps the empty columns, so a tile is as wide as in a full row and one or two tiles do not stretch over the card, while a narrow screen still shares the row from the minimum up. In `.stat-grid`, `.kpi-row` and `.grid`, tiles are subgrids spanning three rows, so label, figure and hint align across a row; the value line is the size container and figures scale with `clamp(1.125rem, 16cqi, 1.625rem)` (the tile itself cannot be a container: layout containment disables subgrid). The accent tile is flat `var(--brand-deep)`, like the documents' dark cards: the PDF's `.kpi-card--accent`, the invoice `.amount-card` and the contract `.tariff-card` carry no gradient, glow or shadow, because transparency prints unevenly (WeasyPrint draws a blurred `box-shadow` in tiles that leave hairline seams).
 - Interactive `StatCard` severity filters use value tones, a selection outline
-  and the shared focus ring. Labels, values and hints remain phrasing content
+  and the shared focus ring. Hover adds `--shadow-raised` to unselected buttons without moving them. Labels, values and hints remain phrasing content
   inside the native button; `aria-pressed` always exposes the toggle state.
 - Login (`frontend/src/pages/LoginPage.tsx`) places the sign-in or MFA form
   beside the logo, optional registration action and decorative solar village.
@@ -590,8 +590,8 @@ This is the anchor the UI shares, not a spec to copy verbatim (see §5.1). The P
 | `--brand-mid` | `#1f5c3a` | interactive green | `--interactive`, `--focus-ring`, selection accent |
 | `--brand-pale` | `#e8f0ec` | pale fill | `--sidebar-active`, pill/selected-row bg |
 | `--brand-glow` | `#d4e0d7` | stronger pale | category panels |
-| `--gold` | `#bfa05a` | single decorative accent | decorative/display on dark only (see §5.2) |
-| `--brand-accent` | `#9ec3ac` | on-dark secondary | secondary text on `--brand-deep` |
+| `--gold` | `#bfa05a` | single decorative accent | decorative rules, tinted fills and display text on dark (§5.2) |
+| `--brand-accent` | `#9ec3ac` | sage | secondary text on dark, hover borders on secondary buttons and interactive tiles |
 | `--brand-light` | `#d6ead9` | labels on dark amount and KPI cards | chart fills |
 | `--brand-muted` | `#c8dccf` | grid cost comparison and dark KPI hint | chart fills |
 | `--zebra` | `#f3f6f2` | zebra rows | zebra rows (docs keep; UI optional) |
@@ -1018,9 +1018,9 @@ contracts are unchanged.
 
 ### 15.2 Shell (`frontend/src/components/Layout.tsx`)
 
-- Sidebar: deep forest (`--sidebar-bg`, no border), like the documents' dark
-  header band, wide enough for the longest navigation label in any language
-  (Italian "Punti di misurazione"); it collapses to an icon rail. Hairlines
+- The 14rem sidebar fits the Italian “Punti di misurazione” label. Its forest
+  gradient uses `--brand-ink` at the top, `--sidebar-bg` at 40% and
+  `--brand` at the bottom. It collapses to an icon rail. Hairlines
   and the scrollbar use `--sidebar-line`. The sidebar sets `--focus-ring` to
   white, so the global ring shows on the forest; its account panel, a white
   sheet, sets it back to `--brand-mid`. Brand row: a horizontal lockup of the
@@ -1032,9 +1032,10 @@ contracts are unchanged.
 - Navigation: compact rows (tighter on short viewports) in `--sidebar-text`
   (sage) with icons in the same colour, group labels as muted sage kickers;
   hover `--sidebar-hover` with white text. Current page: pale
-  `--sidebar-active` row, `--brand-deep` semibold text. The collapse button is
-  sage, white on a `--sidebar-hover` fill when hovered. The whole platform
-  group fits a 1440×900 viewport.
+  `--sidebar-active` row, `--brand-deep` semibold text. The
+  collapse button is sage, white on a `--sidebar-hover` fill when hovered. The
+  whole platform group fits a 1440×900 viewport. Sidebar transitions respect
+  reduced motion.
 - The sidebar names no scope: no community switcher, no platform chip. The
   community is named and chosen in the page's scope line (§15.3).
 - Account: the trigger (`.sidebar-footer .sidebar-user .user-menu-trigger`)
@@ -1045,17 +1046,15 @@ contracts are unchanged.
   up/down selector mark (`.user-menu-caret`, `SelectorIcon`). Its panel
   (`#user-menu-list`) opens upwards over the navigation, starts with the
   login's email (`.user-menu-email`, muted, ellipsized, hairline below), lists
-  Account, Language, Log out and ends with the source link
-  (`.user-menu-about`: hairline above, GitHub mark, "OpenZEV" and the version,
-  muted, darker on hover). Collapsed, the trigger shows the selector mark
-  alone, centred, with the account name as `aria-label` and `title`, and
-  expands the sidebar before opening. Focus, Escape and outside-click behave
-  as before.
+  Account, Privacy notice, Language and Logout, and ends with the version
+  and source link. The collapsed rail centres decorative round initials
+  (`.user-initials`). See [community and access](2026-03-community-and-access.md)
+  for the fallback, accessible name and focus behaviour.
 - `header.top-nav` is the banner outside `main`. It holds the sticky phone app
-  bar (`.mobile-bar`), which has a hairline, the menu button, lockup and bell.
+  bar (`.mobile-bar`), with the menu button, brand and bell.
   It uses the sidebar's colours (`--sidebar-*`, white focus ring); the bell's
   panel stays a white sheet.
-  On desktop community pages, the bell is in the page header inside `main`.
+  On desktop pages with a scope line, the bell is in the page header inside `main`.
   Tab reaches it after the switcher when both are present. For placement on
   other pages, see the [notification-center spec](2026-11-notification-center.md#71-notificationbell).
   During impersonation, `.shell > .impersonation-banner` is a sticky, full-width
@@ -1073,13 +1072,17 @@ contracts are unchanged.
   strip under the drawer scrim.
 - `.content-main` has a maximum width and is centred. Language selection is a
   segmented control (`.language-selector-options`).
+- In the app shell, `scrollbar-gutter: stable` on the document reserves space for
+  classic scrollbars as panels load or change height. When a dialog or drawer
+  opens, the document paints the gutter to match the dimmed background.
 
 ### 15.3 Page anatomy
 
+- Form section headings and native checkbox, radio and range accents use `--interactive`.
 - Single-item unordered lists in `.content-main` have no marker or indent.
   Component and multi-item spacing is unchanged. Edited response lists retain
   explicit list roles.
-- `PageHeader`: `.page-header > .eyebrow` is the scope kicker in
+- `PageHeader`: `.page-header-scope > .eyebrow` is the scope kicker in
   `--accent-rule`; `h1` per §7.3; description `p.muted`; actions
   bottom-aligned. The header closes with the documents' rule: a
   `--border-default` hairline and a short `--accent-rule` segment
@@ -1090,12 +1093,11 @@ contracts are unchanged.
   tab rows.
 - Scope line as community switch: with `communitySwitch`, `PageHeader`
   renders the eyebrow through `CommunitySwitcher`. With more than one
-  community it is a button (`.community-switch`) in the kicker's own type
-  (font, tracking and uppercase inherited) with a down caret, set as a pill
-  at rest (`--surface-card`, a 1px `--border-strong` ring, `--shadow-sheet`,
-  `--radius-xs`, its left edge aligned with the title) so it reads as a
-  control without motion, and `--brand-pale` on hover/open; the name
-  ellipsizes. Its
+  community it is a button (`.community-switch`) with a building icon,
+  the original case of the name at 14px/600 and a down caret. It uses the
+  shared field height and radius, a white surface, `--border-default`
+  and `--shadow-sheet`. The background changes to `--brand-pale` on hover
+  or open. Long names ellipsize. Its
   menu (`.community-menu`, Mantine `Menu`, bottom-start, height capped to the
   viewport and scrolling) lists the communities: name, the relation below for
   non-admins (`.community-menu-relation`, muted), and on the current one
@@ -1121,12 +1123,13 @@ contracts are unchanged.
   the meter selector links to the raw-readings hint below the row
   (`.filter-bar-note`) with `aria-describedby`. `PeriodSelector` step buttons show only their arrow in
   both variants; the label is a visually-hidden span (non-compact) or
-  `aria-label` (compact), plus `title`. The group never wraps; the range text
-  ellipsizes first. From 769px the non-compact trigger sets the range and its
+  `aria-label` (compact), plus `title`. The arrows stay on either side
+  of the trigger. From 769px the non-compact trigger sets the range and its
   interval on one line at the shared control height; the interval shows only
   its name (`Vierteljährlich`), its label (`.period-selector-interval-label`,
   "Abrechnungsintervall:") stays for screen readers. Phones stack the
-  trigger's two lines with the label.
+  trigger's two lines with the label. At 640px and below, the non-compact
+  selector wraps dates and the interval to keep the range legible.
 - Management toolbars use `.page-toolbar`, without `.card` (participants,
   metering points, which also keep `.metering-toolbar`, and the dynamic price
   sources): a baseline-aligned `.toolbar` row with the main filter tabs (the
@@ -1227,9 +1230,8 @@ contracts are unchanged.
   - Interaction and permissions: the name button owns the open action (`aria-expanded`, row click stays for the row); the row for the series and version shown in the pane is `.is-selected`. The row has no write actions: Edit and version actions live in the detail pane. Warnings beside the name only (gap count, "Price fetch failed"). History rows read greyed (`.is-ended`).
   - Responsive: the list measures its own container. Below 56rem a row is a small card with one block per band, each with its own CHF, so wrapping cannot detach a price from its hours; validity last. The shared `.invoice-rows` header hiding is overridden for `.tariff-list`, so the category band stays on cards.
 - Detail pane (`DetailPane` in `components/DetailPane.tsx`, styles in `styles/components/detail-pane.css`; used by `TariffDetailPane` and the audit log's `AuditEventPane`, SPEC-2026-10-tariff-split-view §5, §6): in flow beside the list on a wide page (`.detail-split[data-layout='wide']`, sticky, scrolling on its own), the whole area on a narrow one with the list `hidden`. A `section` named by its `h2`, without `aria-modal`; no scrim, scroll lock or focus trap. The header shows the name, one muted facts line and only the fetch-failure issue text; the body shows the version block (validity window, status badge, Edit, the price of a tariff without bands, notes), the gap warning, the dynamic source (details in a disclosure), the bands (icon-only edit/delete), then the version cards and the history disclosure. Editable cards show a named **Delete this version** trash icon beside the edit pencil.
-- Buttons: the primary `.button` is flat `--brand-deep` with a small forest
-  drop shadow, no gradient or inner highlight; hover lightens it to
-  `--brand`.
+- The primary `.button` is flat `--brand-deep` with a small forest
+  drop shadow; hover lightens it to `--brand`.
   Secondary, outline, ghost and row-level buttons replace the background and
   draw no shadow of their own except the secondary's `--shadow-sheet`.
 - Delete/Remove icons use `--danger-700` before hover as well as on hover;
@@ -1266,7 +1268,8 @@ contracts are unchanged.
   card mix and `--danger-700` text; metering uses an 80% `--gold` card mix and
   `--brand-ink` text, including while selected. All error red is `--danger-700`.
 - Error notices, toasts and log blocks have a red left rule on a card surface;
-  warning/info notices use the sunken surface and success uses sage. Optional
+  warnings mix `--gold` into the card surface (10%) and default border (55%).
+  Info notices use the sunken surface and success uses sage. Optional
   configuration guidance uses plain `.warning-text` (`--warning-800`).
 
 - Dialogs (`FormModal`): `--radius-xl`, `--shadow-overlay`, forest scrim;
@@ -1443,6 +1446,6 @@ contracts are unchanged.
   including expanded controls. Captured screenshots
   are artifacts, not baseline comparisons or screen-reader certification.
 - `screenshots/field-geometry.spec.ts`: the field contract is now 16px values,
-  14px/500 labels, 13px helpers, 8px radius, 40px height (the buttons').
+  14px/550 labels, 13px helpers, 8px radius, 40px height (the buttons').
 - Backend: the full suite passes against PostgreSQL with Inter installed
   (PDF layout, PDF/A, template-admin and field-catalog tests included).

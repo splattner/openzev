@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Menu } from '@mantine/core'
+import { IconSvg } from './IconSvg'
 import { useTranslation } from 'react-i18next'
 import { useOptionalManagedZev } from '../lib/managedZev'
 import { hasUnsavedZevSettingsDraft } from '../lib/zevUnsavedGuard'
@@ -65,6 +66,7 @@ function CommunityMenu({ name, managedZev }: {
                         aria-label={currentName ? t('nav.chooseZevCurrent', { name: currentName }) : t('nav.chooseZev')}
                         title={t('nav.chooseZev')}
                     >
+                        <IconSvg path="M3 21h18M5 21V5l9-2v18m0-13 5 2v11M9 8h1m-1 4h1m-1 4h1" />
                         <span className="community-switch-name">{name}</span>
                         <svg className="community-switch-caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
                             <path d="m6 9 6 6 6-6" />

@@ -4,7 +4,7 @@
 .dialog-scrim {
   position: fixed;
   inset: 0;
-  background-color: color-mix(in srgb, var(--brand-ink) 45%, transparent);
+  background-color: color-mix(in srgb, var(--brand-ink) var(--scrim-opacity), transparent);
   display: flex;
   align-items: center;
   justify-content: center;

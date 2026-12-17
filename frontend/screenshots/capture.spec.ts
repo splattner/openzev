@@ -65,11 +65,11 @@ async function screenshotAbovePdf(page: Page, name: string, lastCard: string) {
   const box = await page.locator(lastCard).boundingBox()
   expect(box, `${lastCard} is not on the page`).toBeTruthy()
   const viewport = page.viewportSize()!
-  const sidebar = 224
+  const contentLeft = await page.locator('.content').evaluate(element => Math.round(element.getBoundingClientRect().left))
   const height = Math.ceil(box!.y + box!.height) + 12
   expect(height, `${name}: card ends below the viewport`).toBeLessThanOrEqual(viewport.height)
   const file = path.join(SCREENSHOT_DIR, `${name}.png`)
-  await page.screenshot({ path: file, clip: { x: sidebar, y: 0, width: viewport.width - sidebar, height } })
+  await page.screenshot({ path: file, clip: { x: contentLeft, y: 0, width: viewport.width - contentLeft, height } })
   await quantizePng(file)
 }
 

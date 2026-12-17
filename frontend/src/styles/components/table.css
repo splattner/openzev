@@ -264,7 +264,8 @@
 .page-stack thead th,
 .data-table thead th,
 .metering-point-columns {
-  padding-block: 0.55rem;
+  --focus-ring: var(--white);
+  padding-block: 0.65rem;
   border-bottom-color: var(--brand-deep);
   font-size: var(--font-size-11);
   font-weight: 650;
@@ -327,8 +328,8 @@
   border-bottom-color: transparent;
 }
 
-.page-stack tbody tr:hover > td,
-.data-table tbody tr:hover > td {
+.page-stack tbody tr:is(:hover, :has(:focus-visible)) > td,
+.data-table tbody tr:is(:hover, :has(:focus-visible)) > td {
   background: var(--surface);
 }
 
