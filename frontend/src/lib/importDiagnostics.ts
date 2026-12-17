@@ -17,6 +17,7 @@ export const importNoticeParameters: Record<string, string[]> = {
   series_unit_missing: ['tariff_type'], series_fixed_omitted: ['tariff_type', 'units'],
   source_settings_kept: ['name'], source_disabled: ['name'], source_fetch_failed: ['name'],
   source_not_fetched: ['name'], percentage_bands_replaced: ['name'],
+  duplicate_payment_reference: [],
   charge_participant_omitted: ['name'], successor_omitted: [], sources_disconnected: ['count'],
   tariff_new: [], tariff_duplicate: ['date'],
   tariff_conflict: ['name', 'field', 'existing', 'requested'], tariff_mode_conflict: ['name', 'existing', 'requested'],

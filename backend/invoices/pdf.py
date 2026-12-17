@@ -20,13 +20,15 @@ from allocation.validity import period_window
 from allocation.windows import AssignmentWindows
 from config.logging import Event
 from django.conf import settings
+from django.core.exceptions import ValidationError
 from django.core.files.base import ContentFile
 from django.template import Context, Template
 from django.template.loader import render_to_string
 from tariffs.models import TariffCategory
 
 from zev.models import QR_NAME_MAX_LENGTH
-from .document_parties import copy_for_render, template_parties
+from .document_parties import copy_for_render, draft_needs_regeneration, template_parties
+from .models import InvoiceStatus
 from .dates import format_date_value
 from .description_utils import strip_period_suffix
 from .pdf_charts import (
@@ -34,6 +36,7 @@ from .pdf_charts import (
     _build_energy_flow_svg,
     _build_hourly_profile_chart_svg,
 )
+from .payment_reference import payment_address_error, reference_scheme, validate_reference
 from .pdf_origin import rendered_pdf_name
 from .pdf_render import render_pdf
 from .pdf_stats import (
@@ -42,6 +45,7 @@ from .pdf_stats import (
     _compute_period_participant_stats,
 )
 from .pdf_translations import INVOICE_TRANSLATIONS, PRODUCER_SETTLEMENT
+from .workflow import InvoicePaymentError
 
 logger = logging.getLogger(__name__)
 
@@ -98,24 +102,21 @@ def _normalize_text(value: str | None) -> str:
     return (value or "").strip()
 
 
-def _build_qr_party(*, name: str | None, line1: str | None, postal_code: str | None, city: str | None):
-    normalized = {
-        "name": _normalize_text(name),
-        "line1": _normalize_text(line1),
-        "postal_code": _normalize_text(postal_code),
-        "city": _normalize_text(city),
-    }
-    if not all(normalized.values()):
+def _build_qr_party(block: dict, role: str, required: bool):
+    name = _qr_name(block)
+    street = _normalize_text(block.get("address_line1"))
+    postal_code = _normalize_text(block.get("postal_code"))
+    city = _normalize_text(block.get("city"))
+    error = payment_address_error(name, street, postal_code, city)
+    if error:
+        field, limit = error
+        label = field.replace("_", " ")
+        message = f"Missing {role} {label}." if not limit else f"The {role} {label} exceeds {limit} characters."
+        if required:
+            raise InvoicePaymentError(message, "payment_address", role=role, field=field, limit=limit)
         return None
 
-    return {
-        "name": normalized["name"],
-        "street": normalized["line1"],
-        "house_num": "",
-        "pcode": normalized["postal_code"],
-        "city": normalized["city"],
-        "country": "CH",
-    }
+    return {"name": name, "street": street, "house_num": "", "pcode": postal_code, "city": city, "country": "CH"}
 
 
 def _group_items_by_category(items, period_start: date, period_end: date, tr: dict):
@@ -173,34 +174,28 @@ def _qr_name(block: dict) -> str:
     return " ".join(_normalize_text(line) for line in lines if _normalize_text(line))[:QR_NAME_MAX_LENGTH].strip()
 
 
-def _build_qr_svg(invoice, issuer: dict | None = None, recipient: dict | None = None) -> str | None:
-    """Generate the Swiss QR-Rechnung SVG if IBAN and required addresses are configured.
-
-    Creditor, debtor and IBAN come from the invoice's copy
-    (``invoices.document_parties``), so the slip of an approved invoice never
-    changes with later edits.
-    """
-    if invoice.amount_due_chf <= 0:
-        # Nothing to pay: a payout, or an invoice the credit applied covers.
-        return None
-    if issuer is None or recipient is None:
-        issuer, recipient = copy_for_render(invoice)
+def _build_qr_bill(invoice, issuer, recipient):
+    """Build and validate the QR bill before approval, rendering or delivery."""
     iban = _normalize_text(issuer.get("iban")).replace(" ", "")
+    try:
+        validate_reference(invoice.reference_type, invoice.payment_reference, invoice.payment_iban)
+    except ValidationError as exc:
+        raise InvoicePaymentError("Invalid payment reference for this creditor account.", "invalid_payment_reference") from exc
+    structured = invoice.reference_type != "NON"
+    if invoice.status == InvoiceStatus.DRAFT and draft_needs_regeneration(
+        invoice, iban, issuer.get("party", ""), issuer.get("name", ""),
+    ):
+        raise InvoicePaymentError("Regenerate this draft with the current payment details.", "regenerate_invoice")
+    if not structured and reference_scheme(iban, False) == "QRR":
+        logger.warning(Event.QR_SKIPPED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
+        return None
+    if invoice.payment_reference and iban != invoice.payment_iban:
+        raise InvoicePaymentError("The invoice creditor account does not match its payment reference.", "invalid_payment_reference")
     if not iban:
         return None
 
-    creditor = _build_qr_party(
-        name=_qr_name(issuer),
-        line1=issuer.get("address_line1"),
-        postal_code=issuer.get("postal_code"),
-        city=issuer.get("city"),
-    )
-    debtor = _build_qr_party(
-        name=_qr_name(recipient),
-        line1=recipient.get("address_line1"),
-        postal_code=recipient.get("postal_code"),
-        city=recipient.get("city"),
-    )
+    creditor = _build_qr_party(issuer, "creditor", structured)
+    debtor = _build_qr_party(recipient, "debtor", structured)
     if not creditor or not debtor:
         logger.warning(Event.QR_SKIPPED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
         return None
@@ -209,16 +204,41 @@ def _build_qr_svg(invoice, issuer: dict | None = None, recipient: dict | None = 
 
     try:
         from qrbill import QRBill
-        bill = QRBill(
+        return QRBill(
             account=iban,
             creditor=creditor,
             debtor=debtor,
             amount=str(invoice.amount_due_chf),
             currency="CHF",
             language=lang,
+            reference_number=invoice.payment_reference or None,
             additional_information=invoice.invoice_number or "",
         )
+    except ValueError as exc:
+        if structured:
+            raise InvoicePaymentError("Check the payment account, reference and addresses for this QR slip.") from exc
+        logger.warning(Event.QR_SKIPPED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id}, exc_info=True)
+        return None
 
+
+def validate_issued_payment(invoice, issuer, recipient):
+    """Reject payment errors before freezing a draft or sending a stored document."""
+    if invoice.amount_due_chf > 0 and (
+        invoice.reference_type != "NON" or reference_scheme(issuer.get("iban"), False) == "QRR"
+    ):
+        _build_qr_bill(invoice, issuer, recipient)
+
+
+def _build_qr_svg(invoice, issuer: dict | None = None, recipient: dict | None = None) -> str | None:
+    """Render the payment slip from the invoice's party copies."""
+    if invoice.amount_due_chf <= 0:
+        return None
+    if issuer is None or recipient is None:
+        issuer, recipient = copy_for_render(invoice)
+    bill = _build_qr_bill(invoice, issuer, recipient)
+    if bill is None:
+        return None
+    try:
         svg_binary = io.BytesIO()
         try:
             bill.as_svg(svg_binary)
@@ -228,6 +248,8 @@ def _build_qr_svg(invoice, issuer: dict | None = None, recipient: dict | None = 
             bill.as_svg(svg_text)
             return svg_text.getvalue()
     except Exception:
+        if invoice.reference_type != "NON":
+            raise
         logger.warning(Event.QR_SKIPPED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id}, exc_info=True)
         return None
 
@@ -272,7 +294,16 @@ def _build_template_context(
         period_context.validate_for(invoice)
 
     issuer, recipient = copy_for_render(invoice)
-    qr_svg = _build_qr_svg(invoice, issuer, recipient)
+    draft_payment_warning = False
+    try:
+        qr_svg = _build_qr_svg(invoice, issuer, recipient)
+    except InvoicePaymentError as exc:
+        if invoice.status != InvoiceStatus.DRAFT or exc.details["code"] not in {"payment_address", "regenerate_invoice"}:
+            raise
+        # Approval still checks the payment data. Never hide a malformed reference.
+        logger.warning(Event.QR_SKIPPED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
+        qr_svg = None
+        draft_payment_warning = True
     items = list(invoice.items.all())
     app_settings = AppSettings.load()
 
@@ -367,6 +398,7 @@ def _build_template_context(
         # answered from the copy for templates written against the models.
         **template_parties(invoice, issuer, recipient),
         "qr_svg": qr_svg,
+        "draft_payment_warning": draft_payment_warning,
         # A short, note-free invoice can share its first page with the standard
         # QR payment part.  Larger invoices retain a separate payment page
         # so their line items can never overlap the payment slip.  The height
@@ -414,8 +446,6 @@ def _document_marking(invoice, tr) -> dict | None:
     honestly claim.  Only a document that must be read differently (not yet
     final, or void) says so.
     """
-    from .models import InvoiceStatus
-
     if invoice.status == InvoiceStatus.DRAFT:
         return {"kind": "draft", "label": tr.get("marking_draft", "Draft")}
     if invoice.status == InvoiceStatus.CANCELLED:

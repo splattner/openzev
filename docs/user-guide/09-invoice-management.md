@@ -68,9 +68,12 @@ If the community has meters but no active participant holds a current meter
 assignment, Overview links to meter assignment. Without meters, it links to
 adding one. You can still generate invoices. A missing IBAN, and a missing
 issuer or an issuer without a full address, stay visible beside normal period
-work without blocking generation: either way invoices are created without a
-QR bill. The issuer warning links to
+work without blocking generation. The setup warning links to
 [ZEV settings → People & access](02-zev-setup.md#people-and-access-tab).
+
+The approval step flags missing issuers and addresses that need correction.
+It shows up to three recipient names and counts any others. It also counts
+drafts that still use a previous bank account. Regenerate them to use the new one.
 
 The period card tells you how many billable participants still need an invoice.
 Invoice alerts appear in the matching period card: unresolved failed invoice
@@ -518,6 +521,9 @@ Click the underlined invoice number in the **Participant** column to view the in
 
 ### Invoice Detail Page
 
+Use **Copy** beside **Payment reference** to match a payment. It removes spaces
+and keeps leading zeros. In the PDF, the reference appears only on the QR slip.
+
 The detail page also offers the next invoice action: **Approve** for a draft,
 then **Send email** for an approved invoice. Only one workflow step is offered
 at a time, aligned to the right like the correction action; sent invoices keep **Mark Paid** in the payments card. While email
@@ -585,7 +591,13 @@ Approval locks an invoice and signals that it has been reviewed.
 1. Find the draft invoice in the period overview.
 2. Click **Approve** on its row (or **Approve all** for every draft in the period).
 
-The status changes from `Draft` to `Approved`. Only draft invoices can be approved.
+**Approve all** shows how many invoices were approved and explains each
+blocked draft. You can still open a draft with incomplete payment details.
+Its PDF shows a warning in place of the QR slip.
+
+- Correct missing or invalid addresses and approve again.
+- Regenerate the draft if the issuer or account behind its reference changed,
+  or if the draft has a QR-IBAN without a QR reference.
 
 ## Generating and Managing PDFs
 

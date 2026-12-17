@@ -1,6 +1,8 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useMemo, useState } from 'react'
 import { Link, Navigate, useLocation, useParams } from 'react-router-dom'
+import { groupedReference, invoiceErrorText } from '../features/invoices/paymentReference'
+import { CopyButton } from '../components/CopyButton'
 import { PageSkeleton } from '../components/PageSkeleton'
 import { useTranslation } from 'react-i18next'
 import {
@@ -54,7 +56,7 @@ export function InvoiceDetailPage() {
     })
 
     const [generating, setGenerating] = useState(false)
-    const [generateError, setGenerateError] = useState(false)
+    const [generateError, setGenerateError] = useState<string | null>(null)
     const [pdfRetryAttempt, setPdfRetryAttempt] = useState(0)
 
     // Whether the invoice has a stored PDF artifact (drives the "PDF exists?" branch).
@@ -150,13 +152,13 @@ export function InvoiceDetailPage() {
     const handleGeneratePdf = async () => {
         if (!invoiceId) return
         setGenerating(true)
-        setGenerateError(false)
+        setGenerateError(null)
         try {
             await generateInvoicePdf(invoiceId)
             // Re-fetch the invoice so the new `pdf_url` drives the embed.
             await invoiceQuery.refetch()
-        } catch {
-            setGenerateError(true)
+        } catch (error) {
+            setGenerateError(invoiceErrorText(t, error, t('pdf.generateError')))
         } finally {
             setGenerating(false)
         }
@@ -239,6 +241,15 @@ export function InvoiceDetailPage() {
                 </section>
             </div>
 
+            {inv.payment_reference && amountDueChf(inv) > 0 && (
+                <dl className="m-0">
+                    <dt id="payment-reference-label"><strong>{t('pages.invoiceDetail.paymentReference')}</strong></dt>
+                    <dd className="copy-row m-0">
+                        <code className="grouped-reference">{groupedReference(inv.payment_reference)}</code>
+                        <CopyButton labelId="payment-reference-label" value={inv.payment_reference} />
+                    </dd>
+                </dl>
+            )}
             <InvoiceAppliedCreditsCard invoice={inv} />
             {canWriteInvoice && !inv.needs_data_review && (
                 <InvoiceWorkflowAction key={inv.id} invoice={inv} canManage={canWriteInvoice} onChanged={handleInvoiceChanged} />
@@ -308,7 +319,7 @@ export function InvoiceDetailPage() {
                 ) : (
                     <div className="card pdf-missing">
                         <p className="muted m-0">
-                            {generateError ? <span className="text-error">{t('pdf.generateError')}</span> : t('pdf.noDocument')}
+                            {generateError ? <span className="text-error">{generateError}</span> : t('pdf.noDocument')}
                         </p>
                         {/* PDF generation takes a manager of the invoice's ZEV (#761). */}
                         {canWriteInvoice ? (

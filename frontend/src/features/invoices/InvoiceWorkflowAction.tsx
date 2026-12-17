@@ -5,7 +5,7 @@ import { InvoiceActionButton } from '../../components/InvoicePresentation'
 import { IssueText } from '../../components/IssueText'
 import { Notice } from '../../components/Notice'
 import { approveInvoice, sendInvoiceEmail } from '../../lib/api/invoices'
-import { formatApiError } from '../../lib/api/errors'
+import { invoiceErrorText, paymentErrorText } from './paymentReference'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { useAuth } from '../../lib/auth'
 import { useToast } from '../../lib/toast'
@@ -63,7 +63,7 @@ export function InvoiceWorkflowAction({ invoice, canManage, onChanged }: {
             pushToast(t(`pages.invoices.messages.${operation === 'approve' ? 'approved' : 'emailQueued'}`), 'success')
         },
         onError: (error, { operation, submittedScope }) => {
-            if (isCurrent(submittedScope)) pushToast(formatApiError(error, t(`pages.invoices.messages.${operation === 'approve' ? 'approveFailed' : 'sendEmailFailed'}`)), 'error')
+            if (isCurrent(submittedScope)) pushToast(invoiceErrorText(t, error, t(`pages.invoices.messages.${operation === 'approve' ? 'approveFailed' : 'sendEmailFailed'}`)), 'error')
         },
     })
     // Sent invoices already have their next action in the payments card.
@@ -72,7 +72,7 @@ export function InvoiceWorkflowAction({ invoice, canManage, onChanged }: {
     return (
         <div aria-busy={mutation.isPending || sending}>
             {delivery.hasTimedOut && <Notice tone="warning" onRetry={() => { refreshInvoice(); delivery.resumePolling() }}>{t('pages.invoices.messages.emailPollingTimeout')}</Notice>}
-            {nextAction === 'send-email' && latestLog?.status === 'failed' && !sending && !delivery.hasTimedOut && <p className="m-0"><IssueText>{t('pages.invoices.issues.delivery')}</IssueText></p>}
+            {nextAction === 'send-email' && latestLog?.status === 'failed' && !sending && !delivery.hasTimedOut && <p className="m-0"><IssueText>{paymentErrorText(t, latestLog.payment_error) ?? t('pages.invoices.issues.delivery')}</IssueText></p>}
             <div className="actions-row actions-row-end">
                 <InvoiceActionButton compact={false} action={{
                     label: t(`pages.invoices.${sending || (nextAction === 'send-email' && mutation.isPending) ? 'sending' : nextAction === 'approve' ? 'approve' : 'sendEmail'}`),

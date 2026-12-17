@@ -2,7 +2,7 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement, useEffect } from 'react'
 import { useInvoiceActions } from '../src/features/invoices/useInvoiceActions'
-import { recordPayment } from '../src/lib/api/invoices'
+import { approveAllInvoices, recordPayment } from '../src/lib/api/invoices'
 
 const pushToast = vi.fn()
 const invalidateQueries = vi.fn()
@@ -186,6 +186,19 @@ describe('useInvoiceActions hook', () => {
       root.unmount()
     })
     container.remove()
+  })
+
+  it.each([0, 2])('reports %i approvals alongside blocked drafts without a success toast', async approved => {
+    const { Harness, getResult } = createHarness()
+    act(() => root.render(createElement(Harness)))
+    const approval = getResult()!.approveAllMutation
+    const instance = mutationInstances.find(item => item.mutate === approval.mutate)!
+    const blocked = [{ invoice_number: 'INV-001', reason: 'Missing city.' }]
+    vi.mocked(approveAllInvoices).mockResolvedValueOnce({ approved, blocked })
+    const result = await approval.mutateAsync()
+    act(() => (instance.options.onSuccess as (result: unknown) => void)(result))
+    expect(pushToast).not.toHaveBeenCalled()
+    expect(result).toMatchObject({ approved, blocked })
   })
 
   it.each([

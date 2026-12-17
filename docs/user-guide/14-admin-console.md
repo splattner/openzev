@@ -428,6 +428,9 @@ On narrow screens, PDF and email editors place the field reference below the
 editor. PDF previews are shorter to keep the reference within easier reach.
 
 Open the preview PDF at 100% zoom to check the A4 layout.
+The preview omits the QR slip. To warn users when a draft has incomplete
+payment details, include `{% if draft_payment_warning %}{{ tr.draft_payment_warning }}{% endif %}`
+in custom invoice templates.
 
 The default invoice PDF includes the recipient's optional second address line.
 For custom templates, insert this after the first address line, or reset the

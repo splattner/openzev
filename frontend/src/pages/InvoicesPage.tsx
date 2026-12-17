@@ -9,6 +9,7 @@ import { InvoiceRowToolbar } from '../features/invoices/InvoiceRowToolbar'
 import { InvoiceDeleteModal } from '../features/invoices/InvoiceDeleteModal'
 import { RecordPaymentModal, type RecordPaymentValues } from '../features/invoices/RecordPaymentModal'
 import { InvoicesEmptyState } from '../features/invoices/InvoicesEmptyState'
+import { paymentErrorText } from '../features/invoices/paymentReference'
 import { useInvoiceActions } from '../features/invoices/useInvoiceActions'
 import {
     pendingInvoiceWork,
@@ -163,6 +164,8 @@ export function InvoicesContent() {
         getRowMenuItems,
         getRowWork,
         tariffProblem,
+        blockedApprovals,
+        approvedCount,
     } = useInvoiceActions({
         selectedZevId,
         period,
@@ -257,6 +260,23 @@ export function InvoicesContent() {
                             })}
                         </button>
                     </div>
+                </Notice>
+            )}
+
+            {!!blockedApprovals?.length && (
+                <Notice tone="warning">
+                    <strong>
+                        {approvedCount > 0 && t('pages.invoices.batch.approvedAll', { count: approvedCount })}{' '}
+                        {t('pages.invoices.batch.approvalBlocked', { count: blockedApprovals.length })}
+                    </strong>
+                    {blockedApprovals.map(item => (
+                        <div key={item.invoice_number}>
+                            {t('pages.invoices.batch.blockedReason', {
+                                number: item.invoice_number,
+                                reason: paymentErrorText(t, item) ?? t('pages.invoices.paymentError.invalid'),
+                            })}
+                        </div>
+                    ))}
                 </Notice>
             )}
 

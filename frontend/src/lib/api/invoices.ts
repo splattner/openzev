@@ -1,5 +1,6 @@
 import type {
   AnnualReport,
+  BatchApprovalResult,
   CorrectInvoiceResponse,
   Credit,
   CreditKind,
@@ -59,8 +60,8 @@ export async function approveAllInvoices(payload: {
   zev_id: string
   period_start: string
   period_end: string
-}): Promise<{ approved: number }> {
-  const { data } = await api.post<{ approved: number }>('/invoices/invoices/approve-all/', payload)
+}): Promise<BatchApprovalResult> {
+  const { data } = await api.post<BatchApprovalResult>('/invoices/invoices/approve-all/', payload)
   return data
 }
 

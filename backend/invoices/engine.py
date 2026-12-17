@@ -67,6 +67,7 @@ from .band_labels import band_description, translations_for as band_translations
 from .document_parties import build_issuer, build_recipient
 from .charges import CHARGE_SORT_ORDER, ChargeLine, charge_lines_by_participant
 from .models import Invoice, InvoiceItem, InvoiceStatus
+from .payment_reference import create_invoice_with_reference
 from .overlap import first_replacement_blocker, load_overlaps
 from .pricing import (
     BillableReading,
@@ -1706,7 +1707,9 @@ def generate_invoice(
     if preview:
         return Invoice(**invoice_values)
     invoice_number = zev.next_invoice_number()
-    invoice = Invoice.objects.create(invoice_number=invoice_number, **invoice_values)
+    # The batch cached its issuer before next_invoice_number refreshed the locked bank settings.
+    invoice_values["issuer"] = {**invoice_values["issuer"], "iban": zev.bank_iban, "bank_name": zev.bank_name}
+    invoice = create_invoice_with_reference(invoice_number=invoice_number, **invoice_values)
     tariffs_by_id = {tariff.pk: tariff for tariff in tariffs_list}
     bands_by_id = {
         band.pk: band
