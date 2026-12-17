@@ -2477,7 +2477,8 @@ prior readings for that community, including rows outside the new seed window.
 | `test_purge.py` | 3 | 8 | ZEV lifecycle phase 4 (§7.1b): refuses an active ZEV; a full purge deletes the ZEV and every `CASCADE` child (including both `PROTECT` relations, `Invoice` and `ExportJob`) and removes their media files from storage; `SET_NULL` rows (`AuditEvent`, `ContractIssue`, `BackupJob`) survive with their ZEV link cleared; the endpoint is admin-only, requires the exact ZEV name, refuses an active ZEV, and is audited |
 | `test_zev_id_filter.py` | 5 | 19 | ZEV narrowing and metering UUID filters on lists and detail routes |
 | `test_transfer.py` | 15 | 123 | Whole-ZEV archive shape, round-trip, rejected archives, schema parity, transfer endpoints, percentage-band/dynamic-source/party/building sections |
-| `test_geocoding.py` | 5 | 24 | Building footprint cache, warm tasks for buildings, trigger-on-save dispatches after the surrounding transaction commits, feature flag |
+| `test_geocoding.py` | 5 | 27 | Building footprint cache, warm tasks for buildings, dispatch after commit, feature flag, address-free lookup and cache failure logs including Celery |
+| `test_geocode_participants_command.py` | 2 | 6 | Building cache backfill, sanitized command errors, geocoding flag endpoint |
 | `test_iban.py` | 4 | 13 | `normalize_iban`/`is_valid_iban` vectors plus shared recipient-address validation: whitespace/case normalization, MOD-97 accept/reject, blank-means-absent, and required address completeness when an IBAN is configured |
 
 ### 16.2 Frontend

@@ -124,6 +124,10 @@ def _event_fields(record):
     code = record.__dict__.get("error_code")
     if type(code) is str and code in ERROR_CODES:
         fields["error_code"] = code
+    # Sensitive failures can report a class without attaching an exception or traceback.
+    exception_class = record.__dict__.get("exception_class")
+    if type(exception_class) is type and issubclass(exception_class, Exception):
+        fields["exception_type"] = code_name(exception_class.__name__) or "Exception"
     return {key: value for key, value in fields.items() if key not in SENSITIVE_KEYS}
 
 

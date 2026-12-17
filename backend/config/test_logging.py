@@ -54,6 +54,7 @@ class LoggingTests(SimpleTestCase):
         fields = {
             "invoice_id": pk, "generated": 2, "zev_id": CANARY, "user_id": 99,
             "request_id": CANARY, "task_id": CANARY, "password": CANARY, "error_code": CANARY,
+            "exception_class": CANARY,
             "iban": "CH123456789", "headers": {"Authorization": CANARY},
             "metadata": [{"ToKeN": CANARY}], "extra": object(), "failed": True,
             "@timestamp": CANARY, "ecs": {"version": CANARY}, "http": {"request": {"id": CANARY}},

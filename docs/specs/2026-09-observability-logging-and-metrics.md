@@ -62,6 +62,9 @@ Omit unavailable fields and empty objects, except the nginx duration fallback.
 | Booleans under `openzev` | `dry_run` for restores and `completed` for nginx requests |
 
 Only `config.logging.Event` supplies application text and typed extras.
+Geocoding warnings set `exception_class` to the exception class itself so
+`error.type` remains available without attaching an exception or traceback.
+The formatter ignores strings and instances supplied in this field.
 Share `audit.constants.SENSITIVE_KEYS` and reject all nested extras.
 Recognize Django request and security diagnostics and Celery trace templates.
 Never interpolate arguments or copy preformatted text. Exclude names, email,

@@ -2,6 +2,7 @@
 — gated by ``FeatureFlag.PARTICIPANT_GEOCODING_ENABLED`` (#796)."""
 
 import io
+import traceback
 from unittest import mock
 
 import pytest
@@ -32,7 +33,7 @@ class TestGeocodeBuildingsCommand:
         with pytest.raises(CommandError, match="disabled"):
             run("geocode_participants")
 
-    def test_warms_the_cache_for_every_addressed_participant_when_enabled(self):
+    def test_warms_the_cache_for_every_addressed_building_when_enabled(self):
         FeatureFlag.objects.update_or_create(
             name=FeatureFlag.PARTICIPANT_GEOCODING_ENABLED, defaults={"enabled": True}
         )
@@ -45,6 +46,32 @@ class TestGeocodeBuildingsCommand:
 
         warm.assert_called_once_with("Main Street 1", "8000", "Zurich")
         assert "Warmed geocoding cache for 1 building address(es)." in out
+
+    def test_warm_failure_aborts_without_printing_the_original_error(self, caplog):
+        FeatureFlag.objects.update_or_create(
+            name=FeatureFlag.PARTICIPANT_GEOCODING_ENABLED, defaults={"enabled": True}
+        )
+        building = Building.objects.create(
+            zev=factories.ZevFactory(), name="A", address_line1="Private Lane 17", postal_code="ZIP-1234", city="Testdorf"
+        )
+        error = ConnectionError("private-cache-detail https://example.invalid/?street=Private+Lane+17")
+        out, err = io.StringIO(), io.StringIO()
+        with (
+            mock.patch("zev.geocoding.cache") as backend,
+            mock.patch("urllib.request.urlopen") as lookup,
+            pytest.raises(CommandError) as failure,
+        ):
+            backend.get.side_effect = error
+            call_command("geocode_participants", stdout=out, stderr=err)
+
+        lookup.assert_not_called()
+        assert str(failure.value) == "Geocoding cache warm-up failed (ConnectionError)"
+        assert failure.value.__context__ is None
+        assert failure.value.__cause__ is None
+        assert out.getvalue() == ""
+        diagnostics = err.getvalue() + caplog.text + "".join(traceback.format_exception(failure.value))
+        for detail in (building.address_line1, building.postal_code, building.city, "https://", "private-cache-detail"):
+            assert detail not in diagnostics
 
 
 class TestParticipantGeocodingEnabledEndpoint:
