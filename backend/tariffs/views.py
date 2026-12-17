@@ -10,7 +10,7 @@ from rest_framework.exceptions import NotFound, PermissionDenied, ValidationErro
 from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from django.db import transaction
-from django.db.models import Avg, Count, IntegerField, Max, Min, OuterRef, Q, Subquery
+from django.db.models import Avg, Count, IntegerField, Max, Min, OuterRef, Q, Subquery, Value
 from django.db.models.deletion import ProtectedError
 from django.db.models.functions import Coalesce
 from django.utils import timezone
@@ -688,6 +688,10 @@ class TariffPeriodViewSet(_TariffWriteViewSet):
         )
 
 
+def _tariffs_using_source(source_id):
+    return Tariff.objects.filter(Q(dynamic_source_id=source_id) | Q(rmp_source_id=source_id))
+
+
 class DynamicTariffSourceViewSet(TariffErrorResponseMixin, viewsets.ReadOnlyModelViewSet):
     """Manage global shared sources and inspect the prices they materialize."""
 
@@ -703,28 +707,17 @@ class DynamicTariffSourceViewSet(TariffErrorResponseMixin, viewsets.ReadOnlyMode
             .annotate(total=Count("pk"))
             .values("total")
         )
-        tariff_counts = (
-            Tariff.objects.filter(dynamic_source_id=OuterRef("pk"))
-            .order_by()
-            .values("dynamic_source_id")
-            .annotate(total=Count("pk"))
-            .values("total")
-        )
-        zev_counts = (
-            Tariff.objects.filter(dynamic_source_id=OuterRef("pk"))
-            .order_by()
-            .values("dynamic_source_id")
-            .annotate(total=Count("zev_id", distinct=True))
-            .values("total")
+        # One group across both links: the same ZEV can use the reference
+        # directly on an earlier floor version and for the premium later.
+        usage = (
+            _tariffs_using_source(OuterRef("pk")).order_by()
+            .values(group=Value(1))
+            .annotate(tariff_count=Count("pk"), zev_count=Count("zev_id", distinct=True))
         )
         return DynamicTariffSource.objects.annotate(
             point_count=Coalesce(Subquery(point_counts), 0, output_field=IntegerField()),
-            linked_tariff_count=Coalesce(
-                Subquery(tariff_counts), 0, output_field=IntegerField()
-            ),
-            linked_zev_count=Coalesce(
-                Subquery(zev_counts), 0, output_field=IntegerField()
-            ),
+            linked_tariff_count=Subquery(usage.values("tariff_count")),
+            linked_zev_count=Subquery(usage.values("zev_count")),
         )
 
     def _require_admin(self, request):
@@ -739,7 +732,7 @@ class DynamicTariffSourceViewSet(TariffErrorResponseMixin, viewsets.ReadOnlyMode
     def _require_source_reader(self, request, source):
         if request.user.is_admin:
             return
-        if not source.tariffs.filter(zev_id__in=access.viewable_zev_ids(request.user)).exists():
+        if not _tariffs_using_source(source.pk).filter(zev_id__in=access.viewable_zev_ids(request.user)).exists():
             raise PermissionDenied(
                 error_detail(
                     "This price history is only available through a tariff in your ZEV.",
@@ -895,7 +888,8 @@ class DynamicTariffSourceViewSet(TariffErrorResponseMixin, viewsets.ReadOnlyMode
         # a whole quarter (or month) — the entire published history is a few
         # dozen rows — so the same volume reason to cap it does not apply.
         max_days = MAX_PRICE_HISTORY_DAYS_BY_API_VERSION.get(source.api_version, DEFAULT_MAX_PRICE_HISTORY_DAYS)
-        default_span = max_days if source.api_version == DynamicApiVersion.BFE_RMP else 6
+        # Both query dates count towards the limit.
+        default_span = max_days - 1 if source.api_version == DynamicApiVersion.BFE_RMP else 6
 
         date_to = query.validated_data.get("date_to", timezone.localdate())
         date_from = query.validated_data.get("date_from", date_to - timedelta(days=default_span))
@@ -1005,11 +999,12 @@ class DynamicTariffSourceViewSet(TariffErrorResponseMixin, viewsets.ReadOnlyMode
             },
             status=status.HTTP_409_CONFLICT,
         )
-        linked = source.tariffs.count()
+        linked = source.linked_tariff_count
         if linked:
-            zevs = source.tariffs.values("zev_id").distinct().count()
+            zevs = source.linked_zev_count
             in_use.data["detail"] = error_detail(
-                f"This source still prices {linked} tariff(s) in {zevs} community/ies. "
+                f"This source still prices {linked} {'tariff' if linked == 1 else 'tariffs'} "
+                f"in {zevs} {'community' if zevs == 1 else 'communities'}. "
                 "Repoint or remove those tariffs first.", "source_in_use",
                 tariff_count=linked, community_count=zevs,
             )
@@ -1028,9 +1023,7 @@ class DynamicTariffSourceViewSet(TariffErrorResponseMixin, viewsets.ReadOnlyMode
                     lock_sources([source.pk])
                     source.delete()
             except ProtectedError:
-                # A tariff was linked between the count above and here. Rare,
-                # but the database — not that check — is what decides, and an
-                # unhandled integrity error would surface as a 500.
+                # Django's PROTECT also catches links added after the usage count.
                 return in_use
 
         _record_tariff_event(

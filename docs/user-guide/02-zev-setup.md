@@ -328,8 +328,9 @@ Choose how often invoices are generated:
   it cannot reclaim**. Enter tariff prices net, exactly as the operator
   publishes them (this is also what the [tariff import](07-tariff-configuration.md#importing-tariffs-from-your-grid-operator)
   writes). At invoice time OpenZEV grosses up grid energy, grid fees, levies
-  and metering by the active VAT rate. Your own local (solar) energy and the
-  feed-in credit are left untouched. No VAT line appears — a non-registered
+  and metering by the active VAT rate. Your own local (solar) energy and
+  feed-in prices stay unchanged. In any tariff category, a negative feed-in
+  price charges the producer at the net rate. No VAT line appears — a non-registered
   issuer must not show one — but the amounts billed are gross, so you recover
   what the operator charged you. The folded-in VAT is recorded per invoice for
   your bookkeeping.

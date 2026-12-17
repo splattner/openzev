@@ -671,6 +671,8 @@ before locking invoices. PostgreSQL holds the locks until the transaction ends.
 3. Participant `FOR UPDATE` by primary key, excluding the related party. Refuse a missing or archived recipient before changing any existing invoice.
 4. The community's billing-input advisory lock, shared with SDAT/CSV writes and reading deletions, before reading prices or metering inputs ([ADR 0041](../adr/0041-billing-input-advisory-lock.md)).
 5. Overlapping invoice rows `FOR UPDATE`, ordered by primary key, before checking their status or deleting them. Approval uses the same invoice-row lock.
+6. Applicable dynamic sources in primary-key order, using PostgreSQL `FOR NO KEY UPDATE` ([ADR 0019](../adr/0019-frozen-dynamic-price-evidence.md)).
+7. The ZEV row `FOR NO KEY UPDATE` to allocate the invoice number.
 
 A calculation preview checks the same recipient without locking it. It takes
 only locks 2 and 4 so it prices the same readings whose intervals it validates.
@@ -906,8 +908,8 @@ both sources. Each row freezes the source, tariff UUID and the
 intersection of invoice and tariff validity as a `period_window` (Swiss
 midnights, stored as UTC instants; rows written before ADR 0026 keep their
 UTC-midnight windows and stay valid protected ranges). These rows survive tariff edits
-and use `PROTECT` on the source. Storage and clearing take the same source-row
-locks before checking retained evidence. Drafts protect prices; cancelled
+and use `PROTECT` on the source. Storage and clearing lock the same source
+rows `FOR UPDATE` before checking retained evidence. Drafts protect prices; cancelled
 invoices no longer protect points but still retain the source row. Applicable
 windows are conservative, including tariffs that produced no line items.
 Invalid dynamic configurations reuse `Tariff._dynamic_source_errors()` and
@@ -1316,9 +1318,10 @@ are gross. The VAT thus folded in is summed into `Invoice.embedded_vat_chf`
 for the operator's own records (annual statement, bookkeeping); it is never
 shown on the participant invoice.
 
-A tariff **bears input VAT** (`tariffs.pricing.bears_input_vat`) when its category is `grid_fees`, `levies` or
-`metering`, or its category is `energy` and its `energy_type` is `grid`. Local
-(solar) energy and feed-in in the `energy` category keep their entered prices.
+`tariffs.pricing.bears_input_vat` excludes per-kWh and percentage feed-in
+tariffs in every category. Negative export rates charge the producer at the
+net price. Otherwise `grid_fees`, `levies`, `metering` and grid `energy` bear
+input VAT. Fixed and shared fees follow this rule even with a stale feed-in type.
 
 **Percentage tariffs under `inclusive`** (#1173). A `percentage_of_energy` tariff
 means "x % of what the participant would otherwise pay for grid power". Under
@@ -2124,13 +2127,13 @@ communities, series renaming and version planning (§3.1).
 | `ProducerCreditVatNotRegisteredTests`, `ProducerCreditVatInclusiveTests` (2 tests each) | Null base, zero charged VAT, local and feed-in credits settle at entered prices. Only `inclusive` grosses the fee and records embedded VAT |
 | `InvoiceSeededVatHistoryTests` (5 tests, seeded via the real migration function) | `registered` 2023 → VAT 0.77/total 10.77 and 2024 → 0.81/10.81 on CHF 10.00 net; `inclusive` 2023/2024 gross 10.77/10.81 with embedded 0.77/0.81 and zero explicit VAT; cross-year period ending 2024 uses `0.0810` for the whole invoice; `not_registered` ignores seeds (10.00, null embedded); pre-2018 periods use the zero fallback in `registered` and `inclusive` |
 
-### Backend (`tariffs/test_pricing.py`) — pricing rules (§4.4, 16 tests)
+### Backend (`tariffs/test_pricing.py`) — pricing rules (§4.4, 18 tests)
 
 | Test class | Validates |
 |---|---|
 | `TestActivity` (3) | `is_active` both ends inclusive, open end never expires; `is_active_during` counts a one-day overlap at either end |
 | `TestVatRate` (3) | `invoice_vat_rate` and `daily_vat_rate` across the 2023/2024 change; 0 when no rate is in force |
-| `TestInputVat` (3) | `bears_input_vat` classifier (grid energy, grid fees, levies and metering bear VAT; local energy and feed-in do not); `with_input_vat` grosses only a bearing tariff; `percentage_base` net for a bearing percentage tariff, gross otherwise |
+| `TestInputVat` (5) | Input VAT by category and energy type, including the feed-in exception and fixed and shared fees with a stale feed-in type. `with_input_vat` grosses only a bearing tariff. `percentage_base` takes the net base for a bearing percentage tariff and the gross base otherwise. |
 | `TestPriceAt` (7) | dynamic price raised to the floor; negative price stands without one; a gap is `None`; a dynamic tariff needs its series; a static tariff priced by its band, `0` without one; a `band=None` the caller passed is not resolved again |
 
 ### Backend (`zev/tests.py`) — VAT-mode validation

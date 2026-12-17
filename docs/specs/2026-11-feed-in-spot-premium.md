@@ -192,6 +192,10 @@ BFE and the cited tariffs quote net prices (S11, S13, S21, S27). In `inclusive` 
 
 ESTV distinguishes the energy-law ZEV from the taxable entity. A taxable community's domestic electricity sale to the DSO is taxable at the standard rate. Example 3 describes a producer's supply to the community and separate supplies between the community and the DSO (S29). Check who contracts, sells and receives each credit and each party's VAT status. The example does not decide every agency or pass-through arrangement. Producer-side VAT remains unmodelled. The settlement confirmation cannot establish tax treatment.
 
+In `inclusive` mode this holds in every tariff category, including when a
+negative rate turns the line into a charge. For `registered` mode, see the
+[billing spec §4.8](2026-03-tariffs-and-billing-engine.md#48-vat-resolution).
+
 ## 7. Integration points
 
 ### 7.1 Tariff fields and API
@@ -231,6 +235,7 @@ New market-price links require an enabled feed-in source (`market_source_disable
 | `invoices/engine.py:InvoiceGenerationContext.dynamic_series` | Caches the second (BFE) source |
 | `invoices/engine.py:preflight_invoice_generation`, `invoices/readiness.py` | Check both sources, the operator declaration and the resolution of all community readings contributing during premium validity. Readiness preserves the date ranges and reports `detail_data.price_issues` ([dynamic tariff spec](2026-09-dynamic-tariffs.md) §9.3). An HKN add-on cannot hide a gap. |
 | `tariffs/dynamic/evidence.py:record_invoice_evidence` | Write one row per source: `dynamic_source` and, in premium mode, `rmp_source` |
+| `tariffs/views.py:DynamicTariffSourceViewSet` | Count links through either field for tariff usage, distinct community usage and deletion checks. View access to a linked ZEV permits reading history for both sources. |
 | `invoices/models.py:InvoiceDynamicSourceEvidence` | Widen `unique_invoice_dynamic_tariff_evidence` from `(invoice, tariff_id_snapshot)` to `(invoice, tariff_id_snapshot, source)`, with a migration. Existing rows already satisfy it; the transfer archive already carries one entry per row with its source |
 | `tariffs/dynamic/services.py:tariff_has_dynamic_billing_evidence` and its callers in `TariffSerializer` and `TariffViewSet.perform_destroy` | Also check `rmp_source`, so a billed premium tariff refuses a change of `rmp_source` (`billed_source_change`) and deletion |
 | `tariffs/dynamic/pricing.py:PERIOD_PUBLISHED_API_VERSIONS` | Include `bfe_market_price`, so displays anchor on the last covered day as for `bfe_rmp` (BFE spec §9) |
@@ -365,7 +370,7 @@ Encode §10 as fixtures with exact figures:
 |---|---|
 | Premium added | #1, #4: `rate = spot + premium`; `local_sale_feed_in_chf` uses the same rate |
 | Premium lifts negative spot | #2: `rate = 0.00590` |
-| Negative final rate | #3: `rate = −0.02085`, invoice line is a charge |
+| Negative final rate | #3 alone yields a CHF 0.07 charge at `rate = −0.02085`. Even under `levies` in `inclusive` mode, embedded VAT is zero. |
 | Quarter boundary | #4 carries the Q1 premium; #5: `rate = 0.08870` (Q2) |
 | Zero premium | #6, #7: `rate = spot` |
 | Invoice across Q1→Q2 | One line group, total `0.19` (unrounded `0.194118000`) |
@@ -374,8 +379,9 @@ Encode §10 as fixtures with exact figures:
 | Premium source validation | Accept a `bfe_market_price` source and the S7 quarterly source; reject a VSE feed-in source on `dynamic_source` and a monthly `bfe_rmp` source of the same technology on `rmp_source`, each with a field error |
 | Quarterly RMP coverage | A price point that covers the reading timestamp but spans only one month triggers `quarterly_rmp_missing` |
 | Market-price links | Reject disabled links on create, relink, restore and copy. Retain a disabled link on correction and bill from stored prices. Reject conflicting floor overrides (§7.1) |
-| Official market-price source (Phase C) | A `bfe_market_price` source whose URL is not BFE's publication is rejected on `dynamic_source` |
-| Quarter coverage on import (Phase C) | A market-price file missing one interval of a quarter stores nothing for that quarter and fails the fetch; a complete quarter with a DST change is stored |
+| Reference source usage | Floor and premium versions in one ZEV count as two tariffs and one ZEV. A viewer can read history through a reference link. An unrelated manager gets 403. A reference link alone blocks deletion with `source_in_use`. |
+| Official market-price source | A `bfe_market_price` source whose URL is not BFE's publication is rejected on `dynamic_source` |
+| Quarter coverage on import | A market-price file missing one interval of a quarter stores nothing for that quarter and fails the fetch; a complete quarter with a DST change is stored |
 | Displayed rate period | A displayed rate pairs market price and RMP of the same quarter; a pending quarter shows the previous quarter's rate labelled with that quarter |
 | Missing RMP vs. missing market price | Each refused with its own code |
 | Settlement declaration | Refuse missing or false confirmation at save, on import, in readiness, preflight and generation. Copies require renewed confirmation. Switching to floor clears it. |

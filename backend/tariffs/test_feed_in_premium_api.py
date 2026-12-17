@@ -17,6 +17,7 @@ from tariffs.dynamic.models import DynamicTariffSource
 from tariffs.models import BillingMode, EnergyType, FeedInPricingMode, FeedInRole, Tariff, TariffCategory
 from testing import factories
 from testing.feed_in import feed_in_tariff, make_premium_sources, make_source, reference_source, static_feed_in
+from zev.models import ZevAccessGrant, ZevAccessRole
 
 pytestmark = pytest.mark.django_db
 
@@ -137,6 +138,51 @@ def test_premium_fields_are_written_through_the_tariff_api(sources, admin_client
     updated = admin_client.patch(url, {**change, "minimum_price_chf_per_kwh": "0.12000"}, format="json")
     assert updated.status_code == 200, updated.data
     assert updated.json()["rmp_source"] == str(hydro.pk)
+
+
+def test_reference_usage_combines_floor_and_premium_versions_without_counting_a_zev_twice(
+    sources, admin_client, zev,
+):
+    market, reference = sources
+    feed_in_tariff(*sources, zev=zev, premium=False, valid_from=date(2026, 1, 1), valid_to=date(2026, 12, 31))
+    feed_in_tariff(*sources, zev=zev)
+    feed_in_tariff(*sources)
+
+    response = admin_client.get("/api/v1/tariffs/dynamic-sources/")
+
+    assert response.status_code == 200
+    counts = {
+        row["id"]: (row["linked_tariff_count"], row["linked_zev_count"])
+        for row in response.json()["results"]
+    }
+    assert counts[str(reference.pk)] == (3, 2)
+    assert counts[str(market.pk)] == (2, 2)
+
+
+def test_reference_history_requires_access_to_a_linked_zev(premium_tariff, owner_client, owner_user, zev):
+    # The account manages another ZEV, so it can list sources but cannot
+    # see this one's prices until it can view the tariff using it.
+    url = f"/api/v1/tariffs/dynamic-sources/{premium_tariff.rmp_source_id}/prices/"
+    assert owner_client.get(url).status_code == 403
+    ZevAccessGrant.objects.create(zev=premium_tariff.zev, user=owner_user, role=ZevAccessRole.VIEWER)
+
+    response = owner_client.get(url)
+
+    assert response.status_code == 200, response.data
+    assert response.json()["source"] == str(premium_tariff.rmp_source_id)
+
+
+def test_a_reference_used_only_by_a_premium_is_reported_in_use_on_delete(premium_tariff, admin_client):
+    reference = premium_tariff.rmp_source
+    response = admin_client.delete(
+        f"/api/v1/tariffs/dynamic-sources/{reference.pk}/", {"confirmation": reference.label},
+    )
+
+    assert response.status_code == 409
+    error = response.json()["validation_errors"][0]
+    assert error["code"] == "source_in_use"
+    assert error["params"] == {"tariff_count": 1, "community_count": 1}
+    assert DynamicTariffSource.objects.filter(pk=reference.pk).exists()
 
 
 def test_billed_premium_tariff_keeps_its_reference_source(premium_tariff, admin_client):

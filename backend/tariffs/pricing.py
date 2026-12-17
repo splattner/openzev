@@ -14,7 +14,7 @@ from accounts.models import VatRate
 from allocation.validity import civil_date, period_start_dt
 from allocation.validity import is_active_during as is_active_during
 from tariffs.dynamic.models import DynamicPricePoint
-from tariffs.models import EnergyType, FeedInPricingMode, Tariff, TariffCategory, TariffPeriod
+from tariffs.models import BillingMode, EnergyType, FeedInPricingMode, Tariff, TariffCategory, TariffPeriod
 from tariffs.periods import resolve_band
 
 _ONE = Decimal("1")
@@ -63,6 +63,11 @@ _VAT_BEARING_CATEGORIES = frozenset({
 
 def bears_input_vat(tariff: Tariff) -> bool:
     """Whether this tariff's cost reaches an unregistered ZEV carrying VAT (ADR 0016)."""
+    # Negative export rates still settle at net. Fees can retain a stale energy type.
+    if tariff.energy_type == EnergyType.FEED_IN and tariff.billing_mode in (
+        BillingMode.ENERGY, BillingMode.PERCENTAGE_OF_ENERGY,
+    ):
+        return False
     if tariff.category in _VAT_BEARING_CATEGORIES:
         return True
     if tariff.category == TariffCategory.ENERGY:

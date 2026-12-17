@@ -85,10 +85,11 @@ Use **New source** in the empty list to add the first source. Once a source
 exists, the same action appears above the table. If any fetch failed, a count
 appears above the affected list. The table lists every
 source with its protocol version, billed component/product, current fetch
-status, last fetch time, stored point count, and how many tariffs/ZEVs
-reuse it.
-Click **Platform usage** to sort by the combined number of tariff and
-community links, largest first; equal totals keep their existing order.
+status, last fetch time, stored point count and usage. **Platform usage**
+counts every tariff version that uses the source, including those that use
+it as a quarterly reference price. Each community counts once, even when
+several versions use the same source. Click the column heading to sort by
+the combined count, largest first.
 
 From a tariff's details, **Manage source in platform admin**
 opens this tab filtered to that source. **Show all sources** returns to the
