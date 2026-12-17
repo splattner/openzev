@@ -224,7 +224,7 @@ describe('InvoiceDataReviewNotice', () => {
 
 })
 
-describe('readiness data_corrections step', () => {
+describe('readiness steps', () => {
     const t = vi.fn((key: string) => key) as never
 
     it('maps the review_data_corrections action back to its step', () => {
@@ -248,6 +248,18 @@ describe('readiness data_corrections step', () => {
         }
         expect(stepDetailText(step, t)).toBe('pages.dashboard.cockpit.stepDetails.correctionsWarn')
         expect(t).toHaveBeenCalledWith('pages.dashboard.cockpit.stepDetails.correctionsWarn', { count: 2, invoices: 'INV-1, INV-2' })
+    })
+
+    it('identifies each cause of incomplete tariff pricing without losing the day count', () => {
+        const step: ReadinessStep = {
+            key: 'tariffs', status: 'warn', count: 2, total: 30,
+            detail_data: { price_issues: ['premium_reading_resolution', 'quarterly_rmp_missing'] },
+        }
+        const prefix = 'pages.dashboard.cockpit.stepDetails.'
+        expect(stepDetailText(step, t)).toBe([
+            'tariffPricingWarn', 'priceIssues.premium_reading_resolution', 'priceIssues.quarterly_rmp_missing',
+        ].map(key => prefix + key).join(' '))
+        expect(t).toHaveBeenCalledWith(prefix + 'tariffPricingWarn', { days: 2, total: 30 })
     })
 
     it('stays silent unless the step warns', () => {

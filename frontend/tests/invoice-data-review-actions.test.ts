@@ -159,6 +159,20 @@ describe('invoice correction resolution', () => {
         expect(JSON.parse(container.querySelector('output')!.textContent!).pathname).toBe('/metering/imports')
     })
 
+    it.each([
+        ['premium_reading_resolution', 'premiumReadingResolution', 'pages.invoices.messages.importReadings', '/metering/imports'],
+        ['premium_settlement_required', 'premiumSettlementRequired', 'pages.invoices.emptyState.tariffsAction', '/tariffs'],
+    ])('opens the right recovery page for %s in the invoice community', async (code, message, action, path) => {
+        api.preview.mockRejectedValue({ isAxiosError: true, response: { data: { code, tariff_name: 'Feed-in' } } })
+        const { container } = await mount()
+        expect(container.textContent).toContain(`pages.invoices.messages.${message}`)
+        expect(button('pages.invoices.dataReview.replace', container).disabled).toBe(true)
+        await click(button(action, container))
+        expect(setSelectedZevId).toHaveBeenCalledExactlyOnceWith(base.zev)
+        expect(JSON.parse(container.querySelector('output')!.textContent!).pathname).toBe(path)
+        expect(api.replace).not.toHaveBeenCalled()
+    })
+
     it('says a quarter waits for BFE’s reference price, and still offers the tariffs', async () => {
         const missingAt = '2027-03-31T22:00:00Z'
         api.preview.mockRejectedValue({ isAxiosError: true, response: { data: {

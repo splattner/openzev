@@ -51,6 +51,8 @@ function source(overrides: Partial<DynamicTariffSource> = {}): DynamicTariffSour
     api_version: 'v1_0_5',
     tariff_type: 'grid',
     tariff_name: 'vario',
+    enabled: true,
+    empty_on_not_found: false,
     last_fetch_status: 'ok',
     last_fetch_at: '2026-09-11T12:00:00Z',
     last_success_at: '2026-09-11T12:00:00Z',
@@ -109,6 +111,13 @@ describe('dynamicSourceOptions', () => {
 
 describe('statutory premium sources (SPEC-2026-feed-in-spot-premium §7.1)', () => {
   const quarterly = (tariff_name: string) => source({ api_version: 'bfe_rmp', tariff_type: 'feed_in', url: BFE_RMP_URLS.quarterly, tariff_name })
+
+  it('offers a disabled market source only to the tariff that already links it', () => {
+    const disabled = source({ api_version: 'bfe_market_price', tariff_type: 'feed_in', enabled: false })
+    expect(dynamicSourceOptions([disabled])).toEqual([])
+    expect(dynamicSourceOptions([disabled], 'feed_in', disabled.id)).toEqual([disabled])
+    expect(isMarketPriceSource(source({ api_version: 'bfe_market_price', tariff_type: 'grid' }))).toBe(false)
+  })
 
   it('prices the premium only from BFE’s market price', () => {
     expect(isMarketPriceSource(source({ api_version: 'bfe_market_price', tariff_type: 'feed_in' }))).toBe(true)

@@ -12,60 +12,30 @@ from django.core.exceptions import ValidationError
 
 from invoices.models import InvoiceDynamicSourceEvidence
 from tariffs.dynamic.adapters import DynamicApiVersion
-from tariffs.dynamic.bfe_rmp import QUARTERLY_URL
 from tariffs.dynamic.models import DynamicTariffSource
 from tariffs.models import BillingMode, EnergyType, FeedInPricingMode, FeedInRole, Tariff, TariffCategory
 from testing import factories
+from testing.feed_in import feed_in_tariff, make_premium_sources, make_source, reference_source, static_feed_in
 
 pytestmark = pytest.mark.django_db
 
 MONTHLY_URL = "https://www.bfe-ogd.ch/ogd60_rmp_monatspreise.csv"
 
 
-def make_source(**fields) -> DynamicTariffSource:
-    return DynamicTariffSource.objects.create(**{"label": "Price source", **fields})
-
-
-def reference_source(technology="pv", url=QUARTERLY_URL) -> DynamicTariffSource:
-    return make_source(
-        api_version=DynamicApiVersion.BFE_RMP, tariff_type=EnergyType.FEED_IN,
-        url=url, tariff_name=technology,
-    )
-
-
 @pytest.fixture
 def sources():
-    market = DynamicTariffSource(
-        label="Synthetic BFE day-ahead prices", url="https://example.invalid/bfe-market-prices",
-        api_version=DynamicApiVersion.BFE_MARKET_PRICE, tariff_type=EnergyType.FEED_IN, enabled=False,
+    return make_premium_sources()
+
+
+def test_tariff_cannot_move_outside_the_managed_communities(zev, owner_client):
+    tariff = static_feed_in(zev)
+    response = owner_client.patch(
+        f"/api/v1/tariffs/tariffs/{tariff.pk}/", {"zev": str(factories.ZevFactory().pk)}, format="json",
     )
-    # Only the BFE importer (Phase C) may create this source; tests bypass the gate.
-    DynamicTariffSource.objects.bulk_create([market])
-    return market, reference_source()
-
-
-def feed_in_tariff(market, reference, *, premium=True, **fields) -> Tariff:
-    pricing = (
-        {"dynamic_source": market, "feed_in_pricing_mode": FeedInPricingMode.STATUTORY_PREMIUM,
-         "rmp_source": reference}
-        if premium
-        # A transitional plant (Art. 80c EnV): the quarterly reference with a floor.
-        else {"dynamic_source": reference}
-    )
-    return Tariff.objects.create(**{
-        "name": "Export", "category": TariffCategory.ENERGY,
-        "billing_mode": BillingMode.ENERGY, "energy_type": EnergyType.FEED_IN, "valid_from": date(2027, 1, 1),
-        "minimum_price_chf_per_kwh": Decimal("0.06000"), **pricing, **fields,
-        "zev": fields.get("zev") or factories.ZevFactory(),
-    })
-
-
-def static_feed_in(zev, name="HKN", *, valid_from=date(2027, 1, 1), role=FeedInRole.BASE, **fields) -> Tariff:
-    """A fixed-price feed-in tariff; its price bands do not matter to these checks."""
-    return Tariff.objects.create(
-        zev=zev, name=name, category=TariffCategory.ENERGY, billing_mode=BillingMode.ENERGY,
-        energy_type=EnergyType.FEED_IN, valid_from=valid_from, feed_in_role=role, **fields,
-    )
+    assert response.status_code == 400, response.data
+    assert "zev" in response.data
+    tariff.refresh_from_db()
+    assert tariff.zev == zev
 
 
 @pytest.fixture
@@ -125,6 +95,18 @@ def test_market_price_source_waits_for_the_bfe_importer():
     assert error.value.error_dict["api_version"][0].code == "bfe_market_price_unavailable"
 
 
+@pytest.mark.parametrize("endpoint", ["", "discover/"])
+def test_manual_market_price_setup_stays_unavailable(admin_client, endpoint):
+    response = admin_client.post(f"/api/v1/tariffs/dynamic-sources/{endpoint}", {
+        "label": "Unsupported source", "url": "https://example.invalid/",
+        "api_version": DynamicApiVersion.BFE_MARKET_PRICE, "tariff_type": EnergyType.FEED_IN,
+    }, format="json")
+
+    assert response.status_code == 400, response.data
+    assert ("api_version", "bfe_market_price_unavailable") in error_codes(response)
+    assert not DynamicTariffSource.objects.filter(api_version=DynamicApiVersion.BFE_MARKET_PRICE).exists()
+
+
 def test_premium_fields_are_written_through_the_tariff_api(sources, admin_client):
     market, reference = sources
     created = admin_client.post("/api/v1/tariffs/tariffs/", {
@@ -133,10 +115,12 @@ def test_premium_fields_are_written_through_the_tariff_api(sources, admin_client
         "energy_type": EnergyType.FEED_IN, "valid_from": "2027-01-01",
         "dynamic_source": str(market.pk), "feed_in_pricing_mode": FeedInPricingMode.STATUTORY_PREMIUM,
         "rmp_source": str(reference.pk), "minimum_price_chf_per_kwh": "0.06000",
+        "feed_in_settlement_confirmed": True,
     }, format="json")
 
     assert created.status_code == 201, created.data
     body = created.json()
+    assert body["feed_in_settlement_confirmed"] is True
     assert (body["feed_in_pricing_mode"], body["rmp_source"], body["minimum_price_chf_per_kwh"]) == (
         FeedInPricingMode.STATUTORY_PREMIUM, str(reference.pk), "0.06000",
     )
@@ -144,9 +128,12 @@ def test_premium_fields_are_written_through_the_tariff_api(sources, admin_client
     # The reference series is the plant's technology setting; until a premium
     # is billed, correcting it is an ordinary edit.
     hydro = reference_source("wasserkraft")
-    updated = admin_client.patch(
-        f"/api/v1/tariffs/tariffs/{body['id']}/", {"rmp_source": str(hydro.pk)}, format="json",
-    )
+    url = f"/api/v1/tariffs/tariffs/{body['id']}/"
+    change = {"rmp_source": str(hydro.pk), "feed_in_settlement_confirmed": True}
+    incomplete = admin_client.patch(url, change, format="json")
+    assert incomplete.status_code == 400, incomplete.data
+    assert ("minimum_price_chf_per_kwh", "premium_minimum_required") in error_codes(incomplete)
+    updated = admin_client.patch(url, {**change, "minimum_price_chf_per_kwh": "0.12000"}, format="json")
     assert updated.status_code == 200, updated.data
     assert updated.json()["rmp_source"] == str(hydro.pk)
 
@@ -190,6 +177,8 @@ def test_tariff_copy_keeps_its_feed_in_pricing(sources, admin_client, premium, a
     # A duplicate is a second base remuneration, so a premium one must start after its source ends.
     tariff = feed_in_tariff(*sources, premium=premium, valid_to=date(2027, 3, 31) if action == "duplicate" else None)
 
+    if premium:
+        data = {**data, "feed_in_settlement_confirmed": True}
     response = admin_client.post(f"/api/v1/tariffs/tariffs/{tariff.pk}/{action}/", data, format="json")
 
     assert response.status_code == 201, response.data
@@ -197,6 +186,45 @@ def test_tariff_copy_keeps_its_feed_in_pricing(sources, admin_client, premium, a
     assert (body["feed_in_pricing_mode"], body["rmp_source"], body["minimum_price_chf_per_kwh"]) == (
         tariff.feed_in_pricing_mode, str(tariff.rmp_source_id) if premium else None, minimum,
     )
+
+
+@pytest.mark.parametrize("action", ["new-version", "duplicate"])
+@pytest.mark.parametrize("banded", [False, True])
+def test_switch_to_premium_on_a_copy_keeps_the_predecessor_prices(sources, admin_client, action, banded):
+    market, reference = sources
+    end = date(2027, 3, 31) if action == "duplicate" else None
+    if banded:
+        original = static_feed_in(factories.ZevFactory(), name="Export", valid_to=end)
+        factories.TariffPeriodFactory(tariff=original)
+    else:
+        original = feed_in_tariff(*sources, premium=False, valid_to=end)
+
+    payload = {
+        "name": "Another export tariff", "valid_from": "2027-04-01",
+        "feed_in_pricing_mode": "statutory_premium", "minimum_price_chf_per_kwh": "0.06000",
+        "rmp_source": str(reference.pk), "dynamic_source": str(market.pk), "feed_in_settlement_confirmed": True,
+    }
+    url = f"/api/v1/tariffs/tariffs/{original.pk}/{action}/"
+    incomplete = {key: value for key, value in payload.items() if key != "minimum_price_chf_per_kwh"}
+    refused = admin_client.post(url, incomplete, format="json")
+    assert refused.status_code == 400, refused.data
+    assert ("minimum_price_chf_per_kwh", "premium_minimum_required") in error_codes(refused)
+    invalid = admin_client.post(url, {**payload, "dynamic_source": str(reference.pk)}, format="json")
+    assert invalid.status_code == 400, invalid.data
+    assert ("dynamic_source", "premium_market_source") in error_codes(invalid)
+    original.refresh_from_db()
+    assert original.valid_to == end
+
+    response = admin_client.post(url, payload, format="json")
+    assert response.status_code == 201, response.data
+    premium = Tariff.objects.get(pk=response.data["id"])
+    assert (premium.dynamic_source, premium.rmp_source) == (market, reference)
+    assert not premium.periods.exists()
+    original.refresh_from_db()
+    assert original.valid_to == date(2027, 3, 31)
+    assert original.feed_in_pricing_mode == FeedInPricingMode.FLOOR
+    assert original.dynamic_source == (None if banded else reference)
+    assert original.periods.exists() == banded
 
 
 @pytest.mark.parametrize(("sent", "role"), [
@@ -330,3 +358,103 @@ def test_copied_add_on_beside_a_premium_tariff_stays_an_add_on(premium_tariff, a
     assert claimed.status_code == 400, claimed.data
     assert ("valid_from", "premium_base_overlap") in error_codes(claimed)
 
+
+def test_premium_create_requires_an_explicit_community_settlement(sources, admin_client):
+    market, reference = sources
+    response = admin_client.post("/api/v1/tariffs/tariffs/", {
+        "zev": str(factories.ZevFactory().pk), "name": "Direct DSO payments",
+        "category": TariffCategory.ENERGY, "billing_mode": BillingMode.ENERGY,
+        "energy_type": EnergyType.FEED_IN, "valid_from": "2027-01-01",
+        "dynamic_source": str(market.pk), "feed_in_pricing_mode": FeedInPricingMode.STATUTORY_PREMIUM,
+        "rmp_source": str(reference.pk), "minimum_price_chf_per_kwh": "0.06000",
+    }, format="json")
+
+    assert response.status_code == 400, response.data
+    assert ("feed_in_settlement_confirmed", "premium_settlement_required") in error_codes(response)
+
+
+@pytest.mark.parametrize("action", ["new-version", "duplicate", "edit"])
+def test_premium_writes_must_reconfirm_settlement(premium_tariff, admin_client, action):
+    url = f"/api/v1/tariffs/tariffs/{premium_tariff.pk}/"
+    if action == "edit":
+        response = admin_client.patch(url, {"minimum_price_chf_per_kwh": "0.03000"}, format="json")
+    else:
+        data = {"valid_from": "2027-04-01"}
+        if action == "duplicate":
+            data["name"] = "Other"
+        response = admin_client.post(f"{url}{action}/", data, format="json")
+    assert response.status_code == 400, response.data
+    assert ("feed_in_settlement_confirmed", "premium_settlement_required") in error_codes(response)
+    premium_tariff.refresh_from_db()
+    assert premium_tariff.valid_to is None
+    assert premium_tariff.minimum_price_chf_per_kwh == Decimal("0.06000")
+
+
+def test_leaving_premium_mode_discards_the_confirmation(premium_tariff, admin_client):
+    url = f"/api/v1/tariffs/tariffs/{premium_tariff.pk}/"
+    response = admin_client.patch(url, {"feed_in_pricing_mode": "floor", "rmp_source": None}, format="json")
+    assert response.status_code == 200, response.data
+    assert response.json()["feed_in_settlement_confirmed"] is False
+
+
+def test_disabled_market_source_cannot_be_linked_on_create_or_update(sources, admin_client, zev):
+    market, reference = sources
+    DynamicTariffSource.objects.filter(pk=market.pk).update(enabled=False)
+    pricing = {
+        "dynamic_source": str(market.pk), "feed_in_pricing_mode": "statutory_premium",
+        "rmp_source": str(reference.pk), "minimum_price_chf_per_kwh": "0.06000",
+        "feed_in_settlement_confirmed": True,
+    }
+    url = "/api/v1/tariffs/tariffs/"
+    created = admin_client.post(url, {
+        "zev": str(zev.pk), "name": "Export", "billing_mode": "energy", "energy_type": "feed_in",
+        "valid_from": "2027-01-01", **pricing,
+    }, format="json")
+    assert created.status_code == 400, created.data
+    assert ("dynamic_source", "market_source_disabled") in error_codes(created)
+
+    tariff = static_feed_in(zev)
+    updated = admin_client.patch(f"{url}{tariff.pk}/", pricing, format="json")
+    assert updated.status_code == 400, updated.data
+    assert ("dynamic_source", "market_source_disabled") in error_codes(updated)
+    tariff.refresh_from_db()
+    assert tariff.dynamic_source_id is None
+
+
+def test_correction_can_keep_a_disabled_market_source(premium_tariff, admin_client):
+    market_id = premium_tariff.dynamic_source_id
+    DynamicTariffSource.objects.filter(pk=market_id).update(enabled=False)
+    response = admin_client.patch(f"/api/v1/tariffs/tariffs/{premium_tariff.pk}/", {
+        "dynamic_source": str(market_id), "notes": "Correction", "feed_in_settlement_confirmed": True,
+    }, format="json")
+    assert response.status_code == 200, response.data
+    assert response.json()["dynamic_source"] == str(market_id)
+
+
+@pytest.mark.parametrize("action", ["new-version", "duplicate"])
+@pytest.mark.parametrize("premium", [True, False])
+def test_disabled_market_source_cannot_be_inherited_on_a_copy(sources, admin_client, action, premium):
+    end = date(2027, 3, 31) if action == "duplicate" else None
+    original = feed_in_tariff(*sources, valid_to=end, premium=premium, dynamic_source=sources[0])
+    DynamicTariffSource.objects.filter(pk=original.dynamic_source_id).update(enabled=False)
+    response = admin_client.post(f"/api/v1/tariffs/tariffs/{original.pk}/{action}/", {
+        "valid_from": "2027-04-01", "name": "Another export", "feed_in_settlement_confirmed": True,
+    }, format="json")
+    assert response.status_code == 400, response.data
+    assert ("dynamic_source", "market_source_disabled") in error_codes(response)
+    original.refresh_from_db()
+    assert original.valid_to == end
+
+
+@pytest.mark.parametrize("action", ["new-version", "duplicate"])
+def test_floor_copy_rejects_a_different_price_source(sources, admin_client, action):
+    market, reference = sources
+    original = feed_in_tariff(*sources, premium=False)
+    response = admin_client.post(f"/api/v1/tariffs/tariffs/{original.pk}/{action}/", {
+        "valid_from": "2027-04-01", "name": "Another export", "dynamic_source": str(market.pk),
+    }, format="json")
+    assert response.status_code == 400, response.data
+    assert ("dynamic_source", "floor_source_inherited") in error_codes(response)
+    original.refresh_from_db()
+    assert original.valid_to is None
+    assert original.dynamic_source_id == reference.pk

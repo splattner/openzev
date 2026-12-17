@@ -257,11 +257,16 @@ No new endpoints. Changed shapes:
   and the URL follows from the series. When opened from a
   [statutory premium](2026-11-feed-in-spot-premium.md) tariff or version,
   the inline form fixes the series to quarterly BFE reference prices and
-  offers only solar (PV) and hydropower.
+  offers the missing solar (PV) and hydropower references. A refresh keeps
+  the selection in an open draft. A failed load offers a retry. A disabled
+  quarterly reference stays selectable with a warning about automatic refresh.
 - The tariff form shows a **minimum price** field when a feed-in tariff has a
   dynamic source selected. The schedule and duplicate forms carry it over.
   In premium mode the field is labelled **Statutory minimum** and requires
-  a positive amount.
+  a positive amount. Entering premium mode or switching reference technology
+  clears the suggested amount, an optional calculator suggests it from the
+  installation's capacity, and a common premium requires the settlement
+  declaration ([feed-in premium spec](2026-11-feed-in-spot-premium.md) §6.1).
 - Zod checks required sources and a finite positive premium minimum.
   The server verifies source identities. The payload mapper clears the
   floor for anything that is not a dynamic feed-in tariff, so a value left

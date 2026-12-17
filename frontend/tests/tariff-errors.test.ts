@@ -357,8 +357,11 @@ it.each(['de', 'en', 'fr', 'it'])('shares fetch codes and parameter rules with t
 it.each(['de', 'en', 'fr', 'it'])('localizes statutory premium and feed-in role codes in %s', language => {
   const t = translations.getFixedT(language)
   for (const [code, field, key] of [
+    ['premium_settlement_required', 'feed_in_settlement_confirmed', 'premiumSettlementRequired'],
     ['premium_feed_in_only', 'feed_in_pricing_mode', 'premiumFeedInOnly'],
     ['premium_market_source', 'dynamic_source', 'premiumMarketSource'],
+    ['market_source_disabled', 'dynamic_source', 'marketSourceDisabled'],
+    ['floor_source_inherited', 'dynamic_source', 'floorSourceInherited'],
     ['premium_minimum_required', 'minimum_price_chf_per_kwh', 'premiumMinimumRequired'],
     ['premium_quarterly_source', 'rmp_source', 'premiumQuarterlySource'],
     ['rmp_source_mode', 'rmp_source', 'rmpSourceMode'],
@@ -388,6 +391,7 @@ it('names the premium fields when the server reports an unknown problem on them'
     ['feed_in_pricing_mode', 'pages.tariffs.form.feedInPricingMode'],
     ['rmp_source', 'pages.tariffs.form.rmpSource'],
     ['feed_in_role', 'pages.tariffs.form.feedInRole'],
+    ['feed_in_settlement_confirmed', 'pages.tariffs.form.settlementConfirmation'],
   ]) {
     expect(formatTariffError(codedResponse([coded('future_code', field)]), 'fallback', t))
       .toBe(`${t(label)}: Arbitrarily reworded server diagnostic.`)

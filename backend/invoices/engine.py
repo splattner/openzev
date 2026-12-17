@@ -471,6 +471,14 @@ def _load_tariff_series(tariff, load_series):
     return load(tariff.dynamic_source_id), load(tariff.rmp_source_id) if tariff.rmp_source_id else None
 
 
+class PremiumReadingResolutionError(DynamicTariffError):
+    code = "premium_reading_resolution"
+
+
+class PremiumSettlementRequiredError(DynamicTariffError):
+    code = "premium_settlement_required"
+
+
 class QuarterlyRmpMissingError(DynamicTariffError):
     """A premium needs BFE's reference price for the whole quarter; never assume none."""
 
@@ -481,7 +489,7 @@ class QuarterlyRmpMissingError(DynamicTariffError):
         self.missing_at = missing_at
         super().__init__(tariff=tariff, message=(
             f'"{tariff.name}" has no BFE reference price for the quarter containing '
-            f"{missing_at.isoformat()}. Bill after BFE publishes it."
+            f"{missing_at.isoformat()}. Check publication and refresh the reference source."
         ))
 
     def as_dict(self) -> dict:
@@ -490,6 +498,10 @@ class QuarterlyRmpMissingError(DynamicTariffError):
 
 def _validate_dynamic_tariff(tariff):
     errors = tariff._dynamic_source_errors() | tariff._feed_in_premium_errors()
+    if "feed_in_settlement_confirmed" in errors:
+        raise PremiumSettlementRequiredError(
+            tariff=tariff, message=errors["feed_in_settlement_confirmed"].messages[0],
+        )
     if errors:
         raise DynamicTariffError(
             tariff=tariff,
@@ -509,7 +521,7 @@ def _validate_premium_meter_resolution(tariff, period_start, period_end, resolut
         readings = community_allocation_readings(tariff.zev_id, *period_window(start, end))
         if not readings.exclude(resolution=ReadingResolution.FIFTEEN_MIN).exists():
             return
-    raise DynamicTariffError(
+    raise PremiumReadingResolutionError(
         tariff=tariff, message=f'"{tariff.name}": premium billing requires 15-minute readings.',
     )
 

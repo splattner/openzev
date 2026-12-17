@@ -190,6 +190,8 @@ describe('useInvoiceActions hook', () => {
 
   it.each([
     ['dynamic_price_gap', 'dynamicPriceGap'],
+    ['premium_reading_resolution', 'premiumReadingResolution'],
+    ['premium_settlement_required', 'premiumSettlementRequired'],
     ['quarterly_rmp_missing', 'quarterlyRmpMissing'],
     ['invalid_dynamic_tariff', 'invalidDynamicTariff'],
     ['dynamic_reading_price_change', 'dynamicReadingPriceChange'],
@@ -202,6 +204,8 @@ describe('useInvoiceActions hook', () => {
       const fields: Record<string, Record<string, string>> = {
         dynamic_price_gap: { missing_at: '2026-05-01T00:15:00Z' },
         quarterly_rmp_missing: { missing_at: '2027-03-31T22:00:00Z' },
+        premium_reading_resolution: {},
+        premium_settlement_required: {},
         invalid_dynamic_tariff: {},
         dynamic_reading_price_change: { reading_at: '2026-05-01T00:00:00Z', price_changed_at: '2026-05-01T00:15:00Z' },
         dynamic_reading_interval_invalid: { reading_at: '2026-05-01T00:00:00Z', reason: 'outside_billing_window' },
@@ -213,7 +217,7 @@ describe('useInvoiceActions hook', () => {
         const onError = instance.options.onError as (error: unknown) => void
         act(() => onError(error))
         expect(getResult()!.tariffProblem?.message).toBe(`pages.invoices.messages.${message}`)
-        const destination = code === 'dynamic_reading_price_change' ? '/metering/imports'
+        const destination = ['dynamic_reading_price_change', 'premium_reading_resolution'].includes(code) ? '/metering/imports'
           : code === 'dynamic_reading_interval_invalid' ? undefined : '/tariffs'
         expect(getResult()!.tariffProblem?.action?.to).toBe(destination)
         expect(pushToast).not.toHaveBeenCalled()

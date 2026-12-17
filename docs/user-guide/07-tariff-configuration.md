@@ -312,6 +312,13 @@ be empty. For that kind of source the window ends at the last fully published
 day instead of at today; the reference dates beside the figure say which
 period it covers.
 
+For [feed-in with a statutory premium](#feed-in-with-a-statutory-premium),
+read the quarter and dates beside the average. The average covers one
+quarter within the tariff's validity and includes that quarter's premium.
+Price history shows the market prices before the premium. The invoice
+uses the amount actually exported in each interval, so the realised rate
+can differ from the time-weighted average on the Tariffs page.
+
 For a percentage tariff, the base uses grid tariffs and prices at today, clamped
 to the displayed version's validity. A historical percentage version therefore
 uses its historical base, not the latest average of an ongoing grid tariff.
@@ -332,8 +339,9 @@ interval has no price, refresh the source or wait for the provider to publish
 the missing prices. If finer readings are unavailable, use an applicable
 tariff compatible with your readings.
 
-Tariff readiness checks whether prices are available. Invoice generation
-also checks whether those prices can be applied to your readings.
+Tariff readiness checks price coverage. For a statutory premium it also
+checks the settlement confirmation and the reading intervals. Invoice
+generation checks the price for each reading.
 OpenZEV checks the unrounded energy shares before it queues a batch.
 Even when total production matches consumption, a participant can have
 a small grid share that needs a price but rounds to zero on the invoice.
@@ -341,10 +349,10 @@ A missing feed-in price blocks billing only if a participant exports energy.
 
 ### Feed-in at the BFE reference market price
 
-Many operators pay feed-in remuneration as **the greater of** a minimum price
-they guarantee **or** the federal reference market price for the period. Since
-1 January 2026 that is also the statutory default when nothing else is agreed
-(Art. 15 EnG/EnV, reference price per Art. 15 EnFV).
+Use this model if your operator pays **the greater of** a guaranteed minimum
+and the federal reference market price for the period. Check the product and
+effective date in your agreement. For a 15-minute market price with a
+quarterly premium, see [Feed-in with a statutory premium](#feed-in-with-a-statutory-premium).
 
 Set this up in two parts:
 
@@ -378,9 +386,20 @@ guaranteed minimum.
 
 ### Feed-in with a statutory premium
 
-The **Pricing model** choice appears only when OpenZEV has a BFE market
-price source. Adding a BFE
-*reference* market price alone leaves the choice hidden.
+> **Preview.** Premium pricing will be available once OpenZEV can import
+> BFE’s 15-minute market prices and the settlement has been verified.
+
+Use the agreed tariff if the grid operator and producer have set a rate.
+The 2027 statutory fallback uses the market price at export. Existing
+installations without a smart meter keep the
+[quarterly reference price with a minimum](#feed-in-at-the-bfe-reference-market-price)
+until the meter is installed, at the latest through 31 December 2027.
+
+**First check who receives the payment.** Use this tariff only if the grid
+operator has agreed to pay the ZEV, the same technology and minimum apply
+to every installation covered, and the producers agree to how OpenZEV
+divides the credit. If the operator pays a producer directly, crediting
+that export here would pay the producer twice.
 
 With **Market price plus statutory premium**, each 15-minute interval earns
 its own market price plus the same premium per kWh throughout the quarter.
@@ -395,12 +414,33 @@ statutory minimum.
 3. Under **BFE reference market price (quarterly)**, choose **Solar (PV)** or
    **Hydropower** for your plant. If the technology is missing, choose
    **Add quarterly reference**, enter a display label, select the
-   technology and save. OpenZEV selects the quarterly reference for you.
-4. Enter the plant's **Statutory minimum (CHF/kWh)**, set the validity dates
-   and save. Switching back to **Fetched price, optional minimum** clears
-   the quarterly reference and keeps the amount as a price floor.
+   technology and save.
+4. Enter the verified **Statutory minimum (CHF/kWh)** directly or use the
+   optional calculator below. Switching to premium pricing clears any
+   contractual floor. Check the suggested amount against the grid operator's
+   terms and adjust it if needed.
+5. Set the dates and confirm the agreement before each save, including
+   edits, copies and new versions. Changing the minimum or a source clears
+   the checkbox.
 
 ![Example solar feed-in tariff with a BFE market price, quarterly solar reference and statutory minimum](screenshots/07h-tariff-feed-in-premium.png)
+
+**Calculating the minimum.** Check each recognised installation separately
+before applying a common rate. OpenZEV saves only the minimum, to five
+decimal places.
+
+| Installation | What to enter | Suggested minimum in CHF/kWh |
+|---|---|---|
+| Solar below 30 kWp | Front-side DC peak capacity in kWp | 0.06000 |
+| Solar from 30 to below 150 kWp | The same DC capacity and whether the installation uses any of its production | With self-consumption, 1.80 divided by kWp. For full export, 0.06200 |
+| Hydropower below 150 kW | Average gross mechanical power in kW | 0.12000 |
+
+For example, a 70 kWp solar installation with self-consumption gives
+CHF 0.02571/kWh. At 150 kW or more the calculator rejects premium pricing.
+For the market price alone, choose **Fetched price, optional minimum**,
+select the market price source and leave the minimum blank. Switching to
+this model clears the quarterly reference. A minimum left in the field acts
+as a price floor.
 
 A premium tariff pays the **Base remuneration**. End the previous base
 tariff the day before the new one starts.
@@ -408,7 +448,7 @@ tariff the day before the new one starts.
 #### Add a fixed supplement for exported electricity
 
 For a separate payment such as guarantees of origin (HKN), create one tariff
-per supplement. It can run alongside the base tariff.
+per supplement. It can run alongside the base tariff. Check whether the supplement applies to every interval, including those with negative prices, before using a flat rate.
 
 1. Choose **New Tariff**, give it a distinct name such as **HKN**, and select
    **By energy (kWh)** and **Feed-in**.
@@ -434,11 +474,24 @@ It cannot express a percentage of the feed-in payment.
 
 #### Changing and billing a premium tariff
 
-**Schedule price change** and **Duplicate** keep the original market price
-source. You can create a missing quarterly reference in either form.
-For billing, the community needs 15-minute readings and both price series.
-If invoice generation reports a missing quarterly reference, try again once
-BFE has published the price for the indicated quarter and OpenZEV has fetched it.
+Use **Schedule price change** to switch from fixed rates or an operator
+price on the agreed date. Select the market price and quarterly reference
+for the new version. Earlier prices stay unchanged. **Duplicate** leaves
+the original active, so end the original base tariff before the copy starts.
+Switching back to **Fetched price, optional minimum** restores the original
+bands or source. Check the floor, especially if the same market source
+remains selected.
+
+A correction can keep a disabled market source. For a new version or
+duplicate, select an active source or ask your platform administrator for
+help. A disabled quarterly reference keeps its stored prices and stops
+refreshing automatically.
+
+For billing, import the original 15-minute consumption and production
+readings for the entire ZEV, including meters without an assignment that
+contribute to the community totals. Both prices must be available before
+billing. See [invoice readiness](09-invoice-management.md#billing-work-by-period-overview)
+for missing prices or readings.
 
 ### Operating a price source (administrators)
 
@@ -800,8 +853,9 @@ Local Energy                                    ← one tariff, three versions
 
 1. Click the tariff to open its detail pane, then click **Schedule price change**
 2. Enter the date the new prices take effect (defaults to today)
-3. Adjust the prices (pre-filled from the current version); the form says what
-   will apply from that date
+3. Adjust the prices pre-filled from the current version. If you switch to
+   [feed-in with a statutory premium](#feed-in-with-a-statutory-premium),
+   choose the BFE sources and enter the applicable minimum.
 4. Click **Schedule price change**
 
 OpenZEV **closes the previous version automatically** on the day before, so the

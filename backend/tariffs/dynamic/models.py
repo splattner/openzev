@@ -25,7 +25,7 @@ from django.db import models
 from .adapters import DynamicApiVersion, DynamicRequestMode
 from .bfe_rmp import TARIFF_TYPES as BFE_RMP_TARIFF_TYPES
 from .bfe_rmp import TECHNOLOGIES as BFE_RMP_TECHNOLOGIES
-from .protocol import V2_PRODUCT_REQUIRED
+from .protocol import BFE_MARKET_PRICE_UNAVAILABLE, V2_PRODUCT_REQUIRED
 from .vse_v1 import TARIFF_TYPES as V1_TARIFF_TYPES
 from .vse_v2 import TARIFF_TYPES as V2_TARIFF_TYPES
 
@@ -144,10 +144,7 @@ class DynamicTariffSource(models.Model):
     def clean(self):
         errors = {}
         if self.api_version == DynamicApiVersion.BFE_MARKET_PRICE:
-            errors["api_version"] = model_error(
-                "BFE day-ahead price import is not supported yet.",
-                "bfe_market_price_unavailable",
-            )
+            errors["api_version"] = model_error(*BFE_MARKET_PRICE_UNAVAILABLE)
         # An older unnamed v2 source may be disabled, but cannot be created or
         # re-enabled. Fetching also refuses it, including manual refreshes.
         if (self.api_version == DynamicApiVersion.V2_0_0 and not self.tariff_name.strip()

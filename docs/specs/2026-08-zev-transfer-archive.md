@@ -117,7 +117,18 @@ commit — a failed audit must not cause a duplicate import on client retry).
 
 ## 6. Archive format (`backend/zev/transfer/schema.py`)
 
-`FORMAT_VERSION = 13`, `SUPPORTED_FORMAT_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}`.
+`FORMAT_VERSION = 14`, `SUPPORTED_FORMAT_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}`.
+Version 14 adds the boolean `feed_in_settlement_confirmed` to `TARIFF_FIELDS`.
+The declaration belongs to the transferred tariff version. Without it the model
+defaults to false. Floor tariffs still import and clear any confirmation.
+A premium tariff missing confirmation fails tariff validation, including one
+from a legacy archive. Confirm the agreement in the source ZEV and export again.
+To recover billing history separately, import participants and invoices without
+tariffs. The destination must already have the BFE market-price source (§6).
+`DynamicTariffTransferTests` covers invoice recovery with both evidence rows
+even when market refresh is disabled, the format 13 ordinary tariff import and
+premium refusal, and the format 14 round trip.
+
 Version 13 adds `feed_in_role` (`base` or `add_on`) to `TARIFF_FIELDS`; older
 archives import every tariff as `base`. Tariff validation, including the
 statutory-premium base-overlap guard, runs on import, so a premium tariff
@@ -382,8 +393,10 @@ deterministic on both sides, so nothing needs to be stored twice.
 
 Both the tariff's `dynamic_source` and its quarterly `rmp_source` match on
 `(url, api_version, tariff_type, tariff_name)`. A premium tariff uses the
-destination's existing BFE day-ahead source. Until the official importer
-is available, restoring an archive cannot create that source.
+destination's existing, enabled BFE day-ahead source
+([premium spec §7.1](2026-11-feed-in-spot-premium.md)). A disabled source
+still supports invoice-only restoration. Until the official importer is
+available, restoring an archive cannot create that source.
 Existing sources retain their settings; descriptor mismatches are logged and
 returned as nonfatal `warnings: string[]`. Disabled or failing reused sources
 also produce warnings. The frontend keeps these visible in the import result
@@ -748,8 +761,8 @@ bad row rolls everything back). `SchemaParityTests` gains `SUPPLEMENTARY_SOURCE_
 
 ### Backend — `backend/zev/test_transfer_invoice_pdfs.py`
 
-`FormatVersionTests`: `FORMAT_VERSION == 13`; `SUPPORTED_FORMAT_VERSIONS ==
-{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13}`; `invoice_pdfs` is a known section depending on `invoices`.
+`FormatVersionTests`: `FORMAT_VERSION == 14`; `SUPPORTED_FORMAT_VERSIONS ==
+{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14}`; `invoice_pdfs` is a known section depending on `invoices`.
 `MemberNamingTests`: `pdf_member_name` is deterministic and collision-safe
 (same construction as reading member names), stays under `invoices/pdf/`.
 `RoundTripTests`: a PDF travels when `invoice_pdfs` is selected and does not

@@ -493,7 +493,7 @@ def premium_invoice_inputs():
     )
     market = DynamicTariffSource(
         label="Synthetic BFE day-ahead prices", url="https://example.invalid/bfe-market-prices",
-        api_version=DynamicApiVersion.BFE_MARKET_PRICE, tariff_type=EnergyType.FEED_IN, enabled=False,
+        api_version=DynamicApiVersion.BFE_MARKET_PRICE, tariff_type=EnergyType.FEED_IN, enabled=True,
     )
     # Only the BFE importer (Phase C) may create this source; tests bypass the gate.
     DynamicTariffSource.objects.bulk_create([market])
@@ -519,14 +519,19 @@ def premium_invoice_inputs():
         )
     tariff = dynamic_tariff(
         participant.zev, market, category=TariffCategory.ENERGY,
+        feed_in_settlement_confirmed=True,
         energy_type=EnergyType.FEED_IN, feed_in_pricing_mode=FeedInPricingMode.STATUTORY_PREMIUM,
         rmp_source=rmp, minimum_price_chf_per_kwh=Decimal("0.06000"),
     )
     return participant, tariff
 
 
-def test_statutory_premium_reproduces_the_spec_and_retains_both_sources(premium_invoice_inputs):
+@pytest.mark.parametrize("enabled", [True, False])
+def test_statutory_premium_reproduces_the_spec_and_retains_both_sources(premium_invoice_inputs, enabled):
     participant, tariff = premium_invoice_inputs
+    if not enabled:
+        DynamicTariffSource.objects.filter(pk=tariff.dynamic_source_id).update(enabled=False)
+        tariff.refresh_from_db()
     resolver = TariffResolver([tariff], InvoiceGenerationContext.build(participant.zev, *PERIOD))
     for reading in SPEC_READINGS:
         assert resolver.price_at(tariff, reading.ts, reading_resolution=ReadingResolution.FIFTEEN_MIN) == (Decimal(reading.rate), None)
@@ -563,6 +568,18 @@ def test_quarterly_reference_must_cover_the_quarter(premium_invoice_inputs, path
 
 
 @pytest.mark.parametrize("path", BILLING_PATHS)
+def test_unconfirmed_settlement_blocks_existing_premium_tariff(premium_invoice_inputs, path):
+    participant, tariff = premium_invoice_inputs
+    Tariff.objects.filter(pk=tariff.pk).update(feed_in_settlement_confirmed=False)
+
+    with pytest.raises(DynamicTariffError) as error:
+        bill(path, participant)
+
+    assert error.value.as_dict()["code"] == "premium_settlement_required"
+    assert not participant.invoices.exists()
+
+
+@pytest.mark.parametrize("path", BILLING_PATHS)
 def test_market_price_must_cover_the_whole_reading(premium_invoice_inputs, path):
     participant, tariff = premium_invoice_inputs
     timestamp = SPEC_READINGS[0].ts
@@ -593,9 +610,42 @@ def test_coarse_reading_in_the_community_totals_blocks_premium_billing(premium_i
         # ADR 0013: an unassigned meter still feeds the community totals.
         unheld_hourly_reading(participant.zev, MeteringPointType.PRODUCTION, ReadingDirection.OUT)
 
-    with pytest.raises(DynamicTariffError, match="15-minute readings"):
+    with pytest.raises(DynamicTariffError, match="15-minute readings") as error:
         bill(path, participant)
 
+    assert error.value.as_dict()["code"] == "premium_reading_resolution"
+    assert not participant.invoices.exists()
+
+
+@pytest.mark.parametrize("path", ["generate", "generate-all"])
+@pytest.mark.parametrize("code", [
+    "premium_reading_resolution", "premium_settlement_required", "quarterly_rmp_missing", "dynamic_price_gap",
+])
+def test_premium_api_distinguishes_readings_and_each_missing_series(premium_invoice_inputs, admin_client, path, code):
+    participant, tariff = premium_invoice_inputs
+    if code == "premium_reading_resolution":
+        unheld_hourly_reading(participant.zev, MeteringPointType.PRODUCTION, ReadingDirection.OUT)
+    elif code == "premium_settlement_required":
+        Tariff.objects.filter(pk=tariff.pk).update(feed_in_settlement_confirmed=False)
+    elif code == "quarterly_rmp_missing":
+        tariff.rmp_source.points.all().delete()
+    else:
+        tariff.dynamic_source.points.all().delete()
+
+    payload = {"period_start": PERIOD[0].isoformat(), "period_end": PERIOD[1].isoformat()}
+    if path == "generate":
+        payload["participant_id"] = str(participant.pk)
+    else:
+        payload["zev_id"] = str(participant.zev_id)
+    response = admin_client.post(f"/api/v1/invoices/invoices/{path}/", payload, format="json")
+
+    assert response.status_code == 409, response.data
+    assert response.data["code"] == code
+    assert response.data["tariff_name"] == tariff.name
+    source_id = tariff.rmp_source_id if code == "quarterly_rmp_missing" else tariff.dynamic_source_id
+    assert response.data["source_id"] == str(source_id)
+    if code in {"quarterly_rmp_missing", "dynamic_price_gap"}:
+        assert datetime.fromisoformat(response.data["missing_at"]) == SPEC_READINGS[0].ts
     assert not participant.invoices.exists()
 
 

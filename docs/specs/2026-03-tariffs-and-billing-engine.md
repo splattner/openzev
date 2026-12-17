@@ -161,10 +161,21 @@ The check covers fixed-fee modes too.  It previously applied only to
 `energy` and `percentage_of_energy`, so a duplicated monthly fee was charged
 twice unguarded.
 
-`Tariff.save()` runs `full_clean()` inside the write transaction. PostgreSQL
-serializes same-name and base feed-in overlap checks per community
-([feed-in premium spec §6.1](2026-11-feed-in-spot-premium.md)).
-The serializer and version actions return conflicts as HTTP 400.
+`Tariff.save()` runs `full_clean()` inside the write transaction. On PostgreSQL
+it first takes a per-community advisory lock (`lock_tariff_writes`, after a
+`FOR KEY SHARE` on the ZEV row; ADR 0038), so concurrent saves in the same
+community run in sequence without blocking invoice numbering. The second save
+checks for both same-name and base feed-in overlaps
+([feed-in premium spec §6.1](2026-11-feed-in-spot-premium.md)) against the
+committed result. On SQLite the lock is a no-op. `TariffSerializer` saves
+through the same path and returns a conflict as HTTP 400.
+For edits, deletions, new versions, duplicates and series renames, `TariffViewSet`
+takes the same lock before it rereads the source, refreshes write access and
+uses the committed series to plan changes. A move locks both communities in
+primary-key order. PUT and PATCH resolve and authorize a supplied destination
+first, then validate the full payload once against the reloaded row. The
+response includes concurrent changes to omitted fields. Price-band API
+writes use the same locks and recheck the parent before validating bands.
 
 ### 3.1.2 Dynamic tariffs
 
@@ -180,9 +191,17 @@ Only what this spec's own algorithm needs to know:
 - Tariff create, update, and response fields include `feed_in_pricing_mode`
   (`floor` by default or `statutory_premium`) and nullable `rmp_source` (source
   UUID). Premium mode requires a positive minimum, a reserved BFE day-ahead
-  source and the quarterly PV or hydropower reference series. Tariff version
-  and duplication carry the mode, reference source and minimum in both modes. Public market-price
-  source configuration awaits the official importer (#804).
+  source and the quarterly PV or hydropower reference series. See the
+  [premium spec §7.1](2026-11-feed-in-spot-premium.md) for source eligibility,
+  inheritance and the production gate.
+- `feed_in_settlement_confirmed` is a boolean defaulting to false. Every
+  premium create, update, version or duplicate must affirm the agreement
+  for this ZEV to receive and distribute one common premium
+  (`premium_settlement_required`). Other modes clear the flag. A new
+  quarterly reference requires an explicit minimum. Premium copies accept
+  a BFE market source in `dynamic_source` and leave the original price
+  bands on the predecessor. The tariff API never carries confirmation
+  over to an edit or copy.
 - `feed_in_role` (`base` by default, or `add_on` for a supplement such as HKN,
   §4.5.2) is accepted only on feed-in energy tariffs (`add_on_feed_in_only`)
   and never on a premium tariff (`premium_add_on`). Version and duplication
@@ -871,6 +890,9 @@ during the premium tariff’s validity: consumption-meter imports and
 production-meter exports of every ZEV meter, assigned or not (ADR 0013).
 The period's resolution set answers this check for a full-period tariff or
 when all readings are quarter-hourly. Otherwise the tariff window is checked.
+Coarse readings yield `premium_reading_resolution`. A premium tariff without confirmed settlement
+yields `premium_settlement_required`, including an older record whose
+declaration defaults to false. Both abort generation and batch preflight.
 
 Generation records `InvoiceDynamicSourceEvidence` for each price source of
 every applicable dynamic tariff before committing. Premium tariffs retain
@@ -1494,8 +1516,10 @@ effective write capability, including for admins.
 For a feed-in energy tariff, the tariff form and the schedule/duplicate form
 also carry the statutory premium's pricing model, quarterly BFE reference price,
 statutory minimum and remuneration type (`feed_in_pricing_mode`, `rmp_source`,
-`minimum_price_chf_per_kwh`, `feed_in_role`). These controls stay hidden until a
-`bfe_market_price` source exists; their visibility, source filtering and payloads
+`minimum_price_chf_per_kwh`, `feed_in_role`). Both forms also offer a
+capacity-based minimum suggestion and require a fresh settlement declaration
+(`feed_in_settlement_confirmed`) in premium mode. The first switch to premium
+requires a `bfe_market_price` source. Visibility, filtering and payloads
 are specified in the [feed-in premium spec](2026-11-feed-in-spot-premium.md) §7.2,
 and their validation codes are translated like every other tariff code below.
 
@@ -2071,9 +2095,9 @@ values after refusal.
 | `test_allows_the_same_name_in_consecutive_windows` | §3.1: seasonal versioning with the old window closed |
 | `test_rejects_overlapping_fixed_fees_with_the_same_name` | §3.1: the check covers fixed-fee modes, not only energy modes |
 
-`tariffs/test_tariff_save_concurrency.py` (1, PostgreSQL only):
-`test_a_base_feed_in_tariff_saved_concurrently_waits_for_the_premium_tariff`
-covers the [feed-in overlap and lock ordering guarantees](2026-11-feed-in-spot-premium.md) (§6.1).
+`tariffs/test_tariff_save_concurrency.py` (9 PostgreSQL cases) covers invoice
+numbering, base overlap, concurrent PATCH and band writes, moves between
+communities, series renaming and version planning (§3.1).
 
 ### Backend (`invoices/test_engine_edge_cases.py`) — VAT modes (§4.8)
 

@@ -68,6 +68,7 @@ describe('tariff form mapping', () => {
       feed_in_pricing_mode: 'floor',
       rmp_source: null,
       feed_in_role: 'base',
+      feed_in_settlement_confirmed: false,
     })
     // Not a percentage tariff at all, so the field is absent, not null.
     expect(payload).not.toHaveProperty('initial_percentage')
@@ -372,6 +373,7 @@ describe('tariff form mapping: statutory premium and feed-in role (SPEC-2026-fee
     energy_type: 'feed_in',
     dynamic_source: 'bfe-market',
     feed_in_pricing_mode: 'statutory_premium',
+    feed_in_settlement_confirmed: true,
     rmp_source: 'rmp-pv',
     minimum_price_chf_per_kwh: '0.06000',
   }
@@ -386,9 +388,10 @@ describe('tariff form mapping: statutory premium and feed-in role (SPEC-2026-fee
       fixed_price_chf: null, valid_from: '2027-01-01', valid_to: null, notes: '',
       dynamic_source: 'bfe-market', minimum_price_chf_per_kwh: '0.06000',
     } as unknown as Tariff
-    const tariff: Tariff = { ...older, feed_in_pricing_mode: 'statutory_premium', rmp_source: 'rmp-pv', feed_in_role: 'base' }
+    const tariff: Tariff = { ...older, feed_in_settlement_confirmed: true, feed_in_pricing_mode: 'statutory_premium', rmp_source: 'rmp-pv', feed_in_role: 'base' }
 
     expect(mapTariffToFormValues(tariff)).toMatchObject({
+      feed_in_settlement_confirmed: false,
       feed_in_pricing_mode: 'statutory_premium', rmp_source: 'rmp-pv', feed_in_role: 'base',
     })
     // A response without the fields reads as the defaults.
@@ -398,6 +401,7 @@ describe('tariff form mapping: statutory premium and feed-in role (SPEC-2026-fee
   it('sends the premium with its sources and minimum, always as the base remuneration', () => {
     expect(mapTariffFormValuesToInput({ ...premium, feed_in_role: 'add_on' }, 'z-1')).toMatchObject({
       dynamic_source: 'bfe-market',
+      feed_in_settlement_confirmed: true,
       feed_in_pricing_mode: 'statutory_premium',
       rmp_source: 'rmp-pv',
       minimum_price_chf_per_kwh: '0.06000',
@@ -407,6 +411,7 @@ describe('tariff form mapping: statutory premium and feed-in role (SPEC-2026-fee
 
   it('clears the reference price in floor mode', () => {
     expect(mapTariffFormValuesToInput({ ...premium, feed_in_pricing_mode: 'floor' }, 'z-1')).toMatchObject({
+      feed_in_settlement_confirmed: false,
       dynamic_source: 'bfe-market', feed_in_pricing_mode: 'floor', rmp_source: null, minimum_price_chf_per_kwh: '0.06000',
     })
   })
@@ -442,6 +447,8 @@ describe('tariff form mapping: statutory premium and feed-in role (SPEC-2026-fee
       return result.success ? [] : result.error.issues.map((issue) => issue.path.join('.')).sort()
     }
     expect(issues(premium)).toEqual([])
+    expect(issues({ ...premium, feed_in_settlement_confirmed: false })).toEqual(['feed_in_settlement_confirmed'])
+    expect(issues({ ...premium, minimum_price_chf_per_kwh: '0.00000' })).toEqual(['minimum_price_chf_per_kwh'])
     expect(issues({ ...premium, dynamic_source: '', rmp_source: '', minimum_price_chf_per_kwh: '' }))
       .toEqual(['dynamic_source', 'minimum_price_chf_per_kwh', 'rmp_source'])
     expect(issues({ ...premium, feed_in_pricing_mode: 'floor', rmp_source: '', minimum_price_chf_per_kwh: '' })).toEqual([])

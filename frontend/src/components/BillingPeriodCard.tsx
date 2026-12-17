@@ -38,11 +38,18 @@ export function BillingPeriodCard({ entry }: { entry: PeriodCardEntry }) {
         && warnings.length === 0 && primary?.status !== 'warn'
     const invoicesUrl = `/billing/invoices?period_start=${period.start}&period_end=${period.end}`
     const destination = primary?.link || alerts[0]?.link || invoicesUrl
-    const actionLabel = primary?.link && readiness
-        ? primary.key === 'approved' || primary.key === 'charges' ? t('pages.overview.cards.reviewInvoices')
-            : t(`pages.dashboard.cockpit.nextActionLabels.${readiness.next_action}`)
-        : alerts.length ? overdue ? t('pages.overview.cards.viewPayments') : t('pages.overview.cards.reviewDelivery')
-            : t('pages.billingPeriods.openInvoices')
+    function actionLabel() {
+        if (primary?.link && readiness) {
+            const issues = primary.detail_data?.price_issues
+            if (issues?.includes('premium_reading_resolution')) return t('pages.invoices.messages.importReadings')
+            if (issues?.length) return t('pages.invoices.emptyState.tariffsAction')
+            if (primary.key === 'approved' || primary.key === 'charges') return t('pages.overview.cards.reviewInvoices')
+            return t(`pages.dashboard.cockpit.nextActionLabels.${readiness.next_action}`)
+        }
+        if (overdue) return t('pages.overview.cards.viewPayments')
+        if (alerts.length) return t('pages.overview.cards.reviewDelivery')
+        return t('pages.billingPeriods.openInvoices')
+    }
     const detail = primary ? stepDetailText(primary, t) : null
     const detailSteps = period.ended === false ? [] : (readiness?.steps ?? []).filter(
         (step) => step !== primary && !warnings.includes(step),
@@ -75,7 +82,7 @@ export function BillingPeriodCard({ entry }: { entry: PeriodCardEntry }) {
                 ))}
             </div>
             <Link className={`button button-${emphasizeAction ? 'primary' : 'secondary'}`} to={destination} aria-describedby={rangeId}>
-                {actionLabel}
+                {actionLabel()}
             </Link>
             <footer>
                 {(pendingSteps.length > 0 || alerts.length > 0 || (primary?.key === 'paid' && overdue > 0)) && (

@@ -74,7 +74,7 @@ export function DynamicSourceForm({ onClose, onCancel = onClose, onSaved, source
 
   const sourceKind = premiumReference ? 'bfe_rmp' : selectedKind
   const bfeSeries = premiumReference ? 'quarterly' : selectedSeries
-  const technologies = premiumReference ? PREMIUM_TECHNOLOGIES : BFE_RMP_TECHNOLOGIES
+  const technologies: readonly BfeRmpTechnology[] = premiumReference ? PREMIUM_TECHNOLOGIES : BFE_RMP_TECHNOLOGIES
   const bfeTechnology = technologies.includes(selectedTechnology) ? selectedTechnology : 'pv'
 
   useEffect(() => {

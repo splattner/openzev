@@ -10,6 +10,8 @@ const actions = {
 
 const problems = {
     dynamic_price_gap: { key: 'dynamicPriceGap', timestamp: 'missing_at', action: 'tariffs' },
+    premium_reading_resolution: { key: 'premiumReadingResolution', action: 'imports' },
+    premium_settlement_required: { key: 'premiumSettlementRequired', action: 'tariffs' },
     quarterly_rmp_missing: { key: 'quarterlyRmpMissing', timestamp: 'missing_at', action: 'tariffs' },
     dynamic_price_overlap: { key: 'dynamicPriceOverlap', timestamp: 'overlap_at', action: 'tariffs' },
     invalid_dynamic_tariff: { key: 'invalidDynamicTariff', action: 'tariffs' },

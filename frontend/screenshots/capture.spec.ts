@@ -437,11 +437,11 @@ test.describe('User Guide Screenshots', () => {
     const errors = collectBrowserErrors(page)
     // The demo has no BFE market prices. Mock only the fields the pickers read.
     const results = [
-      { id: 'market', api_version: 'bfe_market_price', tariff_type: 'feed_in', label: 'BFE-Marktpreis',
+      { id: 'market', api_version: 'bfe_market_price', tariff_type: 'feed_in', enabled: true, label: 'BFE-Marktpreis',
         url: 'https://example.invalid/market', tariff_name: '' },
-      { id: 'pv', api_version: 'bfe_rmp', tariff_type: 'feed_in', label: 'BFE Photovoltaik',
+      { id: 'pv', api_version: 'bfe_rmp', tariff_type: 'feed_in', enabled: true, label: 'BFE Photovoltaik',
         url: BFE_RMP_URLS.quarterly, tariff_name: 'pv' },
-    ] satisfies Pick<DynamicTariffSource, 'id' | 'api_version' | 'tariff_type' | 'label' | 'url' | 'tariff_name'>[]
+    ] satisfies Pick<DynamicTariffSource, 'id' | 'api_version' | 'tariff_type' | 'enabled' | 'label' | 'url' | 'tariff_name'>[]
     await page.route(url => url.pathname === '/api/v1/tariffs/dynamic-sources/', route => route.fulfill({
       json: { count: results.length, next: null, previous: null, results },
     }))
@@ -455,9 +455,10 @@ test.describe('User Guide Screenshots', () => {
     await pane.getByLabel('Vergütungsmodell').selectOption('statutory_premium')
     await pane.getByLabel('Marktpreisquelle').selectOption('market')
     await pane.getByLabel('BFE-Referenzmarktpreis (vierteljährlich)').selectOption('pv')
+    await pane.getByLabel('PV-Spitzenleistung').fill('24')
     const minimum = pane.getByLabel('Minimalvergütung (CHF/kWh)')
-    await minimum.fill('0.06')
-    await minimum.blur()
+    await expect(minimum).toHaveValue('0.06000')
+    await pane.getByLabel('PV-Spitzenleistung').blur()
     await resetHover(page)
     const file = path.join(SCREENSHOT_DIR, '07h-tariff-feed-in-premium.png')
     await pane.screenshot({ path: file })

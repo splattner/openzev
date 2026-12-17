@@ -1,4 +1,4 @@
-import type { BfeRmpTechnology, DynamicTariffSource, DynamicTariffType } from '../../types/api'
+import type { BfeRmpTechnology, DynamicTariffSource, DynamicTariffType, FeedInRole, Tariff } from '../../types/api'
 
 /** BFE's two published series — see docs/adr/0018-dynamic-tariff-price-series.md. */
 export const BFE_RMP_URLS: Record<'quarterly' | 'monthly', string> = {
@@ -7,14 +7,10 @@ export const BFE_RMP_URLS: Record<'quarterly' | 'monthly', string> = {
 }
 
 /** The technologies with a statutory minimum, so the only ones a premium is paid on (`bfe_rmp.PREMIUM_TECHNOLOGIES`). */
-export const PREMIUM_TECHNOLOGIES: BfeRmpTechnology[] = ['pv', 'wasserkraft']
+export const PREMIUM_TECHNOLOGIES = ['pv', 'wasserkraft'] as const satisfies readonly BfeRmpTechnology[]
+export type PremiumTechnology = typeof PREMIUM_TECHNOLOGIES[number]
 
-/**
- * The `energy_type` a tariff must carry to link to a source of this VSE
- * tariff type — mirrors `tariffs.models.ENERGY_TYPE_BY_DYNAMIC_TARIFF_TYPE`
- * on the backend, which is what `Tariff.clean()` actually enforces. Every
- * Billable types price grid consumption or ordinary feed-in compensation.
- */
+/** Mirrors ENERGY_TYPE_BY_DYNAMIC_TARIFF_TYPE in the tariff model. */
 const ENERGY_TYPE_BY_DYNAMIC_TARIFF_TYPE: Record<DynamicTariffType, 'grid' | 'feed_in' | null> = {
   electricity: 'grid',
   grid: 'grid',
@@ -33,21 +29,14 @@ export function impliedEnergyType(source: DynamicTariffSource): 'grid' | 'feed_i
   return ENERGY_TYPE_BY_DYNAMIC_TARIFF_TYPE[source.tariff_type]
 }
 
-/**
- * Sources the form's picker should offer.
- *
- * A brand-new tariff has not fixed its energy type yet, so every source is a
- * legitimate choice — picking one is what sets the type. An existing version
- * has already locked its energy type (identity fields don't change in place,
- * see TariffForm), so only sources that would still pass
- * `Tariff.clean()` are worth showing: offering one that would just fail on
- * save is worse than not offering it.
- */
+/** A new tariff infers its energy type from the source. A correction keeps its energy type. */
 export function dynamicSourceOptions(
   sources: DynamicTariffSource[],
   lockedEnergyType?: string | null,
+  currentSourceId?: string | null,
 ): DynamicTariffSource[] {
   return sources.filter((source) => {
+    if (source.api_version === 'bfe_market_price' && !availableMarketPrice(source, currentSourceId)) return false
     const energyType = impliedEnergyType(source)
     return energyType !== null && (!lockedEnergyType || energyType === lockedEnergyType)
   })
@@ -55,16 +44,33 @@ export function dynamicSourceOptions(
 
 /** BFE's market price: the only series a statutory premium tariff is priced from. */
 export function isMarketPriceSource(source: DynamicTariffSource): boolean {
-  return source.api_version === 'bfe_market_price'
+  return source.api_version === 'bfe_market_price' && source.tariff_type === 'feed_in'
+}
+
+function availableMarketPrice(source: DynamicTariffSource, currentSourceId?: string | null) {
+  return isMarketPriceSource(source) && (source.enabled || source.id === currentSourceId)
+}
+
+/** Keep the saved and draft choices visible if the source list changes mid-edit. */
+export function feedInChoices(
+  sources: DynamicTariffSource[], premium: boolean, role: FeedInRole,
+  original?: Tariff, retainedSourceId?: string | null,
+) {
+  const marketSources = sources.filter(source => availableMarketPrice(source, retainedSourceId))
+  return {
+    marketSources,
+    offersPremium: marketSources.length > 0 || premium || original?.feed_in_pricing_mode === 'statutory_premium',
+    offersRole: !premium && (marketSources.length > 0 || role === 'add_on' || original?.feed_in_role === 'add_on'),
+  }
 }
 
 /**
  * A quarterly BFE reference price a premium can be computed from — the same
  * identity `Tariff._feed_in_premium_errors()` requires of `rmp_source`.
  */
-export function isQuarterlyReferenceSource(source: DynamicTariffSource): boolean {
+export function isQuarterlyReferenceSource(source: DynamicTariffSource): source is DynamicTariffSource & { tariff_name: PremiumTechnology } {
   return source.api_version === 'bfe_rmp'
     && source.tariff_type === 'feed_in'
     && source.url === BFE_RMP_URLS.quarterly
-    && (PREMIUM_TECHNOLOGIES as string[]).includes(source.tariff_name)
+    && PREMIUM_TECHNOLOGIES.some(technology => technology === source.tariff_name)
 }

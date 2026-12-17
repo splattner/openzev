@@ -22,11 +22,21 @@ Expand **Checked and complete** to see which checks have passed.
 puts that period among the open tasks. **Completed periods** lists past
 periods newest first. Choose **Open invoices** beside the relevant dates.
 
-Data problems appear as warnings and never block generation. When locked
+Overview reports data problems as warnings. Invoice generation also checks
+whether every billable reading can be priced. When locked
 invoices from an earlier interval overlap the period (for example, paid monthly invoices under a
 new quarterly rhythm), the card shows a generation conflict with a link to the
 blocking invoices instead of offering generation. A draft that reaches past the
 period also blocks it: regenerate the draft's full period, or delete it.
+
+For [statutory feed-in premiums](07-tariff-configuration.md#feed-in-with-a-statutory-premium),
+the card lists the problems it finds. If readings and prices both need attention,
+the button opens reading imports first.
+
+- BFE prices are expected after quarter-end. A finished billing month can belong to an open quarter.
+- If prices are missing, check whether BFE has published them. If so, refresh the affected source.
+- If readings are too coarse, open **Import meter readings** and obtain the original 15-minute values for consumption and production across the ZEV. Include meters with no participant assignment. Splitting hourly values cannot recover actual quarter-hour exports.
+- If settlement is unconfirmed, check the payment agreement and allocation with the producers before [confirming the tariff](07-tariff-configuration.md).
 
 A period stays open while it has draft or approved invoices, or while a
 participant who was a member for even one day still needs an invoice.
@@ -421,7 +431,8 @@ For older hourly imports, see
 Concurrent generation requests for the same participant run in sequence.
 The regeneration rules below apply to overlapping billing periods.
 
-Price-source errors offer **Review tariffs**. Processing timeouts offer a status
+Price-source and settlement errors offer **Review tariffs**. Incompatible
+premium readings offer **Import meter readings**. Processing timeouts offer a status
 refresh. A batch with a known [dynamic pricing problem](07-tariff-configuration.md#reading-a-dynamic-tariffs-price)
 is stopped before it is queued.
 

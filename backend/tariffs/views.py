@@ -35,7 +35,7 @@ from .dynamic.services import (
 )
 from .importers.remote import TariffFetchError
 from .dynamic.vse_v1 import DynamicTariffResponseError
-from .models import BillingMode, EnergyType, Tariff, TariffPeriod, lock_tariff_writes
+from .models import BillingMode, EnergyType, FeedInPricingMode, Tariff, TariffPeriod, lock_tariff_writes
 from zev.scoping import ZevScopedQuerySetMixin
 from .serializers import (
     DynamicPriceHistoryQuerySerializer,
@@ -47,10 +47,11 @@ from .serializers import (
     TariffPeriodSerializer,
     TariffProgressionQuerySerializer,
     TariffSerializer,
+    apply_tariff_changes,
 )
 from .series import active_version, find_gaps, plan_new_version, series_key, sort_versions
 from .tasks import fetch_dynamic_prices
-from .errors import TariffErrorResponseMixin, error_detail, exception_detail, model_validation_error
+from .errors import TariffErrorResponseMixin, annotate_validation_error, error_detail, exception_detail, model_validation_error
 from audit.models import AuditActionCategory, AuditEventStatus
 from audit.mixins import AuditedUpdateMixin
 from audit.services import record_audit_event
@@ -122,26 +123,23 @@ def _save_or_400(tariff) -> None:
 
 
 def _apply_price_overrides(tariff, data: dict) -> None:
-    """Carry explicit price overrides onto a copied tariff.
-
-    Absent keys leave the copied value in place; a new version that only shifts
-    its validity window should not have to restate its price. A percentage
-    tariff has no price of its own any more — only its bands do, which
-    ``_copy_or_replace_periods`` carries over — so ``percentage`` is no longer
-    read here even if a caller still sends it (``request.data`` is read
-    explicitly by this view, so DRF's own key-dropping does not apply).
-    """
-    for field in ('fixed_price_chf', 'minimum_price_chf_per_kwh'):
-        if field in data:
-            setattr(tariff, field, data[field])
+    """Apply explicit prices to a copy. Omitted fields keep their source values."""
+    changes = {key: data[key] for key in ('fixed_price_chf', 'minimum_price_chf_per_kwh') if key in data}
     fields = TariffSerializer().fields
-    for field in ('feed_in_pricing_mode', 'rmp_source', 'feed_in_role'):
+    overrides = ['feed_in_pricing_mode', 'rmp_source', 'feed_in_role', 'feed_in_settlement_confirmed', 'dynamic_source']
+    for field in overrides:
         if field in data:
             try:
-                value = fields[field].run_validation(data[field])
+                changes[field] = fields[field].run_validation(data[field])
             except DRFValidationError as exc:
                 raise DRFValidationError({field: exc.detail}) from exc
-            setattr(tariff, field, value)
+    mode = changes.get('feed_in_pricing_mode', tariff.feed_in_pricing_mode)
+    if mode == FeedInPricingMode.FLOOR and 'dynamic_source' in changes:
+        if getattr(changes['dynamic_source'], 'pk', None) != tariff.dynamic_source_id:
+            raise DRFValidationError({'dynamic_source': [error_detail(
+                "A floor copy keeps the original price source.", "floor_source_inherited",
+            )]})
+    apply_tariff_changes(tariff, changes)
 
 
 def _copied_feed_in_pricing(source) -> dict:
@@ -199,10 +197,54 @@ def _copy_or_replace_periods(source, target, periods_data) -> None:
         serializer.save()
 
 
-class TariffViewSet(TariffErrorResponseMixin, AuditedUpdateMixin, ZevScopedQuerySetMixin, viewsets.ModelViewSet):
+class _TariffWriteViewSet(TariffErrorResponseMixin, AuditedUpdateMixin, ZevScopedQuerySetMixin, viewsets.ModelViewSet):
+    permission_classes = [IsAuthenticated, HasZevAccess]
+
+    def _lock_for_write(self, instance=None, *, data=None):
+        """Authorize the destination before locking, then validate against committed data."""
+        current_id = self._zev_of(instance).pk if instance is not None else None
+        communities = {current_id} if current_id else set()
+        field = self.scope_parent_path[0]
+        target = None
+        if isinstance(data, dict) and field in data:
+            serializer = self.get_serializer()
+            try:
+                target = serializer.fields[field].run_validation(data[field])
+            except DRFValidationError as exc:
+                detail = {field: exc.detail}
+                annotate_validation_error(detail, serializer)
+                raise DRFValidationError(detail) from exc
+            self.assert_within_scope({field: target})
+            communities.add(self.resolve_scope_zev({field: target}).pk)
+
+        # Moves lock both communities in UUID order (ADR 0038).
+        for key in sorted(communities):
+            lock_tariff_writes(key)
+        access.refresh_write_access(self.request.user)
+        # A band destination may have moved to another community during the wait.
+        if isinstance(target, Tariff) and not Tariff.objects.filter(pk=target.pk, zev_id=target.zev_id).exists():
+            raise NotFound()
+        if instance is None:
+            return None
+        current = self.get_object()
+        if self._zev_of(current).pk != current_id:
+            raise NotFound()
+        self.assert_target_not_disabled(current)
+        return current
+
+    @transaction.atomic
+    def update(self, request, *args, **kwargs):
+        # Preserve concurrent changes to fields omitted from PATCH.
+        current = self._lock_for_write(self.get_object(), data=request.data)
+        serializer = self.get_serializer(current, data=request.data, partial=kwargs.get("partial", False))
+        serializer.is_valid(raise_exception=True)
+        self.perform_update(serializer)
+        return Response(serializer.data)
+
+
+class TariffViewSet(_TariffWriteViewSet):
     tariff_error_statuses = {"progression": (404, 422)}
     serializer_class = TariffSerializer
-    permission_classes = [IsAuthenticated, HasZevAccess]
     zev_lookup = "zev"
     participant_path = None
     scope_parent_path = ("zev",)
@@ -256,11 +298,9 @@ class TariffViewSet(TariffErrorResponseMixin, AuditedUpdateMixin, ZevScopedQuery
             for period in tariff.periods.all():
                 _record_period_created(self.request, period)
 
+    @transaction.atomic
     def perform_destroy(self, instance):
-        # Fully overrides ZevScopedQuerySetMixin.perform_destroy (calls
-        # instance.delete() directly below, not super()), so its disabled-ZEV
-        # check needs repeating here rather than being inherited.
-        self.assert_target_not_disabled(instance)
+        instance = self._lock_for_write(instance)
         # Preserve the billed-tariff workflow guard; frozen provenance is
         # retained independently of the tariff row.
         if any(
@@ -389,22 +429,15 @@ class TariffViewSet(TariffErrorResponseMixin, AuditedUpdateMixin, ZevScopedQuery
             )
         return Response(payload)
 
-    def _locked_version_source(self):
-        # Read the source and plan the window after any preceding save commits.
-        lock_tariff_writes(self.get_object().zev_id)
-        return self.get_object()
-
     @action(detail=True, methods=['post'], url_path='new-version')
     @transaction.atomic
     def new_version(self, request, pk=None):
         """Start a new version of this tariff, closing the previous one.
 
         Copies the source version's configuration and price bands, then lets the
-        payload override the prices — which is the whole point, since a new
-        version almost always exists because the price changed.
+        payload override the prices.
         """
-        source = self._locked_version_source()
-        self.assert_target_not_disabled(source)
+        source = self._lock_for_write(self.get_object())
         valid_from = _parse_required_date(request.data.get('valid_from'), 'valid_from')
 
         siblings = list(
@@ -483,8 +516,7 @@ class TariffViewSet(TariffErrorResponseMixin, AuditedUpdateMixin, ZevScopedQuery
         Unlike ``new-version`` this does not touch the source's timeline: the
         copy is a different tariff that happens to start from the same numbers.
         """
-        source = self._locked_version_source()
-        self.assert_target_not_disabled(source)
+        source = self._lock_for_write(self.get_object())
         name = str(request.data.get('name') or '').strip()
         if not name:
             return Response(
@@ -550,6 +582,7 @@ class TariffViewSet(TariffErrorResponseMixin, AuditedUpdateMixin, ZevScopedQuery
         )
 
     @action(detail=True, methods=['post'], url_path='rename-series')
+    @transaction.atomic
     def rename_series(self, request, pk=None):
         """Rename every version of this tariff at once.
 
@@ -557,8 +590,7 @@ class TariffViewSet(TariffErrorResponseMixin, AuditedUpdateMixin, ZevScopedQuery
         silently fork the series and leave a hole in the original timeline.
         Renaming is therefore only offered for the series as a whole.
         """
-        source = self.get_object()
-        self.assert_target_not_disabled(source)
+        source = self._lock_for_write(self.get_object())
         name = str(request.data.get('name') or '').strip()
         if not name:
             return Response(
@@ -591,13 +623,12 @@ class TariffViewSet(TariffErrorResponseMixin, AuditedUpdateMixin, ZevScopedQuery
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        with transaction.atomic():
-            # bulk_update bypasses full_clean() deliberately: renaming the whole
-            # series preserves every invariant, but validating each row against
-            # its not-yet-renamed siblings would report a false name clash.
-            for version in versions:
-                version.name = name
-            Tariff.objects.bulk_update(versions, ['name'])
+        # bulk_update bypasses full_clean() deliberately: renaming the whole
+        # series preserves every invariant, but validating each row against
+        # its not-yet-renamed siblings would report a false name clash.
+        for version in versions:
+            version.name = name
+        Tariff.objects.bulk_update(versions, ['name'])
 
         _record_tariff_event(
             request=request,
@@ -613,9 +644,9 @@ class TariffViewSet(TariffErrorResponseMixin, AuditedUpdateMixin, ZevScopedQuery
         source.refresh_from_db()
         return Response(TariffSerializer(source, context={'request': request}).data)
 
-class TariffPeriodViewSet(TariffErrorResponseMixin, AuditedUpdateMixin, ZevScopedQuerySetMixin, viewsets.ModelViewSet):
+
+class TariffPeriodViewSet(_TariffWriteViewSet):
     serializer_class = TariffPeriodSerializer
-    permission_classes = [IsAuthenticated, HasZevAccess]
     zev_lookup = "tariff__zev"
     participant_path = None
     scope_parent_path = ("tariff", "zev")
@@ -633,15 +664,18 @@ class TariffPeriodViewSet(TariffErrorResponseMixin, AuditedUpdateMixin, ZevScope
     def get_queryset(self):
         return self.scope_queryset(TariffPeriod.objects.all())
 
+    @transaction.atomic
+    def create(self, request, *args, **kwargs):
+        self._lock_for_write(data=request.data)
+        return super().create(request, *args, **kwargs)
+
     def perform_create(self, serializer):
         period = super().perform_create(serializer)
         _record_period_created(self.request, period)
 
+    @transaction.atomic
     def perform_destroy(self, instance):
-        # Same as TariffViewSet.perform_destroy above: this fully overrides
-        # the mixin's version instead of calling super(), so it needs its own
-        # copy of the disabled-ZEV check.
-        self.assert_target_not_disabled(instance)
+        instance = self._lock_for_write(instance)
         period_id = str(instance.pk)
         period_type = instance.period_type
         tariff_name = instance.tariff.name
