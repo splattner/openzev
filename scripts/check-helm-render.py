@@ -1,5 +1,6 @@
 """Check chart routing, transport values, overrides, and development-default guards."""
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -160,8 +161,100 @@ def check_metrics():
     assert [p["name"] for p in resource(documents, "Service", "backend")["spec"]["ports"]] == ["http"]
 
 
+def check_workload_metrics():
+    settings = {
+        **PRODUCTION, "metrics.enabled": True, "metrics.workloads.enabled": True,
+        "metrics.networkPolicy.enabled": True, "metrics.networkPolicy.podLabels": {"app": "prometheus"},
+        "metrics.serviceMonitor.enabled": True, "metrics.portName": "scrape",
+        "metrics.path": "/ops/scrape", "metrics.port": 9123,
+        "backend.replicaCount": 3, "worker.replicaCount": 2,
+    }
+    reject(value_args({**settings, "metrics.enabled": False}), "metrics.workloads.enabled")
+    reject(value_args(settings), "metrics.workloads.backendIngressFrom")
+    reject(value_args({**settings, "metrics.workloads.storageMiB": 1}), "metrics.workloads.storageMiB")
+    reject(value_args({**settings, "metrics.portName": "http"}), "metrics.portName")
+    for key in ("worker.extraEnv.PROMETHEUS_MULTIPROC_DIR", "beat.extraEnv.METRICS_WORKLOADS_ENABLED"):
+        reject(value_args({**settings, key: "override"}), key)
+    peers = [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "ingress"}}}]
+    documents = render(*value_args({**settings, "metrics.workloads.backendIngressFrom": peers}))
+    check_public_routes(documents)
+    check_workload_discovery(documents, peers)
+    check_workload_pods(documents)
+
+    external = render(*value_args({
+        **settings, "metrics.networkPolicy.enabled": False, "beat.enabled": False,
+        "metrics.workloads.storageMiB": 32, "metrics.workloads.resources.requests.memory": "80Mi",
+        "worker.command": ["custom-launcher", "worker"],
+    }))
+    assert not any(doc["kind"] == "NetworkPolicy" for doc in external)
+    assert not any(doc["metadata"]["name"].endswith("-beat") for doc in external)
+    pod = resource(external, "Deployment", "worker")["spec"]["template"]["spec"]
+    writer, reader = pod["containers"]
+    assert writer["command"] == ["/start-web.sh", "--workload"]
+    assert writer["args"] == ["custom-launcher", "worker"]
+    assert reader["resources"]["requests"]["memory"] == "80Mi"
+    assert any(v.get("emptyDir", {}).get("sizeLimit") == "32Mi" for v in pod["volumes"])
+
+    for length in (45, 46, 54):
+        override = "a" * length
+        long = render(*value_args({**settings, "metrics.workloads.backendIngressFrom": peers, "fullnameOverride": override}))
+        service, = [d for d in long if d["kind"] == "Service" and d["spec"].get("clusterIP") == "None"]
+        name = service["metadata"]["name"]
+        assert len(name) <= 63 and re.fullmatch(r"[a-z][-a-z0-9]*-metrics-workloads", name), name
+        assert {d["kind"] for d in long if d["metadata"]["name"] == name} == {"Service", "ServiceMonitor", "NetworkPolicy"}
+
+
+def check_workload_discovery(documents, peers):
+    name = "metrics-workloads"
+    service = resource(documents, "Service", name)
+    selector = service["spec"]["selector"]
+    assert service["spec"]["clusterIP"] == "None"
+    assert service["spec"]["ports"] == resource(documents, "Service", "metrics")["spec"]["ports"]
+    monitor = resource(documents, "ServiceMonitor", name)["spec"]
+    assert monitor["podTargetLabels"] == ["app.kubernetes.io/component"]
+    assert monitor["selector"]["matchLabels"] == selector
+    assert selector.items() <= service["metadata"]["labels"].items()
+    assert monitor["endpoints"] == resource(documents, "ServiceMonitor", "metrics")["spec"]["endpoints"]
+    policy = resource(documents, "NetworkPolicy", name)["spec"]
+    assert policy["podSelector"]["matchLabels"] == selector
+    assert policy["ingress"] == resource(documents, "NetworkPolicy", "metrics")["spec"]["ingress"]
+    http = resource(documents, "NetworkPolicy", "backend-http")["spec"]
+    assert http["podSelector"]["matchLabels"] == {**selector, "app.kubernetes.io/component": "backend"}
+    assert http["ingress"] == [{"from": peers, "ports": [{"protocol": "TCP", "port": "http"}]}]
+
+
+def check_workload_pods(documents):
+    selector = resource(documents, "Service", "metrics-workloads")["spec"]["selector"]
+    for component in ("backend", "worker", "beat", "metrics", "frontend"):
+        pod = resource(documents, "Deployment", component)["spec"]["template"]
+        selected = selector.items() <= pod["metadata"]["labels"].items()
+        assert selected == (component in ("backend", "worker", "beat"))
+        if not selected:
+            assert len(pod["spec"]["containers"]) == 1
+            continue
+        writer, reader = pod["spec"]["containers"]
+        assert {"name": "workload-metrics", "emptyDir": {"medium": "Memory", "sizeLimit": "64Mi"}} in pod["spec"]["volumes"]
+        mount = {"name": "workload-metrics", "mountPath": "/run/openzev-metrics"}
+        assert mount in writer["volumeMounts"]
+        assert reader["volumeMounts"] == [{**mount, "readOnly": True}]
+        assert reader["command"] == ["python", "-m", "metrics_http"]
+        assert reader["resources"]["requests"]["memory"] == "64Mi"
+        assert reader["ports"] == [{"name": "scrape", "containerPort": 9123, "protocol": "TCP"}]
+        directory = {"name": "PROMETHEUS_MULTIPROC_DIR", "value": mount["mountPath"]}
+        assert directory in writer["env"]
+        assert all(not e["name"].startswith("METRICS_") for e in writer["env"])
+        assert {e["name"]: e["value"] for e in reader["env"]} == {
+            directory["name"]: directory["value"], "METRICS_ENABLED": "true", "DEBUG": "false",
+            "METRICS_PORT": "9123", "METRICS_PATH": "/ops/scrape",
+        }
+        if component != "backend":
+            assert writer["command"] == ["/start-web.sh", "--workload"]
+            assert writer["args"] == ["celery", "-A", "config", "--quiet", component]
+
+
 def main():
     check_metrics()
+    check_workload_metrics()
     for key in INLINE_PRODUCTION:
         other_values = {name: value for name, value in INLINE_PRODUCTION.items() if name != key}
         reject(value_args(other_values), key)

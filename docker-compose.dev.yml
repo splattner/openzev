@@ -1,3 +1,9 @@
+x-metrics: &metrics
+  METRICS_ENABLED: ${METRICS_ENABLED:-false}
+  METRICS_WORKLOADS_ENABLED: ${METRICS_WORKLOADS_ENABLED:-false}
+  METRICS_PORT: ${METRICS_PORT:-9100}
+  METRICS_PATH: ${METRICS_PATH:-/metrics}
+
 services:
   backend:
     build:
@@ -6,6 +12,7 @@ services:
     env_file:
       - backend/.env.example
     environment:
+      <<: *metrics
       DATABASE_URL: postgres://openzev:openzev@db:5432/openzev
       ALLOWED_HOSTS: localhost,127.0.0.1,backend
       CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-http://localhost:5173,http://localhost:8080}
@@ -16,9 +23,6 @@ services:
       NUM_PROXIES: 0
       # runserver is threaded and leaks one persistent connection per request thread.
       DB_CONN_MAX_AGE: 0
-      METRICS_ENABLED: ${METRICS_ENABLED:-false}
-      METRICS_PORT: ${METRICS_PORT:-9100}
-      METRICS_PATH: ${METRICS_PATH:-/metrics}
     volumes:
       - ./backend:/app
       - backend_media:/app/media
@@ -27,7 +31,7 @@ services:
     depends_on:
       - db
       - valkey
-    command: /start-web.sh python manage.py runserver 0.0.0.0:8000
+    command: web python manage.py runserver 0.0.0.0:8000
 
   worker:
     build:
@@ -37,6 +41,7 @@ services:
     env_file:
       - backend/.env.example
     environment:
+      <<: *metrics
       DATABASE_URL: postgres://openzev:openzev@db:5432/openzev
       CELERY_BROKER_URL: redis://valkey:6379/0
       CACHE_URL: redis://valkey:6379/1
@@ -51,10 +56,11 @@ services:
     build:
       context: .
       dockerfile: backend/Dockerfile
-    command: celery -A config --quiet beat --scheduler django_celery_beat.schedulers:DatabaseScheduler
+    command: celery -A config --quiet beat
     env_file:
       - backend/.env.example
     environment:
+      <<: *metrics
       DATABASE_URL: postgres://openzev:openzev@db:5432/openzev
       CELERY_BROKER_URL: redis://valkey:6379/0
       CACHE_URL: redis://valkey:6379/1

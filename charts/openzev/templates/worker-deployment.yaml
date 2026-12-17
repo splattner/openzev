@@ -16,6 +16,9 @@ spec:
       labels:
         {{- include "openzev.labels" . | nindent 8 }}
         app.kubernetes.io/component: worker
+        {{- if .Values.metrics.workloads.enabled }}
+        openzev.ch/workload-metrics: "true"
+        {{- end }}
       {{- with .Values.worker.podAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
@@ -29,8 +32,16 @@ spec:
         - name: worker
           image: "{{ .Values.worker.image.repository }}:{{ include "openzev.imageTag" (dict "tag" .Values.worker.image.tag "context" .) }}"
           imagePullPolicy: {{ .Values.worker.image.pullPolicy }}
+          {{- if .Values.metrics.workloads.enabled }}
+          command: ["/start-web.sh", "--workload"]
+          args: {{- toYaml .Values.worker.command | nindent 12 }}
+          {{- else }}
           command: {{- toYaml .Values.worker.command | nindent 12 }}
+          {{- end }}
           env:
+            {{- if .Values.metrics.workloads.enabled }}
+            {{- include "openzev.metricsDirectory" . | nindent 12 }}
+            {{- end }}
             - name: SECRET_KEY
               {{- if .Values.secretKey.existingSecret.name }}
               valueFrom:
@@ -107,6 +118,9 @@ spec:
               value: {{ $value | quote }}
             {{- end }}
           volumeMounts:
+            {{- if .Values.metrics.workloads.enabled }}
+            {{- include "openzev.metricsMount" . | nindent 12 }}
+            {{- end }}
             - name: media
               mountPath: /app/media
           {{- with .Values.worker.securityContext }}
@@ -117,7 +131,13 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+        {{- if .Values.metrics.workloads.enabled }}
+        {{- include "openzev.metricsReader" . | nindent 8 }}
+        {{- end }}
       volumes:
+        {{- if .Values.metrics.workloads.enabled }}
+        {{- include "openzev.metricsVolume" . | nindent 8 }}
+        {{- end }}
         - name: media
           persistentVolumeClaim:
             claimName: {{ include "openzev.mediaClaimName" . }}

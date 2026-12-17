@@ -98,6 +98,39 @@ One dedicated Deployment uses the shared database and broker settings and
 the [operator guide](../../docs/user-guide/01-getting-started.md#private-prometheus-metrics)
 for alerts and troubleshooting.
 
+### Workload metrics
+
+Enable `metrics.workloads.enabled` with the instance exporter for one reader
+per backend, worker and Beat pod. Size readers with `metrics.workloads.resources`.
+The memory-backed volume counts toward writer memory and defaults to 64 MiB
+per pod (`metrics.workloads.storageMiB`). Remove custom Beat `--scheduler`
+overrides to record ticks.
+
+**Enabling the chart's NetworkPolicy isolates application pods for ingress.**
+Allow backend HTTP callers in `backendIngressFrom`. For example, add this to
+the metrics configuration for an ingress controller in `ingress-nginx`:
+
+```yaml
+metrics:
+  workloads:
+    enabled: true
+    backendIngressFrom:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: ingress-nginx
+```
+
+For NodePort, LoadBalancer or host-network callers, check which source
+addresses reach the pod. You may need an `ipBlock` peer. Other policies can
+also grant access. Test API traffic and both allowed and denied scrapes.
+
+The ServiceMonitor discovers one target per pod via the headless
+`<fullname>-metrics-workloads` Service and copies the pod component label.
+Names longer than 45 characters get a shortened prefix with a hash.
+Without the operator, scrape each endpoint separately. See the
+[operator guide](../../docs/user-guide/01-getting-started.md#request-task-and-scheduler-metrics)
+for alerts and recovery.
+
 ## Install
 
 Local HTTP experiments need debug mode and disabled transport settings:

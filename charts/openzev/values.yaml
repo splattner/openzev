@@ -120,6 +120,18 @@ metrics:
   port: 9100
   portName: metrics
   path: /metrics
+  workloads:
+    enabled: false
+    storageMiB: 64
+    resources:
+      requests:
+        cpu: 25m
+        memory: 64Mi
+      limits:
+        cpu: 500m
+        memory: 256Mi
+    # NetworkPolicy peers that need the backend HTTP port, e.g. the ingress controller.
+    backendIngressFrom: []
   podAnnotations: {}
   nodeSelector: {}
   tolerations: []
@@ -185,8 +197,6 @@ beat:
     - config
     - --quiet
     - beat
-    - --scheduler
-    - django_celery_beat.schedulers:DatabaseScheduler
   podAnnotations: {}
   podSecurityContext: *defaultPodSecurityContext
   securityContext: *defaultSecurityContext

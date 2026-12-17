@@ -15,9 +15,9 @@ from drf_spectacular.extensions import OpenApiAuthenticationExtension
 from rest_framework import exceptions
 from rest_framework.authentication import BaseAuthentication, get_authorization_header
 from rest_framework.permissions import BasePermission
-from rest_framework.throttling import SimpleRateThrottle
 
 from accounts.api_keys import split_key, verify_secret
+from accounts.throttling import InstrumentedRateThrottle
 
 from ..models import PUSH_TOKEN_NAMESPACE, SupplementarySource
 
@@ -82,7 +82,7 @@ class IsPushSource(BasePermission):
         return source.enabled
 
 
-class SupplementaryPushThrottle(SimpleRateThrottle):
+class SupplementaryPushThrottle(InstrumentedRateThrottle):
     """Per push token, so one noisy client cannot spend another source's budget."""
 
     scope = "supplementary_push"

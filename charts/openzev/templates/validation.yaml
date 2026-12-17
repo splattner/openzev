@@ -15,9 +15,22 @@
 {{- fail (printf "backend.extraEnv.%s duplicates a chart-managed setting; use debug or backend transport values" $key) }}
 {{- end }}
 {{- end }}
-{{- range $key := list "METRICS_ENABLED" "METRICS_PORT" "METRICS_PATH" }}
-{{- if hasKey $.Values.backend.extraEnv $key }}
-{{- fail (printf "backend.extraEnv.%s bypasses the private exporter; use metrics values" $key) }}
+{{- range $component := list "backend" "worker" "beat" }}
+{{- range $key := list "METRICS_ENABLED" "METRICS_PORT" "METRICS_PATH" "METRICS_WORKLOADS_ENABLED" "PROMETHEUS_MULTIPROC_DIR" }}
+{{- if hasKey (index $.Values $component).extraEnv $key }}
+{{- fail (printf "%s.extraEnv.%s bypasses the private exporter; use metrics values" $component $key) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if .Values.metrics.workloads.enabled }}
+{{- if not .Values.metrics.enabled }}
+{{- fail "metrics.workloads.enabled requires metrics.enabled" }}
+{{- end }}
+{{- if eq .Values.metrics.portName "http" }}
+{{- fail "metrics.portName conflicts with the backend HTTP port" }}
+{{- end }}
+{{- if and .Values.metrics.networkPolicy.enabled (empty .Values.metrics.workloads.backendIngressFrom) }}
+{{- fail "Set metrics.workloads.backendIngressFrom to the peers allowed to reach the backend HTTP port" }}
 {{- end }}
 {{- end }}
 {{- if .Values.metrics.enabled }}

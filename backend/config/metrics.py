@@ -16,6 +16,7 @@ from exports.models import ExportJob, ExportJobStatus
 from invoices.models import EmailLog, Invoice, InvoicePdfStatus
 from invoices.readiness import newest_email_attempts
 from metering.models import ImportLog, SdatResultStatus
+from metrics_http import enabled, workload_registry
 from tariffs.dynamic.models import DynamicTariffSource, FetchStatus
 
 from .broker_health import probe_celery
@@ -130,6 +131,14 @@ class InstanceCollector:
             success.add_metric([key], int(available))
             if available:
                 yield GaugeMetricFamily(f"openzev_celery_{key}", description, value=value)
+        if enabled("METRICS_WORKLOADS_ENABLED"):
+            try:
+                readings = list(workload_registry().collect())
+            except Exception:
+                success.add_metric(["workload"], 0)
+            else:
+                success.add_metric(["workload"], 1)
+                yield from readings
         yield success
 
 

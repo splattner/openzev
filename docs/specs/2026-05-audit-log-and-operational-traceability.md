@@ -397,6 +397,9 @@ The middleware runs first and never persists events. It also binds the
 until the response or exception. Operational logs fingerprint client request
 IDs and preserve server-generated UUIDs. Audit keeps the original validated
 `request_id`. Both pipelines use `audit.constants.SENSITIVE_KEYS`.
+With [workload metrics](2026-09-observability-logging-and-metrics.md#73-workload-metrics-phase-2b)
+enabled, the middleware also times the response using only method, status
+and resolved view name as labels.
 
 IP selection follows DRF's throttle identity hop selection. Empty, invalid, or
 scoped IPv6 addresses are stored as `NULL`; scoped IPv6 is excluded because

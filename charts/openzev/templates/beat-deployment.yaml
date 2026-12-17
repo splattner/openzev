@@ -21,6 +21,9 @@ spec:
       labels:
         {{- include "openzev.labels" . | nindent 8 }}
         app.kubernetes.io/component: beat
+        {{- if .Values.metrics.workloads.enabled }}
+        openzev.ch/workload-metrics: "true"
+        {{- end }}
       {{- with .Values.beat.podAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
@@ -34,8 +37,16 @@ spec:
         - name: beat
           image: "{{ .Values.beat.image.repository }}:{{ include "openzev.imageTag" (dict "tag" .Values.beat.image.tag "context" .) }}"
           imagePullPolicy: {{ .Values.beat.image.pullPolicy }}
+          {{- if .Values.metrics.workloads.enabled }}
+          command: ["/start-web.sh", "--workload"]
+          args: {{- toYaml .Values.beat.command | nindent 12 }}
+          {{- else }}
           command: {{- toYaml .Values.beat.command | nindent 12 }}
+          {{- end }}
           env:
+            {{- if .Values.metrics.workloads.enabled }}
+            {{- include "openzev.metricsDirectory" . | nindent 12 }}
+            {{- end }}
             - name: SECRET_KEY
               {{- if .Values.secretKey.existingSecret.name }}
               valueFrom:
@@ -64,6 +75,10 @@ spec:
             - name: {{ $key }}
               value: {{ $value | quote }}
             {{- end }}
+          {{- if .Values.metrics.workloads.enabled }}
+          volumeMounts:
+            {{- include "openzev.metricsMount" . | nindent 12 }}
+          {{- end }}
           {{- with .Values.beat.securityContext }}
           securityContext:
             {{- toYaml . | nindent 12 }}
@@ -72,6 +87,11 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+        {{- if .Values.metrics.workloads.enabled }}
+        {{- include "openzev.metricsReader" . | nindent 8 }}
+      volumes:
+        {{- include "openzev.metricsVolume" . | nindent 8 }}
+        {{- end }}
       {{- with .Values.beat.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

@@ -158,7 +158,10 @@ Regression coverage:
   A separate cleanup task checks that request context was cleared.
 
 The [private exporter](2026-09-observability-logging-and-metrics.md#72-deployment-and-lifetime)
-requires a choice of ingress NetworkPolicy when enabled. General policies still
+requires a choice of ingress NetworkPolicy when enabled. Optional workload
+readers mount only the metrics volume read-only and receive no application
+credentials. A chart-managed policy also requires explicit backend HTTP
+peers when workload metrics are enabled. General policies still
 depend on the deployment's ingress, database/Valkey, SMTP and egress
 requirements. CSP, read-only root filesystems and object-store smoke tests
 are outside this change.

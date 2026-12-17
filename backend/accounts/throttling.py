@@ -4,7 +4,25 @@ from redis.exceptions import RedisError
 from rest_framework.exceptions import APIException
 from rest_framework.throttling import SimpleRateThrottle, UserRateThrottle
 
+from config.workload_metrics import record_rejection
+
 logger = logging.getLogger(__name__)
+
+
+class _CountRejections:
+    """Count each rejected scope before DRF combines decisions."""
+
+    def throttle_failure(self):
+        record_rejection(self.scope)
+        return super().throttle_failure()
+
+
+class InstrumentedRateThrottle(_CountRejections, SimpleRateThrottle):
+    """Count rejections for a custom throttle key."""
+
+
+class AccountRateThrottle(_CountRejections, UserRateThrottle):
+    """Count rejections using DRF's user and anonymous keys."""
 
 
 class RegistrationUnavailable(APIException):
@@ -13,7 +31,7 @@ class RegistrationUnavailable(APIException):
     default_code = "registration_unavailable"
 
 
-class ApiKeyRateThrottle(SimpleRateThrottle):
+class ApiKeyRateThrottle(InstrumentedRateThrottle):
     """Rate-limit requests authenticated with an API key.
 
     The general budget is per key and exempts browser sessions. Endpoint-specific
@@ -41,7 +59,7 @@ class ApiKeyRateThrottle(SimpleRateThrottle):
         return self.cache_format % {"scope": self.scope, "ident": str(api_key.pk)}
 
 
-class AuthRateThrottle(SimpleRateThrottle):
+class AuthRateThrottle(InstrumentedRateThrottle):
     """Per-IP rate limit for public auth endpoints.
 
     Login, refresh, registration and email verification are the only endpoints
@@ -100,7 +118,7 @@ class AuthPasskeyThrottle(AuthRateThrottle):
     scope = "auth_passkey"
 
 
-class AuthEmailChangeThrottle(UserRateThrottle):
+class AuthEmailChangeThrottle(AccountRateThrottle):
     """Per-account budget on asking to change the sign-in address. The request
     checks the current password, so this also bounds password guessing by
     someone holding a session."""
@@ -108,7 +126,7 @@ class AuthEmailChangeThrottle(UserRateThrottle):
     scope = "auth_email_change"
 
 
-class AuthMfaThrottle(SimpleRateThrottle):
+class AuthMfaThrottle(InstrumentedRateThrottle):
     """Per-account budget on the MFA challenge-exchange endpoint.
 
     Keyed on the account named by the challenge token, not the caller's IP:
@@ -134,25 +152,25 @@ class AuthMfaThrottle(SimpleRateThrottle):
         return self.cache_format % {"scope": self.scope, "ident": ident}
 
 
-class ImportThrottle(UserRateThrottle):
+class ImportThrottle(AccountRateThrottle):
     """Per-user budget for metering imports."""
 
     scope = "import"
 
 
-class AuditListThrottle(UserRateThrottle):
+class AuditListThrottle(AccountRateThrottle):
     """Per-account budget for audit list and search queries."""
 
     scope = "audit_list"
 
 
-class TransferArchiveThrottle(UserRateThrottle):
+class TransferArchiveThrottle(AccountRateThrottle):
     """Per-user budget for whole-ZEV transfer archive import/inspect."""
 
     scope = "transfer_import"
 
 
-class InvoiceLinkThrottle(SimpleRateThrottle):
+class InvoiceLinkThrottle(InstrumentedRateThrottle):
     """Rate-limit the unauthenticated invoice-link endpoints, by IP.
 
     The prefix is 16 hex characters guarding a 256-bit secret, so enumeration
@@ -169,7 +187,7 @@ class InvoiceLinkThrottle(SimpleRateThrottle):
         }
 
 
-class MagicLinkRequestThrottle(SimpleRateThrottle):
+class MagicLinkRequestThrottle(InstrumentedRateThrottle):
     """Bound magic-link requests **per invoice link**, not per IP.
 
     A leaked invoice is the realistic abuse here: whoever holds it can ask for
@@ -189,7 +207,7 @@ class MagicLinkRequestThrottle(SimpleRateThrottle):
         return self.cache_format % {"scope": self.scope, "ident": prefix}
 
 
-class OnboardingLinkThrottle(SimpleRateThrottle):
+class OnboardingLinkThrottle(InstrumentedRateThrottle):
     """Rate-limit the unauthenticated onboarding-consume endpoint, by IP.
 
     Same reasoning as ``InvoiceLinkThrottle``: the prefix guards a 256-bit

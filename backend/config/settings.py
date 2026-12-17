@@ -42,7 +42,7 @@ LOGGING = logging_config(
     output=env("LOG_FORMAT", default=None),
 )
 
-# Only run_metrics_server opens a socket. Validate its address in that process.
+# Each private listener validates its own address.
 METRICS_ENABLED = env("METRICS_ENABLED", default="false").lower() in {"1", "true", "yes", "on"}
 METRICS_PORT = env("METRICS_PORT", default="9100")
 METRICS_PATH = env("METRICS_PATH", default="/metrics")
@@ -424,7 +424,7 @@ CACHES = {
 CELERY_BROKER_URL = env("CELERY_BROKER_URL", default="redis://localhost:6379/0")
 CELERY_RESULT_BACKEND = CELERY_BROKER_URL
 CELERY_TIMEZONE = TIME_ZONE
-CELERY_BEAT_SCHEDULER = "django_celery_beat.schedulers:DatabaseScheduler"
+CELERY_BEAT_SCHEDULER = "config.scheduler:MonitoredDatabaseScheduler"
 CELERY_BEAT_SCHEDULE = {
     "cleanup-expired-oauth-tokens": {
         "task": "accounts.tasks.cleanup_expired_oauth_tokens",

@@ -66,4 +66,5 @@ USER 10001:10001
 
 EXPOSE 8000
 
-CMD ["/start-web.sh", "gunicorn", "config.wsgi:application", "--config", "/app/gunicorn.conf.py", "--bind", "0.0.0.0:8000"]
+ENTRYPOINT ["/start-web.sh", "--dispatch"]
+CMD ["web", "gunicorn", "config.wsgi:application", "--config", "/app/gunicorn.conf.py", "--bind", "0.0.0.0:8000"]
