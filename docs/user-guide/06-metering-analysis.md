@@ -95,13 +95,23 @@ for that direction in the selected period, so an outlier stands out without
 reading every value. Long periods are paginated a month
 (31 days) at a time.
 
-**Download daily totals (CSV)** saves one row per day with readings for the
-whole selected period, not just the page you are on: date, consumption,
-feed-in/production and number of readings. Individual readings are not
-included; for 15-minute values, use the
+Both CSV downloads cover all pages for the selected meter and dates.
+Participants see only readings from their assignment periods.
+
+- **Download daily totals (CSV)** saves the date, consumption, feed-in or
+  production and reading count for each day with readings.
+- **Download readings (CSV)** saves one row per accepted reading for up to
+  3,660 days at a time. Each row includes the interval start in Swiss time
+  with its UTC offset, direction (`in` for consumption, `out` for feed-in or
+  production), kWh, original resolution, import source and condition.
+  Condition `56` means estimated. A blank means unflagged.
+  [Held observations](#held-observations) are excluded.
+
+If Excel puts all values in one column, use **Data → From Text/CSV** and
+select the comma delimiter.
+
+For the split between local and grid energy, use the
 [analytics data](21-analytics-and-grafana.md) CSV.
-In Excel, open the file with **Data → From Text/CSV**: a double-click may put
-every value in one column.
 
 Two flags can appear next to a day's date:
 

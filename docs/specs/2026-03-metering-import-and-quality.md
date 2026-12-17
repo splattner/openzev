@@ -890,6 +890,7 @@ Europe/Zurich (`formatMeteringBucketLabel`), never from the string's date part
 | Method | URL | Permission | Query params |
 |---|---|---|---|
 | `GET` | `/readings/raw-data/` | `IsAuthenticated` | `metering_point` (required), `date` (detail mode), `date_from`, `date_to` |
+| `GET` | `/readings/raw-data-csv/` | `IsAuthenticated` | `metering_point` (UUID), `date_from`, `date_to` (YYYY-MM-DD), all required |
 
 Both the daily summary and single-day detail (`date=YYYY-MM-DD`) apply the
 assignment-date visibility rule in §6.1. Unauthorized readings are omitted;
@@ -938,15 +939,31 @@ total pairs a slim bar, scaled per direction to the period's largest magnitude
 (`dataBarPercent`), with the right-aligned value; bars are hidden on phones.
 The zero-consumption day flag is not shown for `meter_type === 'production'`.
 
-A **Download daily totals (CSV)** button (`pages.meteringData.rawTable.downloadCsv`)
-sits beside the table description (below it when the row is too narrow) whenever
-rows are shown. `rawDailySummaryCsv(days)` writes
-every row the summary response returned, across all pages, in date order. It makes
-no extra request, so access scoping is the table's (§6.1); a day without visible
-readings has no row. Columns are always `date,in_kwh,out_kwh,readings_count`,
-values as returned (dot decimal), comma-separated, `\n` line endings, unquoted.
-The file is `{meter_id}_{from}_{to}_daily-totals.csv`. Individual readings are
-not exported.
+After a successful, nonempty summary, `RawTableHeader` shows two downloads
+beside the description (below it on narrow screens). Both cover all pages
+for the selected meter and period (§6.1).
+
+- **Download daily totals (CSV)** saves `{meter_id}_{from}_{to}_daily-totals.csv`.
+  `rawDailySummaryCsv(days)` writes the loaded summary in date order without
+  another request. Days without visible readings have no row. Columns are
+  `date,in_kwh,out_kwh,readings_count`, unquoted with dot decimals and `\n` line endings.
+- **Download readings (CSV)** saves `{meter_id}_{from}_{to}_readings.csv`.
+  Above 3,660 days, only this button is disabled, with an explanation.
+  The button shows progress. Failures offer a retry below the buttons.
+  The download stops when the user switches meters, changes dates or leaves
+  the table. A failed summary refresh leaves it running.
+
+`MeterReadingViewSet.raw_data_csv` uses the table's scoped queryset (§6.1).
+`ReadingsCsvParams` requires both Swiss dates, inclusive. Missing or invalid
+parameters, reversed or unrepresentable dates and ranges over 3,660 days
+return HTTP 400 with JSON errors, including for `Accept: text/csv`.
+The API streams `readings.csv` as a private, no-store UTF-8 CSV attachment with header
+`timestamp,direction,energy_kwh,resolution,import_source,condition` and one row
+per visible accepted reading ordered by timestamp, then direction. If no
+readings match, the API returns only the header (HTTP 200). Timestamps are ISO 8601 Swiss
+interval starts with offset. kWh retain four decimal places. Code fields
+starting with `=`, `+`, `-`, `@` or their full-width equivalents after leading
+whitespace get an apostrophe prefix for spreadsheet safety.
 
 An open day shows the anomaly banners, an intraday sparkline labelled at
 00:00/06:00/12:00/18:00 where those intervals exist, and, for a day with both
@@ -1606,7 +1623,7 @@ routes are read-only; raw-data and chart-data retain their response shapes.
 |---|---|---|---|
 | List/read readings | All | Own ZEV | Own assignment windows |
 | Generic reading writes | No (405) | No (405) | Not supported |
-| Chart data, raw data | Yes | Yes | Only readings within own assignment windows |
+| Chart data, raw data and individual readings CSV | Yes | Yes | Only readings within own assignment windows |
 | Dashboard summary | Yes (with `zev_id`) | Yes (own ZEV) | Yes (own data, different response shape) |
 | Data quality status | Yes | Yes | Yes (own meters) |
 | CSV/SDAT-CH import | Yes | Yes | No (403) |
@@ -1949,7 +1966,7 @@ preview or quarantine dashboard.
 | `DashboardMidPeriodTransferTests` | §5.4: readings attributed per assignment timestamp for owner stats, participant totals/timeline, ZEV-wide stats, and the hourly profile; post-transfer readings excluded |
 | `SharedMeteringDashboardTests` | §5.4: personal/community reconciliation; multi-record accounts; separate ZEV pools; membership and assignment boundaries; Swiss period boundaries; disabled membership scopes; weighted hourly profile |
 | `ParticipantImportRestrictionTests` | §6.2: participant cannot list import logs, preview CSV, or upload CSV (all 403) |
-| `MeteringRawDataEndpointTests` | §5.3: owner gets daily-grouped raw rows with correct direction sums; participant can read own metering point's raw data |
+| `MeteringRawDataEndpointTests` | §5.3: daily totals, day details, participant access and CSV export (values, ordering, DST, scope, negotiation, date limits and formula escaping). |
 | `ChartDataEndpointTests` | §5.2: direction aggregates; Swiss day/month boundaries agree with raw data (`test_daily_bucket_uses_the_same_civil_day_as_raw_data`, `test_month_bucket_does_not_cross_the_civil_month_boundary`); hourly buckets stay distinct across both DST transitions |
 | `DashboardCivilDayBucketingTests` | §5.4: a 23:45 Swiss-time reading stays in its civil-day bucket (`+02:00`); 00:00 the next day is excluded |
 | `DashboardBucketParityTests` | §5.4 / ADR 0026: derived day/month and UTC-hour keys match the ORM at month/DST boundaries; bare truncators use Django's current timezone; unsupported truncators and local-hour buckets are rejected; the dashboard's hourly cache keeps both autumn instants |
@@ -2079,9 +2096,10 @@ both streams stay locked until the transaction commits.
   day one column; 15-minute day four, with a quarter missing all day; off-hour
   readings; direction filter; spring's missing and autumn's repeated
   quarter-hours).
-  `raw-metering-csv.test.ts` covers the exact CSV output and the download: all
-  40 days of a period exported while 31 show, the file name, no button for an
-  empty period.
+  `raw-metering-csv.test.ts` covers the exact daily CSV (all 40 days while
+  31 show), both file names, empty periods, the on-demand readings request,
+  date limit, progress, retry, failed summary refresh and cancellation on
+  meter change or unmount.
   `metering-labels.test.ts` checks actual
   translated quality codes; `import-protocol-sdat.test.ts` checks batch scoping,
   meter identity and delivery/document provenance.

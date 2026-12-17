@@ -118,7 +118,8 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Flag holder-less readings in data-quality status | `shipped` | — | PR #396; unassigned readings surfaced per metering point |
 | Automated SDAT-CH polling / scheduled import from VNB | `idea` | `medium` | Removes manual upload step for SDAT customers |
 | Per-meter daily totals CSV for the selected period | `shipped` | — | Raw Data by Day exports all loaded daily totals for the selected meter and period. The export follows the table's access scope. [PR #1357](https://github.com/splattner/openzev/pull/1357) |
-| Bulk raw meter-reading export (CSV/Excel) for a period and ZEV | `deferred` | — | Raw-reading download was deprioritized. Analytics already offers scoped, bucketed CSV. [Issue #649](https://github.com/splattner/openzev/issues/649), [analytics guide](user-guide/21-analytics-and-grafana.md) |
+| Per-meter CSV of individual readings | `shipped` | — | Raw Data by Day exports accepted readings at their original resolution with source and condition. [Spec](specs/2026-03-metering-import-and-quality.md#53-raw-data), [#649](https://github.com/splattner/openzev/issues/649) |
+| Bulk raw meter-reading export (CSV/Excel) for a period and ZEV | `deferred` | — | A single download across meters remains deferred. [Analytics](user-guide/21-analytics-and-grafana.md) offers scoped, bucketed CSV. |
 | Statistical outlier detection on imported readings | `idea` | `low` | The raw data view already flags known data problems and uses scaled bars to help spot unusual readings. [guide](user-guide/06-metering-analysis.md) |
 | Supplementary energy data (push, Solar Manager pull, and file import) | `shipped` | — | Supports statistics such as self-sufficiency for a PV system behind the meter. Billing uses imported meter readings. [spec](specs/2026-10-supplementary-energy-data.md) |
 | Live view, My energy system, and PV production forecast | `shipped` | — | Experimental energy monitoring, off by default. [spec](specs/2026-10-live-energy-data.md), [guide](user-guide/20-energy-data.md) |
@@ -251,7 +252,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Password self-service (initial set + change) | `shipped` | — | — |
 | Notification center (in-app bell) | `shipped` | — | [spec](specs/2026-11-notification-center.md), #989 |
 | Participant document inbox | `shipped` | — | Download delivered invoices, credits, contracts, annual statements, financial summaries, and other PDFs. Managers can issue, upload, and withdraw documents. [spec](specs/2026-11-participant-document-inbox.md), #862 |
-| Participant raw-reading download | `deferred` | — | An operator can provide a [membership ZIP](specs/2026-12-participant-data-export.md) with a readings CSV. Self-service remains deferred. |
+| Participant raw-reading download | `shipped` | — | Participants can [download readings](user-guide/06-metering-analysis.md#raw-readings-table) for their meter assignment periods. Operators can also provide a [membership ZIP](specs/2026-12-participant-data-export.md). |
 | Participant invoice dispute / comment channel | `idea` | `low` | Would require a messaging/comment thread model |
 | Participant notification preferences (email opt-in/out per event type) | `idea` | `low` | Currently no per-participant notification settings |
 | CO₂ savings display in participant dashboard | `idea` | `low` | Show estimated CO₂ avoided from local solar consumption; engagement feature seen in German EaaS platforms |

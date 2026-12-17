@@ -222,6 +222,25 @@ export async function fetchRawMeteringData(params: {
   return data
 }
 
+export async function fetchRawReadingsCsv(params: {
+  meteringPoint: string
+  dateFrom: string
+  dateTo: string
+  signal: AbortSignal
+}): Promise<Blob> {
+  const { data } = await api.get<Blob>('/metering/readings/raw-data-csv/', {
+    params: {
+      metering_point: params.meteringPoint,
+      date_from: params.dateFrom,
+      date_to: params.dateTo,
+    },
+    headers: { Accept: 'text/csv' },
+    responseType: 'blob',
+    signal: params.signal,
+  })
+  return data
+}
+
 /** Individual readings for a single day, fetched lazily when a day row is expanded. */
 export async function fetchRawMeteringDay(params: {
   meteringPoint: string

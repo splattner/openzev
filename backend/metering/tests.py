@@ -771,6 +771,114 @@ class MeteringRawDataEndpointTests(TestCase):
 			resolution=ReadingResolution.FIFTEEN_MIN,
 		)
 
+	def _csv(self, *, accept="*/*", **overrides):
+		return self.client.get("/api/v1/metering/readings/raw-data-csv/", {
+			"metering_point": str(self.metering_point.id),
+			"date_from": "2026-01-01",
+			"date_to": "2026-01-02",
+			**overrides,
+		}, HTTP_ACCEPT=accept)
+
+	def _csv_lines(self, **overrides):
+		response = self._csv(**overrides)
+		self.assertEqual(response.status_code, 200)
+		self.assertTrue(response["Content-Type"].startswith("text/csv"))
+		self.assertEqual(response["Content-Disposition"], 'attachment; filename="readings.csv"')
+		self.assertEqual(response["Cache-Control"], "private, no-store")
+		return b"".join(response.streaming_content).decode().splitlines()
+
+	def test_csv_exports_only_the_selected_meter_in_timestamp_and_direction_order(self):
+		auth(self.client, self.owner)
+		other = MeteringPoint.objects.create(
+			zev=self.zev, meter_id="CH-RAW-2", meter_type=MeteringPointType.BIDIRECTIONAL,
+		)
+		instant = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
+		MeterReading.objects.create(metering_point=other, timestamp=instant, energy_kwh=10)
+		MeterReading.objects.create(
+			metering_point=self.metering_point, timestamp=instant, energy_kwh=Decimal("0.1234"),
+			resolution=ReadingResolution.HOURLY, import_source="sdatch", condition="56",
+			source_document_id="private",
+		)
+		self.assertEqual(self._csv_lines(accept="text/csv"), [
+			"timestamp,direction,energy_kwh,resolution,import_source,condition",
+			"2026-01-01T01:00:00+01:00,in,1.2500,15min,csv,",
+			"2026-01-01T13:00:00+01:00,in,0.1234,hourly,sdatch,56",
+			"2026-01-01T13:00:00+01:00,out,0.7500,15min,csv,",
+			"2026-01-02T01:15:00+01:00,in,2.0000,15min,csv,",
+		])
+
+	def test_csv_viewer_sees_both_repeated_hours_within_swiss_day(self):
+		viewer = make_user("rawdata_viewer", UserRole.USER)
+		ZevAccessGrant.objects.create(zev=self.zev, user=viewer, role=ZevAccessRole.VIEWER)
+		auth(self.client, viewer)
+		midnight = datetime(2026, 10, 25, tzinfo=timezone.utc)
+		for hour in (-3, -2, 0, 1, 22, 23):
+			MeterReading.objects.create(
+				metering_point=self.metering_point, timestamp=midnight + timedelta(hours=hour), energy_kwh=1,
+			)
+		lines = self._csv_lines(date_from="2026-10-25", date_to="2026-10-25")
+		self.assertEqual([line.split(",")[0] for line in lines[1:]], [
+			"2026-10-25T00:00:00+02:00", "2026-10-25T02:00:00+02:00",
+			"2026-10-25T02:00:00+01:00", "2026-10-25T23:00:00+01:00",
+		])
+
+	def test_csv_respects_assignment_and_community_access(self):
+		MeteringPointAssignment.objects.filter(metering_point=self.metering_point).update(valid_to=date(2026, 1, 1))
+		auth(self.client, self.participant_user)
+		header = "timestamp,direction,energy_kwh,resolution,import_source,condition"
+		self.assertEqual(self._csv_lines(), [
+			header,
+			"2026-01-01T01:00:00+01:00,in,1.2500,15min,csv,",
+			"2026-01-01T13:00:00+01:00,out,0.7500,15min,csv,",
+		])
+		self.assertEqual(self._csv_lines(date_from="2026-01-02"), [header])
+		auth(self.client, make_user("rawdata_unrelated", UserRole.USER))
+		self.assertEqual(self._csv_lines(), [header])
+
+	def test_csv_excludes_another_participants_meter_and_other_communities(self):
+		other = MeteringPoint.objects.create(
+			zev=self.zev, meter_id="CH-RAW-OTHER", meter_type=MeteringPointType.CONSUMPTION,
+		)
+		participant = Participant.objects.create(
+			zev=self.zev, first_name="Other", last_name="Holder", email="other@example.com", valid_from=date(2026, 1, 1),
+		)
+		MeteringPointAssignment.objects.create(metering_point=other, participant=participant, valid_from=date(2026, 1, 1))
+		MeterReading.objects.create(metering_point=other, timestamp=datetime(2026, 1, 1, tzinfo=timezone.utc), energy_kwh=5)
+		auth(self.client, self.participant_user)
+		self.assertEqual(self._csv_lines(metering_point=str(other.id))[1:], [])
+
+		viewer = make_user("rawdata_foreign_viewer", UserRole.USER)
+		foreign = create_managed_zev(name="Other ZEV", zev_type="vzev", invoice_prefix="F")
+		ZevAccessGrant.objects.create(zev=foreign, user=viewer, role=ZevAccessRole.VIEWER)
+		auth(self.client, viewer)
+		self.assertEqual(self._csv_lines()[1:], [])
+
+	def test_csv_limit_counts_both_dates_and_returns_json_errors_for_csv_clients(self):
+		auth(self.client, self.owner)
+		last_day = date(2026, 1, 1) + timedelta(days=3659)
+		self.assertEqual(len(self._csv_lines(date_to=last_day.isoformat())), 4)
+		response = self._csv(accept="text/csv", date_to=(last_day + timedelta(days=1)).isoformat())
+		self.assertEqual(response.status_code, 400)
+		self.assertIn("3660", response.json()["date_to"][0])
+		self.assertEqual(self._csv(accept="application/pdf").status_code, 406)
+
+	def test_csv_requires_authentication_meter_and_valid_range(self):
+		self.assertEqual(self._csv().status_code, 401)
+		auth(self.client, self.owner)
+		for params in (
+			{"metering_point": ""}, {"metering_point": "__zev_total__"}, {"date_from": ""},
+			{"date_to": "bad"}, {"date_from": "2026-01-03"}, {"date_from": "9999-12-31", "date_to": "9999-12-31"},
+		):
+			with self.subTest(params=params):
+				self.assertEqual(self._csv(**params).status_code, 400)
+
+	def test_csv_escapes_unexpected_formula_codes_but_preserves_negative_energy(self):
+		auth(self.client, self.owner)
+		for code in ("=1+2", "\t+1", "＝1+2"):
+			with self.subTest(code=code):
+				MeterReading.objects.filter(direction="out").update(condition=code, energy_kwh=Decimal("-1.2345"))
+				self.assertIn(f"2026-01-01T13:00:00+01:00,out,-1.2345,15min,csv,'{code}", self._csv_lines())
+
 	def test_owner_gets_daily_grouped_raw_rows(self):
 		auth(self.client, self.owner)
 		resp = self.client.get(
