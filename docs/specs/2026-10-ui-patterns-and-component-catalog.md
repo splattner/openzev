@@ -124,6 +124,7 @@ when to reach for each. **new** marks a component defined in §7.
 | List toolbar: filter tabs, filters, page actions | `Toolbar` inside a `.page-toolbar` (no `.card`) above the list; compact controls in `.list-filters`, each with an accessible name; labelled fields directly in the toolbar | a page-specific filter row |
 | KPI tiles | `StatCard` in `.stat-grid`, no totals added to fill space | custom tiles |
 | Tabular records | `DataTable`, or the `.table-card.invoice-rows` row-table classes | bare `<table>` without table classes |
+| Filtered results | `FilterSummary` for the live count and reset, `NoMatches` for empty results with an optional shortcut to hidden matches | instructions that require retyping a query |
 | Empty list | `EmptyState` with an authorised corrective action | free text in a `.card` |
 
 Rows need a named, keyboard-accessible activation control: a link for routed

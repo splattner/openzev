@@ -205,6 +205,7 @@ export const de = {
         needsAttention: 'Handlungsbedarf',
         clearFilter: 'Filter zurücksetzen',
         noMeteringPoints: 'Diese Gemeinschaft hat keine Messpunkte.',
+        matchesOutsideFilters: 'Andere Filter blenden Treffer aus.',
         copy: 'Kopieren',
         copied: 'In die Zwischenablage kopiert.',
         copyFailed: 'Kopieren hat nicht funktioniert. Markieren Sie den Text und kopieren Sie ihn von Hand.',
@@ -2234,6 +2235,7 @@ export const de = {
                 createAction: 'Ersten Teilnehmer erstellen',
                 meteringPointsAction: 'Zu den Messpunkten',
             },
+            filteredCount: '{{shown}} von {{total}} in dieser Ansicht',
             noCurrent: {
                 title: 'Keine aktuellen oder künftigen Teilnehmer',
                 description: 'Alle Teilnahmen dieser Gemeinschaft sind beendet.',
@@ -2241,7 +2243,8 @@ export const de = {
             },
             noResults: {
                 title: 'Keine Teilnehmenden entsprechen diesen Filtern',
-                description: 'Versuchen Sie einen anderen Suchbegriff oder Bereitschaftsfilter.',
+                description: 'Ändern Sie die Suche oder den Filter.',
+                showActive: 'Aktuelle und künftige anzeigen',
             },
             map: {
                 title: 'Gebäude',
@@ -3212,6 +3215,7 @@ export const de = {
             noResults: {
                 title: 'Keine Messpunkte entsprechen diesen Filtern',
                 description: 'Versuchen Sie einen anderen Status, Typ oder Suchbegriff.',
+                showMatches: 'Passende Messpunkte anzeigen',
             },
             noAssignments: 'Noch keine Teilnehmerzuweisungen.',
             noLocation: 'Kein Standort angegeben',

@@ -1,55 +1,57 @@
-import { faPlus } from '@fortawesome/free-solid-svg-icons'
+import { faBuilding, faFilterCircleXmark, faPlus } from '@fortawesome/free-solid-svg-icons'
 import { EmptyState } from '../../components/EmptyState'
+import { NoMatches } from '../../components/ListFilterFeedback'
 
 type MeteringPointsEmptyStateProps = {
-  isManagedScope: boolean
-  /** A viewer reads only (#761): no create action. */
-  readOnly?: boolean
+  canCreate: boolean
   hasFilters: boolean
+  hasInventory: boolean
   onOpenCreateModal: () => void
+  onOpenCreateBuildingModal: () => void
   onClearFilters: () => void
+  onShowMatches?: () => void
 }
 
 export function MeteringPointsEmptyState({
-  isManagedScope,
-  readOnly = false,
+  canCreate,
   hasFilters,
+  hasInventory,
   onOpenCreateModal,
+  onOpenCreateBuildingModal,
   onClearFilters,
+  onShowMatches,
 }: MeteringPointsEmptyStateProps) {
-  if (hasFilters) {
+  if (hasInventory) {
     return (
-      <EmptyState
+      <NoMatches
         titleKey="pages.meteringPoints.noResults.title"
         descriptionKey="pages.meteringPoints.noResults.description"
-        actions={[{ labelKey: 'pages.meteringPoints.filters.clear', onClick: onClearFilters, variant: 'secondary' }]}
+        clearLabelKey="pages.meteringPoints.filters.clear"
+        onClear={onClearFilters}
+        showMatches={onShowMatches && { labelKey: 'pages.meteringPoints.noResults.showMatches', onClick: onShowMatches }}
       />
     )
   }
 
-  const participantsAction = {
-    labelKey: 'pages.meteringPoints.emptyState.participantsAction' as const,
-    to: '/participants' as const,
-    variant: 'secondary' as const,
+  // A bookmark can still be filtered after switching to an empty community.
+  if (hasFilters) {
+    return (
+      <EmptyState
+        titleKey="pages.meteringPoints.emptyState.title"
+        actions={[{ labelKey: 'pages.meteringPoints.filters.clear', onClick: onClearFilters, icon: faFilterCircleXmark, variant: 'secondary' }]}
+      />
+    )
   }
 
   return (
     <EmptyState
       titleKey="pages.meteringPoints.emptyState.title"
-      descriptionKey="pages.meteringPoints.emptyState.description"
-      actions={
-        isManagedScope && !readOnly
-          ? [
-              {
-                labelKey: 'pages.meteringPoints.emptyState.createAction' as const,
-                onClick: onOpenCreateModal,
-                variant: 'primary' as const,
-                icon: faPlus,
-              },
-              participantsAction,
-            ]
-          : []
-      }
+      descriptionKey={canCreate ? 'pages.meteringPoints.emptyState.description' : undefined}
+      actions={canCreate ? [
+        { labelKey: 'pages.meteringPoints.emptyState.createAction', onClick: onOpenCreateModal, icon: faPlus },
+        { labelKey: 'pages.meteringPoints.buildings.add', onClick: onOpenCreateBuildingModal, icon: faBuilding, variant: 'secondary' },
+        { labelKey: 'pages.meteringPoints.emptyState.participantsAction', to: '/participants', variant: 'secondary' },
+      ] : []}
     />
   )
 }

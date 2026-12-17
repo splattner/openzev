@@ -24,6 +24,7 @@ import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '../../components/Badge'
 import { EmptyState } from '../../components/EmptyState'
+import { NoMatches } from '../../components/ListFilterFeedback'
 import { ActionMenu, type ActionMenuItem } from '../../components/ActionMenu'
 import { PlugIcon } from '../../components/IconSvg'
 import { ProgressIcon, ProgressLegend, type ProgressState } from '../../components/ProgressIcon'
@@ -52,6 +53,8 @@ type ParticipantCardsSectionProps = {
     onClearFilters: () => void
     /** Set when the default view is empty only because every participation has ended. */
     onShowEnded?: () => void
+    /** A different tab containing matches for the current search. */
+    showMatches?: { labelKey: string; onClick: () => void }
     onStartEdit: (participant: Participant) => void
     onDownloadContract: (participant: Participant) => void
     onExportData: (participant: Participant) => void
@@ -142,6 +145,7 @@ export function ParticipantCardsSection({
     onOpenCreateModal,
     onClearFilters,
     onShowEnded,
+    showMatches,
     onStartEdit,
     onDownloadContract,
     onExportData,
@@ -183,7 +187,7 @@ export function ParticipantCardsSection({
         return (
             <EmptyState
                 titleKey="pages.participants.emptyState.title"
-                descriptionKey="pages.participants.emptyState.description"
+                descriptionKey={readOnly ? undefined : 'pages.participants.emptyState.description'}
                 actions={[
                     ...(readOnly ? [] : [{
                         labelKey: 'pages.participants.emptyState.createAction',
@@ -209,10 +213,12 @@ export function ParticipantCardsSection({
 
     if (filteredParticipants.length === 0) {
         return (
-            <EmptyState
+            <NoMatches
                 titleKey="pages.participants.noResults.title"
                 descriptionKey="pages.participants.noResults.description"
-                actions={[{ labelKey: 'pages.participants.filters.clear', onClick: onClearFilters, variant: 'secondary' }]}
+                clearLabelKey="pages.participants.filters.clear"
+                onClear={onClearFilters}
+                showMatches={showMatches}
             />
         )
     }

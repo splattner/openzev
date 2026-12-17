@@ -125,7 +125,7 @@ test('scope loading, initial failure and confirmed empty results keep the settin
 })
 
 for (const [path, endpoint, body] of [
-  ['/participants', '/zev/participants/', '.page-toolbar'],
+  ['/participants', '/zev/participants/', '.empty-state'],
   ['/tariffs', '/tariffs/tariffs/series/', '.tariff-page-actions'],
   ['/metering/imports', '/metering/import-logs/', '.empty-state'],
   ['/admin/accounts/users', '/auth/users/', 'table'],
@@ -177,8 +177,54 @@ test('severity toggles support Tab, Enter and Space', async ({ page }) => {
 
 })
 
-test('viewer metering toolbar has no empty action cluster', async ({ page }) => {
+test('keyboard recovery keeps the participant query, focus and live count', async ({ page }) => {
+  await mockApi(page, { populated: true })
+  await page.route(url => url.pathname.endsWith('/zev/participants/'), route => {
+    const base = { zev: '42', last_name: 'Example', valid_from: '2025-01-01' }
+    const results = [
+      { ...base, id: 'current', first_name: 'Anna', valid_to: null },
+      { ...base, id: 'ended', first_name: 'Béatrice', valid_to: '2026-01-31' },
+    ]
+    return route.fulfill({ json: { count: results.length, next: null, previous: null, results } })
+  })
+  await page.goto('/participants')
+  const search = page.getByRole('searchbox')
+  const status = page.locator('main [role="status"][aria-atomic="true"]')
+  await expect(status).toBeEmpty()
+  const original = await status.elementHandle()
+  await search.fill('Anna')
+  await expect(status).toHaveText('1 of 1 in this view')
+  await search.fill('beatrice')
+  await expect(status).toHaveText('0 of 1 in this view')
+  await page.getByRole('button', { name: 'Show ended' }).press('Enter')
+  await expect(search).toBeFocused()
+  await expect(search).toHaveValue('beatrice')
+  await expect(page.getByRole('button', { name: 'Béatrice Example' })).toBeVisible()
+  await expect(status).toHaveText('1 of 1 in this view')
+  expect(await status.evaluate((node, previous) => node === previous, original)).toBe(true)
+})
+
+test('clearing a bookmark without meters focuses main and reveals empty buildings', async ({ page }) => {
   await mockApi(page, { role: 'viewer', qualityPeriod: healthPeriod })
+  await page.route(url => url.pathname.endsWith('/zev/buildings/'), route => {
+    const building = {
+      id: 'b1', zev: '42', name: 'West wing', egid: null, metering_point_count: 0,
+      address_line1: '', address_line2: '', postal_code: '', city: '', current_participants: [],
+    }
+    return route.fulfill({ json: { count: 1, next: null, previous: null, results: [building] } })
+  })
+  await page.goto('/metering/points?search=missing&sort=location#list')
+  const clear = page.getByRole('button', { name: 'Clear filters' })
+  await expect(clear).toBeVisible()
+  await expect(page.getByRole('searchbox')).toHaveCount(0)
+  await clear.press('Enter')
+  await expect(page).toHaveURL(/\/metering\/points\?sort=location#list$/)
+  await expect(page.locator('#main-content')).toBeFocused()
+  await expect(page.getByRole('heading', { name: 'West wing' })).toBeVisible()
+})
+
+test('viewer metering toolbar has no empty action cluster', async ({ page }) => {
+  await mockApi(page, { role: 'viewer', populated: true, qualityPeriod: healthPeriod })
   await page.goto('/metering/points')
   await expect(page.locator('main .metering-toolbar')).toBeVisible()
   await expect(page.locator('main .metering-toolbar .toolbar-actions')).toHaveCount(0)
@@ -252,7 +298,7 @@ test('metering refresh failure preserves an open draft and retry recovers', asyn
   const state: ApiState = { endpoint: '/zev/metering-points/', qualityPeriod: healthPeriod }
   await mockApi(page, state)
   await page.goto('/metering/points')
-  await page.getByRole('button', { name: 'New Metering Point', exact: true }).click()
+  await page.getByRole('button', { name: 'Create metering point', exact: true }).click()
   const dialog = page.getByRole('dialog')
   const meterId = dialog.getByRole('textbox', { name: 'Meter ID *', exact: true })
   await meterId.fill('Unsaved meter')
@@ -283,7 +329,9 @@ test('quality empty state gives viewers neutral guidance and metering navigation
   await expect(action).toHaveAttribute('href', '/metering/points')
   state.qualityPeriod = healthPeriod
   await action.click()
-  await expect(page.locator('main .metering-toolbar')).toBeVisible()
+  await expect(page).toHaveURL(/\/metering\/points$/)
+  await expect(page.locator('main .empty-state h3')).toHaveText('No metering points yet')
+  await expect(page.locator('main .empty-state :is(button, a, p), main .metering-toolbar')).toHaveCount(0)
 
 })
 

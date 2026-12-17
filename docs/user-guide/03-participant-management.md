@@ -23,7 +23,7 @@ A **participant** is a member of a ZEV community:
 Switching community or losing write access closes open participant forms and delete confirmations. Save your draft before switching. A save already started can still finish in
 the original community; its completion leaves a new draft in another community open.
 
-1. Click **New Participant**
+1. Click **New Participant**, or **Create first participant** if the list is empty.
 2. Enter participant details:
    - **Type** — a **Person**, or an **Organisation** (a company, an association).
      An organisation is billed under its **Organisation name**; first and last
@@ -75,11 +75,14 @@ The tabs above the list count the rows and narrow the list: **Current &
 upcoming** (the default), **Needs attention**, **No metering point** and
 **Ended**. Participants whose membership has ended appear only under
 **Ended**. Select the active tab again or choose **Current & upcoming** to return
-to the default list. If that list is empty, use **Clear filter** to reset a selection
-that has no matches.
-The search field beside the tabs
-finds a name, email address or address within the selected tab. To find a
-former participant, select **Ended** before searching.
+to the default list.
+
+Search by name, email or postal address within the selected tab.
+You can combine a town and surname in either order and omit accents.
+If another tab has a match and this one has none,
+choose **Show ended** or **Show current and upcoming** to switch tabs and
+keep your search. **Clear filters** clears the search and returns to the
+default list. If every participation has ended, it opens **Ended** instead.
 
 ## Exporting participant data
 

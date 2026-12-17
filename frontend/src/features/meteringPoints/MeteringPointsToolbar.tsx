@@ -1,9 +1,11 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faBuilding, faDownload, faPlus, faToggleOff, faToggleOn, faXmark } from '@fortawesome/free-solid-svg-icons'
+import type { Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FilterTabs, type FilterTab } from '../../components/FilterTabs'
 import { IconActionButton } from '../../components/IconActionButton'
 import { Notice } from '../../components/Notice'
+import { SearchInput } from '../../components/SearchInput'
 import { Toolbar } from '../../components/Toolbar'
 import { METER_TYPE_OPTIONS } from '../../lib/options'
 import type { Building, MeteringPoint } from '../../types/api'
@@ -18,7 +20,7 @@ import type {
 
 type MeteringPointsToolbarProps = {
   isManagedScope: boolean
-  readOnly?: boolean
+  canCreate: boolean
   totalCount: number
   filteredCount: number
   activeCount: number
@@ -26,6 +28,7 @@ type MeteringPointsToolbarProps = {
   unassignedCount: number
   needsAttentionCount: number
   searchTerm: string
+  searchRef?: Ref<HTMLInputElement>
   view: MeteringPointView
   sort?: MeteringPointSort
   typeFilter: MeteringPointTypeFilter
@@ -55,7 +58,7 @@ const SORT_OPTIONS: Array<{ value: MeteringPointSort; labelKey: string }> = [
 
 export function MeteringPointsToolbar({
   isManagedScope,
-  readOnly = false,
+  canCreate,
   totalCount,
   filteredCount,
   activeCount,
@@ -63,6 +66,7 @@ export function MeteringPointsToolbar({
   unassignedCount,
   needsAttentionCount,
   searchTerm,
+  searchRef,
   view,
   sort = 'meter_id',
   typeFilter,
@@ -104,7 +108,7 @@ export function MeteringPointsToolbar({
     <section className="page-toolbar metering-toolbar">
       <Toolbar
         actions={
-          isManagedScope && !readOnly ? (
+          canCreate ? (
             <div className="actions-row actions-row-wrap">
               {onOpenCreateBuildingModal && (
                 <button className="button button-secondary" type="button" onClick={onOpenCreateBuildingModal}>
@@ -123,8 +127,9 @@ export function MeteringPointsToolbar({
         <FilterTabs label={t('pages.meteringPoints.summaryLabel')} tabs={tabs} value={view} onChange={onChangeView} />
       </Toolbar>
 
-      <div className="list-filters">
-        <input
+      {totalCount > 0 && <div className="list-filters">
+        <SearchInput
+          ref={searchRef}
           value={searchTerm}
           onChange={(event) => onChangeSearchTerm(event.target.value)}
           placeholder={t('pages.meteringPoints.filters.searchPlaceholder')}
@@ -157,7 +162,7 @@ export function MeteringPointsToolbar({
             ))}
           </select>
         )}
-      </div>
+      </div>}
 
       {bulk && inventoryExport && (
         <Toolbar actions={(

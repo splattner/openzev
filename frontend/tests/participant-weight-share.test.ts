@@ -109,6 +109,16 @@ describe('Participant allocation shares', () => {
 })
 
 describe('Participant rows', () => {
+    it('only asks writers to create the first participant', () => {
+        render([])
+        expect(container.querySelector('.empty-state :is(button, p)')).toBeNull()
+        expect(container.querySelector('.empty-state a')?.getAttribute('href')).toBe('/metering/points')
+        const onOpenCreateModal = vi.fn()
+        render([], [], { readOnly: false, onOpenCreateModal })
+        act(() => container.querySelector<HTMLButtonElement>('.empty-state button')!.click())
+        expect(onOpenCreateModal).toHaveBeenCalledOnce()
+    })
+
     it('opens the participant from its name for a writer only', () => {
         const onStartEdit = vi.fn()
         const anna = card('anna', '1')

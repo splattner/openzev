@@ -33,11 +33,17 @@ on rows and are handled separately. Data issues appear as named red or amber tex
 **Last reading**; underlined issue labels open their data-quality view. A missing current
 assignment is marked in **Assignment**. These mark the same points counted
 under **Needs attention**, while point IDs remain plain text.
-Empty tabs are hidden. If the selection has no matches, use **All** to clear
-the view or **Clear filters** to reset the list. Below the tabs, the search finds a meter ID, location, building
-or participant, and, when the community has more than one metering point
-type, a second row of tabs narrows to one type. A **Sort** menu orders the
-list by **Meter ID** (the default), **Assignment**, **Location** or **Last reading**
+
+Empty tabs are hidden. Search by primary or secondary meter ID, location,
+building or participant. Combine words in any order and omit accents. For
+example, enter a building name and part of a meter ID. If the community uses
+several meter types, a second row of tabs narrows the list by type.
+
+If filters hide all search results, choose **Show matching metering points**
+to keep the search and remove the other filters. **Clear filters** also
+clears the search. Both keep the sort order.
+
+The **Sort** menu orders the list by **Meter ID** (the default), **Assignment**, **Location** or **Last reading**
 (oldest first, with meters that never reported ahead of all). Each order can be reversed. You can also
 click **Meter**, **Assignment** or **Last reading** above the list, including on phones.
 No heading arrow appears until you choose an order. The first header click selects
@@ -128,7 +134,8 @@ community. A disabled community is read-only for managers; admins retain write
 access. If the community list cannot load, use **Retry** before working with
 its meters.
 
-1. Click **New Metering Point**
+1. Click **New Metering Point**, or **Create metering point** if the page has
+   no building groups or metering points yet.
 2. Enter details:
    - **Meter ID** — required, unique identifier used to match imported readings to this
      metering point. Use the identifier supplied by your data source.

@@ -59,7 +59,7 @@ function ActionButton({ action, label }: { action: EmptyStateAction; label: stri
     const content = (
         <>
             {action.icon && <FontAwesomeIcon icon={action.icon} fixedWidth aria-hidden="true" />}
-            {label}
+            <span>{label}</span>
         </>
     )
 

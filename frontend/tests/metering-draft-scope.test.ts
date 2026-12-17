@@ -416,9 +416,42 @@ describe('metering status availability', () => {
         expect(state.actions!.typeFilter).toBe('consumption')
     })
 
+    it('keeps the same status for positive and zero results and ignores combining marks alone', () => {
+        const status = container.querySelector('[role="status"][aria-atomic="true"]')!
+        expect(status.textContent).toBe('')
+        for (const [query, shown] of [['MP', 1], ['missing', 0], ['42', 1]] as const) {
+            act(() => state.actions!.setSearchTerm(query))
+            expect(container.querySelector('[role="status"][aria-atomic="true"]')).toBe(status)
+            expect(state.translate).toHaveBeenCalledWith('pages.meteringPoints.filteredCount', { shown, total: 1 })
+            expect(container.querySelectorAll('.list-filter-summary button')).toHaveLength(shown)
+        }
+        act(() => state.actions!.setSearchTerm('\u0301'))
+        expect(state.actions!.hasFilters).toBe(false)
+        expect(status.textContent).toBe('')
+    })
+
+    it('reveals a scoped search match while keeping the query, sort, bookmark and keyboard focus', () => {
+        act(() => state.navigate!('/metering/points?view=inactive&search=MP-42&type=production&building=b1&sort=location&source=bookmark#list'))
+        const search = container.querySelector<HTMLInputElement>('input[type="search"]')!
+        const show = container.querySelector<HTMLButtonElement>('.empty-state .button-primary')!
+        expect(show.textContent).toBe('pages.meteringPoints.noResults.showMatches')
+        act(() => show.click())
+        expect(state.url).toBe('/metering/points?search=MP-42&sort=location&source=bookmark#list')
+        expect(state.actions!.meteringPoints.map(point => point.id)).toEqual(['mp42'])
+        expect(document.activeElement).toBe(search)
+        const reset = container.querySelector<HTMLButtonElement>('.list-filter-summary button')!
+        act(() => reset.click())
+        expect(state.url).toBe('/metering/points?sort=location&source=bookmark#list')
+        expect(document.activeElement).toBe(search)
+        act(() => state.actions!.setSearchTerm('MP-43'))
+        expect(container.querySelector('.empty-state .button-primary')).toBeNull()
+    })
+
     it('offers Clear filters on a direct link in an empty community', async () => {
         resetRoot()
         state.zevId = 'empty'
+        container.id = 'main-content'
+        container.tabIndex = -1
         const emptyUrl = '/metering/points?view=inactive&type=production&source=bookmark#list'
         await renderRoute([emptyUrl])
         await waitForCondition(() => container.textContent?.includes('pages.meteringPoints.filters.clear') === true, 'clear filters')
@@ -426,6 +459,7 @@ describe('metering status availability', () => {
         const clear = [...container.querySelectorAll('button')].find(button => button.textContent === 'pages.meteringPoints.filters.clear')!
         act(() => clear.click())
         expect(state.url).toBe('/metering/points?source=bookmark#list')
+        expect(document.activeElement).toBe(container)
     })
 })
 

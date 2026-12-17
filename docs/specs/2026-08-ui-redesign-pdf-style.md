@@ -1144,9 +1144,11 @@ contracts are unchanged.
   and invoice Problems use a pale red count background (§15 below).
   Visibility, selection and focus are covered by `frontend/tests/filter-tabs.test.ts`.
   The group is as tall as a field
-  (`--field-height`). `.list-filters` is one wrapping line: a search input
-  (full width on phones), further tab groups and compact selects, labelled by
-  `aria-label`.
+  (`--field-height`). The wrapping `.list-filters` row contains a search
+  field (full width at 700px and below), further tab groups and compact selects
+  with accessible names. Participants and metering points use `SearchInput`,
+  a native search field with a decorative magnifier. See
+  [search and empty lists](2026-03-metering-point-management.md#88-search-and-empty-lists).
   Participants: Current & upcoming (default) · Needs attention · No metering
   point · Ended (`distinct`), with the search in the same `.list-filters` row
   (nothing else narrows them). Ended participations show only under Ended;

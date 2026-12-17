@@ -44,12 +44,15 @@ vi.mock('../src/features/participants/ParticipantFormModal', () => ({
         return props.isOpen ? createElement('input', { 'data-draft': props.selectedZevId, defaultValue: props.initialParticipant?.id ?? 'new' }) : null
     },
 }))
-vi.mock('../src/features/participants/ParticipantToolbar', () => ({
-    ParticipantToolbar: (props: ComponentProps<typeof ParticipantToolbar>) => {
-        useLayoutEffect(() => { state.toolbar = props }, [props])
-        return null
-    },
-}))
+vi.mock('../src/features/participants/ParticipantToolbar', async importOriginal => {
+    const { ParticipantToolbar: Toolbar } = await importOriginal<typeof import('../src/features/participants/ParticipantToolbar')>()
+    return {
+        ParticipantToolbar: (props: ComponentProps<typeof ParticipantToolbar>) => {
+            useLayoutEffect(() => { state.toolbar = props }, [props])
+            return createElement(Toolbar, props)
+        },
+    }
+})
 vi.mock('../src/features/participants/ParticipantCardsSection', () => ({
     ParticipantCardsSection: (props: ComponentProps<typeof ParticipantCardsSection>) => {
         useLayoutEffect(() => { state.cards = props }, [props])
@@ -127,14 +130,14 @@ it.each([
         if (mode === 'create') state.toolbar!.onOpenCreateModal()
         else state.cards!.onStartEdit(participants[1])
     })
-    const draft = container.querySelector('input')!
+    const draft = container.querySelector('input[data-draft]')!
     draft.value = 'B’s unsaved work'
     await act(async () => {
         if (outcome === 'success') resolve(participants[0])
         else reject(new Error('Old failure'))
     })
     await waitForCondition(() => client.getMutationCache().getAll()[0].state.status === (outcome === 'success' ? 'success' : 'error'), 'participant write completion')
-    expect(container.querySelector('input')).toBe(draft)
+    expect(container.querySelector('input[data-draft]')).toBe(draft)
     expect(draft.value).toBe('B’s unsaved work')
     expect(state.form!.initialParticipant?.id).toBe(mode === 'update' ? 'pB' : undefined)
     expect(state.toast).not.toHaveBeenCalled()
@@ -206,7 +209,7 @@ it('closes a successful participant save in the submitting scope', async () => {
     state.write.mockResolvedValue(participants[0])
     act(() => state.toolbar!.onOpenCreateModal())
     act(() => state.form!.onSubmit({ first_name: 'Saved A' } as ParticipantInput))
-    await waitForCondition(() => !container.querySelector('input'), 'submitted dialog closes')
+    await waitForCondition(() => !container.querySelector('input[data-draft]'), 'submitted dialog closes')
     expect(state.toast).toHaveBeenCalledWith('pages.participants.messages.created', 'success')
 })
 
@@ -257,6 +260,43 @@ it('hides ended participants until the Ended tab is chosen', async () => {
     expect(state.cards!.filteredParticipants.map(({ participant }) => participant.id)).toEqual(['ended'])
 })
 
+it('keeps the query when revealing a matching participant in another view', async () => {
+    client.setQueryData(queryKeys.zev.participants('A'), [
+        { ...participants[0], id: 'current', first_name: 'Mélanie' },
+        { ...participants[0], id: 'ended', first_name: 'Béatrice', city: 'Zürich', valid_to: '2020-03-31' },
+        { ...participants[0], id: 'other', first_name: 'Anna', valid_to: '2020-03-31' },
+        { ...participants[1], first_name: 'Jacques' },
+    ])
+    await render()
+    const input = container.querySelector('input[type="search"]')
+    expect(input).not.toBeNull()
+    act(() => state.toolbar!.onSearchTermChange('  zurich   Beatrice  '))
+    expect(state.cards!.filteredParticipants).toEqual([])
+    expect(state.cards!.showMatches?.labelKey).toBe('pages.participants.noCurrent.showEnded')
+    act(() => state.cards!.showMatches!.onClick())
+    expect(document.activeElement).toBe(input)
+    expect(state.toolbar!).toMatchObject({ readinessFilter: 'ended', searchTerm: '  zurich   Beatrice  ' })
+    expect(state.cards!.filteredParticipants.map(({ participant }) => participant.id)).toEqual(['ended'])
+    act(() => state.toolbar!.onSearchTermChange('melanie'))
+    expect(state.cards!.showMatches?.labelKey).toBe('pages.participants.noResults.showActive')
+    act(() => state.cards!.showMatches!.onClick())
+    expect(state.cards!.filteredParticipants.map(({ participant }) => participant.id)).toEqual(['current'])
+    act(() => state.toolbar!.onSearchTermChange('Jacques'))
+    expect(state.cards!.showMatches).toBeUndefined()
+})
+
+it('prefers current matches when a narrower tab hides both current and ended matches', async () => {
+    client.setQueryData(queryKeys.zev.participants('A'), [
+        { ...participants[0], has_metering_point_assignment: true },
+        { ...participants[0], id: 'ended', valid_to: '2020-03-31' },
+        { ...participants[0], id: 'other', first_name: 'Anna', has_metering_point_assignment: false },
+    ])
+    await render()
+    act(() => state.toolbar!.onReadinessFilterChange('noMetering'))
+    act(() => state.toolbar!.onSearchTermChange('Name'))
+    expect(state.cards!.showMatches?.labelKey).toBe('pages.participants.noResults.showActive')
+})
+
 it('offers the Ended tab when every participation has ended', async () => {
     client.setQueryData(queryKeys.zev.participants('A'), [
         { ...participants[0], id: 'ended', valid_to: '2026-03-31' },
@@ -264,8 +304,14 @@ it('offers the Ended tab when every participation has ended', async () => {
     await render()
     expect(state.cards!.filteredParticipants).toEqual([])
     act(() => state.cards!.onShowEnded!())
+    act(() => container.querySelector<HTMLInputElement>('input[type="search"]')!.blur())
     expect(state.cards!.filteredParticipants.map(({ participant }) => participant.id)).toEqual(['ended'])
     expect(state.cards!.onShowEnded).toBeUndefined()
+    act(() => state.toolbar!.onSearchTermChange('absent'))
+    act(() => state.cards!.onClearFilters())
+    expect(document.activeElement).toBe(container.querySelector('input[type="search"]'))
+    expect(state.toolbar!).toMatchObject({ readinessFilter: 'ended', searchTerm: '' })
+    expect(state.cards!.filteredParticipants.map(({ participant }) => participant.id)).toEqual(['ended'])
 })
 
 it('opens a deep link to an ended participation on the Ended tab', async () => {

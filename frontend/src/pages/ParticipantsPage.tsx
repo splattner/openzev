@@ -1,7 +1,8 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useState } from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useSearchParams } from 'react-router-dom'
 import { ConfirmDialog, useConfirmDialog } from '../components/ConfirmDialog'
+import { FilterSummary } from '../components/ListFilterFeedback'
 import { ParticipantCardsSection } from '../features/participants/ParticipantCardsSection'
 import { ParticipantDataExportModal } from '../features/participants/ParticipantDataExportModal'
 import { participantIssues } from '../features/participants/participantIssues'
@@ -35,6 +36,7 @@ import { useWriteScope } from '../lib/useWriteScope'
 import { useManagedZev } from '../lib/managedZev'
 import { useCommunityAccess, useScopeNote } from '../lib/communityAccess'
 import { queryKeys } from '../lib/api/queryKeys'
+import { createSearch } from '../lib/search'
 import { invalidateParticipantWrite } from '../lib/api/invalidateParticipantWrite'
 import { PageSkeleton } from '../components/PageSkeleton'
 import { useTranslation } from 'react-i18next'
@@ -95,6 +97,7 @@ export function ParticipantsPage() {
     const [showModal, setShowModal] = useState(false)
     const [exportId, setExportId] = useState<string | null>(null)
     const [searchTerm, setSearchTerm] = useState('')
+    const searchRef = useRef<HTMLInputElement>(null)
     const [readinessFilter, setReadinessFilter] = useState<ParticipantReadinessFilter>('active')
     const [onboardingNotice, setOnboardingNotice] = useState<ParticipantOnboardingNoticeData | null>(null)
     const [modalFocusField, setModalFocusField] = useState<'valid_to' | null>(null)
@@ -378,27 +381,36 @@ export function ParticipantsPage() {
             }
             return left.displayName.localeCompare(right.displayName)
         })
-    const normalizedSearch = searchTerm.trim().toLowerCase()
+    const search = createSearch(searchTerm)
     // Ended participations stay out of every view but their own.
     const activeCards = participantCards.filter((entry) => entry.validityState !== 'ended')
     const endedCards = participantCards.filter((entry) => entry.validityState === 'ended')
-    const filteredParticipants = (readinessFilter === 'ended' ? endedCards : activeCards).filter((entry) => {
-        const matchesReadiness = readinessFilter === 'active' || readinessFilter === 'ended'
-            || (readinessFilter === 'attention' && entry.issues.length > 0)
-            || (readinessFilter === 'noMetering' && !entry.participant.has_metering_point_assignment)
-        const matchesSearch = !normalizedSearch
-            || entry.displayName.toLowerCase().includes(normalizedSearch)
-            || (entry.participant.email || '').toLowerCase().includes(normalizedSearch)
-            || entry.address.toLowerCase().includes(normalizedSearch)
+    const views = {
+        active: activeCards,
+        ended: endedCards,
+        attention: activeCards.filter((entry) => entry.issues.length > 0),
+        noMetering: activeCards.filter((entry) => !entry.participant.has_metering_point_assignment),
+    }
+    const matchesSearch = (entry: typeof participantCards[number]) =>
+        search.matches(entry.displayName, entry.participant.email, entry.address)
+    const visibleCards = views[readinessFilter]
+    const filteredParticipants = search.text ? visibleCards.filter(matchesSearch) : visibleCards
 
-        return matchesReadiness && matchesSearch
-    })
-    const warningCount = activeCards.filter((entry) => entry.issues.length > 0).length
-    const noMeteringCount = activeCards.filter((entry) => !entry.participant.has_metering_point_assignment).length
+    function showView(view: 'active' | 'ended') {
+        setReadinessFilter(view)
+        searchRef.current?.focus()
+    }
+
+    function findMatchingView() {
+        if (!search.text || filteredParticipants.length) return
+        if (activeCards.some(matchesSearch)) return 'active'
+        if (endedCards.some(matchesSearch)) return 'ended'
+    }
+    const matchingView = findMatchingView()
 
     function clearFilters() {
         setSearchTerm('')
-        setReadinessFilter('active')
+        showView(activeCards.length ? 'active' : 'ended')
     }
 
     function downloadContract(participant: Participant) {
@@ -459,18 +471,21 @@ export function ParticipantsPage() {
             ) : <>
             {onboardingNotice && <ParticipantOnboardingNotice notice={onboardingNotice} onDismiss={() => setOnboardingNotice(null)} />}
 
-            <ParticipantToolbar
-                activeCount={activeCards.length}
-                endedCount={endedCards.length}
-                warningCount={warningCount}
-                noMeteringCount={noMeteringCount}
-                searchTerm={searchTerm}
-                readinessFilter={readinessFilter}
-                onSearchTermChange={setSearchTerm}
-                onReadinessFilterChange={setReadinessFilter}
-                onOpenCreateModal={openCreateModal}
-                readOnly={!canWriteSelectedCommunity}
-            />
+            {participantCards.length > 0 && (
+                <ParticipantToolbar
+                    activeCount={activeCards.length}
+                    endedCount={endedCards.length}
+                    warningCount={views.attention.length}
+                    noMeteringCount={views.noMetering.length}
+                    searchTerm={searchTerm}
+                    searchRef={searchRef}
+                    readinessFilter={readinessFilter}
+                    onSearchTermChange={setSearchTerm}
+                    onReadinessFilterChange={setReadinessFilter}
+                    onOpenCreateModal={openCreateModal}
+                    readOnly={!canWriteSelectedCommunity}
+                />
+            )}
 
             <ParticipantFormModal
                 isOpen={showModal}
@@ -490,14 +505,27 @@ export function ParticipantsPage() {
                 </section>
             )}
 
+            {participantCards.length > 0 && (
+                <FilterSummary
+                    countKey="pages.participants.filteredCount"
+                    shown={search.text ? filteredParticipants.length : null}
+                    total={visibleCards.length}
+                    clearLabelKey="pages.participants.filters.clear"
+                    onClear={clearFilters}
+                />
+            )}
             <ParticipantCardsSection
                 participantCards={participantCards}
                 filteredParticipants={filteredParticipants}
                 settings={settings}
                 onOpenCreateModal={openCreateModal}
                 onClearFilters={clearFilters}
-                onShowEnded={readinessFilter === 'active' && activeCards.length === 0 && endedCards.length > 0
-                    ? () => setReadinessFilter('ended')
+                showMatches={matchingView && {
+                    labelKey: matchingView === 'active' ? 'pages.participants.noResults.showActive' : 'pages.participants.noCurrent.showEnded',
+                    onClick: () => showView(matchingView),
+                }}
+                onShowEnded={!search.text && readinessFilter === 'active' && activeCards.length === 0 && endedCards.length > 0
+                    ? () => showView('ended')
                     : undefined}
                 onStartEdit={startEdit}
                 onDownloadContract={downloadContract}

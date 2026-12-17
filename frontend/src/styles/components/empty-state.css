@@ -2,35 +2,48 @@
 
 .empty-state {
   display: grid;
-  gap: 0.5rem;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-8);
   justify-items: center;
-  padding: 2.5rem 1.5rem;
+  padding: clamp(1.5rem, 4vw, 3rem) var(--sheet-pad-inline);
   text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .card.empty-state {
   border-style: dashed;
   border-color: var(--border-strong);
-  background: transparent;
+  background: var(--surface);
   box-shadow: none;
 }
 
 .empty-state > :is(h2, h3):first-child {
   justify-content: center;
   margin: 0;
-}
-
-.empty-state > :is(h2, h3):first-child::before {
-  content: none;
+  text-wrap: balance;
 }
 
 .empty-state > p.muted {
   max-width: 52ch;
   margin: 0;
+  color: var(--text-body);
+  line-height: 1.5;
+  text-wrap: pretty;
 }
 
 .empty-state > .actions-row {
   justify-content: center;
-  margin-top: 0.75rem;
+  margin-top: var(--space-8);
+  max-width: 100%;
+}
+
+@media (max-width: 30rem) {
+  .empty-state > .actions-row {
+    width: min(100%, 22rem);
+  }
+
+  .empty-state > .actions-row > .button {
+    width: 100%;
+  }
 }
 
