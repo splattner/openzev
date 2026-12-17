@@ -365,6 +365,7 @@ export function AdminDynamicSourcesPanel() {
         isOpen={Boolean(activitySource)}
         title={t('pages.dynamicSources.activity.title', { label: activitySource?.label ?? '' })}
         onClose={() => setActivitySource(null)}
+        dirty={false}
         size="lg"
       >
         <p>

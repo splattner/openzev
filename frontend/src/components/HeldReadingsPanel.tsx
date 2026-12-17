@@ -1,7 +1,7 @@
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { faChevronDown } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { fetchHeldMeteringReadings } from '../lib/api/metering'
 import { queryKeys } from '../lib/api/queryKeys'
@@ -29,6 +29,9 @@ export function HeldReadingsPanel({
     const { settings } = useAppSettings()
     const [open, setOpen] = useState(false)
     const [page, setPage] = useState(1)
+    const firstPage = useRef<HTMLButtonElement>(null)
+    const scroller = useRef<HTMLDivElement>(null)
+    const pageControl = useRef<Element | null>(null)
     const visible = !!importBatch || open
 
     const query = useQuery({
@@ -39,8 +42,12 @@ export function HeldReadingsPanel({
             importBatch ?? '',
             page,
         ),
-        queryFn: () =>
-            fetchHeldMeteringReadings({ meteringPoint: meteringPointId, importBatch, dateFrom, dateTo, page }),
+        queryFn: async () => {
+            const data = await fetchHeldMeteringReadings({ meteringPoint: meteringPointId, importBatch, dateFrom, dateTo, page })
+            return { ...data, page }
+        },
+        // Both callers key the panel by meter and period or by import batch.
+        placeholderData: keepPreviousData,
         enabled: !!meteringPointId || !!importBatch,
     })
 
@@ -48,6 +55,27 @@ export function HeldReadingsPanel({
     const count = query.data?.count ?? 0
     const pageSize = query.data?.page_size ?? 1
     const title = t(importBatch ? 'pages.imports.protocol.heldTitle' : 'pages.meteringData.rawTable.heldTitle')
+
+    function changePage(next: number) {
+        pageControl.current = document.activeElement
+        setPage(next)
+    }
+
+    function retry() {
+        pageControl.current = document.activeElement
+        void query.refetch()
+    }
+
+    useLayoutEffect(() => {
+        if (query.isPlaceholderData || query.isLoading) return
+        const control = pageControl.current
+        pageControl.current = null
+        // An error or an empty page replaces the pager. Respect focus moved elsewhere.
+        if (control && (!control.isConnected || control.matches(':disabled')) && document.activeElement === document.body) {
+            const fallback = firstPage.current ?? scroller.current
+            fallback?.focus()
+        }
+    }, [page, query.isPlaceholderData, query.isLoading, query.isError])
 
     if (!importBatch && !open && !query.isError && (query.isPending || query.data?.count === 0)) return null
 
@@ -77,14 +105,14 @@ export function HeldReadingsPanel({
             {visible && (
                 <>
                     {query.isError && query.data && (
-                        <Notice tone="warning" onRetry={() => void query.refetch()} isRetrying={query.isFetching}>
+                        <Notice tone="warning" onRetry={retry} isRetrying={query.isFetching}>
                             {t('common.refreshError')}
                         </Notice>
                     )}
                     {query.isLoading ? (
                         <PageSkeleton variant="tableRows" />
                     ) : query.isError && !query.data ? (
-                        <Notice tone="error" onRetry={() => void query.refetch()} isRetrying={query.isFetching}>
+                        <Notice tone="error" onRetry={retry} isRetrying={query.isFetching}>
                             {t('pages.meteringData.rawTable.heldError')}
                         </Notice>
                     ) : rows.length === 0 ? (
@@ -96,7 +124,7 @@ export function HeldReadingsPanel({
                             <p className="held-readings-note">
                                 {t('pages.meteringData.rawTable.heldCoexistNote')}
                             </p>
-                            <div className="held-readings-scroll" role="region" aria-label={title} tabIndex={0}>
+                            <div ref={scroller} className="held-readings-scroll" role="region" aria-label={title} tabIndex={0}>
                                 <table className="held-readings-table">
                                     <thead>
                                         <tr>
@@ -165,17 +193,17 @@ export function HeldReadingsPanel({
                                 </table>
                             </div>
                             <TablePaginationFooter
-                                pageIndex={page - 1}
+                                pageIndex={(query.data?.page ?? page) - 1}
                                 pageSize={pageSize}
                                 rowCount={count}
-                                onPrevious={() => setPage((value) => value - 1)}
-                                onNext={() => setPage((value) => value + 1)}
+                                loading={query.isPlaceholderData}
+                                onPageChange={index => changePage(index + 1)}
                             />
                         </>
                     )}
                     {page > 1 && (query.isError || (!query.isLoading && rows.length === 0)) && (
-                        <button type="button" className="button button-secondary button-compact"
-                            onClick={() => setPage(1)}>
+                        <button ref={firstPage} type="button" className="button button-secondary button-compact"
+                            onClick={() => changePage(1)}>
                             {t('pages.meteringData.rawTable.heldFirstPage')}
                         </button>
                     )}

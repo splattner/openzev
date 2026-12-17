@@ -325,10 +325,10 @@ describe('dashboard behavior preservation', () => {
         cleanups.push(() => { act(() => root.unmount()); container.remove() })
         const onSelect = vi.fn()
         const draw = (selectedParticipantId: string, ownParticipantIds?: string[]) => act(() => root.render(
-            createElement(ParticipantTableCard, {
+            createElement(MantineProvider, null, createElement(ParticipantTableCard, {
                 participantStats: stats,
                 selectedParticipantId, ownParticipantIds, onSelect,
-            }),
+            })),
         ))
         draw('')
         return { container, onSelect, draw }

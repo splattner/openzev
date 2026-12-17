@@ -1,7 +1,9 @@
 import { act, createElement, forwardRef, memo, useState } from 'react'
 import { createRoot } from 'react-dom/client'
+import { MantineProvider } from '@mantine/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DataTable, type CellContext, type ColumnDef, type ColumnFiltersState } from '../src/components/DataTable'
+import { setInputValue } from './helpers/render'
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 
@@ -51,7 +53,7 @@ function render(tableRows: Row[], filters?: ColumnFiltersState, options: {
     onRowClick?: (row: Row) => void
     rowClassName?: (row: Row) => string | undefined
 } = {}) {
-    act(() => root.render(createElement(DataTable<Row>, {
+    act(() => root.render(createElement(MantineProvider, null, createElement(DataTable<Row>, {
         data: tableRows,
         columns,
         getRowId: (row) => row.id,
@@ -59,7 +61,7 @@ function render(tableRows: Row[], filters?: ColumnFiltersState, options: {
         onColumnFiltersChange: () => undefined,
         emptyMessage: 'Empty',
         ...options,
-    })))
+    }))))
 }
 
 function rowNames(): string[] {
@@ -195,6 +197,19 @@ describe('DataTable sort state and focus', () => {
         render(rows, undefined, { pageSize: 1 })
         expect(rowNames()).toHaveLength(1)
         expect(container.querySelectorAll('.data-table-sort')).toHaveLength(2)
+    })
+
+    it('starts a jumped page at the top and preserves the horizontal position', () => {
+        render([...rows, { ...rows[0], name: 'Four', id: 'four' }], undefined, { pageSize: 1 })
+        const scroller = container.querySelector<HTMLElement>('.table-scroll')!
+        scroller.scrollTop = 80
+        scroller.scrollLeft = 23
+        const input = container.querySelector<HTMLInputElement>('.data-table-footer input')!
+        act(() => setInputValue(input, '3'))
+        act(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+        expect(rowNames()).toEqual(['Four'])
+        expect(scroller.scrollTop).toBe(0)
+        expect(scroller.scrollLeft).toBe(23)
     })
 
     it('respects the table sorting opt-out', () => {

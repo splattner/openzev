@@ -32,11 +32,14 @@ for (const width of [1440, 400]) {
     await page.route('**/metering/held-readings/**', route => {
       const params = new URL(route.request().url()).searchParams
       heldQueries.push(params)
-      const second = params.get('page') === '2'
-      if (resolved) return route.fulfill({ json: { count: 0, page_size: 50, next: null, previous: null, results: [] } })
-      const rows = second ? held.slice(50) : held.slice(0, 50)
+      const size = params.has('import_batch') ? 25 : 50
+      const current = Number(params.get('page') ?? 1)
+      if (resolved) return route.fulfill({ json: { count: 0, page_size: size, next: null, previous: null, results: [] } })
+      const rows = held.slice((current - 1) * size, current * size)
       return route.fulfill({ json: {
-        count: held.length, page_size: 50, next: second ? null : '?page=2', previous: second ? '?page=1' : null,
+        count: held.length, page_size: size,
+        next: current * size < held.length ? `?page=${current + 1}` : null,
+        previous: current > 1 ? `?page=${current - 1}` : null,
         results: params.has('import_batch') ? rows : rows.map(row => ({ ...row, meter_id: 'METER-A', metering_point: 'mp42' })),
       } })
     })
@@ -81,8 +84,17 @@ for (const width of [1440, 400]) {
     await expect(dialog).toContainText('Remaining held observations')
     expect(heldQueries.at(-1)?.get('import_batch')).toBe('batch-42')
     expect(heldQueries.at(-1)?.has('metering_point')).toBe(false)
-    await dialog.getByRole('button', { name: 'Next page' }).click()
+    const pageNumber = dialog.getByRole('textbox', { name: /Page number/ })
+    const beforeJump = heldQueries.length
+    await pageNumber.fill('3')
+    await pageNumber.press('Tab')
+    await expect(dialog.getByRole('button', { name: 'Go', exact: true })).toBeFocused()
+    expect(heldQueries).toHaveLength(beforeJump)
+    await page.keyboard.press('Enter')
     await expect(dialog).toContainText('METER-B')
+    await expect(dialog).toContainText('51–51 of 51')
+    await expect(pageNumber).toBeFocused()
+    expect(heldQueries.slice(beforeJump).map(params => params.get('page'))).toEqual(['3'])
     await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
     await page.screenshot({ path: testInfo.outputPath(`protocol-${width}.png`), fullPage: true })
     resolved = true

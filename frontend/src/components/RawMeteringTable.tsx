@@ -738,8 +738,7 @@ export function RawMeteringTable({
                 pageIndex={page}
                 pageSize={DAYS_PER_PAGE}
                 rowCount={days.length}
-                onPrevious={() => setPage((p) => p - 1)}
-                onNext={() => setPage((p) => p + 1)}
+                onPageChange={setPage}
             />
 
             {canReadHeld && (

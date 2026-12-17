@@ -290,7 +290,8 @@ Invoice generation stops for a period that needs a missing price, so fetch the
 prices again or wait for them to fill in. Dates in the future are not reported,
 as prices may not be published yet. Change the date range above the chart to look
 further back; **Fetched interval prices** opens the statistics and the interval
-table, twelve rows at a time, with previous and next buttons under it.
+table, twelve rows at a time. Use the arrows below the table or enter a page
+number and press **Go** to jump to a later interval.
 The chart tooltip displays interval prices at five decimals, for example
 `CHF 0.08450/kWh`.
 Administrators can follow **Manage source in platform admin** to its operational
