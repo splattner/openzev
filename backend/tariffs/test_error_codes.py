@@ -393,7 +393,7 @@ def test_remote_http_failure_serializes_real_producer_code(world):
     client, _, payload = world
     with (
         patch("tariffs.importers.remote._check_public_host"),
-        patch("tariffs.importers.remote.urllib.request.build_opener") as opener,
+        patch("tariffs.importers.remote.build_pinned_opener") as opener,
     ):
         opener.return_value.open.side_effect = HTTPError(
             "https://example.test/prices", 410, "PRIVATE DETAILS", {}, None

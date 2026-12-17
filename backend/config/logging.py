@@ -14,7 +14,7 @@ from .log_context import account_id, code_name, correlation_key, current_context
 ECS_VERSION = "9.6.0"
 ERROR_CODES = frozenset({
     "invalid_url", "public_url", "host_unresolved", "http_status", "download_failed",
-    "timeout", "document_size", "import_json", "invalid_response", "price_conflict",
+    "timeout", "proxy_required", "document_size", "import_json", "invalid_response", "price_conflict",
     "destination_unavailable", "encryption_failed", "invalid_archive", "restore_blocked", "restore_requires_review",
     "database_rejected", "unexpected", "restore_failed", "import_url",
 })
@@ -91,6 +91,7 @@ class Event(StrEnum):
     SOURCE_MISSING = "Skipped missing dynamic tariff source"
     SOURCE_BUSY = "Skipped busy dynamic tariff source"
     FETCH_FAILED = "Tariff fetch failed"
+    OAUTH_EXCHANGE_FAILED = "OAuth provider request failed"
     FETCH_PARTIAL = "Some tariff windows could not be fetched"
     LOOKUP_FAILED = "Geocoding lookup failed"
     LOOKUP_INVALID = "Invalid geocoding response"

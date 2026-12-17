@@ -65,6 +65,31 @@ copy-on-write. Loading the app opens no cache or broker connection and starts
 no thread, and `config/wsgi.py` closes any database connection before the fork
 (`config/test_worker_warmup.py`), so nothing is shared across it.
 
+### Outbound HTTP for tariffs and OAuth
+
+Tariff downloads and OAuth token/userinfo calls share `config.net`'s direct
+transport ([ADR 0054](../adr/0054-connect-to-checked-outbound-addresses.md)).
+`resolve_destination` returns a `ResolvedHost` with the host, effective port and
+TCP socket addresses from one lookup. Every address must be global and
+non-multicast unless the OAuth private-provider option applies. The HTTP
+connection's socket factory checks the authority and tries those addresses in
+order, closing failed sockets. It never retries by hostname. urllib supplies
+the original Host header and HTTPS verifies the certificate for the original
+hostname. Each hop requires a checked destination and a finite positive
+timeout. All TCP attempts for that hop share one monotonic deadline (10 s for
+OAuth, 20 s for tariffs). Each attempt gets the remaining time divided by
+the number of addresses still to try, including the current one. DNS precedes
+this budget. The connected socket regains the full timeout for TLS and reads.
+
+`build_pinned_opener` disables automatic proxy handling. Each request checks
+`urllib.request.getproxies()` for the URL scheme and `all`. If either applies,
+`proxy_bypass_environment` must match the authority against `NO_PROXY` or the
+request fails before opening a socket. This also enforces `ALL_PROXY`, which
+urllib's default HTTP handlers previously ignored. A refusal logs
+`proxy_required` without the proxy address or credentials.
+Tariffs repeat the checks on redirects. OAuth refuses redirects, including
+when `OAUTH_ALLOW_PRIVATE_HOSTS` is enabled.
+
 ### Logging
 
 The master, workers and Celery use the [logging contract](2026-09-observability-logging-and-metrics.md)
@@ -146,6 +171,10 @@ Regression coverage:
   leaving a connection open or starting a thread.
 - `config/test_proxy_trust_boundary.py`: Compose publication, proxy headers,
   CORS precedence, and Helm proxy defaults/schema.
+- `config/test_net.py`, `tariffs/test_vse_import.py` and `accounts/test_oauth.py`
+  exercise destination checks, timed fallback, redirects, private IdP access
+  and proxy policy with synthetic DNS and sockets. An in-memory TLS handshake
+  accepts a trusted certificate for its host and refuses a different hostname.
 - `scripts/check-helm-render.py`: structured routing/transport assertions,
   independent negative cases, debug/production, and map override/removal.
 - `scripts/check-production-images.py`: production backend and Celery on

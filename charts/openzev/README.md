@@ -287,10 +287,16 @@ backend:
     OAUTH_ALLOW_PRIVATE_HOSTS: "True"
 ```
 
-This setting applies to every provider and still requires HTTPS. URL/DNS checks
-do not bind the connection to the checked address; environment proxies may also
-resolve the destination independently. Restrict egress and use only trusted
-proxies where this is a security boundary.
+This setting applies to every provider and still requires HTTPS.
+
+## Outbound proxies
+
+**Before upgrading**, check direct access from the backend and worker.
+OAuth and tariff requests fail when a scheme proxy or `ALL_PROXY` applies
+unless `NO_PROXY` covers the destination. See [outbound proxies](../../docs/user-guide/01-getting-started.md#outbound-proxies).
+
+`NO_PROXY` only controls proxy selection. Network policy must also allow DNS
+and direct access to the approved endpoints on their configured ports.
 
 ## Celery Beat
 
