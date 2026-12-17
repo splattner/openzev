@@ -4263,11 +4263,10 @@ export const en = {
                     conflictsWarn_other: 'Overlapping invoices block billing for {{count}} participants ({{names}}).',
                     correctionsWarn_one: '{{count}} invoice needs review after a metering correction: {{invoices}}',
                     correctionsWarn_other: '{{count}} invoices need review after metering corrections: {{invoices}}',
-                    approvedTodo: '{{count}} invoice(s) awaiting approval',
-                    chargesTodo: 'Drafts with outdated charges: {{count}}',
+                    approvedTodo: 'Awaiting approval · {{count}}',
+                    chargesTodo: 'Drafts with outdated charges · {{count}}',
                     chargesWarn: 'Charges without a recipient ({{count}}) · {{names}}',
-                    sentTodo: '{{count}} invoice(s) awaiting send',
-                    emailFailedTodo: '{{failed}} failed email delivery',
+                    sentTodo: 'Not yet sent · {{count}}',
                     paidTodo: 'Unpaid invoices · {{unpaid}} of {{total}}',
                 },
                 statusLabels: {
@@ -4288,7 +4287,6 @@ export const en = {
                     track_payments: 'Track payments',
                     none: 'All done',
                 },
-                openStep: 'Open',
             },
             attention: {
                 failed: 'Failed to load cross-period alerts.',

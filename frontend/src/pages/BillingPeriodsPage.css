@@ -1,69 +1,75 @@
-/* ── Billing hub: the current period card ───────────────────────────── */
+/* Measure the available workspace, which changes when the sidebar opens. */
+.billing-periods {
+  container: periods / inline-size;
+}
 
 .billing-current-period {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
   flex-wrap: wrap;
+  gap: var(--space-8) var(--space-24);
+  background: var(--brand-pale);
+  color: var(--text-heading);
+  border-color: var(--brand-glow);
+  box-shadow: none;
 }
 
-.billing-current-period .eyebrow,
-.billing-current-period .muted {
-  margin: 0;
+.billing-current-period .eyebrow {
+  margin: 0 0 0.25rem;
+  font-size: var(--font-size-12);
+  color: var(--interactive);
 }
 
 .billing-current-period-range {
   display: block;
-  margin: 0.25rem 0;
+  font-size: var(--font-size-18);
   font-variant-numeric: tabular-nums;
 }
 
-/* Overview: one card per period, with independent issues kept together. */
+.billing-current-period p {
+  flex: 1 1 24rem;
+  margin: 0;
+  color: var(--text-body);
+  font-size: var(--font-size-14);
+}
 
 .overview-period-section-title {
-  margin: 0 0 1rem;
+  color: var(--text-body);
+  margin: 0 0 var(--space-12);
 }
 
 .overview-period-grid {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 1rem;
-  align-items: start;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-16);
 }
 
 .overview-period-details {
-  width: 100%;
-  margin-top: 1rem;
-  font-size: 0.8rem;
+  border-top: 1px solid var(--border-default);
+  font-size: var(--font-size-14);
   overflow-wrap: anywhere;
 }
 
-.overview-period-details ul {
+.overview-period-details ul,
+.overview-community-notices ul {
   list-style: none;
   padding: 0;
-  margin-bottom: 0;
+  margin: 0;
 }
 
 .overview-period-details li {
   display: grid;
   gap: 0.25rem;
-  padding: 0.65rem 0;
+  padding: var(--space-12) 0;
   border-top: 1px solid var(--border-subtle);
-}
-
-.overview-period-history {
-  border-top: 1px solid var(--border-default);
-  margin-top: 0;
-  padding-top: 1rem;
 }
 
 .overview-period-history li {
   display: flex;
   align-items: center;
-  justify-content: flex-start;
   flex-wrap: wrap;
-  gap: 0.5rem 0.75rem;
+  gap: var(--space-8) var(--space-16);
+  border-color: var(--border-default);
 }
 
 .overview-history-range {
@@ -71,25 +77,32 @@
   font-variant-numeric: tabular-nums;
 }
 
+.overview-caught-up h2 {
+  margin: 0;
+}
 
-.overview-community-notices h3,
-.overview-caught-up h3 {
-  margin: 0.5rem 0;
+.overview-community-notices {
+  overflow-wrap: anywhere;
 }
 
 .overview-community-notices li + li {
-  margin-top: 0.5rem;
+  border-top: 1px solid var(--border-default);
 }
 
-@media (width <= 1150px) {
+.overview-community-notices a {
+  display: block;
+  padding-block: var(--space-8);
+}
+
+/* Allow 19rem per card and 1rem between columns. */
+@container periods (width >= 39rem) {
   .overview-period-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-@media (width <= 700px) {
-  .overview-period-grid {
-    grid-template-columns: minmax(0, 1fr);
+@container periods (width >= 59rem) {
+  .overview-period-grid:has(> :nth-child(3)) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
-

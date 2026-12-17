@@ -4252,11 +4252,10 @@ export const it = {
                     conflictsWarn_other: 'Fatture sovrapposte bloccano la fatturazione per {{count}} partecipanti ({{names}}).',
                     correctionsWarn_one: '{{count}} fattura da rivedere dopo una correzione di misura: {{invoices}}',
                     correctionsWarn_other: '{{count}} fatture da rivedere dopo correzioni di misura: {{invoices}}',
-                    approvedTodo: '{{count}} fattura/e in attesa di approvazione',
-                    chargesTodo: 'Bozze con costi non aggiornati: {{count}}',
+                    approvedTodo: 'In attesa di approvazione · {{count}}',
+                    chargesTodo: 'Bozze con costi non aggiornati · {{count}}',
                     chargesWarn: 'Costi senza destinatario ({{count}}) · {{names}}',
-                    sentTodo: '{{count}} fattura/e in attesa di invio',
-                    emailFailedTodo: '{{failed}} invio/i e-mail non riuscito/i',
+                    sentTodo: 'In attesa di invio · {{count}}',
                     paidTodo: 'Fatture non pagate · {{unpaid}} su {{total}}',
                 },
                 statusLabels: {
@@ -4277,7 +4276,6 @@ export const it = {
                     track_payments: 'Seguire i pagamenti',
                     none: 'Tutto completato',
                 },
-                openStep: 'Apri',
             },
             attention: {
                 failed: 'Impossibile caricare gli avvisi relativi a più periodi.',

@@ -4,20 +4,26 @@ This guide covers generating, reviewing, and managing invoices for participants.
 
 ## Billing Work by Period (Overview)
 
-The manager **Overview** groups billing work into one card per period, oldest
-open period first. Each card shows the period status, the server-selected next
-action, overdue invoices and failed deliveries, and any additional warnings.
+The manager **Overview** groups billing work by period, oldest open period
+first. Each card shows the next action, overdue invoices, failed deliveries
+and other warnings.
+
 Gold text highlights items to review: corrected meter data, data gaps, outdated
 drafts, charges without a recipient, overdue payments and participant validity
 notices. Red highlights delivery failures, missing tariff coverage, unassigned
 readings, and generation conflicts. Routine steps such as approval and sending
 stay neutral.
-Open **Checked and complete** to view completed checks.
-Open **Period details** to see the remaining workflow steps and invoice alerts.
-Steps that open an actionable page link to
-it; a step that merely waits on an upstream one has no link. Data problems
-never block generation — they appear as warnings. When locked invoices from an
-earlier interval overlap the period (for example, paid monthly invoices under a
+
+Open **Period details** for remaining steps and invoice alerts. Select a
+step title to open its workflow. Steps waiting on earlier work have no link.
+Expand **Checked and complete** to see which checks have passed.
+
+**Current billing period** appears below the cards unless an invoice alert
+puts that period among the open tasks. **Completed periods** lists past
+periods newest first. Choose **Open invoices** beside the relevant dates.
+
+Data problems appear as warnings and never block generation. When locked
+invoices from an earlier interval overlap the period (for example, paid monthly invoices under a
 new quarterly rhythm), the card shows a generation conflict with a link to the
 blocking invoices instead of offering generation. A draft that reaches past the
 period also blocks it: regenerate the draft's full period, or delete it.

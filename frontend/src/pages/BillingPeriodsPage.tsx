@@ -42,7 +42,7 @@ export function BillingPeriodsPage({ attentionQuery }: { attentionQuery?: Attent
             {attentionQuery?.isError && <Notice tone="error" onRetry={() => void attentionQuery.refetch()} isRetrying={attentionQuery.isFetching}>{t('pages.dashboard.attention.failed')}</Notice>}
             {community.length > 0 && (
                 <section className="card overview-community-notices">
-                    <h3>{t('pages.overview.cards.communityNotices')}</h3>
+                    <h2>{t('pages.overview.cards.communityNotices')}</h2>
                     <ul>{community.map((item) => (
                         <li key={item.id} className={item.type === 'email_failed' ? 'overview-period-issue' : 'overview-period-caution'}>
                             <Link to={item.link}>{attentionText(item, t, format)}</Link>
@@ -52,31 +52,37 @@ export function BillingPeriodsPage({ attentionQuery }: { attentionQuery?: Attent
             )}
             {open.length > 0 ? (
                 <section aria-labelledby="overview-period-work-title">
-                    <h3 className="eyebrow overview-period-section-title" id="overview-period-work-title">{t('pages.overview.cards.workTitle')}</h3>
+                    <h2 className="eyebrow overview-period-section-title" id="overview-period-work-title">{t('pages.overview.cards.workTitle')}</h2>
                     <div className="overview-period-grid">
                         {open.map((entry) => <BillingPeriodCard key={periodKey(entry.period)} entry={entry} />)}
                     </div>
                 </section>
             ) : loaded && completed.length > 0 && community.length === 0 ? (
                 <div className="card overview-caught-up">
-                    <h3>{t('pages.overview.cards.noWork')}</h3>
+                    <h2>{t('pages.overview.cards.noWork')}</h2>
                 </div>
             ) : null}
             {current.map(({ period }) => (
                 <div className="card billing-current-period" key={periodKey(period)}>
                     <div>
-                        <p className="eyebrow">{t('pages.billingPeriods.currentTitle')}</p>
+                        <h2 className="eyebrow">{t('pages.billingPeriods.currentTitle')}</h2>
                         <strong className="billing-current-period-range">{format(period.start)} – {format(period.end)}</strong>
-                        <p className="muted">{t('pages.billingPeriods.collectingDescription')}</p>
                     </div>
+                    <p>{t('pages.billingPeriods.collectingDescription')}</p>
                 </div>
             ))}
             {completed.length > 0 && alertsKnown && (
                 <Disclosure className="overview-period-details overview-period-history" summary={t('pages.billingPeriods.completedSummary')}>
                     <ul>{[...completed].reverse().map(({ period }) => (
                         <li key={periodKey(period)}>
-                            <span className="overview-history-range">{format(period.start)} – {format(period.end)}</span>
-                            <Link className="button button-secondary button-compact" to={`/billing/invoices?period_start=${period.start}&period_end=${period.end}`}>
+                            <span className="overview-history-range" id={`history-${period.start}-${period.end}`}>
+                                {format(period.start)} – {format(period.end)}
+                            </span>
+                            <Link
+                                className="button button-secondary button-compact"
+                                aria-describedby={`history-${period.start}-${period.end}`}
+                                to={`/billing/invoices?period_start=${period.start}&period_end=${period.end}`}
+                            >
                                 {t('pages.billingPeriods.openInvoices')}
                             </Link>
                         </li>

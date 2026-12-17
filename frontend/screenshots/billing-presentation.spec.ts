@@ -53,6 +53,55 @@ test('overview warning links retain severity colours and underlines at desktop a
   }
 })
 
+test('overview aligns period actions and describes links with the exact dates', async ({ page }) => {
+  await mockApi(page)
+  const first: ReadinessPeriod = {
+    period: { start: '2025-11-01', end: '2026-01-31', interval: null, source: 'invoice', ended: true },
+    next_action: 'approve',
+    steps: [
+      { key: 'approved', status: 'todo', count: 3, link: '/billing/invoices' },
+      { key: 'sent', status: 'todo', count: 1, link: '/billing/invoices' },
+    ],
+  }
+  const periods: ReadinessPeriod[] = [first, {
+    period: { ...first.period, start: '2025-10-01', end: '2025-10-31' }, next_action: 'none', steps: [],
+  }]
+  await page.route('**/api/v1/invoices/invoices/readiness/**', route => route.fulfill({
+    json: { zev_id: '42', ...first, periods },
+  }))
+  await page.goto('/')
+  const card = page.getByRole('article', { name: 'November 2025 – January 2026' })
+  const dates = '01.11.2025 – 31.01.2026'
+  await expect(card.getByRole('link', { name: 'Review invoices' })).toHaveAccessibleDescription(dates)
+  await page.getByText('Completed periods', { exact: true }).click()
+  await expect(page.getByRole('link', { name: 'Open invoices' })).toHaveAccessibleDescription('01.10.2025 – 31.10.2025')
+  await page.evaluate(() => document.fonts.ready)
+  const centers = await card.locator(':scope > header, :scope > a').evaluateAll(elements => elements.map(element => {
+    const rect = element.getBoundingClientRect()
+    return rect.top + rect.height / 2
+  }))
+  expect(Math.abs(centers[0] - centers[1])).toBeLessThan(1)
+
+  for (const month of ['02', '03', '04']) {
+    periods.push({
+      ...first, period: { ...first.period, start: `2026-${month}-01`, end: `2026-${month}-28` },
+      steps: [first.steps[0]],
+    })
+  }
+  await page.reload()
+  await card.getByText('Period details').click()
+  await expect(card.getByRole('link')).toHaveCount(2)
+  await expect(card.getByRole('link', { name: 'Send invoices' })).toHaveAccessibleDescription(dates)
+  const actions = page.locator('.overview-period-card > a.button')
+  await expect(actions).toHaveCount(4)
+  for (const [width, columns] of [[623, 1], [624, 2], [943, 2], [944, 3]]) {
+    await page.locator('.billing-periods').evaluate((el, px) => { el.style.width = `${px}px` }, width)
+    const tops = await actions.evaluateAll(links => links.map(link => Math.round(link.getBoundingClientRect().top)))
+    expect(tops.filter(top => top === tops[0])).toHaveLength(columns)
+    expect(await page.locator('.billing-periods').evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
+  }
+})
+
 const period = { period_start: '2026-09-01', period_end: '2026-09-30' }
 const invoice: Invoice = {
   id: '1', invoice_number: 'R-1', zev: '42', zev_name: 'Review ZEV',

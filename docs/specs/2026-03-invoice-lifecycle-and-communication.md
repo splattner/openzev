@@ -1493,27 +1493,33 @@ section. Loading and failures are independent: available alerts remain visible
 when readiness is unavailable, and history/caught-up claims are suppressed
 while attention is loading or failed.
 
-Each open period renders a `BillingPeriodCard`: localized month or month range,
-year, exact formatted date range, localized next-step detail, visible
-overdue/delivery-failure counts (as issue text, ui-patterns §10.1), a text-only workflow link, and collapsed
-period details. The backend `next_action` selects its matching warn/todo step;
-its link is used unchanged. Without that link, the card opens an alert's link
-or the exact-date invoice overview. Approval and stale charges link to
-**Review invoices** in Billing. Other readiness warnings remain
-visible with their resolution links. Delivery-failure counts use the maximum
-of readiness and attention counts, not their sum. Expanded details retain
-other steps and group alerts by invoice ID, so one invoice with two issues has
-one detail row. Readiness steps use consistent severity colours in every position:
+Each open period renders a `BillingPeriodCard` article labelled by its `h3`.
+`billingPeriodName` formats the month or month range and year in the app locale,
+including both years across a year boundary. The exact dates below the heading
+describe the primary and pending-step links through `aria-describedby`.
+The card shows the next step, overdue and delivery-failure counts, the primary
+action and collapsed details. The backend `next_action` selects the matching
+warn/todo step, whose link the card uses unchanged. Without it, the card opens
+the first alert's link or the exact-date invoice overview. Approval and stale
+charges link to **Review invoices** in Billing. Other readiness warnings
+remain visible with their resolution links.
+
+Delivery failures appear once in the summary, using the larger of the readiness
+and attention counts. When sending is the next action but only failed deliveries
+remain, the summary shows the failure count without repeating the action.
+Expanded details group alerts by invoice ID, so one invoice with two issues
+has one detail row.
+
+Readiness steps use consistent severity colours in every position:
 red for missing tariff coverage (including `todo`), unassigned readings
 and generation conflicts; dark gold (`--warning-800`) for correction review,
 metering gaps, unassigned charges and stale drafts (`charges: todo`).
 Overdue and participant-validity notices use dark gold; delivery-failure notices
 use red. Period summaries use the same colours; invoice-level alert descriptions
 in the disclosure remain muted. Routine and resolved readiness steps stay neutral.
-Linked warning text is underlined at rest. Pending steps use plain text and
-receive severity colours only when they need attention. Their titles and
-explicit open actions link to the relevant workflow, even
-when multiple steps share a destination. On rendered period cards, OK/done steps
+Warning links and links in **Period details** are underlined at rest.
+Each actionable pending step has one link on its title, even when another
+step shares its destination. Steps without a link have plain titles. OK/done steps
 appear in a separate, initially collapsed **Checked and complete** disclosure as a
 compact vertical checklist, without repeated status or detail sentences. The two
 disclosures open independently; pending details are omitted when there are no
@@ -1522,30 +1528,25 @@ count is zero; actionable charge steps remain visible even with a zero count.
 Cards retained only for invoice alerts still expose completed checks when no
 readiness steps remain open. No backend English `detail` or `label` is rendered.
 
-Running periods (`ended: false`) never expose readiness actions or warnings.
-They appear below open cards as a **Current billing period** card that says in words that the period is still open, with no status badge; a real invoice alert can
-instead place that period in the work grid, without exposing its readiness
-steps. Omitted `ended` remains compatible with older responses (treated as
-ended). Completed periods are collapsed into newest-first rows with exact
-dates and an explicit **Open invoices** button placed directly after the period;
-rows do not repeat the completed status. With completed periods, no open work, no community notices and both
-queries successful, a **No billing work needs attention** message is shown, again without a badge. First-run and waiting
-states remain owned by the setup component.
+Running periods (`ended: false`) show their dates and a **Current billing
+period** message below open work. An invoice alert moves the period into
+the work grid.
+Neither view exposes running-period readiness steps. A missing `ended` means
+the period has ended, for compatibility with older responses.
 
-Completed periods sit under a **Completed periods** disclosure without a count.
+**Completed periods** is collapsed by default and has no count. Rows run
+newest first. Each **Open invoices** link is styled as a button and references
+the row's exact dates through `aria-describedby`. With completed periods, no
+open work or community notices and both queries successful, the page shows
+**No billing work needs attention**. Setup owns first-run and waiting states.
+See [UI design §15.4](2026-08-ui-redesign-pdf-style.md#154-pages) for layout.
 
-The complete primary-work area reserves two text lines so card actions align
-whether it contains one wrapping message or two short messages. The card grid uses three columns, two at viewport widths ≤1150px, and one at
-≤700px. No arrow decorations appear in period dates or actions; disclosures
-use plus/minus. `overview-period-cards.test.ts` covers exact-date grouping,
-historical alerts, ordering, running periods, independent community notices,
-invoice deduplication, backend-selected actions, delivery count deduplication,
-severity colours in primary and secondary positions, neutral routine steps,
-independent disclosure toggling, completed-only checks, and zero-count charges
-(hidden when completed, actionable when a draft needs review).
-`billing-hubs.test.ts` covers setup alongside billing history, summary errors and community-notice severity.
-`billing-presentation.spec.ts` checks rendered warning and community-notice link
-colours and persistent underlines at desktop and narrow widths.
+`overview-period-cards.test.ts` covers grouping, actions, severity, delivery
+counts and independent disclosures. `billing-hubs.test.ts` covers setup,
+errors, notices and date references. `date-language-switch.test.ts` checks
+in-place relabelling. `billing-presentation.spec.ts` checks layout, accessible
+names and descriptions, warning colours and underlines.
+
 The former `/billing/periods` route still redirects to Overview.
 
 `InvoicesPage` renders its standalone title and `InvoicesContent`; the Billing

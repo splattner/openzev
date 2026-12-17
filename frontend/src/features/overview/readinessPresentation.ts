@@ -72,13 +72,8 @@ export function stepDetailText(step: ReadinessStep, t: TFunction): string | null
         case 'approved':
             if (step.status !== 'todo') return null
             return d('approvedTodo', { count: step.count })
-        case 'sent': {
-            if (step.status !== 'todo') return null
-            const parts: string[] = []
-            if (step.count > 0) parts.push(d('sentTodo', { count: step.count }))
-            if (step.failed) parts.push(d('emailFailedTodo', { failed: step.failed }))
-            return parts.length > 0 ? parts.join(' · ') : null
-        }
+        case 'sent':
+            return step.status === 'todo' && step.count > 0 ? d('sentTodo', { count: step.count }) : null
         case 'paid':
             if (step.status !== 'todo') return null
             return d('paidTodo', {
