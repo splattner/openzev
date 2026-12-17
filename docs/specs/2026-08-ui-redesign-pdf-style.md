@@ -481,6 +481,11 @@ section. Failed refreshes keep cached data visible with a refresh-specific
 notice. Empty/null profiles are hidden. The page is read-only: report exports
 live on Reports; participant invoice PDF actions remain on the dashboard.
 
+The balance, consumption split and hourly profile charts fit the kWh axis to
+its labels (`width="auto"`) and disable alphabetical legend sorting
+(`itemSorter={null}`). Balance and consumption split favour the first and last
+dates with a 12 px minimum tick gap.
+
 - **Header.** The title is the Energy balance title for ZEV-scoped roles and the
   dashboard title for participants. The description is
   `pages.energyBalancePage.description` for ZEV-scoped roles and
@@ -510,8 +515,11 @@ live on Reports; participant invoice PDF actions remain on the dashboard.
      when the selected participant has behind-meter generation).
   4. `ParticipantTableCard` (sortable raw-value headers, with row selection retained): consumption, production/export, from ZEV, from
      grid and from-ZEV % per participant (reported gross-energy rates for
-     behind-meter participants, or — when withheld). A
-     row click sets the participant filter, the name button makes that
+     behind-meter participants, or — when withheld). Under each positive metered
+     consumption value, a decorative bar (`aria-hidden`) shows ZEV and grid kWh
+     scaled to the largest consumer across all pages. The colour key follows
+     the table only when there is consumption.
+     A row click sets the participant filter, the name button makes that
      keyboard-reachable, and the table scrolls with a sticky header and name
      column. It uses `DataTable` with 100 rows per page and sort controls for
      at least two rows. Names use locale-aware natural ordering; energy values

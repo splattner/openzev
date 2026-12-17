@@ -32,9 +32,12 @@ export function HourlyProfileCard({ data, hourlyKwhTick, hourlyKwhTooltipValue, 
                 <ComposedChart data={data} margin={{ top: 4, right: 4, bottom: 4, left: 0 }}>
                     <CartesianGrid stroke={CHART_GRIDLINE} strokeDasharray="3 3" vertical={false} />
                     <XAxis dataKey="label" tick={CHART_AXIS_TICK} stroke={AXIS_COLOR} />
-                    <YAxis tick={CHART_AXIS_TICK} stroke={AXIS_COLOR} unit=" kWh" width={60} tickFormatter={hourlyKwhTick} />
+                    <YAxis
+                        tick={CHART_AXIS_TICK} stroke={AXIS_COLOR}
+                        unit=" kWh" width="auto" tickFormatter={hourlyKwhTick}
+                    />
                     <Tooltip contentStyle={CHART_TOOLTIP_STYLE} formatter={hourlyKwhTooltipValue} />
-                    <Legend />
+                    <Legend itemSorter={null} />
                     <Bar dataKey="from_zev_kwh" name={t('pages.dashboard.chart.fromZev')} stackId="c" fill={CHART_LOCAL} />
                     <Bar dataKey="from_grid_kwh" name={t('pages.dashboard.chart.fromGrid')} stackId="c" fill={CHART_GRID} radius={[3, 3, 0, 0]} />
                     {hasOwnSystem && (

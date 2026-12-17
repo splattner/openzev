@@ -5,6 +5,8 @@ import { Badge } from '../Badge'
 import { BehindMeterBadge } from '../BehindMeterBadge'
 import { dashboardKwhStat } from '../../lib/dashboardFormatting'
 import { formatPercent } from '../../lib/numbers'
+import { CHART_GRID, CHART_LOCAL } from '../../lib/chartTokens'
+import { ChartLegendSwatch } from '../../lib/chartTheme'
 import { behindMeterHintKey, grossRate } from '../../lib/supplementary'
 import { NetMeteredRate } from './NetMeteredRate'
 import { OwnSystemKwh } from './OwnSystemKwh'
@@ -23,6 +25,17 @@ function zevShareSortValue(participant: ParticipantRow): number | undefined {
         ? grossRate(participant.gross_energy)
         : participant.total_consumed_kwh > 0 ? zevSharePercent(participant) : null
     return share ?? undefined
+}
+
+/** Metered consumption on one scale across all pages. */
+function ConsumptionBar({ participant, maxConsumed }: { participant: ParticipantRow; maxConsumed: number }) {
+    if (participant.total_consumed_kwh <= 0) return null
+    return (
+        <span className="consumption-bar" aria-hidden="true">
+            <span style={{ width: `${100 * participant.from_zev_kwh / maxConsumed}%`, background: CHART_LOCAL }} />
+            <span style={{ width: `${100 * participant.from_grid_kwh / maxConsumed}%`, background: CHART_GRID }} />
+        </span>
+    )
 }
 
 interface ParticipantTableCardProps {
@@ -71,6 +84,7 @@ export function ParticipantTableCard({
 }: ParticipantTableCardProps) {
     const { t, i18n } = useTranslation()
     const collator = useMemo(() => new Intl.Collator(i18n?.language, { numeric: true }), [i18n?.language])
+    const maxConsumed = participantStats.reduce((max, row) => Math.max(max, row.total_consumed_kwh), 0)
 
     const columns = useMemo<ColumnDef<ParticipantRow, unknown>[]>(() => [
         {
@@ -88,10 +102,14 @@ export function ParticipantTableCard({
             cell: ({ row }) => {
                 const participant = row.original
                 return (
-                    <span title={participant.has_behind_meter_generation
-                        ? t(behindMeterHintKey('participant', participant.gross_energy))
-                        : undefined}>
+                    <span
+                        className="consumption-cell"
+                        title={participant.has_behind_meter_generation
+                            ? t(behindMeterHintKey('participant', participant.gross_energy))
+                            : undefined}
+                    >
                         {dashboardKwhStat(participant.total_consumed_kwh)}
+                        <ConsumptionBar participant={participant} maxConsumed={maxConsumed} />
                         {participant.has_behind_meter_generation && (
                             <OwnSystemKwh gross={participant.gross_energy} kind="consumption" />
                         )}
@@ -143,7 +161,7 @@ export function ParticipantTableCard({
                     : formatPercent(zevSharePercent(participant))
             },
         },
-    ], [t, collator])
+    ], [t, collator, maxConsumed])
 
     return (
         <section className="card">
@@ -162,6 +180,12 @@ export function ParticipantTableCard({
                         onRowClick={(participant) =>
                             onSelect(selectedParticipantId === participant.participant_id ? '' : participant.participant_id)}
                     />
+                    {maxConsumed > 0 && (
+                        <p className="consumption-bar-legend muted">
+                            <span><ChartLegendSwatch color={CHART_LOCAL} />{t('pages.dashboard.chart.fromZev')}</span>
+                            <span><ChartLegendSwatch color={CHART_GRID} />{t('pages.dashboard.chart.fromGrid')}</span>
+                        </p>
+                    )}
                 </ParticipantSelectionContext.Provider>
             )}
         </section>

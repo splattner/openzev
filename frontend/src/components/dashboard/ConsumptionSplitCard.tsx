@@ -30,10 +30,16 @@ export function ConsumptionSplitCard({
                 <p className="muted">{t('pages.dashboard.noData')}</p>
             ) : (
                 <ResponsiveContainer width="100%" height={320}>
-                    <ComposedChart data={data} margin={{ top: 4, right: 50, bottom: 4, left: 0 }}>
+                    <ComposedChart data={data} margin={{ top: 8, right: 4, bottom: 4, left: 0 }}>
                         <CartesianGrid stroke={CHART_GRIDLINE} strokeDasharray="3 3" vertical={false} />
-                        <XAxis dataKey="bucket" tick={CHART_AXIS_TICK} stroke={AXIS_COLOR} tickFormatter={formatBucketLabel} />
-                        <YAxis yAxisId="kwh" tick={CHART_AXIS_TICK} stroke={AXIS_COLOR} unit=" kWh" width={60} tickFormatter={kwhTick} />
+                        <XAxis
+                            dataKey="bucket" tick={CHART_AXIS_TICK} stroke={AXIS_COLOR}
+                            tickFormatter={formatBucketLabel} minTickGap={12} interval="preserveStartEnd"
+                        />
+                        <YAxis
+                            yAxisId="kwh" tick={CHART_AXIS_TICK} stroke={AXIS_COLOR}
+                            unit=" kWh" width="auto" tickFormatter={kwhTick}
+                        />
                         <YAxis yAxisId="pct" orientation="right" tick={CHART_AXIS_TICK} stroke={AXIS_COLOR} unit="%" width={44} domain={[0, 100]} />
                         <Tooltip
                             contentStyle={CHART_TOOLTIP_STYLE}
@@ -42,7 +48,7 @@ export function ConsumptionSplitCard({
                                 formatConsumptionMixTooltip(v, String(name), props?.dataKey, t('pages.dashboard.chart.fromZevPct'))
                             }
                         />
-                        <Legend />
+                        <Legend itemSorter={null} />
                         <Bar yAxisId="kwh" dataKey="consumed_from_zev_kwh" name={t('pages.dashboard.chart.fromZev')} stackId="c" fill={CHART_LOCAL} />
                         <Bar yAxisId="kwh" dataKey="imported_from_grid_kwh" name={t('pages.dashboard.chart.fromGrid')} stackId="c" fill={CHART_GRID} radius={[3, 3, 0, 0]} />
                         <Line
