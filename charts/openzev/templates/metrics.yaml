@@ -1,0 +1,170 @@
+{{- $metrics := .Values.metrics }}
+{{- if $metrics.enabled }}
+{{- $name := printf "%s-metrics" (include "openzev.fullname" .) }}
+{{- $selector := dict "app.kubernetes.io/instance" .Release.Name "app.kubernetes.io/component" "metrics" }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "openzev.labels" . | nindent 4 }}
+    app.kubernetes.io/component: metrics
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- toYaml $selector | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "openzev.labels" . | nindent 8 }}
+        app.kubernetes.io/component: metrics
+      {{- with $metrics.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with $metrics.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: metrics
+          image: "{{ .Values.backend.image.repository }}:{{ include "openzev.imageTag" (dict "tag" .Values.backend.image.tag "context" .) }}"
+          imagePullPolicy: {{ .Values.backend.image.pullPolicy }}
+          command: ["python", "manage.py", "run_metrics_server"]
+          ports:
+            - name: {{ $metrics.portName | quote }}
+              containerPort: {{ $metrics.port }}
+              protocol: TCP
+          readinessProbe:
+            tcpSocket:
+              port: {{ $metrics.portName | quote }}
+          livenessProbe:
+            tcpSocket:
+              port: {{ $metrics.portName | quote }}
+          env:
+            - name: METRICS_ENABLED
+              value: "true"
+            - name: METRICS_PORT
+              value: {{ $metrics.port | quote }}
+            - name: METRICS_PATH
+              value: {{ $metrics.path | quote }}
+            - name: DEBUG
+              value: {{ .Values.debug | quote }}
+            - name: SECRET_KEY
+              {{- if .Values.secretKey.existingSecret.name }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.secretKey.existingSecret.name }}
+                  key: {{ .Values.secretKey.existingSecret.key }}
+              {{- else }}
+              value: {{ .Values.secretKey.value | quote }}
+              {{- end }}
+            - name: DATABASE_URL
+              {{- if .Values.database.existingSecret.name }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.database.existingSecret.name }}
+                  key: {{ .Values.database.existingSecret.key }}
+              {{- else }}
+              value: {{ .Values.database.url | quote }}
+              {{- end }}
+            - name: CELERY_BROKER_URL
+              value: {{ .Values.redis.url | default .Values.valkey.url | quote }}
+            {{- if hasKey .Values.worker.extraEnv "EXPORT_RUNNER_TIMEOUT_S" }}
+            - name: EXPORT_RUNNER_TIMEOUT_S
+              value: {{ .Values.worker.extraEnv.EXPORT_RUNNER_TIMEOUT_S | quote }}
+            {{- end }}
+            {{- range $key, $value := $metrics.extraEnv }}
+            - name: {{ $key }}
+              value: {{ $value | quote }}
+            {{- end }}
+          {{- with $metrics.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with $metrics.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      {{- with $metrics.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $metrics.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $metrics.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "openzev.labels" . | nindent 4 }}
+    app.kubernetes.io/component: metrics
+spec:
+  type: ClusterIP
+  selector:
+    {{- toYaml $selector | nindent 4 }}
+  ports:
+    - name: {{ $metrics.portName | quote }}
+      port: {{ $metrics.port }}
+      targetPort: {{ $metrics.portName | quote }}
+      protocol: TCP
+{{- if $metrics.serviceMonitor.enabled }}
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "openzev.labels" . | nindent 4 }}
+    {{- with $metrics.serviceMonitor.labels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+spec:
+  selector:
+    matchLabels:
+      {{- toYaml $selector | nindent 6 }}
+  endpoints:
+    - port: {{ $metrics.portName | quote }}
+      path: {{ $metrics.path | quote }}
+      interval: {{ $metrics.serviceMonitor.interval | quote }}
+{{- end }}
+{{- if $metrics.networkPolicy.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ $name }}
+  labels:
+    {{- include "openzev.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- toYaml $selector | nindent 6 }}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $metrics.networkPolicy.monitoringNamespace | quote }}
+          {{- with $metrics.networkPolicy.podLabels }}
+          podSelector:
+            matchLabels:
+              {{- toYaml . | nindent 14 }}
+          {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ $metrics.portName | quote }}
+{{- end }}
+{{- end }}

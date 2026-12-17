@@ -14,6 +14,7 @@ configuration.
 - Single-replica Beat `Deployment` for periodic tasks
 - Shared media `PersistentVolumeClaim` (for `/app/media`)
 - `Ingress`
+- Optional private Prometheus exporter, ClusterIP Service, ServiceMonitor and NetworkPolicy
 
 ## Not included
 
@@ -47,8 +48,55 @@ See the [hardening spec](../../docs/specs/2026-09-production-hardening.md) for l
 ## Application logs
 
 Set `LOG_LEVEL` and `LOG_FORMAT` in each component’s `extraEnv` (backend,
-worker and beat). Collect stdout and stderr and configure ingress logs
+worker, beat and metrics). Collect stdout and stderr and configure ingress logs
 separately. See the [operator guide](../../docs/user-guide/01-getting-started.md#application-logs).
+
+## Private Prometheus metrics
+
+Metrics are off by default. Enabling the unauthenticated ClusterIP listener
+requires setting `metrics.networkPolicy.enabled` to `true` or `false`.
+**Keep the metrics path out of `ingress.hosts[].backendPaths` and never
+route ingress to the metrics Service.** The chart routes ingress only to
+application Services. Use `false` only if another policy restricts access.
+This example allows matching Prometheus pods in `monitoring`.
+
+```yaml
+metrics:
+  enabled: true
+  port: 9100
+  portName: metrics
+  path: /metrics
+  serviceMonitor:
+    enabled: true
+    interval: 30s
+    labels:
+      release: kube-prometheus-stack
+  networkPolicy:
+    enabled: true
+    monitoringNamespace: monitoring
+    podLabels:
+      app.kubernetes.io/name: prometheus
+```
+
+Match `podLabels` to your scraper pods. An empty selector allows **every pod
+in the namespace**. Verify [NetworkPolicy enforcement](https://kubernetes.io/docs/concepts/services-networking/network-policies/)
+by testing the metrics port from allowed and denied pods. Other policies
+can also grant access. If egress is restricted, you must allow DNS, database
+and broker connections from the exporter and scraper traffic to the exporter.
+
+The optional ServiceMonitor requires the Prometheus Operator CRD. Match
+its labels and namespace to the [Prometheus selectors](https://prometheus-operator.dev/docs/api-reference/api/#prometheusspec).
+Alternatively, use `metrics.podAnnotations` or scrape
+`http://<fullname>-metrics.<namespace>:9100/metrics` directly.
+
+One dedicated Deployment uses the shared database and broker settings and
+`worker.extraEnv.EXPORT_RUNNER_TIMEOUT_S`. Remove per-component overrides of
+`DATABASE_URL` and `CELERY_BROKER_URL`. Under `metrics`, set `resources`,
+`nodeSelector`, `tolerations`, `affinity`, `podSecurityContext` or
+`securityContext` independently. `extraEnv` accepts only `LOG_LEVEL` and
+`LOG_FORMAT`. TCP probes check the listener without running a scrape. See
+the [operator guide](../../docs/user-guide/01-getting-started.md#private-prometheus-metrics)
+for alerts and troubleshooting.
 
 ## Install
 

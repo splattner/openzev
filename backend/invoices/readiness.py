@@ -535,11 +535,10 @@ class BulkData:
     draft_charge_lines: dict = field(default_factory=dict)
 
 
-def _newest_email_logs_qs(zev):
-    """The newest email log per invoice (statuses of live invoices only)."""
+def newest_email_attempts(logs):
+    """Latest attempt on each live invoice in the caller's scope."""
     return (
-        EmailLog.objects.filter(invoice__zev=zev)
-        .exclude(invoice__status__in=[InvoiceStatus.PAID, InvoiceStatus.CANCELLED])
+        logs.exclude(invoice__status__in=[InvoiceStatus.PAID, InvoiceStatus.CANCELLED])
         .annotate(
             _attempt_rank=Window(
                 expression=RowNumber(),
@@ -618,7 +617,7 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
         span_start, span_end,
     )
     latest_email_status: dict[UUID, str] = {}
-    for invoice_id, status in _newest_email_logs_qs(zev).values_list(
+    for invoice_id, status in newest_email_attempts(EmailLog.objects.filter(invoice__zev=zev)).values_list(
         "invoice_id", "status"
     ):
         latest_email_status.setdefault(invoice_id, status)
@@ -1338,7 +1337,7 @@ def compute_attention(zev, today: date | None = None) -> list[dict]:
         # One row per failed invoice (its newest attempt), newest by attempt
         # time — the 20-item cap applies after sorting by recency.
         unresolved = list(
-            _newest_email_logs_qs(zev)
+            newest_email_attempts(EmailLog.objects.filter(invoice__zev=zev))
             .filter(invoice_id__in=failed_invoice_ids)
             .select_related("invoice")
             .order_by("-created_at", "-id")[:20]

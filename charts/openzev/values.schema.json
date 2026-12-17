@@ -6,6 +6,42 @@
     "debug": {
       "type": "boolean"
     },
+    "metrics": {
+      "type": "object",
+      "required": ["enabled", "port", "portName", "path", "serviceMonitor", "networkPolicy"],
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "port": { "type": "integer", "minimum": 1024, "maximum": 65535, "not": { "enum": [8000, 8080] } },
+        "portName": { "type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$", "maxLength": 15 },
+        "path": { "type": "string", "pattern": "^/[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*$" },
+        "extraEnv": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "LOG_LEVEL": { "enum": ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"] },
+            "LOG_FORMAT": { "enum": ["plain", "json"] }
+          }
+        },
+        "serviceMonitor": {
+          "type": "object",
+          "required": ["enabled", "interval"],
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "interval": { "type": "string", "pattern": "^[1-9][0-9]*(ms|s|m|h)$" },
+            "labels": { "type": "object", "additionalProperties": { "type": "string" } }
+          }
+        },
+        "networkPolicy": {
+          "type": "object",
+          "required": ["monitoringNamespace"],
+          "properties": {
+            "enabled": { "type": ["boolean", "null"] },
+            "podLabels": { "type": "object", "additionalProperties": { "type": "string" } },
+            "monitoringNamespace": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$", "maxLength": 63 }
+          }
+        }
+      }
+    },
     "backend": {
       "type": "object",
       "required": ["numProxies", "secureSslRedirect", "hstsSeconds"],

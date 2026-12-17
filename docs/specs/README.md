@@ -152,7 +152,7 @@ when the capability changes; do not treat them as baselines.
 
 ## In progress
 
-- [Operational logging and the metrics boundary](2026-09-observability-logging-and-metrics.md) (In Progress) — phase 1 covers structured logs. The private metrics exporter is a separate follow-up.
+- [Operational logging and the metrics boundary](2026-09-observability-logging-and-metrics.md) (In Progress) — structured logs and a private Prometheus exporter. In-process counters remain a follow-up.
 
 ## Drafts
 

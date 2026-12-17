@@ -42,6 +42,11 @@ LOGGING = logging_config(
     output=env("LOG_FORMAT", default=None),
 )
 
+# Only run_metrics_server opens a socket. Validate its address in that process.
+METRICS_ENABLED = env("METRICS_ENABLED", default="false").lower() in {"1", "true", "yes", "on"}
+METRICS_PORT = env("METRICS_PORT", default="9100")
+METRICS_PATH = env("METRICS_PATH", default="/metrics")
+
 # ── Applications ─────────────────────────────────────────────────────────────
 INSTALLED_APPS = [
     "django.contrib.admin",

@@ -37,6 +37,7 @@ lxml==6.2.1
 openpyxl==3.1.5
 packaging==26.4
 pillow==13.0.0
+prometheus-client==0.26.0  # direct: private metrics exporter
 prompt_toolkit==3.0.53
 psycopg2-binary==2.9.13
 pyasn1==0.6.5

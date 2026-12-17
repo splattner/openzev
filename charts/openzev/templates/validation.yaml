@@ -15,3 +15,20 @@
 {{- fail (printf "backend.extraEnv.%s duplicates a chart-managed setting; use debug or backend transport values" $key) }}
 {{- end }}
 {{- end }}
+{{- range $key := list "METRICS_ENABLED" "METRICS_PORT" "METRICS_PATH" }}
+{{- if hasKey $.Values.backend.extraEnv $key }}
+{{- fail (printf "backend.extraEnv.%s bypasses the private exporter; use metrics values" $key) }}
+{{- end }}
+{{- end }}
+{{- if .Values.metrics.enabled }}
+{{- if not (kindIs "bool" .Values.metrics.networkPolicy.enabled) }}
+{{- fail "Choose metrics.networkPolicy.enabled=true or explicitly set it to false when access is restricted elsewhere" }}
+{{- end }}
+{{- range $component := list "backend" "worker" "beat" }}
+{{- range $key := list "CELERY_BROKER_URL" "DATABASE_URL" }}
+{{- if hasKey (index $.Values $component).extraEnv $key }}
+{{- fail (printf "%s.extraEnv.%s would diverge from the exporter; use shared database and broker settings" $component $key) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}

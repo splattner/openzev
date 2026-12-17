@@ -60,9 +60,10 @@ RUN pip install --no-cache-dir -r /tmp/requirements.txt
 RUN groupadd --system --gid 10001 openzev \
     && useradd --system --uid 10001 --gid openzev --home /app openzev
 COPY backend /app
-RUN mkdir -p /app/media && chown 10001:10001 /app/media
+COPY docker/start-web.sh /start-web.sh
+RUN chmod +x /start-web.sh && mkdir -p /app/media && chown 10001:10001 /app/media
 USER 10001:10001
 
 EXPOSE 8000
 
-CMD ["sh", "-c", "python manage.py migrate && exec gunicorn config.wsgi:application --config /app/gunicorn.conf.py --bind 0.0.0.0:8000"]
+CMD ["/start-web.sh", "gunicorn", "config.wsgi:application", "--config", "/app/gunicorn.conf.py", "--bind", "0.0.0.0:8000"]
