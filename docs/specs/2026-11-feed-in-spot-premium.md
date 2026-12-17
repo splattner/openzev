@@ -215,6 +215,7 @@ New market-price links require an enabled feed-in source (`market_source_disable
 - Otherwise `PATCH` uses the stored values for omitted fields. It never changes the mode, reference source or role on its own: an edit that takes a premium tariff out of feed-in pricing sends `feed_in_pricing_mode = floor` and `rmp_source = null`, and one that takes an `add_on` tariff out of feed-in energy sends `feed_in_role = base`, or it fails with the field errors below. A switch to `floor` keeps the stored minimum as the floor unless the request changes it.
 - Invalid premium configuration returns HTTP 400 with field-level errors, including a monthly source on `rmp_source` and a source other than `bfe_market_price` on `dynamic_source`.
 - The existing `new-version` and `duplicate` actions carry the mode, RMP source, minimum and role from the source tariff, in both modes. They accept explicit overrides for these values. Premium copies may also supply a new `dynamic_source`. Floor copies inherit the original source and reject a different value (`floor_source_inherited`). A static predecessor keeps its bands, the new dynamic version has none and a failed save leaves the old validity dates intact.
+- A confirmed new version can close an unconfirmed predecessor. Billing the earlier period still requires separate confirmation.
 
 ### 7.2 Billing, frontend, and background jobs
 
@@ -374,6 +375,7 @@ Encode §10 as fixtures with exact figures:
 | Displayed rate period | A displayed rate pairs market price and RMP of the same quarter; a pending quarter shows the previous quarter's rate labelled with that quarter |
 | Missing RMP vs. missing market price | Each refused with its own code |
 | Settlement declaration | Refuse missing or false confirmation at save, on import, in readiness, preflight and generation. Copies require renewed confirmation. Switching to floor clears it. |
+| Unconfirmed premium predecessor | A confirmed successor closes the predecessor without confirming it. Rejected successors leave it unchanged. |
 | Coarse reading | Only readings contributing to community totals in the premium window cause `premium_reading_resolution`. Include unassigned meters. The recovery link opens meter imports. |
 | Publication and coverage | When both prices are missing for an open quarter, readiness reports `bfe_publication_pending`. After close it identifies each gap separately. A gap in a single series always names that series. |
 | Partial market-price coverage | A market-price point covering only the first five minutes of a reading triggers `dynamic_price_gap` |

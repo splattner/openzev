@@ -483,6 +483,9 @@ Switching back to **Fetched price, optional minimum** restores the original
 bands or source. Check the floor, especially if the same market source
 remains selected.
 
+You can save a confirmed version even if the previous one is unconfirmed.
+Confirm the previous version separately before billing its period.
+
 A correction can keep a disabled market source. For a new version or
 duplicate, select an active source or ask your platform administrator for
 help. A disabled quarterly reference keeps its stored prices and stops

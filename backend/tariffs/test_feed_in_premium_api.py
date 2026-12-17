@@ -4,12 +4,13 @@ Billing itself is covered in ``invoices/test_dynamic_pricing.py``; these only
 need sources and a tariff, no readings.
 """
 
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 
 import pytest
 from django.core.exceptions import ValidationError
 
+from audit.models import AuditEvent
 from invoices.models import InvoiceDynamicSourceEvidence
 from tariffs.dynamic.adapters import DynamicApiVersion
 from tariffs.dynamic.models import DynamicTariffSource
@@ -388,6 +389,62 @@ def test_premium_writes_must_reconfirm_settlement(premium_tariff, admin_client, 
     premium_tariff.refresh_from_db()
     assert premium_tariff.valid_to is None
     assert premium_tariff.minimum_price_chf_per_kwh == Decimal("0.06000")
+
+
+@pytest.fixture
+def unconfirmed_predecessor(premium_tariff):
+    # Migration 0024 left existing premium tariffs without a declaration.
+    Tariff.objects.filter(pk=premium_tariff.pk).update(
+        feed_in_settlement_confirmed=False,
+        updated_at=premium_tariff.updated_at - timedelta(days=1),
+    )
+    premium_tariff.refresh_from_db()
+    return premium_tariff
+
+
+def test_confirmed_new_version_closes_an_unconfirmed_premium(unconfirmed_predecessor, admin_client):
+    updated_at = unconfirmed_predecessor.updated_at
+    response = admin_client.post(
+        f"/api/v1/tariffs/tariffs/{unconfirmed_predecessor.pk}/new-version/",
+        {"valid_from": "2027-04-01", "feed_in_settlement_confirmed": True}, format="json",
+    )
+
+    assert response.status_code == 201, response.data
+    successor = Tariff.objects.get(pk=response.data["id"])
+    assert successor.valid_from == date(2027, 4, 1)
+    assert successor.feed_in_settlement_confirmed is True
+    unconfirmed_predecessor.refresh_from_db()
+    assert unconfirmed_predecessor.valid_to == date(2027, 3, 31)
+    assert unconfirmed_predecessor.feed_in_settlement_confirmed is False
+    assert unconfirmed_predecessor.updated_at > updated_at
+    event = AuditEvent.objects.get(action_type="tariff.new_version", target_id=str(successor.pk))
+    assert event.metadata_json["closed_previous_on"] == "2027-03-31"
+
+
+@pytest.mark.parametrize(("data", "error"), [
+    pytest.param(
+        {"feed_in_settlement_confirmed": False},
+        ("feed_in_settlement_confirmed", "premium_settlement_required"), id="unconfirmed",
+    ),
+    pytest.param(
+        {"feed_in_settlement_confirmed": True, "minimum_price_chf_per_kwh": None},
+        ("minimum_price_chf_per_kwh", "premium_minimum_required"), id="invalid-minimum",
+    ),
+])
+def test_rejected_new_version_leaves_unconfirmed_premium_open(unconfirmed_predecessor, admin_client, data, error):
+    updated_at = unconfirmed_predecessor.updated_at
+    response = admin_client.post(
+        f"/api/v1/tariffs/tariffs/{unconfirmed_predecessor.pk}/new-version/",
+        {"valid_from": "2027-04-01", **data}, format="json",
+    )
+
+    assert response.status_code == 400, response.data
+    assert error_codes(response) == {error}
+    unconfirmed_predecessor.refresh_from_db()
+    assert unconfirmed_predecessor.valid_to is None
+    assert unconfirmed_predecessor.feed_in_settlement_confirmed is False
+    assert unconfirmed_predecessor.updated_at == updated_at
+    assert unconfirmed_predecessor.zev.tariffs.filter(name=unconfirmed_predecessor.name).count() == 1
 
 
 def test_leaving_premium_mode_discards_the_confirmation(premium_tariff, admin_client):

@@ -130,6 +130,9 @@ end-dated last version, are simply periods the series does not cover.
   rejected by the overlap guard for reasons the caller cannot see.
 - Two versions of one series may not share a `valid_from`.
 
+`new-version` shortens the planned predecessor without revalidating it,
+then validates the new version. A failed request rolls back the shortening.
+
 `duplicate` starts a separate series and leaves the source's timeline alone.
 The copy takes the payload's `valid_from` (default: the source's) and keeps the
 source's `valid_to` only while it is on or after that start; a copy that starts

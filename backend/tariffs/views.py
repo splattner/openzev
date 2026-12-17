@@ -440,9 +440,7 @@ class TariffViewSet(_TariffWriteViewSet):
         source = self._lock_for_write(self.get_object())
         valid_from = _parse_required_date(request.data.get('valid_from'), 'valid_from')
 
-        siblings = list(
-            Tariff.objects.filter(zev_id=source.zev_id, name=source.name).prefetch_related('periods')
-        )
+        siblings = Tariff.objects.filter(zev_id=source.zev_id, name=source.name)
         if any(version.valid_from == valid_from for version in siblings):
             return Response(
                 {
@@ -460,12 +458,12 @@ class TariffViewSet(_TariffWriteViewSet):
 
         window = plan_new_version(siblings, valid_from)
 
-        # Truncate first: saving the new version while the predecessor still
-        # covers this date would trip the overlap guard.
+        # The plan only shortens the predecessor. Skip its full_clean() so a
+        # missing settlement confirmation cannot block a valid new version.
         if window.predecessor_valid_to is not None:
-            predecessor = next(v for v in siblings if v.pk == window.predecessor_id)
-            predecessor.valid_to = window.predecessor_valid_to
-            _save_or_400(predecessor)
+            siblings.filter(pk=window.predecessor_id).update(
+                valid_to=window.predecessor_valid_to, updated_at=timezone.now(),
+            )
 
         new_version = Tariff(
             zev_id=source.zev_id,
