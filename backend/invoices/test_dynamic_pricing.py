@@ -754,6 +754,38 @@ def test_local_sale_value_uses_the_premium_rate(premium_invoice_inputs):
     assert invoice.local_sale_feed_in_chf == Decimal("0.13")
 
 
+def generation_errors(client, participant, period):
+    """Exercise both the invoice and pre-queue error contracts."""
+    for action, target in [
+        ("generate", {"participant_id": str(participant.pk)}),
+        ("generate-all", {"zev_id": str(participant.zev_id)}),
+    ]:
+        response = client.post(f"/api/v1/invoices/invoices/{action}/", {
+            **target, "period_start": period[0].isoformat(), "period_end": period[1].isoformat(),
+        }, format="json")
+        assert response.status_code == 409, response.data
+        yield response.json()
+    assert not participant.invoices.exists()
+
+
+@pytest.mark.parametrize("percentage", ["0", "50"])
+def test_preexisting_percentage_overlap_blocks_only_the_affected_period(premium_invoice_inputs, admin_client, percentage):
+    participant, premium = premium_invoice_inputs
+    factories.flat_tariff(participant.zev, energy_type=EnergyType.GRID)
+    other = factories.percentage_tariff(participant.zev, valid_from=PERIOD[1], percentage=percentage)
+    # This combination could be saved before percentage exports were billed.
+    Tariff.objects.filter(pk=other.pk).update(energy_type=EnergyType.FEED_IN)
+
+    for error in generation_errors(admin_client, participant, PERIOD):
+        assert error["code"] == "premium_base_overlap"
+        assert error["tariff_name"] == premium.name
+        assert error["other_name"] == other.name
+        assert error["overlap_from"] == PERIOD[1].isoformat()
+
+    preflight_invoice_generation(participant.zev, PERIOD[0], PERIOD[0])
+    assert generate_invoice(participant, PERIOD[0], PERIOD[0]).items.count() == 1
+
+
 def test_add_on_feed_in_tariff_credits_beside_the_premium(premium_invoice_inputs):
     participant, _ = premium_invoice_inputs
     hkn = Tariff.objects.create(

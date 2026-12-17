@@ -45,13 +45,27 @@ describe('Overview period cards', () => {
         const readiness = period()
         readiness.steps = [{
             key: 'tariffs', status: 'warn', count: 1, total: 30, link: '/metering/imports',
-            detail_data: { price_issues: ['premium_reading_resolution', 'quarterly_rmp_missing'] },
+            detail_data: { price_issues: ['premium_reading_resolution', 'quarterly_rmp_missing'], missing_feed_in_bands: 'Export' },
         }]
         readiness.next_action = 'fix_tariffs'
         const card = render({ period: readiness.period, readiness, alerts: [] })
         expect(card.querySelector('a[href="/metering/imports"]')?.textContent).toContain('pages.invoices.messages.importReadings')
         expect(card.textContent).toContain('priceIssues.premium_reading_resolution')
         expect(card.textContent).toContain('priceIssues.quarterly_rmp_missing')
+        expect(card.textContent).toContain('missingFeedInBands')
+    })
+
+    it.each<[NonNullable<ReadinessStep['detail_data']>, string]>([
+        [{ premium_overlap: { tariff_name: 'Premium', other_name: 'Export', overlap_from: '2026-06-01' } },
+            'pages.invoices.messages.premiumBaseOverlap'],
+        [{ missing_feed_in_bands: 'Export' }, 'pages.dashboard.cockpit.stepDetails.missingFeedInBands'],
+    ])('shows the feed-in configuration problem for %o', (detail_data, message) => {
+        const readiness = period()
+        readiness.next_action = 'fix_tariffs'
+        readiness.steps = [{ key: 'tariffs', status: 'warn', count: 1, detail_data, link: '/tariffs' }]
+        const card = render({ period: readiness.period, readiness, alerts: [] })
+        expect(card.querySelector('.overview-period-lead')?.textContent).toBe(message)
+        expect(card.querySelector('a[href="/tariffs"]')).not.toBeNull()
     })
 
     it.each<[ReadinessStep['key'], ReadinessStep['status'], string, ReadinessPeriod['next_action']]>([

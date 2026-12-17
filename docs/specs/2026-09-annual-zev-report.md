@@ -491,11 +491,10 @@ For a producer's locally sold kWh (`split_production`'s `local_sold_kwh`, the
 part of production consumed in the ZEV at the same timestamp):
 
 - **ZEV revenue** — what the invoices credited for them (`local_sale_chf`).
-- **Feed-in benchmark** — what the same kWh would have earned at the feed-in
-  tariff, **interval by interval**, through `TariffResolver.price_at`, so a
-  fetched series (BFE reference price) and its contractual minimum apply
-  exactly as they do to real exports (`SPEC-2026-bfe-reference-market-price`).
-  `local_sale_feed_in_chf`.
+- **Feed-in benchmark** — `local_sale_feed_in_chf` prices those kWh per interval
+  through `TariffResolver.rates` ([billing spec](2026-03-tariffs-and-billing-engine.md)
+  §4.5.2). Under inclusive VAT, a negative percentage rate in a VAT-bearing
+  category includes input VAT on the resulting interval charge.
 - **Uplift** — revenue minus benchmark. Signed: a ZEV price below the feed-in
   tariff gives a negative uplift, which the report shows rather than hides
   (unlike `compute_savings`, which returns `null` when local is not cheaper).
@@ -513,10 +512,11 @@ and the participant's share of community production (migration
 | `local_sale_feed_in_chf` | `Decimal(10,2)`, nullable | The benchmark, `ROUND_HALF_UP` to 0.01. `0.00` when nothing was sold locally; `null` when it cannot be priced |
 
 A single unpriced local sale makes the entire comparison `null`. A partial
-sum would inflate the uplift. For local-only sales, a missing tariff or
+sum would inflate the uplift. A configured 0% band contributes zero.
+For local-only sales, a missing tariff, bandless percentage tariff or
 `DynamicTariffError` leaves the local credit intact. If the same reading
 also includes exports, `TariffResolver.feed_in_rates` supplies both values
-and a gap in an active dynamic tariff stops generation.
+and a dynamic price gap or missing required grid base stops generation.
 
 Invoices issued before these columns existed keep a null comparison.
 Regenerating a draft recalculates it.

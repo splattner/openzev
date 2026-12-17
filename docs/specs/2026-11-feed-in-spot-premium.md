@@ -143,9 +143,13 @@ Every imported quarter must cover the exact half-open Zurich calendar quarter wi
 
 **Confirmation.** Whenever managers create, edit, schedule or duplicate a premium tariff, they must confirm that the DSO pays the ZEV by agreement, all covered plants share the premium terms, and the agreed allocation pays each producer once (§8). The API requires `feed_in_settlement_confirmed = true` and reports `premium_settlement_required` if missing or false. Other pricing modes clear it. Recheck the declaration when the agreement, plant composition, metering or allocation changes. This records the operator's declaration. OpenZEV cannot verify the contracts or detect payments outside the application.
 
-**One base remuneration per day.** The billing engine credits every active feed-in energy tariff. A premium tariff is always the `base`. While it is active, no other `base` may overlap it in the ZEV. End the previous base before switching and mark any compatible supplement such as HKN as `add_on`. Existing tariffs default to `base`. Stacking outside premium periods is unchanged.
+**One base remuneration per day.** The billing engine credits direct and percentage feed-in tariffs. Even a 0% band or a tariff without bands counts for overlap checks. A premium tariff is always the `base`. While it is active, no other `base` may overlap it in the ZEV. End the previous base before switching and mark any compatible supplement such as HKN as `add_on`. Existing tariffs default to `base`. Stacking outside premium periods is unchanged.
 
-`Tariff.clean()` enforces this from both sides: saving a premium tariff checks every other `base` feed-in energy tariff of the ZEV, and saving or extending a `base` feed-in tariff checks every premium tariff. The refusal is a `valid_from` field error with code `premium_base_overlap` and parameters `name` (the other tariff) and `date` (the first shared day). It applies on the tariff API, the `new-version` and `duplicate` actions and archive import alike.
+`Tariff.clean()` enforces this from both sides: saving a premium tariff checks every other `base` feed-in tariff of the ZEV billed by `energy` or `percentage_of_energy`, and saving or extending a `base` feed-in tariff checks every premium tariff. The refusal is a `valid_from` field error with code `premium_base_overlap` and parameters `name` (the other tariff) and `date` (the first shared day). It applies on the tariff API, the `new-version` and `duplicate` actions and archive import alike.
+
+Preflight and generation reject saved overlaps inside the billing period
+with [HTTP 409 `premium_base_overlap`](2026-09-dynamic-tariffs.md#92-the-refusal).
+Readiness flags the conflicting days.
 
 On PostgreSQL, concurrent tariff and price-band API writes serialize per community before instance-dependent validation. See the [billing spec §3.1](2026-03-tariffs-and-billing-engine.md) for lock ordering, moves and invoice numbering.
 
@@ -201,7 +205,7 @@ ESTV distinguishes the energy-law ZEV from the taxable entity. A taxable communi
 | `feed_in_settlement_confirmed` | Boolean, default `false` (migration 0024). Per-version declaration described in §6.1. | Boolean |
 | `feed_in_role` | New choice field, `base` (default) or `add_on` (§6.1) | Choice string |
 
-`statutory_premium` requires energy billing, `energy_type = feed_in`, a `bfe_market_price` source in `dynamic_source`, a positive minimum, a quarterly reference in `rmp_source` and an explicit settlement confirmation. `floor` requires `rmp_source = null`. `add_on` is available for feed-in energy tariffs (`billing_mode = energy`, `energy_type = feed_in`), except premium tariffs: a premium tariff is the base remuneration by definition. Otherwise `feed_in_role` is refused with `add_on_feed_in_only` or `premium_add_on`. The mode, minimum, source links and role are per-version values.
+`statutory_premium` requires energy billing, `energy_type = feed_in`, a `bfe_market_price` source in `dynamic_source`, a positive minimum, a quarterly reference in `rmp_source` and an explicit settlement confirmation. `floor` requires `rmp_source = null`. `add_on` is available for feed-in energy tariffs (`billing_mode = energy`, `energy_type = feed_in`), except premium tariffs: a premium tariff is the base remuneration by definition. Otherwise `feed_in_role` is refused with `add_on_feed_in_only` or `premium_add_on`. Percentage feed-in tariffs always have the `base` role. The mode, minimum, source links and role are per-version values.
 
 **Market-price source.** The reserved `bfe_market_price` protocol requires `tariff_type = feed_in`. Manual creation and discovery reject the protocol with `bfe_market_price_unavailable`. Phase C will restrict the source to BFE’s official publication URL once BFE documents the format (O2). Examples and tests use synthetic series.
 
@@ -377,7 +381,7 @@ Encode §10 as fixtures with exact figures:
 | Coarse reading | Only readings contributing to community totals in the premium window cause `premium_reading_resolution`. Include unassigned meters. The recovery link opens meter imports. |
 | Publication and coverage | When both prices are missing for an open quarter, readiness reports `bfe_publication_pending`. After close it identifies each gap separately. A gap in a single series always names that series. |
 | Partial market-price coverage | A market-price point covering only the first five minutes of a reading triggers `dynamic_price_gap` |
-| Base overlap | Reject conflicting base payments, allow supplements and verify PostgreSQL serialization alongside invoice numbering (§6.1) |
+| Base overlap | Reject conflicting energy and percentage base payments, allow supplements and verify PostgreSQL serialization alongside invoice numbering (§6.1) |
 | Dual-source evidence | A premium invoice stores one evidence row per source; changing a billed tariff's `rmp_source` is refused with `billed_source_change` |
 | Billed RMP revision | Changing the RMP of an already billed quarter is rejected (`BilledPriceChanged`); the invoice keeps its frozen evidence for both sources |
 | Premium forms (`frontend/tests/tariff-feed-in-premium-form.test.ts`, `tariff-form-mapping.test.ts`, `dynamic-sources.test.ts`) | Source loading and retry, disabled or stale sources, guarded reference creation, mode and role transitions, positive minimum and payload inheritance (§7.2) |

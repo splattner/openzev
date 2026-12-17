@@ -129,27 +129,21 @@ Percentage bands are resolved by the **same** function as energy bands,
 
 ### 5.2 Engine (`invoices/engine.py`)
 
-**`TariffResolver.__init__`**: a `PERCENTAGE_OF_ENERGY` tariff is bucketed
-into `_percentage` when it has at least one band (`len(tariff.periods.all()) > 0`,
-with periods prefetched as today). This replaces `and tariff.percentage`.
+`TariffResolver.percentage_bands(energy_type, ts, day)` returns active
+(tariff, band) pairs with a non-zero percentage using §5.1. A 0% band
+produces no line and needs no grid price. The engine applies each percentage
+to the grid base in the [billing spec](2026-03-tariffs-and-billing-engine.md) §4.4.2
+and accumulates amounts by band for itemisation.
 
-**New `TariffResolver.percentage_at(tariff, ts) -> tuple[Decimal, TariffPeriod | None]`**:
-`period` is the tariff's band at `ts` (`resolve_band`, memoised). It returns `(period.percentage, period)`,
-or `(Decimal("0"), None)` when the tariff has no band.
-
-Skip zero-percent bands before looking up grid prices. For each remaining band,
-apply its percentage to the grid base defined in §4.8 of the
-[billing spec](2026-03-tariffs-and-billing-engine.md#48-vat-resolution). Accumulate
-the amount under the resolved band so a multi-band tariff can itemise it when
-`Zev.itemize_tariff_bands` is on. Local producer credits use the same band and
-grid base as charges for the same timestamp.
-
-**`preflight_invoice_generation`**: `percentage_tariffs` keeps the percentage tariffs
-of energy type local or grid that have at least one band (prefetch periods on
-the queryset). A timestamp needs the grid base when some such tariff is active
-on that day, applies to an energy type billed at that timestamp, **and**
-resolves a non-zero percentage at that timestamp (`resolve_band`). This
-matches the engine exactly.
+Generation and batch preflight use the same bands for billable readings.
+A non-zero feed-in percentage on an actual export requires at least one
+active direct grid tariff with a static band or a dynamic series. An absent
+base raises `missing_feed_in_grid_base`, even when all tariffs are static.
+An explicit zero price or rates summing to zero are valid. Every active
+dynamic component must cover the reading (§9.2 of the
+[dynamic tariff spec](2026-09-dynamic-tariffs.md#92-the-refusal)).
+A missing price needed only for the local-sale comparison leaves that
+comparison unknown.
 
 **`_build_item_payloads`**: each payload gains `effective_percentage`, computed
 as `abs(raw entry total before grossing / base_total) × 100`, quantised to
@@ -175,11 +169,17 @@ and the base rate is known, as today. Percentages are formatted as today, with t
 
 ### 5.3 Readiness (`invoices/readiness.py`)
 
-`_uncovered_tariff_days`: `pct_active` = percentage tariffs active on the day
-**that have at least one band** (replaces `t.percentage and ...`). A 0 % band
-counts as a price, just as a CHF 0 energy band does. A percentage tariff with
-no band leaves its energy type uncovered. That is the same outcome as a
-missing `percentage` today.
+Single and bulk readiness check full days, including days without exports.
+Each day needs a priced direct rate. Each type configured through an
+Energy-category rate, a dynamic rate or a percentage tariff needs daily
+coverage. All categories can provide direct rates. Every active banded
+percentage tariff needs a priced direct grid rate for that day, even for
+0% or alongside a direct rate of its type.
+A dynamic gap always leaves the day uncovered.
+
+A bandless percentage tariff provides no coverage. For feed-in it also
+triggers a warning even alongside a priced rate. Saved
+[premium overlaps](2026-11-feed-in-spot-premium.md) flag the affected days.
 
 ### 5.4 Documents
 
@@ -206,7 +206,7 @@ returns one dict per band of the tariff, in `Meta.ordering`:
 
 **`TariffSerializer`**:
 - `percentage` is gone from requests and responses.
-- New `initial_percentage = DecimalField(max_digits=5, decimal_places=2, min_value=0, write_only=True, required=False)`. It is accepted **only on create** of a `percentage_of_energy` tariff, and there it creates one flat band in the same transaction as the tariff. It is rejected (`{"initial_percentage": "..."}`) on update or on other modes. The field is optional: a percentage tariff without bands is valid and readiness flags it, the same as an energy tariff without bands.
+- New `initial_percentage = DecimalField(max_digits=5, decimal_places=2, min_value=0, write_only=True, required=False)`. It is accepted **only on create** of a `percentage_of_energy` tariff, and there it creates one flat band in the same transaction as the tariff. It is rejected (`{"initial_percentage": "..."}`) on update or on other modes. The field is optional: a percentage tariff without bands is valid. See §5.3 for readiness.
 - `validate` for `PERCENTAGE_OF_ENERGY` no longer requires `percentage`. The rest is unchanged (energy type required, `fixed_price_chf`/`minimum_price_chf_per_kwh` cleared).
 - `percentage_base_summary` is unchanged.
 
@@ -301,7 +301,7 @@ label, and the "≈ CHF …/kWh" effective hint, in `de`, `fr`, `it` and `en`.
 - single flat band: description identical to today's format
 - `preflight_invoice_generation` does not require the grid base at timestamps where every percentage band is 0 %
 
-`invoices/test_readiness*.py`: a percentage tariff without bands leaves its type uncovered; one with bands covers it when the grid is priced.
+`invoices/test_readiness*.py`: check daily grid coverage across categories and incomplete feed-in tariffs beside direct rates.
 
 Documents: the tariff overview and contract context contain one row per band for a two-band tariff, and a single flat band gives the pre-change row.
 
@@ -329,7 +329,7 @@ Order matters: each step leaves the backend test suite green.
 1. **Model + migration** (§4): add the field, the constraint and the clean rules, then write the data migration and remove `Tariff.percentage`. Fix `tariffs/admin.py` if it lists `percentage`.
 2. **Band resolver move** (§5.4 feasibility note): add `tariffs.periods.resolve_band`, and make `_resolve_tariff_band` delegate to it. No behaviour change.
 3. **Serializers + views** (§5.5): `TariffPeriodSerializer`, `TariffSerializer.initial_percentage`, `_apply_price_overrides`, `_copy_or_replace_periods`.
-4. **Engine** (§5.2): resolver bucket, `percentage_at`, `_price_energy`, preflight, `effective_percentage`, description.
+4. **Engine** (§5.2): resolver bucket, `percentage_bands`, `_price_energy`, preflight, `effective_percentage`, description.
 5. **Readiness** (§5.3).
 6. **Documents + feasibility** (§5.4): `percentage_band_rows`, tariff overview, contract PDF, `average_percentage`.
 7. **Transfer archive** (§5.6).

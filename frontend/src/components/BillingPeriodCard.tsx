@@ -50,7 +50,7 @@ export function BillingPeriodCard({ entry }: { entry: PeriodCardEntry }) {
         if (alerts.length) return t('pages.overview.cards.reviewDelivery')
         return t('pages.billingPeriods.openInvoices')
     }
-    const detail = primary ? stepDetailText(primary, t) : null
+    const detail = primary ? stepDetailText(primary, t, format) : null
     const detailSteps = period.ended === false ? [] : (readiness?.steps ?? []).filter(
         (step) => step !== primary && !warnings.includes(step),
     )
@@ -76,8 +76,8 @@ export function BillingPeriodCard({ entry }: { entry: PeriodCardEntry }) {
                 {failed > 0 && <p className="overview-period-lead overview-period-issue">{t('pages.overview.cards.failed', { count: failed })}</p>}
                 {warnings.map((step) => (
                     <p key={step.key} className={`overview-period-warning ${stepSeverityClass(step)}`}>
-                        {step.link ? <Link to={step.link}>{stepDetailText(step, t) || t(`pages.dashboard.cockpit.stepLabels.${step.key}`)}</Link>
-                            : stepDetailText(step, t) || t(`pages.dashboard.cockpit.stepLabels.${step.key}`)}
+                        {step.link ? <Link to={step.link}>{stepDetailText(step, t, format) || t(`pages.dashboard.cockpit.stepLabels.${step.key}`)}</Link>
+                            : stepDetailText(step, t, format) || t(`pages.dashboard.cockpit.stepLabels.${step.key}`)}
                     </p>
                 ))}
             </div>
@@ -96,7 +96,7 @@ export function BillingPeriodCard({ entry }: { entry: PeriodCardEntry }) {
                                             {t(`pages.dashboard.cockpit.stepLabels.${step.key}`)}
                                         </Link>
                                     ) : <strong>{t(`pages.dashboard.cockpit.stepLabels.${step.key}`)}</strong>}
-                                    <span className={stepSeverityClass(step) || 'muted'}>{stepDetailText(step, t) || t(`pages.dashboard.cockpit.statusLabels.${step.status}`)}</span>
+                                    <span className={stepSeverityClass(step) || 'muted'}>{stepDetailText(step, t, format) || t(`pages.dashboard.cockpit.statusLabels.${step.status}`)}</span>
                                 </li>
                             ))}
                             {groupInvoiceAlerts(alerts).map((group) => (

@@ -208,7 +208,7 @@ Only what this spec's own algorithm needs to know:
   carry it unless the request overrides it. PATCH changes neither the role nor
   the pricing mode on its own: an edit leaving feed-in pricing sends them.
 - Wherever a `statutory_premium` tariff is valid, no other `base` feed-in
-  energy tariff of the ZEV may overlap it, checked from either side
+  energy or percentage tariff of the ZEV may overlap it, checked from either side
   (`premium_base_overlap` on `valid_from`, after the same-name `overlap`
   error). The rule and its rationale: [feed-in premium spec](2026-11-feed-in-spot-premium.md) §6.1.
 - A dynamic tariff carries **no** `TariffPeriod` rows. §4.4's period-matching
@@ -871,7 +871,7 @@ design (data model, migration from the single-percentage shape, engine,
 documents, transfer archive, frontend).
 
 1. **Grid base price sum** = sum of `price_chf_per_kwh` at `ts` for all tariffs where `billing_mode = energy` AND `energy_type = grid` AND active at `civil_date(ts)`.
-2. For each percentage tariff with at least one band, resolve the band at `ts` (`TariffResolver.percentage_at`, the same memoised `tariffs.periods.resolve_band` as `price_at`). When the resolved band's percentage is non-zero and the tariff's `energy_type` matches (a zero-percent band produces no line and does not resolve the grid base):
+2. For each percentage tariff with at least one band, resolve the band at `ts` (`TariffResolver.percentage_bands`, the same memoised `tariffs.periods.resolve_band` as `price_at`). When the resolved band's percentage is non-zero and the tariff's `energy_type` matches (a zero-percent band produces no line and does not resolve the grid base):
    - `effective_price = grid_base_price_sum × (band.percentage / 100)`
    - Accumulate: `quantity` kWh at `quantity × effective_price` CHF, keyed by the resolved band so §4.7a can itemise it like an energy band.
    - Also track `base_total = quantity × grid_base_price_sum` (used for description rendering and `effective_percentage`, the blended rate an unitemised multi-band line actually billed at).
@@ -962,13 +962,17 @@ These are accumulated in a separate **`producer_credit`** bucket so the line ite
 
 #### 4.5.2 Feed-in compensation
 
-For `exported_kwh > 0`: apply all `energy`-mode tariffs with `energy_type = feed_in` **as negative amounts** (credits).
-`feed_in_role` does not change this: an `add_on` tariff (HKN) credits the same
-kWh as a second line beside the `base` remuneration. The role only feeds the
-statutory-premium overlap guard (§3.1.2).
+For `exported_kwh > 0`, `invoices.pricing._price_production`
+applies all matching `energy` and banded `percentage_of_energy` tariffs.
+The latter use the grid base and resolved percentage band from §4.4.2,
+including band itemisation and the VAT base rules of §4.8. Positive rates
+produce credits and negative rates produce charges. Personal exports use the
+`default` bucket, and community exports use `shared` after allocation by
+the participant's date-granular weight share (§4.3a).
 
 `TariffResolver.feed_in_rates` resolves each production reading at most once.
-With exports, the lookup is required and a dynamic price gap fails billing.
+With exports, a dynamic price gap or missing required grid base fails billing.
+An HKN add-on credits the same kWh on a separate line.
 The same rates price any local-sale comparison. Without an active tariff,
 the engine records exported kWh without a credit. A local sale without a
 feed-in rate makes the comparison unknown.
@@ -1326,10 +1330,12 @@ the net sum. Consequences (`TariffResolver.rates` chooses the base with
   description — and `effective_percentage` use that base.
 - A producer credit (`sign=-1`) takes the same base, so the credit and the
   consumers' charges for the same kWh still net to zero.
-- A percentage tariff that itself bears input VAT (e.g. a `levies` tariff on the
-  grid price) keeps the *net* base, because `_build_item_payloads` grosses its line
-  afterwards; grossing both would apply VAT twice. The result equals the
-  percentage of the gross base.
+- Under `inclusive`, a percentage feed-in tariff in category `energy` uses the
+  gross grid base. Under `registered` it uses the net base and the credit
+  is excluded from `vat_base_chf` (#969).
+- VAT-bearing percentage tariffs (e.g. `levies`) use the net base.
+  `_build_item_payloads` adds input VAT only to positive line totals, including
+  charges resulting from a negative export rate. Credits stay net.
 - A rate change inside the period is ignored, as for the grossing: the rate
   active on `period_end` applies to the whole invoice.
 - `not_registered` and `registered` retain the net grid base. Under `registered`,
@@ -2135,6 +2141,9 @@ communities, series renaming and version planning (§3.1).
 `tariffs/test_percentage_bands.py` and `invoices/test_percentage_bands_engine.py` cover the
 data model, migration, serializers, `average_percentage`/`resolve_band`, and engine pricing/
 itemisation/preflight for percentage bands introduced by SPEC-2026-percentage-tariff-bands.
+Feed-in cases cover personal and shared exports, comparisons, signed rates,
+VAT, missing grid bases and explicit zero prices.
+
 Every other test file that used to construct a percentage tariff via `Tariff.percentage`
 (`invoices/test_engine.py`, `test_readiness.py`, `test_contract_context.py`,
 `test_tariff_overview.py`, `test_dynamic_pricing.py`, `test_dynamic_tariff_pricing.py`,

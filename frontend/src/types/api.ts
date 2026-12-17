@@ -1894,6 +1894,8 @@ export interface ReadinessStepDetailData {
     more_ranges?: number
     price_issues?: Array<'tariff_missing' | 'dynamic_price_gap' | 'quarterly_rmp_missing' | 'bfe_publication_pending'
         | 'premium_reading_resolution' | 'premium_settlement_required'>
+    premium_overlap?: { tariff_name: string; other_name: string; overlap_from: string }
+    missing_feed_in_bands?: string
     /** generated todo. */
     missing?: number
     missing_participants?: string[]

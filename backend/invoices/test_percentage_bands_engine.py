@@ -10,31 +10,33 @@ from decimal import Decimal
 
 import pytest
 
+from accounts.models import VatRate
 from metering.models import MeterReading, ReadingDirection
 from tariffs.dynamic.models import DynamicTariffSource
-from tariffs.models import BillingMode, EnergyType, PeriodType, Tariff, TariffCategory, TariffPeriod
+from tariffs.models import BillingMode, EnergyType, FeedInRole, PeriodType, Tariff, TariffCategory, TariffPeriod
 from testing import factories
+from testing.helpers import clear_vat_rates
+from zev.models import AllocationMode, VatMode
 
 from .band_labels import band_description, translations_for
 from .engine import DynamicPriceGapError, _build_description, generate_invoice, preflight_invoice_generation
+from .models import InvoiceItem
+from .test_dynamic_pricing import dynamic_tariff, generation_errors, make_source, store
 
 pytestmark = pytest.mark.django_db
+JANUARY = (date(2026, 1, 1), date(2026, 1, 31))
 
 
 def _grid_tariff(zev, price="0.20000"):
-    tariff = Tariff.objects.create(
-        zev=zev, name="Grid", category=TariffCategory.ENERGY,
-        billing_mode=BillingMode.ENERGY, energy_type=EnergyType.GRID,
-        valid_from=date(2026, 1, 1),
-    )
-    TariffPeriod.objects.create(tariff=tariff, period_type=PeriodType.FLAT, price_chf_per_kwh=Decimal(price))
-    return tariff
+    return factories.flat_tariff(zev, energy_type=EnergyType.GRID, price=price)
 
 
-def _percentage_tariff(zev, *, name="Local Surcharge", energy_type=EnergyType.LOCAL):
+def _percentage_tariff(
+    zev, *, name="Local Surcharge", energy_type=EnergyType.LOCAL, category=TariffCategory.LEVIES,
+):
     """60% for 10:00-16:00, 90% otherwise (two non-wrapping bands, §5.1)."""
     tariff = Tariff.objects.create(
-        zev=zev, name=name, category=TariffCategory.LEVIES,
+        zev=zev, name=name, category=category,
         billing_mode=BillingMode.PERCENTAGE_OF_ENERGY, energy_type=energy_type,
         valid_from=date(2026, 1, 1),
     )
@@ -63,7 +65,7 @@ def _flat_percentage_tariff(zev, *, percentage="50.00", energy_type=EnergyType.L
     return tariff
 
 
-def _participant_with_meters(**zev_kwargs):
+def _participant_with_meters(*, production_mode=AllocationMode.PERSONAL, **zev_kwargs):
     participant = factories.ParticipantFactory(valid_from=date(2026, 1, 1))
     zev = participant.zev
     for field, value in zev_kwargs.items():
@@ -78,7 +80,7 @@ def _participant_with_meters(**zev_kwargs):
         zev=zev, meter_type=factories.MeteringPointType.PRODUCTION,
     )
     factories.MeteringPointAssignmentFactory(
-        metering_point=production, participant=participant, valid_from=date(2026, 1, 1),
+        metering_point=production, participant=participant, allocation_mode=production_mode,
     )
     return participant, consumption, production
 
@@ -90,6 +92,224 @@ def _read(mp, hour, kwh, *, direction=ReadingDirection.IN):
         energy_kwh=Decimal(kwh),
         direction=direction,
     )
+
+
+def _feed_in_percentage(zev, percentage="50"):
+    return factories.percentage_tariff(
+        zev, category=TariffCategory.ENERGY, energy_type=EnergyType.FEED_IN, percentage=percentage,
+    )
+
+
+class TestPercentageFeedInBilling:
+    @pytest.mark.parametrize("mode", [AllocationMode.PERSONAL, AllocationMode.COMMUNITY])
+    @pytest.mark.parametrize("bandless_grid", [False, True])
+    def test_export_needs_a_priced_grid_tariff(self, admin_client, mode, bandless_grid):
+        participant, _, production = _participant_with_meters(production_mode=mode)
+        tariff = _feed_in_percentage(participant.zev)
+        if bandless_grid:
+            factories.TariffFactory(zev=participant.zev, energy_type=EnergyType.GRID)
+        _read(production, 12, "10", direction=ReadingDirection.OUT)
+
+        for error in generation_errors(admin_client, participant, JANUARY):
+            assert error["code"] == "missing_feed_in_grid_base"
+            assert error["tariff_name"] == tariff.name
+            assert datetime.fromisoformat(error["missing_at"]) == datetime(2026, 1, 15, 12, tzinfo=timezone.utc)
+            assert "source_id" not in error
+
+    @pytest.mark.parametrize(("percentage", "grid_price"), [("0", None), ("50", "0")])
+    def test_zero_band_and_zero_grid_price_are_valid(self, percentage, grid_price):
+        participant, consumption, production = _participant_with_meters()
+        _feed_in_percentage(participant.zev, percentage)
+        if grid_price is not None:
+            _grid_tariff(participant.zev, grid_price)
+        _read(consumption, 12, "5")
+        _read(production, 12, "10", direction=ReadingDirection.OUT)
+
+        preflight_invoice_generation(participant.zev, *JANUARY)
+        invoice = generate_invoice(participant, *JANUARY)
+        assert invoice.total_feed_in_kwh == 5
+        assert invoice.local_sale_feed_in_chf == invoice.subtotal_chf == 0
+        assert invoice.items.filter(item_type=InvoiceItem.ItemType.FEED_IN).exists() == (percentage != "0")
+
+    @pytest.mark.parametrize("missing", ["grid", "bands"])
+    def test_incomplete_benchmark_does_not_count_just_the_add_on(self, missing):
+        participant, consumption, production = _participant_with_meters()
+        factories.flat_tariff(participant.zev, price="0.30")
+        hkn = factories.flat_tariff(participant.zev, energy_type=EnergyType.FEED_IN, price="0.01")
+        hkn.feed_in_role = FeedInRole.ADD_ON
+        hkn.save()
+        percentage = _feed_in_percentage(participant.zev)
+        if missing == "bands":
+            _grid_tariff(participant.zev)
+            percentage.periods.all().delete()
+        _read(consumption, 12, "10")
+        _read(production, 12, "10", direction=ReadingDirection.OUT)
+
+        preflight_invoice_generation(participant.zev, *JANUARY)
+        invoice = generate_invoice(participant, *JANUARY)
+        assert invoice.local_sale_feed_in_chf is None
+        assert invoice.local_sale_chf == Decimal("3.00")
+
+    @pytest.mark.parametrize("itemize", [False, True])
+    @pytest.mark.parametrize("grid_price", ["0.20000", "-0.20000"])
+    def test_personal_exports_use_percentage_bands(self, itemize, grid_price):
+        participant, _, production = _participant_with_meters(itemize_tariff_bands=itemize)
+        _grid_tariff(participant.zev, grid_price)
+        _percentage_tariff(
+            participant.zev, name="Export", energy_type=EnergyType.FEED_IN, category=TariffCategory.ENERGY,
+        )
+        _read(production, 12, "10", direction=ReadingDirection.OUT)
+        _read(production, 20, "5", direction=ReadingDirection.OUT)
+
+        invoice = generate_invoice(participant, *JANUARY)
+        items = list(invoice.items.filter(item_type=InvoiceItem.ItemType.FEED_IN))
+        sign = -1 if Decimal(grid_price) > 0 else 1
+        assert invoice.total_feed_in_kwh == 15
+        assert invoice.subtotal_chf == sign * Decimal("2.10")
+        if itemize:
+            assert len(items) == 2
+            noon = next(item for item in items if "60%" in item.description)
+            evening = next(item for item in items if "90%" in item.description)
+            assert (noon.quantity_kwh, noon.total_chf) == (10, sign * Decimal("1.20"))
+            assert (evening.quantity_kwh, evening.total_chf) == (5, sign * Decimal("0.90"))
+        else:
+            assert len(items) == 1
+            assert items[0].quantity_kwh == 15
+            assert "Ø 70%" in items[0].description
+
+    def test_personal_and_weighted_shared_exports_keep_separate_groups(self):
+        participant, _, production = _participant_with_meters()
+        other = factories.ParticipantFactory(zev=participant.zev, allocation_weight=Decimal("3"))
+        shared = factories.MeteringPointFactory(
+            zev=participant.zev, meter_type=factories.MeteringPointType.PRODUCTION,
+        )
+        factories.MeteringPointAssignmentFactory(
+            metering_point=shared, participant=participant, allocation_mode=AllocationMode.COMMUNITY,
+        )
+        _grid_tariff(participant.zev)
+        _feed_in_percentage(participant.zev)
+        _read(production, 12, "10", direction=ReadingDirection.OUT)
+        _read(shared, 12, "10", direction=ReadingDirection.OUT)
+
+        invoice = generate_invoice(participant, *JANUARY)
+        items = invoice.items.filter(item_type=InvoiceItem.ItemType.FEED_IN)
+        assert items.count() == 2
+        share = items.get(description__contains="Gemeinschaftsanteil")
+        assert (share.quantity_kwh, share.total_chf) == (Decimal("2.50"), Decimal("-0.25"))
+        assert (invoice.total_feed_in_kwh, invoice.subtotal_chf) == (Decimal("12.50"), Decimal("-1.25"))
+        other_invoice = generate_invoice(other, *JANUARY)
+        assert (other_invoice.total_feed_in_kwh, other_invoice.subtotal_chf) == (Decimal("7.50"), Decimal("-0.75"))
+
+    def test_shared_local_sale_and_export_include_direct_and_percentage_rates(self):
+        participant, consumption, production = _participant_with_meters(production_mode=AllocationMode.COMMUNITY)
+        factories.ParticipantFactory(zev=participant.zev)
+        _grid_tariff(participant.zev)
+        factories.flat_tariff(participant.zev, energy_type=EnergyType.LOCAL, price="0.30")
+        factories.flat_tariff(participant.zev, energy_type=EnergyType.FEED_IN, price="0.02")
+        _feed_in_percentage(participant.zev)
+        _read(consumption, 12, "10")
+        _read(production, 12, "20", direction=ReadingDirection.OUT)
+
+        invoice = generate_invoice(participant, *JANUARY)
+
+        # Half of each 10 kWh pool. Both export rates apply to the same 5 kWh.
+        assert invoice.total_local_sold_kwh == invoice.total_feed_in_kwh == 5
+        assert invoice.local_sale_feed_in_chf == Decimal("0.60")
+        assert invoice.subtotal_chf == Decimal("0.90")  # 3.00 consumed - 1.50 sold - 0.60 exported
+
+    @pytest.mark.parametrize(("vat_mode", "base", "credit"), [
+        (VatMode.NOT_REGISTERED, "0.2", "-10.00"),
+        (VatMode.INCLUSIVE, "0.2162", "-10.81"),
+        (VatMode.REGISTERED, "0.2", "-10.00"),
+    ])
+    def test_feed_in_uses_the_existing_percentage_vat_rules(self, vat_mode, base, credit):
+        clear_vat_rates()
+        VatRate.objects.create(rate=Decimal("0.0810"), valid_from=JANUARY[0])
+        participant, consumption, production = _participant_with_meters(
+            vat_mode=vat_mode, vat_number="CHE-123.456.789" if vat_mode == VatMode.REGISTERED else "",
+        )
+        _grid_tariff(participant.zev, "0.15")
+        factories.flat_tariff(
+            participant.zev, energy_type=EnergyType.GRID, category=TariffCategory.GRID_FEES, price="0.05",
+        )
+        _feed_in_percentage(participant.zev)
+        _read(consumption, 12, "100")
+        _read(production, 12, "200", direction=ReadingDirection.OUT)
+
+        invoice = generate_invoice(participant, *JANUARY)
+        item = invoice.items.get(item_type=InvoiceItem.ItemType.FEED_IN)
+
+        assert item.total_chf == invoice.subtotal_chf == Decimal(credit)
+        assert f"50% von CHF {base}/kWh" in item.description
+        assert invoice.vat_chf == Decimal("0.00")
+        assert invoice.vat_base_chf == (Decimal("0.00") if vat_mode == VatMode.REGISTERED else None)
+        assert invoice.embedded_vat_chf == (Decimal("0.00") if vat_mode == VatMode.INCLUSIVE else None)
+        assert invoice.local_sale_feed_in_chf == -Decimal(credit)
+
+    @pytest.mark.parametrize(("price", "total", "embedded"), [
+        ("0.20", "-10.00", "0.00"),
+        ("-0.20", "10.81", "0.81"),
+    ])
+    def test_vat_bearing_percentage_grosses_only_a_charge(self, price, total, embedded):
+        clear_vat_rates()
+        VatRate.objects.create(rate=Decimal("0.0810"), valid_from=JANUARY[0])
+        participant, consumption, production = _participant_with_meters(vat_mode=VatMode.INCLUSIVE)
+        _grid_tariff(participant.zev, price)
+        factories.percentage_tariff(participant.zev, energy_type=EnergyType.FEED_IN, category=TariffCategory.LEVIES)
+        _read(consumption, 12, "100")
+        _read(production, 12, "200", direction=ReadingDirection.OUT)
+
+        invoice = generate_invoice(participant, *JANUARY)
+        assert invoice.subtotal_chf == Decimal(total)
+        assert invoice.embedded_vat_chf == Decimal(embedded)
+        assert invoice.local_sale_feed_in_chf == -Decimal(total)
+
+
+class TestPercentageFeedInDynamicGrid:
+    @pytest.mark.parametrize("mode", [AllocationMode.PERSONAL, AllocationMode.COMMUNITY])
+    def test_only_nonzero_export_bands_need_the_dynamic_grid_price(self, mode):
+        participant, _, production = _participant_with_meters(production_mode=mode)
+        source = make_source()
+        dynamic_tariff(participant.zev, source)
+        tariff = _percentage_tariff(participant.zev, energy_type=EnergyType.FEED_IN)
+        tariff.periods.filter(period_type=PeriodType.HIGH).update(percentage=Decimal("0"))
+        # Neither an expired rate nor a tariff awaiting bands needs a noon price.
+        factories.percentage_tariff(participant.zev, energy_type=EnergyType.FEED_IN, valid_to=date(2026, 1, 14))
+        factories.TariffFactory(
+            zev=participant.zev, billing_mode=BillingMode.PERCENTAGE_OF_ENERGY, energy_type=EnergyType.FEED_IN,
+        )
+        _read(production, 12, "10", direction=ReadingDirection.OUT)
+        _read(production, 20, "5", direction=ReadingDirection.OUT)
+
+        evening = datetime(2026, 1, 15, 20, tzinfo=timezone.utc)
+        with pytest.raises(DynamicPriceGapError) as preflight:
+            preflight_invoice_generation(participant.zev, *JANUARY)
+        with pytest.raises(DynamicPriceGapError) as generation:
+            generate_invoice(participant, *JANUARY)
+        assert preflight.value.missing_at == generation.value.missing_at == evening
+        assert not participant.invoices.exists()
+
+        store(source, evening, "0.32")
+        preflight_invoice_generation(participant.zev, *JANUARY)
+        invoice = generate_invoice(participant, *JANUARY)
+        assert invoice.total_feed_in_kwh == 15
+        assert invoice.items.get().quantity_kwh == 5
+        assert invoice.subtotal_chf == Decimal("-1.44")  # 5 × 90% × 0.32
+
+    @pytest.mark.parametrize(("percentage", "expected"), [("0", Decimal("0.00")), ("50", None)])
+    def test_comparison_alone_does_not_require_dynamic_grid_prices(self, percentage, expected):
+        participant, consumption, production = _participant_with_meters()
+        dynamic_tariff(participant.zev, make_source())
+        _feed_in_percentage(participant.zev, percentage)
+        factories.flat_tariff(participant.zev, energy_type=EnergyType.LOCAL, price="0.30")
+        _read(production, 12, "10", direction=ReadingDirection.OUT)
+        _read(consumption, 12, "10")
+
+        preflight_invoice_generation(participant.zev, *JANUARY)
+        invoice = generate_invoice(participant, *JANUARY)
+        assert invoice.local_sale_feed_in_chf == expected
+        assert invoice.local_sale_chf == Decimal("3.00")
+        assert invoice.subtotal_chf == 0
 
 
 class TestBandsPriceByTimestamp:

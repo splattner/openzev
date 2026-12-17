@@ -440,6 +440,13 @@ class Tariff(models.Model):
     def _is_feed_in_energy(self) -> bool:
         return self.billing_mode == BillingMode.ENERGY and self.energy_type == EnergyType.FEED_IN
 
+    def is_feed_in_base(self) -> bool:
+        return (
+            self.billing_mode in {BillingMode.ENERGY, BillingMode.PERCENTAGE_OF_ENERGY}
+            and self.energy_type == EnergyType.FEED_IN
+            and self.feed_in_role == FeedInRole.BASE
+        )
+
     def _feed_in_role_errors(self) -> dict[str, ValidationError]:
         if self.feed_in_role != FeedInRole.ADD_ON:
             return {}
@@ -456,33 +463,29 @@ class Tariff(models.Model):
 
     def _base_feed_in_overlap_errors(self) -> dict[str, ValidationError]:
         """Refuse a second base feed-in tariff wherever a statutory premium tariff applies (spec §6.1)."""
-        if not (self.zev_id and self.valid_from and self._is_feed_in_energy()):
+        if not (self.zev_id and self.valid_from and self.is_feed_in_base()):
             return {}
         premium = self.feed_in_pricing_mode == FeedInPricingMode.STATUTORY_PREMIUM
-        if not premium and self.feed_in_role != FeedInRole.BASE:
-            return {}
         overlapping = active_during(
             Tariff.objects.exclude(pk=self.pk).filter(zev_id=self.zev_id),
             self.valid_from, self.valid_to or date.max,
         )
         conflict = (
             overlapping.filter(
-                billing_mode=BillingMode.ENERGY, energy_type=EnergyType.FEED_IN, feed_in_role=FeedInRole.BASE,
+                energy_type=EnergyType.FEED_IN,
+                feed_in_role=FeedInRole.BASE,
+                billing_mode__in=[BillingMode.ENERGY, BillingMode.PERCENTAGE_OF_ENERGY],
             ) if premium
             else overlapping.filter(feed_in_pricing_mode=FeedInPricingMode.STATUTORY_PREMIUM)
         ).order_by("valid_from", "name").first()
         if conflict is None:
             return {}
         overlap_from = max(self.valid_from, conflict.valid_from).isoformat()
-        message = (
-            f'"{conflict.name}" also pays a base feed-in remuneration from {overlap_from}. Adjust the '
-            f'dates so the tariffs do not overlap, or mark "{conflict.name}" as an add-on if it is a '
-            "supplement such as HKN."
-            if premium else
-            f'The statutory premium tariff "{conflict.name}" pays the base feed-in remuneration from '
-            f"{overlap_from}. Adjust the dates so the tariffs do not overlap, or mark this tariff as an "
-            "add-on if it is a supplement such as HKN."
-        )
+        message = f'Base feed-in tariff "{conflict.name}" overlaps from {overlap_from}. Change the validity dates.'
+        other_base = conflict if premium else self
+        if other_base._is_feed_in_energy() and other_base.feed_in_pricing_mode != FeedInPricingMode.STATUTORY_PREMIUM:
+            name = f'"{conflict.name}"' if premium else "this tariff"
+            message += f" Or mark {name} as an add-on if it is a supplement such as HKN."
         return {"valid_from": model_error(
             message, "premium_base_overlap", name=conflict.name, date=overlap_from,
         )}

@@ -424,7 +424,8 @@ to the resolver. All of the resolver's price lookups read from `price_at`:
 
 A failed optional lookup leaves the comparison unknown. An export requires
 every active dynamic feed-in tariff to cover the reading, even when some
-of the energy was sold locally.
+of the energy was sold locally. Batch preflight checks the grid base for
+non-zero percentage exports even when no electricity was drawn from the grid.
 
 `DynamicSeries` loads only intervals overlapping the invoice period, once per
 source per participant transaction. It rejects overlapping intervals before
@@ -462,12 +463,14 @@ applicable tariff compatible with its readings. Statutory premium billing
 has its own quarter-hour and reference-price requirements.
 
 The single-invoice and bulk APIs return HTTP 409 with `code`, `error`,
-`tariff_id`, `tariff_name` and `source_id`. For a resolution or agreement
+`tariff_id`, `tariff_name` and, for a linked source, `source_id`. For a resolution or agreement
 failure, `source_id` identifies the tariff’s primary price series. The
 error code determines which input needs attention.
 
 | Code | Extra fields | Resolution |
 |---|---|---|
+| `missing_feed_in_grid_base` | `missing_at` (export timestamp) | Add a priced grid tariff covering the export |
+| `premium_base_overlap` | `other_name`, `overlap_from` (first shared day in the period) | Adjust the validity dates of the two named base tariffs |
 | `dynamic_price_gap` | `missing_at` (first uncovered instant in the reading) | Refresh the source or wait for the missing data |
 | `premium_reading_resolution` | No timestamp | Import 15-minute consumption and production readings for the community |
 | `premium_settlement_required` | No timestamp | Check the payment and allocation agreements and confirm them on the tariff |
@@ -561,18 +564,9 @@ number of readings. The existing continuous-interval test demonstrates coverage
 across a DST date; parser fixtures separately verify offset normalization.
 Generation and bulk preflight additionally check interval-by-interval price compatibility.
 
-`_load_energy_tariffs` still restricts a **static** tariff to
-`category=TariffCategory.ENERGY` — a static grid-fee or levy tariff is priced
-by the engine but not coverage-checked by readiness, a pre-existing limitation
-this work did not extend the scope of. A **dynamic** tariff is included
-regardless of category: #530's own mapping table files a dynamic *grid*
-series under `grid_fees`, not `energy`, and `TariffResolver` (the engine's one
-resolution funnel, §9.1) buckets purely on `billing_mode`/`energy_type` with
-no category filter, so that is the common case, not the exception. Excluding
-it here would let readiness report "ok" for a period the engine then refuses
-to generate — a gap in a dynamic series is `DynamicPriceGapError`, not a
-silent zero, so readiness reporting "ok" ahead of that would be worse than
-the pre-existing static gap it deliberately leaves alone.
+Readiness loads direct and percentage tariffs across categories. See
+[percentage bands §5.3](2026-09-percentage-tariff-bands.md)
+for grid dependencies.
 
 ### 9.4 Printed documents (tariff overview PDF, participation contract)
 

@@ -118,7 +118,7 @@ Once energy is allocated, tariffs are applied per energy type:
 | --- | --- | --- |
 | Local energy | Local tariff (HT/NT by hour) | e.g., 0.10–0.12 CHF/kWh |
 | Grid energy | Grid tariff (HT/NT by hour) | e.g., 0.18–0.28 CHF/kWh |
-| Feed-in production | Feed-in tariff | e.g., 0.08 CHF/kWh |
+| Exported production | Feed-in rate or [percentage of the grid price](07-tariff-configuration.md#percentage-of-energy-tariff) | e.g., 0.08 CHF/kWh |
 
 **Continuing the example:**
 
