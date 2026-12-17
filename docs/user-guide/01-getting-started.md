@@ -310,6 +310,9 @@ See [Creating the first admin account](#creating-the-first-admin-account) below.
 
 ### 6. Back up and update
 
+Before upgrading, check [outbound proxy settings](#outbound-proxies) and
+retain a [verified backup for rollback](18-backups.md#upgrading-and-rolling-back).
+
 **Production requires PostgreSQL.** With `DEBUG=False`, set `DATABASE_URL` to
 a `postgres://` or `postgresql://` URL before upgrading. Compose sets this
 automatically. For Helm, use `database.url` or the existing database secret.

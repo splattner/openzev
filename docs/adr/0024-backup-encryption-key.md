@@ -3,6 +3,7 @@
 - Status: Accepted
 - Date: 2026-09-21
 - Revised: 2026-09-23 — encryption is now required by default in production (see below); the opt-out remains.
+- Revised: 2026-12-12 — new encrypted archives use a per-archive key (OZBK2). OZBK1 remains readable.
 
 ## Context
 
@@ -63,13 +64,21 @@ rotatable key list, separate from both `SECRET_KEY` and
   a restore can tell the operator *"this backup's TOTP secrets were encrypted
   under a key this instance does not have"* before anyone is locked out. A
   fingerprint identifies a key; it does not help recover one.
-- **Chunked AES-256-GCM, not Fernet.** Fernet requires the entire message in
-  memory to encrypt or decrypt, which is unusable for a multi-gigabyte archive.
-  The archive is encrypted as a whole stream after ZIP assembly: a `OZBK1` magic,
-  a JSON header naming the algorithm, key fingerprint, chunk size and nonce
-  prefix, then a sequence of independently authenticated chunks. Manifest
-  checksums therefore describe the plaintext members, and verification is
-  decrypt-then-check.
+- **Chunked AES-256-GCM.** Fernet requires the entire message in memory to
+  encrypt or decrypt, which is unusable for a multi-gigabyte archive. Encrypt
+  the stream after ZIP assembly. Manifest checksums describe the plaintext
+  members, so verification decrypts the archive first.
+- **A fresh key per archive.** After about 77,000 OZBK1 backups under one key,
+  independently sampled 32-bit prefixes have a roughly 50% chance of at least
+  one collision. That repeats GCM nonces at matching chunk positions.
+  OZBK2 draws a fresh 32-byte salt for each backup and
+  derives its AES key with HKDF-SHA256 and the dedicated
+  `openzev-backup-archive-v2` label. The nonce counter can then start at zero
+  in each archive. Every chunk authenticates the version, framed header
+  (including the salt), counter, final flag and frame length. The
+  [envelope specification](../specs/2026-09-backup-and-restore.md#62-encryption-envelope)
+  defines both versions. Only the OZBK1 reader uses the original archive key
+  derivation and nonce prefix.
 
 ## Consequences
 
@@ -104,6 +113,11 @@ Trade-offs:
   chunk marker so truncation cannot pass verification.
 - **Verification requires the key.** An operator cannot check an encrypted
   archive's integrity without being able to decrypt it.
+- **Rollback requires planning.** An OZBK1-only release cannot verify or
+  restore OZBK2. Keep a verified pre-upgrade backup outside automatic retention
+  through the rollback window and upgrade recovery tooling with the writers.
+  Existing archives keep their original protection. The configured keys,
+  fingerprints and derivation for stored destination secrets stay unchanged.
 
 ## Alternatives considered
 

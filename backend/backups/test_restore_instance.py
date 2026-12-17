@@ -18,6 +18,7 @@ from io import StringIO
 from pathlib import Path
 from unittest import mock
 
+from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from django.apps import apps
 from django.conf import settings
 from django.core.files.storage import default_storage
@@ -215,12 +216,44 @@ class RoundTripTests(RestoreTestCase):
         self.assertFalse(User.objects.filter(username="bootstrap").exists())
         self.assertEqual(snapshot()["accounts.User"], self.original["accounts.User"])
 
-    def test_an_encrypted_backup_restores_with_its_key(self):
+    def test_an_ozbk2_backup_restores_after_key_rotation(self):
         with override_settings(BACKUP_ENCRYPTION_KEYS=[KEY]):
             sealed = io.BytesIO()
             crypto.encrypt_stream(io.BytesIO(self.raw), sealed)
+        self.assertTrue(sealed.getvalue().startswith(b"OZBK2"))
+        with override_settings(BACKUP_ENCRYPTION_KEYS=["N" * 40, KEY]):
             wipe()
             restore_from(sealed.getvalue())
+        self.assertEqual(snapshot(), self.original)
+
+    @override_settings(BACKUP_ENCRYPTION_KEYS=["N" * 40, KEY])
+    def test_an_ozbk1_backup_verifies_and_restores_after_key_rotation(self):
+        # Wrap a ZIP with today's schema in one original-format frame. The
+        # synthetic KEY's v1 HKDF output and fingerprint were computed with
+        # OpenSSL, independently of the application's derivation and writer.
+        raw, manifest = build(fingerprint="063c3b3c94c509b1")
+        key = bytes.fromhex("4f2be7c2d814a1523af13670e50f1a28a22483ee09331e8d60ed3d72ed326587")
+        header = (
+            b'{"algorithm": "AES-256-GCM", "chunk_size": 1048576, '
+            b'"key_fingerprint": "063c3b3c94c509b1", "nonce_prefix": "01020304"}'
+        )
+        nonce = bytes.fromhex("01020304") + bytes(8)
+        aad = hashlib.sha256(header).digest() + bytes(8) + b"\x01"
+        frame = AESGCM(key).encrypt(nonce, raw, aad)
+        legacy = b"OZBK1" + len(header).to_bytes(4, "big") + header + len(frame).to_bytes(4, "big") + frame
+
+        verified = archive.verify_archive(io.BytesIO(legacy))
+        self.assertEqual(verified["manifest"]["encryption"], manifest["encryption"])
+        wipe()
+        restore_from(legacy)
+        self.assertEqual(snapshot(), self.original)
+
+    @override_settings(BACKUP_ENCRYPTION_KEYS=[], BACKUP_REQUIRE_ENCRYPTION=True)
+    def test_plain_backups_remain_readable_but_unknown_envelopes_never_fall_back_to_zip(self):
+        self.assertEqual(archive.verify_archive(io.BytesIO(self.raw))["manifest"]["scope"], "instance")
+        # ZIP allows prepended bytes, so passing this on as plaintext would succeed.
+        with self.assertRaises(crypto.BackupEnvelopeError):
+            restore_from(b"OZBK9" + self.raw, force=True)
         self.assertEqual(snapshot(), self.original)
 
     def test_an_encrypted_backup_without_its_key_is_refused_before_anything_changes(self):
