@@ -27,6 +27,7 @@ it('invalidates participant-dependent views for the submitting community and sha
         metering.qualityStatus(...january, 'A'), metering.qualityStatus(...february, 'A', 'meter-a'),
         metering.qualityStatus(...january), metering.dashboardSummary({ zevId: 'A', participantId: 'pA' }),
         metering.hourlyProfile(...january, 'A', 'pA'), live.ownSeries('A', 'pA', ...january, 'day'),
+        metering.analysis('A', { userId: 1, scope: 'participant', communityAccess: false, granularity: 'hour', participants: ['pA'], from: january[0], to: january[1] }),
         inbox.list('outbox', { zevId: 'A', year: 2026 }), charges.preview({ zev: 'A', participants: ['pA'] }),
     ]
     const unaffected = [
@@ -36,6 +37,7 @@ it('invalidates participant-dependent views for the submitting community and sha
         invoices.detail('invoice-b'), invoices.calculationPreview('invoice-b'), invoices.mine(), invoices.credits(),
         metering.qualityStatus(...january, 'B'), metering.dashboardSummary({ zevId: 'B', participantId: 'pB' }),
         metering.hourlyProfile(...january, 'B', 'pB'), live.ownSeries('B', 'pB', ...january, 'day'),
+        metering.analysis('B', { userId: 1, scope: 'zev', communityAccess: true, granularity: 'day', participants: [], from: january[0], to: january[1] }),
         inbox.list('outbox', { zevId: 'B', year: 2026 }), charges.preview({ zev: 'B', participants: ['pB'] }),
         metering.points('A'), metering.pointAssignments('meter'), charges.list('A', ...january), inbox.list('mine'),
     ]

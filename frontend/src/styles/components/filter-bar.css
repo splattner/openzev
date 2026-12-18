@@ -60,10 +60,56 @@
   margin: 0;
 }
 
+.dashboard-filter {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dashboard-filter .choice-filter {
+  width: 100%;
+}
+
 .filter-bar-fields > label,
 .filter-bar-value {
   flex: 1 1 13rem;
   min-width: 0;
+}
+
+/* Allow for the translated comparison choices when deciding whether the
+   fields fit beside the period. Size the select independently of its names. */
+.analysis-filters,
+.analysis-filters .filter-bar-fields {
+  column-gap: 0.75rem;
+}
+
+.analysis-filters .filter-bar-fields {
+  flex-basis: max-content;
+  max-width: none;
+}
+
+.analysis-filters .filter-bar-fields:has(> :only-child) {
+  max-width: 30rem;
+  margin-left: 0;
+}
+
+.analysis-filters .filter-bar-fields > label {
+  width: 13rem;
+}
+
+/* Wrap the text within each option, keeping all choices on one row. */
+.analysis-filters .choice-filter {
+  flex-wrap: nowrap;
+}
+
+.analysis-filters .choice-filter span {
+  padding-inline: 0.375rem;
+  text-wrap: balance;
+}
+
+@media (max-width: 380px) {
+  .analysis-filters .choice-filter span {
+    padding-inline: 0.25rem;
+  }
 }
 
 .filter-bar-note {

@@ -1,6 +1,74 @@
 # Metering Analysis
 
-This guide covers analyzing metering data through charts and data quality views.
+Use **Analysis** to spot consumption patterns and compare periods. Use **Metering**
+to inspect individual meters or check data quality.
+
+## Analysis
+
+Open **Energy balance → Analysis** as an admin, manager or viewer. Select
+a participant to focus on their metered consumption. As a participant, open
+**Dashboard → Analysis** to see your own readings, including your share of
+common meters. Electricity used directly behind the meter is excluded.
+
+![Analysis with the matched comparison, ZEV feed-in and weekday heatmap](screenshots/02e-analysis.png)
+
+### Compare the same weekdays
+
+Analysis starts with the **last 28 days** ending yesterday, unless you have
+already selected dates. Both tabs share your date selection and participant
+filter. Changing community resets them. Use the calendar for 1–100 days or
+choose the **7**, **28** or **91** day shortcut.
+
+For whole weeks, Analysis compares the days immediately before your dates.
+For other ranges it starts with the nearest earlier range that matches
+the weekdays without overlapping. Both date ranges appear above the result.
+
+For example, if you select **1–30 November**, each comparison covers 30 days.
+
+- **5 weeks earlier** compares 27 September–26 October by default. Each
+  Monday is compared with a Monday.
+- **Previous 30 days** compares 2–31 October. The weekdays can differ.
+- **52 weeks earlier** keeps weekdays aligned across seasons.
+
+### When do I draw from the grid?
+
+Your personal view starts with your average day. Compare grid use with the
+hours you drew from the ZEV. The bars use all recorded hours in the selected
+period, even if the comparison period is empty. The time with the highest
+mean grid use includes its sample size.
+
+In a community view, **Grid feed-in · whole ZEV** ranks hours by median
+feed-in, including measured zeros. It always covers the whole community,
+even when one participant is selected. Hours with production but no
+consumption reading are listed as exclusions. These patterns cannot tell
+you how much extra demand could be covered or what it would cost.
+
+### What changed in my grid use?
+
+Check both date ranges and the matched hours in the headline. A single
+reading counts for that hour, even if other meters or intervals are missing.
+Unmatched hours are excluded. The calendar includes days outside a
+participant’s membership. With very few pairs, open **Change** to inspect
+the available dates.
+
+In the community view, the summary separates changes in demand and supply
+mix. For example, if consumption falls from 100 to 80 kWh, a steady 60%
+grid share gives a drop of 12 kWh. If the mix adds 8 kWh, the net change
+is **4 kWh less** from the grid.
+
+Select a time under **Largest grid-use changes** to see the dates, both
+values and each difference. The list shows **totals**. The heatmap shows
+**averages** by weekday and hour. Select an hour or use Tab, the arrow keys
+and Enter. Escape returns to your selection. A table is available below the map.
+
+If three Mondays at 08:00 have readings of 2, 4 and 0 kWh and the fourth has
+no reading, the average is **2 kWh**. Stripes and dashes indicate gaps. The
+Swiss spring clock change skips an hour. The second autumn 02:00 can pair
+only with another second 02:00.
+
+Open **Compare hourly profiles** for matched hours or **Last 12 complete
+months** for the longer trend. Check how many days had readings before
+interpreting low totals.
 
 ## Data Visualization
 

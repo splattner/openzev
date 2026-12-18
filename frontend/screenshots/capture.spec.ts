@@ -152,6 +152,13 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '02c-energy-balance')
   })
 
+  test('02e-analysis', async ({ page }) => {
+    await navigateTo(page, '/dashboard?tab=analysis')
+    await expect(page.locator('.analysis-summary')).toBeVisible()
+    await expect(page.getByRole('grid')).toBeVisible()
+    await screenshotFull(page, '02e-analysis')
+  })
+
   // 02b — Participant Dashboard (via impersonation)
   test('02b-participant-dashboard', async ({ page }) => {
     await impersonateDemoParticipant(page)

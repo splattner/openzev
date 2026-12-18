@@ -1,6 +1,6 @@
 """The series itself: numbers, bucketing, grouping and limits (not who may see them)."""
 
-from datetime import date, datetime, timezone as dt_timezone
+from datetime import date, datetime, timedelta, timezone as dt_timezone
 
 import pytest
 from django.test import override_settings
@@ -8,6 +8,7 @@ from rest_framework.test import APIClient
 
 from analytics.dataset import bucket_start
 from analytics.testing import DAY, Community
+from metering.models import ReadingDirection
 from testing.factories import AdminFactory
 from testing.helpers import authenticate
 
@@ -119,6 +120,41 @@ def test_fifteen_minute_buckets_keep_the_intervals_apart(admin_client, community
     assert [r["bucket_start"] for r in rows] == ["2026-06-10T12:00:00+02:00", "2026-06-10T12:15:00+02:00"]
 
 
+@pytest.mark.parametrize("group_by", ["zev", "participant"])
+def test_recorded_zero_is_kept_only_for_its_direction(community, group_by):
+    client = APIClient()
+    authenticate(client, community.manager if group_by == "zev" else community.alice_user)
+    community.reading(community.alice_mp, datetime(2026, 6, 11, 10, tzinfo=dt_timezone.utc), "0")
+    community.reading(community.dan_mp, datetime(2026, 6, 11, 12, tzinfo=dt_timezone.utc), "0", ReadingDirection.OUT)
+
+    rows = get(
+        client, community, group_by=group_by, granularity="hour",
+        **{"from": "2026-06-11", "to": "2026-06-11"},
+    ).json()["results"]
+
+    expected = [("2026-06-11T12:00:00+02:00", "in", 0.0)]
+    if group_by == "zev":
+        expected.append(("2026-06-11T14:00:00+02:00", "out", 0.0))
+    assert [(row["bucket_start"], row["direction"], row["total_kwh"]) for row in rows] == expected
+
+
+@pytest.mark.parametrize("group_by", ["zev", "participant"])
+@pytest.mark.parametrize("granularity", ["hour", "15min"])
+def test_repeated_swiss_hour_stays_separate_in_one_series(admin_client, community, group_by, granularity):
+    for hour, energy in [(0, "2"), (1, "3")]:
+        community.reading(community.alice_mp, datetime(2026, 10, 25, hour, tzinfo=dt_timezone.utc), energy)
+
+    rows = get(
+        admin_client, community, group_by=group_by, granularity=granularity, direction="in",
+        **{"from": "2026-10-25", "to": "2026-10-25"},
+    ).json()["results"]
+
+    assert [(row["bucket_start"], row["total_kwh"]) for row in rows] == [
+        ("2026-10-25T02:00:00+02:00", 2.0),
+        ("2026-10-25T02:00:00+01:00", 3.0),
+    ]
+
+
 @pytest.mark.parametrize(
     ("ts", "granularity", "expected"),
     [
@@ -139,6 +175,44 @@ def test_fifteen_minute_buckets_keep_the_intervals_apart(admin_client, community
 )
 def test_bucket_start_follows_swiss_civil_time(ts, granularity, expected):
     assert bucket_start(ts, granularity).isoformat() == expected
+
+
+@pytest.mark.parametrize(
+    ("start", "hours"),
+    [(datetime(2026, 3, 28, 23, tzinfo=dt_timezone.utc), 23), (datetime(2026, 10, 24, 22, tzinfo=dt_timezone.utc), 25)],
+)
+def test_clock_change_day_in_hourly_csv(admin_client, community, start, hours):
+    for offset in range(hours):
+        community.reading(community.alice_mp, start + timedelta(hours=offset), "0")
+    day = (start.date() + timedelta(days=1)).isoformat()
+    response = get(
+        admin_client, community, group_by="zev", granularity="hour", format="csv",
+        **{"from": day, "to": day},
+    )
+    lines = response.content.decode().splitlines()[1:]
+    assert len(lines) == hours
+    assert all(",,,,in,0.0,0.0,0.0," in line for line in lines)
+    assert [line.split(",")[0] for line in lines if "T02:" in line] == (
+        [] if hours == 23 else ["2026-10-25T02:00:00+02:00", "2026-10-25T02:00:00+01:00"]
+    )
+
+
+def test_sparse_hourly_totals_only_include_available_readings(admin_client, community):
+    # Four measured zeros, an absent hour, one missing quarter and one missing contributor.
+    for hour, quarters, meters, kwh in [
+        (11, 4, [community.alice_mp, community.bob_mp], "0"),
+        (13, 3, [community.alice_mp, community.bob_mp], "1"),
+        (14, 4, [community.alice_mp], "1"),
+    ]:
+        for quarter in range(quarters):
+            for meter in meters:
+                community.reading(meter, datetime(2026, 6, 11, hour, 15 * quarter, tzinfo=dt_timezone.utc), kwh)
+
+    params = {"from": "2026-06-11", "to": "2026-06-11", "direction": "in"}
+    rows = get(admin_client, community, group_by="zev", granularity="hour", **params).json()["results"]
+    assert [(r["bucket_start"][11:13], r["total_kwh"]) for r in rows] == [("13", 0.0), ("15", 6.0), ("16", 4.0)]
+    intervals = get(admin_client, community, group_by="metering_point", granularity="15min", **params).json()["results"]
+    assert [sum(row["bucket_start"][11:13] == h for row in intervals) for h in ("13", "14", "15", "16")] == [8, 0, 6, 4]
 
 
 def test_csv_has_a_header_and_one_row_per_record(admin_client, community):

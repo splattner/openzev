@@ -318,6 +318,7 @@ describe('role navigation (see docs/specs/2026-03-community-and-access.md §9.3)
         // Imports moved into the metering hub (phase 3): no standalone link.
         expect(page.hasHref('/metering/imports')).toBe(false)
         expect(page.hasHref('/dashboard')).toBe(true)
+        expect(page.hasHref('/analysis')).toBe(false)
         expect(page.hasHref('/billing/invoices')).toBe(true)
         // What was delivered to participants has a page of its own, not a billing tab.
         expect(page.hasHref('/documents')).toBe(true)
@@ -402,11 +403,12 @@ describe('role navigation (see docs/specs/2026-03-community-and-access.md §9.3)
         }
     })
 
-    it('participant sees Dashboard, My documents and Annual statement only', async () => {
+    it('participant sees Analysis beside the dashboard without management links', async () => {
         mockSession('participant')
         const page = await renderLayout()
         expect(page.hasHref('/')).toBe(true)
         expect(page.hasHref('/dashboard')).toBe(false)
+        expect(page.hasHref('/analysis')).toBe(false)
         // Invoices are in My documents (no entry of their own since #862).
         expect(page.hasHref('/me/invoices')).toBe(false)
         expect(page.hasHref('/me/documents')).toBe(true)

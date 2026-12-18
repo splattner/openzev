@@ -8,10 +8,13 @@ import { dashboardKwhFigure, fromZevRate, kwhTick } from '../../lib/dashboardFor
 import { useAuth } from '../../lib/auth'
 import { useManagedZev } from '../../lib/managedZev'
 import { useEnergyDataEligibility } from '../../lib/supplementary'
+import { ChoiceFilter } from '../../components/ChoiceFilter'
 import { PageSkeleton } from '../../components/PageSkeleton'
 import { Notice } from '../../components/Notice'
 import { StatCard } from '../../components/StatCard'
-import { PeriodSelector } from '../../components/PeriodSelector'
+import { DashboardViews } from './DashboardViews'
+import { MAX_DAYS } from '../analysis/consumption'
+import { daysInPeriod } from '../../lib/dates'
 import { OwnSystemNote } from '../../components/dashboard/OwnSystemNote'
 import { BalanceChart } from '../../components/dashboard/BalanceChart'
 import { EnergyFlowCard } from '../../components/dashboard/EnergyFlowCard'
@@ -20,7 +23,8 @@ import { ParticipantTableCard } from '../../components/dashboard/ParticipantTabl
 import { type DashboardBodyProps, type DashboardBucket, useBucketLabelFormatters, useHourlyProfileRows } from './dashboardShared'
 import { ResolutionSelect } from './ResolutionSelect'
 
-export function ManagementDashboardBody({ interval, period, onPeriodChange, periodReady }: DashboardBodyProps) {
+export function ManagementDashboardBody(props: DashboardBodyProps) {
+    const { period, periodReady, analysis } = props
     const { t } = useTranslation()
     const { user } = useAuth()
     const { selectedZevId, selectedZev } = useManagedZev()
@@ -52,7 +56,7 @@ export function ManagementDashboardBody({ interval, period, onPeriodChange, peri
                 zevId: selectedZevId,
                 participantId: selectedParticipantId || undefined,
             }),
-        enabled: periodReady && !!selectedZevId,
+        enabled: periodReady && !!selectedZevId && (!analysis || daysInPeriod(period.from, period.to) <= MAX_DAYS),
     })
     const hourlyProfileQuery = useQuery({
         queryKey: queryKeys.metering.hourlyProfile(period.from, period.to, selectedZevId || undefined, selectedParticipantId || undefined),
@@ -63,7 +67,7 @@ export function ManagementDashboardBody({ interval, period, onPeriodChange, peri
                 zevId: selectedZevId,
                 participantId: selectedParticipantId || undefined,
             }),
-        enabled: periodReady && !!selectedParticipantId,
+        enabled: periodReady && !analysis && !!selectedParticipantId,
     })
 
     const summary = summaryQuery.data
@@ -84,10 +88,27 @@ export function ManagementDashboardBody({ interval, period, onPeriodChange, peri
         [selectedParticipantId],
     )
     const selectedZevName = selectedZev?.name
-    const participantStats = summary?.summary_kind === 'zev' ? summary.participant_stats : []
+    // Keep the choices stable while a different date or participant loads in this community.
+    const rows = summary?.summary_kind === 'zev' ? summary.participant_stats : undefined
+    const [lastOptions, setLastOptions] = useState({ zev: selectedZevId, rows })
+    if (selectedZevId !== lastOptions.zev || (rows && rows !== lastOptions.rows)) {
+        setLastOptions({ zev: selectedZevId, rows })
+    }
+    const participantStats = rows ?? (summaryQuery.isLoading && lastOptions.zev === selectedZevId ? lastOptions.rows : undefined) ?? []
     const selectedParticipantName = selectedParticipantId
         ? (summary?.summary_kind === 'zev' ? summary.selected_participant_name : null) || participantSelection.name || selectedParticipantId
         : undefined
+    const participantOptions = participantStats.map(row => ({
+        value: row.participant_id,
+        label: row.participant_name || row.participant_id,
+    }))
+    if (selectedParticipantId && !participantOptions.some(option => option.value === selectedParticipantId)) {
+        participantOptions.unshift({ value: selectedParticipantId, label: selectedParticipantName || selectedParticipantId })
+    }
+    for (const option of participantOptions) {
+        if (ownParticipantIds.includes(option.value)) option.label += ` (${t('pages.dashboard.youBadge')})`
+    }
+    participantOptions.unshift({ value: '', label: t('pages.dashboard.allParticipants') })
     const setSelectedParticipantId = (id: string) => setParticipantSelection({
         scopeId: selectedZevId,
         id,
@@ -121,32 +142,26 @@ export function ManagementDashboardBody({ interval, period, onPeriodChange, peri
     }, [summary])
 
     return (
-        <>
-            <section className="filter-bar">
-                {interval && <PeriodSelector interval={interval} from={period.from} to={period.to} onChange={onPeriodChange} />}
-                <div className="filter-bar-fields">
-                    <label>
-                        <span>{t('pages.dashboard.participant')}</span>
-                        <select value={selectedParticipantId} onChange={(e) => setSelectedParticipantId(e.target.value)}>
-                            <option value="">{t('pages.dashboard.allParticipants')}</option>
-                            {selectedParticipantId && !participantStats.some((participant) => participant.participant_id === selectedParticipantId) && (
-                                <option value={selectedParticipantId}>
-                                    {selectedParticipantName}
-                                    {ownParticipantIds.includes(selectedParticipantId) ? ` (${t('pages.dashboard.youBadge')})` : ''}
-                                </option>
-                            )}
-                            {participantStats.map((participant) => (
-                                <option key={participant.participant_id} value={participant.participant_id}>
-                                    {participant.participant_name || participant.participant_id}
-                                    {ownParticipantIds.includes(participant.participant_id) ? ` (${t('pages.dashboard.youBadge')})` : ''}
-                                </option>
-                            ))}
-                        </select>
-                    </label>
-                    <ResolutionSelect value={bucket} onChange={setBucket} />
+        <DashboardViews
+            {...props}
+            participantId={selectedParticipantId}
+            participantFilter={participantOptions.length === 1 ? null : participantOptions.length === 2 ? (
+                <div className="dashboard-filter">
+                    <ChoiceFilter showLabel
+                        label={t('pages.dashboard.participant')} value={selectedParticipantId}
+                        options={participantOptions} onChange={setSelectedParticipantId}
+                    />
                 </div>
-            </section>
-
+            ) : (
+                <label>
+                    <span>{t('pages.dashboard.participant')}</span>
+                    <select value={selectedParticipantId} onChange={(e) => setSelectedParticipantId(e.target.value)}>
+                        {participantOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+                    </select>
+                </label>
+            )}
+            resolution={<ResolutionSelect value={bucket} onChange={setBucket} />}
+        >
             {summaryQuery.isLoading && <PageSkeleton variant="kpiRow" />}
             {summaryQuery.isError && (
                 <Notice tone="error" onRetry={() => void summaryQuery.refetch()} isRetrying={summaryQuery.isFetching}>
@@ -213,6 +228,6 @@ export function ManagementDashboardBody({ interval, period, onPeriodChange, peri
                     participantName={selectedParticipantName}
                 />
             )}
-        </>
+        </DashboardViews>
     )
 }

@@ -13,6 +13,7 @@ export type DashboardBodyProps = {
     period: BillingRange
     onPeriodChange: (range: BillingRange) => void
     periodReady: boolean
+    analysis?: boolean
 }
 
 export function useBucketLabelFormatters(bucket: DashboardBucket) {

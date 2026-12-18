@@ -1,4 +1,6 @@
 import type {
+  AnalysisScope,
+  AnalysisSeries,
   ChartDataPoint,
   CsvDetectResult,
   DataQualityStatusResponse,
@@ -296,6 +298,18 @@ export async function fetchMeteringDashboardSummary(params?: {
       zev_id: params?.zevId,
       participant_id: params?.participantId,
     },
+  })
+  return data
+}
+
+export async function fetchAnalysisSeries(
+  zev: string, scope: AnalysisScope, period: { from: string; to: string },
+  granularity: 'hour' | 'day', signal: AbortSignal, participant?: string,
+) {
+  const direction = scope === 'zev' && granularity === 'hour' ? undefined : 'in'
+  const { data } = await api.get<AnalysisSeries>('/analytics/series/', {
+    params: { zev, ...period, group_by: scope, participant, direction, granularity },
+    signal,
   })
   return data
 }

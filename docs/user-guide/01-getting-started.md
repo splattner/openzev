@@ -658,9 +658,10 @@ If the tabs don’t fit, swipe sideways or use the scrollbar. With a tab
 focused, use **Left** and **Right** to move between tabs. In Reports,
 press **Enter** or **Space** to open the focused document.
 
-Overview, Energy balance, Reports, Billing, community Settings and Metering
-offer **Retry** if the community list fails to load. A failed refresh keeps
-the previous community and its content visible with a warning.
+Overview, Energy balance (including Analysis), Reports, Billing, community
+Settings and Metering offer **Retry** if the community list fails to load.
+A failed refresh keeps the previous community and its content visible with
+a warning.
 
 If no community is available, an admin can open **ZEVs** to create one; an
 account without community access should ask an administrator to grant it.
@@ -679,6 +680,7 @@ If logged in as admin:
 If logged in as a community's manager:
 - Go to **Overview** for setup guidance and billing work grouped by period
 - Go to **Energy balance** to analyse production, consumption, self-consumption, and grid exchange for a period
+- Open [**Energy balance → Analysis**](06-metering-analysis.md#analysis) to investigate changes in grid use and see when the ZEV exported energy
 - Go to **Settings** to configure your community parameters (General · People & access · Billing & payment · Documents & emails · Audit log · Export/transfer)
 - Go to **Participants** to view member list
 - Go to **Metering Points** to see participant meters
@@ -728,6 +730,7 @@ or cannot load. Use **Retry** if the consumption profile fails.
 
 Login as a participant (Anna or Ben):
 - **Dashboard** shows your selected community's energy overview
+- [**Dashboard → Analysis**](06-metering-analysis.md#analysis) shows when you used electricity and how much came from the ZEV
 - **My documents** lists everything delivered to you: invoices with their amounts and payment state, credit notes, statements, the contract and notices
 - **Annual statement** shows the yearly statement and financial summary your community issued to you
 

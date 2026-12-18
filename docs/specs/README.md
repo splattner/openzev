@@ -139,6 +139,7 @@ when the capability changes; do not treat them as baselines.
 | Feasibility prefill aggregation | `2026-10-feasibility-prefill-aggregation.md` |
 | Live energy data and production forecast | `2026-10-live-energy-data.md` |
 | Analytics dataset API and analytics tokens | `2026-10-analytics-dataset-api.md` |
+| Analysis tab, consumption comparisons and ZEV feed-in | [2026-12-analysis-page.md](2026-12-analysis-page.md) |
 | Tokens and keys | `2026-10-tokens-and-keys.md` |
 | Tariff split view (detail-pane pilot) | `2026-10-tariff-split-view.md` |
 | Phase 9 usability audit, findings by screen and verification limits | [Usability audit](2026-12-usability-audit.md) |

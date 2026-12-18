@@ -437,6 +437,7 @@ The planned dev-only mockup routes `frontend/src/pages/design/PreviewDashboard.t
 | Page | File | Route | Query key | Mutation |
 |---|---|---|---|---|
 | Dashboard | `frontend/src/pages/DashboardPage.tsx`; role bodies in `frontend/src/features/dashboard/`; cards in `frontend/src/components/dashboard/` | manager `/dashboard` (Energy balance) + participant `/` | `queryKeys.metering.dashboardSummary({…})` + `queryKeys.metering.hourlyProfile(…)`; participant also `queryKeys.invoices.mine()` | none — read-only; layout in [Dashboard](#dashboard) below |
+| [Analysis](2026-12-analysis-page.md) | `frontend/src/features/analysis/AnalysisPanel.tsx` inside `DashboardViews` | `?tab=analysis` on Energy balance or Dashboard | `queryKeys.metering.analysis(zevId, …)` per scope, period and granularity | Read-only comparisons, recorded ZEV feed-in or personal source mix, heatmap and monthly trend |
 | Reports | `frontend/src/pages/ReportsPage.tsx` + `frontend/src/features/reports/ParticipantYearDocuments.tsx` | `/reports` (participant branch also served at `/me/statement`) | none (manager mutation + local `usePdfObjectUrl` state) | `downloadAnnualStatement({year, zev_id?}, signal?)` behind the participant Annual Statement tab; `downloadFinancialSummary({year, zev_id?}, signal?)` — management requests use the selected ZEV; participant tabs supply it when there are multiple community entries. ScopeGuard gates the management content. Managers get the annual ZEV report (`AnnualReportSection`, spec `2026-09-annual-zev-report.md`), then an **Annual documents** grid with the tax-overview mutation card and the whole-ZEV ZIP card (`AnnualStatementsExportCard`; `/billing/statements` redirects here); participants get the document tabs (shared year selector above, per-document description + Download/new-tab row above one full-width viewer). Each tab's hook sits above its `Tabs.Panel` so inactive documents keep their state; panels are keyed by document/user/year, the feature by user id, and the fetcher identity changes with year, document descriptor, or retry attempt. |
 | Participant statement | `frontend/src/pages/ReportsPage.tsx` + `frontend/src/features/reports/ParticipantYearDocuments.tsx` | `/me/statement` (participant-only canonical host; `/reports` serves all three roles) | none (local `usePdfObjectUrl` state per document) | Statement generates on entry, tax overview on first selection; revisits, Download, and Open-in-new-tab reuse the loaded blob; per-document Retry; year change preserves the tab and fetches only the active document; user change/unmount disposes all participant document state. |
 | Invoices list | `frontend/src/pages/InvoicesPage.tsx` (`InvoicesContent` shared with Billing hub) | `/billing/invoices` | `queryKeys.invoices.periodOverview(...)` = `['invoices', 'period-overview', zevId, periodStart, periodEnd]` (`lib/api/queryKeys.ts`) | `generate/approve-all/send-all` invalidates period-overview |
@@ -446,8 +447,9 @@ The planned dev-only mockup routes `frontend/src/pages/design/PreviewDashboard.t
 
 Dashboard, Metering and invoice period URL state share `useBillingPeriodParams`
 (consumer policies are documented in the management-page reference §4.1).
-Dashboard accepts canonical period deep links and resets to the current period
-on community/interval changes; managed period requests wait for the ZEV record.
+Dashboard accepts canonical period deep links. Community or interval changes
+reset to the current billing period on Balance / Overview and to the last 28
+closed Swiss days on Analysis. Managed period requests wait for the ZEV record.
 Metering preserves custom and legacy ranges, and resolves the URL meter against
 the loaded current-scope list before querying it. Invoice URLs accept historical
 ranges from community start; their default remains the previous complete period
@@ -468,7 +470,13 @@ the selected ZEV record's `billing_interval`, else the selected membership's
 `zev_billing_interval`. Without either interval, the selector and analytics
 requests wait; invoice loading remains independent. Inside a
 `ScopeGuard` with the `kpiRow` skeleton, it renders `ManagementDashboardBody` for
-ZEV-scoped roles or `ParticipantDashboardBody` for participants. Each body
+ZEV-scoped roles or `ParticipantDashboardBody` for participants. Both bodies use
+`DashboardViews` with `AppTabs` for Balance (Overview for participants) and
+[Analysis](2026-12-analysis-page.md). Both tabs share one `PeriodSelector` and
+the manager's participant filter. Two choices use a visible `ChoiceFilter` radio
+group. Analysis swaps resolution for a comparison filter and uses the descriptions
+`pages.analysis.community` and `pages.analysis.personal` respectively.
+The following describes the default tab. Each body
 starts with the period selector and a resolution select (hour / day / month,
 default day) and shows a retryable notice when the summary fails. Summary KPIs
 and charts depend on the summary query. Hourly profiles and participant invoices
@@ -697,7 +705,7 @@ Order: Dashboard → invoices list → participants → metering/imports → tar
 - Phase 5: `ImportsPage`/`AdminInvoicesPage` to TanStack Table; `ActionMenu`, `AuditEventDrawer`, `MeteringPointFormModal`, `AdminSystemSettingsPage` MUI widgets → Mantine; delete `lib/dataGridLocale.ts`.
 - `package.json`: remove `@mui/x-date-pickers` (Phase 2); Phase 5 adds `@tanstack/react-table` and removes `@mui/material`, `@mui/x-data-grid`, `@emotion/react`, `@emotion/styled`.
 - Pages: `DashboardPage` (slimmed, role bodies; card order in §7.9 [Dashboard](#dashboard); no downloads; scope-line eyebrow), `ReportsPage` (`/reports`, manager `YearDownloadCard`, tabbed participant annual documents).
-- `frontend/src/features/dashboard/` — `ManagementDashboardBody` / `ParticipantDashboardBody` (the role bodies `DashboardPage` renders), `ResolutionSelect`, `dashboardShared.ts` (body props, bucket label formatters, hourly-profile rows); cards in `frontend/src/components/dashboard/`.
+- `frontend/src/features/dashboard/` — `ManagementDashboardBody` / `ParticipantDashboardBody` (the role bodies `DashboardPage` renders), `DashboardViews`, `ResolutionSelect`, `dashboardShared.ts` (body props, bucket label formatters, hourly-profile rows); cards in `frontend/src/components/dashboard/`.
 - `frontend/src/lib/api/invoices.ts` — `previewPdfTemplateBlob(content, templateType, signal?)` (always posts `output:"pdf"`).
 
 **Deleted:** `frontend/src/App.css`; `@mui/x-date-pickers` (Phase 2); `@mui/material` + `@mui/x-data-grid` + `@emotion/*` (Phase 5).
@@ -1115,9 +1123,10 @@ contracts are unchanged.
 - Filter bar (`.filter-bar`, `.filter-bar-fields`, `.filter-bar-note`): the
   period selector and the view's filters on one line, set on the page (no
   sheet). The fields wrap as one group: it either shares the period's line
-  whole or moves below it whole, its fields sharing the width equally — never
-  split around the period. Without a period the fields start the line. Used
-  by `ManagementDashboardBody`, `ParticipantDashboardBody`, `MyEnergyView`,
+  whole or moves below it whole. Fields share the width equally by default.
+  On Analysis, allow room for the translated comparison choices alongside
+  the participant filter. Without a period the fields start the line. Used
+  by `DashboardViews`, `MyEnergyView`,
   `AdminAccountsPage`, `AdminCredentialsPage` and `BillingEmailsPage` (no period),
   and `MeteringChartPage`. For a whole-community total with available meters,
   the meter selector links to the raw-readings hint below the row
