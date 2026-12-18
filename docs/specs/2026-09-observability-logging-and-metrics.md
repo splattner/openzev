@@ -52,7 +52,7 @@ Omit unavailable fields and empty objects, except the nginx duration fallback.
 | `http.request.id`, `http.request.method` | Server UUID or client fingerprint, allowlisted method |
 | `http.response.status_code`, `http.response.body.bytes` | Integer status when known, response body size for nginx |
 | `user.id` | Authenticated account ID as a string |
-| `error.type`, `error.code` | Exception class and optional reviewed reason from `ERROR_CODES` such as `timeout`, `host_unresolved` or `http_status` |
+| `error.type`, `error.code` | Exception class and reviewed reason from `ERROR_CODES` when available. OAuth and tariff requests log `proxy_required` when proxy policy prevents a direct connection. |
 | `error.stack_trace` | Innermost six module, function and line locations from `exc_info`, without exception text, chains, paths, locals or source |
 | `openzev.view`, `openzev.zev_id` | Resolved Django URL name and explicit community UUID |
 | `openzev.task_name`, `openzev.task_id`, `openzev.correlation_id` | Registered name, invocation ID and workflow ID during task execution |
@@ -62,6 +62,9 @@ Omit unavailable fields and empty objects, except the nginx duration fallback.
 | Booleans under `openzev` | `dry_run` for restores and `completed` for nginx requests |
 
 Only `config.logging.Event` supplies application text and typed extras.
+Geocoding warnings set `exception_class` to the exception class itself so
+`error.type` remains available without attaching an exception or traceback.
+The formatter ignores strings and instances supplied in this field.
 Share `audit.constants.SENSITIVE_KEYS` and reject all nested extras.
 Recognize Django request and security diagnostics and Celery trace templates.
 Never interpolate arguments or copy preformatted text. Exclude names, email,

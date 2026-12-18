@@ -319,13 +319,15 @@ are, not where invoices go.
   Nominatim), and `current_participants` (read-only): `[{"id", "display_name"}]` of the
   participants with an assignment active today on one of the building's metering points,
   de-duplicated, ordered by display name. The viewset prefetches what this needs (no N+1).
-- New task `zev.tasks.warm_building_geocode_cache_task(building_id)` and
-  `trigger_building_geocode_if_address_present(building)` (same rules as the participant one:
-  no-op while the flag is off, needs `address_line1` and `city`, enqueued `on_commit`). Called on
-  building create and update (`BuildingViewSet.perform_create` / `perform_update`), by
-  `ensure_initial_building`, and for each building created by the transfer importer. The data
-  migration triggers nothing: its buildings come from participant or issuer addresses that are
-  already cached under the same key when the flag was on.
+- `trigger_building_geocode_if_address_present(building)` queues
+  `zev.tasks.warm_building_geocode_cache_task(building_id)` on commit when the flag is on
+  and the building has `address_line1` and `city`. Called on
+  building create and update (`BuildingSerializer.create` / `update`), by
+  `ensure_initial_building`, and for each building at the end of a transfer import. The data
+  migration queues no tasks. Existing cache entries still match the same normalized address.
+- The task and the sequential `geocode_participants` command both call `warm_geocode_cache`,
+  which checks the flag (off by default) before reading or writing the cache. A cached
+  footprint (180 days) or negative result (7 days) skips the lookup. See §9 for failures.
 - Participant addresses are no longer geocoded: `trigger_geocode_if_address_present` /
   `warm_participant_geocode_cache_task` and their calls (participant serializer create/update,
   wizard) are removed, and `ParticipantSerializer.building_footprint` is dropped. Sending billing
@@ -384,6 +386,17 @@ Building create / update / delete are audit events (§5.1). A metering point's b
 covered by the existing metering-point update event. Landowner building changes:
 `party_role.building`.
 
+The Nominatim request URL contains the building address. Lookup, response parsing and cache
+read warnings identify the operation and exception class only. They omit address fields,
+URLs, response values, raw exception messages and tracebacks.
+
+- A handled lookup or response-shape error returns `None`. Map warm-up caches that as a
+  negative result. A failed cache read during serialization returns `None` without a lookup.
+- The task returns no data. If `warm_geocode_cache` raises, Celery treats
+  `GeocodeCacheWarmError` as an expected failure and the command aborts with `CommandError`.
+  Both raise outside the handler so the original exception stays out of the chain.
+  Neither caller retries.
+
 ## 10. Risks and mitigations
 
 | Risk | Mitigation |
@@ -413,6 +426,11 @@ Backend (`backend/zev/test_buildings.py`, new):
   buildings allowed; same building twice → 400; `building/` action; audit events.
 - creation flows: wizard, self-setup, admin create each create one building with the expected
   address; wizard points attached.
+
+Backend (`backend/zev/test_geocoding.py`, `backend/zev/test_geocode_participants_command.py`):
+mocked lookup, response parsing and cache failures verify the diagnostics in §9, including
+Celery logs and the command's error output. A second warm-up after a failed lookup reuses
+the negative result.
 
 Backend (`backend/zev/test_transfer.py`): format 6 round trip (buildings, point buildings,
 landowner building); format 5 archive → vZEV rule; metering points not selected → default

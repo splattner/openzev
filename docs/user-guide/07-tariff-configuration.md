@@ -603,9 +603,12 @@ billing inputs is required; an operator may no longer publish that history.
 
 ### Outbound URL checks
 
-Tariff downloads must resolve to public addresses. The check cannot rule out
-DNS rebinding, so also restrict outbound traffic at the network level (see the
-[VSE import spec](../specs/2026-09-vse-tariff-import.md)).
+Tariff downloads require public addresses. For each URL, including redirects,
+OpenZEV checks every address and connects directly to one of them. This applies
+to imports and scheduled price updates.
+
+If a download fails after an upgrade, check [outbound proxy settings](01-getting-started.md#outbound-proxies)
+for every redirect target on both the app and the worker.
 
 ## Energy Tariff Types
 

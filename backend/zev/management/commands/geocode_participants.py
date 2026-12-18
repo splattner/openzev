@@ -38,7 +38,14 @@ class Command(BaseCommand):
 
         geocoded = 0
         for building in buildings:
-            warm_geocode_cache(building.address_line1, building.postal_code, building.city)
-            geocoded += 1
+            try:
+                warm_geocode_cache(building.address_line1, building.postal_code, building.city)
+            except Exception as exc:
+                error_class = type(exc).__name__
+            else:
+                geocoded += 1
+                continue
+            # Keep the address-bearing exception out of CommandError.__context__.
+            raise CommandError(f"Geocoding cache warm-up failed ({error_class})")
 
         self.stdout.write(self.style.SUCCESS(f"Warmed geocoding cache for {geocoded} building address(es)."))

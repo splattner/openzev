@@ -7,9 +7,13 @@ from django.db import transaction
 logger = logging.getLogger(__name__)
 
 
-@shared_task(bind=True, max_retries=2)
-def warm_building_geocode_cache_task(self, building_id: str):
-    """Best-effort: geocode a building's address and cache the building bbox."""
+class GeocodeCacheWarmError(RuntimeError):
+    """A cache warm-up failure safe for Celery to report without a traceback."""
+
+
+@shared_task(throws=(GeocodeCacheWarmError,))
+def warm_building_geocode_cache_task(building_id: str):
+    """Geocode a building's address and cache its footprint."""
     from .geocoding import warm_geocode_cache
     from .models import Building
 
@@ -22,7 +26,14 @@ def warm_building_geocode_cache_task(self, building_id: str):
     if not (building.address_line1 and building.city):
         return
 
-    warm_geocode_cache(building.address_line1, building.postal_code, building.city)
+    try:
+        warm_geocode_cache(building.address_line1, building.postal_code, building.city)
+        return
+    except Exception as exc:
+        error_class = type(exc).__name__
+
+    # Raise outside the handler so Celery cannot log or store the original exception chain.
+    raise GeocodeCacheWarmError(f"Geocoding cache warm-up failed ({error_class})")
 
 
 def trigger_building_geocode_if_address_present(building) -> None:

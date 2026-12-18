@@ -1,7 +1,8 @@
-"""Best-effort footprint lookup for building addresses.
+"""Best-effort footprint lookup for building addresses (ADR 0029).
 
 Request the building polygon from OpenStreetMap Nominatim and cache it by
 normalized address to avoid repeat queries. Cache reads never contact Nominatim.
+Request URLs contain addresses, so log only the event and exception class.
 
 The Celery task and backfill command go through ``warm_geocode_cache``.
 It checks ``FeatureFlag.PARTICIPANT_GEOCODING_ENABLED`` (default off) before
@@ -80,8 +81,7 @@ def geocode_building_footprint(address_line1: str, postal_code: str, city: str) 
 
     Returns the raw GeoJSON geometry (a ``Polygon`` or ``MultiPolygon``, in
     the coordinate order GeoJSON always uses: ``[longitude, latitude]``), or
-    ``None`` if nothing resolved to an actual mapped building. Never raises —
-    a failed or imprecise match is treated the same as no match at all.
+    ``None`` for a missing or imprecise match or a handled lookup failure.
     """
     if not (address_line1.strip() and city.strip()):
         return None
@@ -101,8 +101,8 @@ def geocode_building_footprint(address_line1: str, postal_code: str, city: str) 
     try:
         with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
             results = json.loads(response.read())
-    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError):
-        logger.warning(Event.LOOKUP_FAILED, exc_info=True)
+    except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
+        logger.warning(Event.LOOKUP_FAILED, extra={"exception_class": type(exc)})
         return None
 
     if not results:
@@ -115,8 +115,8 @@ def geocode_building_footprint(address_line1: str, postal_code: str, city: str) 
             return None
         if not _is_building_scale(result):
             return None
-    except (KeyError, ValueError, TypeError):
-        logger.warning(Event.LOOKUP_INVALID, exc_info=True)
+    except (KeyError, ValueError, TypeError) as exc:
+        logger.warning(Event.LOOKUP_INVALID, extra={"exception_class": type(exc)})
         return None
 
     return geometry
@@ -167,8 +167,8 @@ def get_cached_building_footprint(address_line1: str, postal_code: str, city: st
 
     try:
         cached = cache.get(_cache_key(address_line1, postal_code, city))
-    except Exception:
-        logger.warning(Event.CACHE_FAILED, exc_info=True)
+    except Exception as exc:
+        logger.warning(Event.CACHE_FAILED, extra={"exception_class": type(exc)})
         return None
     if cached is None or cached == _NOT_FOUND:
         return None

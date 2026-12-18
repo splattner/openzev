@@ -191,25 +191,25 @@ but omits the claim. Leave it off unless that guarantee has been verified.
 An explicit false claim is always refused, and the option never enables
 email-based matching to an existing account. Users can instead register or
 sign in through email first and link the provider from their account page.
-Token and userinfo endpoints require HTTPS in production and public addresses
-(operators of an in-cluster identity provider can set `OAUTH_ALLOW_PRIVATE_HOSTS=true`);
-configure their final URLs because redirects are refused. The address check
-happens when the request is made and cannot rule out DNS rebinding, so restrict
-outbound traffic at the network level as well.
+
+Use the final HTTPS URLs for token and userinfo. OpenZEV refuses redirects,
+checks every address for each endpoint and connects directly to a checked
+address. It verifies the TLS certificate against the provider hostname.
+Production requires public addresses by default.
 
 **When upgrading:** these rules can stop new provisioning through providers
 that omit the verification claim, and stop login through private, HTTP, or
 redirecting endpoints. Already-linked identities bypass the provisioning claim
 check, but still need reachable, allowed endpoints. Review the provider's final
 HTTPS URLs and the trust option before upgrading, and verify that an admin has
-a working alternative login. Compose deployments pass
-`OAUTH_ALLOW_PRIVATE_HOSTS=True` through `backend/.env`; Helm deployments use
+a working alternative login. For a trusted private provider, Compose deployments
+pass `OAUTH_ALLOW_PRIVATE_HOSTS=True` through the release `.env` file
+(`backend/.env` for source builds). Helm deployments use
 `backend.extraEnv.OAUTH_ALLOW_PRIVATE_HOSTS: "True"`. The private-host option
 applies to every provider and does not permit production HTTP.
 
-The address check uses the application's DNS; an environment-configured proxy
-can resolve the destination again. Use a trusted proxy and restrict outbound
-traffic rather than relying on the address check alone.
+Check [outbound proxy settings](01-getting-started.md#outbound-proxies) for both
+the token and userinfo hosts, including private providers.
 
 > **Note:** The legacy routes `/admin/features`, `/admin/oauth`, and `/admin/settings/vat` redirect to
 > the matching tab on the Settings page.

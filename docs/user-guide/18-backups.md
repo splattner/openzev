@@ -114,6 +114,25 @@ python -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).dec
   it changes anything if they do not match (see
   [Restoring an instance](#restoring-an-instance)).
 
+### Upgrading and rolling back
+
+New encrypted backups, including safety backups, use **OZBK2**. Each backup
+gets its own encryption key derived from your existing backup key. The filename
+still ends in `.zip.enc`. OpenZEV can also verify and restore older **OZBK1**
+backups with their original keys. You can keep your key list and stored S3
+credentials unchanged.
+
+1. **Before upgrading**, make and verify a backup with the old release. Keep a
+   protected copy outside automatic retention and keep its key separately until
+   you no longer need to roll back. Releases that only read OZBK1 cannot verify or
+   restore OZBK2 files.
+2. Upgrade the backend, workers and any separate command-line or disaster
+   recovery installation together. Avoid having an old worker check or restore
+   backups written by an upgraded one.
+3. **After upgrading**, take a fresh backup, [verify it](#verifying-a-backup)
+   and practise restoring it. Keep the upgraded release available to restore
+   newer backups. Restoring the pre-upgrade copy discards later changes.
+
 ## Destinations
 
 Use the pencil to edit a destination, **Test** to check it, or the trash icon to delete it.

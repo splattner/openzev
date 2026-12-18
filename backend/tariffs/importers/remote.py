@@ -5,8 +5,8 @@ There is no central registry of these documents — Art. 7b StromVV obliges each
 operator to publish at "a single freely accessible internet address" of its own
 choosing — so the URL is necessarily supplied by the user. That makes this a
 server-side request to an attacker-influenceable address, so the host is
-resolved and checked against private address space before the request is made,
-and again on every redirect hop.
+resolved and checked against private address space on every hop. The connection
+uses only the addresses checked for that request.
 """
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ import urllib.parse
 import urllib.request
 from hashlib import sha256
 
-from config.net import PublicHostError, check_public_host
+from config.net import ProxyRequiredError, PublicHostError, ResolvedHost, build_pinned_opener, resolve_destination
 
 #: Published documents are tens of kilobytes; the largest imaginable is a
 #: national operator listing every municipality it serves.
@@ -56,6 +56,8 @@ class TariffFetchError(Exception):
     @property
     def log_code(self):
         cause = self.__cause__
+        if isinstance(cause, ProxyRequiredError):
+            return "proxy_required"
         if isinstance(cause, urllib.error.URLError):
             cause = cause.reason
         if isinstance(cause, TimeoutError):
@@ -63,8 +65,8 @@ class TariffFetchError(Exception):
         return self.code if self.code != "unknown" else "invalid_response"
 
 
-def _check_public_host(url: str) -> None:
-    """Refuse URLs that resolve into the deployment's own network."""
+def _check_public_host(url: str) -> ResolvedHost:
+    """Require public destination addresses and translate failures for tariff imports."""
     try:
         parsed = urllib.parse.urlsplit(url)
     except ValueError as exc:
@@ -75,7 +77,7 @@ def _check_public_host(url: str) -> None:
             code="public_url",
         )
     try:
-        check_public_host(url, allowed_schemes=ALLOWED_SCHEMES)
+        return resolve_destination(url, allowed_schemes=ALLOWED_SCHEMES)
     except PublicHostError as exc:
         if exc.reason == "unresolved":
             raise TariffFetchError(
@@ -102,8 +104,11 @@ class _ValidatingRedirectHandler(urllib.request.HTTPRedirectHandler):
     max_redirections = MAX_REDIRECTS
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
-        _check_public_host(newurl)
-        return super().redirect_request(req, fp, code, msg, headers, newurl)
+        destination = _check_public_host(newurl)
+        request = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if request is not None:
+            request.destination = destination
+        return request
 
 
 def _download(url: str, *, accept: str) -> tuple[bytes, str]:
@@ -116,10 +121,11 @@ def _download(url: str, *, accept: str) -> tuple[bytes, str]:
     url = (url or "").strip()
     if not url:
         raise TariffFetchError("No URL was given.", code="import_url")
-    _check_public_host(url)
+    destination = _check_public_host(url)
 
     request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT, "Accept": accept})
-    opener = urllib.request.build_opener(_ValidatingRedirectHandler)
+    request.destination = destination
+    opener = build_pinned_opener(_ValidatingRedirectHandler)
 
     try:
         with opener.open(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:

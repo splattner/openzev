@@ -59,6 +59,8 @@ This directory captures key architectural decisions for OpenZEV.
 - [0053: Collect instance metrics once per deployment](0053-instance-metrics-exporter.md) (amends 0051)
 - [0054: Scrape counters where the work runs](0054-workload-metrics.md)
 
+- [0055: Connect to the addresses checked for each outbound request](0055-connect-to-checked-outbound-addresses.md)
+
 ## Conventions
 
 - IDs are incremental (`0001`, `0002`, ...).

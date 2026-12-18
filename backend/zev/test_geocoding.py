@@ -1,5 +1,6 @@
 """Tests for the Nominatim-backed building geocoding + cache layer."""
 import json
+import logging
 import urllib.error
 from unittest import mock
 
@@ -8,6 +9,7 @@ from django.core.cache import cache
 from django.db import transaction
 
 from accounts.models import FeatureFlag
+from config.logging import Event, SafeFormatter
 from zev import geocoding
 from zev.models import Building
 from zev.tasks import trigger_building_geocode_if_address_present, warm_building_geocode_cache_task
@@ -42,6 +44,26 @@ _A_POLYGON = {
     "type": "Polygon",
     "coordinates": [[[8.54, 47.36], [8.541, 47.36], [8.5405, 47.3605], [8.54, 47.36]]],
 }
+_ADDRESS = {"address_line1": "Private Lane 17", "postal_code": "ZIP-1234", "city": "Testdorf"}
+_ERROR_TEXT = f"private-provider-detail {geocoding.NOMINATIM_SEARCH_URL}?street=Private+Lane+17&city=Testdorf"
+
+
+def _assert_no_private_details(text):
+    for detail in (*_ADDRESS.values(), "Private+Lane+17", geocoding.NOMINATIM_SEARCH_URL, "private-provider-detail"):
+        assert detail not in text
+
+
+def _assert_safe_warning(caplog, event, error_class):
+    record, = (r for r in caplog.records if r.name == geocoding.__name__)
+    assert record.levelno == logging.WARNING
+    assert record.msg is event
+    assert record.exception_class is error_class
+    assert record.exc_info is None
+    assert not record.args
+    line = SafeFormatter("json").format(record)
+    assert json.loads(line)["error"] == {"type": error_class.__name__}
+    _assert_no_private_details(line)
+    _assert_no_private_details(caplog.text)
 
 
 def _nominatim_response(*, boundingbox, addresstype="building", geojson=_A_POLYGON):
@@ -112,13 +134,22 @@ class TestGeocodeBuildingFootprint:
         with mock.patch("urllib.request.urlopen", return_value=FakeHttpResponse([])):
             assert geocoding.geocode_building_footprint("Nowhere Street", "0000", "Nowhere") is None
 
-    def test_returns_none_on_network_error(self):
-        with mock.patch("urllib.request.urlopen", side_effect=urllib.error.URLError("boom")):
-            assert geocoding.geocode_building_footprint("Main Street 1", "8000", "Zurich") is None
+    @pytest.mark.parametrize("error", [
+        urllib.error.URLError(_ERROR_TEXT),
+        TimeoutError(_ERROR_TEXT),
+        json.JSONDecodeError(_ERROR_TEXT, "", 0),
+    ])
+    def test_failed_lookup_logs_only_the_error_class_and_returns_none(self, error, caplog):
+        with mock.patch("urllib.request.urlopen", side_effect=error):
+            assert geocoding.geocode_building_footprint(**_ADDRESS) is None
+        _assert_safe_warning(caplog, Event.LOOKUP_FAILED, type(error))
 
-    def test_returns_none_on_malformed_response(self):
-        with mock.patch("urllib.request.urlopen", return_value=FakeHttpResponse([{"boundingbox": "not-a-list", "geojson": _A_POLYGON}])):
-            assert geocoding.geocode_building_footprint("Main Street 1", "8000", "Zurich") is None
+    def test_malformed_response_does_not_log_the_invalid_value(self, caplog):
+        # float() quotes the rejected value in its ValueError.
+        payload = _nominatim_response(boundingbox=[_ERROR_TEXT, "47.37", "8.54", "8.55"], addresstype="residential")
+        with mock.patch("urllib.request.urlopen", return_value=FakeHttpResponse(payload)):
+            assert geocoding.geocode_building_footprint(**_ADDRESS) is None
+        _assert_safe_warning(caplog, Event.LOOKUP_INVALID, ValueError)
 
 
 class TestWarmGeocodeCache:
@@ -157,6 +188,13 @@ class TestWarmGeocodeCache:
     def test_get_cached_building_footprint_is_none_for_blank_address(self):
         assert geocoding.get_cached_building_footprint("", "8000", "Zurich") is None
 
+    def test_cache_read_failure_logs_no_address_or_traceback(self, caplog):
+        with mock.patch("zev.geocoding.cache") as backend, mock.patch("urllib.request.urlopen") as lookup:
+            backend.get.side_effect = ConnectionError(_ERROR_TEXT)
+            assert geocoding.get_cached_building_footprint(**_ADDRESS) is None
+        lookup.assert_not_called()
+        _assert_safe_warning(caplog, Event.CACHE_FAILED, ConnectionError)
+
 
 class TestWarmBuildingGeocodeCacheTask:
     def test_missing_building_returns_without_error(self):
@@ -172,9 +210,36 @@ class TestWarmBuildingGeocodeCacheTask:
         building = make_building(
             address_line1="Main Street 1", postal_code="8000", city="Zurich",
         )
-        with mock.patch("zev.geocoding.warm_geocode_cache") as warm:
-            warm_building_geocode_cache_task.run(str(building.pk))
+        with mock.patch("zev.geocoding.warm_geocode_cache", return_value=_A_POLYGON) as warm:
+            assert warm_building_geocode_cache_task.run(str(building.pk)) is None
         warm.assert_called_once_with("Main Street 1", "8000", "Zurich")
+
+    def test_failed_lookup_is_cached_as_a_negative_result(self, caplog):
+        building = make_building(**_ADDRESS)
+        with mock.patch("urllib.request.urlopen", side_effect=urllib.error.URLError(_ERROR_TEXT)) as lookup:
+            warm_building_geocode_cache_task.run(str(building.pk))
+            warm_building_geocode_cache_task.run(str(building.pk))
+        lookup.assert_called_once()
+        _assert_safe_warning(caplog, Event.LOOKUP_FAILED, urllib.error.URLError)
+
+    @pytest.mark.parametrize("operation", ["get", "set"])
+    def test_celery_reports_failed_warmup_without_private_details(self, operation, caplog):
+        building = make_building(**_ADDRESS)
+        with (
+            mock.patch("zev.geocoding.cache") as backend,
+            mock.patch("urllib.request.urlopen", return_value=FakeHttpResponse([])) as lookup,
+            caplog.at_level(logging.INFO, logger="celery.app.trace"),
+        ):
+            backend.get.return_value = None
+            getattr(backend, operation).side_effect = ConnectionError(_ERROR_TEXT)
+            result = warm_building_geocode_cache_task.apply(args=(str(building.pk),), throw=False)
+
+        assert result.failed()
+        assert lookup.call_count == (0 if operation == "get" else 1)
+        assert "Geocoding cache warm-up failed (ConnectionError)" in caplog.text
+        assert "Traceback" not in caplog.text
+        _assert_no_private_details(caplog.text)
+        _assert_no_private_details(result.traceback or "")
 
 
 class TestTriggerBuildingGeocodeIfAddressPresent:

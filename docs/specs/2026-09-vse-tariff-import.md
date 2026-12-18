@@ -474,15 +474,16 @@ fetch is a server-side request to an attacker-influenceable address.
 | Guard | Value |
 |---|---|
 | Schemes | `http`, `https` only. Several operators still publish over plain http; the document is public either way |
-| Address | Shared `config.net.check_public_host` resolves the host and checks every address. Anything not `is_global`, or multicast (some multicast scopes count as global), is refused. This includes shared `100.64.0.0/10` space. Empty DNS answers and malformed hosts/ports (including over-long DNS labels) fail closed. `_check_public_host` wraps these failures in `TariffFetchError` for API `400` handling. |
-| Redirects | `_ValidatingRedirectHandler` re-runs the address check on **every hop**, max 5. A public URL that 302s to `169.254.169.254` would otherwise walk straight past the first check |
+| Address | `config.net.resolve_destination` resolves the host and port once for TCP. Every address must be global and non-multicast. Shared `100.64.0.0/10` space, empty answers and malformed hosts/ports (including over-long DNS labels) fail closed. `_check_public_host` maps these failures to `TariffFetchError` for API `400` handling. |
+| Connection | Each request carries its own `ResolvedHost`. The pinned opener tries only those socket addresses, in order, retaining the URL authority for HTTP Host and the hostname for TLS and certificate verification. Explicit ports are preserved. |
+| Redirects | `_ValidatingRedirectHandler` attaches a fresh checked destination on every hop, including same-host redirects. Its `max_redirections` is 5. |
+| Outbound proxies | Each hop follows the [direct connection policy](2026-09-production-hardening.md#outbound-http-for-tariffs-and-oauth). A refusal returns `download_failed` to the caller. |
 | Size | 5 MB, checked against `Content-Length` *and* against what actually arrived (`read(MAX + 1)`) |
-| Timeout | 20 s |
+| Timeout | 20 s shared across TCP attempts per hop, then 20 s for TLS and each socket read |
 
-Resolution here and connection later leaves a small TOCTOU window; closing it
-fully means connecting to a pinned address with a `Host` header, which urllib
-does not make easy. The deployment's egress rules are the second layer, and
-this is noted in the module docstring.
+The same transport covers dynamic price downloads and BFE CSV through
+`_download`. See [ADR 0055](../adr/0055-connect-to-checked-outbound-addresses.md)
+for the proxy decision and deployment impact.
 
 The digest returned is `sha256` of the exact bytes received.
 
@@ -495,6 +496,7 @@ of both. A timeout retains the API's `download_failed` code.
 |---|---|
 | Private address or disallowed scheme | `public_url` |
 | DNS failure | `host_unresolved` |
+| Forward proxy required | `proxy_required` |
 | Transport failure | `timeout` or `download_failed` |
 | Operator returned an HTTP error | `http_status` |
 | Invalid JSON | `import_json` |
@@ -729,10 +731,14 @@ candidate is refused rather than ignored.
 `tariffs.pricing.price_at` — daytime at HT, night and evening at NT,
 and the boundaries at 06:59/07:00 and 20:59/21:00.
 
-**`RemoteFetchTests`** (14) cover shared and private addresses, localhost,
-malformed URLs and DNS labels, unsupported schemes, private redirects,
-oversized responses, invalid JSON, raw-byte digesting, timeout classification
-and omission of DNS results, TLS details and HTTP reason phrases.
+**`RemoteFetchTests`** (16) cover private and shared addresses, localhost,
+malformed URLs, long DNS labels and non-HTTP schemes. Mock sockets verify the
+checked IPv4 and IPv6 destinations, ports, timeout, HTTP Host and TLS
+hostname across a redirect. A relative redirect with a mixed DNS answer is
+refused, as is a redirected host outside the proxy exception. The remaining
+cases cover the size cap without `Content-Length`, invalid JSON, the digest,
+timeout classification and redaction of resolved addresses, TLS details
+and HTTP reason phrases.
 
 **`ImportEndpointTests`** (17): auth; participants forbidden; an owner refused
 another owner's ZEV; preview writes nothing; the stored URL as fallback; a ZEV

@@ -622,31 +622,55 @@ refuses a transfer archive by `kind`, naming where transfer archives belong.
 
 ### 6.2 Encryption envelope
 
-Implemented in `backend/backups/crypto.py`; applied to the assembled ZIP as a
-stream, so manifest checksums describe plaintext members (ADR 0024).
+The writer in `backend/backups/crypto.py` encrypts the finished ZIP as a stream
+(ADR 0024). The envelope version is independent of the ZIP's `format_version`.
+All integers in the envelope framing are unsigned and big-endian.
 
 ```
-b"OZBK1"                            5-byte magic
-<uint32 header length><header>      JSON: algorithm, key_fingerprint,
-                                    chunk_size, nonce_prefix (4 random bytes, hex)
-(<uint32 length><ciphertext+tag>)*  one per chunk, 1 MiB by default
+b"OZBK2"                            5-byte magic for new encrypted backups
+<uint32 header length><header>      UTF-8 JSON
+(<uint32 frame length><frame>)+     ciphertext followed by a 16-byte GCM tag
 ```
 
-- A key is any string of at least 32 characters (`MIN_KEY_LENGTH`); shorter is
-  `BackupKeyRejected`. The AES key is `HKDF-SHA256(key, info=b"openzev-backup-archive-v1")`.
-  Destination secrets use Fernet over a key derived with a *different* HKDF `info`
-  (`openzev-backup-destination-secret-v1`), so one configured string cannot produce
-  the same key for both purposes.
-- Nonce per chunk = 4-byte random prefix ‖ 8-byte big-endian counter.
-- Each chunk's associated data is `sha256(header) ‖ counter ‖ final-flag`. Editing
-  the header, reordering chunks, or dropping the last chunk therefore fails
-  authentication rather than yielding a shorter archive. The encryptor reads one
-  chunk ahead so the last non-empty chunk is marked final; an empty source still
-  yields one empty final chunk.
-- The decryptor bounds every read (`header ≤ 64 KiB`, `ciphertext ≤ chunk_size + 16`,
-  `chunk_size ≤ 64 MiB`) so a hostile header cannot demand unbounded memory.
-- Decryption selects the configured key whose fingerprint matches; none matching is
-  `BackupKeyMissing`, whose message names the fingerprint the archive needs.
+Both versions store `algorithm` (`AES-256-GCM`), `key_fingerprint` and
+`chunk_size` (maximum plaintext bytes per frame, default 1 MiB) in the header. The fingerprint is
+the first 16 lowercase hex characters of SHA-256 of the configured key's UTF-8
+bytes, as in the manifest and job. Each configured key must have at least 32
+characters (`MIN_KEY_LENGTH`) or validation raises `BackupKeyRejected`. The
+first key encrypts. Decryption selects the key matching the fingerprint or
+raises `BackupKeyMissing` naming the required fingerprint.
+
+HKDF-SHA256 derives 32 bytes from that key's UTF-8 bytes. The chunk counter is
+a zero-based uint64. The final flag is one byte, 1 for the last frame and 0
+otherwise. Digests cover the exact stored bytes.
+
+| | OZBK2 (write and read) | OZBK1 (read only) |
+|---|---|---|
+| Additional header field | `salt`, 32 fresh bytes from `os.urandom`, encoded as hex | `nonce_prefix`, 4 bytes encoded as hex |
+| HKDF salt | Decoded `salt` | `None` |
+| HKDF info | `openzev-backup-archive-v2` | `openzev-backup-archive-v1` |
+| GCM nonce | 4 zero bytes ‖ counter | Decoded `nonce_prefix` ‖ counter |
+| GCM associated data | SHA-256(magic ‖ uint32 header length ‖ header) ‖ counter ‖ final flag ‖ uint32 frame length | SHA-256(header) ‖ counter ‖ final flag |
+
+Both directions read one chunk ahead. A short plaintext read creates a shorter
+frame. Only EOF marks the last frame. Empty input produces one frame holding
+only a tag. The reader infers finality from EOF, so dropping or appending
+whole frames, reordering them, or changing the header fails verification.
+Before reading variable-length data the reader enforces a header of 1–65536
+bytes, a chunk size of 1 byte to 64 MiB and a frame length of 16 to
+`chunk_size + 16` bytes. Malformed framing and failed authentication raise
+`BackupEnvelopeError`.
+
+`is_encrypted` checks the magic without moving the cursor. `open_archive` uses
+it for verification and both restore modes, including files with no extension.
+Unknown `OZBK` versions are rejected. There is no retry with a different version
+or as a plain ZIP after an envelope error. Plain ZIP backups remain readable
+regardless of creation policy. Stored destination secrets keep their independent
+Fernet derivation (HKDF salt `None`, info `openzev-backup-destination-secret-v1`).
+
+OZBK1-only releases cannot read new encrypted backups. Upgrade workers and
+recovery tools together and retain a verified pre-upgrade backup and its key
+for rollback. Existing files are never rewritten by the upgrade.
 
 ### 6.3 Backup runner — `backups.tasks`
 
@@ -1211,17 +1235,17 @@ only for weekly), `scheduleChanged`, `scheduleToForm`, `parseRetention`,
 
 ## 9. Test plan
 
-### Backend — `backend/backups/` (550 tests, phases 1–4 plus fail-closed encryption policy)
+### Backend — `backend/backups/` (568 tests in the modules listed below)
 
 | Module | Tests | Covers |
 |---|---|---|
-| `test_crypto.py` | 34 | Envelope round trip (multi-chunk, exact multiple, empty); **truncation, reordered chunk, flipped bit and edited header each fail authentication**; wrong key names the required fingerprint; rotation; short-key rejection; domain separation between archive and secret keys; destination-secret round trip and rotation. **Creation policy** (`ensure_backup_creation_allowed`): the four-row table (valid keys allowed under either flag, empty refused only when required, rejected always refused including while optional, valid-first-then-rejected still refuses, no key material in errors). **Settings default** in isolated processes: required with `DEBUG=False`, permissive with `DEBUG=True`, explicit env wins either way |
+| `test_crypto.py` | 44 | Frozen OZBK1 and destination-secret fixtures, independent OZBK2 derivation and authentication, bounded reads, empty and short input, rejection of tampering and truncation, key rotation, creation policy and settings defaults. |
 | `test_archive.py` | 56 | `ArchiveShapeTests` — manifest, every section present, **timestamps keep their microseconds**, every line a serialized row, **primary keys preserved** (UUID and integer), FKs are real keys, a ZEV holds only its own rows, PDFs travel byte-exact under their own ZEV, contract PDFs base64 in-row, **rows whose ZEV was deleted are in the instance scope**, account refs, credentials travel, M2M excluded, no row of an excluded model, counts match rows, **no key material in the archive**. `ZevScopeTests`. `MediaTests` — missing PDF recorded not fatal, `..` and absolute names refused, a shared file stored once. `CoverageTests` — the registry closure. `DurabilityTests`. `SnapshotIsolationTests` (PostgreSQL only, a `TransactionTestCase`) — the build runs at REPEATABLE READ, and an import log a second connection renames mid-backup keeps its old name in the archive. `VerifyTests` — tampered member, missing member, injected member, disagreeing count, **transfer archive refused by kind**, unknown version, malformed manifest, not a zip, failure cap. `EncryptedArchiveTests`. `RoundTripTests` — deserializing the sections reproduces the rows with their keys |
 | `test_destinations.py` | 45 | Local and S3 validation (**path inside `MEDIA_ROOT` refused**, `..` resolved first, half a credential pair); credential precedence; boto client construction (custom endpoint → path-style and relaxed checksums; instance role passes no keys); local storage (0600, no partial file on failure, atomic); S3 upload key/SSE/location; **provider errors become safe messages that never echo the response, and an unrecognised error code is named only if it is shaped like one**; persistence |
 | `test_runner.py` | 35 | Completed job records location/size/checksum/manifest; stored archive verifies; encryption on/off; a rejected key fails the job with the reason; **required policy refuses a directly created job and one queued while valid without building or storing an archive** (failed status, timestamp, safe message, `backup.failed` audit, zero build/store calls); a valid key still succeeds when required; failures (missing destination, unwritable, **unexpected errors give a generic job message and logs preserve only the class and identifiers**, soft time limit); **a job runs once if delivered twice; a late completion does not resurrect a failed job**; audit events; **a broken audit write does not fail a completed backup**; S3 runner; the builder is handed a file, not a buffer; the work directory is empty afterwards |
 | `test_api.py` | 53 | (phase 4: **a destination that still holds a backup file, or a running backup, cannot be deleted**; failed backups do not hold one; a safety or community backup does not make the instance look backed up.) **Every endpoint refuses anonymous, owner and participant callers**; destination CRUD; **the secret is never returned, never in the audit log**; absent/empty/new secret semantics; 202 with enqueue after commit; **broker outage → 503 and a failed job**; validation matrix; **creation refused by policy → 409** (`backup_encryption_required` for a missing required key, `backup_encryption_invalid` for a rejected key, both with useful detail and no job, enqueue or `backup.created`; valid key + required → 202; explicit optional plaintext → 202); list filters and limit; download streams, 409/410 cases, **a location outside the destination is never served**; status (including `encryption_required`) |
 | `test_commands.py` | 25 | `openzev_backup` (path, destination, zev by id or name, ambiguous name, refusal cases, warning on stderr when unencrypted, non-zero exit with a safe message on failure, needs no broker, audited as a management command; **a missing required key refuses both destination modes before a job exists; valid keys encrypt with the flag true; the unencrypted, encrypted and rejected-key cases pin the policy flag explicitly**) and `openzev_backup_verify` (good, encrypted, wrong key, corrupted, missing file) |
-| `test_restore_instance.py` | 54 | **Round trip:** every row of every backed-up table equal field for field after a wipe and restore (primary keys and timestamps included), PDFs back under the same name and bytes, encrypted round trip, the audit trail restored and the restore appended to it, a bootstrap superuser replaced, ordinary inserts after a restore. **Dry run:** writes nothing, refuses exactly when the real run would, `--force` reports what would be replaced, schema-unreadable records found. **Refusals leave the database untouched:** populated instance without `--force`, transfer archive, single-community backup, newer-version backup, unapplied migrations, schema newer than the backup (names the `migrate` steps), unrelated apps' migrations ignored. **Integrity:** corrupted member, a manifest missing a whole section, **a section cannot create a model it does not own**, an unreadable record is named without quoting its content, dangling references roll everything back. **Rollback:** a late failure undoes rows and files (**a PDF the restore overwrote is put back**), a failed forced restore leaves existing data, timestamp flags restored, an audit failure does not undo a finished restore. **Media:** a file at that name is replaced not renamed, a PDF already missing at backup time is reported, **unreferenced and `..` media are not written**. MFA key warnings; sequence reset covers exactly the integer-keyed models; S3 source parsing and safe errors; the command (file, dry run, refusal, missing file, listed verification failures, S3 download, warnings on stderr) |
+| `test_restore_instance.py` | 56 | Restore rows, documents and audit history, verify OZBK1 and restore both versions after key rotation. Verify plaintext under required encryption. Reject unknown envelopes, incompatible schemas and corrupt archives before writes. Cover dry runs, `--force`, atomicity and post-restore inserts. |
 | `test_restore_zev.py` | 48 | The engine. **Access grants (`AccessGrantRestoreTests`, 2):** a restore leaves the community's grants exactly as they are and shows the section as kept; a recreated deleted community gets its owner as manager. **Replace in place:** a damaged community comes back exactly; **nothing outside it changes** (every other backed-up row identical); **no account row created or deleted; existing protected accounts unchanged; newly restored managing accounts retire participant credentials**; the community row is updated in place so audit events and `preferred_zev` keep pointing at it; **the audit trail is untouched and none is written**; a deleted community is recreated and its orphaned audit events stay as they were; other communities restore from the same instance backup; a single-community backup works and refuses other communities; PDFs written back; only the integer-keyed model's sequence is reset. **Accounts:** `test_relinked_managing_account_is_protected_before_restore_commits` retires sessions/API keys and sets permanent protection; `test_restoring_managing_access_without_login_setup_rolls_back` refuses and preserves all rows; relinked by email under a new id, a missing account reported and left empty (never created), owner follows the email, a live community keeps its owner, a recreation without a findable owner refused. **Conflicts:** none on a clean restore; a sent/paid invoice deleted or rolled back and an issued contract deleted each need `force` and `force` then works; **a meter id owned by another community, a missing price source, a running export and another restore are not forceable**; a refusal changes nothing; the list is capped with "and N more". **Dry run:** plan and no writes, refusals reported not raised, missing accounts shown, no safety backup, schema misfits found without quoting content. **Safety backup:** after the plan and before the first write, a failure stops everything, not taken for a refusal or a community that does not exist, **conflicts checked again under the lock after it**. **Rollback:** late failure, overwritten PDF restored, dangling references, other communities and the trail survive. **Lock** taken on the community row, and not for a dry run |
 | `test_restore_runner.py` | 31 | The job lifecycle. A restore records its plan; **a safety backup of the damaged state is taken first, linked, and can undo the restore**; a dry run writes and backs up nothing; audited started/completed with what it did; **every earlier audit event unchanged**; a broken audit write does not undo a restore. A refused restore fails with its plan and takes no safety backup; `force` recorded and lets an overridable conflict through. A failing or missing safety destination stops before any write; **a safety backup refused by encryption policy stops the restore before any write** (safety job failed with no archive, community/database/media unchanged, bookkeeping kept); **a dry run needs no safety backup and gains no new key requirement, and neither does a real restore of a deleted community**; an explicit destination is used; **an unexpected error is generic on the row**; soft time limit; a missing file or deleted source row; **damaged-archive failures stored in the plan**; delivered twice runs once; **a late completion does not resurrect a failed job**. Sources: encrypted with and without its key, **S3 round trip through a fake client**, a local file standing in for the job. `fetch_from_destination`: **a location outside its destination is never followed** (local, traversal, other bucket or prefix), a provider error is a safe message |
 | `test_restore_api.py` | 24 | **Every endpoint refuses anonymous, owner and participant callers**; dry run by default; the safety destination defaults to the backup's; audited on the community; **naming the whole instance is a 400, not a downgrade**; validation matrix; another community's backup cannot restore this one; a missing safety destination is a 400 for a real restore only; **409 while a restore of that community is active or safety backup encryption is blocked**, with code and detail but no job, enqueue or audit event; previews and recreations still accepted without a key; broker outage → 503 and a failed job; list order, filter, limit; detail carries the plan; an API-created job runs end to end |

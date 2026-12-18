@@ -13,9 +13,8 @@ faked separately so the address guard still runs.
 import io
 import json
 import socket
+import ssl
 import urllib.error
-import urllib.request
-import urllib.response
 from contextlib import contextmanager
 from datetime import timedelta
 from unittest import skipUnless
@@ -29,7 +28,9 @@ from django.utils import timezone
 from rest_framework.test import APIClient
 
 from audit.models import AuditActionCategory, AuditEvent, AuditEventStatus
+from config.logging import SafeFormatter
 from testing.helpers import authenticate as auth, make_user
+from testing.outbound import dns_answer, mock_http, sent_bytes
 
 from .api_keys import hash_secret
 from .cookies import OAUTH_BINDING_COOKIE
@@ -56,7 +57,7 @@ class _FakeResponse(io.BytesIO):
         return False
 
 
-PUBLIC_DNS = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+PUBLIC_DNS = dns_answer("93.184.216.34")
 
 
 @contextmanager
@@ -117,22 +118,74 @@ class OAuthEndpointSafetyTests(SimpleTestCase):
             return _exchange_code_for_tokens(self.provider, "code", "https://app.example/callback")
         return _fetch_user_info(self.provider, "access-token")
 
+    @override_settings(DEBUG=False, OAUTH_ALLOW_PRIVATE_HOSTS=False)
+    def test_connections_preserve_tls_hostname(self):
+        for endpoint, path in (("token_url", "token"), ("userinfo_url", "userinfo")):
+            setattr(self.provider, endpoint, f"https://idp.example:8443/{path}")
+            with self.subTest(endpoint=endpoint), mock_http(
+                b'HTTP/1.1 200 OK\r\n\r\n{"result": "ok"}',
+                dns=[dns_answer("93.184.216.34", port=8443)],
+                proxies={"https": "http://proxy.example", "no": "idp.example:8443"},
+            ) as (resolve, sockets, tls):
+                self.assertEqual(self._call(endpoint), {"result": "ok"})
+                resolve.assert_called_once_with("idp.example", 8443, type=socket.SOCK_STREAM)
+                sock, = sockets
+                sock.connect.assert_called_once_with(("93.184.216.34", 8443))
+                sock.settimeout.assert_called_with(10)
+                tls.assert_called_once()
+                context = tls.call_args.args[0]
+                self.assertTrue(context.check_hostname)
+                self.assertEqual(context.verify_mode, ssl.CERT_REQUIRED)
+                self.assertEqual(tls.call_args.kwargs["server_hostname"], "idp.example")
+                request = sent_bytes(sock)
+                self.assertIn(b"\r\nHost: idp.example:8443\r\n", request)
+                if endpoint == "token_url":
+                    self.assertTrue(request.startswith(b"POST /token "))
+                    self.assertIn(b"client_secret=secret", request)
+                else:
+                    self.assertTrue(request.startswith(b"GET /userinfo "))
+                    self.assertIn(b"Authorization: Bearer access-token\r\n", request)
+
     @override_settings(OAUTH_ALLOW_PRIVATE_HOSTS=False)
     def test_private_endpoints_are_refused_before_any_request(self):
         for endpoint in ("token_url", "userinfo_url"):
-            with self.subTest(endpoint=endpoint), patch("urllib.request.OpenerDirector.open") as transport:
-                setattr(self.provider, endpoint, "https://127.0.0.1/endpoint")
+            with self.subTest(endpoint=endpoint), mock_http(dns=[dns_answer("93.184.216.34", "10.0.0.5")]):
                 with self.assertRaises(ValueError):
                     self._call(endpoint)
-                transport.assert_not_called()
 
-    @override_settings(OAUTH_ALLOW_PRIVATE_HOSTS=True)
+    @override_settings(DEBUG=False, OAUTH_ALLOW_PRIVATE_HOSTS=True)
     def test_private_endpoints_are_reachable_when_the_operator_opts_in(self):
-        self.provider.token_url = "https://127.0.0.1/token"
-        with patch("urllib.request.OpenerDirector.open", return_value=_FakeResponse(b'{"access_token": "t"}')):
-            self.assertEqual(self._call("token_url"), {"access_token": "t"})
+        for endpoint in ("token_url", "userinfo_url"):
+            with self.subTest(endpoint=endpoint), mock_http(
+                b"HTTP/1.1 200 OK\r\n\r\n{}", dns=[dns_answer("10.0.0.5")],
+            ) as (resolve, sockets, tls):
+                self.assertEqual(self._call(endpoint), {})
+                resolve.assert_called_once()
+                sockets[0].connect.assert_called_once_with(("10.0.0.5", 443))
+                self.assertEqual(tls.call_args.kwargs["server_hostname"], "idp.example")
 
-    @override_settings(DEBUG=False)
+    @override_settings(DEBUG=False, OAUTH_ALLOW_PRIVATE_HOSTS=True)
+    def test_private_host_opt_in_does_not_authorize_an_outbound_proxy(self):
+        for endpoint in ("token_url", "userinfo_url"):
+            with self.subTest(endpoint=endpoint), mock_http(
+                dns=[dns_answer("10.0.0.5")], proxies={"https": "http://proxy.example", "no": "other.example"},
+            ):
+                with self.assertRaisesRegex(urllib.error.URLError, "NO_PROXY"):
+                    self._call(endpoint)
+
+    @override_settings(DEBUG=True, OAUTH_ALLOW_PRIVATE_HOSTS=False)
+    def test_debug_http_uses_the_checked_address_and_default_port(self):
+        self.provider.token_url = "http://idp.example/token"
+        with mock_http(
+            b"HTTP/1.1 200 OK\r\n\r\n{}", dns=[dns_answer("93.184.216.34", port=80)],
+            proxies={"https": "http://proxy.example"},
+        ) as (resolve, sockets, tls):
+            self.assertEqual(self._call("token_url"), {})
+            resolve.assert_called_once_with("idp.example", 80, type=socket.SOCK_STREAM)
+            sockets[0].connect.assert_called_once_with(("93.184.216.34", 80))
+            tls.assert_not_called()
+
+    @override_settings(DEBUG=False, OAUTH_ALLOW_PRIVATE_HOSTS=True)
     def test_http_endpoints_are_refused_in_production_before_any_request(self):
         for endpoint in ("token_url", "userinfo_url"):
             with self.subTest(endpoint=endpoint), patch("urllib.request.OpenerDirector.open") as transport:
@@ -143,18 +196,15 @@ class OAuthEndpointSafetyTests(SimpleTestCase):
 
     def test_redirects_do_not_send_a_second_request_or_forward_credentials(self):
         for endpoint in ("token_url", "userinfo_url"):
-            with self.subTest(endpoint=endpoint):
-                response = urllib.response.addinfourl(
-                    io.BytesIO(), {"Location": "https://127.0.0.1/private"}, getattr(self.provider, endpoint), code=302,
-                )
-                response.msg = "Redirect"
-                with (
-                    patch("config.net.socket.getaddrinfo", return_value=PUBLIC_DNS),
-                    patch("urllib.request.OpenerDirector._open", return_value=response) as transport,
-                ):
-                    with self.assertRaises(urllib.error.HTTPError):
-                        self._call(endpoint)
-                    transport.assert_called_once()
+            with self.subTest(endpoint=endpoint), mock_http(
+                b"HTTP/1.1 302 Found\r\nLocation: https://other.example/moved\r\n\r\n", dns=[PUBLIC_DNS],
+            ) as (resolve, sockets, tls):
+                with self.assertRaises(urllib.error.HTTPError) as caught:
+                    self._call(endpoint)
+                self.assertEqual(caught.exception.code, 302)
+                resolve.assert_called_once()
+                sockets[0].connect.assert_called_once_with(("93.184.216.34", 443))
+                tls.assert_called_once()
 
     def test_non_object_json_is_refused(self):
         for endpoint in ("token_url", "userinfo_url"):
@@ -493,6 +543,20 @@ class OAuthStateBindingTests(OAuthTestCase):
 
 
 class CallbackGuardTests(OAuthTestCase):
+    def test_proxy_refusal_logs_a_safe_reason_and_keeps_the_failure_redirect(self):
+        self.start_state()
+        with (
+            mock_http(dns=[PUBLIC_DNS], proxies={"https": "http://user:private-value@proxy.example"}),
+            self.assertLogs("accounts.views_oauth", level="ERROR") as logs,
+        ):
+            response = self.callback(code="c", state="state-token")
+        self.assertEqual(response.url, f"{FRONTEND}/login?oauth_error=token_exchange_failed")
+        record, = logs.records
+        line = SafeFormatter("json").format(record)
+        self.assertEqual(json.loads(line)["error"], {"code": "proxy_required"})
+        self.assertNotIn("private-value", line)
+        self.assertNotIn("proxy.example", line)
+
     def test_invalid_access_tokens_are_refused_before_userinfo(self):
         for data in ({}, *({"access_token": value} for value in (None, [], {}, 123, True, "", "   "))):
             self.start_state()

@@ -196,6 +196,13 @@ admin, admin MFA reset, and promotion. Reactivating an account does not revive o
   delete its state before provider I/O; checking the affected-row count permits only one
   concurrent callback to proceed. Provider errors and missing-code callbacks discard a state
   only when the browser binding matches; uncorrelated errors leave pending states untouched.
+- **Provider requests** use separate DNS checks for token and userinfo. Each
+  connects directly to a checked address with the original HTTP Host and TLS
+  hostname. Both refuse redirects and require HTTPS outside `DEBUG`.
+  `OAUTH_ALLOW_PRIVATE_HOSTS` permits private destinations for all providers.
+  A forward proxy refusal logs `proxy_required`. The browser receives
+  `token_exchange_failed` as for other provider connection failures.
+  See [ADR 0055](../adr/0055-connect-to-checked-outbound-addresses.md).
 - **PKCE is deferred to a separate change.**
 
 Browser binding prevents login CSRF: a copied callback URL must not sign another browser

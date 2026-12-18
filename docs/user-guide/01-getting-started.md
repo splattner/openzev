@@ -154,6 +154,17 @@ migration step stops with an error such as `accounts.E003` (hosts),
 `accounts.E005` (trusted origins) or `accounts.E006` (email backend), and the
 `app` container exits — read it with `docker compose logs app`.
 
+#### Outbound proxies
+
+OAuth sign-in and tariff downloads require direct connections. A matching
+`HTTP_PROXY` or `HTTPS_PROXY`, or any `ALL_PROXY`, blocks a request unless
+`NO_PROXY` covers its host. Lowercase variables such as `no_proxy` take
+precedence. A blocked request logs `proxy_required`.
+
+Where network policy permits direct access, extend the app's `NO_PROXY`
+list with token, userinfo and tariff hosts. Include tariff redirect targets
+and give the worker the same tariff exceptions for scheduled updates.
+
 #### Application logs
 
 The API, worker and scheduler share two optional environment settings.
@@ -325,6 +336,9 @@ before changing this topology.
 See [Creating the first admin account](#creating-the-first-admin-account) below.
 
 ### 6. Back up and update
+
+Before upgrading, check [outbound proxy settings](#outbound-proxies) and
+retain a [verified backup for rollback](18-backups.md#upgrading-and-rolling-back).
 
 **Production requires PostgreSQL.** With `DEBUG=False`, set `DATABASE_URL` to
 a `postgres://` or `postgresql://` URL before upgrading. Compose sets this
