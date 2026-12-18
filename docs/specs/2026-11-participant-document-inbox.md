@@ -355,61 +355,13 @@ The [participant retention workflow](2026-12-participant-retention.md) implement
 
 ### TypeScript types
 
-**File:** `frontend/src/types/api.ts`
+The generated `DeliveredDocument` fields follow §4.1. Every row has a ZEV. If the participant is removed,
+`participant` and `participant_name` are null. The source invoice status and
+both sets of live figures are nullable. Delivery results follow §5.2.
 
-```typescript
-export type DocumentKind =
-  | 'invoice' | 'contract' | 'annual_statement'
-  | 'financial_summary' | 'tariff_overview' | 'credit_note' | 'operator'
-
-export interface DeliveredDocument {
-  id: string
-  zev: string | null
-  zev_name: string
-  participant: string | null
-  participant_name: string | null   // null for participant callers
-  kind: DocumentKind
-  title: string
-  document_number: string
-  period_start: string | null
-  period_end: string | null
-  file_name: string
-  size_bytes: number | null
-  sha256: string
-  delivered_at: string
-  delivered_by_name: string | null
-  superseded_at: string | null
-  superseded_by: string | null
-  withdrawn_at: string | null
-  batch_id: string | null
-  invoice: string | null
-  invoice_status: InvoiceStatus | null
-  invoice_figures: InvoiceFigures | null   // 6b
-  credit_figures: CreditFigures | null     // 6b
-  contract_issue: string | null
-}
-
-export interface InvoiceFigures {
-  status: string; due_date: string | null
-  total_chf: string; credit_applied_chf: string; amount_due_chf: string
-  paid_chf: string; outstanding_chf: string; open_data_impact_count: number
-}
-
-export interface CreditFigures {
-  amount_chf: string; remaining_chf: string; status: CreditStatus
-  source_invoice_number: string | null
-  applied_to: { invoice_number: string; amount_chf: string }[]
-}
-
-export interface DeliveryResult {
-  batch_id: string
-  delivered: number
-  without_account: number
-  emailed: number
-  without_email: number
-  documents: DeliveredDocument[]
-}
-```
+`InboxFilters`, `UploadInboxDocumentInput` and `IssueReportInput` describe the UI
+inputs. The client maps their camelCase fields to query parameters, multipart
+fields or JSON as appropriate.
 
 ### API client functions
 

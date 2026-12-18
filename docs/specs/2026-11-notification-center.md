@@ -233,8 +233,11 @@ Strings live in all four locale files (`de`, `en`, `fr`, `it`) under `notificati
 
 ### TypeScript types
 
-**File:** `frontend/src/types/api.ts` — `Notification`, `NotificationType` (union of §4.2 keys),
-`NotificationAudience`, `NotificationPayload` (record of string, number or null).
+The client uses generated query and response types. `NotificationAudience`
+and `NotificationPayload` come from the generated `Notification` type. Payload
+values are strings, numbers or null. The wire field `type` remains a string so
+a new server event can reach the fallback. `NotificationType` lists the keys
+this UI knows how to render (§4.2).
 
 ### API client functions
 
@@ -283,6 +286,7 @@ Strings live in all four locale files (`de`, `en`, `fr`, `it`) under `notificati
 
 - `tests/notification-bell.test.ts`: badge count and accessible name, empty state, mark read and navigate,
   no second mark for a read one, mark all read, community name only across communities, Escape.
+- `tests/api-notifications.test.ts` checks the query string with `unread` true, false and omitted.
 - `tests/notifications.test.ts`: translation key and payload, links per target, unknown type fallback.
 - `screenshots/notification-bell-layout.spec.ts`: wrapped scope alignment, desktop and mobile
   placement, mouse and keyboard access, and panel dismissal on Tab and Escape.

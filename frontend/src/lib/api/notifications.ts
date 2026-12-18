@@ -1,15 +1,15 @@
-import type { Notification, PaginatedResponse } from '../../types/api'
+import type {
+    Notification, NotificationList, NotificationListParams, NotificationsReadAll, NotificationUnreadCount,
+} from '../../types/api'
 import { api } from './client'
 
-export async function fetchNotifications(params: { unread?: boolean; zev?: string; page?: number } = {}): Promise<PaginatedResponse<Notification>> {
-    const { data } = await api.get<PaginatedResponse<Notification>>('/notifications/', {
-        params: { ...(params.unread ? { unread: 'true' } : {}), ...(params.zev ? { zev: params.zev } : {}), ...(params.page ? { page: params.page } : {}) },
-    })
+export async function fetchNotifications(params: NotificationListParams = {}): Promise<NotificationList> {
+    const { data } = await api.get<NotificationList>('/notifications/', { params })
     return data
 }
 
 export async function fetchUnreadNotificationCount(): Promise<number> {
-    const { data } = await api.get<{ count: number }>('/notifications/unread-count/')
+    const { data } = await api.get<NotificationUnreadCount>('/notifications/unread-count/')
     return data.count
 }
 
@@ -19,7 +19,7 @@ export async function markNotificationRead(id: string): Promise<Notification> {
 }
 
 export async function markAllNotificationsRead(zevId?: string): Promise<number> {
-    const { data } = await api.post<{ updated: number }>('/notifications/read-all/', undefined, {
+    const { data } = await api.post<NotificationsReadAll>('/notifications/read-all/', undefined, {
         params: zevId ? { zev: zevId } : undefined,
     })
     return data.updated

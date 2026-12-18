@@ -2970,26 +2970,13 @@ export type NotificationType =
     | 'invoices.generated'
     | 'invoices.generation_failed'
 
-export type NotificationAudience = 'manager' | 'participant'
-
-export type NotificationTargetType = 'invoice' | 'document' | 'metering_point' | 'import_log' | 'period' | ''
-
-/** Ids, dates and counts only; the server never puts amounts or names in a payload. */
-export type NotificationPayload = Record<string, string | number | null>
-
-export interface Notification {
-    id: string
-    /** A `NotificationType`, or a newer server's type this build does not know. */
-    type: string
-    audience: NotificationAudience
-    zev: string
-    zev_name: string
-    payload: NotificationPayload
-    target_type: NotificationTargetType | string
-    target_id: string
-    created_at: string
-    read_at: string | null
-}
+export type NotificationListParams = NonNullable<OpenApi.NotificationsListData['query']>
+export type NotificationList = OpenApi.NotificationsListResponse
+export type Notification = OpenApi.Notification
+export type NotificationAudience = Notification['audience']
+export type NotificationPayload = Notification['payload']
+export type NotificationUnreadCount = OpenApi.NotificationsUnreadCountRetrieveResponse
+export type NotificationsReadAll = OpenApi.NotificationsReadAllCreateResponse
 
 /** Additive diagnostics on tariff API errors; legacy field/message trees remain present. */
 export interface TariffValidationError {
@@ -3007,67 +2994,8 @@ export interface TariffErrorResponse {
 
 // ── Participant document inbox (SPEC-2026-11-participant-document-inbox) ──
 
-export type DocumentKind =
-    | 'invoice' | 'contract' | 'annual_statement'
-    | 'financial_summary' | 'tariff_overview' | 'credit_note' | 'operator'
-
-export interface DeliveredDocument {
-    id: string
-    zev: string | null
-    zev_name: string
-    participant: string | null
-    /** The caller's own name for a participant; the addressee for a manager. */
-    participant_name: string | null
-    kind: DocumentKind
-    title: string
-    document_number: string
-    period_start: string | null
-    period_end: string | null
-    file_name: string
-    size_bytes: number | null
-    sha256: string
-    delivered_at: string
-    delivered_by_name: string | null
-    superseded_at: string | null
-    superseded_by: string | null
-    withdrawn_at: string | null
-    batch_id: string | null
-    invoice: string | null
-    /** The source invoice's raw status, so a cancelled invoice reads as cancelled. */
-    invoice_status: string | null
-    /** Read live from the invoice (the file is a copy): what it comes to and where it stands. */
-    invoice_figures: InvoiceFigures | null
-    /** Read live from the credit note, found by its number; `null` for any other kind. */
-    credit_figures: CreditFigures | null
-    contract_issue: string | null
-}
-
-export interface InvoiceFigures {
-    status: string
-    due_date: string | null
-    total_chf: string
-    credit_applied_chf: string
-    amount_due_chf: string
-    paid_chf: string
-    outstanding_chf: string
-    /** Open reading corrections that may have outdated the invoice; their evidence is for managers. */
-    open_data_impact_count: number
-}
-
-export interface CreditFigures {
-    amount_chf: string
-    remaining_chf: string
-    status: CreditStatus
-    source_invoice_number: string | null
-    applied_to: { invoice_number: string; amount_chf: string }[]
-}
-
-export interface DeliveryResult {
-    batch_id: string
-    delivered: number
-    without_account: number
-    /** Emails queued, and recipients skipped for want of an address; 0 unless `notify` was set. */
-    emailed: number
-    without_email: number
-    documents: DeliveredDocument[]
-}
+export type DeliveredDocument = OpenApi.DeliveredDocument
+export type DocumentKind = DeliveredDocument['kind']
+export type InvoiceFigures = OpenApi.InvoiceFigures
+export type CreditFigures = OpenApi.CreditFigures
+export type DeliveryResult = OpenApi.DeliveryResult
