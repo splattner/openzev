@@ -7,6 +7,7 @@ from inbox.models import DeliveredDocument, DocumentKind
 from inbox.test_helpers import make_contract_issue
 from invoices.test_helpers import make_participant, make_zev
 from testing.helpers import authenticate, make_user
+from testing.openapi import validate_json_response
 
 URL = "/api/v1/inbox/documents/deliver-contract/"
 
@@ -31,6 +32,7 @@ class DeliverContractTests(TestCase):
         response = self._post(self.owner)
 
         self.assertEqual(response.status_code, 201)
+        validate_json_response(response)
         body = response.json()
         self.assertEqual((body["delivered"], body["without_account"]), (1, 0))
         document = DeliveredDocument.objects.get()
@@ -67,6 +69,7 @@ class DeliverContractTests(TestCase):
         response = self._post(self.owner)
 
         self.assertEqual(response.status_code, 200)
+        validate_json_response(response)
         self.assertEqual(response.json()["delivered"], 0)
         self.assertEqual(DeliveredDocument.objects.count(), 1)
 
@@ -76,6 +79,8 @@ class DeliverContractTests(TestCase):
         response = self._post(self.owner, self.issue)
 
         self.assertEqual(response.status_code, 409)
+        validate_json_response(response)
+        self.assertEqual(set(response.json()), {"detail"})
         self.assertFalse(DeliveredDocument.objects.exists())
         self.assertEqual(self._post(self.owner, newer).status_code, 201)
 
@@ -110,6 +115,7 @@ class DeliverContractTests(TestCase):
         client = APIClient()
         authenticate(client, self.owner)
 
+        self.assertEqual(client.generic("POST", URL, content_type="application/json").status_code, 400)
         self.assertEqual(client.post(URL, {}, format="json").status_code, 400)
         both = {"contract_issue": str(self.issue.pk), "participant": str(self.participant.pk)}
         self.assertEqual(client.post(URL, both, format="json").status_code, 400)

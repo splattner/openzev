@@ -172,6 +172,20 @@ exclude unrelated date, demo data or rendering differences. Never retouch
 generated images. Keep desktop and mobile review evidence out of Git and
 leave published [release screenshots](docs/release-notes/README.md#screenshots) unchanged.
 
+## API contract snapshot
+
+The [contract URLconf](backend/config/openapi_contract.py) selects the covered
+routes. Regenerate the snapshot when a covered endpoint or serializer changes.
+
+```bash
+cd backend
+DEBUG=True DATABASE_URL='sqlite:///:memory:' python manage.py spectacular \
+  --urlconf config.openapi_contract --custom-settings config.openapi_contract.SCHEMA_SETTINGS \
+  --lang en-us --validate --fail-on-warn --file openapi.yaml
+```
+
+Commit `backend/openapi.yaml`. CI checks for drift.
+
 ## Pull requests
 
 - Branch off an up-to-date `main`; never commit to `main` directly.

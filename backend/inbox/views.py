@@ -2,12 +2,13 @@
 
 import uuid
 
+from django.db import transaction
 from django.db.models import Count, OuterRef, Q, Subquery
 from django.db.models.functions import Coalesce
 from django.http import FileResponse
-from drf_spectacular.utils import OpenApiParameter, extend_schema
-from django.db import transaction
-from rest_framework import mixins, status, viewsets
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema, extend_schema_view, inline_serializer
+from rest_framework import mixins, serializers, status, viewsets
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, ValidationError
 from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
@@ -16,6 +17,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from config.http import sanitize_filename
+from config.pagination import ContractPageNumberPagination
 from invoices.models import ContractIssue, InvoiceReadingImpact
 from notifications import producers as notification_producers
 from zev.access import can_manage
@@ -25,6 +27,7 @@ from zev.scoping import ZevScopedQuerySetMixin, assert_zev_not_disabled
 from .emails import queue_document_emails
 from .models import DeliveredDocument, DocumentKind
 from . import issuing
+from .schema import DocumentSchema
 from .serializers import (
     DeliveredDocumentSerializer,
     DeliverContractSerializer,
@@ -37,6 +40,8 @@ from .services import deliver, discard_file, store_file
 from .services import withdraw as withdraw_document
 
 _TRUE = {"1", "true", "yes"}
+ZEV_FILTER = OpenApiParameter("zev_id", OpenApiTypes.UUID, description="Filter results to one ZEV.")
+CREATED_DELIVERY = OpenApiResponse(DeliveryResultSerializer, description="Delivery created.")
 
 
 def manageable_zev(request, zev_id) -> Zev:
@@ -52,12 +57,7 @@ def manageable_zev(request, zev_id) -> Zev:
 def delivery_response(
     delivery: issuing.Delivery, context, *, notify=False, created_status=status.HTTP_201_CREATED
 ):
-    """The response of every write that delivers documents (spec §5.2).
-
-    The participants are told here, once the documents are written: the one
-    place every route that delivers passes through. The bell always rings; the
-    email only when the operator asked for it (``notify``).
-    """
+    """Notify new recipients and queue email only when `notify` is true."""
     notification_producers.notify_documents_delivered(delivery.fresh)
     emailed, without_email = queue_document_emails(delivery.fresh) if notify else (0, 0)
     payload = {
@@ -82,23 +82,42 @@ def _participants_of(zev, ids, field="participant_ids"):
     return rows
 
 
+@extend_schema_view(
+    list=extend_schema(
+        description="List documents delivered to you or visible through your ZEV grants.",
+        parameters=[
+            OpenApiParameter(
+                "kind", str, many=True, enum=DocumentKind.values,
+                description="Repeatable. Also accepts comma-separated values.",
+            ),
+            OpenApiParameter("participant_id", OpenApiTypes.UUID),
+            ZEV_FILTER,
+            OpenApiParameter("year", int, description="Period start year, or delivery year if there is no period."),
+            OpenApiParameter("include_superseded", bool, default=True),
+            OpenApiParameter("include_withdrawn", bool, default=False, description="Only for management access."),
+        ],
+    ),
+    retrieve=extend_schema(
+        parameters=[ZEV_FILTER],
+        description="Invoice and credit figures reflect the current balance. The delivered PDF stays unchanged.",
+    ),
+)
 class DocumentViewSet(
     ZevScopedQuerySetMixin,
     mixins.ListModelMixin,
     mixins.RetrieveModelMixin,
     viewsets.GenericViewSet,
 ):
-    """What was delivered to the caller (a participant), or by the ZEVs they manage (the outbox).
-
-    One access rule instead of per-resource exceptions: the inbox follows the
-    participant row, has no end date, and survives a disabled ZEV (ADR 0045).
-    """
-
+    # Let OpenAPI infer the ID from the model without calling the request-scoped get_queryset.
+    queryset = DeliveredDocument.objects.none()
+    schema = DocumentSchema()
     serializer_class = DeliveredDocumentSerializer
+    pagination_class = ContractPageNumberPagination
     permission_classes = [IsAuthenticated]
     parser_classes = [JSONParser, MultiPartParser, FormParser]
     zev_lookup = "zev"
     participant_path = "participant"
+    # Delivery history follows the participant row after membership ends or the ZEV is disabled.
     participant_access_survives_end = True
     participant_survives_disabled_zev = True
     # A participant never sees a withdrawn document; grants and admins do.
@@ -149,24 +168,13 @@ class DocumentViewSet(
         return queryset
 
     @extend_schema(
-        parameters=[
-            OpenApiParameter("kind", str, many=True),
-            OpenApiParameter("participant_id", str),
-            OpenApiParameter("zev_id", str),
-            OpenApiParameter("year", int),
-            OpenApiParameter("include_superseded", bool),
-            OpenApiParameter("include_withdrawn", bool),
-        ]
+        request={"multipart/form-data": UploadDocumentSerializer},
+        responses={201: CREATED_DELIVERY},
     )
-    def list(self, request, *args, **kwargs):
-        return super().list(request, *args, **kwargs)
-
-    @extend_schema(request={"multipart/form-data": UploadDocumentSerializer}, responses={201: DeliveryResultSerializer})
     def create(self, request, *args, **kwargs):
         """Deliver one operator document to the whole ZEV or to chosen participants.
 
-        The file is stored once and every recipient's row points at it. Whoever
-        joins the ZEV later gets nothing: the audience is fixed at delivery.
+        Recipients are fixed at delivery.
         """
         serializer = UploadDocumentSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -198,10 +206,14 @@ class DocumentViewSet(
         delivery = issuing.delivery_of(batch_id, results)
         return delivery_response(delivery, self.get_serializer_context(), notify=data["notify"])
 
-    @extend_schema(request=None, responses=DeliveredDocumentSerializer)
+    @extend_schema(
+        parameters=[ZEV_FILTER],
+        request=None,
+        responses={200: DeliveredDocumentSerializer},
+    )
     @action(detail=True, methods=["post"], url_path="withdraw")
     def withdraw(self, request, pk=None):
-        """Take an operator document back from participants. The row and file are kept."""
+        """Withdraw an operator document without deleting its record or PDF."""
         document = self.get_object()
         if not can_manage(request.user, document.zev):
             raise NotFound()
@@ -211,9 +223,18 @@ class DocumentViewSet(
         withdraw_document(document, request.user)
         return Response(self.get_serializer(document).data)
 
-    @extend_schema(responses={(200, "application/pdf"): bytes})
+    @extend_schema(
+        parameters=[
+            ZEV_FILTER,
+            OpenApiParameter("Content-Disposition", str, OpenApiParameter.HEADER, response=[200], required=True),
+            OpenApiParameter("Cache-Control", str, OpenApiParameter.HEADER, response=[200], required=True),
+            OpenApiParameter("X-Content-Type-Options", str, OpenApiParameter.HEADER, response=[200], required=True),
+        ],
+        responses={(200, "application/pdf"): OpenApiTypes.BINARY},
+    )
     @action(detail=True, methods=["get"], url_path="file")
     def file(self, request, pk=None):
+        """Download the delivered PDF."""
         document = self.get_object()
         response = FileResponse(
             document.open_file(),
@@ -226,16 +247,21 @@ class DocumentViewSet(
         response["Cache-Control"] = "private, no-store"
         return response
 
-    @extend_schema(request=DeliverContractSerializer, responses={201: DeliveryResultSerializer, 200: DeliveryResultSerializer})
+    @extend_schema(
+        request=DeliverContractSerializer,
+        responses={
+            200: OpenApiResponse(DeliveryResultSerializer, description="Existing delivery returned."),
+            201: CREATED_DELIVERY,
+            409: OpenApiResponse(
+                inline_serializer("StaleContract", {"detail": serializers.CharField()}),
+                description="The requested contract version is outdated.",
+            ),
+        },
+    )
     @action(detail=False, methods=["post"], url_path="deliver-contract")
     def deliver_contract(self, request):
-        """Hand a stored contract version to its participant, by reference (no copy).
-
-        Delivered explicitly: a ``ContractIssue`` is also minted when a manager
-        previews the contract, which must not reach the participant. Only the
-        participant's latest version can be delivered, so an outdated contract
-        is not handed over by mistake.
-        """
+        """Deliver the participant's latest issued contract. A stale version returns 409."""
+        # A preview also creates a ContractIssue. Only an explicit delivery may reach the participant.
         serializer = DeliverContractSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         issues = ContractIssue.objects.select_related("zev", "participant__party", "participant__zev")
@@ -278,11 +304,10 @@ class DocumentViewSet(
 
 
 class IssueView(APIView):
-    """Base of the three issue endpoints: authorise the ZEV, pick the audience, deliver."""
-
     permission_classes = [IsAuthenticated]
     serializer_class = IssueSerializer
 
+    @extend_schema(responses={201: CREATED_DELIVERY})
     def post(self, request):
         serializer = self.serializer_class(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -308,11 +333,9 @@ class IssueView(APIView):
 
 
 class IssueAnnualStatementView(IssueView):
-    serializer_class = IssueYearSerializer
+    """Issue annual statements for the selected year."""
 
-    @extend_schema(request=IssueYearSerializer, responses={201: DeliveryResultSerializer})
-    def post(self, request):
-        return super().post(request)
+    serializer_class = IssueYearSerializer
 
     def issue(self, zev, data, user):
         year = data["year"]
@@ -321,11 +344,9 @@ class IssueAnnualStatementView(IssueView):
 
 
 class IssueFinancialSummaryView(IssueView):
-    serializer_class = IssueYearSerializer
+    """Issue financial summaries for the selected year."""
 
-    @extend_schema(request=IssueYearSerializer, responses={201: DeliveryResultSerializer})
-    def post(self, request):
-        return super().post(request)
+    serializer_class = IssueYearSerializer
 
     def issue(self, zev, data, user):
         year = data["year"]
@@ -334,11 +355,7 @@ class IssueFinancialSummaryView(IssueView):
 
 
 class IssueTariffOverviewView(IssueView):
-    """The tariff overview reaches every current participant; it has no per-person content."""
-
-    @extend_schema(request=IssueSerializer, responses={201: DeliveryResultSerializer})
-    def post(self, request):
-        return super().post(request)
+    """Issue the current tariff overview to current participants or to the specified recipients."""
 
     def issue(self, zev, data, user):
         participants = list(issuing.current_participants(zev))

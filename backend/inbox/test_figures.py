@@ -21,9 +21,11 @@ from invoices.models import Credit, CreditApplication, CreditKind, Invoice, Invo
 from invoices.workflow import record_payment
 from invoices.test_helpers import make_invoice, make_participant, make_zev
 from testing.helpers import authenticate as auth, make_user
+from testing.openapi import openapi_snapshot, snapshot_validator
 from zev.models import VatMode
 
 DOCS = "/api/v1/inbox/documents/"
+DOCUMENT_SCHEMA = {"$ref": "#/components/schemas/DeliveredDocument"}
 
 
 def rows(response):
@@ -67,7 +69,11 @@ class InvoiceFiguresTests(FiguresBase):
         invoice = self.invoice(total="108.10", applied="50.00")
         record_payment(invoice, amount_chf=Decimal("10.00"), paid_on=date(2026, 2, 1))
 
-        figures = self.row_of(invoice=invoice.pk)["invoice_figures"]
+        row = self.row_of(invoice=invoice.pk)
+        snapshot_validator(DOCUMENT_SCHEMA).validate(row)
+        figures = row["invoice_figures"]
+        schema = openapi_snapshot()["components"]["schemas"]["InvoiceFigures"]
+        self.assertEqual(set(figures), set(schema["properties"]))
 
         self.assertEqual(figures["status"], "sent")
         self.assertEqual(figures["total_chf"], "108.10")
@@ -112,6 +118,7 @@ class InvoiceFiguresTests(FiguresBase):
     def test_other_kinds_carry_no_figures(self):
         document = deliver_operator_document(self.participant, "Rules")
         row = self.row_of(id=document.pk)
+        snapshot_validator(DOCUMENT_SCHEMA).validate(row)
         self.assertEqual((row["invoice_figures"], row["credit_figures"]), (None, None))
 
 
@@ -122,6 +129,12 @@ class CreditFiguresTests(FiguresBase):
         CreditApplication.objects.create(credit=credit, invoice=invoice, amount_chf=Decimal("20.00"))
 
         row = self.row_of(kind=DocumentKind.CREDIT_NOTE)
+        snapshot_validator(DOCUMENT_SCHEMA).validate(row)
+        schemas = openapi_snapshot()["components"]["schemas"]
+        self.assertEqual(set(row["credit_figures"]), set(schemas["CreditFigures"]["properties"]))
+        self.assertEqual(
+            set(row["credit_figures"]["applied_to"][0]), set(schemas["CreditApplicationFigures"]["properties"]),
+        )
 
         self.assertIsNone(row["invoice_figures"])
         self.assertEqual(row["credit_figures"], {

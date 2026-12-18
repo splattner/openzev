@@ -14,6 +14,7 @@ from inbox.models import DeliveredDocument, DocumentKind
 from invoices.models import InvoiceItem, InvoiceStatus
 from invoices.test_helpers import make_invoice, make_participant, make_zev
 from testing.helpers import authenticate, make_user
+from testing.openapi import validate_json_response
 from zev.models import Participant
 
 STATEMENT = "/api/v1/inbox/issue/annual-statement/"
@@ -77,6 +78,7 @@ class AnnualStatementTests(IssueBase):
         response = self.post(STATEMENT, year=YEAR)
 
         self.assertEqual(response.status_code, 201, response.content)
+        validate_json_response(response)
         body = response.json()
         self.assertEqual((body["delivered"], body["without_account"]), (1, 0))
         document = DeliveredDocument.objects.get()
@@ -192,6 +194,7 @@ class FinancialSummaryTests(IssueBase):
         response = self.post(SUMMARY, year=YEAR)
 
         self.assertEqual(response.status_code, 201, response.content)
+        validate_json_response(response)
         document = DeliveredDocument.objects.get()
         self.assertEqual((document.kind, document.participant), (DocumentKind.FINANCIAL_SUMMARY, self.anna))
 
@@ -250,6 +253,7 @@ class TariffOverviewTests(IssueBase):
         response = self.post(TARIFFS)
 
         self.assertEqual(response.status_code, 201, response.content)
+        validate_json_response(response)
         self.assertEqual((response.json()["delivered"], response.json()["without_account"]), (2, 1))
         rows = DeliveredDocument.objects.all()
         self.assertEqual({row.participant_id for row in rows}, {self.anna.pk, self.ben.pk})

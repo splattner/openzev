@@ -2,18 +2,24 @@ import uuid
 
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
-from drf_spectacular.utils import OpenApiParameter, extend_schema
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema, inline_serializer
+from rest_framework import serializers
 from rest_framework.generics import GenericAPIView, ListAPIView
-from rest_framework.pagination import PageNumberPagination
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
+
+from config.pagination import ContractPageNumberPagination
 
 from .models import Notification
 from .serializers import NotificationSerializer
 from .visibility import visible_to
 
 
-class NotificationPagination(PageNumberPagination):
+ZEV_FILTER = OpenApiParameter("zev", OpenApiTypes.UUID, description="Filter results to one ZEV.")
+
+
+class NotificationPagination(ContractPageNumberPagination):
     page_size = 20
 
 
@@ -39,7 +45,7 @@ class _Own:
         return queryset
 
 
-@extend_schema(parameters=[OpenApiParameter("unread", bool), OpenApiParameter("zev", str)])
+@extend_schema(parameters=[OpenApiParameter("unread", bool, default=False), ZEV_FILTER])
 class NotificationListView(_Own, ListAPIView):
     """The caller's notifications, newest first."""
 
@@ -53,14 +59,19 @@ class NotificationListView(_Own, ListAPIView):
 
 
 class NotificationUnreadCountView(_Own, GenericAPIView):
-    @extend_schema(responses={200: {"type": "object", "properties": {"count": {"type": "integer"}}}})
+    @extend_schema(
+        parameters=[ZEV_FILTER],
+        responses=inline_serializer("NotificationUnreadCount", {"count": serializers.IntegerField(min_value=0)}),
+    )
     def get(self, request):
+        """Count the caller's visible unread notifications."""
         return Response({"count": self.get_queryset().filter(read_at__isnull=True).count()})
 
 
 class NotificationReadView(_Own, GenericAPIView):
-    @extend_schema(request=None, responses={200: NotificationSerializer})
+    @extend_schema(parameters=[ZEV_FILTER], request=None, responses={200: NotificationSerializer})
     def post(self, request, pk):
+        """Mark a visible notification as read and return it."""
         notification = get_object_or_404(self.get_queryset(), pk=pk)
         if notification.read_at is None:
             notification.read_at = timezone.now()
@@ -69,8 +80,16 @@ class NotificationReadView(_Own, GenericAPIView):
 
 
 class NotificationReadAllView(_Own, GenericAPIView):
-    @extend_schema(request=None, responses={200: {"type": "object", "properties": {"updated": {"type": "integer"}}}})
+    @extend_schema(
+        parameters=[ZEV_FILTER],
+        request=None,
+        responses=OpenApiResponse(
+            inline_serializer("NotificationsReadAll", {"updated": serializers.IntegerField(min_value=0)}),
+            description="Number of notifications marked as read.",
+        ),
+    )
     def post(self, request):
+        """Mark the caller's visible unread notifications as read."""
         ids = list(self.get_queryset().filter(read_at__isnull=True).values_list("pk", flat=True))
         updated = Notification.objects.filter(pk__in=ids, read_at__isnull=True).update(read_at=timezone.now())
         return Response({"updated": updated})

@@ -160,17 +160,22 @@ Files are archival records: they are not touched by the privacy sweep, and the p
 
 ## 5. API contracts
 
-New router `/api/v1/inbox/`, registered in `config/urls.py`.
+Router `/api/v1/inbox/`, registered in `config/urls.py`. Its application
+operations are covered by the [checked OpenAPI contract](../../backend/openapi.yaml)
+([ADR 0056](../adr/0056-generate-api-contract-from-drf.md)).
 
 ### 5.1 Read: participant inbox and manager outbox
 
 | Endpoint | Method | Permission | Behaviour |
 |---|---|---|---|
-| `/api/v1/inbox/documents/` | GET | `IsAuthenticated` + scoping | Paginated list. Filters: `kind` (repeatable), `participant_id`, `zev_id`, `year` (matches `period_start` year or `delivered_at` year), `include_superseded` (default true), `include_withdrawn` (managers only; ignored for participants). Ordered newest first |
+| `/api/v1/inbox/documents/` | GET | `IsAuthenticated` + scoping | Paginated list. Filters: `kind` (repeatable or comma-separated), `participant_id`, `zev_id`, `year` (`period_start` year or, if there is no period, `delivered_at` year), `include_superseded` (default true), `include_withdrawn` (default false, management access only). Ordered newest first |
 | `/api/v1/inbox/documents/{id}/` | GET | same | Detail |
 | `/api/v1/inbox/documents/{id}/file/` | GET | same | `FileResponse`, `Content-Type: application/pdf`, `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff`, `Cache-Control: private, no-store`. 404 when out of scope or withdrawn (for participants). Downloads are **not** audited: that would be the read receipt decided against in §8 |
 
-The list for a participant is a single indexed query on `participant__user`. It is not a union over the invoice, contract and report tables.
+Page-number pagination defaults to 50 rows. Responses always include `next` and
+`previous`, with `null` when there is no page in that direction. Participant access follows
+`participant__user` on the delivered document. The inbox queries those rows
+directly without combining the invoice, contract and report tables.
 
 ### 5.2 Write: operator documents
 
@@ -183,7 +188,7 @@ Validation for `POST`:
 
 - `file`: `%PDF-` magic bytes in the first 5 bytes, size ≤ `INBOX_MAX_UPLOAD_BYTES` (default `10 * 1024 * 1024`), non-empty. The filename is only a suggestion and is sanitised; the content type is set by the server, never taken from the client.
 - `audience="all"`: one row for every **person** in the ZEV whose link is current **now** (`live_participant_q`, excluding anonymised memberships). A person who holds several participant rows (a flat and a parking space) has one account and one inbox, so `issuing.one_per_person` keeps the first row, in the participants' usual order, for each linked user; rows without a linked account are kept, because nothing says two of them are the same person. `selected` is reduced the same way, and `delivered` counts the rows written. No participant to deliver to → 400 on `audience`. A participant who joins later gets nothing (same rule as notification recipients).
-- `selected`: every id must belong to `zev`; otherwise 400 naming the field, not the other ZEV.
+- `selected`: the server requires at least one `participant_ids` value. Repeat the multipart field for additional recipients. Each ID must belong to a non-anonymised participant in `zev`. Otherwise the API returns a 400 field error. The field is optional in the snapshot because `all` needs no IDs.
 - The ZEV must not be disabled (`assert_zev_not_disabled`).
 - Response `201`: `{ batch_id, delivered: <n>, without_account: <m>, emailed: <e>, without_email: <w>, documents: [...] }`. `without_account` counts rows whose participant has no linked account, so the manager sees "3 of 12 will see this once an account is linked". `emailed` and `without_email` are 0 unless `notify` was set: emails queued, and recipients skipped for want of an address (§6.5).
 
@@ -194,11 +199,16 @@ Validation for `POST`:
 | `/api/v1/inbox/issue/annual-statement/` | POST | manager of `zev` | Body `{ zev, year, participant_ids?, notify? }`; omitted `participant_ids` = every participant with a billed invoice that year **that reached them** (`billed_invoices` and `sent_to_participant()`, because the statement is rendered with `sent_only=True` and would otherwise list nothing). Renders with the existing `generate_annual_statement_pdf(..., sent_only=True)` and stores the bytes. Re-issuing a year supersedes the earlier row |
 | `/api/v1/inbox/issue/financial-summary/` | POST | manager of `zev` | Same, for producers. `FinancialSummaryView` has no eligibility rule of its own (it renders for whoever is named), so the inbox defines one from what the summary reports: a participant with a billed invoice in the year that carries a `feed_in` item or a `local_energy` item below zero (`issuing.summary_participant_ids`) |
 | `/api/v1/inbox/issue/tariff-overview/` | POST | manager of `zev` | Body `{ zev, participant_ids?, notify? }`; delivers the tariff overview as of today (`scope=valid`) to every current person, or to the named ones (one row per person, as for an upload, §5.2). It is rendered once and every row shares the file. The annual statement and the financial summary are not reduced this way: their content is per participant row. Re-issuing supersedes each participant's earlier overview |
-| `/api/v1/inbox/documents/deliver-contract/` | POST | manager of `zev` | Body `{ contract_issue }` **or** `{ participant }` (exactly one, else 400), plus optional `notify`; with `participant` it means that participant's latest issued version, and a participant with no issued contract answers 404. Delivers that stored version to its participant. Refuses a version that is not the participant's latest (409) so an outdated contract is not handed over. An unknown issue and one of another ZEV both answer 404; a disabled ZEV refuses a manager (400) but not an admin; delivering the same version again answers 200 with `delivered: 0`. The first delivery answers 201 |
+| `/api/v1/inbox/documents/deliver-contract/` | POST | manager of `zev` | Required body with exactly one of `contract_issue` and `participant`, plus optional `notify`. A `participant` selects their latest issued version. An unknown issue, an issue outside the manager's ZEVs, or a participant without an issued contract returns 404. A stale version returns 409 with a `detail` message. A disabled ZEV refuses a manager (400) and allows an admin. Repeated delivery of the same version returns 200 with `delivered: 0`. The first delivery returns 201 |
 
 **Contracts are delivered explicitly, not on issue.** A `ContractIssue` is minted whenever a manager downloads the contract (`issue_contract_pdf` in the participant `contract` action), including to preview or print it for signing. Delivering at that moment would put a contract into the participant's inbox before the operator has handed it over. (This refines #862, which proposed delivery "when a `ContractIssue` version is issued".)
 
-Responses are the same shape as §5.2 (`201` when something was delivered). Naming participants of another ZEV, or participants with nothing to report for the year, is a 400 on `participant_ids`; so is a year where nobody is eligible. The three report endpoints supersede on a second call for the same (participant, kind, period); the contract endpoint is idempotent.
+If supplied on a report request, `participant_ids` must contain at least one ID.
+Naming participants of another ZEV or people with nothing to report returns a
+400 on `participant_ids`. A year without any eligible recipients returns a 400
+with `detail`. Successful report requests return 201 with the shape in §5.2,
+including when a new report supersedes one for the same participant, kind
+and period. Only a repeat delivery of the same contract version returns 200.
 
 Everything is rendered before anything is written, in one transaction: a generator that fails delivers nothing and leaves no file behind. The calls are synchronous; a ZEV with very many participants would be better served by a task, which this spec does not yet need.
 
@@ -415,7 +425,7 @@ export interface DeliveryResult {
 | `issueAnnualStatements(body)` | POST | `/inbox/issue/annual-statement/` |
 | `issueFinancialSummaries(body)` | POST | `/inbox/issue/financial-summary/` |
 | `issueTariffOverview(body)` | POST | `/inbox/issue/tariff-overview/` |
-| `deliverContract(body)` | POST | `/inbox/documents/deliver-contract/` |
+| `deliverContract(participantId)` | POST | `/inbox/documents/deliver-contract/` |
 
 ## 8. Decisions, risks and mitigations
 
@@ -466,14 +476,14 @@ Decisions the issue left open, and how this spec settles them:
 | `test_participant_cannot_see_withdrawn_but_manager_can` | withdrawn handling |
 | `test_participant_include_withdrawn_does_not_widen` | filters only narrow |
 | `test_superseded_row_visible_with_link` | `superseded_by`, `include_superseded` |
-| `test_manager_outbox_covers_the_zev_and_filters` | outbox, `participant_id`, `kind` |
+| `test_manager_outbox_covers_the_zev_and_filters` | outbox, `participant_id`, `kind`, and required nullable pagination links in the OpenAPI snapshot |
 | `test_viewer_reads_but_cannot_write` | a viewer reads the outbox; an upload is refused (404) and delivers nothing |
 | `test_manager_of_another_zev_sees_nothing` | 404 |
 | `test_admin_sees_all` | |
 | `test_anonymous_is_refused` | 401 |
 | `test_bad_filters_are_validation_errors` | `kind`, `year`, `participant_id` |
 | `test_year_filter_matches_period_or_delivery_year` | |
-| `test_download_headers` | attachment, nosniff, no-store, exact bytes |
+| `test_download_headers` | exact bytes, PDF media type, attachment, nosniff, and no-store as advertised in the snapshot |
 | `test_contract_download_serves_the_issue_bytes` | reference, no copy |
 
 ### Backend — `backups/test_inbox_documents.py` (4) and `zev/test_purge.py` (1), increment 1
@@ -482,7 +492,7 @@ Decisions the issue left open, and how this spec settles them:
 
 ### Backend — `inbox/test_api_upload.py` (increment 3, 25 tests)
 
-`UploadTests` (19): a row per current participant sharing one stored file and one batch, one copy for a person with two participant rows (also when both are selected) while rows without an account are not merged, `selected` delivers to the chosen only, a participant of another ZEV is a field error, `selected` without participants is a field error, non-PDF magic bytes, oversize (`INBOX_MAX_UPLOAD_BYTES`), empty, the client's content type and filename are ignored, a disabled ZEV refuses a manager but not an admin, a later participant gets no backlog, recipients without an account are counted, the participant downloads exactly what was uploaded (attachment, nosniff, no-store), only a manager of the ZEV may upload (404), anonymous is refused (401), a failed batch leaves no file and no rows, one audit event per recipient. `WithdrawTests` (6): the row and file are kept, the participant loses it while a manager still lists it, withdrawing twice is harmless, a non-operator document is refused (400), a participant, a viewer and a stranger get 404, the withdrawal is audited.
+`UploadTests` (19): a row per current participant sharing one stored file and one batch, one copy for a person with two participant rows (also when both are selected) while rows without an account are not merged, `selected` delivers to exactly the two recipients named in repeated multipart fields, a participant of another ZEV is a field error, `selected` without participants is a field error, non-PDF magic bytes, oversize (`INBOX_MAX_UPLOAD_BYTES`), empty, the client's content type and filename are ignored, a disabled ZEV refuses a manager but not an admin, a later participant gets no backlog, recipients without an account are counted, the participant downloads exactly what was uploaded (attachment, nosniff, no-store), only a manager of the ZEV may upload (404), anonymous is refused (401), a failed batch leaves no file and no rows, one audit event per recipient. `WithdrawTests` (6): the row and file are kept, the participant loses it while a manager still lists it, withdrawing twice is harmless, a non-operator document is refused (400), a participant, a viewer and a stranger get 404, the withdrawal is audited.
 
 ### Backend — `inbox/test_producers.py` (increment 2, 9 tests)
 
@@ -490,14 +500,24 @@ Decisions the issue left open, and how this spec settles them:
 
 ### Backend — `inbox/test_deliver_contract.py` (increments 2 and 4, 16 tests)
 
-By reference without a copy, the participant can open it, a participant without an account is counted, idempotent (200, `delivered: 0`), an outdated version is refused (409) while the newer one is accepted, the participant and a manager of another ZEV and an unknown id all get 404, a malformed id is 400, a disabled ZEV refuses a manager but not an admin, and an anonymous caller is refused. Issuing a contract on its own delivers nothing. Increment 4 adds delivery by participant: it picks the latest version, a participant with no issued contract and a manager of another ZEV get 404, and exactly one of `contract_issue` and `participant` is required (400).
+Tests check the first delivery (201), repeat delivery (200, `delivered: 0`)
+and stale version (409) against the OpenAPI responses. Issuing alone delivers
+nothing. A participant can open a delivered contract by reference. A delivery
+to a participant without an account counts towards `without_account`.
+
+Exactly one selector is required (400). A participant ID selects the latest
+version. No issued version, an unknown issue, a caller with participant access
+alone or a manager of another ZEV gets a 404. Malformed IDs return 400. A
+disabled ZEV blocks managers and allows admins. Anonymous callers are refused.
 
 ### Backend — `inbox/test_issue_reports.py` (increment 3, 23 tests)
 
-The statement and summary generators are mocked, so these tests pin who is eligible and what is delivered, not the PDFs (which have their own suites); one test runs the real tariff-overview generator. `AnnualStatementTests` (11): eligibility is sent invoices of the year, the statement is rendered `sent_only`, a cancelled or unsent invoice alone is not eligible, re-issuing supersedes, another year is a separate document, named participants must belong to the ZEV and have something to report, `year` is required and bounded, only a manager may issue, a disabled ZEV refuses a manager, a failing render delivers nothing and leaves no file, recipients without an account are counted. `FinancialSummaryTests` (6): producers only (feed-in, or a credit for local energy), nobody producing is a 400, naming a consumer is refused, re-issuing supersedes, a statement and a summary of one year coexist. `TariffOverviewTests` (6): one shared file for every current participant, one overview for a person with two participant rows, re-issuing supersedes per participant and keeps the old bytes, an empty ZEV is refused and leaves no file, only a manager may issue, the real generator renders a PDF.
+All three report endpoints return 201 with a delivery result checked against the snapshot. Tests mock the statement and summary generators. One test runs the real tariff-overview generator. `AnnualStatementTests` (11): eligibility is sent invoices of the year, the statement is rendered `sent_only`, a cancelled or unsent invoice alone is not eligible, re-issuing supersedes, another year is a separate document, named participants must belong to the ZEV and have something to report, `year` is required and bounded, only a manager may issue, a disabled ZEV refuses a manager, a failing render delivers nothing and leaves no file, recipients without an account are counted. `FinancialSummaryTests` (6): producers only (feed-in, or a credit for local energy), nobody producing is a 400, naming a consumer is refused, re-issuing supersedes, a statement and a summary of one year coexist. `TariffOverviewTests` (6): one shared file for every current participant, one overview for a person with two participant rows, re-issuing supersedes per participant and keeps the old bytes, an empty ZEV is refused and leaves no file, only a manager may issue, the real generator renders a PDF.
 
 ### Backend — other
 
+- `inbox/test_openapi.py` (5 cases): required contract-delivery body and exclusive selectors, multipart uploads with a required file and optional recipient IDs, and nonempty explicit recipients for the three reports.
+- `inbox/test_figures.py`: the invoice, credit, and credit-application fields match the OpenAPI snapshot, which also accepts document rows with null figures.
 - `inbox/test_credit_notes.py` (increment 6a, 17 tests): `DeliveryOnRenderTests` (6) the first render delivers the credit note with its number and issue date, no period, and the exact bytes, a re-render leaves the delivered copy alone, a failed render delivers nothing and a later one does, the participant is told once, a failing delivery neither raises nor undoes the render (and is audited), a credit note with no document is not delivered; `ServiceTests` (4) the number is required, the same number returns the row, another ZEV's identical number is its own document, the database refuses a second row; `BackfillTests` (7) the stored PDF is delivered dated by issue, missing documents are reported, a storage error is reported as failed, idempotent and `--dry-run` writes nothing, a note delivered by the render is not delivered again, `--zev` limits the run, the command and the task cover credit notes.
 - `inbox/test_backfill.py` (increment 2, 9 tests): creates rows for sent invoices dated by `sent_at`, leaves drafts and approved invoices alone, skips and reports missing documents (`no_document`, `file_missing`), a storage error is reported as failed and the run goes on, `--dry-run` writes nothing, idempotent, the date falls back to approval, `--zev` limits the run, the command prints what it skipped.
 - `backups/test_archive.py`: the existing coverage tests pass with the model and file field registered (increment 1).

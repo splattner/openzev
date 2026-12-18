@@ -1,0 +1,985 @@
+openapi: 3.1.0
+info:
+  title: OpenZEV API
+  version: 1.0.0
+  description: OpenZEV API contract for participant documents and notifications.
+paths:
+  /api/v1/inbox/documents/:
+    get:
+      operationId: inbox_documents_list
+      description: List documents delivered to you or visible through your ZEV grants.
+      parameters:
+      - in: query
+        name: include_superseded
+        schema:
+          type: boolean
+          default: true
+      - in: query
+        name: include_withdrawn
+        schema:
+          type: boolean
+          default: false
+        description: Only for management access.
+      - in: query
+        name: kind
+        schema:
+          type: array
+          items:
+            type: string
+            enum:
+            - annual_statement
+            - contract
+            - credit_note
+            - financial_summary
+            - invoice
+            - operator
+            - tariff_overview
+        description: Repeatable. Also accepts comma-separated values.
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - in: query
+        name: participant_id
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: year
+        schema:
+          type: integer
+        description: Period start year, or delivery year if there is no period.
+      - in: query
+        name: zev_id
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - inbox
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedDeliveredDocumentList'
+          description: ''
+    post:
+      operationId: inbox_documents_create
+      description: |-
+        Deliver one operator document to the whole ZEV or to chosen participants.
+
+        Recipients are fixed at delivery.
+      tags:
+      - inbox
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/UploadDocumentRequest'
+        required: true
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryResult'
+          description: Delivery created.
+  /api/v1/inbox/documents/{id}/:
+    get:
+      operationId: inbox_documents_retrieve
+      description: Invoice and credit figures reflect the current balance. The delivered
+        PDF stays unchanged.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this delivered document.
+        required: true
+      - in: query
+        name: zev_id
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - inbox
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveredDocument'
+          description: ''
+  /api/v1/inbox/documents/{id}/file/:
+    get:
+      operationId: inbox_documents_file_retrieve
+      description: Download the delivered PDF.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this delivered document.
+        required: true
+      - in: query
+        name: zev_id
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - inbox
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+              required: true
+            Cache-Control:
+              schema:
+                type: string
+              required: true
+            X-Content-Type-Options:
+              schema:
+                type: string
+              required: true
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+          description: ''
+  /api/v1/inbox/documents/{id}/withdraw/:
+    post:
+      operationId: inbox_documents_withdraw_create
+      description: Withdraw an operator document without deleting its record or PDF.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this delivered document.
+        required: true
+      - in: query
+        name: zev_id
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - inbox
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveredDocument'
+          description: ''
+  /api/v1/inbox/documents/deliver-contract/:
+    post:
+      operationId: inbox_documents_deliver_contract_create
+      description: Deliver the participant's latest issued contract. A stale version
+        returns 409.
+      tags:
+      - inbox
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliverContractRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/DeliverContractRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/DeliverContractRequest'
+        required: true
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryResult'
+          description: Existing delivery returned.
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryResult'
+          description: Delivery created.
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaleContract'
+          description: The requested contract version is outdated.
+  /api/v1/inbox/issue/annual-statement/:
+    post:
+      operationId: inbox_issue_annual_statement_create
+      description: Issue annual statements for the selected year.
+      tags:
+      - inbox
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IssueYearRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/IssueYearRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/IssueYearRequest'
+        required: true
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryResult'
+          description: Delivery created.
+  /api/v1/inbox/issue/financial-summary/:
+    post:
+      operationId: inbox_issue_financial_summary_create
+      description: Issue financial summaries for the selected year.
+      tags:
+      - inbox
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IssueYearRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/IssueYearRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/IssueYearRequest'
+        required: true
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryResult'
+          description: Delivery created.
+  /api/v1/inbox/issue/tariff-overview/:
+    post:
+      operationId: inbox_issue_tariff_overview_create
+      description: Issue the current tariff overview to current participants or to
+        the specified recipients.
+      tags:
+      - inbox
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IssueRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/IssueRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/IssueRequest'
+        required: true
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryResult'
+          description: Delivery created.
+  /api/v1/notifications/:
+    get:
+      operationId: notifications_list
+      description: The caller's notifications, newest first.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - in: query
+        name: unread
+        schema:
+          type: boolean
+          default: false
+      - in: query
+        name: zev
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - notifications
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedNotificationList'
+          description: ''
+  /api/v1/notifications/{id}/read/:
+    post:
+      operationId: notifications_read_create
+      description: Mark a visible notification as read and return it.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: query
+        name: zev
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - notifications
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+          description: ''
+  /api/v1/notifications/read-all/:
+    post:
+      operationId: notifications_read_all_create
+      description: Mark the caller's visible unread notifications as read.
+      parameters:
+      - in: query
+        name: zev
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - notifications
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationsReadAll'
+          description: Number of notifications marked as read.
+  /api/v1/notifications/unread-count/:
+    get:
+      operationId: notifications_unread_count_retrieve
+      description: Count the caller's visible unread notifications.
+      parameters:
+      - in: query
+        name: zev
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - notifications
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationUnreadCount'
+          description: ''
+components:
+  schemas:
+    CreditApplicationFigures:
+      type: object
+      properties:
+        invoice_number:
+          type: string
+        amount_chf:
+          type: string
+      required:
+      - amount_chf
+      - invoice_number
+    CreditFigures:
+      type: object
+      properties:
+        amount_chf:
+          type: string
+        remaining_chf:
+          type: string
+        status:
+          $ref: '#/components/schemas/CreditStatus'
+        source_invoice_number:
+          type:
+          - string
+          - 'null'
+        applied_to:
+          type: array
+          items:
+            $ref: '#/components/schemas/CreditApplicationFigures'
+      required:
+      - amount_chf
+      - applied_to
+      - remaining_chf
+      - source_invoice_number
+      - status
+    CreditStatus:
+      enum:
+      - open
+      - used
+      - refunded
+      type: string
+      description: |-
+        * `open` - Open
+        * `used` - Used
+        * `refunded` - Refunded
+    DeliverContractRequest:
+      type: object
+      description: Send exactly one of `contract_issue` and `participant`.
+      properties:
+        contract_issue:
+          type: string
+          format: uuid
+        participant:
+          type: string
+          format: uuid
+        notify:
+          type: boolean
+          default: false
+      oneOf:
+      - required:
+        - contract_issue
+      - required:
+        - participant
+    DeliveredDocument:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        zev:
+          type: string
+          format: uuid
+          readOnly: true
+        zev_name:
+          type: string
+          readOnly: true
+        participant:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          readOnly: true
+        participant_name:
+          type:
+          - string
+          - 'null'
+          readOnly: true
+        kind:
+          allOf:
+          - $ref: '#/components/schemas/DocumentKind'
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        document_number:
+          type: string
+          readOnly: true
+          default: ''
+        period_start:
+          type:
+          - string
+          - 'null'
+          format: date
+          readOnly: true
+        period_end:
+          type:
+          - string
+          - 'null'
+          format: date
+          readOnly: true
+        file_name:
+          type: string
+          readOnly: true
+        size_bytes:
+          type:
+          - integer
+          - 'null'
+          readOnly: true
+        sha256:
+          type: string
+          readOnly: true
+        delivered_at:
+          type: string
+          format: date-time
+          readOnly: true
+        delivered_by_name:
+          type:
+          - string
+          - 'null'
+          readOnly: true
+        superseded_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          readOnly: true
+        superseded_by:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          readOnly: true
+        withdrawn_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          readOnly: true
+        batch_id:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          readOnly: true
+        invoice:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          readOnly: true
+        invoice_status:
+          readOnly: true
+          description: |-
+            Current status, including cancellation after delivery.
+
+            * `draft` - Draft
+            * `approved` - Approved
+            * `sent` - Sent
+            * `paid` - Paid
+            * `cancelled` - Cancelled
+          oneOf:
+          - $ref: '#/components/schemas/InvoiceStatus'
+          - $ref: '#/components/schemas/NullEnum'
+        invoice_figures:
+          oneOf:
+          - $ref: '#/components/schemas/InvoiceFigures'
+          - type: 'null'
+          readOnly: true
+        credit_figures:
+          oneOf:
+          - $ref: '#/components/schemas/CreditFigures'
+          - type: 'null'
+          readOnly: true
+        contract_issue:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          readOnly: true
+      required:
+      - batch_id
+      - contract_issue
+      - credit_figures
+      - delivered_at
+      - delivered_by_name
+      - document_number
+      - file_name
+      - id
+      - invoice
+      - invoice_figures
+      - invoice_status
+      - kind
+      - participant
+      - participant_name
+      - period_end
+      - period_start
+      - sha256
+      - size_bytes
+      - superseded_at
+      - superseded_by
+      - title
+      - withdrawn_at
+      - zev
+      - zev_name
+    DeliveryResult:
+      type: object
+      properties:
+        batch_id:
+          type: string
+          format: uuid
+        delivered:
+          type: integer
+        without_account:
+          type: integer
+        emailed:
+          type: integer
+          description: Emails queued. Zero unless `notify` is true.
+        without_email:
+          type: integer
+          description: Recipients skipped for lack of email. Zero unless `notify`
+            is true.
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeliveredDocument'
+      required:
+      - batch_id
+      - delivered
+      - documents
+      - emailed
+      - without_account
+      - without_email
+    DocumentKind:
+      enum:
+      - invoice
+      - contract
+      - annual_statement
+      - financial_summary
+      - tariff_overview
+      - credit_note
+      - operator
+      type: string
+      description: |-
+        * `invoice` - Invoice
+        * `contract` - Participation contract
+        * `annual_statement` - Annual statement
+        * `financial_summary` - Financial summary
+        * `tariff_overview` - Tariff overview
+        * `credit_note` - Credit note
+        * `operator` - Operator document
+    InvoiceFigures:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/InvoiceStatus'
+        due_date:
+          type:
+          - string
+          - 'null'
+          format: date
+        total_chf:
+          type: string
+        credit_applied_chf:
+          type: string
+        amount_due_chf:
+          type: string
+        paid_chf:
+          type: string
+        outstanding_chf:
+          type: string
+        open_data_impact_count:
+          type: integer
+          minimum: 0
+      required:
+      - amount_due_chf
+      - credit_applied_chf
+      - due_date
+      - open_data_impact_count
+      - outstanding_chf
+      - paid_chf
+      - status
+      - total_chf
+    InvoiceStatus:
+      enum:
+      - draft
+      - approved
+      - sent
+      - paid
+      - cancelled
+      type: string
+      description: |-
+        * `draft` - Draft
+        * `approved` - Approved
+        * `sent` - Sent
+        * `paid` - Paid
+        * `cancelled` - Cancelled
+    IssueRequest:
+      type: object
+      properties:
+        zev:
+          type: string
+          format: uuid
+        participant_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          minItems: 1
+        notify:
+          type: boolean
+          default: false
+      required:
+      - zev
+    IssueYearRequest:
+      type: object
+      properties:
+        zev:
+          type: string
+          format: uuid
+        participant_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          minItems: 1
+        notify:
+          type: boolean
+          default: false
+        year:
+          type: integer
+          maximum: 9998
+          minimum: 1900
+      required:
+      - year
+      - zev
+    Notification:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        type:
+          type: string
+          readOnly: true
+          description: A key of notifications.registry.EVENTS.
+        audience:
+          allOf:
+          - $ref: '#/components/schemas/NotificationAudience'
+          readOnly: true
+        zev:
+          type: string
+          format: uuid
+          readOnly: true
+        zev_name:
+          type: string
+          readOnly: true
+        payload:
+          type: object
+          additionalProperties:
+            oneOf:
+            - type: string
+            - type: number
+              format: double
+            - type: 'null'
+          readOnly: true
+          description: Event-specific fields exclude amounts and personal names.
+        target_type:
+          type: string
+          readOnly: true
+        target_id:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        read_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          readOnly: true
+      required:
+      - audience
+      - created_at
+      - id
+      - payload
+      - read_at
+      - target_id
+      - target_type
+      - type
+      - zev
+      - zev_name
+    NotificationAudience:
+      enum:
+      - manager
+      - participant
+      type: string
+      description: |-
+        * `manager` - Manager
+        * `participant` - Participant
+    NotificationUnreadCount:
+      type: object
+      properties:
+        count:
+          type: integer
+          minimum: 0
+      required:
+      - count
+    NotificationsReadAll:
+      type: object
+      properties:
+        updated:
+          type: integer
+          minimum: 0
+      required:
+      - updated
+    NullEnum:
+      type: 'null'
+    PaginatedDeliveredDocumentList:
+      type: object
+      required:
+      - count
+      - results
+      - next
+      - previous
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type:
+          - string
+          - 'null'
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type:
+          - string
+          - 'null'
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeliveredDocument'
+    PaginatedNotificationList:
+      type: object
+      required:
+      - count
+      - results
+      - next
+      - previous
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type:
+          - string
+          - 'null'
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type:
+          - string
+          - 'null'
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+    StaleContract:
+      type: object
+      properties:
+        detail:
+          type: string
+      required:
+      - detail
+    UploadAudience:
+      enum:
+      - all
+      - selected
+      type: string
+      description: |-
+        * `all` - Current participants
+        * `selected` - Named participants
+    UploadDocumentRequest:
+      type: object
+      properties:
+        zev:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        file:
+          type: string
+          format: binary
+          description: PDF starting with `%PDF-`, within the server's upload size
+            limit.
+        audience:
+          allOf:
+          - $ref: '#/components/schemas/UploadAudience'
+          default: all
+        participant_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: For `audience=selected`, send at least one participant ID.
+        notify:
+          type: boolean
+          default: false
+      required:
+      - file
+      - title
+      - zev
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: |-
+        A personal API key, created under Account → API Keys.
+
+        Send it as `Authorization: Api-Key ozv_<prefix>_<secret>`.
+
+        A key acts with its owner's permissions. Read-only keys are refused on any method other than GET, HEAD and OPTIONS. Endpoints under `/auth/` that mint a session, change how the owner signs in, or manage keys are closed to key authentication entirely.
+    CookieJwtAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 'The browser session. The access token normally travels in the
+        `openzev_access` httpOnly cookie; the `Authorization: Bearer <token>` header
+        is accepted as well.'

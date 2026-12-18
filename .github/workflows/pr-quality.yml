@@ -175,6 +175,17 @@ jobs:
             - name: Django system check
               run: python manage.py check
 
+            - name: Validate OpenAPI and check for drift
+              run: |
+                  snapshot=$(mktemp)
+                  python manage.py spectacular --urlconf config.openapi_contract \
+                    --custom-settings config.openapi_contract.SCHEMA_SETTINGS \
+                    --lang en-us --validate --fail-on-warn --file "$snapshot"
+                  if ! diff -u openapi.yaml "$snapshot"; then
+                    echo "::error::Regenerate backend/openapi.yaml using the instructions in CONTRIBUTING.md."
+                    exit 1
+                  fi
+
             - name: Check migration consistency
               run: python manage.py makemigrations --check --dry-run
 
