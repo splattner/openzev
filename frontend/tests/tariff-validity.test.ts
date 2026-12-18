@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hasUpcomingVersion, listedVersion, tariffOverview } from '../src/features/tariffs/validity'
+import { hasUpcomingVersion, listedVersion, tariffOverview, validitySegments } from '../src/features/tariffs/validity'
 import { emphasizedDate } from '../src/features/tariffs/datePresentation'
 import type { Tariff, TariffSeries } from '../src/types/api'
 
@@ -8,6 +8,45 @@ const version = (id: string, valid_from: string, valid_to: string | null) => ({ 
 const ended = version('ended', '2025-01-01', '2025-12-31')
 const current = version('current', '2026-01-01', '2026-12-31')
 const next = version('next', '2027-01-01', null)
+
+describe('validity by billing period', () => {
+    const march = { from: '2026-03-01', to: '2026-03-31' }
+
+    it('clips adjacent versions to inclusive calendar days across the clock change', () => {
+        const series = {
+            versions: [version('new', '2026-03-31', null), version('old', '2025-11-01', '2026-03-30')],
+            gaps: [],
+        } as TariffSeries
+        expect(validitySegments(series, march)).toEqual([
+            { versionId: 'old', from: march.from, to: '2026-03-30', column: 1, days: 30 },
+            { versionId: 'new', from: march.to, to: march.to, column: 31, days: 1 },
+        ])
+        expect(series.versions[0].id).toBe('new')
+    })
+
+    it('marks a single interior day and leaves time before introduction and after retirement neutral', () => {
+        const series = {
+            versions: [version('b', '2026-03-17', '2026-03-26'), version('a', '2026-03-06', '2026-03-15')],
+            gaps: [{ start: '2026-03-16', end: '2026-03-16' }],
+        } as TariffSeries
+        expect(validitySegments(series, march)).toEqual([
+            { versionId: 'a', from: '2026-03-06', to: '2026-03-15', column: 6, days: 10 },
+            { versionId: null, from: '2026-03-16', to: '2026-03-16', column: 16, days: 1 },
+            { versionId: 'b', from: '2026-03-17', to: '2026-03-26', column: 17, days: 10 },
+        ])
+        expect(validitySegments(series, { from: '2026-04-01', to: '2026-04-30' })).toEqual([])
+    })
+
+    it('keeps a series whose only overlap with the period is a gap', () => {
+        const series = {
+            versions: [next, ended],
+            gaps: [{ start: current.valid_from, end: current.valid_to }],
+        } as TariffSeries
+        expect(validitySegments(series, march)).toEqual([
+            { ...march, versionId: null, column: 1, days: 31 },
+        ])
+    })
+})
 
 describe('the version a tariff row stands for', () => {
     it('is the one in force, even when a later one is scheduled', () => {

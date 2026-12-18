@@ -1,0 +1,146 @@
+.tariff-timeline {
+  container-type: inline-size;
+  margin-bottom: 1rem;
+}
+
+.tariff-timeline-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 0.75rem;
+}
+
+.tariff-timeline-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.5rem;
+}
+
+.tariff-timeline-controls p {
+  flex: 1 1 18rem;
+  font-size: var(--font-size-14);
+}
+
+.tariff-timeline-scroll {
+  container-type: inline-size;
+  margin-inline: -0.25rem;
+  padding-inline: 0.25rem;
+  overflow-x: auto;
+}
+
+.tariff-timeline-chart {
+  --name-width: 28cqi;
+}
+
+.tariff-timeline-chart ul {
+  display: grid;
+  gap: 0.75rem;
+  margin: 0.75rem 0 0;
+  padding: 0 0 0.25rem;
+  list-style: none;
+}
+
+.tariff-timeline-axis {
+  display: flex;
+  justify-content: space-between;
+  margin-left: var(--name-width);
+  font-size: var(--font-size-13);
+  color: var(--text-muted);
+}
+
+.tariff-timeline-row {
+  display: grid;
+  grid-template-columns: var(--name-width) minmax(0, 1fr);
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--border-default);
+}
+
+.tariff-timeline-row > strong {
+  position: sticky;
+  left: 0;
+  padding-right: 1rem;
+  background: var(--surface-card);
+  overflow-wrap: anywhere;
+}
+
+.tariff-timeline-track {
+  display: grid;
+  margin-top: 0.375rem;
+  height: 0.75rem;
+  background: var(--surface-sunken);
+}
+
+.tariff-timeline-track .is-version {
+  background: var(--brand-mid);
+}
+
+.tariff-timeline-track .is-version + .is-version {
+  margin-inline-start: 1px;
+}
+
+.tariff-timeline-track .is-gap {
+  background: repeating-linear-gradient(135deg, var(--danger-700) 0 2px, var(--danger-100) 2px 5px);
+}
+
+.tariff-timeline-dates {
+  position: sticky;
+  left: var(--name-width);
+  display: flex;
+  width: calc(100cqi - var(--name-width));
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.25rem 1rem;
+  margin-top: 0.25rem;
+  font-size: var(--font-size-14);
+}
+
+.tariff-timeline-link {
+  border: 0;
+  min-height: 1.5rem;
+  padding: 0;
+  background: transparent;
+  font: inherit;
+  text-align: left;
+  color: var(--interactive);
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.tariff-timeline-link:hover {
+  color: var(--interactive-hover);
+}
+
+@container (max-width: 40rem) {
+  .tariff-timeline .period-selector-range {
+    white-space: normal;
+  }
+
+  .tariff-timeline-chart {
+    --name-width: 0px;
+  }
+
+  .tariff-timeline-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.5rem;
+  }
+
+  .tariff-timeline-row > strong {
+    width: 100cqi;
+    padding-right: 0;
+  }
+
+  .tariff-timeline-track {
+    margin-top: 0;
+  }
+}
+
+@media (forced-colors: active) {
+  .tariff-timeline-track .is-version {
+    border-block: 0.25rem solid CanvasText;
+  }
+
+  .tariff-timeline-track .is-gap {
+    border: 1px dashed CanvasText;
+  }
+}

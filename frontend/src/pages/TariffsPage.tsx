@@ -3,6 +3,7 @@ import { useEffect, useEffectEvent, useLayoutEffect, useMemo, useRef, useState, 
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { ConfirmDialog, useConfirmDialog } from '../components/ConfirmDialog'
 import { TariffOverview } from '../features/tariffs/TariffOverview'
+import { TariffTimeline } from '../features/tariffs/TariffTimeline'
 import { TariffDetailPane } from '../features/tariffs/TariffDetailPane'
 import { DetailPane } from '../components/DetailPane'
 import { useTariffCrud } from '../features/tariffs/useTariffCrud'
@@ -143,7 +144,7 @@ export function TariffsPage() {
     // to the control or row that opened it.
     const focusPaneTitle = useRef(false)
     const listRef = useRef<HTMLDivElement>(null)
-    const returnFocusTo = useRef<typeof selected>(null)
+    const returnFocusTo = useRef<(NonNullable<typeof selected> & { trigger?: HTMLElement }) | null>(null)
     const returnFocusAction = useRef<string | null>(null)
     // Raised while the page navigates on its own account, which the unsaved-
     // input guard must not ask about.
@@ -287,8 +288,8 @@ export function TariffsPage() {
     })
 
     // Switching tariff or version, or leaving the pane, asks first when a form has unsaved input.
-    const showVersion = (series: TariffSeries, versionId: string, fromOverview = false) => guard.run(() => {
-        if (fromOverview) returnFocusTo.current = { seriesKey: seriesKeyOf(series), versionId }
+    const openFromList = (series: TariffSeries, versionId: string, trigger?: HTMLElement) => guard.run(() => {
+        returnFocusTo.current = { seriesKey: seriesKeyOf(series), versionId, trigger }
         resetEditing()
         select(series, versionId)
     })
@@ -364,14 +365,16 @@ export function TariffsPage() {
             return
         }
         if (!paneOpen && returnFocusTo.current) {
-            const { seriesKey, versionId } = returnFocusTo.current
+            const { seriesKey, versionId, trigger } = returnFocusTo.current
             returnFocusTo.current = null
             returnFocusAction.current = null
             const list = listRef.current
             const row = list?.querySelector<HTMLElement>(`[data-series-key="${CSS.escape(seriesKey)}"]`)
-            const folded = row?.closest('details:not([open])')
-            const change = row?.querySelector<HTMLElement>(`[data-change-key="${CSS.escape(versionId)}"]`)
-            const target = folded?.querySelector('summary') ?? change ?? row?.querySelector<HTMLElement>('.tariff-select')
+            const timeline = trigger?.isConnected ? trigger : trigger && list?.querySelector<HTMLElement>('.tariff-timeline > summary')
+            const opener = timeline ?? row?.querySelector<HTMLElement>(`[data-change-key="${CSS.escape(versionId)}"]`)
+                ?? row?.querySelector<HTMLElement>('.tariff-select')
+            const folded = opener?.closest('details:not([open])')
+            const target = folded?.querySelector('summary') ?? opener
             if (target) return returnToOpener(target, list)
             list?.focus()
             return
@@ -379,7 +382,8 @@ export function TariffsPage() {
         if (editor === null && returnFocusAction.current) {
             const control = document.querySelector<HTMLElement>(`[data-action-key="${CSS.escape(returnFocusAction.current)}"]`)
             returnFocusAction.current = null
-            ;(control ?? paneTitleRef.current)?.focus()
+            const target = control ?? paneTitleRef.current
+            target?.focus()
         }
     }, [paneOpen, selected, editor, location.key])
 
@@ -515,12 +519,23 @@ export function TariffsPage() {
                             {tariffs.length === 0 ? (
                                 <TariffEmptyState onOpenCreateTariff={createTariff} readOnly={readOnly} />
                             ) : (
-                                <TariffOverview
-                                    groups={overview}
-                                    settings={settings}
-                                    selected={selected}
-                                    onOpenDetail={(series, versionId) => showVersion(series, versionId, true)}
-                                />
+                                <>
+                                    {selectedZev && (
+                                        <TariffTimeline
+                                            key={`${scopeKey}|${selectedZev.billing_interval}`}
+                                            series={allSeries}
+                                            interval={selectedZev.billing_interval}
+                                            settings={settings}
+                                            onOpenDetail={openFromList}
+                                        />
+                                    )}
+                                    <TariffOverview
+                                        groups={overview}
+                                        settings={settings}
+                                        selected={selected}
+                                        onOpenDetail={openFromList}
+                                    />
+                                </>
                             )}
                         </div>
 
@@ -539,7 +554,7 @@ export function TariffsPage() {
                                 allSeries={allSeries}
                                 settings={settings}
                                 shownVersionId={shownVersionId}
-                                onShowVersion={(versionId) => showVersion(openSeries, versionId)}
+                                onShowVersion={(versionId) => guard.run(() => select(openSeries, versionId))}
                                 onClose={escapePane}
                                 onEditTariff={(version, actionKey) => beginEditing(actionKey, () => startTariffEdit(version))}
                                 onOpenCreatePeriod={(versionId, actionKey, seed) => beginEditing(actionKey, () => openCreatePeriod(versionId, seed))}
