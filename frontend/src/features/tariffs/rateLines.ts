@@ -223,8 +223,13 @@ export function nextChange(current: RateLine[], planned: RateLine[]): NextChange
     return { kind: 'prices', prices: prices.join(' / '), unit: planned[0].unit }
 }
 
+type RatePeriod = Pick<TariffPeriod, 'price_chf_per_kwh'> & Partial<Pick<TariffPeriod, 'percentage'>>
+type TariffRateInput = Pick<TariffVersion, 'fixed_price_chf'>
+    & Partial<Pick<TariffVersion, 'dynamic_source' | 'dynamic_price_summary' | 'percentage_base_summary'>>
+    & { periods: readonly RatePeriod[] }
+
 /** A multi-band row sorts by its lowest CHF rate; unknown prices stay last. */
-export function lowestTariffRate(tariff: Pick<TariffVersion, 'fixed_price_chf' | 'dynamic_source' | 'dynamic_price_summary' | 'percentage_base_summary'> & { periods: readonly Pick<TariffVersion['periods'][number], 'price_chf_per_kwh' | 'percentage'>[] }): number | null {
+export function lowestTariffRate(tariff: TariffRateInput): number | null {
     if (tariff.dynamic_source) {
         const average = tariff.dynamic_price_summary?.average_chf_per_kwh
         return average == null ? null : Number(average)

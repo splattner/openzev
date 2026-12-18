@@ -40,6 +40,16 @@ jobs:
             - name: Install dependencies
               run: npm ci
 
+            - name: Check generated API types
+              run: |
+                  expected=$(mktemp -d)
+                  cp -R src/types/generated/openapi "$expected/"
+                  npm run generate:api-types
+                  if ! diff -ru "$expected/openapi" src/types/generated/openapi; then
+                    echo "::error::Run npm run generate:api-types from frontend and commit the result."
+                    exit 1
+                  fi
+
             - name: Run lint
               run: npm run lint
 

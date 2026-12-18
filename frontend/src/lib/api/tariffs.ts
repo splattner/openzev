@@ -9,13 +9,16 @@ import type {
   TariffInput,
   TariffPeriod,
   TariffPeriodInput,
+  TariffPeriodUpdateInput,
   TariffProgression,
   TariffProgressionEnergyType,
   TariffSeries,
+  TariffUpdateInput,
   TariffVersionInput,
+  VseTariffImportApplyInput,
   VseTariffImportPreview,
+  VseTariffImportPreviewInput,
   VseTariffImportResult,
-  VseTariffImportSelection,
 } from '../../types/api'
 import { api } from './client'
 import { fetchAllPages } from './pagination'
@@ -78,7 +81,7 @@ export async function createTariff(payload: TariffInput): Promise<Tariff> {
   return data
 }
 
-export async function updateTariff(id: string, payload: Partial<TariffInput>): Promise<Tariff> {
+export async function updateTariff(id: string, payload: TariffUpdateInput): Promise<Tariff> {
   const { data } = await api.patch<Tariff>(`/tariffs/tariffs/${id}/`, payload)
   return data
 }
@@ -92,7 +95,7 @@ export async function createTariffPeriod(payload: TariffPeriodInput): Promise<Ta
   return data
 }
 
-export async function updateTariffPeriod(id: string, payload: Partial<TariffPeriodInput>): Promise<TariffPeriod> {
+export async function updateTariffPeriod(id: string, payload: TariffPeriodUpdateInput): Promise<TariffPeriod> {
   const { data } = await api.patch<TariffPeriod>(`/tariffs/periods/${id}/`, payload)
   return data
 }
@@ -201,10 +204,7 @@ export async function deleteDynamicTariffSource(id: string, confirmation: string
  * it would do — nothing is written. Omitting `url` uses the address stored on
  * the ZEV.
  */
-export async function previewVseTariffImport(payload: {
-  zev: string
-  url?: string
-}): Promise<VseTariffImportPreview> {
+export async function previewVseTariffImport(payload: VseTariffImportPreviewInput): Promise<VseTariffImportPreview> {
   const { data } = await api.post<VseTariffImportPreview>('/tariffs/imports/vse/preview/', payload)
   return data
 }
@@ -215,13 +215,7 @@ export async function previewVseTariffImport(payload: {
  * document and refuses the write if `document_digest` no longer matches what
  * the preview showed.
  */
-export async function applyVseTariffImport(payload: {
-  zev: string
-  url?: string
-  selections: VseTariffImportSelection[]
-  document_digest: string
-  remember_url?: boolean
-}): Promise<VseTariffImportResult> {
+export async function applyVseTariffImport(payload: VseTariffImportApplyInput): Promise<VseTariffImportResult> {
   const { data } = await api.post<VseTariffImportResult>('/tariffs/imports/vse/apply/', payload)
   return data
 }

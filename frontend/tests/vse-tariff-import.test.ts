@@ -32,7 +32,7 @@ function candidate(overrides: Partial<VseTariffCandidate> = {}): VseTariffCandid
         valid_to: '2027-12-31',
         notes: '',
         periods: [
-            { period_type: 'flat', price_chf_per_kwh: '0.10600', time_from: null, time_to: null, weekdays: '' },
+            { period_type: 'flat', price_chf_per_kwh: '0.10600', time_from: null, time_to: null, weekdays: '', months: '' },
         ],
         source_tariff_name: 'Netznutzung Basis',
         source_tariff_type: 'grid',
@@ -43,7 +43,9 @@ function candidate(overrides: Partial<VseTariffCandidate> = {}): VseTariffCandid
         series_name: 'Netznutzung Basis (Arbeitspreis)',
         status: 'new',
         detail: 'Creates a new tariff.',
+        detail_diagnostic: null,
         warnings: [],
+        warning_diagnostics: [],
         recommended: true,
         effective_valid_to: '2027-12-31',
         ...overrides,

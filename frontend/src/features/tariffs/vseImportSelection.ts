@@ -1,5 +1,5 @@
 import { formatChfAmount } from '../../lib/numbers'
-import type { VseTariffCandidate } from '../../types/api'
+import type { VseTariffCandidate, VseTariffImportSelection } from '../../types/api'
 
 /**
  * Selection rules for the tariff import wizard.
@@ -86,7 +86,7 @@ export function defaultBillingModes(candidates: VseTariffCandidate[]): Record<st
 export function selectionFor(
     candidate: VseTariffCandidate,
     chosen: string | undefined,
-): { key: string; billing_mode?: string } {
+): VseTariffImportSelection {
     return chosen && chosen !== candidate.billing_mode
         ? { key: candidate.key, billing_mode: chosen }
         : { key: candidate.key }

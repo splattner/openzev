@@ -8,6 +8,7 @@
   },
   "scripts": {
     "dev": "vite",
+    "generate:api-types": "openapi-ts",
     "build": "node node_modules/typescript-native/bin/tsc -b && vite build",
     "lint": "eslint .",
     "test:unit": "vitest run",
@@ -46,6 +47,7 @@
   },
   "devDependencies": {
     "@eslint/js": "^10.0.0",
+    "@hey-api/openapi-ts": "0.99.0",
     "@playwright/test": "^1.58.2",
     "@types/node": "^26.0.0",
     "@types/react": "^19.2.14",

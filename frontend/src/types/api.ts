@@ -1,3 +1,5 @@
+import type * as OpenApi from './generated/openapi/types.gen'
+
 /** Platform role: an administrator, or not. Access to a community comes from `memberships` (#761). */
 export type UserRole = 'admin' | 'user'
 
@@ -1150,85 +1152,11 @@ export interface DataQualityStatusResponse {
     metering_points: MeteringPointDataQuality[]
 }
 
-export type TariffBillingMode = 'energy' | 'percentage_of_energy' | 'monthly_fee' | 'yearly_fee' | 'per_metering_point_monthly_fee' | 'per_metering_point_yearly_fee' | 'shared_monthly_fee' | 'shared_yearly_fee'
-
-export interface DynamicPriceSummary {
-    status: 'complete' | 'partial' | 'unavailable'
-    /** Includes the quarter's premium for a statutory premium tariff. */
-    average_chf_per_kwh: string | null
-    reference_from: string | null
-    reference_to: string | null
-    /** Statutory premium tariffs only: the Zurich quarter the window lies in, `"2027-Q1"`. */
-    quarter?: string | null
-    /** Statutory premium tariffs only: that quarter's premium, whenever there is an average. */
-    premium_chf_per_kwh?: string | null
-}
-
-export interface Tariff {
-    id: string
-    zev: string
-    name: string
-    category: 'energy' | 'grid_fees' | 'levies' | 'metering'
-    billing_mode: TariffBillingMode
-    energy_type?: 'local' | 'grid' | 'feed_in' | null
-    fixed_price_chf?: string | null
-    split_key: 'equal' | 'weight'
-    valid_from: string
-    valid_to?: string | null
-    notes?: string
-    /** Written by the Art. 7b importer; blank for tariffs entered by hand. */
-    source_component?: 'base' | 'energy' | ''
-    source_series_name?: string
-    /** Set when this tariff is priced from a fetched series instead of bands. */
-    dynamic_source?: string | null
-    /** Floor or statutory minimum for a dynamic feed-in tariff. */
-    minimum_price_chf_per_kwh?: string | null
-    feed_in_pricing_mode?: 'floor' | 'statutory_premium'
-    rmp_source?: string | null
-    /** Feed-in energy only: `add_on` (e.g. HKN) credits beside the base remuneration. */
-    feed_in_role?: FeedInRole
-    feed_in_settlement_confirmed?: boolean
-    /** Bounded, duration-weighted display summary for the fetched series. */
-    dynamic_price_summary?: DynamicPriceSummary | null
-    /** Shared document/display grid base at today clamped to this version's validity. */
-    percentage_base_summary?: {
-        price_chf_per_kwh: string | null
-        dynamic_status: 'complete' | 'partial' | 'unavailable' | null
-        reference_date: string
-    } | null
-}
-
-export interface TariffInput {
-    zev: string
-    name: string
-    category: 'energy' | 'grid_fees' | 'levies' | 'metering'
-    billing_mode: TariffBillingMode
-    energy_type?: 'local' | 'grid' | 'feed_in' | null
-    fixed_price_chf?: string | null
-    /**
-     * Create-only, percentage-of-energy mode only: creates one flat band in
-     * the same request. Ignored (and rejected) on update — bands are managed
-     * from the tariff's own drawer once it exists.
-     */
-    initial_percentage?: string | null
-    /**
-     * Create-only, static `energy` tariff only: the tariff's bands, written
-     * with it in one transaction (all or nothing). A 400 names the failing
-     * band by its index: `{ initial_periods: [{}, { price_chf_per_kwh: [...] }] }`.
-     * Sent for a percentage, fee or dynamic tariff, or on update, it is rejected.
-     */
-    initial_periods?: InitialTariffPeriodInput[]
-    split_key?: 'equal' | 'weight'
-    valid_from: string
-    valid_to?: string | null
-    notes?: string
-    dynamic_source?: string | null
-    minimum_price_chf_per_kwh?: string | null
-    feed_in_pricing_mode?: 'floor' | 'statutory_premium'
-    rmp_source?: string | null
-    feed_in_role?: FeedInRole
-    feed_in_settlement_confirmed?: boolean
-}
+export type Tariff = OpenApi.Tariff
+export type TariffBillingMode = Tariff['billing_mode']
+export type DynamicPriceSummary = OpenApi.DynamicPriceSummary
+export type TariffInput = OpenApi.TariffsTariffsCreateData['body']
+export type TariffUpdateInput = NonNullable<OpenApi.TariffsTariffsPartialUpdateData['body']>
 
 /**
  * The VSE tariff types a dynamic price source can be fetched as. `integrated`
@@ -1242,7 +1170,7 @@ export type DynamicTariffType =
 export type DynamicApiVersion = 'v1_0_5' | 'v2_0_0' | 'bfe_rmp' | 'bfe_market_price'
 
 /** Whether a feed-in tariff pays the base remuneration or adds to it. */
-export type FeedInRole = 'base' | 'add_on'
+export type FeedInRole = Tariff['feed_in_role']
 
 /** The technology column a BFE reference-market-price source reads. */
 export type BfeRmpTechnology = 'pv' | 'wasserkraft' | 'windenergie' | 'biomasse'
@@ -1335,58 +1263,11 @@ export interface DynamicSourceFetchResult {
     queued_at: string
 }
 
-/**
- * `flat` prices every hour; `high`/`low` are the HT/NT pair a Swiss tariff
- * traditionally has and that the contract PDF and price chart name; `band` is
- * a tariff with three or more prices, whose bands the standard does not name.
- */
-export type TariffPeriodType = 'flat' | 'high' | 'low' | 'band'
-
-export interface TariffPeriod {
-    id: string
-    tariff: string
-    period_type: TariffPeriodType
-    /** Name for a `band`; blank falls back to its time window. */
-    label?: string
-    /** Required on a band of an energy tariff; null on a percentage tariff. */
-    price_chf_per_kwh: string | null
-    /** Required on a band of a percentage-of-energy tariff; null otherwise. */
-    percentage?: string | null
-    time_from?: string | null
-    time_to?: string | null
-    weekdays?: string
-    /** Comma-separated month numbers 1-12; blank means every month. */
-    months?: string
-}
-
-/** One version of a tariff, as returned nested inside a series. */
-export interface TariffVersion extends Tariff {
-    periods: TariffPeriod[]
-}
-
-/** An uncovered stretch between two versions. Both bounds inclusive. */
-export interface TariffGap {
-    start: string
-    end: string
-}
-
-/**
- * Every tariff in a ZEV sharing a name, treated as versions of one tariff. The
- * identity fields are invariant across versions, so they live on the series.
- */
-export interface TariffSeries {
-    zev: string
-    name: string
-    category: Tariff['category']
-    billing_mode: TariffBillingMode
-    energy_type?: Tariff['energy_type']
-    version_count: number
-    /** `null` when today falls in a gap, or the tariff has been retired. */
-    active_version_id: string | null
-    gaps: TariffGap[]
-    /** Newest first. */
-    versions: TariffVersion[]
-}
+export type TariffPeriod = OpenApi.TariffPeriod
+export type TariffPeriodType = TariffPeriod['period_type']
+export type TariffSeries = OpenApi.TariffSeries
+export type TariffVersion = TariffSeries['versions'][number]
+export type TariffGap = TariffSeries['gaps'][number]
 
 /** How the ZEV treats VAT; it decides whether a progression has a gross value. */
 export type TariffProgressionVatMode = 'not_registered' | 'registered' | 'inclusive'
@@ -1491,21 +1372,9 @@ export interface TariffVersionInput {
     periods?: Array<Omit<TariffPeriodInput, 'tariff'>>
 }
 
-export interface TariffPeriodInput extends InitialTariffPeriodInput {
-    tariff: string
-}
-
-/** A band sent along with a new tariff: a `TariffPeriodInput` without the tariff it will belong to. */
-export interface InitialTariffPeriodInput {
-    period_type: TariffPeriodType
-    label?: string
-    price_chf_per_kwh?: string | null
-    percentage?: string | null
-    time_from?: string | null
-    time_to?: string | null
-    weekdays?: string
-    months?: string
-}
+export type TariffPeriodInput = OpenApi.TariffsPeriodsCreateData['body']
+export type TariffPeriodUpdateInput = NonNullable<OpenApi.TariffsPeriodsPartialUpdateData['body']>
+export type InitialTariffPeriodInput = NonNullable<TariffInput['initial_periods']>[number]
 
 export interface GridOperator {
     id: number
@@ -2692,89 +2561,15 @@ export interface FeasibilityPrefill {
     internal_energy_price_chf_per_kwh: string | null
 }
 
-/**
- * VSE/AES tariff import (Art. 7b StromVV).
- *
- * A candidate is a tariff the import *would* create — it carries the status it
- * would have against this ZEV's existing tariffs, plus everything that could
- * not be represented, so the user decides before anything is written.
- */
-export interface VseTariffPeriodPreview {
-    period_type: TariffPeriodType
-    label: string
-    price_chf_per_kwh: string
-    time_from: string | null
-    time_to: string | null
-    weekdays: string
-    months: string
-}
-
-export type VseTariffCandidateStatus = 'new' | 'new_version' | 'duplicate' | 'conflict' | 'unsupported'
-
-export interface VseTariffCandidate {
-    key: string
-    name: string
-    category: 'energy' | 'grid_fees' | 'levies' | 'metering'
-    billing_mode: string
-    /** Modes the user may pick instead; empty when there is nothing to choose. */
-    billing_mode_options: string[]
-    energy_type: string | null
-    fixed_price_chf: string | null
-    valid_from: string
-    valid_to: string | null
-    notes: string
-    periods: VseTariffPeriodPreview[]
-    source_tariff_name: string
-    source_tariff_type: string
-    source_customer_type: string
-    source_voltage_level: number | null
-    standard_basegroup: boolean
-    /** Set only for a dynamic-tariff candidate: the URL its price would be
-     *  fetched from. Blank for every static candidate. */
-    dynamic_url: string
-    /** Name the created tariff takes; differs from `name` when the series was
-     *  matched on provenance and has been renamed since. */
-    series_name: string
-    status: VseTariffCandidateStatus
-    detail: string
-    detail_diagnostic?: ApiDiagnostic | null
-    warnings: string[]
-    warning_diagnostics?: Array<ApiDiagnostic | null>
-    recommended: boolean
-    effective_valid_to: string | null
-}
-
-export interface VseTariffImportPreview {
-    dso_name: string
-    dso_number: number | null
-    source_url: string
-    document_digest: string
-    candidates: VseTariffCandidate[]
-    errors: Array<{ tariff: string; error: string; error_diagnostic?: ApiDiagnostic | null }>
-}
-
-/** One ticked preview row, with the user's answer to how it should be billed. */
-export interface VseTariffImportSelection {
-    key: string
-    billing_mode?: string
-    dynamic_tariff_name?: string
-}
-
-export interface VseTariffImportResult {
-    created: Array<{
-        name: string
-        category: string
-        billing_mode: string
-        valid_from: string
-        valid_to: string | null
-        /** Whether this tariff was linked to a dynamic price source. */
-        dynamic: boolean
-        dynamic_source_warnings: string[]
-        dynamic_source_warning_diagnostics?: Array<ApiDiagnostic | null>
-    }>
-    skipped: Array<{ name: string; reason: string; reason_diagnostic?: ApiDiagnostic | null }>
-    errors: Array<{ name: string; error: string; error_diagnostic?: ApiDiagnostic | null }>
-}
+// VSE/AES tariff import (Art. 7b StromVV).
+export type VseTariffImportPreviewInput = OpenApi.TariffsImportsVsePreviewCreateData['body']
+export type VseTariffImportApplyInput = OpenApi.TariffsImportsVseApplyCreateData['body']
+export type VseTariffImportPreview = OpenApi.TariffsImportsVsePreviewCreateResponse
+export type VseTariffImportResult = OpenApi.TariffsImportsVseApplyCreateResponse
+export type VseTariffImportSelection = VseTariffImportApplyInput['selections'][number]
+export type VseTariffCandidate = VseTariffImportPreview['candidates'][number]
+export type VseTariffCandidateStatus = VseTariffCandidate['status']
+export type VseTariffPeriodPreview = VseTariffCandidate['periods'][number]
 
 export type TransferSectionName = 'zev' | 'participants' | 'metering_points' | 'tariffs' | 'charges' | 'readings' | 'supplementary_data' | 'invoices' | 'invoice_pdfs' | 'delivered_documents'
 

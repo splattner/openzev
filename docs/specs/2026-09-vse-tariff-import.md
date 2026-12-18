@@ -578,72 +578,19 @@ hint. Also carried by `lib/zevForm.ts` (default `''` and the mapper).
 
 ### TypeScript types
 
-**File:** `frontend/src/types/api.ts`
+The [OpenAPI snapshot](../../backend/openapi.yaml) defines the preview and apply
+payloads ([ADR 0056](../adr/0056-generate-api-contract-from-drf.md)).
+`VseTariffImportPreviewInput` and `VseTariffImportApplyInput` describe the two
+JSON requests. The corresponding responses are `VseTariffImportPreview` and
+`VseTariffImportResult`. The candidate, status, period preview, and selection
+types come from those same response and request definitions.
 
-```typescript
-interface VseTariffPeriodPreview {
-    period_type: 'flat' | 'high' | 'low'
-    price_chf_per_kwh: string
-    time_from: string | null
-    time_to: string | null
-    weekdays: string
-}
+The generated preview period includes `months` and has no label. Import
+diagnostics are present in the responses. A diagnostic is `null` when the
+message has no code for the UI. The apply request needs at least one selection.
+It returns 201 when it creates tariffs and 200 when it creates none.
 
-type VseTariffCandidateStatus = 'new' | 'new_version' | 'duplicate' | 'conflict' | 'unsupported'
-
-interface VseTariffCandidate {
-    key: string
-    name: string
-    category: 'energy' | 'grid_fees' | 'levies' | 'metering'
-    billing_mode: string
-    billing_mode_options: string[]
-    energy_type: string | null
-    fixed_price_chf: string | null
-    valid_from: string
-    valid_to: string | null
-    notes: string
-    periods: VseTariffPeriodPreview[]
-    source_tariff_name: string
-    source_tariff_type: string
-    source_customer_type: string
-    source_voltage_level: number | null
-    standard_basegroup: boolean
-    /** Where the row lands; differs from `name` for a renamed series (§8). */
-    series_name: string
-    status: VseTariffCandidateStatus
-    detail: string
-    warnings: string[]
-    recommended: boolean
-    effective_valid_to: string | null
-}
-
-interface VseTariffImportPreview {
-    dso_name: string
-    dso_number: number | null
-    source_url: string
-    document_digest: string
-    candidates: VseTariffCandidate[]
-    errors: Array<{ tariff: string; error: string }>
-}
-
-interface VseTariffImportSelection {
-    key: string
-    billing_mode?: string
-    dynamic_tariff_name?: string
-}
-
-interface VseTariffImportResult {
-    created: Array<{
-        name: string; category: string; billing_mode: string
-        valid_from: string; valid_to: string | null
-        dynamic: boolean; dynamic_source_warnings: string[]
-    }>
-    skipped: Array<{ name: string; reason: string }>
-    errors: Array<{ name: string; error: string }>
-}
-```
-
-`Zev` and `ZevInput` gain `tariff_source_url?: string`.
+`Zev` and `ZevInput` expose `tariff_source_url?: string`.
 
 ### API client functions
 
