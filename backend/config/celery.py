@@ -7,6 +7,7 @@ from django.conf import settings
 
 from .log_context import LogContext, account_id, code_name, correlation_key, current_context
 from .logging import Event
+from .workload_metrics import record_attempt
 
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "config.settings")
 app = Celery("openzev")
@@ -73,6 +74,12 @@ def bind_task_context(task, task_id, kwargs, **options):
     )
     # The request belongs to this invocation, including nested eager tasks.
     request._log_context_token = current_context.set(context)
+
+
+@signals.task_postrun.connect
+def count_task_attempt(task, state=None, **kwargs):
+    # Failure and retry signals describe the same attempt as task_postrun.
+    record_attempt(task, state)
 
 
 @signals.task_postrun.connect

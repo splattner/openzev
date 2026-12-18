@@ -1,14 +1,14 @@
 # Feature Spec: Operational logging and the metrics boundary
 
 - Spec ID: SPEC-2026-observability-logging-and-metrics
-- Status: In Progress
+- Status: Completed
 - Scope: Major
 - Type: Change
 - Owners: Core maintainers
 - Created: 2026-12-12
 - Target Release: Phased
 - Related Issues: [#724](https://github.com/splattner/openzev/issues/724)
-- Related ADRs: 0008, 0010, [0051](../adr/0051-operational-logs-and-metrics-boundary.md), [0052](../adr/0052-ecs-json-lines.md), [0053](../adr/0053-instance-metrics-exporter.md)
+- Related ADRs: 0008, 0010, [0051](../adr/0051-operational-logs-and-metrics-boundary.md), [0052](../adr/0052-ecs-json-lines.md), [0053](../adr/0053-instance-metrics-exporter.md), [0054](../adr/0054-workload-metrics.md)
 - Impacted Areas: backend, async jobs, infra, docs
 
 ## 1. Problem and outcome
@@ -131,7 +131,7 @@ Collect one aggregate query per model on each scrape. Construct all status
 labels from model choices, include zeroes for absent states and omit unknown
 values. Never emit stored text, identifiers, URLs, headers, exception details
 or broker names. Collect worker and default queue gauges once per scrape.
-Keep HTTP, throttle and task counters and Beat activity for phase 2b.
+See §7.3 for local workload metrics.
 
 ### 7.1 Metric contract
 
@@ -152,7 +152,7 @@ exporter's collection worker. The following gauges span all communities.
 | `openzev_import_error_entries_last_24h` | Sum of stored `errors` array lengths in the window. Includes CSV truncation notices. Excludes warnings and separate SDAT issues |
 | `openzev_audit_events_last_hour{status}` | `AuditEvent` counts since scrape time minus one hour by `started`, `queued`, `success`, `failed`, `denied` |
 | `openzev_celery_workers_responding`, `openzev_celery_queue_depth` | Ping replies and messages waiting across the default Redis/Valkey queue's priority buckets from `config.broker_health.probe_celery` |
-| `openzev_metrics_collection_success{collector}` | 1 if collection succeeded, 0 otherwise, separately for `database`, `workers_responding` and `queue_depth` |
+| `openzev_metrics_collection_success{collector}` | 1 if collection succeeded, 0 otherwise, for `database`, `workers_responding`, `queue_depth` and, on combined web targets, `workload` |
 
 Compute source age and the audit failure fraction in PromQL. The fraction
 is undefined when there are no successes or failures.
@@ -185,8 +185,10 @@ The backend and fullstack images expose only web ports. `docker/start-web.sh`
 migrates before starting web processes. With metrics enabled, it also starts
 the exporter. The foreground web command controls container lifetime in both
 modes. An exporter bind failure or optional worker exit leaves the site up.
-The wrapper forwards shutdown and reaps children. Worker, beat and standalone
-commands bypass it. The standalone listener closes on SIGTERM or interrupt.
+The wrapper forwards shutdown and reaps children. Both the default `web`
+command and direct invocations of the original web scripts run migrations.
+The bundled Celery worker and Beat commands skip migrations. Other command
+overrides pass through. The standalone listener closes on SIGTERM or interrupt.
 
 Helm `metrics.enabled` defaults to false. Use one `Recreate` Deployment with
 TCP probes and a ClusterIP Service. Apply `metrics.port`, `metrics.portName`
@@ -197,6 +199,49 @@ and logging. Require an explicit choice for the ingress NetworkPolicy when
 enabling metrics. Support namespace and optional pod selection. ServiceMonitor
 discovery defaults off with a 30s interval. See the [chart guide](../../charts/openzev/README.md#private-prometheus-metrics)
 and [ADR 0053](../adr/0053-instance-metrics-exporter.md).
+
+### 7.3 Workload metrics (phase 2b)
+
+Each backend, worker and Beat replica has its own counters. No path, query,
+header, token prefix, IP, task argument, account, tenant or process ID may
+be a label. Only observed combinations are present. A recording exception
+emits a safe diagnostic and leaves application behavior unchanged.
+
+| Series | Semantics |
+|---|---|
+| `openzev_http_request_duration_seconds{method,status,view}` | Outer middleware duration until Django returns a response, including handled errors and excluding streaming body transfer. Use `_count` for request volume. Boundaries in seconds are 0.01, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30 and +Inf. |
+| `openzev_throttle_rejections_total{scope}` | Count each DRF throttle failure for a configured scope before DRF combines decisions. One request can exhaust multiple budgets. Cache errors and other 429 responses do not increment this counter. |
+| `openzev_celery_task_attempts_total{task,outcome}` | From `task_postrun` alone, count one attempt per registered task with outcome `success`, `failure` or `retry`. A retry followed by success counts once in each category. A killed process may miss postrun. |
+| `openzev_celery_beat_last_tick_timestamp_seconds` | Unix time after the database scheduler returns from a tick, including an idle tick. Omit until the first completion. Use the most recent writer. This measures scheduler activity, not delivery. |
+
+Use the same HTTP method allowlist as logging with fallback `OTHER`.
+Use decimal status 100–599 or `other`. Read Django's resolved view name,
+using `unresolved` on an early response, unmatched path or unsafe name.
+View and task names must pass the log context's code-name check.
+
+Set `PROMETHEUS_MULTIPROC_DIR` before Python starts. Use the client's mmap
+storage with unregistered instruments and a fresh registry per scrape.
+Retain exited child counters until the writer restarts. Never share a
+directory across replicas. Serialize first writes and reserve 1 MiB for
+new series to avoid exhausting the memory-backed filesystem. A writer
+holds a lock for its lifetime. Failed setup disables instrumentation
+before application startup. A recording error invalidates the marker
+and logs once per process. Without an active writer, workload-only
+scrapes return 503 and the combined exporter reports `workload` failure.
+Both readers use the route checks in §7.2. Workload-only listeners merge
+local files directly. Only the instance exporter spawns a collection process.
+
+- In Compose, require both `METRICS_ENABLED` and `METRICS_WORKLOADS_ENABLED`.
+  Each writer uses a private directory in shared memory. The web listener
+  includes its own workload readings. Worker and Beat listeners read only
+  local files. Foreground exits and termination stop the reader.
+- In Helm, `metrics.workloads.enabled` requires `metrics.enabled`. Only the
+  existing instance exporter queries the database and broker. A sidecar
+  per workload reads a bounded memory-backed `emptyDir` without Django setup.
+  The headless Service and optional ServiceMonitor discover every pod.
+  With the chart policy enabled, require `backendIngressFrom` in a separate
+  HTTP policy selecting only backend pods.
+  See [ADR 0054](../adr/0054-workload-metrics.md).
 
 ## 8. Regression coverage
 
@@ -216,3 +261,10 @@ LoadBalancer backend. `scripts/check-production-images.py` exercises the
 disabled listener, both web images, the standalone command, peer scrapes,
 the public ports, bind conflicts, child exits and shutdown. It checks fresh,
 queued, drained and unreachable Valkey states with a real worker.
+
+`config/test_workload_metrics.py` verifies merged samples from separate
+interpreters, label privacy, eager retries and recording failures. The image
+checks exercise real retries, Beat activity, the combined web listener,
+a read-only reader across writer restarts, legacy startup, failed cleanup
+and storage pressure under worker churn. Helm render checks cover discovery,
+policy selectors, long Service names and custom commands.

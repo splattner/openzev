@@ -38,6 +38,7 @@ def fingerprint(key):
 def ecs_records(container, private_ids=()):
     output = logs(container)
     assert CANARY not in output, f"Secret leaked by {container}"
+    assert "metrics-record-failed" not in output, f"Workload instrumentation failed in {container}"
     assert all(key not in output for key in private_ids), f"Client ID leaked by {container}"
     # Startup commands can also write ordinary text.
     records = [json.loads(line) for line in output.splitlines() if line.startswith("{")]
@@ -136,12 +137,12 @@ with HTTPServer(('127.0.0.1', 8000), Truncated) as server:
         raise AssertionError("Expected a truncated HTTP response")
 
 
-def check_metrics(network, name, port=9100, path="/metrics"):
+def check_metrics(network, name, port=9100, path="/metrics", role="instance"):
     # Scrape from a peer on the private network. No host mapping, even in tests.
     assert f"{port}/tcp" not in docker("port", name)
     readings = docker(
         "run", "--rm", "--network", network, "-v", f"{ROOT / 'scripts/metrics_probe.py'}:/metrics_probe.py:ro",
-        "openzev-smoke-backend", "python", "/metrics_probe.py", f"http://{name}:{port}", path, CANARY,
+        "openzev-smoke-backend", "python", "/metrics_probe.py", f"http://{name}:{port}", path, CANARY, role,
     )
     assert CANARY not in logs(name)
     return json.loads(readings)
@@ -168,7 +169,67 @@ while Path(f"/proc/{pid}").exists():
     assert request(name, "/api/v1/auth/token/")[0] == 405, logs(name)
 
 
+def check_writer_startup():
+    image = "openzev-smoke-backend"
+    # The original web invocation must still migrate a fresh database.
+    docker("run", "--rm", "-e", "DEBUG=True", "-e", "SECRET_KEY=smoke", "-e", "DATABASE_URL=sqlite:////tmp/test.db",
+           image, "/start-web.sh", "python", "manage.py", "migrate", "--check")
+    for capacity in (64, 2):
+        print(docker("run", "--rm", "--tmpfs", f"/run/openzev-metrics:rw,size={capacity}m,mode=1777",
+                     "-e", "PROMETHEUS_MULTIPROC_DIR=/run/openzev-metrics",
+                     "-v", f"{ROOT / 'scripts/workload_storage_probe.py'}:/app/workload_storage_probe.py:ro",
+                     "--entrypoint", "/start-web.sh", image, "--workload", "python", "workload_storage_probe.py",
+                     str(capacity)))
+
+
+def start_reader(cleanup, prefix, network):
+    shards = docker("volume", "create", f"{prefix}-shards")
+    cleanup.callback(docker, "volume", "rm", shards)
+    mount = f"{shards}:/run/openzev-metrics"
+    directory = "PROMETHEUS_MULTIPROC_DIR=/run/openzev-metrics"
+    image = "openzev-smoke-backend"
+    docker("run", "--rm", "--user", "root", "-v", mount, image, "sh", "-c",
+           "chown 10001:10001 /run/openzev-metrics && touch /run/openzev-metrics/counter_123.db")
+    # Even failed cleanup must launch the application as the normal image user.
+    docker("run", "--rm", "-v", f"{mount}:ro", "-e", directory, "--entrypoint", "/start-web.sh",
+           image, "--workload", "sh", "-c", 'test "$(id -u)" = 10001 && test -z "$PROMETHEUS_MULTIPROC_DIR"')
+    sidecar = f"{prefix}-reader"
+    docker("run", "-d", "--name", sidecar, "--network", network, "-e", "METRICS_ENABLED=true",
+           "-e", directory, "-v", f"{mount}:ro", image, "python", "-m", "metrics_http")
+    cleanup.callback(docker, "rm", "-f", sidecar)
+    return sidecar, ["-v", mount, "-e", directory]
+
+
+def check_writer_restart(network, sidecar, mount):
+    # The same reader survives the writer. Stale counters must never look live.
+    scrape = ("from http.client import HTTPConnection; "
+              f"c = HTTPConnection('{sidecar}', 9100, timeout=10); c.request('GET', '/metrics'); r = c.getresponse(); ")
+    docker("exec", sidecar, "python", "-c", scrape + "assert r.status == 503")
+    docker("run", "--rm", "--network", network, *mount, "--entrypoint", "/start-web.sh", "openzev-smoke-backend",
+           "--workload", "python", "-c", scrape + "assert r.status == 200 and r.read() == b''")
+
+
+def start_celery(cleanup, image, name, role, options):
+    command = ["celery", "-A", "config", "--quiet", role]
+    flags = ["-e", "METRICS_ENABLED=true"]
+    if role == "worker":
+        command += ["--concurrency=1", f"--hostname={name}", "--include=logging_probe"]
+        flags += ["-v", f"{ROOT / 'scripts/logging_probe.py'}:/app/logging_probe.py:ro"]
+    docker("run", "-d", "--name", name, *options, *flags, f"openzev-smoke-{image}", *command)
+    cleanup.callback(docker, "rm", "-f", name)
+    deadline = time.monotonic() + 60
+    marker = "Worker ready" if role == "worker" else "Scheduler ready"
+    while marker not in logs(name):
+        assert docker("inspect", "-f", "{{.State.Running}}", name) == "true", logs(name)
+        assert time.monotonic() < deadline, f"{name} did not start:\n{logs(name)}"
+        time.sleep(0.5)
+    assert docker("exec", name, "id", "-u") == "10001"
+    assert docker("exec", name, "id", "-g") == "10001"
+    docker("exec", name, "sh", "-c", "test ! -w /app/config/settings.py")
+
+
 def main():
+    check_writer_startup()
     prefix = f"openzev-smoke-{uuid.uuid4().hex[:10]}"
     with ExitStack() as cleanup:
         network = docker("network", "create", prefix)
@@ -237,7 +298,7 @@ def main():
                 options += env_args
                 celery_options[component] = ["--network", network, "-v", f"{volume}:/app/media", *env_args]
                 if component == "backend":
-                    options += ["-e", "METRICS_ENABLED=true"]
+                    options += ["-e", "METRICS_ENABLED=true", "-e", "METRICS_WORKLOADS_ENABLED=true"]
                 else:
                     fullstack_options = options
             if component == "compose":
@@ -307,11 +368,11 @@ def main():
                            "import socket; s = socket.socket(); assert s.connect_ex(('127.0.0.1', 9100)) != 0")
                 else:
                     # Only the test producer creates a queue. Exercise a non-default priority.
-                    assert check_metrics(network, name) == {"workers_responding": 0, "queue_depth": 0}
+                    assert check_metrics(network, name, role="web") == {"workers_responding": 0, "queue_depth": 0}
                     pending = docker("exec", name, "python", "-c",
                                      "import django; django.setup(); from accounts.tasks import cleanup_expired_oauth_tokens; "
                                      "print(cleanup_expired_oauth_tokens.apply_async(priority=6).id)")
-                    assert check_metrics(network, name) == {"workers_responding": 0, "queue_depth": 1}
+                    assert check_metrics(network, name, role="web") == {"workers_responding": 0, "queue_depth": 1}
 
         # A proxy can serve the SPA at this URL. It must never return the ZIP.
         for name in containers:
@@ -322,34 +383,37 @@ def main():
 
         for image in ("backend", "fullstack"):
             worker = f"{prefix}-{image}-worker"
+            if image == "fullstack":
+                sidecar, mount = start_reader(cleanup, prefix, network)
             for role in ("worker", "beat"):
                 name = f"{prefix}-{image}-{role}"
-                command = ["celery", "-A", "config", "--quiet", role]
-                command += (["--concurrency=1", f"--hostname={worker}", "--include=logging_probe"] if role == "worker" else
-                            ["--scheduler", "django_celery_beat.schedulers:DatabaseScheduler"])
-                mount = ["-v", f"{ROOT / 'scripts/logging_probe.py'}:/app/logging_probe.py:ro"] if role == "worker" else []
-                docker("run", "-d", "--name", name, *celery_options[image], *mount, f"openzev-smoke-{image}", *command)
-                cleanup.callback(docker, "rm", "-f", name)
-                deadline = time.monotonic() + 60
-                marker = "Worker ready" if role == "worker" else "Scheduler ready"
-                while marker not in logs(name):
-                    assert docker("inspect", "-f", "{{.State.Running}}", name) == "true", logs(name)
-                    assert time.monotonic() < deadline, f"{name} did not start:\n{logs(name)}"
-                    time.sleep(0.5)
-                assert docker("exec", name, "id", "-u") == "10001"
-                assert docker("exec", name, "id", "-g") == "10001"
-                docker("exec", name, "sh", "-c", "test ! -w /app/config/settings.py")
+                flags = ["-e", "METRICS_WORKLOADS_ENABLED=true"] if image == "backend" else []
+                if image == "fullstack" and role == "worker":
+                    flags = mount
+                start_celery(cleanup, image, name, role, [*celery_options[image], *flags])
                 if image == "backend" and role == "worker":
                     docker("exec", worker, "python", "-c",
                            "import django, sys; django.setup(); from accounts.tasks import cleanup_expired_oauth_tokens; "
                            "cleanup_expired_oauth_tokens.AsyncResult(sys.argv[1]).get(timeout=20)", pending)
-                    assert check_metrics(network, containers[0]) == {"workers_responding": 1, "queue_depth": 0}
+                    assert check_metrics(network, containers[0], role="web") == {"workers_responding": 1, "queue_depth": 0}
             key = str(uuid.uuid4())
             ids = docker("exec", worker, "python", "-c",
                          "import django, json; django.setup(); from logging_probe import publish; "
                          f"print(json.dumps(publish('{key}', '{CANARY}')))")
             for role in ("beat", "worker"):
-                docker("stop", f"{prefix}-{image}-{role}")
+                name = f"{prefix}-{image}-{role}"
+                if image == "backend":
+                    check_metrics(network, name, role=role)
+                    stop_cleanly(name)
+                else:
+                    if role == "worker":
+                        check_metrics(network, sidecar, role=role)
+                    docker("exec", name, "python", "-c",
+                           "import socket; s = socket.socket(); assert s.connect_ex(('127.0.0.1', 9100)) != 0")
+                    docker("stop", name)
+            if image == "fullstack":
+                check_writer_restart(network, sidecar, mount)
+                stop_cleanly(sidecar)
             assert any(row["event"].get("action") == "beat-ready" for row in ecs_records(f"{prefix}-{image}-beat"))
             check_worker_logs(worker, key, *json.loads(ids.splitlines()[-1]))
 

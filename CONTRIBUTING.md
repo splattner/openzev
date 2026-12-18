@@ -68,7 +68,7 @@ Valkey or Redis, a Celery worker and exactly one Beat scheduler:
 ```bash
 cd backend
 celery -A config --quiet worker
-celery -A config --quiet beat --scheduler django_celery_beat.schedulers:DatabaseScheduler
+celery -A config --quiet beat
 ```
 
 `--quiet` hides the Celery banner. Use a fixed `config.logging.Event` and

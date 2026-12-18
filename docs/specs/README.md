@@ -150,10 +150,7 @@ when the capability changes; do not treat them as baselines.
 | Feasibility participant allocation | `2026-12-feasibility-participant-allocation.md` |
 | Feasibility operating break-even | `2026-12-feasibility-operating-break-even.md` |
 | Participant retention and anonymisation | `2026-12-participant-retention.md` |
-
-## In progress
-
-- [Operational logging and the metrics boundary](2026-09-observability-logging-and-metrics.md) (In Progress) — structured logs and a private Prometheus exporter. In-process counters remain a follow-up.
+| Operational logging and Prometheus metrics | [2026-09-observability-logging-and-metrics.md](2026-09-observability-logging-and-metrics.md) |
 
 ## Drafts
 

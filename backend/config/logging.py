@@ -12,6 +12,7 @@ from audit.constants import SENSITIVE_KEYS
 from .log_context import account_id, code_name, correlation_key, current_context, uuid_string
 
 ECS_VERSION = "9.6.0"
+HTTP_METHODS = ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE")
 ERROR_CODES = frozenset({
     "invalid_url", "public_url", "host_unresolved", "http_status", "download_failed",
     "timeout", "document_size", "import_json", "invalid_response", "price_conflict",
@@ -28,6 +29,7 @@ class Event(StrEnum):
     METRICS_READY = "Metrics server ready"
     METRICS_DATABASE_FAILED = "Database metrics unavailable"
     METRICS_BROKER_FAILED = "Broker metrics unavailable"
+    METRICS_RECORD_FAILED = "Could not record workload metric"
     METRICS_FAILED = "Metrics request failed"
     TASK_SUCCEEDED = "Task succeeded"
     TASK_FAILED = "Task failed"
@@ -135,7 +137,7 @@ def _access_fields(record):
     if value := code_name(getattr(record, "view", None)):
         fields["view"] = value
     method = getattr(record, "method", None)
-    if type(method) is str and method in ("GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS", "TRACE"):
+    if type(method) is str and method in HTTP_METHODS:
         fields["method"] = method
     for key in ("status", "duration_ns"):
         value = record.__dict__.get(key)

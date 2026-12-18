@@ -16,6 +16,9 @@ spec:
       labels:
         {{- include "openzev.labels" . | nindent 8 }}
         app.kubernetes.io/component: backend
+        {{- if .Values.metrics.workloads.enabled }}
+        openzev.ch/workload-metrics: "true"
+        {{- end }}
       {{- with .Values.backend.podAnnotations }}
       annotations:
         {{- toYaml . | nindent 8 }}
@@ -34,6 +37,9 @@ spec:
               containerPort: 8000
               protocol: TCP
           env:
+            {{- if .Values.metrics.workloads.enabled }}
+            {{- include "openzev.metricsDirectory" . | nindent 12 }}
+            {{- end }}
             - name: SECRET_KEY
               {{- if .Values.secretKey.existingSecret.name }}
               valueFrom:
@@ -147,6 +153,9 @@ spec:
               value: {{ $value | quote }}
             {{- end }}
           volumeMounts:
+            {{- if .Values.metrics.workloads.enabled }}
+            {{- include "openzev.metricsMount" . | nindent 12 }}
+            {{- end }}
             - name: media
               mountPath: /app/media
           readinessProbe:
@@ -167,7 +176,13 @@ spec:
           resources:
             {{- toYaml . | nindent 12 }}
           {{- end }}
+        {{- if .Values.metrics.workloads.enabled }}
+        {{- include "openzev.metricsReader" . | nindent 8 }}
+        {{- end }}
       volumes:
+        {{- if .Values.metrics.workloads.enabled }}
+        {{- include "openzev.metricsVolume" . | nindent 8 }}
+        {{- end }}
         - name: media
           persistentVolumeClaim:
             claimName: {{ include "openzev.mediaClaimName" . }}

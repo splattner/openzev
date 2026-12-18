@@ -210,6 +210,33 @@ For delivery failures use `openzev_invoice_emails{status="failed"}`. A
 successful retry clears that invoice's failure. See the
 [metric reference](../specs/2026-09-observability-logging-and-metrics.md#7-private-prometheus-exporter-phase-2a).
 
+#### Request, task and scheduler metrics
+
+To include [workload metrics](../specs/2026-09-observability-logging-and-metrics.md#73-workload-metrics-phase-2b),
+also set `METRICS_WORKLOADS_ENABLED=true` and recreate the web, worker and
+Beat containers. The web listener includes HTTP latency, request counts
+and throttle rejections. Add `worker:9100` and `beat:9100` to the private
+targets for task attempts and scheduler activity. Scrape each replica.
+Only the web target includes instance-wide gauges.
+
+Compose stores counters in shared memory. If storage fails or runs low,
+the web exporter reports `openzev_metrics_collection_success{collector="workload"} 0`.
+Workload-only targets fail their scrapes. Check permissions and available
+memory, increase the shared memory budget if needed, then restart the affected
+workload. A restart resets that replica's counters.
+
+Calculate the rate for each target before adding replicas. For example,
+to find views returning server errors per second over the last five minutes:
+
+```promql
+sum by (view) (rate(openzev_http_request_duration_seconds_count{status=~"5.."}[5m]))
+```
+
+Monitor target availability and alert when
+`time() - openzev_celery_beat_last_tick_timestamp_seconds > 60` or
+`absent(openzev_celery_beat_last_tick_timestamp_seconds)` persists beyond
+startup. Adjust the threshold if you customize the scheduler interval.
+
 ### 3. Start the stack
 
 ```bash

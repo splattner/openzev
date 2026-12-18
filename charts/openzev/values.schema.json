@@ -11,6 +11,16 @@
       "required": ["enabled", "port", "portName", "path", "serviceMonitor", "networkPolicy"],
       "properties": {
         "enabled": { "type": "boolean" },
+        "workloads": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "storageMiB": { "type": "integer", "minimum": 2 },
+            "resources": { "type": "object" },
+            "backendIngressFrom": { "type": "array", "items": { "type": "object", "minProperties": 1 } }
+          }
+        },
         "port": { "type": "integer", "minimum": 1024, "maximum": 65535, "not": { "enum": [8000, 8080] } },
         "portName": { "type": "string", "pattern": "^[a-z][a-z0-9]*(-[a-z0-9]+)*$", "maxLength": 15 },
         "path": { "type": "string", "pattern": "^/[a-zA-Z0-9_-]+(/[a-zA-Z0-9_-]+)*$" },

@@ -15,18 +15,19 @@ from django.utils import timezone
 from prometheus_client import generate_latest
 from prometheus_client.parser import text_string_to_metric_families
 
-from accounts.management.commands.run_metrics_server import MetricsServer
+from accounts.management.commands.run_metrics_server import _init_collector
 from audit.models import AuditEvent
 from config.logging import SafeFormatter
 from config.metrics import metrics_registry
 from exports.models import ExportJob
 from invoices.models import EmailLog
 from metering.models import ImportLog
+from metrics_http import MetricsServer
 from tariffs.dynamic.models import DynamicTariffSource
 from testing.factories import InvoiceFactory
 
 CANARY = "PRIVATE_42"
-COMMAND = "accounts.management.commands.run_metrics_server"
+SERVER = "metrics_http"
 
 
 def samples(output):
@@ -36,7 +37,7 @@ def samples(output):
         for sample in family.samples:
             assert set(sample.labels) <= {"status", "collector"}
             assert set(sample.labels.values()) <= {
-                "database", "workers_responding", "queue_depth", "pending", "failed", "sent",
+                "database", "workers_responding", "queue_depth", "workload", "pending", "failed", "sent",
                 "none", "ready", "queued", "running", "completed", "ok", "started", "success", "denied",
             }
             result[sample.name, *sample.labels.values()] = sample.value
@@ -166,8 +167,21 @@ def test_partial_failure_omits_unavailable_values_and_recovers(caplog):
         assert CANARY not in SafeFormatter("json").format(record)
 
 
+def test_combined_reader_keeps_instance_gauges_on_storage_failure(monkeypatch):
+    monkeypatch.setenv("METRICS_WORKLOADS_ENABLED", "true")
+    with (
+        patch("config.metrics._database_metrics", return_value=[]),
+        patch("config.metrics.probe_celery", return_value={"queue_depth": 3}),
+        patch("config.metrics.workload_registry", side_effect=OSError(CANARY)),
+    ):
+        values = samples(generate_latest(metrics_registry()).decode())
+    assert values["openzev_metrics_collection_success", "workload"] == 0
+    assert values["openzev_metrics_collection_success", "database"] == 1
+    assert values["openzev_celery_queue_depth",] == 3
+
+
 def test_disabled_and_invalid_settings_never_bind(settings):
-    with patch(f"{COMMAND}.MetricsServer") as server:
+    with patch(f"{SERVER}.MetricsServer") as server:
         settings.METRICS_ENABLED = False
         with pytest.raises(CommandError, match="disabled"):
             call_command("run_metrics_server")
@@ -193,7 +207,10 @@ def test_no_application_route(client, settings):
 
 
 def test_listener_rejects_other_routes_and_hides_errors(capsys):
-    with MetricsServer(("127.0.0.1", 0), "/internal/metrics") as server:
+    with MetricsServer(("127.0.0.1", 0), "/internal/metrics", bytes) as server:
+        assert server.scrape() == b""
+        assert server.collector is None
+
         def request(method, path):
             with closing(HTTPConnection(*server.server_address, timeout=5)) as client:
                 client.request(method, path)
@@ -224,12 +241,11 @@ def test_listener_rejects_other_routes_and_hides_errors(capsys):
 
 
 def test_stalled_collection_is_killed_and_next_scrape_succeeds():
-    with MetricsServer(("127.0.0.1", 0), "/metrics") as server:
-        # Warm up Django so the deadline expires during work, even on a slow host.
-        with patch(f"{COMMAND}._collect", partial(bytes, b"ready")):
-            assert server.scrape() == b"ready"
-        with patch(f"{COMMAND}._collect", partial(sleep, 60)), patch(f"{COMMAND}.SCRAPE_TIMEOUT", 0.2):
-            with pytest.raises(TimeoutError):
-                server.scrape()
-        with patch(f"{COMMAND}._collect", partial(bytes, b"recovered")):
-            assert server.scrape() == b"recovered"
+    with MetricsServer(("127.0.0.1", 0), "/metrics", partial(bytes, b"ready"), _init_collector) as server:
+        # Warm up Django before testing the scrape deadline.
+        assert server.scrape() == b"ready"
+        server.collect = partial(sleep, 60)
+        with patch(f"{SERVER}.SCRAPE_TIMEOUT", 0.2), pytest.raises(TimeoutError):
+            server.scrape()
+        server.collect = partial(bytes, b"recovered")
+        assert server.scrape() == b"recovered"

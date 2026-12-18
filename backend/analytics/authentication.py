@@ -14,9 +14,9 @@ from django.utils import timezone
 from drf_spectacular.extensions import OpenApiAuthenticationExtension
 from rest_framework import exceptions
 from rest_framework.authentication import BaseAuthentication, get_authorization_header
-from rest_framework.throttling import SimpleRateThrottle
 
 from accounts.api_keys import split_key, verify_secret
+from accounts.throttling import InstrumentedRateThrottle
 
 from .models import TOKEN_NAMESPACE, AnalyticsToken
 
@@ -68,7 +68,7 @@ class AnalyticsTokenAuthentication(BaseAuthentication):
         token.last_used_at = now
 
 
-class AnalyticsTokenThrottle(SimpleRateThrottle):
+class AnalyticsTokenThrottle(InstrumentedRateThrottle):
     """Per token, so one busy dashboard cannot spend another token's budget."""
 
     scope = "analytics_token"
