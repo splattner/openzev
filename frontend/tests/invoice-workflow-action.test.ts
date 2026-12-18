@@ -1,13 +1,14 @@
 import { act, createElement } from 'react'
 import { createRoot } from 'react-dom/client'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { QueryClient, QueryClientProvider, skipToken, useQuery } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { InvoiceWorkflowAction } from '../src/features/invoices/InvoiceWorkflowAction'
+import { queryKeys } from '../src/lib/api/queryKeys'
 import type { EmailLog, Invoice, InvoiceAction } from '../src/types/api'
 
 const api = vi.hoisted(() => ({ approve: vi.fn(), send: vi.fn(), toast: vi.fn() }))
 vi.mock('../src/lib/api/invoices', () => ({ approveInvoice: api.approve, sendInvoiceEmail: api.send, openInvoicePdf: vi.fn() }))
-vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ user: { id: 1 } }) }))
+vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ user: { id: 1 }, isCurrentSession: () => true }) }))
 vi.mock('../src/lib/toast', () => ({ useToast: () => ({ pushToast: api.toast }) }))
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
 const base: Invoice = {
@@ -32,27 +33,34 @@ async function mount(invoice = base, canManage = true) {
     document.body.append(container)
     const root = createRoot(container)
     const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
-    let current = invoice, writable = canManage
-    const changed = vi.fn((updated: Invoice) => { current = updated; render() })
-    function render() {
-        root.render(createElement(QueryClientProvider, { client }, createElement(InvoiceWorkflowAction, { invoice: current, canManage: writable, onChanged: changed })))
+    const key = queryKeys.invoices.detail(invoice.id)
+    function Detail({ writable }: { writable: boolean }) {
+        const { data } = useQuery<Invoice>({ queryKey: key, queryFn: skipToken })
+        return createElement(InvoiceWorkflowAction, { invoice: data!, canManage: writable })
     }
-    await act(async () => render())
-    await flush()
+    async function show(next: Invoice, writable = true) {
+        await act(async () => {
+            client.setQueryData(key, next)
+            root.render(createElement(QueryClientProvider, { client }, createElement(Detail, { writable })))
+        })
+        await flush()
+    }
+    await show(invoice, canManage)
     cleanups.push(() => { act(() => root.unmount()); client.clear(); container.remove() })
-    return { container, client, changed, show: async (next: Invoice, allowed = true) => { current = next; writable = allowed; await act(async () => render()); await flush() } }
+    return { container, client, cached: () => client.getQueryData<Invoice>(key), show }
 }
 async function click(container: ParentNode) { await act(async () => container.querySelector('button')!.click()); await flush() }
 
 describe('invoice detail workflow action', () => {
     it('approves the invoice and replaces the one button with Send email', async () => {
         api.approve.mockResolvedValue(inStatus('approved'))
-        const { container, changed } = await mount()
+        const { container, cached } = await mount()
         expect(container.querySelectorAll('button')).toHaveLength(1)
         expect(container.textContent).toContain('pages.invoices.approve')
         await click(container)
         expect(api.approve).toHaveBeenCalledExactlyOnceWith(base.id)
-        expect(changed).toHaveBeenCalledWith(expect.objectContaining({ status: 'approved' }))
+        expect(cached()).toEqual(inStatus('approved'))
+        expect(api.toast).toHaveBeenCalledExactlyOnceWith('pages.invoices.messages.approved', 'success')
         expect(container.querySelectorAll('button')).toHaveLength(1)
         expect(container.textContent).toContain('pages.invoices.sendEmail')
     })
@@ -61,11 +69,11 @@ describe('invoice detail workflow action', () => {
         api.send.mockResolvedValue({ queued: true })
         const intervals = vi.spyOn(window, 'setInterval')
         const approved = inStatus('approved')
-        const { container, client, changed, show } = await mount(approved)
+        const { container, client, cached, show } = await mount(approved)
         const invalidate = vi.spyOn(client, 'invalidateQueries')
         await click(container)
         expect(api.send).toHaveBeenCalledExactlyOnceWith(base.id)
-        expect(changed).not.toHaveBeenCalled()
+        expect(cached()).toEqual(approved)
         expect(invalidate).toHaveBeenCalledWith({ queryKey: ['invoices', 'list'] })
         expect(invalidate).toHaveBeenCalledWith({ queryKey: ['invoices', 'period-overview'] })
         expect(invalidate).toHaveBeenCalledWith({ queryKey: ['invoices', 'mine'] })
@@ -95,7 +103,7 @@ describe('invoice detail workflow action', () => {
         const timeouts = vi.spyOn(window, 'setTimeout')
         const pending: Invoice = { ...inStatus('approved'), last_email_status: 'pending', email_logs: [emailLog('pending-log', 'pending')] }
         const { container, client, show } = await mount(pending)
-        const expire = timeouts.mock.calls.find(call => Number(call[1]) > 89000)?.[0]
+        const expire = timeouts.mock.calls.find(([, delay]) => Number(delay) > 89_000 && Number(delay) <= 90_000)?.[0]
         expect(typeof expire).toBe('function')
         act(() => { if (typeof expire === 'function') expire() })
         await flush()
@@ -124,9 +132,9 @@ describe('invoice detail workflow action', () => {
 
     it('keeps approval recoverable after a request error', async () => {
         api.approve.mockRejectedValue(new Error('Offline'))
-        const { container, changed } = await mount()
+        const { container, cached } = await mount()
         await click(container)
-        expect(changed).not.toHaveBeenCalled()
+        expect(cached()).toEqual(base)
         expect(container.querySelector('button')?.disabled).toBe(false)
         expect(api.toast).toHaveBeenCalledWith(expect.any(String), 'error')
     })
@@ -134,12 +142,12 @@ describe('invoice detail workflow action', () => {
     it('does not apply late feedback after invoice write permission is lost', async () => {
         let resolve!: (invoice: Invoice) => void
         api.approve.mockReturnValue(new Promise(done => { resolve = done }))
-        const { container, changed, show } = await mount()
+        const { container, cached, show } = await mount()
         await click(container)
         await show(base, false)
         await act(async () => resolve(inStatus('approved')))
         await flush()
-        expect(changed).not.toHaveBeenCalled()
+        expect(cached()).toEqual(inStatus('approved'))
         expect(api.toast).not.toHaveBeenCalled()
     })
 })

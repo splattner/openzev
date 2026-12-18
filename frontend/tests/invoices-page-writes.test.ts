@@ -1,17 +1,18 @@
 import { act, createElement, useLayoutEffect } from 'react'
 import { createRoot } from 'react-dom/client'
-import { MemoryRouter, Route, Routes } from 'react-router-dom'
+import { MemoryRouter, Route, Routes, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MantineProvider } from '@mantine/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { Invoice, InvoicePeriodParticipantRow, Payment, User } from '../src/types/api'
+import type { Charge, Invoice, InvoicePeriodParticipantRow, Payment, User } from '../src/types/api'
 import { waitForCondition } from './helpers/waitForCondition'
 import { queryKeys } from '../src/lib/api/queryKeys'
 import { AuthProvider, useAuth } from '../src/lib/auth'
 import { cacheUpdatedInvoice } from '../src/features/invoices/refreshInvoiceViews'
 
 const api = vi.hoisted(() => ({
-    overview: vi.fn(), detail: vi.fn(), recordPayment: vi.fn(), markPaid: vi.fn(), deletePayment: vi.fn(), pushToast: vi.fn(), fetchMe: vi.fn(),
+    overview: vi.fn(), detail: vi.fn(), approve: vi.fn(), charges: vi.fn(), pushToast: vi.fn(), fetchMe: vi.fn(),
+    recordPayment: vi.fn(), markPaid: vi.fn(), deletePayment: vi.fn(),
 }))
 const selection = vi.hoisted(() => ({ zevId: '42' }))
 
@@ -25,6 +26,8 @@ vi.mock('react-i18next', () => ({
 vi.mock('../src/lib/api/auth', async importOriginal => ({
     ...await importOriginal(), fetchMe: api.fetchMe, login: vi.fn(async () => ({ mfaRequired: false })), logout: vi.fn(async () => {}),
 }))
+vi.mock('../src/lib/api/charges', async importOriginal => ({ ...await importOriginal(), fetchCharges: api.charges }))
+vi.mock('../src/lib/api/zev', async importOriginal => ({ ...await importOriginal(), fetchParticipants: async () => [] }))
 vi.mock('../src/lib/managedZev', () => {
     const useManagedZev = () => ({
         selectedZevId: selection.zevId, relation: 'manager', isLoading: false, isError: false, isFetching: false,
@@ -44,6 +47,7 @@ vi.mock('../src/lib/api/invoices', async importOriginal => ({
     ...await importOriginal(),
     fetchInvoicePeriodOverview: api.overview,
     fetchInvoice: api.detail,
+    approveInvoice: api.approve,
     recordPayment: api.recordPayment,
     markInvoicePaid: api.markPaid,
     deletePayment: api.deletePayment,
@@ -97,6 +101,7 @@ beforeEach(() => {
     vi.clearAllMocks()
     api.fetchMe.mockResolvedValue(manager)
     api.overview.mockResolvedValue({ rows })
+    api.charges.mockResolvedValue([])
     api.detail.mockResolvedValue(invoice)
     api.recordPayment.mockImplementation(async () => {
         api.overview.mockResolvedValue({ rows: settledRows })
@@ -104,16 +109,18 @@ beforeEach(() => {
     })
 })
 
-async function render(expectedRows = rows.length) {
+async function render(expectedRows = rows.length, initialEntry = '/billing/invoices') {
     const container = document.createElement('div')
     document.body.append(container)
     const root = createRoot(container)
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     client.setQueryDefaults(queryKeys.invoices.periodOverviewRoot, { staleTime: Infinity })
     let auth: ReturnType<typeof useAuth>
+    let navigate: ReturnType<typeof useNavigate>
     function BillingRoutes() {
         const session = useAuth()
-        useLayoutEffect(() => { auth = session }, [session])
+        const go = useNavigate()
+        useLayoutEffect(() => { auth = session; navigate = go }, [session, go])
         return session.isAuthenticated ? createElement(Routes, null,
             createElement(Route, { path: '/billing/invoices', element: createElement(InvoicesContent) }),
             createElement(Route, { path: '/billing/invoices/:invoiceId', element: createElement(InvoiceDetailPage) }),
@@ -126,15 +133,15 @@ async function render(expectedRows = rows.length) {
     }
     cleanups.push(() => { act(() => root.unmount()); client.clear(); container.remove() })
     const rerender = () => act(async () => root.render(
-        createElement(MemoryRouter, { initialEntries: ['/billing/invoices'] },
+        createElement(MemoryRouter, { initialEntries: [initialEntry] },
             createElement(QueryClientProvider, { client },
                 createElement(MantineProvider, null, createElement(AuthProvider, null, createElement(BillingRoutes))),
             ),
         ),
     ))
     await rerender()
-    await waitForCondition(() => container.querySelectorAll('tbody tr').length === expectedRows, 'the period rows')
-    return { container, client, rerender, signInAgain }
+    await waitForCondition(() => container.querySelectorAll('.invoice-rows tbody tr').length === expectedRows, 'the period rows')
+    return { container, client, rerender, signInAgain, navigate: (url: string) => act(async () => { await navigate(url) }) }
 }
 
 async function paymentMenuItem(container: HTMLElement, rowIndex = 0) {
@@ -150,8 +157,12 @@ async function paymentMenuItem(container: HTMLElement, rowIndex = 0) {
     return item!
 }
 
+function followInvoiceLink(container: HTMLElement) {
+    return act(async () => { container.querySelector<HTMLAnchorElement>('a[href="/billing/invoices/i1"]')!.click() })
+}
+
 async function openDetail(container: HTMLElement) {
-    await act(async () => { container.querySelector<HTMLAnchorElement>('a[href="/billing/invoices/i1"]')!.click() })
+    await followInvoiceLink(container)
     await waitForCondition(() => !!container.querySelector('#invoice-payments-title'), 'the detail payments card')
     return container.querySelector<HTMLElement>('[aria-labelledby="invoice-payments-title"]')!
 }
@@ -172,6 +183,173 @@ function returnToPeriod(container: HTMLElement) {
     const back = [...container.querySelectorAll('a')].find(link => link.textContent === 'pages.invoiceDetail.backToInvoices')!
     return act(async () => { back.click() })
 }
+
+describe('single invoice approval', () => {
+    const keys = queryKeys.invoices
+    const draft: Invoice = {
+        ...invoice, status: 'draft', payments: [], paid_chf: '0.00', outstanding_chf: '100.00',
+        allowed_actions: ['approve', 'delete'],
+    }
+    const approved: Invoice = {
+        ...draft, status: 'approved', allowed_actions: ['mark_sent', 'send_email'],
+        approved_at: '2026-02-02T10:00:00Z', updated_at: '2026-02-02T10:00:00.123456Z',
+    }
+    const overview = (invoice: Invoice) => ({ rows: [{
+        ...rows[0], invoice,
+        generation_eligibility: invoice.status === 'draft' ? { state: 'eligible', invoice_id: null, invoice_number: null } : null,
+    }] })
+    const action = (container: HTMLElement, name: string) =>
+        [...container.querySelectorAll('button')].find(button => button.textContent === `pages.invoices.${name}`)
+
+    async function startApproval(entry: 'period' | 'detail') {
+        const request = Promise.withResolvers<Invoice>()
+        api.approve.mockReturnValueOnce(request.promise)
+        api.detail.mockResolvedValue(draft)
+        api.overview.mockResolvedValue(overview(draft))
+        const page = await render(1, `/billing/invoices?period_start=${draft.period_start}&period_end=${draft.period_end}`)
+        const { container } = page
+        const periodKey = keys.periodOverview(draft.zev, draft.period_start, draft.period_end)
+        if (entry === 'detail') await followInvoiceLink(container)
+        await waitForCondition(() => !!action(container, 'approve'), 'the draft approval action')
+        const button = action(container, 'approve')!
+        await act(async () => { button.click(); button.click() })
+        await waitForCondition(() => button.disabled, 'the pending approval')
+        expect(api.approve).toHaveBeenCalledExactlyOnceWith(draft.id)
+        return { ...page, request, periodKey }
+    }
+
+    it('updates the open detail from a row approval even when its first draft read finishes later', async () => {
+        const { client, container, request, periodKey } = await startApproval('period')
+        const read = Promise.withResolvers<Invoice>()
+        api.detail.mockReturnValueOnce(read.promise)
+        await followInvoiceLink(container)
+        expect(api.detail).toHaveBeenCalledWith(draft.id)
+        await act(async () => { request.resolve(approved) })
+        await waitForCondition(() => !!action(container, 'sendEmail'), 'the approved detail')
+        await act(async () => { read.resolve(draft) })
+        expect(client.getQueryData(detailKey)).toEqual(approved)
+        expect(client.getQueryState(periodKey)?.isInvalidated).toBe(true)
+        expect(api.pushToast).not.toHaveBeenCalled()
+    })
+
+    it('restarts a first period read after leaving detail and ignores the pre-approval result', async () => {
+        const { container, client, request, periodKey } = await startApproval('detail')
+        const read = Promise.withResolvers<ReturnType<typeof overview>>()
+        client.removeQueries({ queryKey: periodKey })
+        api.overview.mockReturnValueOnce(read.promise).mockResolvedValue(overview(approved))
+        await returnToPeriod(container)
+        await waitForCondition(() => client.getQueryState(periodKey)?.fetchStatus === 'fetching', 'the draft period request')
+        await act(async () => { request.resolve(approved) })
+        await waitForCondition(() => !!action(container, 'sendEmail'), 'the approved row')
+        await act(async () => { read.resolve(overview(draft)) })
+        expect(client.getQueryData(periodKey)).toEqual(overview(approved))
+        expect(client.getQueryData(detailKey)).toEqual(approved)
+        expect(api.pushToast).not.toHaveBeenCalled()
+    })
+
+    it('locks charges and blocks generation in an open containing period', async () => {
+        const { container, request, navigate } = await startApproval('period')
+        const charge: Charge = {
+            id: 'postage', description: 'Postage', zev: draft.zev, amount_chf: '10.00', charge_date: '2026-01-12',
+            participants: [], allocation: 'all_participants', split_key: 'equal', vat_treatment: 'taxable',
+            is_locked: false, created_at: '', updated_at: '',
+        }
+        const year = (blocker?: Invoice) => ({ rows: [{
+            ...rows[0], invoice: null, generation_eligibility: {
+                state: blocker ? 'blocked' : 'eligible', invoice_id: blocker?.id ?? null, invoice_number: blocker?.invoice_number ?? null,
+            },
+        }] })
+        api.overview.mockResolvedValue(year())
+        api.charges.mockResolvedValue([charge])
+        await navigate('/billing/invoices?period_start=2026-01-01&period_end=2026-12-31')
+        const chargeMenu = () => container.querySelector('.period-charges tbody button[aria-haspopup="menu"]')
+        await waitForCondition(() => !!chargeMenu(), 'an editable charge')
+
+        api.overview.mockResolvedValue(year(approved))
+        api.charges.mockResolvedValue([{ ...charge, is_locked: true }])
+        await act(async () => { request.resolve(approved) })
+        await waitForCondition(() => !!action(container, 'reviewConflict') && !chargeMenu(), 'the blocked period and locked charge')
+        expect(container.querySelector('.period-charges')?.textContent).toContain('Postage')
+        expect(api.pushToast).not.toHaveBeenCalled()
+    })
+
+    it('refreshes only the submitting community and shows the approval on return', async () => {
+        const { container, client, request, periodKey, rerender } = await startApproval('period')
+        const related = (zev: string) => [
+            keys.periodOverview(zev, '2026-01-01', '2026-12-31'), keys.list(zev, 'approved,sent,paid'),
+            keys.readiness(zev), keys.readinessList(zev), keys.annualReport(zev, 2026),
+            queryKeys.charges.list(zev, '2026-01-01', '2026-12-31'), queryKeys.charges.preview({ zev, charge_date: '2026-01-12' }),
+        ]
+        const affected = [...related('42'), keys.list(), keys.dashboard()]
+        const unaffected = [...related('43'), keys.mine(), keys.credits(), keys.attention('42')]
+        for (const key of [...affected, ...unaffected]) client.setQueryData(key, 'cached')
+        selection.zevId = '43'
+        api.overview.mockResolvedValue({ rows: [] })
+        await rerender()
+        await waitForCondition(() => api.overview.mock.calls.some(([params]) => params.zev_id === '43'), 'the new community')
+        api.overview.mockClear()
+        await act(async () => { request.resolve(approved) })
+        for (const key of [periodKey, ...affected]) expect(client.getQueryState(key)?.isInvalidated, JSON.stringify(key)).toBe(true)
+        for (const key of unaffected) expect(client.getQueryState(key)?.isInvalidated, JSON.stringify(key)).toBe(false)
+        expect(client.getQueryData(detailKey)).toEqual(approved)
+        expect(api.overview).not.toHaveBeenCalled()
+        selection.zevId = '42'
+        api.overview.mockResolvedValue(overview(approved))
+        await rerender()
+        await waitForCondition(() => !!action(container, 'sendEmail'), 'the approved row on return')
+        expect(api.pushToast).not.toHaveBeenCalled()
+    })
+
+    it('suppresses feedback when the user leaves and returns before approval finishes', async () => {
+        const { container, request } = await startApproval('period')
+        await followInvoiceLink(container)
+        await waitForCondition(() => !!action(container, 'approve'), 'the draft detail')
+        await returnToPeriod(container)
+        await waitForCondition(() => !!action(container, 'approve'), 'the original billing period')
+        api.overview.mockResolvedValue(overview(approved))
+        await act(async () => { request.resolve(approved) })
+        await waitForCondition(() => !!action(container, 'sendEmail'), 'the approved row')
+        expect(api.pushToast).not.toHaveBeenCalled()
+    })
+
+    it.each(['period', 'detail'] as const)('preserves newer detail when an older %s response arrives', async entry => {
+        const { client, request } = await startApproval(entry)
+        api.overview.mockResolvedValue(overview(settledInvoice))
+        await act(async () => { client.setQueryData(detailKey, settledInvoice) })
+        await act(async () => { request.resolve(approved) })
+        expect(client.getQueryData(detailKey)).toEqual(settledInvoice)
+        expect(api.pushToast).toHaveBeenCalledExactlyOnceWith('pages.invoices.messages.approved', 'success')
+    })
+
+    it.each(['period', 'detail'] as const)('ignores a %s approval after the same user signs in again', async entry => {
+        const { client, request, signInAgain } = await startApproval(entry)
+        await signInAgain(manager)
+        const invalidate = vi.spyOn(client, 'invalidateQueries')
+        const cancel = vi.spyOn(client, 'cancelQueries')
+        await act(async () => { request.resolve(approved) })
+        expect(client.getQueryData(detailKey)).toEqual(entry === 'detail' ? draft : undefined)
+        expect(invalidate).not.toHaveBeenCalled()
+        expect(cancel).not.toHaveBeenCalled()
+        expect(api.pushToast).not.toHaveBeenCalled()
+    })
+
+    it.each(['period', 'detail'] as const)('suppresses delayed %s errors after navigation', async entry => {
+        const { container, client, request } = await startApproval(entry)
+        if (entry === 'detail') await returnToPeriod(container)
+        else await act(async () => { container.querySelector<HTMLButtonElement>('button[aria-label="pages.invoices.nextPeriod"]')!.click() })
+        await act(async () => { request.reject(new Error('Offline')) })
+        expect(api.pushToast).not.toHaveBeenCalled()
+        expect(client.getQueryData(detailKey)).toEqual(entry === 'detail' ? draft : undefined)
+    })
+
+    it('translates payment errors and keeps approval retryable on the submitting row', async () => {
+        const { container, request } = await startApproval('period')
+        const data = { code: 'invalid_payment_reference' }
+        await act(async () => { request.reject({ isAxiosError: true, response: { data } }) })
+        await waitForCondition(() => action(container, 'approve')?.disabled === false, 'the approval retry')
+        expect(api.pushToast).toHaveBeenCalledExactlyOnceWith('pages.invoices.paymentError.reference', 'error')
+    })
+})
 
 describe('recording a payment from the period row menu', () => {
     it.each(['record', 'markPaid'] as const)('submits %s only once when clicked twice before the next render', async action => {

@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { InvoiceActionButton } from '../../components/InvoicePresentation'
 import { IssueText } from '../../components/IssueText'
 import { Notice } from '../../components/Notice'
-import { approveInvoice, sendInvoiceEmail } from '../../lib/api/invoices'
+import { sendInvoiceEmail } from '../../lib/api/invoices'
 import { invoiceErrorText, paymentErrorText } from './paymentReference'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { useAuth } from '../../lib/auth'
@@ -15,19 +15,20 @@ import { getLatestEmailLog } from './emailLogs'
 import { nextInvoiceWorkflowAction } from './invoiceStatus'
 import { refreshInvoiceViews } from './refreshInvoiceViews'
 import { useEmailDelivery } from './useEmailDelivery'
+import { useInvoiceApproval } from './useInvoiceWrite'
 
-export function InvoiceWorkflowAction({ invoice, canManage, onChanged }: {
+export function InvoiceWorkflowAction({ invoice, canManage }: {
     invoice: Invoice
     canManage: boolean
-    onChanged: (invoice: Invoice) => void
 }) {
     const { t } = useTranslation()
     const { user } = useAuth()
     const { pushToast } = useToast()
     const queryClient = useQueryClient()
-    const { scope, isCurrent, assertWritable } = useWriteScope({
+    const writeScope = useWriteScope({
         selectedZevId: invoice.zev, accountId: user?.id, scopeKey: invoice.id, canWrite: canManage,
     }, t('common.error'))
+    const { scope, isCurrent, assertWritable } = writeScope
     const refreshInvoice = useCallback(() => {
         void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.detail(invoice.id) })
     }, [queryClient, invoice.id])
@@ -42,42 +43,43 @@ export function InvoiceWorkflowAction({ invoice, canManage, onChanged }: {
         observedPendingLog.current = latestLog.id
         if (!delivery.isTracking(invoice.id)) delivery.track([{ invoiceId: invoice.id, previousLogId: null }])
     }, [canManage, nextAction, latestLog, delivery, invoice.id])
-    const mutation = useMutation({
-        mutationFn: async ({ operation, submittedScope }: {
-            operation: 'approve' | 'send-email'; submittedScope: typeof scope; previousLogId: string | null
+    const approval = useInvoiceApproval(writeScope, id =>
+        id === invoice.id && !invoice.needs_data_review && nextAction === 'approve')
+    const email = useMutation({
+        mutationFn: ({ submittedScope }: {
+            submittedScope: typeof scope; previousLogId: string | null
         }) => {
             assertWritable(submittedScope)
-            if (invoice.needs_data_review || nextInvoiceWorkflowAction(invoice) !== operation) throw new Error(t('common.error'))
-            if (operation === 'approve') return approveInvoice(invoice.id)
-            await sendInvoiceEmail(invoice.id)
-            return null
+            if (invoice.needs_data_review || nextAction !== 'send-email') throw new Error(t('common.error'))
+            return sendInvoiceEmail(invoice.id)
         },
-        onSuccess: (updated, { operation, submittedScope, previousLogId }) => {
+        onSuccess: (_result, { submittedScope, previousLogId }) => {
             if (!isCurrent(submittedScope)) { refreshInvoice(); return }
-            if (updated) onChanged(updated)
-            else {
-                delivery.track([{ invoiceId: invoice.id, previousLogId, announce: true }])
-                refreshRelated()
-                refreshInvoice()
-            }
-            pushToast(t(`pages.invoices.messages.${operation === 'approve' ? 'approved' : 'emailQueued'}`), 'success')
+            delivery.track([{ invoiceId: invoice.id, previousLogId, announce: true }])
+            refreshRelated()
+            refreshInvoice()
+            pushToast(t('pages.invoices.messages.emailQueued'), 'success')
         },
-        onError: (error, { operation, submittedScope }) => {
-            if (isCurrent(submittedScope)) pushToast(invoiceErrorText(t, error, t(`pages.invoices.messages.${operation === 'approve' ? 'approveFailed' : 'sendEmailFailed'}`)), 'error')
+        onError: (error, { submittedScope }) => {
+            if (isCurrent(submittedScope)) pushToast(invoiceErrorText(t, error, t('pages.invoices.messages.sendEmailFailed')), 'error')
         },
     })
     // Sent invoices already have their next action in the payments card.
     if (!canManage || invoice.needs_data_review || nextAction === null || nextAction === 'mark-paid') return null
     const sending = nextAction === 'send-email' && !delivery.hasTimedOut && (delivery.isTracking(invoice.id) || latestLog?.status === 'pending')
+    const busy = approval.isPending || email.isPending || sending
+    const labelKey = nextAction === 'approve' ? 'approve' : sending || email.isPending ? 'sending' : 'sendEmail'
     return (
-        <div aria-busy={mutation.isPending || sending}>
+        <div aria-busy={busy}>
             {delivery.hasTimedOut && <Notice tone="warning" onRetry={() => { refreshInvoice(); delivery.resumePolling() }}>{t('pages.invoices.messages.emailPollingTimeout')}</Notice>}
             {nextAction === 'send-email' && latestLog?.status === 'failed' && !sending && !delivery.hasTimedOut && <p className="m-0"><IssueText>{paymentErrorText(t, latestLog.payment_error) ?? t('pages.invoices.issues.delivery')}</IssueText></p>}
             <div className="actions-row actions-row-end">
                 <InvoiceActionButton compact={false} action={{
-                    label: t(`pages.invoices.${sending || (nextAction === 'send-email' && mutation.isPending) ? 'sending' : nextAction === 'approve' ? 'approve' : 'sendEmail'}`),
-                    disabled: mutation.isPending || sending || delivery.hasTimedOut,
-                    onClick: () => mutation.mutate({ operation: nextAction, submittedScope: scope, previousLogId: latestLog?.id ?? null }),
+                    label: t(`pages.invoices.${labelKey}`),
+                    disabled: busy || delivery.hasTimedOut,
+                    onClick: () => nextAction === 'approve'
+                        ? approval.mutate(invoice.id)
+                        : email.mutate({ submittedScope: scope, previousLogId: latestLog?.id ?? null }),
                 }} />
             </div>
         </div>
