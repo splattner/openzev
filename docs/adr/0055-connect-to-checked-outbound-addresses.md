@@ -1,4 +1,4 @@
-# ADR 0054: Connect to the addresses checked for each outbound request
+# ADR 0055: Connect to the addresses checked for each outbound request
 
 - Status: Accepted
 - Date: 2026-12-12

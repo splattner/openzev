@@ -68,7 +68,7 @@ no thread, and `config/wsgi.py` closes any database connection before the fork
 ### Outbound HTTP for tariffs and OAuth
 
 Tariff downloads and OAuth token/userinfo calls share `config.net`'s direct
-transport ([ADR 0054](../adr/0054-connect-to-checked-outbound-addresses.md)).
+transport ([ADR 0055](../adr/0055-connect-to-checked-outbound-addresses.md)).
 `resolve_destination` returns a `ResolvedHost` with the host, effective port and
 TCP socket addresses from one lookup. Every address must be global and
 non-multicast unless the OAuth private-provider option applies. The HTTP

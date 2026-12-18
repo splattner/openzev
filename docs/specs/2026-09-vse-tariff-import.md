@@ -482,7 +482,7 @@ fetch is a server-side request to an attacker-influenceable address.
 | Timeout | 20 s shared across TCP attempts per hop, then 20 s for TLS and each socket read |
 
 The same transport covers dynamic price downloads and BFE CSV through
-`_download`. See [ADR 0054](../adr/0054-connect-to-checked-outbound-addresses.md)
+`_download`. See [ADR 0055](../adr/0055-connect-to-checked-outbound-addresses.md)
 for the proxy decision and deployment impact.
 
 The digest returned is `sha256` of the exact bytes received.

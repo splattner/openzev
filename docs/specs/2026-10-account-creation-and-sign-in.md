@@ -202,7 +202,7 @@ admin, admin MFA reset, and promotion. Reactivating an account does not revive o
   `OAUTH_ALLOW_PRIVATE_HOSTS` permits private destinations for all providers.
   A forward proxy refusal logs `proxy_required`. The browser receives
   `token_exchange_failed` as for other provider connection failures.
-  See [ADR 0054](../adr/0054-connect-to-checked-outbound-addresses.md).
+  See [ADR 0055](../adr/0055-connect-to-checked-outbound-addresses.md).
 - **PKCE is deferred to a separate change.**
 
 Browser binding prevents login CSRF: a copied callback URL must not sign another browser

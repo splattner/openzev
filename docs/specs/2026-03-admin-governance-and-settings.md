@@ -548,7 +548,7 @@ platform-wide scope.
       `config.net.resolve_destination` to the request. The opener shares a 10 s
       TCP connection budget across those addresses, preserves the HTTP Host
       and TLS hostname and uses a 10 s read timeout. Private providers follow
-      the same [direct connection policy](../adr/0054-connect-to-checked-outbound-addresses.md).
+      the same [direct connection policy](../adr/0055-connect-to-checked-outbound-addresses.md).
       `_open_oauth_json` reads at most 1 MiB + 1 byte and rejects responses over
       1 MiB or non-object JSON before callback processing.
       The callback requires a nonblank string `access_token` before fetching
