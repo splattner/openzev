@@ -159,10 +159,8 @@ class PasswordLoginAuditTests(TestCase):
 		)
 
 		self.assertEqual(resp.status_code, 401)
-		self.assertEqual(resp.json(), {
-			"code": "invalid_credentials",
-			"detail": "No active account found with the given credentials",
-		})
+		self.assertEqual(resp.data["code"], "invalid_credentials")
+		self.assertTrue(resp.data["detail"].strip())
 		self.assertEqual(resp["WWW-Authenticate"], 'Bearer realm="api"')
 		event = AuditEvent.objects.get(action_type="auth.login_failed")
 		self.assertEqual(event.action_category, AuditActionCategory.AUTH)
@@ -171,6 +169,15 @@ class PasswordLoginAuditTests(TestCase):
 		# No account is attributed as actor — this is exactly the caller,
 		# authenticated or not, that failed to prove who it is.
 		self.assertIsNone(event.actor_user_id)
+
+		unknown = "unknown@example.com"
+		with mock.patch.object(User, "set_password", autospec=True, side_effect=User.set_password) as hash_password:
+			rejected = client.post("/api/v1/auth/token/", {"email": unknown, "password": "wrong-password"})
+		hash_password.assert_called_once_with(mock.ANY, "wrong-password")
+		self.assertEqual(rejected.status_code, resp.status_code)
+		self.assertEqual(rejected.json(), resp.json())
+		self.assertEqual(rejected["WWW-Authenticate"], resp["WWW-Authenticate"])
+		self.assertTrue(AuditEvent.objects.filter(action_type="auth.login_failed", target_display=unknown).exists())
 
 	def test_an_unknown_username_is_audited_with_the_attempted_identifier(self):
 		client = APIClient()
@@ -185,11 +192,11 @@ class PasswordLoginAuditTests(TestCase):
 		event = AuditEvent.objects.get(action_type="auth.login_failed")
 		self.assertEqual(event.target_display, "nobody-like-this")
 
-	def test_email_login_validation_keeps_legacy_field_errors(self):
+	def test_missing_password_and_malformed_email_keep_field_errors(self):
 		client = APIClient()
 		for payload, field, error_code in [
 			({"email": "someone@example.com"}, "password", "required"),
-			({"email": "unknown@example.com", "password": "wrong-password"}, "non_field_errors", "no_active_account"),
+			({"email": "malformed", "password": "wrong-password"}, "email", "invalid"),
 		]:
 			with self.subTest(field=field):
 				response = client.post("/api/v1/auth/token/", payload)

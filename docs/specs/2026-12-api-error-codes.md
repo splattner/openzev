@@ -31,9 +31,11 @@ These public POSTs under `/api/v1/auth/` declare coded errors in OpenAPI.
 | `token/mfa/` · `TokenMfaView` | `AllowAny` | `mfa_token`, `code` | 429 `throttled` |
 | `register/` · `register` | `AllowAny`, self-registration enabled | `email` | 429 `throttled`, 503 `registration_unavailable` |
 
-- `CustomTokenObtainPairSerializer` maps SimpleJWT's password rejection to 401
-  with `WWW-Authenticate: Bearer realm="api"`. Missing passwords and unknown
-  emails keep 400 field lists under `password` and `non_field_errors` respectively.
+- `CustomTokenObtainPairSerializer` returns the same 401 body and
+  `WWW-Authenticate: Bearer realm="api"` for all rejected credentials.
+  If an email has no unique match, run the password hasher once and reject it.
+  Missing passwords, malformed email addresses and absent identifiers keep 400
+  field lists under `password`, `email` and `non_field_errors` respectively.
 - On any endpoint, `api_exception_handler` delegates status, headers and rollback
   to DRF. It adds `throttled` to string-detail `Throttled` exceptions. Only a
   positive delay adds `params.wait_seconds`, matching the rounded-up integer
@@ -68,7 +70,7 @@ message in en, de, fr and it, and test the endpoint and displayed message.
 
 | Tests | Contract checked |
 |---|---|
-| `accounts/tests.py` · `PasswordLoginAuditTests` (6) | `test_a_wrong_password_is_audited_without_revealing_which_part_was_wrong` checks the 401, header and audit. `test_an_unknown_username_is_audited_with_the_attempted_identifier` and `test_an_inactive_account_login_is_audited_as_a_failure` check the same code. `test_email_login_validation_keeps_legacy_field_errors` checks both 400 field lists. |
+| `accounts/tests.py` · `PasswordLoginAuditTests` (6) | `test_a_wrong_password_is_audited_without_revealing_which_part_was_wrong` compares the 401, header and audit for wrong passwords and unknown emails. `test_an_unknown_username_is_audited_with_the_attempted_identifier` and `test_an_inactive_account_login_is_audited_as_a_failure` check the same code. `test_missing_password_and_malformed_email_keep_field_errors` checks both 400 field lists. |
 | `accounts/tests.py` · `RegistrationTests` (33) | `test_cache_outages_return_a_controlled_error_before_issuance` checks the 503 for both failures. |
 | `accounts/test_throttling.py` · `AuthEndpointThrottleTests` (7) and `accounts/test_mfa.py` · `MfaThrottleTests` (2) | `test_login_past_its_budget_gets_429` and `test_budget_is_per_account_not_per_ip` check the 429 code and delay against the header. |
 | `accounts/test_api_keys.py` · `ApiKeyThrottleTests` (3) | `test_a_key_past_its_limit_gets_429` verifies the code and retry delay for API clients. |
