@@ -75,6 +75,16 @@ def test_a_stable_membership_gives_every_month_the_same_denominator():
     }
 
 
+def test_reversed_preloaded_membership_does_not_dilute_the_shared_fee():
+    zev = factories.ZevFactory()
+    windows = [
+        (JAN, None, Decimal("1")),
+        (date(2026, 1, 16), date(2026, 1, 14), Decimal("1")),
+    ]
+    counts = _count_active_participants_by_month(zev, shared_tariff(zev), JAN, JAN_END, windows=windows)
+    assert counts == {JAN: 1}
+
+
 def test_a_joiner_only_changes_the_months_from_which_they_are_active():
     """The reason this is counted per month: somebody arriving in February must
     not retroactively dilute January's share."""

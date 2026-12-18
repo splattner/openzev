@@ -179,6 +179,17 @@ class ComputePeriodOverviewTests(TestCase):
         self.assertIsNotNone(rows[0]["invoice"])
         self.assertEqual(rows[0]["invoice"]["id"], str(inv.id))
 
+    def test_reversed_membership_keeps_the_draft_without_regeneration(self):
+        participant = make_participant(self.zev)
+        draft = make_invoice(self.zev, participant, period=(self.period_start, self.period_end))
+        self.zev.participants.filter(pk=participant.pk).update(
+            valid_from=self.period_end, valid_to=self.period_start,
+        )
+
+        row, = self._run()
+        self.assertEqual(row["invoice"]["id"], str(draft.pk))
+        self.assertIsNone(row["generation_eligibility"])
+
     def test_invoice_not_included_for_different_period(self):
         p = make_participant(self.zev, first="Wrong", last="Period")
         mp = self._mp("CH-UNIT-WRONGPERIOD")

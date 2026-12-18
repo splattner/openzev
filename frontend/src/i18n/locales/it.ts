@@ -2353,6 +2353,7 @@ export const it = {
             validation: {
                 nameRequired: 'Inserisci nome e cognome.',
                 organisationNameRequired: 'Un\'organizzazione ha bisogno di un nome.',
+                dateRange: 'La data di fine deve essere uguale o successiva alla data di inizio.',
                 allocationWeightPositive: 'Il peso di allocazione deve essere un numero positivo.',
             },
             warnings: {

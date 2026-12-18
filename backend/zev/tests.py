@@ -550,6 +550,36 @@ class ParticipantAccountLifecycleTests(TestCase):
 		self.assertEqual(resp.data["onboarding_status"], "not_sent")
 		self.assertEqual(resp.data["title"], "ms")
 
+	def test_participant_date_order_is_checked_by_the_model_and_api(self):
+		member = Participant(zev=self.zev, valid_from=date(2026, 6, 10), valid_to=date(2026, 6, 1))
+		with self.assertRaises(ValidationError) as error:
+			member.clean()
+		self.assertIn("valid_to", error.exception.message_dict)
+
+		resp = self.client.post("/api/v1/zev/participants/", {
+			"zev": str(self.zev.pk), "first_name": "Anna", "last_name": "Muster",
+			"email": "anna@example.com", "valid_from": "2026-06-10", "valid_to": "2026-06-01",
+		}, format="json")
+		self.assertEqual(resp.status_code, 400)
+		self.assertIn("valid_to", resp.data)
+
+	@mock.patch("zev.tasks.warm_building_geocode_cache_task.delay")
+	def test_participant_date_patch_uses_the_stored_bound(self, mock_geocode_delay):
+		member = Participant.objects.create(
+			zev=self.zev, first_name="Anna", last_name="Muster", email="anna@example.com",
+			valid_from=date(2026, 6, 1), valid_to=date(2026, 6, 10),
+		)
+		url = f"/api/v1/zev/participants/{member.pk}/"
+		for patch in ({"valid_from": "2026-06-11"}, {"valid_to": "2026-05-31"}):
+			with self.subTest(patch=patch):
+				resp = self.client.patch(url, patch, format="json")
+				self.assertEqual(resp.status_code, 400)
+				self.assertIn("valid_to", resp.data)
+		for end in ("2026-06-01", None):
+			resp = self.client.patch(url, {"valid_to": end}, format="json")
+			self.assertEqual(resp.status_code, 200)
+			self.assertEqual(resp.data["valid_to"], end)
+
 	@mock.patch("zev.tasks.warm_building_geocode_cache_task.delay")
 	def test_update_participant_saves_contact_details(self, mock_geocode_delay):
 		participant = Participant.objects.create(
@@ -1056,9 +1086,7 @@ class MeteringPointAssignmentValidationTests(TestCase):
 
 
 class AssignmentSaveOverlapGuardTests(TestCase):
-	"""The non-overlap rule runs on save(), not only where full_clean() is
-	invoked (API/admin), so programmatic writes cannot create overlapping
-	windows (ADR 0013 follow-up)."""
+	"""Single-object saves guard date order and meter overlaps (ADR 0013)."""
 
 	def setUp(self):
 		self.owner = make_user("ovguard_owner", UserRole.USER)
@@ -1113,6 +1141,56 @@ class AssignmentSaveOverlapGuardTests(TestCase):
 		)
 		self.assertIsNotNone(second.pk)
 
+	def test_save_rejects_reversed_dates(self):
+		with self.assertRaisesMessage(ValidationError, "valid_to must be on or after valid_from."):
+			MeteringPointAssignment.objects.create(
+				metering_point=self.mp,
+				participant=self.participant,
+				valid_from=date(2026, 6, 2),
+				valid_to=date(2026, 6, 1),
+			)
+
+	def test_save_compares_iso_strings_as_dates(self):
+		assignment = MeteringPointAssignment.objects.create(
+			metering_point=self.mp, participant=self.participant,
+			valid_from="2026-06-01", valid_to=date(2026, 6, 10),
+		)
+		assignment.refresh_from_db()
+		assignment.valid_to = "2026-05-31"
+		with self.assertRaisesMessage(ValidationError, "valid_to must be on or after valid_from."):
+			assignment.save()
+
+	def test_partial_save_checks_the_stored_end_and_ignores_unsaved_dates(self):
+		assignment = MeteringPointAssignment.objects.create(
+			metering_point=self.mp, participant=self.participant,
+			valid_from=date(2026, 6, 1), valid_to=date(2026, 6, 10),
+		)
+		assignment.valid_from = date(2026, 6, 20)
+		assignment.valid_to = date(2026, 6, 25)
+		with self.assertRaisesMessage(ValidationError, "valid_to must be on or after valid_from."):
+			assignment.save(update_fields=["valid_from"])
+
+		# The unsaved start must also be ignored when it would block a valid update.
+		assignment.valid_to = date(2026, 6, 5)
+		assignment.save(update_fields=["valid_to"])
+		assignment.refresh_from_db()
+		self.assertEqual((assignment.valid_from, assignment.valid_to), (date(2026, 6, 1), date(2026, 6, 5)))
+
+	def test_partial_save_checks_overlap_on_the_stored_meter(self):
+		first = MeteringPointAssignment.objects.create(
+			metering_point=self.mp, participant=self.participant,
+			valid_from=date(2026, 6, 1), valid_to=date(2026, 6, 10),
+		)
+		MeteringPointAssignment.objects.create(
+			metering_point=self.mp, participant=self.participant2, valid_from=date(2026, 6, 15),
+		)
+		first.metering_point = MeteringPoint.objects.create(
+			zev=self.zev, meter_id="CH-OV-002", meter_type=MeteringPointType.CONSUMPTION,
+		)
+		first.valid_to = date(2026, 6, 15)
+		with self.assertRaisesMessage(ValidationError, "only have one active assignment"):
+			first.save(update_fields=["valid_to"])
+
 	def test_save_allows_updating_own_window(self):
 		assignment = MeteringPointAssignment.objects.create(
 			metering_point=self.mp,
@@ -1141,11 +1219,9 @@ class AssignmentSaveOverlapGuardTests(TestCase):
 		with self.assertRaises(ValidationError):
 			first.save()
 
-	def test_validate_no_overlap_tolerates_a_half_built_instance(self):
-		# The guard mirrors clean()'s early return so a half-built instance
-		# does not reach the overlap query with incomplete state.
-		assignment = MeteringPointAssignment()
-		assignment._validate_no_overlap()  # must not raise or query
+	def test_validate_assignment_window_tolerates_a_half_built_instance(self):
+		with self.assertNumQueries(0):
+			MeteringPointAssignment()._validate_assignment_window()
 
 
 class SeedDemoAssignmentReseedTests(TestCase):

@@ -189,8 +189,8 @@ uses this order for the first occurrence of each point in a row's gap list (§8.
 
 ### 3.4 Assignment validation rules
 
-Assignment validation is enforced in **two layers**: the model `clean()` method
-and the serializer `validate()`.  Both enforce the same rules.
+The assignment serializer calls `full_clean()` on the proposed assignment.
+Single-object ORM saves also check date order and meter overlaps.
 
 #### Rule 1 — ZEV-scope match
 
@@ -200,8 +200,7 @@ The participant must belong to the same ZEV as the metering point:
 participant.zev_id == metering_point.zev_id
 ```
 
-Model violation → `"Participant must belong to the same ZEV as the metering point."`
-Serializer violation → `{"participant": "Participant must belong to the metering point's ZEV."}` (field-level error)
+The model and API report `Participant must belong to the same ZEV as the metering point.` on `participant`.
 
 #### Rule 2 — Date integrity
 
@@ -216,29 +215,16 @@ Serializer violation → `{"valid_to": "valid_to must be on or after valid_from.
 
 #### Rule 3 — Non-overlapping windows
 
-A metering point may have **at most one active assignment at any time**.
-Overlap detection query:
-
-```python
-existing.filter(
-    valid_from__lte=(self.valid_to or date.max)
-).filter(
-    Q(valid_to__isnull=True) | Q(valid_to__gte=self.valid_from)
-).exists()
-```
-
-This evaluates to `True` when any existing assignment's window intersects with
-the proposed window.  On update, the current instance is excluded from the
-overlap check (`exclude(pk=self.pk)`).
+A meter may have at most one assignment on any [civil date](2026-09-swiss-civil-time.md).
+The overlap check excludes the current row and ignores reversed windows.
+An open assignment conflicts with later assignments on the same meter.
 
 Violation → `"A metering point can only have one active assignment at a time."`
 
-**Enforcement:** the check lives in `_validate_no_overlap()`, called from
-`clean()` (via `full_clean()` in the API serializer and admin) **and** from
-`save()`, so programmatic writes (ORM creates in jobs, seeding, shell)
-cannot create overlapping windows either. The allocation runtime
-(`AssignmentWindows`, ADR 0013) still refuses to resolve overlaps as
-defense-in-depth against direct database edits.
+On a partial save of the meter or either bound, validate the fields being
+written together with the stored values of the omitted fields. Bulk writes
+bypass the save guard. `AssignmentWindows` still rejects overlapping rows
+when resolving readings (ADR 0013).
 
 #### Rule 4 — Participant validity containment
 
@@ -527,34 +513,15 @@ This precaution targets initial import. Spreadsheet re-saves can remove it.
 ## 8. Downstream integration
 ### 8.1 Billing engine
 
-The billing engine resolves participant metering points via assignments:
+A single assignment must overlap the period and match any requested holder
+and allocation mode. Billing checks the assignment again on each reading's
+Swiss civil date (ADRs 0013 and 0026). A transfer splits readings between
+holders, and a change of mode switches between personal and community billing.
 
-```python
-MeteringPointAssignment.objects.filter(
-    participant=participant,
-    valid_from__lte=period_end,
-).filter(
-    Q(valid_to__isnull=True) | Q(valid_to__gte=period_start)
-)
-```
-
-Only assignments overlapping the billing period are included.  The engine reads
-`MeterReading` data for those meters within the period window.
-
-**Per-timestamp attribution (ADR 0013):** the overlap filter above only selects
-metering points. Each reading is then attributed to the participant whose
-assignment is active on the reading's civil date (`allocation.validity.civil_date`,
-Europe/Zurich, ADR 0026 — falling inside an assignment's `[valid_from, valid_to]`),
-so a mid-period transfer splits the period's readings between both holders.
-Readings dated in an assignment gap belong to nobody and are excluded from
-every bill, the invoice PDF stats, the annual statement, and the dashboards —
-while ZEV-wide pool totals still include them. Assignments are date-granular:
-a reading at 00:30 on `valid_from` belongs to the new holder; a reading on
-`valid_to` belongs to the outgoing holder. The `AssignmentWindows` index
-fails fast on overlapping assignments for one metering point
-(`OverlappingAssignmentWindowsError`), which model validation already
-forbids; callers check `participant_at(metering_point_id, ts) != participant.id`
-rather than a provenance-dependent "active" helper.
+Readings in a gap contribute to the ZEV pool only. They are excluded from
+individual bills, PDF statistics, annual statements and participant dashboards.
+`AssignmentWindows` raises `OverlappingAssignmentWindowsError` if multiple
+assignments cover the same meter on the same day.
 
 ### 8.2 Period overview
 
@@ -623,6 +590,11 @@ scroll/flash lifecycle are separate effects, so removing the parameters
 never cancels the highlight timers. Edit-intent links wait for community loading
 to resolve before consumption; writable users get the edit modal and read-only
 users get the highlight alone. Rows marked **Archived** only receive the highlight.
+
+The participant form blocks submission when **Valid To** precedes **Valid From**.
+It focuses **Valid To** and shows one translated inline error there. Changing
+either date rechecks the range after submission.
+
 Participant forms and confirmations for **Delete** or **Remove contact details**
 reset on account, selected community or effective write-capability changes,
 including a switch between two writable communities. Deferred delete callbacks
@@ -720,7 +692,7 @@ meters offers only **Clear filters** and focuses the main content on reset.
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| Overlapping assignment windows causing double-counting in billing | High | Non-overlap constraint in model `clean()` + `save()` + serializer `validate()` with exact overlap query (§3.4 rule 3) |
+| Overlapping assignment windows causing double-counting in billing | High | Assignment validation on full and partial saves, plus a runtime check for existing overlaps (§3.4 rule 3) |
 | Ambiguous meter identity silently misrouting import data to the wrong point | High | Cross-column validation in model `clean()` + serializer `validate()` (§3.1.1); `AmbiguousMeterIdentity` refusal in `resolve_metering_point()` as importer defense-in-depth; `check_meter_identities` surfacing legacy state |
 | Cross-ZEV assignment or data exposure | High | ZEV-scope checks in permissions + queryset scoping + serializer validation (§3.4 rule 1) |
 | Hard-deleting meters breaks historical billing/import traceability | High | Soft-deactivation via `is_active` flag; CASCADE only on explicit delete (§7) |
@@ -740,7 +712,9 @@ Tests are distributed across `metering/tests.py` and the invoice test suite.
 | Queryset scoping | Admin sees all; owner sees own ZEV; participant sees assigned meters (read-only) |
 | Meter identity | `zev/test_meter_identity.py` (39 methods): primary/secondary collisions in every direction fail with field-keyed 400s on create and update (never 500s); blank/`null`/whitespace aliases, unchanged updates and valid distinct aliases succeed; cross-ZEV collisions rejected without leaking the other tenant; `full_clean`/`save` normalization pinned at model level; `resolve_metering_point` matches either identity, is ZEV-scoped, returns `None` for unknown IDs and raises `AmbiguousMeterIdentity` on legacy ambiguity; `find_ambiguous_meter_identities` + `check_meter_identities` surface direct-DB ambiguity read-only; viewer/participant write refusal and disabled-ZEV rules intact |
 | Meter identity migration | `zev/test_meter_identity_migration.py` (2 methods): trimmed-secondary collisions abort without changing IDs; blanks and self-redundancy normalize, while cross-point collisions remain for reconciliation |
-| Assignment validation | Overlap rejection, ZEV-scope enforcement, participant-validity containment, date integrity |
+| Assignment validation | Overlap rejection, ZEV scope, participant containment, date order on full and partial saves |
+| Participant form | `participant-form-mapping.test.ts` covers same-day, open and reversed dates. `participant-form-modal-focus.test.ts` checks the inline error and blocked submission |
+| Date filters | `zev/test_validity_queries.py` checks that `active_on` and `active_during` keep the selected ZEV or meter, include boundary days and exclude reversed windows |
 | CRUD operations | Create/update/delete for metering points and assignments with permission checks |
 | Reading deletion | `MeteringPointReadingsDeletionTests` (11 methods): admin whole-meter and inclusive-range deletion; false JSON/form values and omission remain bounded; invalid booleans and invalid/incomplete/reversed ranges return 400 without writes; owners are denied; held-only/mixed deletion response and audit counts match both streams |
 | Soft deactivation | `is_active = False` preserves history; meter remains queryable |

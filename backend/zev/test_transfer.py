@@ -1076,6 +1076,21 @@ class RejectedArchiveTests(TestCase):
             self._import(raw)
         self.assertIn("source_zev", str(ctx.exception))
 
+    def test_reversed_participant_dates_reject_the_archive(self):
+        raw = self._archive()
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            participants = json.loads(archive.read("participants.json"))
+        participants[0].update(valid_from="2026-06-10", valid_to="2026-06-01")
+        raw = rewrite_archive(raw, replace={"participants.json": participants})
+
+        with self.assertRaises(ImportFailed) as ctx:
+            self._import(raw)
+        self.assertTrue(any(
+            entry["section"] == "participants" and "valid_to" in entry["errors"]
+            for entry in ctx.exception.errors
+        ))
+        self.assertFalse(Zev.objects.filter(access_grants__user=self.importer).exists())
+
     def test_duplicate_participant_source_ids_are_rejected(self):
         """Two participants sharing an archive id would silently rewire every
         assignment and invoice to the last one; the duplicate must be reported

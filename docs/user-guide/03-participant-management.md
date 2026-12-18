@@ -218,7 +218,11 @@ several participations, the change shows on all of them.
 To mark a participant as active/inactive:
 
 - **Ongoing membership:** Leave **Valid To** blank
-- **End membership:** Set **Valid To** to the last day of their invoice period
+- **End membership:** Set **Valid To** to the participant's last active day
+
+Both dates count. **Valid To** must be on or after **Valid From**. If an
+older record has these dates reversed, batch billing skips the participant.
+Correct the dates before generating invoices.
 
 > **Important:** Changing validity dates does not change existing invoices on its
 > own. Regenerating a **draft** invoice recalculates it with the new dates;

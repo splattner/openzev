@@ -10,7 +10,7 @@ from datetime import date
 from decimal import Decimal
 
 from django.db import connection
-from django.db.models import Exists, OuterRef, Q
+from django.db.models import Exists, OuterRef
 
 from allocation.errors import InvalidAllocationInputError
 from allocation.validity import business_tz, period_end_exclusive_dt, period_start_dt
@@ -272,12 +272,8 @@ def _ensure_assignments_do_not_overlap(zev, year: int) -> None:
         timestamp__lt=period_end_exclusive_dt(end),
     )
     rows = (
-        MeteringPointAssignment.objects.filter(
-            Exists(has_readings),
-            metering_point__zev=zev,
-            valid_from__lte=end,
-        )
-        .filter(Q(valid_to__isnull=True) | Q(valid_to__gte=start))
+        MeteringPointAssignment.objects.filter(Exists(has_readings), metering_point__zev=zev)
+        .active_during(start, end)
         .values_list(
             "metering_point_id", "valid_from", "valid_to", "participant_id",
             "allocation_mode", "id",

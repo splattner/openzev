@@ -176,6 +176,13 @@ class CockpitPeriodResolutionTests(ReadinessTestCase):
         # most recent ended monthly period is exactly August 2026.
         self.assertEqual((start, end), (date(2026, 8, 1), date(2026, 8, 31)))
 
+    def test_reversed_membership_does_not_open_a_period(self):
+        self.zev.participants.filter(pk=self.participant.pk).update(
+            valid_from=date(2026, 8, 16), valid_to=date(2026, 8, 14),
+        )
+
+        self.assertIsNone(self._cockpit(FROZEN_TODAY))
+
     def test_fully_sent_period_is_skipped_in_favour_of_older_pending(self):
         from invoices.test_helpers import make_invoice
 
@@ -328,12 +335,14 @@ class ReadinessComputationTests(ReadinessTestCase):
             ("Starts on last day", end, None),
             ("Left before", start - timedelta(days=2), start - timedelta(days=1)),
             ("Joins after", end + timedelta(days=1), None),
+            ("Reversed", end, start),
         ):
             self.zev.participants.create(first_name=name, last_name="Member", valid_from=valid_from, valid_to=valid_to)
 
         batch = {p.full_name for p in self.zev.participants.for_billing_period(start, end)}
         self.assertEqual(batch, {self.participant.full_name, "Ends on first day Member", "Starts on last day Member"})
         period, = compute_readiness_many(self.zev, [start])
+        self.assertEqual(period, compute_readiness(self.zev, start, end))
         generated = self._steps_by_key(period)["generated"]
         self.assertEqual(generated["total"], len(batch))
         self.assertCountEqual(generated["detail_data"]["missing_participants"], batch)

@@ -10,7 +10,11 @@ from .geocoding import get_cached_building_footprint
 from .grid_operators import grid_operator_ids
 from django.utils import timezone
 
-from .models import Building, PvPlane, Zev, Participant, Party, PartyKind, PartyTitle, MeteringPoint, MeteringPointAssignment, MeteringPointType, VatMode, PartyRole, ZevPartyRole, normalize_secondary_meter_id, validate_meter_identities
+from .models import (
+    Building, PvPlane, Zev, Participant, Party, PartyKind, PartyTitle, MeteringPoint,
+    MeteringPointAssignment, MeteringPointType, VatMode, PartyRole, ZevPartyRole,
+    normalize_secondary_meter_id, validate_meter_identities, validity_date_errors,
+)
 from .retention import resolve_anonymization_blockers, with_retention
 from .services import (
     account_for_email, create_zev_with_owner_setup, ensure_participant_account, existing_owner_problem,
@@ -362,6 +366,14 @@ class ParticipantSerializer(serializers.ModelSerializer):
             raise serializers.ValidationError({"detail": "An anonymised participant is read-only."})
         if "user" in attrs:
             raise serializers.ValidationError({"user": "Participant accounts are created automatically."})
+
+        if "valid_from" in attrs or "valid_to" in attrs:
+            errors = validity_date_errors(
+                attrs.get("valid_from", getattr(self.instance, "valid_from", None)),
+                attrs.get("valid_to", getattr(self.instance, "valid_to", None)),
+            )
+            if errors:
+                raise serializers.ValidationError(errors)
 
         party = attrs.get("party")
         if party is not None:

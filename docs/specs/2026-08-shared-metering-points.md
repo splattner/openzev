@@ -178,12 +178,8 @@ inherit that protection with no extra work. No new views.
 |---|---|---|---|
 | `allocation_mode` | `CharField(max_length=10, choices=AllocationMode.choices)` | `AllocationMode.PERSONAL` | New. `AllocationMode(models.TextChoices)`: `PERSONAL = "personal"`; `COMMUNITY = "community"` |
 
-Existing validation is unchanged: `clean()` enforces same-ZEV participant,
-`valid_to >= valid_from`, participant-validity containment, and
-`_validate_no_overlap()` — a metering point still has at most one assignment at
-any time, regardless of allocation mode. Since #390 that overlap check runs from
-`save()` as well as `clean()`, so a programmatic write cannot create the
-overlapping windows the allocation runtime refuses to resolve.
+The [assignment validation rules](2026-03-metering-point-management.md)
+apply across both modes. A change of mode cannot introduce an overlap.
 
 **A meter can be `PERSONAL` in one window and `COMMUNITY` in another**
 (time-bounded sharing). This is the case §7.3 exists to get right.
@@ -251,9 +247,9 @@ default, no data migration, reversible.
 
 ### 5.4 `allocation/windows.py` — `AssignmentWindows`
 
-Window rows grow from 4- to 5-tuples:
-`(metering_point_id, valid_from, valid_to, participant_id, allocation_mode)`.
-`for_zev()` and `for_participant()` add `allocation_mode` to their `values_list`.
+`for_zev()` and `for_participant()` load
+`(metering_point_id, valid_from, valid_to, participant_id, allocation_mode, id)`.
+`AssignmentWindows` drops reversed windows before checking for overlaps.
 
 | Method | Behaviour |
 |---|---|
@@ -385,6 +381,10 @@ helpers are tariff-independent because they also serve community energy, which
 has no tariff of its own until pricing time.
 
 ### 7.3 Personal vs. community is a per-timestamp decision
+
+For a meter in the selected ZEV and of a requested type, one assignment
+must overlap the billing period and match any requested holder and mode.
+Each reading is checked against the assignment on its Swiss civil date.
 
 `own_points()` includes both modes because excluding a meter with a
 `COMMUNITY` assignment would also drop its personal readings (§5.1).
@@ -591,13 +591,13 @@ the extended input types:
 
 ## 10. Test plan
 
-The 22 shared-fee tests and 10 reconciliation tests stay green. The query-count
-suite contains 9 tests, including batch denominator and PDF-artifact sharing.
-The feature and performance regression coverage is listed below:
+The regression suites cover shared fees (37 tests), allocation reconciliation
+(12 tests) and query counts (9 tests), including reuse of batch denominators
+and PDF data.
 
 ### Backend — `allocation/tests.py`
 
-**5 module-level pytest tests** (the shared-window semantics):
+**6 tests cover shared assignment windows.**
 
 | Test | Asserts |
 |---|---|
@@ -606,6 +606,7 @@ The feature and performance regression coverage is listed below:
 | `test_is_held_by_stays_literal_for_community_windows` | `is_held_by` unchanged: True for the holder |
 | `test_assignment_at_returns_none_only_for_true_gaps` | `None` only when no assignment covers the timestamp |
 | `test_personal_windows_unaffected` | Regression guard |
+| `test_empty_legacy_assignment_cannot_hide_an_overlap` | A reversed row between two conflicting windows cannot mask the overlap |
 
 ### Backend — `zev/tests.py`
 
@@ -653,14 +654,14 @@ The feature and performance regression coverage is listed below:
 | `test_tiny_weight_bills_almost_nothing` | Negligible-weight member (0.0001 of 1.0001) |
 | `test_an_indivisible_weighted_share_leaves_the_rappen_shortfall` | Rounding convention |
 
-### Backend — `invoices/test_shared_metering.py` (6 classes, 28 tests)
+### Backend — `invoices/test_shared_metering.py` (6 classes, 30 tests)
 
 | Class | Tests |
 |---|---|
 | `SharedConsumptionSplitTests` (6) | `test_shared_meter_worklist_and_readiness`, `test_shared_meter_batch_count_and_allocated_invoices`, `test_shared_consumption_is_billed_to_every_member_by_weight`, `test_the_holder_pays_their_share_like_everyone_else`, `test_sole_participant_carries_the_shared_meter_alone`, `test_shared_energy_conservation_within_rounding` |
 | `SharedProductionSplitTests` (2) | `test_shared_production_credits_every_member_symmetrically`, `test_community_production_uses_same_eligibility_rule` |
-| `MixedWindowAndTimingTests` (6) | `test_shared_meter_part_of_period_only_shares_that_window`, `test_mixed_window_meter_bills_personally_then_shares`, `test_community_readings_are_not_counted_as_skipped`, `test_joiner_does_not_pay_for_community_energy_before_join_date`, `test_community_energy_skips_days_with_no_positive_weight_total`, `test_leaver_does_not_pay_for_community_energy_after_leave_date` |
-| `PerMeteringPointCommunityFeeTests` (8) | `test_per_metering_point_fee_splits_shared_meters_and_excludes_holder`, `test_deactivating_a_shared_meter_does_not_change_the_fee`, `test_ending_the_assignment_is_what_stops_the_shared_fee`, `test_weighted_energy_and_fee_use_their_respective_time_granularity`, `test_mid_month_mode_switch_bills_the_month_once_on_the_last_side`, `test_mid_month_mode_switch_back_bills_the_month_once_personally`, `test_month_boundary_mode_switch_still_bills_both_months`, `test_holder_change_mid_month_bills_the_month_once` |
+| `MixedWindowAndTimingTests` (7) | `test_meter_selection_requires_one_matching_assignment`, `test_shared_meter_part_of_period_only_shares_that_window`, `test_mixed_window_meter_bills_personally_then_shares`, `test_community_readings_are_not_counted_as_skipped`, `test_joiner_does_not_pay_for_community_energy_before_join_date`, `test_community_energy_skips_days_with_no_positive_weight_total`, `test_leaver_does_not_pay_for_community_energy_after_leave_date` |
+| `PerMeteringPointCommunityFeeTests` (9) | `test_reversed_community_assignment_cannot_take_the_personal_meter_fee`, `test_per_metering_point_fee_splits_shared_meters_and_excludes_holder`, `test_deactivating_a_shared_meter_does_not_change_the_fee`, `test_ending_the_assignment_is_what_stops_the_shared_fee`, `test_weighted_energy_and_fee_use_their_respective_time_granularity`, `test_mid_month_mode_switch_bills_the_month_once_on_the_last_side`, `test_mid_month_mode_switch_back_bills_the_month_once_personally`, `test_month_boundary_mode_switch_still_bills_both_months`, `test_holder_change_mid_month_bills_the_month_once` |
 | `InvoiceTotalsAndDescriptionTests` (4) | `test_invoice_kwh_totals_include_shared_energy`, `test_single_participant_regeneration_equals_full_run`, `test_generation_context_rejects_a_different_scope`, `test_shared_line_description_carries_the_community_marker` |
 | `CommunityFeeTariffClampTests` (2) | `test_community_meter_fee_is_fully_recovered_when_the_tariff_starts_mid_month`, `test_a_member_inside_the_billed_window_still_shares_the_community_fee` |
 
@@ -683,11 +684,12 @@ Fixture extended with a community meter; new (2 tests):
 | `test_community_readings_split_against_the_physical_pool` | Split math unchanged for community meters |
 | `test_community_readings_are_distinct_from_gap_readings` | Consumers can tell the two cases apart |
 
-### Backend — batch allocation performance and failure handling (9 tests)
+### Backend — batch allocation performance and failure handling (10 tests)
 
 | File / test | Asserts |
 |---|---|
 | `allocation/test_read_model.py::test_preloaded_windows_avoid_a_participant_query` | A caller-provided share window list performs no participant query |
+| `allocation/test_read_model.py::test_an_empty_preloaded_list_skips_the_participant_query` | An explicit empty list returns no shares without a database lookup |
 | `invoices/test_allocation_query_counts.py::test_batch_generation_fetches_weight_windows_once_for_all_invoices` | One membership fetch, one daily denominator build, and one build per fixed-fee tariff/key for the whole invoice batch |
 | `invoices/test_allocation_query_counts.py::test_pdf_batch_fetches_zev_period_artifacts_once` | A real two-invoice batch fetches participant shares, community totals, and assignment windows once |
 | `invoices/test_batch_actions.py::test_pdf_batch_builds_one_context_per_zev_period` | All invoice PDFs for one ZEV-period reuse one PDF context |
