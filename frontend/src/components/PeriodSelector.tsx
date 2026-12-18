@@ -14,6 +14,7 @@ import { useTranslation } from 'react-i18next'
 import { formatShortDate, useAppSettings } from '../lib/appSettings'
 import {
     type BillingInterval,
+    type BillingRange as PeriodRange,
     adjacentBillingPeriod,
     billingPeriodName,
     billingPeriodsOfYear,
@@ -26,8 +27,6 @@ import { quickRangeToDates, type QuickRangePreset } from '../lib/dateRangePreset
 import { Badge } from './Badge'
 import { IssueText } from './IssueText'
 
-type PeriodRange = { from: string; to: string }
-
 type PeriodSelectorProps = {
     interval: BillingInterval
     from: string
@@ -37,6 +36,8 @@ type PeriodSelectorProps = {
     title?: string
     /** When false, only whole billing periods are offered — no calendar. */
     allowCustomRange?: boolean
+    /** Anchor the menu to the same business date as the calling page. */
+    currentPeriod?: PeriodRange
     /** Replace billing shortcuts for views with a smaller reporting window. */
     shortcuts?: Array<{ id: string; label: string; range: PeriodRange }>
     stepRange?: (direction: -1 | 1) => PeriodRange
@@ -65,6 +66,7 @@ export function PeriodSelector({
     onChange,
     title,
     allowCustomRange = true,
+    currentPeriod,
     shortcuts,
     stepRange,
     minFrom,
@@ -94,12 +96,12 @@ export function PeriodSelector({
 
     const presets = useMemo<Array<{ id: string; label: string; hint?: string; range: PeriodRange }>>(() => {
         if (shortcuts && allowCustomRange) return shortcuts
-        const current = getCurrentBillingPeriod(interval)
+        const current = currentPeriod ?? getCurrentBillingPeriod(interval)
 
         if (!allowCustomRange) {
             // Invoices bill whole periods, so offer recent ones instead of a
             // calendar — none predating the community's first period.
-            return recentBillingPeriods(interval, PAST_BILLING_PERIODS, minFrom).map((range, index) => {
+            return recentBillingPeriods(interval, PAST_BILLING_PERIODS, minFrom, current).map((range, index) => {
                 const dates = `${formatShortDate(range.from, settings)} → ${formatShortDate(range.to, settings)}`
                 const currentHint = index === 0 ? t('common.periodSelector.currentPeriod') : undefined
                 return {
@@ -119,7 +121,7 @@ export function PeriodSelector({
                 range: quickRangeToDates(preset),
             })),
         ]
-    }, [interval, allowCustomRange, shortcuts, minFrom, t, settings, compact, locale])
+    }, [interval, allowCustomRange, currentPeriod, shortcuts, minFrom, t, settings, compact, locale])
 
     // A compact trigger names whole periods; anything else keeps its dates.
     const shortcut = allowCustomRange && shortcuts?.find(({ range }) => range.from === from && range.to === to)

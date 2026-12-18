@@ -111,8 +111,7 @@ function terminalBoundary(versions: TariffVersion[], today: string): number {
  * next boundary, which is why the chart must be stepped rather than
  * interpolated — a price does not drift between two Januaries.
  *
- * A gap inserts an all-`null` boundary so the line breaks rather than implying
- * the old price continued through a period nothing was billed at.
+ * An all-`null` boundary breaks the line where this tariff has no version.
  *
  * `allSeries` is only needed for percentage-of-energy tariffs, whose own record
  * holds no price: their effective rate is a fraction of the grid tariffs in

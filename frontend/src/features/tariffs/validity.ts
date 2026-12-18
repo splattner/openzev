@@ -1,3 +1,5 @@
+import { daysInPeriod } from '../../lib/dates'
+import type { BillingRange } from '../../lib/billingPeriod'
 import type { Tariff, TariffSeries, TariffVersion } from '../../types/api'
 
 export type ValidityState = 'active' | 'scheduled' | 'expired'
@@ -25,6 +27,11 @@ export function isTariffCurrentlyValid(tariff: Tariff, today: string): boolean {
 
 export function hasUpcomingVersion(versions: Tariff[], today: string): boolean {
     return versions.some((version) => validityState(version, today) === 'scheduled')
+}
+
+/** The series endpoint returns newest first, including scheduled versions. */
+export function versionBefore(versions: TariffVersion[], day: string) {
+    return versions.find(version => version.valid_from < day)
 }
 
 /**
@@ -74,4 +81,27 @@ export function tariffOverview(series: TariffSeries[], today: string): TariffOve
         else if (ended) overview.history.push({ series: entry, version: ended })
     }
     return overview
+}
+
+/** Calendar columns are one-based. Both the version and the period include their last day. */
+export function validitySegments(series: TariffSeries, period: BillingRange) {
+    // Only the API's interior gaps are issues. A series can start or retire partway
+    // through the period, and a gap can cover the period without either neighbour.
+    const windows = [
+        ...series.versions.map(version => ({
+            from: version.valid_from, to: version.valid_to ?? period.to, versionId: version.id,
+        })),
+        ...series.gaps.map(gap => ({ from: gap.start, to: gap.end, versionId: null })),
+    ]
+    return windows
+        .filter(window => window.from <= period.to && window.to >= period.from)
+        .sort((a, b) => a.from.localeCompare(b.from))
+        .map(window => {
+            const from = window.from < period.from ? period.from : window.from
+            const to = window.to > period.to ? period.to : window.to
+            return {
+                from, to, versionId: window.versionId,
+                column: daysInPeriod(period.from, from), days: daysInPeriod(from, to),
+            }
+        })
 }
