@@ -740,13 +740,12 @@ cases cover the size cap without `Content-Length`, invalid JSON, the digest,
 timeout classification and redaction of resolved addresses, TLS details
 and HTTP reason phrases.
 
-**`ImportEndpointTests`** (17): auth; participants forbidden; an owner refused
-another owner's ZEV; preview writes nothing; the stored URL as fallback; a ZEV
-with no URL told what is missing; a fetch failure as a 400 not a 500; apply
-creates only what was ticked and remembers the URL; the audit event and its
-metadata; a changed document refused with 409 and no write; `remember_url:
-false` honoured; input validation; the preview publishes the billing modes it
-may offer, and a mode picked there reaches the created tariff.
+**`ImportEndpointTests`** (18) check authentication, refusal of participants
+and other ZEVs' owners, read-only preview, stored and missing URLs, fetch
+failure (400), series matching, billing mode selection, selective creation,
+`remember_url: false` and audit metadata. They check preview and apply responses
+against the snapshot, including a repeat apply and a changed document (409,
+no write). Both DRF and the snapshot reject an empty selection.
 
 - `test_disabled_zev_refuses_apply_before_fetching_or_writing`: no fetch, tariff, or URL change on refusal.
 - `test_disabled_zev_keeps_preview_and_admin_apply`: manager preview and admin apply remain available.

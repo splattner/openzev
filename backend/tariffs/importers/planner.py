@@ -18,7 +18,7 @@ from __future__ import annotations
 from dataclasses import dataclass, field, replace
 from datetime import date
 
-from django.db import IntegrityError, transaction
+from django.db import IntegrityError, models, transaction
 from django.db.models import Q
 from django.core.exceptions import ValidationError as DjangoValidationError
 
@@ -39,12 +39,12 @@ from .remote import TariffFetchError
 from .vse_json import Candidate, ParsedDocument
 
 
-class CandidateStatus:
-    NEW = "new"
-    NEW_VERSION = "new_version"
-    DUPLICATE = "duplicate"
-    CONFLICT = "conflict"
-    UNSUPPORTED = "unsupported"
+class CandidateStatus(models.TextChoices):
+    NEW = "new", "New tariff"
+    NEW_VERSION = "new_version", "New version"
+    DUPLICATE = "duplicate", "Duplicate"
+    CONFLICT = "conflict", "Conflict"
+    UNSUPPORTED = "unsupported", "Unsupported"
 
 
 #: Statuses the apply step will act on. Everything else is reported and left

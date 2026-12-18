@@ -18,6 +18,7 @@ from tariffs.models import (
     BillingMode, EnergyType, FeedInPricingMode, PeriodType, Tariff, TariffCategory, TariffPeriod,
 )
 from testing import factories
+from testing.openapi import openapi_snapshot, snapshot_validator
 
 from .tariff_pricing import grid_base_is_multiband
 
@@ -575,6 +576,13 @@ class TestStatutoryPremiumSummary:
             row["id"]: row["dynamic_price_summary"]
             for row in TariffSerializer(tariffs, many=True, context={"display_summaries": summaries}).data
         }
+
+        # A schema can validate an object while silently omitting newly added fields.
+        schema = openapi_snapshot()["components"]["schemas"]["DynamicPriceSummary"]
+        validator = snapshot_validator(schema)
+        for summary in rows.values():
+            assert set(summary) == set(schema["properties"]) == set(schema["required"])
+            validator.validate(summary)
 
         assert rows[str(tariff.pk)]["quarter"] == "2027-Q1"
         assert rows[str(tariff.pk)]["premium_chf_per_kwh"] == "0.01790"

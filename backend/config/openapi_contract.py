@@ -13,20 +13,43 @@ mounted_apps = {
     for pattern in live_urlpatterns
     if isinstance(pattern, URLResolver)
 }
-for app in CONTRACT_APPS:
+for app in (*CONTRACT_APPS, "tariffs.urls"):
     if app not in mounted_apps:
         raise ImproperlyConfigured(f"The OpenAPI contract expects {app} to be mounted as a module URLconf.")
-urlpatterns = [mounted_apps[app] for app in CONTRACT_APPS]
+
+# Only these tariff operations have checked request and response schemas so far.
+tariffs = mounted_apps["tariffs.urls"]
+TARIFF_ROUTES = {
+    "tariff-list", "tariff-detail", "tariff-list-series", "tariff-period-list", "tariff-period-detail",
+    "vse-tariff-import-preview", "vse-tariff-import-apply",
+}
+
+
+def tariff_patterns(routes):
+    selected = [route for route in routes if route.name in TARIFF_ROUTES]
+    missing = TARIFF_ROUTES - {route.name for route in selected}
+    if missing:
+        raise ImproperlyConfigured(f"Missing OpenAPI tariff routes: {', '.join(sorted(missing))}")
+    return selected
+
+
+urlpatterns = [
+    *(mounted_apps[app] for app in CONTRACT_APPS),
+    URLResolver(tariffs.pattern, tariff_patterns(tariffs.url_patterns)),
+]
 
 SCHEMA_SETTINGS = {
-    "DESCRIPTION": "OpenZEV API contract for participant documents and notifications.",
+    "DESCRIPTION": "OpenZEV API contract for participant documents, notifications, and tariff management.",
     "OAS_VERSION": "3.1.0",
     "COMPONENT_SPLIT_REQUEST": True,
     "ENUM_NAME_OVERRIDES": {
         **settings.SPECTACULAR_SETTINGS["ENUM_NAME_OVERRIDES"],
         "CreditStatus": "invoices.models.CreditStatus",
         "DocumentKind": "inbox.models.DocumentKind",
+        "DynamicPriceCoverage": "tariffs.serializers.DYNAMIC_PRICE_COVERAGE",
         "NotificationAudience": "notifications.models.NotificationAudience",
         "UploadAudience": "inbox.serializers.UPLOAD_AUDIENCES",
+        "VseTariffCandidateStatus": "tariffs.importers.planner.CandidateStatus",
+        "TariffCategory": "tariffs.serializers.TARIFF_CATEGORIES",
     },
 }

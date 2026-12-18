@@ -15,6 +15,7 @@ import pytest
 from tariffs.models import BillingMode, EnergyType, PeriodType, SplitKey, Tariff, TariffCategory
 from testing import factories
 from testing.helpers import authenticate as auth, zev_manager
+from testing.openapi import validate_json_response
 from rest_framework.test import APIClient
 
 pytestmark = pytest.mark.django_db
@@ -62,6 +63,7 @@ def test_versions_of_one_name_collapse_into_a_single_series(owner_client):
     response = client.get(SERIES_URL)
 
     assert response.status_code == 200
+    validate_json_response(response)
     assert len(response.data) == 1
     series = response.data[0]
     assert series["name"] == "Local Energy"

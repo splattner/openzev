@@ -9,7 +9,11 @@ from .dynamic.adapters import DynamicApiVersion
 from .dynamic.diagnostics import normalize_fetch_diagnostics
 from .dynamic.models import DynamicTariffSource
 from .dynamic.services import tariff_has_dynamic_billing_evidence
-from .models import BillingMode, EnergyType, PeriodType, Tariff, TariffPeriod, validate_month_list
+from .importers.planner import CandidateStatus
+from .models import (
+    BillingMode, EnergyType, PeriodType,
+    Tariff, TariffCategory, TariffPeriod, validate_month_list,
+)
 from .periods import has_window, is_catch_all, months_of, weekdays_of
 from .errors import TariffValidationMixin, error_detail, model_validation_error
 from .dynamic.protocol import BFE_MARKET_PRICE_UNAVAILABLE, V2_PRODUCT_REQUIRED
@@ -19,6 +23,9 @@ SUPPORTED_SOURCE_VERSIONS = [
     (value, label) for value, label in DynamicApiVersion.choices
     if value != DynamicApiVersion.BFE_MARKET_PRICE
 ]
+
+TARIFF_CATEGORIES = [(value, label) for value, label in TariffCategory.choices if value != TariffCategory.OTHER]
+DYNAMIC_PRICE_COVERAGE = ("complete", "partial", "unavailable")
 
 
 class SupportedSourceVersionField(serializers.ChoiceField):
@@ -137,6 +144,21 @@ class InitialTariffPeriodSerializer(TariffPeriodSerializer):
         ]
 
 
+class DynamicPriceSummarySerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=DYNAMIC_PRICE_COVERAGE)
+    average_chf_per_kwh = serializers.CharField(allow_null=True)
+    reference_from = serializers.DateField(allow_null=True)
+    reference_to = serializers.DateField(allow_null=True)
+    quarter = serializers.CharField(allow_null=True, help_text="Zurich quarter for statutory premium tariffs, e.g. 2027-Q1.")
+    premium_chf_per_kwh = serializers.CharField(allow_null=True, help_text="Quarterly premium included in the average.")
+
+
+class PercentageBaseSummarySerializer(serializers.Serializer):
+    price_chf_per_kwh = serializers.CharField(allow_null=True)
+    dynamic_status = serializers.ChoiceField(choices=DYNAMIC_PRICE_COVERAGE, allow_null=True)
+    reference_date = serializers.DateField()
+
+
 def apply_tariff_changes(tariff: Tariff, changes: dict) -> None:
     """A different quarterly reference needs an explicit minimum for its technology."""
     reference = changes.get("rmp_source")
@@ -150,22 +172,15 @@ class TariffSerializer(TariffValidationMixin, serializers.ModelSerializer):
     periods = TariffPeriodSerializer(many=True, read_only=True)
     dynamic_price_summary = serializers.SerializerMethodField()
     percentage_base_summary = serializers.SerializerMethodField()
-    # Write-only, create-only: a percentage tariff has no price of its own any
-    # more, only bands. This lets the create form still ask for one number —
-    # "what percentage to start at" — without asking the user to open the band
-    # editor before the tariff even exists. Optional: a percentage tariff
-    # without bands is valid (readiness flags it, same as an energy tariff
-    # with none), just like before bands existed.
+    # A tariff may start without bands. Readiness flags missing coverage.
     initial_percentage = serializers.DecimalField(
         max_digits=5, decimal_places=2, min_value=0, write_only=True, required=False,
+        help_text="Create one flat band. Only valid for `percentage_of_energy` tariffs.",
     )
 
-    # Write-only, create-only: the bands of a static energy tariff, written
-    # with it in one transaction. Every band is validated (against the unsaved
-    # tariff and the bands before it) before anything is written, and errors
-    # come back as a list indexed like the request.
     initial_periods = InitialTariffPeriodSerializer(
         many=True, write_only=True, required=False, allow_empty=False,
+        help_text="Initial bands for static energy tariffs only. Band errors follow the input order.",
     )
 
     def _display_summaries(self, obj) -> TariffDisplaySummaries:
@@ -181,11 +196,13 @@ class TariffSerializer(TariffValidationMixin, serializers.ModelSerializer):
             ).prefetch_related("periods"))
         return build_tariff_display_summaries(tariffs, as_of=timezone.localdate())
 
+    @extend_schema_field(PercentageBaseSummarySerializer(allow_null=True))
     def get_percentage_base_summary(self, obj):
         if obj.billing_mode != BillingMode.PERCENTAGE_OF_ENERGY:
             return None
         return self._display_summaries(obj).percentage_bases[obj.pk].as_dict()
 
+    @extend_schema_field(DynamicPriceSummarySerializer(allow_null=True))
     def get_dynamic_price_summary(self, obj):
         if not obj.dynamic_source_id:
             return None
@@ -380,11 +397,41 @@ class TariffSerializer(TariffValidationMixin, serializers.ModelSerializer):
     class Meta:
         model = Tariff
         fields = "__all__"
+        extra_kwargs = {
+            "feed_in_settlement_confirmed": {
+                "help_text": Tariff._meta.get_field("feed_in_settlement_confirmed").help_text
+                + " Reconfirm on every premium tariff write, including edits that omit the pricing mode.",
+            },
+        }
         # Provenance is the importer's record of where a tariff came from;
         # a client that could set it could fake a series match.
         read_only_fields = [
             "id", "created_at", "updated_at", "source_component", "source_series_name",
         ]
+
+
+class TariffUpdateSerializer(TariffSerializer):
+    """Update a tariff without replacing its bands."""
+
+    initial_percentage = None
+    initial_periods = None
+
+
+class TariffGapSerializer(serializers.Serializer):
+    start = serializers.DateField()
+    end = serializers.DateField()
+
+
+class TariffSeriesSerializer(serializers.Serializer):
+    zev = serializers.UUIDField()
+    name = serializers.CharField()
+    category = serializers.ChoiceField(choices=TARIFF_CATEGORIES)
+    billing_mode = serializers.ChoiceField(choices=BillingMode.choices)
+    energy_type = serializers.ChoiceField(choices=EnergyType.choices, allow_null=True, allow_blank=True)
+    version_count = serializers.IntegerField()
+    active_version_id = serializers.UUIDField(allow_null=True, help_text="Null when no version covers today.")
+    gaps = TariffGapSerializer(many=True)
+    versions = TariffSerializer(many=True)
 
 
 # ── VSE/AES tariff import ────────────────────────────────────────────────────
@@ -423,7 +470,7 @@ class VseTariffImportApplyRequestSerializer(TariffValidationMixin, serializers.S
 
 
 class VseTariffPeriodPreviewSerializer(serializers.Serializer):
-    period_type = serializers.CharField()
+    period_type = serializers.ChoiceField(choices=PeriodType.choices)
     price_chf_per_kwh = serializers.DecimalField(max_digits=8, decimal_places=5)
     time_from = serializers.TimeField(allow_null=True)
     time_to = serializers.TimeField(allow_null=True)
@@ -454,7 +501,7 @@ def notice_list(source, **kwargs):
 class VseTariffCandidateSerializer(serializers.Serializer):
     key = serializers.CharField()
     name = serializers.CharField()
-    category = serializers.CharField()
+    category = serializers.ChoiceField(choices=TARIFF_CATEGORIES)
     billing_mode = serializers.CharField()
     #: Alternatives the user may pick in the preview; empty when there is
     #: nothing to choose.
@@ -480,7 +527,7 @@ class VseTariffCandidateSerializer(serializers.Serializer):
     #: Where the row actually lands: the existing series' name when it was
     #: matched on provenance and renamed since, otherwise the same as ``name``.
     series_name = serializers.CharField()
-    status = serializers.CharField()
+    status = serializers.ChoiceField(choices=CandidateStatus.choices)
     detail = serializers.CharField(allow_blank=True)
     detail_diagnostic = NoticeField(source="detail")
     warnings = serializers.ListField(child=serializers.CharField())
@@ -506,7 +553,7 @@ class VseTariffImportPreviewSerializer(serializers.Serializer):
 
 class VseTariffImportCreatedSerializer(serializers.Serializer):
     name = serializers.CharField()
-    category = serializers.CharField()
+    category = serializers.ChoiceField(choices=TARIFF_CATEGORIES)
     billing_mode = serializers.CharField()
     valid_from = serializers.DateField()
     valid_to = serializers.DateField(allow_null=True)
@@ -516,7 +563,7 @@ class VseTariffImportCreatedSerializer(serializers.Serializer):
     #: demand charge, a fixed fee beside the requested energy component).
     #: Empty when not dynamic, or when the source was reused unprobed.
     dynamic_source_warnings = serializers.ListField(
-        child=serializers.CharField(), required=False, default=list
+        child=serializers.CharField(), read_only=True, default=list
     )
     dynamic_source_warning_diagnostics = notice_list("dynamic_source_warnings", default=list)
 

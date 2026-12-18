@@ -18,7 +18,7 @@ from __future__ import annotations
 
 import logging
 
-from drf_spectacular.utils import extend_schema
+from drf_spectacular.utils import OpenApiResponse, extend_schema
 from rest_framework import status
 from rest_framework.exceptions import NotFound, PermissionDenied
 from rest_framework.permissions import IsAuthenticated
@@ -142,7 +142,7 @@ class VseTariffImportPreviewView(TariffErrorResponseMixin, APIView):
 
     @extend_schema(
         request=VseTariffImportPreviewRequestSerializer,
-        responses=VseTariffImportPreviewSerializer,
+        responses={200: VseTariffImportPreviewSerializer},
     )
     def post(self, request):
         payload = VseTariffImportPreviewRequestSerializer(data=request.data)
@@ -176,7 +176,10 @@ class VseTariffImportApplyView(TariffErrorResponseMixin, APIView):
 
     @extend_schema(
         request=VseTariffImportApplyRequestSerializer,
-        responses=VseTariffImportResultSerializer,
+        responses={
+            200: OpenApiResponse(VseTariffImportResultSerializer, description="Import finished without creating tariffs."),
+            201: OpenApiResponse(VseTariffImportResultSerializer, description="Import created one or more tariffs."),
+        },
     )
     def post(self, request):
         payload = VseTariffImportApplyRequestSerializer(data=request.data)

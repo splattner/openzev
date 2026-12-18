@@ -350,6 +350,13 @@ def test_non_tariff_errors_are_unchanged(world):
 
 def test_openapi_keeps_success_and_describes_additive_errors(db):
     schema = SchemaGenerator().get_schema(public=True)
+    # The live schema shares GET and POST components, unlike the checked snapshot.
+    for route, optional in (("tariffs/", {"initial_periods", "initial_percentage"}), ("periods/", {"months", "label"})):
+        body = schema["paths"][BASE + route]["post"]["requestBody"]
+        ref = body["content"]["application/json"]["schema"]["$ref"]
+        component = schema["components"]["schemas"][ref.split("/")[-1]]
+        assert optional <= component["properties"].keys()
+        assert optional.isdisjoint(component.get("required", []))
     responses = schema["paths"][BASE + "tariffs/"]["post"]["responses"]
     assert "201" in responses
     assert responses["400"]["content"]["application/json"]["schema"] == {

@@ -40,6 +40,7 @@ from tariffs.importers.vse_json import (
 )
 from tariffs.models import BillingMode, EnergyType, PeriodType, Tariff, TariffCategory
 from testing.helpers import authenticate, make_user, create_managed_zev
+from testing.openapi import json_request_validator, validate_json_response
 from testing.outbound import dns_answer, mock_http, sent_bytes
 
 
@@ -1542,6 +1543,7 @@ class ImportEndpointTests(TestCase):
         response = self._preview()
 
         self.assertEqual(response.status_code, 200)
+        validate_json_response(response)
         body = response.json()
         self.assertEqual(body["dso_name"], "Test Werke")
         self.assertEqual(body["document_digest"], self.digest)
@@ -1621,10 +1623,25 @@ class ImportEndpointTests(TestCase):
         response = self._apply([key])
 
         self.assertEqual(response.status_code, 201)
+        validate_json_response(response)
         self.assertEqual(len(response.json()["created"]), 1)
         self.zev.refresh_from_db()
         self.assertEqual(self.zev.tariff_source_url, self.URL)
         self.assertEqual(Tariff.objects.filter(zev=self.zev).count(), 1)
+
+        repeated = self._apply([key])
+        self.assertEqual(repeated.status_code, 200)
+        validate_json_response(repeated)
+        self.assertEqual(repeated.json()["created"], [])
+
+    def test_apply_requires_at_least_one_selection_in_the_api_and_schema(self):
+        response = self._apply([])
+        self.assertEqual(response.status_code, 400)
+        validate_json_response(response)
+        validator = json_request_validator(APPLY_URL)
+        body = {"zev": str(self.zev.id), "document_digest": self.digest}
+        self.assertFalse(validator.is_valid({**body, "selections": []}))
+        validator.validate({**body, "selections": [{"key": "Selected tariff"}]})
 
     def test_disabled_zev_refuses_apply_before_fetching_or_writing(self):
         from tariffs.views_import import _load
@@ -1672,6 +1689,7 @@ class ImportEndpointTests(TestCase):
         response = self._apply([key], document_digest="b" * 64)
 
         self.assertEqual(response.status_code, 409)
+        validate_json_response(response)
         self.assertEqual(response.json()["validation_errors"][0]["code"], "import_changed")
         self.assertEqual(Tariff.objects.count(), 0)
 

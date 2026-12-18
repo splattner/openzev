@@ -17,6 +17,7 @@ from tariffs.dynamic.models import DynamicTariffSource
 from tariffs.models import BillingMode, EnergyType, FeedInPricingMode, FeedInRole, Tariff, TariffCategory
 from testing import factories
 from testing.feed_in import feed_in_tariff, make_premium_sources, make_source, reference_source, static_feed_in
+from testing.openapi import validate_json_response
 from zev.models import ZevAccessGrant, ZevAccessRole
 
 pytestmark = pytest.mark.django_db
@@ -121,6 +122,7 @@ def test_premium_fields_are_written_through_the_tariff_api(sources, admin_client
     }, format="json")
 
     assert created.status_code == 201, created.data
+    validate_json_response(created)
     body = created.json()
     assert body["feed_in_settlement_confirmed"] is True
     assert (body["feed_in_pricing_mode"], body["rmp_source"], body["minimum_price_chf_per_kwh"]) == (
