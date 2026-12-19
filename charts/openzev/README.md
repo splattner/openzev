@@ -328,6 +328,19 @@ This setting applies to every provider and still requires HTTPS.
 OAuth and tariff requests fail when a scheme proxy or `ALL_PROXY` applies
 unless `NO_PROXY` covers the destination. See [outbound proxies](../../docs/user-guide/01-getting-started.md#outbound-proxies).
 
+Add OAuth token and userinfo hosts to the backend's `NO_PROXY` list.
+Include tariff hosts and their redirect targets on both the backend and
+worker. Keep existing entries because `extraEnv` sets the entire value.
+
+```yaml
+backend:
+  extraEnv:
+    NO_PROXY: "localhost,127.0.0.1,login.example.org,tariffs.example.org,cdn.example.org"
+worker:
+  extraEnv:
+    NO_PROXY: "localhost,127.0.0.1,tariffs.example.org,cdn.example.org"
+```
+
 `NO_PROXY` only controls proxy selection. Network policy must also allow DNS
 and direct access to the approved endpoints on their configured ports.
 
