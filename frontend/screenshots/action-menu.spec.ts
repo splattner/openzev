@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test'
+import { expect, test, type Locator, type Page } from '@playwright/test'
 import { navigateTo, pinDemoZev } from './helpers'
 
 test.beforeEach(async ({ page }) => {
@@ -7,8 +7,16 @@ test.beforeEach(async ({ page }) => {
   await navigateTo(page, '/metering/points')
 })
 
-const rowMenu = (page: import('@playwright/test').Page) =>
+const rowMenu = (page: Page) =>
   page.locator('.metering-point-row').first().locator('button.button[aria-haspopup="menu"]')
+
+async function expectActionTooltip(page: Page, action: Locator) {
+  const tooltip = page.locator('.action-tooltip:visible')
+  await expect(tooltip).toBeVisible()
+  await expect(tooltip).toHaveAttribute('aria-hidden', 'true')
+  await expect(tooltip).toHaveText((await action.getAttribute('aria-label'))!)
+  await expect(action).toHaveAccessibleDescription('')
+}
 
 test('a dialog opened with the mouse from a row menu returns focus to its trigger', async ({ page }) => {
   const trigger = rowMenu(page)
@@ -24,9 +32,10 @@ for (const focus of ['trigger', 'item']) {
   test(`Escape closes a row menu and returns focus to its trigger, focus=${focus}`, async ({ page }) => {
     const trigger = rowMenu(page)
     await trigger.focus()
-    await expect(page.getByRole('tooltip')).toHaveText((await trigger.getAttribute('aria-label'))!)
+    await expectActionTooltip(page, trigger)
     await trigger.press('Enter')
     await expect(page.getByRole('menu')).toBeVisible()
+    await expect(page.locator('.action-tooltip')).toHaveCount(0)
     await expect(page.getByRole('menuitem', { name: 'Delete data', exact: true })).toHaveClass(/action-menu-item-danger/)
     const escapeTarget = focus === 'trigger' ? trigger : page.getByRole('menuitem', { name: 'Edit', exact: true })
     await escapeTarget.focus()
@@ -44,16 +53,19 @@ for (const width of [1440, 400]) {
     const chart = actions.getByRole('link', { name: /Chart/ })
     const expand = actions.getByRole('button', { name: /details/i })
     await chart.focus()
-    await expect(page.getByRole('tooltip')).toHaveText((await chart.getAttribute('aria-label'))!)
+    await expectActionTooltip(page, chart)
+    await expand.hover()
+    await expectActionTooltip(page, expand)
     await page.keyboard.press('Escape')
-    await expect(page.getByRole('tooltip')).toHaveCount(0)
+    await expect(page.locator('.action-tooltip')).toHaveCount(0)
     await expect(chart).toBeFocused()
+    await page.mouse.move(0, 0)
     await page.keyboard.press('Tab')
     await expect(rowMenu(page)).toBeFocused()
     await page.keyboard.press('Tab')
     await expect(expand).toBeFocused()
     await expect(expand).toBeInViewport()
-    await expect(page.getByRole('tooltip', { name: (await expand.getAttribute('aria-label'))!, exact: true })).toBeVisible()
+    await expectActionTooltip(page, expand)
     await page.screenshot({ path: testInfo.outputPath(`metering-controls-${width}.png`), animations: 'disabled' })
   })
 
@@ -73,7 +85,7 @@ for (const width of [1440, 400]) {
     await buttons.nth(0).focus()
     await page.keyboard.press('Tab')
     await expect(buttons.nth(1)).toBeFocused()
-    await expect(page.getByRole('tooltip', { name: 'Remove assignment for Anna Consumer', exact: true })).toBeVisible()
+    await expectActionTooltip(page, buttons.nth(1))
     await page.screenshot({ path: testInfo.outputPath(`assignment-actions-${width}.png`), animations: 'disabled' })
     await buttons.nth(1).click()
     const dialog = page.getByRole('dialog')
