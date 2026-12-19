@@ -1,5 +1,7 @@
 """Smoke-test the three locally built openzev-smoke-* images with Docker."""
+import gzip
 import json
+import re
 import subprocess
 import time
 import uuid
@@ -62,9 +64,11 @@ def ecs_records(container, private_ids=()):
     return records
 
 
-def request(container, path="/", body=None, https=True, referer=False, request_id=None):
+def request(container, path="/", body=None, https=True, referer=False, request_id=None, accept_gzip=False):
     port = docker("port", container, "8000" if container.endswith("backend") else "8080").rsplit(":", 1)[1]
     headers = {"Host": "localhost"}
+    if accept_gzip:
+        headers["Accept-Encoding"] = "gzip"
     if referer:
         headers["Referer"] = f"https://localhost/signin/{CANARY}"
     if request_id:
@@ -83,6 +87,34 @@ def request(container, path="/", body=None, https=True, referer=False, request_i
         response = error
     with response:
         return response.status, response.headers, response.read()
+
+
+def check_frontend_assets(name):
+    for path in ("/", "/login"):
+        status, headers, html = request(name, path)
+        assert status == 200 and headers.get("Cache-Control") == "no-cache", (name, path, status, dict(headers))
+
+    for extension in ("js", "css"):
+        paths = re.findall(rf'(?:src|href)="(/assets/[^"]+\.{extension})"', html.decode())
+        assert paths, (name, "no entry asset", extension)
+        for path in paths:
+            status, headers, plain = request(name, path)
+            assert status == 200 and not headers.get("Content-Encoding"), (name, path, status, dict(headers))
+            if len(plain) < 1024:
+                continue
+            status, headers, compressed = request(name, path, accept_gzip=True)
+            details = (name, path, status, dict(headers))
+            assert status == 200 and headers.get("Content-Encoding") == "gzip", details
+            assert "Accept-Encoding" in headers.get("Vary", ""), details
+            assert headers.get("Cache-Control") == "public, max-age=31536000, immutable", details
+            assert len(compressed) < len(plain) and gzip.decompress(compressed) == plain, details
+            break
+        else:
+            raise AssertionError((name, "no gzip-eligible entry asset", paths))
+
+    for path, expected in (("/favicon.svg", 200), ("/assets/missing.js", 404), ("/assets/missing-12345678.js", 404)):
+        status, headers, _ = request(name, path)
+        assert status == expected and "immutable" not in headers.get("Cache-Control", ""), (name, path, status, dict(headers))
 
 
 def check_worker_logs(worker, key, parent, child, unrelated):
@@ -323,6 +355,7 @@ def main():
             docker("exec", name, "sh", "-c", f"test ! -w {immutable}")
             if component != "backend":
                 docker("exec", name, "sh", "-c", "test ! -w /etc/nginx/conf.d/default.conf")
+                check_frontend_assets(name)
                 token_paths = [
                     f"/signin/{CANARY}", f"/SIGNIN/{CANARY}", f"/SiGnIn/{CANARY}",
                     f"/i/invoice?s={CANARY}", f"/I/invoice?s={CANARY}", f"/JoIn/participant?token={CANARY}",
@@ -334,6 +367,7 @@ def main():
                     status, headers, _ = request(name, path)
                     assert status == 200
                     assert headers["Referrer-Policy"] == "no-referrer"
+                    assert headers["Cache-Control"] == "no-cache"
                 docker("exec", "--user", "root", name, "mv", "/usr/share/nginx/html/index.html", "/tmp/smoke-index.html")
                 try:
                     for path in token_paths:

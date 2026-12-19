@@ -543,10 +543,19 @@ export function ParticipantsPage() {
                 focusField={modalFocusField}
             />
 
-            {tiles && (
+            {tiles && !buildingsQuery.isPending && (
                 <section className="card">
                     <h3 className="mt-0">{t('pages.participants.map.title')}</h3>
-                    <BuildingsMap buildings={buildingsQuery.data ?? []} tiles={tiles} />
+                    {buildingsQuery.isError && (
+                        <Notice
+                            tone={buildingsQuery.data ? 'warning' : 'error'}
+                            onRetry={() => void buildingsQuery.refetch()}
+                            isRetrying={buildingsQuery.isFetching}
+                        >
+                            {t(buildingsQuery.data ? 'common.refreshError' : 'pages.participants.map.loadFailed')}
+                        </Notice>
+                    )}
+                    {buildingsQuery.data && <BuildingsMap key={selectedZevId} buildings={buildingsQuery.data} tiles={tiles} />}
                 </section>
             )}
 

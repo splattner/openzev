@@ -1,3 +1,29 @@
+/* Latin faces used across all four languages. Licences are alongside the fonts. */
+@font-face {
+  font-family: Archivo;
+  font-weight: 500 800;
+  font-display: swap;
+  src: url(fonts/archivo-latin.woff2) format("woff2");
+}
+@font-face {
+  font-family: Inter;
+  font-weight: 400 600;
+  font-display: swap;
+  src: url(fonts/inter-latin.woff2) format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-weight: 400;
+  font-display: swap;
+  src: url(fonts/ibm-plex-mono-latin-400.woff2) format("woff2");
+}
+@font-face {
+  font-family: "IBM Plex Mono";
+  font-weight: 500;
+  font-display: swap;
+  src: url(fonts/ibm-plex-mono-latin-500.woff2) format("woff2");
+}
+
 /* ── Tokens ────────────────────────────────────────────────────────────────
    Brand values are the product's own, from frontend/src/styles/tokens.css;
    sun/sky/lime are the logo's accent colours.                              */
