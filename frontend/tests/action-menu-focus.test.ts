@@ -54,8 +54,11 @@ it('names an icon-only menu and shows its tooltip on focus while keeping the men
     expect(trigger.classList.contains('button-icon')).toBe(true)
     act(() => trigger.focus())
     await waitForCondition(() => document.querySelector('[role="tooltip"]')?.textContent === 'More actions for Anna', 'menu tooltip on focus')
+    expect(trigger.hasAttribute('aria-describedby')).toBe(false)
     await act(async () => trigger.click())
     await waitForCondition(() => document.querySelector('[role="menuitem"]')?.textContent === 'Edit', 'menu item')
+    expect(document.querySelector('[role="tooltip"]')).toBeNull()
+    expect(trigger.getAttribute('aria-expanded')).toBe('true')
 })
 
 it('names a standalone icon and retains the action’s disabled state and focus target', async () => {

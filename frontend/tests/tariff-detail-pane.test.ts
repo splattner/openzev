@@ -1,8 +1,10 @@
 import { createElement, type ReactElement } from 'react'
 import { act } from 'react'
+import { createPortal } from 'react-dom'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { TariffDetailPane } from '../src/features/tariffs/TariffDetailPane'
 import { renderWithProviders } from './helpers/render'
+import { waitForCondition } from './helpers/waitForCondition'
 import { fetchDynamicTariffSources } from '../src/lib/api/tariffs'
 import type { DynamicTariffSource, TariffSeries, TariffVersion } from '../src/types/api'
 
@@ -193,6 +195,35 @@ describe('TariffDetailPane', () => {
         const container = await pane()
         expect(container.querySelector('.detail-pane-header .badge')).toBeNull()
         expect(container.querySelector('.detail-pane-meta')?.textContent).not.toMatch(/\d/)
+    })
+
+    it.each(['edit', 'delete'])('names the version %s once and lets the first Escape close the pane', async (action) => {
+        const onClose = vi.fn()
+        const container = await pane({ onClose })
+        const actions = container.querySelector('.tariff-version-card-actions')!
+        const name = action === 'edit' ? 'common.editNamed' : 'pages.tariffs.versions.deleteVersion'
+        const button = actions.querySelector<HTMLButtonElement>(`button[aria-label^="${name}:"]`)!
+        act(() => button.focus())
+        const tooltip = () => document.querySelector('[role="tooltip"]')
+        await waitForCondition(() => !!tooltip(), 'version action tooltip')
+        expect(tooltip()?.textContent).toBe(button.getAttribute('aria-label'))
+        expect(tooltip()?.getAttribute('aria-hidden')).toBe('true')
+        expect(button.hasAttribute('aria-describedby')).toBe(false)
+
+        await act(async () => { button.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+        expect(onClose).toHaveBeenCalledOnce()
+        expect(tooltip()).toBeNull()
+    })
+
+    it('leaves Escape inside a portalled calendar to the calendar', async () => {
+        const onClose = vi.fn()
+        const dismiss = vi.fn()
+        const content = createPortal(createElement('button', { onKeyDown: dismiss }, 'Day'), document.body)
+        await pane({ onClose, editor: { label: 'Edit', content } })
+        const day = document.querySelector('body > button')!
+        day.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))
+        expect(dismiss).toHaveBeenCalledOnce()
+        expect(onClose).not.toHaveBeenCalled()
     })
 
     it('closes on Escape unless something inside already took it', async () => {

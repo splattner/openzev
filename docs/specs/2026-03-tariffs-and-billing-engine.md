@@ -1526,9 +1526,8 @@ present, even after switching versions. See the split-view spec for the layout c
 Tariff create, edit, rename, duplicate, schedule price
 change, price-band create/edit and the dynamic source form are forms inside the
 pane. Version and band rows offer pencil and trash controls to writers.
-Their accessible names and focus/hover tooltips include the version window
-or band name. Saved-record deletions use the shared confirmation. Draft
-bands use the same named icons before the tariff is saved.
+Their accessible names include the version window or band name. Draft bands
+use the same named icons. Deleting a saved version or band requires confirmation.
 
 Selection lives in the URL (`tariff`, `version`): opening from the list adds one
 history step, switching tariff or version replaces it, X, Back, Forward and a

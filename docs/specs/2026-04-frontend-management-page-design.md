@@ -379,6 +379,12 @@ scroll the table instead of squeezing its dates into tall rows.
 - Familiar Edit and Delete controls use a pencil or trash icon. The tooltip and
   accessible name match and identify the record when needed. Task-specific actions
   such as Test, Manage and Add metering point keep visible text.
+- Keep the translated name on the button or link. `ActionTooltip` shows a
+  visual copy on visible focus or non-touch hover without duplicating the
+  name or replacing a separate accessible description. The pointer can move
+  onto the label. Hovering a neighbour temporarily replaces the focused
+  label. F2 dismisses the label in place. Escape also dismisses it and stays
+  available to the enclosing control. Open menus suppress their trigger label.
 - Do not embed symbols such as `+` in translated button labels when the button already renders an icon.
 - Enabled Delete/Remove controls use the shared danger color in both rows and
   menus.

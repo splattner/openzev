@@ -1869,8 +1869,8 @@ Structured diagnostic parameters remain visible with their finding.
 The history table omits sort controls for fewer than two filtered rows; protected
 imports omit **Delete import**. Deletable rows show a trash icon named for the
 file or import timestamp.
-The protocol action uses an eye
-icon with an accessible label and hover/focus tooltip.
+Closing a protocol opened from the history table returns focus to its
+**Open protocol** button if the button is still present.
 Import screens and dialogs render error/warning/information notices as plain
 feedback, without coloured banner backgrounds; retry actions remain usable.
 

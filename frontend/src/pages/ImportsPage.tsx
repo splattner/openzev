@@ -1,6 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback, useEffect, useEffectEvent, useMemo, useRef, useState, type FormEvent } from 'react'
-import { Tooltip } from '@mantine/core'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
     faEye,
@@ -9,6 +8,7 @@ import {
 } from '@fortawesome/free-solid-svg-icons'
 import { ConfirmDialog, useConfirmDialog } from '../components/ConfirmDialog'
 import { ActionMenu } from '../components/ActionMenu'
+import { IconActionButton } from '../components/IconActionButton'
 import type { ColumnDef, ColumnFiltersState } from '../components/DataTable'
 import {
     bulkDeleteImportLogs,
@@ -389,7 +389,8 @@ export function ImportsContent() {
         return t('pages.imports.messages.deleteSuccess', { count: result.deleted_logs, logs: result.deleted_logs, readings: result.deleted_readings })
     }
 
-    const deleteImportMutation = useMutation({
+    // The mutation object changes every render. Keep cells mounted so focus can return to the opener.
+    const { mutate: deleteImport, isPending: deletingImport } = useMutation({
         mutationFn: ({ id, scope: submittingScope }: { id: string; scope: typeof scope }) => {
             assertWritable(submittingScope, false)
             return deleteImportLog(id)
@@ -515,11 +516,9 @@ export function ImportsContent() {
                 header: t('pages.imports.columns.protocol'),
                 enableSorting: false,
                 cell: (ctx) => (
-                    <Tooltip label={t('pages.imports.actions.openProtocol')} events={{ hover: true, focus: true, touch: false }}>
-                        <button type="button" className="button button-secondary button-compact" aria-label={t('pages.imports.actions.openProtocol')} onClick={() => openProtocol(ctx.row.original)}>
-                            <FontAwesomeIcon icon={faEye} fixedWidth aria-hidden="true" />
-                        </button>
-                    </Tooltip>
+                    <IconActionButton label={t('pages.imports.actions.openProtocol')} onClick={() => openProtocol(ctx.row.original)}>
+                        <FontAwesomeIcon icon={faEye} fixedWidth aria-hidden="true" />
+                    </IconActionButton>
                 ),
             },
             {
@@ -538,7 +537,7 @@ export function ImportsContent() {
                                 iconButtonLabel: `${t('pages.imports.actions.deleteImport')}: ${ctx.row.original.filename || formatDateTime(ctx.row.original.created_at, settings)}`,
                                 icon: <FontAwesomeIcon icon={faTrash} fixedWidth />,
                                 danger: true,
-                                disabled: deleteImportMutation.isPending || dialogLoading,
+                                disabled: deletingImport || dialogLoading,
                                 onClick: () => confirm({
                                     title: t('pages.imports.delete.singleTitle'),
                                     message: t('pages.imports.delete.singleMessage', {
@@ -548,7 +547,7 @@ export function ImportsContent() {
                                     confirmText: t('pages.imports.delete.confirmAction'),
                                     isDangerous: true,
                                     onConfirm: () => {
-                                        if (scope.canWrite && isCurrent(scope)) deleteImportMutation.mutate({ id: ctx.row.original.id, scope })
+                                        if (scope.canWrite && isCurrent(scope)) deleteImport({ id: ctx.row.original.id, scope })
                                     },
                                 }),
                             },
@@ -559,7 +558,7 @@ export function ImportsContent() {
         ]
             return canWriteSelectedCommunity ? columns : columns.filter((column) => column.id !== 'actions')
         },
-        [t, settings, confirm, deleteImportMutation, dialogLoading, canWriteSelectedCommunity, scope, isCurrent, openProtocol],
+        [t, settings, confirm, deleteImport, deletingImport, dialogLoading, canWriteSelectedCommunity, scope, isCurrent, openProtocol],
     )
 
     function clearDetection() {
