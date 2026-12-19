@@ -14,6 +14,9 @@
 ---
 
 
+> [Team access](2026-12-access-teams.md) extends this contract to team grants
+> and managing roles through an organisation’s linked team.
+
 > **Amended by ADR 0028 decision 8 (#761 phase 2).** Besides grants, an account manages a ZEV
 > while a party it belongs to is the ZEV's issuer or representative — access derived from the
 > dated role, listed read-only in Zugang (SPEC-2026-10-zev-parties §5.5). Zugang can also give
@@ -67,7 +70,6 @@ roles, dropping `Zev.owner`) and phase 3 (buildings/sites) are separate specs.
 - Party roles (issuer, representative, landowner), non-participant parties,
   person/organisation participants, dropping `Zev.owner` — #761 phase 2.
 - Buildings/sites and metering-point addresses — #761 phase 3.
-- Organisations/teams of accounts (granting a Verwaltung as a whole).
 - Who may link an account to a participant row: stays admin-only.
 - The participant document inbox (#862).
 - Exporting grants in the ZEV transfer archive (accounts are not exported).
@@ -122,7 +124,8 @@ instead of `allowedRoles` (§9.3).
 |---|---|---|---|
 | `id` | `UUIDField` | `uuid4` | primary key, not editable |
 | `zev` | FK `Zev` | — | `on_delete=CASCADE`, `related_name="access_grants"` |
-| `user` | FK `AUTH_USER_MODEL` | — | `on_delete=CASCADE`, `related_name="zev_grants"` |
+| `user` | FK `AUTH_USER_MODEL` | `null` | `on_delete=CASCADE`, `related_name="zev_grants"` |
+| `team` | FK `Team` | `null` | `on_delete=CASCADE`, `related_name="zev_grants"` |
 | `role` | `CharField(max_length=10, choices=ZevAccessRole.choices)` | — | |
 | `valid_from` | `DateField` | `timezone.localdate` | inclusive |
 | `valid_to` | `DateField` | `null` | inclusive; null = open-ended |
@@ -133,6 +136,8 @@ instead of `allowedRoles` (§9.3).
 **Meta:** `ordering = ["zev_id", "role", "user_id", "valid_from", "id"]` (total
 order). Constraints:
 
+- `zev_grant_exactly_one_recipient` enforces exactly one of user and team.
+- `one_open_zev_grant_per_team` makes (zev, team) unique for null valid_to.
 - `UniqueConstraint(fields=["zev", "user"], condition=Q(valid_to__isnull=True), name="one_open_zev_grant_per_user")`.
 - `CheckConstraint(condition=Q(valid_to__isnull=True) | Q(valid_to__gte=F("valid_from")), name="zev_grant_valid_window")`.
 - Index on `(user, valid_to)` for the per-request lookup.
@@ -145,15 +150,20 @@ if `valid_from >= today` (the grant never took effect) the row is deleted
 instead. Unaccepted invitation grants without permanent login protection are
 deleted regardless of their start date. Accepted access keeps independent
 authentication required after either form of revocation (onboarding spec §4).
-Grant `zev` and `user` are immutable in model saves and read-only on existing
+Grant `zev`, `user` and `team` are immutable in model saves and read-only on existing
 Django admin rows; saving a grant deleted in the meantime raises `ValidationError`. Either way access ends immediately. **Role change** (`manager` ↔
-`viewer`): the open grant is revoked as above and a new open grant with the new
-role and `valid_from = today` is created, in one transaction, so the history
-records when the role changed.
+`viewer`): the previous grant is revoked as above. The new role
+starts today for active access or at the original future start for
+scheduled access. The replacement keeps the original end unless `valid_to`
+is supplied explicitly (null removes it). `start_today: true` moves a
+future start to today without changing the role. Reject an already active
+grant or a simultaneous role change with a 400 field error.
 
-**`__str__`:** `f"{user} {role} {zev.name}"`.
+**`__str__`:** `f"{self.user or self.team} {self.role} {self.zev.name}"`.
 
-**Admin (`zev/admin.py`):** `ZevAccessGrantAdmin` — `list_display = (zev, user, role, valid_from, valid_to, granted_by)`, `list_filter = (role,)`, `search_fields = (zev__name, user__email, user__username)`, `raw_id_fields = (user, granted_by)`; for support.
+**Admin (`zev/admin.py`):** `ZevAccessGrantAdmin` — `list_display = (zev, user, role, valid_from, valid_to, granted_by)`, `list_filter = (role,)`, `search_fields = (zev__name, user__email, user__username)`, `raw_id_fields = (user, granted_by)` for support.
+The form excludes `team`. Team grants cannot be changed or deleted in
+Django admin. Bulk deletion is disabled.
 
 ### 4.3 `User` changes (`accounts.models`)
 
@@ -274,7 +284,7 @@ never answers from stale rows; `invalidate(user)` drops it outright. Bulk
 | `live_participant_q(prefix="") -> Q` | participant rows that are still current (see below) |
 | `grant_manager(zev, user, *, by=None)` | an active manager grant from today; returns one the account already holds, promotes an open grant of another role (what a transfer import does for the importing account) |
 | `grant_manager_until_role(zev, user, role_start)` | bridges the days before a managing role starts: a manager grant from today to the day before `role_start`; `None` when the role already applies today |
-| `revoke(grant, *, today=None)` / `change_role(grant, role, *, by=None)` | §4.2; `revoke` leaves an already-ended grant alone |
+| `revoke(grant, *, today=None)` / `change_role(grant, role, *, by=None, start_today=False)` | §4.2; `revoke` leaves an already-ended grant alone |
 | `has_manager(zev, *, exclude_grant=None, day=None) -> bool` | a manager grant or managing party role in effect on `day` whose account is active (`is_active`). An inactive account, such as an unaccepted invitation, does not count |
 | `is_last_manager(grant) -> bool` | the grant is `manager`, its ZEV has a manager (`has_manager`) and would have none without it. A pending or future grant of an already-unmanaged ZEV is not the last manager |
 | `lock_zevs(*zevs) -> None` | Inside the caller's transaction, locks matching ZEV rows in primary-key order before any operation-specific row locks; PostgreSQL uses `FOR NO KEY UPDATE` |
@@ -442,11 +452,11 @@ registered in `zev/urls.py` as `zev-access-list`, `zev-access-detail` and
 
 | Endpoint | Method | Permission | Behaviour |
 |---|---|---|---|
-| `/api/v1/zev/zevs/{zev_id}/access/` | GET | `can_view(zev)` | List grants. Default: active and future grants; `?include_ended=true` adds ended ones. Ordered by role, then user email |
-| `/api/v1/zev/zevs/{zev_id}/access/` | POST | `can_manage(zev)`, ZEV not disabled (admin exempt) | Body `{email, role, valid_to?}`. See below. 201 with the grant |
-| `/api/v1/zev/zevs/{zev_id}/access/{id}/` | PATCH | `can_manage(zev)`, not disabled | Body `{role?, valid_to?}`. Role change per §4.2; `valid_to` sets a planned end (≥ `valid_from`). 200; a model `ValidationError` during the change → 400 `{detail}` and nothing is written |
+| `/api/v1/zev/zevs/{zev_id}/access/` | GET | `can_view(zev)` | List grants. Default: active and future grants; `?include_ended=true` adds ended ones. Ordered by role, user email (teams last), start and ID |
+| `/api/v1/zev/zevs/{zev_id}/access/` | POST | `can_manage(zev)`, ZEV not disabled (admin exempt) | Body includes `role`, optional `valid_to` and exactly one of `email`, `party` or `team`. 201 with the grant or 202 with a team offer |
+| `/api/v1/zev/zevs/{zev_id}/access/{id}/` | PATCH | `can_manage(zev)`, not disabled | Body `{role?, valid_to?, start_today?}`. Role change per §4.2; `valid_to` sets a planned end (≥ `valid_from`). 200 for immediate changes, 202 for a team offer. A model `ValidationError` during the change → 400 `{detail}` and nothing is written |
 | `/api/v1/zev/zevs/{zev_id}/access/{id}/` | DELETE | `can_manage(zev)`, not disabled | Revoke per §4.2. 204 |
-| `/api/v1/zev/zevs/{zev_id}/access/{id}/resend-invitation/` | POST | `can_manage(zev)`, not disabled | Only while the grantee's account has never been activated (`is_active=False`); earlier unused invitation links stop working (marked consumed), a new token and email are issued. 202 `{"email_sent": bool}`; 400 `"This account has already accepted its invitation."` otherwise |
+| `/api/v1/zev/zevs/{zev_id}/access/{id}/resend-invitation/` | POST | `can_manage(zev)`, not disabled | Only for a user with a pending invitation (inactive, unconsumed invitation token); earlier unused invitation links stop working (marked consumed), a new token and email are issued. 202 `{"email_sent": bool}`; 400 otherwise, 404 for a team grant |
 
 A ZEV the caller cannot view answers 404 on every route. A caller who can view
 but not manage it gets 403 on writes (`"Only a manager of this ZEV can change
@@ -454,6 +464,13 @@ who has access."`, audited as `DENIED`); on a disabled ZEV a non-admin manager
 gets 400 (`"This ZEV is disabled. Ask an admin to re-enable it first."`).
 PATCH, DELETE and resend only find grants of that ZEV that are in effect or yet
 to start (an ended grant is history, 404).
+
+**Team grants.** A team admin must accept the specific [offer](2026-12-access-teams.md#5-api)
+before a grant starts or expands. The same form can offer management
+through an organisation. Grant responses use a nullable `user` and a nullable
+`team` summary. Managers can inspect members of current team sources. A
+team grant cannot resend an invitation. Changing or revoking one grant
+leaves other sources intact.
 
 **Create.** `email` is normalised (strip, case-insensitive match on
 `User.email`):
@@ -522,9 +539,10 @@ Django admin and direct database/script writes bypass these API guards.
 
 **Serializer `ZevAccessGrantSerializer`** — fields: `id`, `zev`, `role`,
 `valid_from`, `valid_to`, `is_active`, `granted_by` (`{id, full_name}` or null),
-`created_at`, `user` (`{id, email, first_name, last_name, pending_invitation}`);
-read-only: everything except `role`, `valid_to`. `pending_invitation` = account
-inactive with an unconsumed `invitation` token. Write-only on create: `email`.
+`created_at`, `source`, nullable `user` (`{id, email, first_name, last_name, pending_invitation}`)
+and nullable `team` (`{id, name, members?}`). All are read-only. Separate
+input serializers handle writes. `pending_invitation` means inactive with
+an unconsumed `invitation` token.
 
 **Audit** (`audit.services.record_audit_event`, category `governance`,
 `target_type="zev.ZevAccessGrant"`, `zev` set): `zev_access.grant`,
@@ -532,7 +550,7 @@ inactive with an unconsumed `invitation` token. Write-only on create: `email`.
 `zev_access.change` (`changes` holds `role`/`valid_to` before/after),
 `zev_access.revoke` (metadata `removed_unaccepted_account`),
 `zev_access.resend_invitation`; a non-manager's write is recorded as `DENIED`
-under the action it attempted. Metadata always carries `user_id`.
+under the action it attempted. Metadata carries `user_id` (null for team grants) and the team ID and name for team changes.
 
 ### 7.2 Participant account link / unlink (`ParticipantViewSet`)
 
@@ -609,7 +627,7 @@ closes the credential issuers outside that app
 ### 7.7 `/api/v1/auth/me/` and the admin accounts list
 
 `_serialize_me` adds `may_create_zev` and (built by
-`zev.access.memberships_for(user)`, two queries):
+`zev.access.memberships_for(user)`, one query each for grants, managing roles and participations):
 
 ```json
 "memberships": [
@@ -618,14 +636,18 @@ closes the credential issuers outside that app
     "zev_name": "Sonnenhof",
     "zev_disabled": false,
     "zev_billing_interval": "quarterly",
-    "access": "manager" | "viewer" | null,
+    "access": "manager",
+    "direct_access": "viewer",
+    "via_teams": [{"team": "<uuid>", "name": "Office", "role": "manager", "party_role": "issuer"}],
+    "roles": ["issuer"],
     "participants": [{"id": "<uuid>", "valid_from": "2025-01-01", "valid_to": null, "live": true}]
   }
 ]
 ```
 
-One entry per ZEV the account relates to through an active grant or any
-participant row (ended rows included, so a former participant can still reach
+`access` is manager, viewer or null. Omit `direct_access` or `via_teams`
+when that path is absent. One entry per ZEV the account relates to through
+an active grant, a managing role or any participant row (ended rows included, so a former participant can still reach
 their invoices); sorted by `zev_name` (case-insensitive), then `zev`. Admins get
 the entries for their own participant rows only (normally `[]`).
 The former participant-only `zev_name` / `zev_count` keys are removed (PR 7);
@@ -634,7 +656,9 @@ the frontend labels from `memberships`.
 `AdminUserSerializer.get_memberships` returns the same shape through
 `zev.access.build_memberships`, from rows `UserListCreateView.get_queryset`
 prefetches (`zev.access.active_grants_prefetch()` into `active_zev_grants`, and
-`participations` with `zev`), so the list stays a fixed number of queries. It
+`participations` with `zev`). `role_holdings_by_account` and
+`team_grants_by_account` gather the additional paths once per request.
+The list stays a fixed number of queries. It
 replaces the per-ZEV merge of `owned_zevs` and `participations`; the frontend
 `AccountMembership` type is replaced by `Membership`.
 
@@ -744,6 +768,9 @@ export interface Membership {
     zev_disabled: boolean
     zev_billing_interval: 'monthly' | 'quarterly' | 'semi_annual' | 'annual'
     access: ZevAccessRole | null
+    direct_access?: ZevAccessRole
+    via_teams?: { team: string; name: string; role: ZevAccessRole; party_role: 'issuer' | 'representative' | null }[]
+    roles?: Array<'issuer' | 'representative'>
     participants: MembershipParticipant[]
 }
 
@@ -762,11 +789,15 @@ export interface ZevAccessGrant {
     is_active: boolean
     granted_by: { id: number; full_name: string } | null
     created_at: string
-    user: { id: number; email: string; first_name: string; last_name: string; pending_invitation: boolean }
+    user: AccessAccount | null
+    team?: { id: string; name: string; members?: AccessAccount[] } | null
+    source?: 'grant' | 'role'
+    party_role?: { role: 'issuer' | 'representative'; party: string; party_display_name: string }
 }
 
-export interface ZevAccessGrantCreated extends ZevAccessGrant { email_sent: boolean }
-export interface ZevAccessGrantInput { email: string; role: ZevAccessRole; valid_to?: string | null }
+export interface AccessAccount { id: number; email: string; first_name: string; last_name: string; pending_invitation: boolean }
+export type ZevAccessGrantCreated = (ZevAccessGrant & { email_sent?: boolean }) | { offer: TeamAccessOffer }
+export interface ZevAccessGrantInput { email?: string; party?: string; team?: string; organisation?: string; role: ZevAccessRole; valid_to?: string | null }
 ```
 
 `AccountMembership` (admin accounts list) is replaced by `Membership`.
@@ -890,11 +921,13 @@ the page's existing error state.
 
 ### 9.6 ZEV settings → Access (`features/zev/ZevAccessSection.tsx`, new)
 
-> Since #761 phase 2 there is no separate access list: access is shown and changed on each
-> person's row of the **People & access** tab (`/zev-settings/people`, `AccessControls` in
-> `features/zev/PartyAccess.tsx`, SPEC-2026-10-zev-parties §8.3), and `ZevAccessSection` is
-> gone; `/zev-settings/access` redirects there. The actions, toasts and confirmations below are
-> unchanged; the text describes the original section.
+> The original section described below has been replaced by **People & access**
+> (`/zev-settings/people`, SPEC-2026-10-zev-parties §8.3). Individual access
+> appears on each person's row and team access on a separate card. See
+> [team access](2026-12-access-teams.md) for roster visibility, overlapping
+> rights and organisation links. Role actions submit only the new role.
+> **Start today** requires separate confirmation on a scheduled grant.
+> `/zev-settings/access` redirects there.
 
 Tab `access` on `/zev-settings/:tab` (after Documents; `ZevSettingsTab`
 includes `'access'`; no save button, like Audit and Export). Query
@@ -1198,17 +1231,13 @@ now 200, commented as intended).
 
 Frontend in PR 5 (the parts the changed API shapes require):
 `tests/account-list.test.ts` (new `Membership` shape, link and impersonation
-rules) and `tests/templates-hub.test.ts` (9 template tabs).
+rules) and `tests/templates-hub.test.ts` (PDF and email template tabs).
 
 ### Frontend (PR 6, shipped)
 
-- `tests/community-access.test.ts` (13): `relationOf` (grant, then a live
-  row, else former); `shellRoleFor` (admin wins, follows the relation, falls
-  back to the old role, `none`); `accessFor` per shell role;
-  `relationToZev` / `shellRoleForZev` answer for the record's own community;
-  `communityEntries` (admin = every ZEV, memberships with relations, owner
-  fallback); `resolveCommunitySelection` (pick → preference → first;
-  switchable with two entries, an admin always).
+- `tests/community-access.test.ts` (25) covers relationship priority, shell
+  roles, write scope, participant IDs, community selection, names and scope
+  notes. `communityEntries` carries team paths and the direct level together.
 - `tests/route-guard-matrix.test.ts`: the route matrix per shell role, plus
   relation cases (a viewer reads the ZEV pages, a participant-only selection
   gets the participant routes, `former` reaches My documents only, a manager

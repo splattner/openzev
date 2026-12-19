@@ -33,6 +33,7 @@ class ZevAdmin(admin.ModelAdmin):
 
 @admin.register(Party)
 class PartyAdmin(admin.ModelAdmin):
+    readonly_fields = ("team",)
     list_display = ("display_name", "kind", "zev", "email", "city")
     list_filter = ("kind", "zev")
     search_fields = ("organisation_name", "first_name", "last_name", "email")
@@ -112,6 +113,18 @@ class ZevAccessGrantAdmin(admin.ModelAdmin):
     list_filter = ("role",)
     search_fields = ("zev__name", "user__email", "user__username")
     raw_id_fields = ("user", "granted_by")
+    exclude = ("team",)
+
+    def has_change_permission(self, request, obj=None):
+        return not (obj and obj.team_id) and super().has_change_permission(request, obj)
+
+    def has_delete_permission(self, request, obj=None):
+        return not (obj and obj.team_id) and super().has_delete_permission(request, obj)
+
+    def get_actions(self, request):
+        actions = super().get_actions(request)
+        actions.pop("delete_selected", None)
+        return actions
 
     def get_readonly_fields(self, request, obj=None):
         return ("zev", "user") if obj is not None else ()

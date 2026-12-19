@@ -264,9 +264,9 @@ export async function createZevAccess(zevId: string, input: ZevAccessGrantInput)
 export async function updateZevAccess(
   zevId: string,
   grantId: string,
-  input: { role?: ZevAccessRole; valid_to?: string | null },
-): Promise<ZevAccessGrant> {
-  const { data } = await api.patch<ZevAccessGrant>(`/zev/zevs/${zevId}/access/${grantId}/`, input)
+  input: { role?: ZevAccessRole; valid_to?: string | null; start_today?: boolean },
+): Promise<ZevAccessGrantCreated> {
+  const { data } = await api.patch<ZevAccessGrantCreated>(`/zev/zevs/${zevId}/access/${grantId}/`, input)
   return data
 }
 
@@ -290,7 +290,7 @@ export async function createParty(input: PartyInput & { zev: string }): Promise<
   return data
 }
 
-export async function updateParty(id: string, input: Partial<PartyInput>): Promise<Party> {
+export async function updateParty(id: string, input: Partial<PartyInput> & { team?: null }): Promise<Party> {
   const { data } = await api.patch<Party>(`/zev/parties/${id}/`, input)
   return data
 }

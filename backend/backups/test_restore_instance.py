@@ -134,6 +134,24 @@ class RestoreTestCase(TestCase):
 
 
 class RoundTripTests(RestoreTestCase):
+    def test_teams_and_grants_survive_whole_instance_restore(self):
+        from testing.helpers import make_user
+        from zev import access
+        from zev.models import Team, TeamAccessOffer, TeamMembership, ZevAccessGrant
+
+        user = make_user("team_backup")
+        team = Team.objects.create(name="Agency")
+        offer = TeamAccessOffer.objects.create(
+            team=team, zev=self.world.alpha, requested_by=user, role="manager", expires_on=self.world.alpha.start_date,
+        )
+        TeamMembership.objects.create(team=team, user=user, role="admin")
+        ZevAccessGrant.objects.create(team=team, zev=self.world.alpha, role="manager")
+        raw, _ = build()
+        wipe()
+        restore_from(raw)
+        self.assertTrue(access.can_manage(User.objects.get(pk=user.pk), self.world.alpha))
+        self.assertTrue(TeamAccessOffer.objects.filter(pk=offer.pk, requested_by=user).exists())
+
     def test_a_fresh_instance_gets_every_row_back_exactly(self):
         wipe()
         self.assertEqual(User.objects.count(), 0)

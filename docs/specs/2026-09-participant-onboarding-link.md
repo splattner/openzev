@@ -169,7 +169,8 @@ login follows its participant record (`sync_participant_user_fields`).
 ### No link signs in an account with its own login
 
 `requires_independent_login(user)` is true for an admin, `may_create_zev`,
-`independent_login_required`, any grant row, or any issuer/representative role
+`independent_login_required`, any grant row, any current team membership,
+or any issuer/representative role
 linked through a party or participation, including ended and future rows.
 `link_account_for` raises `LinkRefused` before issuing a link for these accounts.
 An unlinked managing party instead raises `login_setup_required`: it needs an

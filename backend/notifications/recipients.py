@@ -11,7 +11,12 @@ def manager_accounts(zev) -> list:
     grants = active_on(
         ZevAccessGrant.objects.filter(zev_id=zev.pk, role=ZevAccessRole.MANAGER).select_related("user"), day
     )
-    accounts = {grant.user_id: grant.user for grant in grants}
+    accounts = {}
+    for grant in grants.select_related("team").prefetch_related("team__memberships__user"):
+        if grant.team_id:
+            accounts.update({m.user_id: m.user for m in grant.team.memberships.all()})
+        else:
+            accounts[grant.user_id] = grant.user
     for account, _row in access.role_managers(zev, day):
         accounts.setdefault(account.pk, account)
     return list(accounts.values())

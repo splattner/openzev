@@ -1,6 +1,6 @@
-export type AccountTab = 'profile' | 'security' | 'tokens'
+export type AccountTab = 'profile' | 'security' | 'tokens' | 'teams'
 
-export const ACCOUNT_TABS: AccountTab[] = ['profile', 'security', 'tokens']
+export const ACCOUNT_TABS: AccountTab[] = ['profile', 'security', 'tokens', 'teams']
 
 /**
  * A valid tab parameter wins. Forced password changes and OAuth callbacks default to Security.

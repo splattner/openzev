@@ -106,7 +106,7 @@ export function ZevSettingsTabRoute() {
 function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
     const { t } = useTranslation()
     const scopeNote = useScopeNote()
-    const { navigateTab, updateParams } = usePageNavigation()
+    const { navigateTab, updateParams, searchParams } = usePageNavigation()
     const queryClient = useQueryClient()
     const { pushToast } = useToast()
     const { user } = useAuth()
@@ -345,7 +345,7 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
 
     function handleTabChange(value: string | null) {
         // The source open beside the energy data list belongs to that tab.
-        updateParams((params) => { params.delete('source') }, { pathname: `/zev-settings/${value ?? 'general'}` })
+        updateParams((params) => { params.delete('source'); params.delete('team') }, { pathname: `/zev-settings/${value ?? 'general'}` })
     }
 
     function updateForm(patch: Partial<ZevInput>) {
@@ -493,6 +493,9 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
                             key={`${user?.id}:${selectedZevId}:${canWriteSelectedCommunity}`}
                             zevId={selectedZevId}
                             canManage={canWriteSelectedCommunity}
+                            communityName={selectedZev?.name}
+                            sharedTeam={tab === 'people' ? searchParams.get('team') : null}
+                            clearSharedTeam={() => updateParams(params => params.delete('team'))}
                         />
                     </DraftNavigationContext.Provider>
                 </AppTabs.Panel>

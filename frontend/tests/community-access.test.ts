@@ -28,6 +28,14 @@ const user = (over: Partial<User> = {}): User => ({
 })
 
 describe('relationOf', () => {
+    it('keeps direct and team sources beside the effective relation in the switcher', () => {
+        const via = [{ team: 't', name: 'West', role: 'manager' as const, party_role: null }]
+        const memberships = [membership('a', { access: 'manager', direct_access: 'viewer', via_teams: via })]
+        expect(communityEntries(user({ memberships }), [])).toEqual([
+            { id: 'a', name: 'A', relation: 'manager', direct: 'viewer', viaTeams: via },
+        ])
+    })
+
     it('is the grant first, then a current participant row, else former', () => {
         expect(relationOf(membership('a', { access: 'viewer', participants: [row(true)] }))).toBe('viewer')
         expect(relationOf(membership('a', { participants: [row(false), row(true)] }))).toBe('participant')

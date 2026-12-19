@@ -1068,7 +1068,7 @@ CI runs `npm run lint`, `npm run lint:style`, `node ../scripts/check-frontend-he
   button with its tone; the panel shows status and comparison but no credential field; a manager
   can switch off, delete data and remove behind confirmations; a viewer has no actions; the
   participant table's rate cell with a rate, without one, withheld, and for a non-net-metered row.
-- **`tests/account-tabs.test.ts`**: three tabs only; a link to the former `energy-data` tab lands on
+- In `tests/account-tabs.test.ts`, a link to the former `energy-data` tab lands on
   Profile (Security for a forced password change).
 - **`tests/my-metering-points-page.test.ts`** (12), added with §14: the energy data card on the
   held flagged meter and plain cards for the rest; the note on a flagged meter the participant does

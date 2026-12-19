@@ -306,6 +306,54 @@ class ParticipantManager(models.Manager.from_queryset(ValidityQuerySet)):
         return members if include_archived else members.filter(anonymized_at__isnull=True)
 
 
+class Team(models.Model):
+    """Cross-community group of independent logins, never a billing identity."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=120)
+    retired_at = models.DateTimeField(null=True, editable=False)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, on_delete=models.SET_NULL, related_name="+")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["name", "id"]
+
+    def __str__(self):
+        return self.name
+
+
+class TeamMembership(models.Model):
+    class Role(models.TextChoices):
+        ADMIN = "admin", "Admin"
+        MEMBER = "member", "Member"
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="memberships")
+    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name="team_memberships")
+    role = models.CharField(max_length=10, choices=Role.choices, default=Role.MEMBER)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["team", "user"], name="unique_team_member"),
+            models.CheckConstraint(condition=models.Q(role__in=["admin", "member"]), name="valid_team_role"),
+        ]
+
+    @transaction.atomic
+    def save(self, *args, **kwargs):
+        from .services import protect_account_login
+
+        # Joining even an empty team is a promotion. Future grants take
+        # effect immediately, without another opportunity to retire links.
+        Team.objects.select_for_update().get(pk=self.team_id)
+        if self._state.adding:
+            self.user = protect_account_login(self.user)
+            if self.user.is_admin:
+                raise ValidationError({"user": "Platform admins cannot join teams."})
+        elif not TeamMembership.objects.filter(pk=self.pk, team_id=self.team_id, user_id=self.user_id).exists():
+            raise ValidationError("A membership cannot be moved or restored.")
+        super().save(*args, **kwargs)
+
+
 class PartyKind(models.TextChoices):
     PERSON = "person", "Person"
     ORGANISATION = "organisation", "Organisation"
@@ -382,6 +430,7 @@ class Party(models.Model):
         related_name="parties",
         help_text="The party's own account, when it is not a participant",
     )
+    team = models.ForeignKey(Team, on_delete=models.SET_NULL, null=True, blank=True, related_name="parties")
     # What lists sort by: the organisation's name or the person's last name.
     sort_name = models.CharField(max_length=200, blank=True, editable=False, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
@@ -390,6 +439,11 @@ class Party(models.Model):
     class Meta:
         ordering = ["sort_name", "first_name", "id"]
         verbose_name_plural = "parties"
+        constraints = [
+            models.CheckConstraint(
+                condition=models.Q(team__isnull=True) | models.Q(kind="organisation"), name="team_only_on_organisation",
+            ),
+        ]
 
     @classmethod
     def available(cls):
@@ -1121,6 +1175,26 @@ class ZevAccessRole(models.TextChoices):
     VIEWER = "viewer", "Viewer"
 
 
+class TeamAccessOffer(models.Model):
+    """One-use terms. Only acceptance creates a grant or links an organisation."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    team = models.ForeignKey(Team, on_delete=models.CASCADE, related_name="offers")
+    zev = models.ForeignKey(Zev, on_delete=models.CASCADE, related_name="team_offers")
+    requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+")
+    role = models.CharField(max_length=10, choices=ZevAccessRole.choices)
+    valid_from = models.DateField(null=True)
+    valid_to = models.DateField(null=True)
+    expires_on = models.DateField()
+    # Snapshots, never live links. Recheck the target under lock on acceptance.
+    replaces_id = models.UUIDField(null=True)
+    organisation_id = models.UUIDField(null=True)
+    organisation_name = models.CharField(max_length=200, blank=True)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=["team", "zev"], name="one_team_offer_per_zev")]
+
+
 class ZevAccessGrant(models.Model):
     """An account's right to manage or view one ZEV, for a dated window (#761).
 
@@ -1138,7 +1212,10 @@ class ZevAccessGrant(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     zev = models.ForeignKey(Zev, on_delete=models.CASCADE, related_name="access_grants")
-    user = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="zev_grants")
+    user = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.CASCADE, related_name="zev_grants",
+    )
+    team = models.ForeignKey(Team, null=True, blank=True, on_delete=models.CASCADE, related_name="zev_grants")
     role = models.CharField(max_length=10, choices=ZevAccessRole.choices)
     valid_from = models.DateField(default=timezone.localdate)
     valid_to = models.DateField(null=True, blank=True)
@@ -1160,6 +1237,14 @@ class ZevAccessGrant(models.Model):
                 condition=models.Q(valid_to__isnull=True),
                 name="one_open_zev_grant_per_user",
             ),
+            models.UniqueConstraint(
+                fields=["zev", "team"], condition=models.Q(valid_to__isnull=True), name="one_open_zev_grant_per_team",
+            ),
+            models.CheckConstraint(
+                condition=(models.Q(user__isnull=False, team__isnull=True)
+                           | models.Q(user__isnull=True, team__isnull=False)),
+                name="zev_grant_exactly_one_recipient",
+            ),
             models.CheckConstraint(
                 condition=models.Q(valid_to__isnull=True) | models.Q(valid_to__gte=models.F("valid_from")),
                 name="zev_grant_valid_window",
@@ -1168,7 +1253,7 @@ class ZevAccessGrant(models.Model):
         indexes = [models.Index(fields=["user", "valid_to"], name="zev_grant_user_valid_to")]
 
     def __str__(self):
-        return f"{self.user} {self.role} {self.zev.name}"
+        return f"{self.user or self.team} {self.role} {self.zev.name}"
 
     def clean(self):
         super().clean()
@@ -1179,16 +1264,20 @@ class ZevAccessGrant(models.Model):
 
     @transaction.atomic
     def save(self, *args, **kwargs):
-        if self._state.adding:
-            from .services import protect_account_login
+        if self.team_id:
+            Team.objects.select_for_update().get(pk=self.team_id)
+        elif self.user_id:
+            if self._state.adding:
+                from .services import protect_account_login
 
-            self.user = protect_account_login(self.user)
-        else:
-            type(self.user).objects.locked().get(pk=self.user_id)
-            previous = ZevAccessGrant.objects.filter(pk=self.pk).values("zev_id", "user_id").first()
+                self.user = protect_account_login(self.user)
+            else:
+                type(self.user).objects.locked().get(pk=self.user_id)
+        if not self._state.adding:
+            previous = ZevAccessGrant.objects.filter(pk=self.pk).values("zev_id", "user_id", "team_id").first()
             if previous is None:
                 raise ValidationError("This grant was removed in the meantime.")
-            if previous != {"zev_id": self.zev_id, "user_id": self.user_id}:
+            if previous != {"zev_id": self.zev_id, "user_id": self.user_id, "team_id": self.team_id}:
                 raise ValidationError("A grant cannot change its ZEV or account. Revoke it and create a new grant.")
         super().save(*args, **kwargs)
 

@@ -555,6 +555,41 @@ class MetadataTests(ZevRestoreTestCase):
 class AccessGrantRestoreTests(ZevRestoreTestCase):
     """Grants are a kept section: rolling a community back leaves today's access alone (#761)."""
 
+    def test_live_team_links_require_explicit_handover_before_restore(self):
+        from django.utils import timezone
+        from zev import access
+        from zev.models import Party, Team, TeamMembership, ZevPartyRole
+
+        team = Team.objects.create(name="Live agency")
+        lead = make_user("only_team_manager")
+        TeamMembership.objects.create(team=team, user=lead, role="admin")
+        party = Party.objects.create(zev_id=self.alpha_id, team=team, kind="organisation", organisation_name="Agency")
+        ZevAccessGrant.objects.filter(zev_id=self.alpha_id).delete()
+        ZevPartyRole.objects.filter(zev_id=self.alpha_id, role__in=["issuer", "representative"]).delete()
+        ZevPartyRole.objects.create(zev_id=self.alpha_id, party=party, role="issuer", valid_from=timezone.localdate())
+        self.assertTrue(access.can_manage(lead, self.alpha_id))
+        plan = restore_from(self.raw, self.alpha_id, dry_run=True, force=True).plan
+        self.assertTrue(plan["blocked"])
+        self.assertIn({"kind": "team_link", "detail": "Agency", "overridable": False}, plan["conflicts"])
+        with self.assertRaises(restore_zev.RestoreRefused):
+            restore_from(self.raw, self.alpha_id, force=True)
+        party.refresh_from_db()
+        self.assertEqual(party.team_id, team.pk)
+
+    def test_restore_does_not_reinstate_team_access(self):
+        from zev.models import Party, Team, TeamMembership
+
+        team = Team.objects.create(name="Former agency")
+        TeamMembership.objects.create(team=team, user=make_user("former"), role="admin")
+        party = Party.objects.create(zev_id=self.alpha_id, team=team, kind="organisation", organisation_name="Agency")
+        ZevAccessGrant.objects.create(zev_id=self.alpha_id, team=team, role="manager")
+        raw, _ = build()
+        team.delete()
+        restore_from(raw, self.alpha_id)
+        party.refresh_from_db()
+        self.assertIsNone(party.team_id)
+        self.assertFalse(ZevAccessGrant.objects.filter(zev_id=self.alpha_id, team__isnull=False).exists())
+
     def test_existing_grants_are_left_exactly_as_they_are(self):
         from zev.models import ZevAccessGrant, ZevAccessRole
 

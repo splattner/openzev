@@ -88,6 +88,8 @@ history can travel without the pricing structure and vice versa.
 
 ### What deliberately does not travel
 
+- **Teams and access grants.** Memberships and links between organisations
+  and teams stay on the original instance. Review access after import.
 - **User accounts.** Participants are exported without any link to a login, so an
   archive can never grant anybody access to anything.
 - **Generated invoice PDFs — unless you explicitly tick Invoice PDFs.** Left

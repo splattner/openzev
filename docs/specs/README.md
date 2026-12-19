@@ -130,6 +130,7 @@ when the capability changes; do not treat them as baselines.
 | Swiss civil time for billing, analytics and import | `2026-09-swiss-civil-time.md` |
 | Metering points with generation behind the meter | `2026-09-behind-the-meter-generation.md` |
 | Per-ZEV access grants | `2026-10-zev-access-grants.md` |
+| Team access and organisation links | [2026-12-access-teams.md](2026-12-access-teams.md) |
 | ZEV parties and dated roles | `2026-10-zev-parties.md` |
 | Buildings and sites | `2026-10-buildings-and-sites.md` |
 | Supplementary energy data | `2026-10-supplementary-energy-data.md` |

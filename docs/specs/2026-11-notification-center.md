@@ -139,7 +139,7 @@ A `dedupe_key` has two meanings, chosen by the registry's `coalesce` flag:
 - `recipients` is an iterable of accounts, or of `(account, participant)` pairs for the participant audience;
   the resolvers `manager_accounts(zev)` and `participant_account(participant)` (in
   `notifications/recipients.py`) build them. `manager_accounts` is the accounts with an active manager grant
-  plus the accounts of a managing party role (`zev.access.role_managers`), de-duplicated.
+  directly or through a team, plus individual and team accounts of a managing party role (`zev.access.role_managers`), de-duplicated.
 - It validates the type and payload keys against the registry (an unknown type or key raises, so tests
   catch it), then runs inside `transaction.on_commit`, so a rolled-back business transaction notifies
   nobody.

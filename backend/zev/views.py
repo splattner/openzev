@@ -7,6 +7,7 @@ from django.core.cache import cache
 from django.db import IntegrityError, transaction
 from django.db.models import Count, Exists, OuterRef, Prefetch, ProtectedError, Q, Subquery
 from django.db.models.functions import Coalesce
+from django.shortcuts import get_object_or_404
 from django.http import FileResponse, Http404, HttpResponse
 from config.http import content_disposition, sanitize_filename
 from config.query_params import parse_optional_uuid
@@ -1256,7 +1257,7 @@ class PartyViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScopedQuery
 
     def get_queryset(self):
         return self.scope_queryset(
-            Party.available().select_related("zev", "user").prefetch_related(
+            Party.available().select_related("zev", "user", "team").prefetch_related(
                 Prefetch("participations", queryset=Participant.objects.select_related(None).select_related("user")),
                 "roles",
             )
@@ -1266,13 +1267,36 @@ class PartyViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScopedQuery
         return instance.display_name
 
     def get_audit_create_metadata(self, instance):
-        return {"zev_id": str(instance.zev_id)}
+        return {"zev_id": str(instance.zev_id), "team": str(instance.team_id) if instance.team_id else None}
 
     def get_audit_destroy_metadata(self, instance):
-        return {"zev_id": str(instance.zev_id)}
+        return self.get_audit_create_metadata(instance)
 
+    def perform_update(self, serializer):
+        if "team_id" not in serializer.validated_data:
+            return super().perform_update(serializer)
+        zev = serializer.instance.zev
+        try:
+            with access.keeping_a_manager(zev):
+                party = get_object_or_404(Party.objects.select_for_update(), pk=serializer.instance.pk)
+                access.refresh_write_access(self.request.user, zev)
+                self.assert_within_scope({"zev": zev})
+                if party.team_id != serializer.instance.team_id:
+                    raise serializers.ValidationError({"team": "Team changed. Refresh and try again."})
+                return super().perform_update(serializer)
+        except access.NoManagerLeft as exc:
+            raise serializers.ValidationError({"team": access.NO_MANAGER_LEFT}) from exc
+
+    @transaction.atomic
     def destroy(self, request, *args, **kwargs):
         party = self.get_object()
+        access.lock_zevs(party.zev)
+        access.refresh_write_access(request.user, party.zev)
+        self.check_object_permissions(request, party)
+        try:
+            party.refresh_from_db(from_queryset=Party.objects.select_for_update())
+        except Party.DoesNotExist as exc:
+            raise Http404 from exc
         if party.participations.exists() or party.roles.exists():
             return Response(
                 {"detail": "This party is still a participant or holds a role."},
@@ -1435,6 +1459,7 @@ class ZevPartyRoleViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
                 "valid_from": row.valid_from.isoformat(),
                 "valid_to": row.valid_to.isoformat() if row.valid_to else None,
                 "manager_accounts": accounts,
+                "manager_team": str(row.party.team_id) if managing and row.party.team_id else None,
                 "building": str(row.building_id) if row.building_id else None,
             },
         )

@@ -139,8 +139,9 @@ In **Grid Connection**, each field's guidance appears directly beneath it.
 **People & access** shows, on one page, who the community deals with and what
 each of them may do in OpenZEV — on the same row: whether a person manages
 the community, can only read, or has no access, and the buttons to change it.
-It has two parts: **Roles** and **Other people**. Viewers see the tab but
-change nothing.
+Look under **Roles**, **Teams** and **Other people**. Viewers can read
+the tab. Only managers and platform admins can inspect team rosters here
+or change access.
 
 ![People & access tab](screenshots/06d-zev-people.png)
 
@@ -194,14 +195,17 @@ Every person on the tab shows its access to OpenZEV on its own row:
   without a login says so, and **Invite** sends it an invitation to set one up
   (as manager).
 - **Landowners and other people** — **Manages in OpenZEV** (through a role),
-  **Manage** or **Read only** with the login, or **No access to OpenZEV**.
+  **Manager** or **Read only** with the login, or **No access to OpenZEV**.
   Without access, press **Give access** (or **Invite**, when the person has no
   login yet — the invitation goes to the email address on the person): a dialog
-  opens with the person selected and asks for the level (**Manage** or **Read only**)
+  opens with the person selected and asks for the level (**Manager** or **Read only**)
   and, optionally, an end date. With access, the **⋯** menu on the row has
   **Make manager** / **Make viewer** (making a manager a viewer asks for
   confirmation), **Resend invitation** for an invitation that has not been
   accepted, and **Remove access**, after a confirmation.
+
+Changing the level keeps any scheduled start and end dates. To bring a
+future start forward, choose **Start today** from the **⋯** menu and confirm.
 
 **Invitation pending** marks a login that has not been set up yet. A ZEV
 keeps at least one manager — by access or through a role — unless an admin
@@ -212,6 +216,29 @@ participant, deleting that participant, or deleting the account. Give someone
 else manager access first. Before removing your own manager access, make sure
 another manager can sign in. If you invited them, wait until they accept.
 Every change is recorded in the ZEV's audit log.
+
+#### Team access
+
+1. Open the [team link](11-roles-and-permissions.md#teams) and check the
+   selected community. Or choose **Give access → Team** under **Other people**
+   and select the team or paste the link.
+2. Choose **Read only** or **Manager** and a duration. For a managing agency,
+   choose **Follow an organisation’s role** and select the organisation.
+   Members then manage the community whenever that organisation is issuer
+   or representative, including future terms.
+3. Choose **Send offer**. Ask the team admin to accept under **Account →
+   Teams** by the date shown. No email is sent. You can **Withdraw offer**
+   while it’s pending.
+
+Acceptance applies the offer to **all current and future members**. Expand
+the member count to see who has access. Trust the team admins to decide
+who can see residents’ personal data.
+
+Changing a grant’s level keeps its planned dates. Promotion or an earlier
+team start needs a new acceptance. **Make viewer** and **Remove access**
+apply immediately. **Unlink team** ends only the organisation link and keeps
+its roles. If several sources overlap, **End team access** removes them
+together. Personal grants and access through other teams remain.
 
 #### Other people
 

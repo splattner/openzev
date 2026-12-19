@@ -38,7 +38,7 @@ copy, not an in-place restore (see `docs/user-guide/17-zev-transfer.md`).
   validated by the ZIP container itself).
 - In-place restore; audit events / import logs do not travel.
 - Account references (participant `user` link; formerly `Zev.owner`) and access grants
-  (`ZevAccessGrant`, #761) — never exported.
+  (`ZevAccessGrant`, #761), teams, memberships and `Party.team` — never exported.
 - Email/PDF templates from the admin console (instance-wide, not ZEV data).
 
 ## 3. Actors, permissions, and ZEV scope

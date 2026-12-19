@@ -467,6 +467,19 @@ Invalid request context is dropped before insert (`request_id` must match
 truncated to their column limits); database failures propagate so the
 surrounding transaction rolls back. The audit write is never silently dropped.
 
+**Team attribution.** For a ZEV event the actor remains the individual.
+`record_audit_event` adds `via_teams` with the applicable team paths to
+this community at authorization, even when revoking one's own access.
+The usual 20-entry list cap applies to this metadata. Access offers,
+acceptances, withdrawals and departures each have an instance event and
+a copy scoped only to the requesting ZEV. Team and roster changes emit
+`team.*` events at instance scope and in each
+currently affected community. Team grants use `zev_access.*` with the team
+identity. Pending offers show only the team ID and terms. The audit
+list names all team actions in the reader’s language. Each scoped event
+omits the roster and other community IDs.
+See [team access](2026-12-access-teams.md) for actions and visibility.
+
 **Impersonation attribution.** `record_audit_event` adds `metadata["impersonated_by"]` from
 `request.impersonator_id`, stamped by `CookieJWTAuthentication` after JWT validation. This avoids
 reading `request.auth` while authentication is still running. The impersonated account remains

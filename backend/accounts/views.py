@@ -380,6 +380,8 @@ class UserDetailView(AuditedUpdateMixin, generics.RetrieveUpdateDestroyAPIView):
                 user_display = instance.email or instance.username
                 if instance.is_admin and not User.objects.filter(role=UserRole.ADMIN).exclude(pk=instance.pk).exists():
                     raise PermissionDenied("Cannot delete the last admin account.")
+                if instance.team_memberships.exists():
+                    raise PermissionDenied("Remove this account from its teams before deleting it.")
                 if instance.participations.exists():
                     raise PermissionDenied("Linked participant accounts cannot be deleted.")
                 # Record before delete so the actor FK is valid;

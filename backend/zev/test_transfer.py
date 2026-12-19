@@ -1582,7 +1582,7 @@ class SchemaParityTests(TestCase):
         # ``sort_name`` is derived on save; a party, a role and a participant
         # point at each other through archive ids (``id``, ``party_id``).
         # ``user`` is an account reference: accounts never travel.
-        "PARTY_FIELDS": {"id", "zev", "user", "sort_name", "created_at", "updated_at"},
+        "PARTY_FIELDS": {"id", "zev", "user", "team", "sort_name", "created_at", "updated_at"},
         # A role and a metering point point at their building through the
         # archive id ``building_id`` (format 6).
         "PARTY_ROLE_FIELDS": {"id", "zev", "party", "building", "created_at", "updated_at"},

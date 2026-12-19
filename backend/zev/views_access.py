@@ -3,6 +3,7 @@
 Admins and managers can grant access by email or party. An account with
 independent credentials receives a notice. A new account or one needing
 independent sign-in receives an invitation if the caller may invite it.
+A team offer grants access only after a team admin accepts it.
 Managers cannot remove the last manager.
 
 The list includes read-only management entries derived from issuer and
@@ -17,7 +18,7 @@ from django.conf import settings
 from django.core.mail import EmailMessage
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
-from django.db.models import Q
+from django.db.models import F, Prefetch, Q, prefetch_related_objects
 from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
@@ -32,7 +33,8 @@ from audit.services import record_audit_event
 from config.safe_format import render_with_fallback
 
 from . import access
-from .models import Party, Zev, ZevAccessGrant, ZevAccessRole
+from .team_access import account_summary, available_organisation, cancel_replacement, offer_access, roster_rows, team_summary
+from .models import Party, Team, Zev, ZevAccessGrant, ZevAccessRole
 from .services import (
     build_unique_username, requires_independent_login, has_independent_login_credentials,
     is_pending_invitation, issue_invitation,
@@ -47,32 +49,28 @@ DISABLED_MESSAGE = "This ZEV is disabled. Ask an admin to re-enable it first."
 # ── serializers ──────────────────────────────────────────────────────────────
 
 
-def _account_summary(user) -> dict:
-    return {
-        "id": user.pk,
-        "email": user.email,
-        "first_name": user.first_name,
-        "last_name": user.last_name,
-        "pending_invitation": is_pending_invitation(user),
-    }
-
-
 class ZevAccessGrantSerializer(serializers.ModelSerializer):
     user = serializers.SerializerMethodField()
+    team = serializers.SerializerMethodField()
     granted_by = serializers.SerializerMethodField()
     is_active = serializers.SerializerMethodField()
     source = serializers.SerializerMethodField()
 
     class Meta:
         model = ZevAccessGrant
-        fields = ["id", "zev", "role", "valid_from", "valid_to", "is_active", "granted_by", "created_at", "user", "source"]
+        fields = ["id", "zev", "role", "valid_from", "valid_to", "is_active", "granted_by", "created_at", "user", "team", "source"]
         read_only_fields = fields
 
     def get_source(self, grant):
         return "grant"
 
     def get_user(self, grant):
-        return _account_summary(grant.user)
+        return account_summary(grant.user) if grant.user_id else None
+
+    def get_team(self, grant):
+        if grant.team_id:
+            return team_summary(grant.team, roster=self.context.get("roster") and self.get_is_active(grant))
+        return None
 
     def get_granted_by(self, grant):
         by = grant.granted_by
@@ -83,11 +81,11 @@ class ZevAccessGrantSerializer(serializers.ModelSerializer):
         return grant.valid_from <= today and (grant.valid_to is None or grant.valid_to >= today)
 
 
-def role_access_entry(account, row) -> dict:
+def role_access_entry(account, row, *, roster=False) -> dict:
     """Return read-only management access derived from a party role."""
     today = timezone.localdate()
     return {
-        "id": f"role-{row.pk}-{account.pk}",
+        "id": f"role-{row.pk}-{account.pk if account else row.party.team_id}",
         "zev": str(row.zev_id),
         "role": ZevAccessRole.MANAGER,
         "valid_from": row.valid_from.isoformat(),
@@ -95,23 +93,30 @@ def role_access_entry(account, row) -> dict:
         "is_active": row.valid_from <= today and (row.valid_to is None or row.valid_to >= today),
         "granted_by": None,
         "created_at": row.created_at.isoformat(),
-        "user": _account_summary(account),
+        "user": account_summary(account) if account else None,
+        "team": None if account else team_summary(row.party.team, roster=roster),
         "source": "role",
         "party_role": {"role": row.role, "party": str(row.party_id), "party_display_name": row.party.display_name},
     }
 
 
 class ZevAccessCreateSerializer(serializers.Serializer):
-    """Give access to an ``email`` address or to a ``party`` of the ZEV (one of the two)."""
+    """Give access to one email address, party or team."""
 
     email = serializers.EmailField(required=False)
     party = serializers.PrimaryKeyRelatedField(queryset=Party.available(), required=False)
+    team = serializers.UUIDField(required=False)
+    organisation = serializers.UUIDField(required=False)
     role = serializers.ChoiceField(choices=ZevAccessRole.choices)
     valid_to = serializers.DateField(required=False, allow_null=True)
 
     def validate(self, attrs):
-        if bool(attrs.get("email")) == bool(attrs.get("party")):
-            raise serializers.ValidationError({"email": ["Give either an email address or a party."]})
+        if len({"email", "party", "team"}.intersection(attrs)) != 1:
+            raise serializers.ValidationError({"email": ["Give one email address, party or team."]})
+        if "organisation" in attrs and (
+            "team" not in attrs or attrs["role"] != ZevAccessRole.MANAGER or attrs.get("valid_to")
+        ):
+            raise serializers.ValidationError({"organisation": "Only team management can follow an organisation."})
         return attrs
 
     def validate_valid_to(self, value):
@@ -121,6 +126,7 @@ class ZevAccessCreateSerializer(serializers.Serializer):
 
 
 class ZevAccessUpdateSerializer(serializers.Serializer):
+    start_today = serializers.BooleanField(required=False)
     role = serializers.ChoiceField(choices=ZevAccessRole.choices, required=False)
     valid_to = serializers.DateField(required=False, allow_null=True)
 
@@ -207,6 +213,9 @@ def send_granted_notice(zev, grant) -> None:
 def _audit(request, zev, *, action_type, summary, grant=None, user=None, event_status=AuditEventStatus.SUCCESS,
            metadata=None, changes=None):
     target_user = user or (grant.user if grant else None)
+    team = grant.team if grant else None
+    if team:
+        metadata = {"team": team_summary(team), **(metadata or {})}
     record_audit_event(
         request=request,
         action_category=AuditActionCategory.GOVERNANCE,
@@ -214,13 +223,41 @@ def _audit(request, zev, *, action_type, summary, grant=None, user=None, event_s
         target_type="zev.ZevAccessGrant",
         target=grant,
         target_id=str(grant.pk) if grant else "",
-        target_display=(target_user.email or target_user.username) if target_user else "",
+        target_display=(target_user.email or target_user.username) if target_user else (team.name if team else ""),
         summary=summary,
         status=event_status,
         zev=zev,
         metadata={"user_id": target_user.pk if target_user else None, **(metadata or {})},
         changes=changes,
     )
+
+
+def audit_team_revocation(request, grant):
+    cancel_replacement(request, grant)
+    _audit(
+        request, grant.zev, action_type="zev_access.revoke", grant=grant,
+        summary=f"Revoked team {grant.team.name}’s access to {grant.zev.name}.",
+        metadata={"grant": str(grant.pk), "role": grant.role},
+    )
+
+
+def cancel_unused_invitation(user):
+    """Release a pending login only after its last source of access goes."""
+    if not is_pending_invitation(user) or (
+        user.is_admin or user.may_create_zev or user.team_memberships.exists()
+        or user.zev_grants.filter(Q(valid_to__isnull=True) | Q(valid_to__gte=timezone.localdate())).exists()
+        or access.role_holdings(user).exists()
+    ):
+        return False
+    if not user.participations.exists() and not user.independent_login_required:
+        user.delete()
+        return True
+    user.is_active = True
+    user.save(update_fields=["is_active"])
+    user.email_verification_tokens.filter(
+        purpose=EmailVerificationToken.Purpose.INVITATION, consumed_at__isnull=True,
+    ).update(consumed_at=timezone.now())
+    return False
 
 
 class _ZevAccessBase(APIView):
@@ -244,28 +281,67 @@ class _ZevAccessBase(APIView):
             return Response({"detail": DISABLED_MESSAGE}, status=status.HTTP_400_BAD_REQUEST)
         return None
 
+    def lock_recipient(self, grant):
+        if grant.team_id:
+            grant.team = get_object_or_404(Team.objects.select_for_update(), pk=grant.team_id)
+        else:
+            grant.user = get_object_or_404(User.objects.locked(), pk=grant.user_id)
+
     def grant_in(self, zev, pk) -> ZevAccessGrant:
         """A grant of this ZEV that is in effect or yet to start (ended ones are history)."""
         today = timezone.localdate()
-        grants = ZevAccessGrant.objects.select_related("user", "granted_by").filter(zev=zev)
+        grants = ZevAccessGrant.objects.select_related("user", "team", "granted_by").filter(zev=zev)
         grants = grants.exclude(valid_to__lt=today)
         return get_object_or_404(grants, pk=pk)
 
 
 class ZevAccessListView(_ZevAccessBase):
-    """List grants and role-based access, or grant access to an email or party.
+    """List grants and role-based access, grant personal access or offer team access.
 
-    POST requires ``role`` and either ``email`` or ``party``. ``valid_to`` is optional.
+    POST requires ``role`` and one of ``email``, ``party`` or ``team``. A team offer
+    may follow an organisation's managing roles instead of a dated grant.
     """
 
     def get(self, request, zev_id):
         zev = self.visible_zev(request, zev_id)
-        grants = ZevAccessGrant.objects.filter(zev=zev).select_related("user", "granted_by")
+        grants = ZevAccessGrant.objects.filter(zev=zev).select_related("user", "team", "granted_by")
         if request.query_params.get("include_ended") not in ("true", "1"):
             grants = grants.exclude(valid_to__lt=timezone.localdate())
-        grants = grants.order_by("role", "user__email", "valid_from", "id")
-        roles = [role_access_entry(account, row) for account, row in access.role_managers(zev)]
-        return Response(ZevAccessGrantSerializer(grants, many=True).data + roles)
+        grants = list(grants.order_by("role", F("user__email").asc(nulls_last=True), "valid_from", "id"))
+        roster = access.can_manage(request.user, zev)
+        roles = []
+        managing = list(access.managing_roles(zev))
+        if roster:
+            today = timezone.localdate()
+            teams = [g.team for g in grants if g.team_id and g.valid_from <= today
+                     and (not g.valid_to or today <= g.valid_to)]
+            teams.extend(row.party.team for row in managing if row.party.team_id)
+            prefetch_related_objects(teams, Prefetch("memberships", queryset=roster_rows(), to_attr="roster"))
+        for row in managing:
+            roles.extend(role_access_entry(account, row) for account in access.party_accounts(row.party))
+            if row.party.team_id:
+                roles.append(role_access_entry(None, row, roster=roster))
+        return Response(ZevAccessGrantSerializer(grants, many=True, context={"roster": roster}).data + roles)
+
+    @transaction.atomic
+    def offer_team(self, request, zev, team, role, valid_to=None, organisation=None):
+        access.lock_zevs(zev)
+        team = Team.objects.select_for_update().filter(pk=team, retired_at=None).first()
+        party = available_organisation(zev, organisation) if organisation else None
+        access.refresh_write_access(request.user, zev)
+        refusal = self.refuse_write(request, zev, action_type="team.offer")
+        if refusal is not None:
+            return refusal
+        if not team:
+            raise serializers.ValidationError({"team": "Unknown team."})
+        if organisation:
+            if not party or zev.team_offers.filter(
+                organisation_id=organisation, expires_on__gte=timezone.localdate(),
+            ).exists():
+                raise serializers.ValidationError({"organisation": "Choose an available organisation of this ZEV."})
+        elif team.zev_grants.filter(zev=zev).exclude(valid_to__lt=timezone.localdate()).exists():
+            raise serializers.ValidationError({"team": "This team already has a grant. Change its role instead."})
+        return Response(offer_access(request, zev, team, role, valid_to, organisation=party), status=202)
 
     def post(self, request, zev_id):
         zev = self.visible_zev(request, zev_id)
@@ -276,6 +352,8 @@ class ZevAccessListView(_ZevAccessBase):
         payload.is_valid(raise_exception=True)
         role = payload.validated_data["role"]
         valid_to = payload.validated_data.get("valid_to")
+        if "team" in payload.validated_data:
+            return self.offer_team(request, zev, **payload.validated_data)
         party = payload.validated_data.get("party")
         field = "party" if party is not None else "email"
         with transaction.atomic():
@@ -384,7 +462,7 @@ class ZevAccessListView(_ZevAccessBase):
 
 
 class ZevAccessDetailView(_ZevAccessBase):
-    """``PATCH {role?, valid_to?}`` changes a grant; ``DELETE`` revokes it."""
+    """Change the role or end date, explicitly start today, or revoke a grant."""
 
     def patch(self, request, zev_id, pk):
         zev = self.visible_zev(request, zev_id)
@@ -400,7 +478,7 @@ class ZevAccessDetailView(_ZevAccessBase):
             with transaction.atomic():
                 access.lock_zevs(zev)
                 grant = self.grant_in(zev, pk)
-                grant.user = get_object_or_404(User.objects.locked(), pk=grant.user_id)
+                self.lock_recipient(grant)
                 access.refresh_write_access(request.user, zev)
                 refusal = self.refuse_write(request, zev, action_type="zev_access.change")
                 if refusal is not None:
@@ -412,23 +490,40 @@ class ZevAccessDetailView(_ZevAccessBase):
                 if losing_manager and access.is_last_manager(grant):
                     return Response({"detail": LAST_MANAGER_MESSAGE}, status=status.HTTP_400_BAD_REQUEST)
 
-                # A role change opens a new grant from today; validate before writing.
-                starts = timezone.localdate() if role != grant.role else grant.valid_from
+                today = timezone.localdate()
+                start_now = data.get("start_today", False)
+                if start_now and (grant.valid_from <= today or role != grant.role):
+                    raise serializers.ValidationError({"start_today": "Start a scheduled grant separately."})
+                starts = today if start_now else max(today, grant.valid_from)
                 if data.get("valid_to") is not None and data["valid_to"] < starts:
                     return Response({"valid_to": ["The end date cannot be before the start."]},
                                     status=status.HTTP_400_BAD_REQUEST)
 
-                before = {"role": grant.role, "valid_to": grant.valid_to.isoformat() if grant.valid_to else None}
+                if grant.team_id:
+                    end = data.get("valid_to", grant.valid_to)
+                    extends = grant.valid_to and (not end or end > grant.valid_to)
+                    if start_now or extends or (role != grant.role and role == ZevAccessRole.MANAGER):
+                        if grant.role == ZevAccessRole.MANAGER and role != grant.role:
+                            raise serializers.ValidationError({"role": "Reduce the role separately."})
+                        offer = offer_access(request, zev, grant.team, role, end, grant=grant, start_now=start_now)
+                        return Response(offer, status=202)
+                    if role != grant.role or end != grant.valid_to:
+                        cancel_replacement(request, grant)
+
+                before = {"role": grant.role, "valid_from": grant.valid_from, "valid_to": grant.valid_to}
+                if start_now:
+                    grant.valid_from = today
+                    grant.save(update_fields=["valid_from", "updated_at"])
                 if role != grant.role:
                     grant = access.change_role(grant, role, by=request.user)
-                    grant = ZevAccessGrant.objects.select_related("user", "granted_by").get(pk=grant.pk)
+                    grant = ZevAccessGrant.objects.select_related("user", "team", "granted_by").get(pk=grant.pk)
                 if "valid_to" in data:
                     grant.valid_to = data["valid_to"]
                     grant.save(update_fields=["valid_to", "updated_at"])
-                after = {"role": grant.role, "valid_to": grant.valid_to.isoformat() if grant.valid_to else None}
+                after = {"role": grant.role, "valid_from": grant.valid_from, "valid_to": grant.valid_to}
                 _audit(
                     request, zev, action_type="zev_access.change", grant=grant,
-                    summary=f"Changed {grant.user.email or grant.user.username}'s access to {zev.name}.",
+                    summary=f"Changed {grant.team.name if grant.team_id else grant.user.email or grant.user.username}'s access to {zev.name}.",
                     changes={key: {"before": before[key], "after": after[key]} for key in before if before[key] != after[key]},
                 )
         except DjangoValidationError as exc:
@@ -444,33 +539,22 @@ class ZevAccessDetailView(_ZevAccessBase):
         with transaction.atomic():
             access.lock_zevs(zev)
             grant = self.grant_in(zev, pk)
-            user = get_object_or_404(User.objects.locked(), pk=grant.user_id)
-            grant.user = user
+            self.lock_recipient(grant)
+            user = grant.user
             access.refresh_write_access(request.user, zev)
             refusal = self.refuse_write(request, zev, action_type="zev_access.revoke")
             if refusal is not None:
                 return refusal
-            display = user.email or user.username
+            display = grant.team.name if grant.team_id else user.email or user.username
             if grant.role == ZevAccessRole.MANAGER and access.is_last_manager(grant):
                 return Response({"detail": LAST_MANAGER_MESSAGE}, status=status.HTTP_400_BAD_REQUEST)
+            if grant.team_id:
+                # Same-day revocation deletes the row, so capture its identity first.
+                audit_team_revocation(request, grant)
+                access.revoke(grant)
+                return Response(status=status.HTTP_204_NO_CONTENT)
             access.revoke(grant)
-            # An invitation nobody accepted leaves an account that never signed
-            # in; once it has nothing left, it goes too.
-            removed_account = False
-            if is_pending_invitation(user) and not (
-                user.is_admin or user.may_create_zev
-                or user.zev_grants.filter(Q(valid_to__isnull=True) | Q(valid_to__gte=timezone.localdate())).exists()
-                or access.role_holdings(user).exists()
-            ):
-                if not user.participations.exists() and not user.independent_login_required:
-                    user.delete()
-                    removed_account = True
-                else:
-                    user.is_active = True
-                    user.save(update_fields=["is_active"])
-                    user.email_verification_tokens.filter(
-                        purpose=EmailVerificationToken.Purpose.INVITATION, consumed_at__isnull=True,
-                    ).update(consumed_at=timezone.now())
+            removed_account = cancel_unused_invitation(user)
             _audit(
                 request, zev, action_type="zev_access.revoke", user=user if not removed_account else None,
                 summary=f"Revoked {display}'s access to {zev.name}.",
@@ -490,6 +574,8 @@ class ZevAccessResendInvitationView(_ZevAccessBase):
         if refusal is not None:
             return refusal
         grant = self.grant_in(zev, pk)
+        if grant.team_id:
+            raise Http404
         with transaction.atomic():
             user = get_object_or_404(User.objects.locked(), pk=grant.user_id)
             grant = self.grant_in(zev, pk)
@@ -498,7 +584,7 @@ class ZevAccessResendInvitationView(_ZevAccessBase):
             refusal = self.refuse_write(request, zev, action_type="zev_access.resend_invitation")
             if refusal is not None:
                 return refusal
-            if user.is_active or (grant.valid_to is not None and grant.valid_to < timezone.localdate()):
+            if not is_pending_invitation(user) or (grant.valid_to is not None and grant.valid_to < timezone.localdate()):
                 return Response({"detail": "This grant no longer has a pending invitation."},
                                 status=status.HTTP_400_BAD_REQUEST)
             token = issue_invitation(user)

@@ -16,7 +16,7 @@ import { test, expect, type Page } from '@playwright/test'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { BFE_RMP_URLS } from '../src/features/tariffs/dynamicSources'
-import type { DynamicTariffSource, MeteringPoint, TariffSeries } from '../src/types/api'
+import type { DynamicTariffSource, MeteringPoint, TariffSeries, ZevAccessGrant } from '../src/types/api'
 import {
   assertPdfLoaded,
   collectBrowserErrors,
@@ -71,6 +71,31 @@ async function screenshotAbovePdf(page: Page, name: string, lastCard: string) {
   const file = path.join(SCREENSHOT_DIR, `${name}.png`)
   await page.screenshot({ path: file, clip: { x: contentLeft, y: 0, width: viewport.width - contentLeft, height } })
   await quantizePng(file)
+}
+
+// Read-only guide fixture. Show the same agency on both screens without granting demo logins any rights.
+async function showTeam(page: Page) {
+  const zev = await resolveDemoZevId(page)
+  const id = '32ceb51a-3c36-49bc-9470-4e0c02c9942a'
+  const name = 'Verwaltung Sonnenhof'
+  const grant = { role: 'viewer', valid_from: '2026-01-01', valid_to: null }
+  const members = ['lea', 'nils'].map((person, index) => ({
+    id: String(index), role: index ? 'member' : 'admin', active: true,
+    user: { id: 9900 + index, first_name: '', last_name: '', email: `${person}@verwaltung.example`, pending_invitation: false },
+  }))
+  await page.route('**/api/v1/zev/teams/', route => route.fulfill({ json: [{
+    id, name, can_edit: true, members,
+    communities: [{ offer: null, zev, name: DEMO_ZEV_NAME, is_disabled: false, grant, links: [] }],
+  }] }))
+  await page.route(`**/api/v1/zev/zevs/${zev}/team-offers/`, route => route.fulfill({ json: [] }))
+  await page.route(url => url.pathname === `/api/v1/zev/zevs/${zev}/access/`, async route => {
+    const response = await route.fetch()
+    const grants = await response.json() as ZevAccessGrant[]
+    await route.fulfill({ response, json: [...grants.filter(row => !row.team), {
+      ...grant, zev, id: 'demo-grant', user: null, source: 'grant', is_active: true,
+      team: { id, name, members: members.map(member => member.user) },
+    }] })
+  })
 }
 
 const DEMO_DYNAMIC_TARIFF = 'Netznutzung dynamisch'
@@ -368,7 +393,12 @@ test.describe('User Guide Screenshots', () => {
     ['10b-admin-health', '/admin/health'],
   ]) {
     test(name, async ({ page }) => {
+      if (name === '06d-zev-people') await showTeam(page)
       await navigateTo(page, route)
+      if (name === '06d-zev-people') {
+        await page.locator('.team-card').getByText('2 Mitglieder', { exact: true }).click()
+        await expect(page.getByText('lea@verwaltung.example')).toBeVisible()
+      }
       await expect(page.locator('[role="tab"][aria-selected="true"]')).toBeVisible()
       await screenshotFull(page, name)
     })
@@ -759,6 +789,13 @@ test.describe('User Guide Screenshots', () => {
     await navigateTo(page, '/account?tab=api-keys')
     await page.locator('.card:visible').first().waitFor({ timeout: 10_000 })
     await screenshotFull(page, '16c-account-api-keys')
+  })
+
+  test('16d-account-teams', async ({ page }) => {
+    await showTeam(page)
+    await navigateTo(page, '/account?tab=teams')
+    await page.locator('.team-card:visible').first().waitFor({ timeout: 10_000 })
+    await screenshotFull(page, '16d-account-teams')
   })
 
   test('17-admin-invoices', async ({ page }) => {

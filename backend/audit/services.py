@@ -245,6 +245,13 @@ def record_audit_event(
         if hasattr(potential_zev, "id"):
             resolved_zev = potential_zev
 
+    if resolved_zev is not None and user is not None:
+        from zev.access import audit_teams
+
+        teams = audit_teams(user, resolved_zev)
+        if teams:
+            metadata = {"via_teams": teams, **(metadata or {})}
+
     # Invalid request context is dropped before insert; a real database
     # failure propagates so the surrounding transaction rolls back.
     request_id, ip_address, user_agent = _sanitize_request_context(

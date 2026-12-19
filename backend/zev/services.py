@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING
 from django.contrib.auth import get_user_model
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
+from django.db.models import Exists
 from django.utils import timezone
 from django.utils.text import slugify
 
@@ -96,7 +97,11 @@ def requires_independent_login(user) -> bool:
         user.independent_login_required
         or user.is_admin
         or user.may_create_zev
-        or ZevAccessGrant.objects.filter(user=user).exists()
+        # Both current memberships and direct grants (even ended ones)
+        # disallow participant sign-in. Keep this to one indexed lookup per source.
+        or User.objects.filter(pk=user.pk).filter(
+            Exists(user.team_memberships.all()) | Exists(ZevAccessGrant.objects.filter(user=user))
+        ).exists()
         or holds_managing_role_ever(user)
     )
 

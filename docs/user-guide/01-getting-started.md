@@ -833,7 +833,8 @@ into a **Total consumption** node. Disabled communities contribute no consumptio
 
 Choose **Account** from the user menu. **Profile** opens directly on your
 personal details. Use **Security** to manage sign-in and **Tokens & keys**
-to manage your credentials.
+to manage your credentials. The [Teams tab](11-roles-and-permissions.md#teams)
+shows your teams and lets team admins manage members.
 
 ![Account profile](screenshots/16-account-profile.png)
 

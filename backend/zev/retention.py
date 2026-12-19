@@ -206,7 +206,7 @@ def anonymize_locked(participant):
     """Called only after the view locks, rechecks scope and confirms the current name."""
     now = timezone.now()
     party = participant.party
-    shared = bool(party.user_id or party.roles.exists() or party.participations.exclude(pk=participant.pk).exists())
+    shared = bool(party.team_id or party.user_id or party.roles.exists() or party.participations.exclude(pk=participant.pk).exists())
     if shared:
         party = Party(zev_id=participant.zev_id)
     else:

@@ -286,11 +286,17 @@ including configuration and impersonation. Other accounts get access as follows.
 | Relationship | Access |
 |---|---|
 | Active `ZevAccessGrant` with role `manager` | Manage that ZEV |
-| Active grant with role `viewer` | Read the same data as a manager |
-| Active issuer or representative role | Manage the ZEV through `Party.user` or a linked participation |
+| Active grant with role `viewer` | Read community data, excluding team rosters |
+| Active issuer or representative role | Manage the ZEV through `Party.user`, a linked participation or a linked team |
 | Landowner role alone | No management access |
 | Participant link (`Participant.user`) | Read own rows where permitted (§4.4). Rows with no `valid_to` or an end date of today or later count, even before `valid_from`. |
 | No relationship | No access to community records |
+
+A grant can be direct or held through current team membership. The strongest
+active relationship wins. A team admin controls the roster and accepts
+specific access offers. Members can leave their team. Independent sign-in
+remains required after departure. See [team access](2026-12-access-teams.md)
+for authority and revocation.
 
 `User.is_zev_owner` and `Zev.owner` were removed (#761, `zev.0037_remove_zev_owner`).
 The dated issuer role identifies the issuer on documents. Active issuer and
@@ -1098,14 +1104,16 @@ request per row:
 - `memberships` — one entry per community the account relates to, sorted by
   community name (case-insensitive) then id:
   `{ zev, zev_name, zev_disabled, zev_billing_interval, access: "manager" | "viewer" | null,
-  roles, participants: [{ id, valid_from, valid_to, live }] }` — its active grant
-  there (if any) and every participant row it holds there, current or ended
+  roles, direct_access?, via_teams?: [{team, name, role, party_role}],
+  participants: [{ id, valid_from, valid_to, live }] }`. `access` includes all
+  grants and managing roles. `direct_access` excludes teams. Each team path
+  includes a UUID, name, access level and managing role or null. Include
+  every participant row, current or ended
   (#761, SPEC-2026-10-zev-access-grants §7.7). `zev_billing_interval` is the
   community's `Zev.billing_interval`, which sets a participant's dashboard
   periods. Built by `zev.access.build_memberships` from prefetched rows (active
-  grants via `zev.access.active_grants_prefetch()`, participations with their
-  ZEV), so the
-  list stays a fixed number of queries. `/auth/me` returns the same shape for
+  direct and team grants, managing roles and participations with their
+  ZEV), so the list stays a fixed number of queries. `/auth/me` returns the same shape for
   the caller.
 - `mfa_methods` — `"totp"` (a *confirmed* authenticator device; an abandoned
   enrolment does not count) and/or `"passkey"`, in that order.
@@ -1693,7 +1701,7 @@ reaches every ZEV-scope route and sees its pages read-only
 | `/analysis` | ZEV scope, `participant` | Alias for `/dashboard?tab=analysis`, retaining other query keys and the fragment. The personal view filters to live participations even when the API allows broader visibility. |
 | `/my-energy` | ZEV scope, `participant` | `MyEnergyPage` ("My energy system"): live energy of the selected community and the own-system history, Today / 7 days / Period via `?range=` (SPEC-2026-live-energy-data §7.1); shows notices while the live flag or the energy data feature is off |
 | `/live` | alias | `AliasNavigate` to `/my-energy` (query and hash kept) |
-| `/account` | any authenticated | `AccountProfilePage` — tabs `profile` (default) · `security` (password, linked accounts, two-factor) · `tokens` (Tokens & keys, legacy `api-keys` accepted), chosen by `?tab=`. The selected tab names the Profile and Tokens & keys panels without a duplicate heading. A forced password change and an OAuth link return open `security` (`resolveAccountTab`) |
+| `/account` | any authenticated | `AccountProfilePage` — tabs `profile` (default) · `security` (password, linked accounts, two-factor) · `tokens` (Tokens & keys, legacy `api-keys` accepted) · `teams` (Teams), chosen by `?tab=`. The selected tab names the Profile and Tokens & keys panels without a duplicate heading. A forced password change and an OAuth link return open `security` (`resolveAccountTab`) |
 | `/admin` | `admin` | `AdminOverviewHubPage` (tabs = routes; default tab `overview`) |
 | `/admin/overview` · `/admin/zevs` · `/admin/invoices` · `/admin/dynamic-sources` · `/admin/audit` · `/admin/health` | `admin` | `AdminOverviewHubPage tab=…` (KPIs · ZEVs table · all invoices · dynamic price sources · platform audit log · System health) |
 | `/admin/audit-logs` | `admin` | alias → `/admin/audit` |
@@ -1936,9 +1944,9 @@ documented in `2026-03-invoice-lifecycle-and-communication.md` §5.6a.
 every page (`lib/managedZev.tsx`; the names were kept through #761).
 
 **Behaviour:**
-- `entries: CommunityEntry[]` (`{id, name, relation}`) from
+- `entries: CommunityEntry[]` (`{id, name, relation, viaTeams?, direct?}`) from
   `communityEntries(user, zevs)`: an admin → every ZEV with relation `admin`;
-  otherwise one entry per `user.memberships` item (`/auth/me`), its relation
+  otherwise one entry per `user.memberships` item with team sources for the switcher (`/auth/me`), its relation
   from `relationOf` in `lib/membership.ts` (the grant's `manager` / `viewer`,
   else `participant` while a participant row is live, else `former`).
 - `managedZevs`: ZEV records — every ZEV for an admin, the ZEVs with a
@@ -2428,7 +2436,8 @@ prior readings for that community, including rows outside the new seed window.
 | `test_access_regression.py` | 2 | 17 | #761: pins what an account with one relationship sees and may change (lists, cross-ZEV detail, reports, dashboard, statements, MCP, main writes); unchanged by the per-ZEV rewrite |
 | `test_access.py` | 5 | 29 | Access grants, relationship helpers, manager availability, creator grants and migration 0031 (§4) |
 | `test_access_api.py` | 3 | 44 | Grant lifecycle, last-manager checks, invitations, membership reporting and independent sign-in |
-| `test_manager_concurrency.py` | 0 | 64 | PostgreSQL concurrency contract and regressions: access-grants §7.1 and §13 |
+| `test_teams.py` | 1 | 30 | #961 team consent, governance, grants, roles, login protection, notices, self-removal and revocation |
+| `test_manager_concurrency.py` | 0 | 68 | PostgreSQL concurrency contract and regressions: access-grants §7.1 and §13 |
 | `test_access_scoping.py` | 4 | 14 | #761: viewers read what managers read and write nothing (`ViewerWriteRouterWalkTests` tries every unsafe route); accounts with several relationships get the union; former participants keep sent invoices only |
 | `test_write_scoping.py` | 5 | 19 | Write scoping: foreign create refused, move-via-PATCH refused, legit writes and admin bypass still work, audit retained; DELETE on a ZEV is `405` for every role, since the only supported removal path is disable then purge |
 | `test_disable_enable.py` | 4 | 17 | Disable and enable permissions, audits, write protection and self-setup (§7.1a) |
@@ -2436,7 +2445,8 @@ prior readings for that community, including rows outside the new seed window.
 | `test_purge.py` | 2 | 10 | Purge eligibility, name confirmation, audit, protected rows, retained history and shared document files (§7.1b) |
 | `test_zev_id_filter.py` | 5 | 19 | ZEV narrowing and metering UUID filters on lists and detail routes |
 | `test_participant_history.py` | 1 | 6 | Assignment windows and ordering, exact PDF and audit event, empty history, missing versions, community permissions and disabled ZEV reads |
-| `test_transfer.py` | 15 | 131 | Whole-ZEV archive shape, round-trip, rejected archives, schema parity, transfer endpoints, percentage-band/dynamic-source/party/building sections |
+| `test_transfer.py` | 15 | 131 | Whole-ZEV archive shape, round-trip, rejected archives, schema parity, transfer endpoints, percentage-band/dynamic-source/party/building sections and exclusion of team links |
+| `test_without_owner.py` | 5 | 8 | Issuer access and migrations, including preservation of direct grants when teams are added |
 | `test_geocoding.py` | 5 | 30 | Building footprint cache, warm tasks for buildings, dispatch after commit, feature flag, address-free lookup and cache failure logs including Celery |
 | `test_geocode_participants_command.py` | 2 | 6 | Building cache backfill, sanitized command errors, geocoding flag endpoint |
 | `test_iban.py` | 4 | 13 | `normalize_iban`/`is_valid_iban` vectors plus shared recipient-address validation: whitespace/case normalization, MOD-97 accept/reject, blank-means-absent, and required address completeness when an IBAN is configured |

@@ -856,6 +856,26 @@ ZEV_ACCESS_ROLE_NAMES_BY_LANGUAGE = {
     "it": {"manager": "gestione", "viewer": "consultazione (sola lettura)"},
 }
 
+TEAM_INVITATION_DEFAULTS = {
+    "en": {
+        "subject": "Join {team_name} on OpenZEV",
+        "body": "You are invited to join {team_name}. Set up your account within {valid_days} days.\n\n{link_url}",
+    },
+    "de": {
+        "subject": "Einladung zum Team {team_name} auf OpenZEV",
+        "body": "Sie sind zum Team {team_name} eingeladen. Richten Sie Ihr Konto innerhalb von {valid_days} Tagen ein.\n\n{link_url}",
+    },
+    "fr": {
+        "subject": "Invitation à rejoindre {team_name} sur OpenZEV",
+        "body": "Vous êtes invité à rejoindre {team_name}. Créez votre compte dans les {valid_days} jours.\n\n{link_url}",
+    },
+    "it": {
+        "subject": "Invito al team {team_name} su OpenZEV",
+        "body": "Ti invitiamo a entrare nel team {team_name}. Configura il tuo account entro {valid_days} giorni.\n\n{link_url}",
+    },
+}
+
+
 ZEV_ACCESS_INVITATION_EMAIL_DEFAULTS_BY_LANGUAGE = {
     "en": {
         "subject": "You have been given access to {zev_name} on OpenZEV",
@@ -981,6 +1001,7 @@ EMAIL_TEMPLATE_DEFAULTS = {
         "subject": DEFAULT_MAGIC_LINK_EMAIL_SUBJECT,
         "body": DEFAULT_MAGIC_LINK_EMAIL_BODY,
     },
+    "team_invitation": TEAM_INVITATION_DEFAULTS["en"],
     "zev_access_invitation": ZEV_ACCESS_INVITATION_EMAIL_DEFAULTS_BY_LANGUAGE["en"],
     "zev_access_granted": ZEV_ACCESS_GRANTED_EMAIL_DEFAULTS_BY_LANGUAGE["en"],
     "document_delivered": DOCUMENT_EMAIL_DEFAULTS_BY_LANGUAGE["en"],
@@ -993,7 +1014,7 @@ class EmailTemplate(models.Model):
 
     Each template_key maps to a specific email type (invoice_email,
     participant_onboarding, email_verification, participant_magic_link,
-    zev_access_invitation, zev_access_granted).
+    team_invitation, zev_access_invitation, zev_access_granted, document_delivered).
     Hardcoded defaults
     are defined in EMAIL_TEMPLATE_DEFAULTS.  Deleting the DB row
     reverts to the hardcoded default.

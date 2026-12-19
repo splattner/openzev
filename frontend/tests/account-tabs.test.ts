@@ -16,6 +16,7 @@ vi.mock('../src/lib/auth', () => ({
 }))
 // The cards have their own concerns and API calls; what is under test here is
 // which of them the page shows for which tab.
+vi.mock('../src/features/account/TeamsSection', () => ({ TeamsSection: () => createElement('div', null, 'teams-card') }))
 vi.mock('../src/features/account/ProfileCard', () => ({ ProfileCard: () => createElement('div', null, 'profile-card') }))
 vi.mock('../src/features/account/PasswordCard', () => ({ PasswordCard: () => createElement('div', null, 'password-card') }))
 vi.mock('../src/features/account/LinkedAccountsCard', () => ({ LinkedAccountsCard: () => createElement('div', null, 'linked-card') }))
@@ -102,6 +103,10 @@ function visibleText(container: Element) {
 }
 
 describe('account page tabs', () => {
+    it('opens team management without requiring a community', async () => {
+        expect(visibleText(await render('/account?tab=teams'))).toContain('teams-card')
+    })
+
     it.each([true, false])('restricts security only during impersonation (%s)', async (isImpersonating) => {
         auth.isImpersonating = isImpersonating
         const container = await render('/account?tab=security')
@@ -117,11 +122,11 @@ describe('account page tabs', () => {
         )
     })
 
-    it('renders the standard tab strip with three tabs', async () => {
+    it('renders the standard tab strip with four tabs', async () => {
         const container = await render('/account')
 
         expect(container.querySelector('.app-tabs')).not.toBeNull()
-        expect(container.querySelectorAll('[role="tab"]')).toHaveLength(3)
+        expect(container.querySelectorAll('[role="tab"]')).toHaveLength(4)
         expect(tab(container, 'profile').hasAttribute('data-active')).toBe(true)
         expect(visibleText(container)).toContain('profile-card')
         expect(visibleText(container)).not.toContain('password-card')
