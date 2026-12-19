@@ -8,9 +8,8 @@ import { resolve } from 'node:path'
  * and shoves its own label to the far right, where the label wraps onto two
  * lines (#490).
  *
- * jsdom does not lay out, but it does resolve the cascade for `width`, which
- * is the whole of the bug — so these assertions catch a regression without a
- * browser or a running stack.
+ * jsdom resolves the native and base rules. Browser specs also check the
+ * rendered controls with vendor and page styles applied.
  */
 function control(type: string): HTMLInputElement {
     const input = document.createElement('input')
@@ -22,12 +21,25 @@ function control(type: string): HTMLInputElement {
 describe('global form-control widths', () => {
     beforeAll(() => {
         const style = document.createElement('style')
-        style.textContent = readFileSync(resolve(__dirname, '../src/styles/base.css'), 'utf8')
+        style.textContent = ['native-controls.css', 'base.css']
+            .map(file => readFileSync(resolve(__dirname, '../src/styles', file), 'utf8'))
+            .join('\n')
         document.head.appendChild(style)
     })
 
-    it('leaves checkboxes at their intrinsic width', () => {
-        expect(getComputedStyle(control('checkbox')).width).toBe('auto')
+    it('gives native checkboxes a fixed square that cannot shrink in a flex row', () => {
+        const style = getComputedStyle(control('checkbox'))
+        expect(style.width).toBe('18px')
+        expect(style.height).toBe(style.width)
+        expect(style.flexShrink).toBe('0')
+    })
+
+    it.each(['mantine-Checkbox-input', 'mantine-Switch-input', 'mantine-Chip-input'])('excludes %s from native checkbox sizing', className => {
+        const input = control('checkbox')
+        input.className = className
+        const style = getComputedStyle(input)
+        expect(style.width).toBe('auto')
+        expect(style.height).toBe('auto')
     })
 
     it('leaves radios at their intrinsic width', () => {

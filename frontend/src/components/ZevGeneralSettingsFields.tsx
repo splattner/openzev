@@ -267,7 +267,7 @@ export function ZevGeneralSettingsFields({ form, onChange, group, zevId, readOnl
                         />
                         {inlineError('credit_note_prefix')}
                     </label>
-                    <label data-zev-field="itemize_tariff_bands" className="checkbox-row align-start grid-span-full">
+                    <label data-zev-field="itemize_tariff_bands" className="checkbox-row grid-span-full">
                         <input
                             type="checkbox"
                             checked={form.itemize_tariff_bands ?? false}
@@ -281,7 +281,7 @@ export function ZevGeneralSettingsFields({ form, onChange, group, zevId, readOnl
                             {inlineError('itemize_tariff_bands')}
                         </span>
                     </label>
-                    <label data-zev-field="participant_invoice_access" className="checkbox-row align-start grid-span-full">
+                    <label data-zev-field="participant_invoice_access" className="checkbox-row grid-span-full">
                         <input
                             type="checkbox"
                             checked={form.participant_invoice_access ?? false}
@@ -350,7 +350,7 @@ export function ZevGeneralSettingsFields({ form, onChange, group, zevId, readOnl
                 </div>
                 <small className="muted">{t('pages.zevSettings.fields.bankIbanHint')}</small>
                 {paymentAccount === 'ordinary' && (
-                    <label className="checkbox-row align-start" data-zev-field="scor_enabled">
+                    <label className="checkbox-row" data-zev-field="scor_enabled">
                         <input
                             type="checkbox"
                             checked={form.scor_enabled ?? false}

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
+import { de } from '../src/i18n/locales/de'
 import { apiErrors, mockApi, type ApiState } from './page-anatomy-fixtures'
 
 test.use({ storageState: { cookies: [], origins: [] }, locale: 'en-CH' })
@@ -537,6 +538,29 @@ test('an account without a community receives guidance and recovers after access
   await expect(page.getByRole('heading', { name: 'Overview', exact: true })).toBeVisible()
   await expect(page.locator('main .eyebrow').first()).toHaveText('Review ZEV')
 
+})
+
+test('read-only billing checkboxes align with wrapped labels and share their cursor', async ({ page }) => {
+  await mockApi(page, { role: 'viewer', language: 'de' })
+  await page.setViewportSize({ width: 400, height: 900 })
+  await page.goto('/zev-settings/billing')
+  const name = de.pages.zevSettings.fields.itemizeTariffBands
+  const title = page.getByText(name, { exact: true })
+  const checkbox = page.getByRole('checkbox', { name })
+  await expect(checkbox).toBeDisabled()
+  await expect(checkbox).toHaveCSS('cursor', 'default')
+  await expect(title).toHaveCSS('cursor', 'default')
+  await page.evaluate(() => document.fonts.ready)
+  const { top, height, lineHeight } = await title.evaluate(el => {
+    const box = el.getBoundingClientRect()
+    return { top: box.top, height: box.height, lineHeight: parseFloat(getComputedStyle(el).lineHeight) }
+  })
+  expect(height).toBeGreaterThan(lineHeight)
+  const center = await checkbox.evaluate(el => {
+    const box = el.getBoundingClientRect()
+    return box.top + box.height / 2
+  })
+  expect(Math.abs(center - (top + lineHeight / 2))).toBeLessThanOrEqual(1)
 })
 
 test('scope refresh failures retain email editor local state and its DOM node', async ({ page }) => {

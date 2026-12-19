@@ -83,7 +83,7 @@ export function MfaPolicySection() {
             <form onSubmit={handleSubmit}>
                 <fieldset className="form-grid" disabled={disabled}>
                     <div>
-                        <label className="actions-row">
+                        <label className="checkbox-row">
                             <input
                                 type="checkbox"
                                 checked={required}
