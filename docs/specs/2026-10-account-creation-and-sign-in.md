@@ -99,7 +99,7 @@ or passkeys. The origin and promotion contract is defined in
 - Promoting an account (`protect_account_login`) first requires `has_independent_login_credentials` or a
   pending invitation (`validate_account_login`: "Send an access invitation before assigning
   independent access"). It retires participant-enrolled credentials, bumps `session_version`,
-  revokes active API keys, onboarding links and magic links, and sets the flag unless an
+  revokes active API keys, price feed tokens, onboarding links and magic links, and sets the flag unless an
   invitation is still pending. Independent credentials survive; see onboarding §4.
 - A party holding the issuer or representative role with no account cannot be given a
   participant login (`link_account_for` → `login_setup_required`); it needs an invitation.
@@ -256,8 +256,8 @@ sessions. Safe methods pass; unsafe `accounts` requests are default-denied excep
 `token_refresh`, `token-mfa`, `stop-impersonation`, `logout`, `PATCH /auth/me/` and
 `DELETE /auth/me/api-keys/<id>/`. `SelfUserSerializer` makes security fields read-only.
 
-External issuers use `NotWhileImpersonating`: analytics-token creation and supplementary-source
-creation/push-token rotation are refused. Analytics-token revocation and supplementary
+External issuers use `NotWhileImpersonating`: analytics and price feed token creation and supplementary-source
+creation/push-token rotation are refused. Analytics and price feed token revocation and supplementary
 data-management actions remain available. Both guards return
 `403 {"detail": "This is not available while impersonating another account."}` and call
 `audit_impersonation_refusal`, which records `auth.impersonation.refused` (`DENIED`, metadata
@@ -269,7 +269,7 @@ credentials for the impersonated account must explicitly use `NotWhileImpersonat
 The account page disables its Security fieldset, hides email-change controls, and explains
 the restrictions. Credential-creation and energy-token rotation buttons remain visible but
 disabled with the restriction as their tooltip. The credentials response advertises no creation or
-rotation during impersonation; revocation remains available for all three token types.
+rotation during impersonation. Revocation remains available for all four types.
 Supplementary-source connect and rotate buttons are also disabled.
 
 ### 5.11 Deleting accounts

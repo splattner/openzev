@@ -16,7 +16,7 @@
 
 ## 1. Problem and outcome
 
-OpenZEV has three kinds of bearer credential, each with its own model, prefix and screen (or none):
+The original inventory covered three kinds of bearer credential. Each had its own model, prefix and screen (or none).
 
 | | API key | Energy data (push) token | Analytics token |
 |---|---|---|---|
@@ -30,10 +30,10 @@ OpenZEV has three kinds of bearer credential, each with its own model, prefix an
 A user cannot answer "which credentials of mine exist, what can each do, which did I forget?" without visiting
 three places, and analytics tokens have no screen at all.
 
-Outcome: one **Tokens & keys** tab on the account page lists all three kinds with the same columns, status and
-revoke action, and creates API keys and analytics tokens. Energy data tokens are listed there, but are
+Outcome: one **Tokens & keys** tab on the account page lists all kinds with the same columns, status and
+revoke action, and creates API keys, analytics tokens and [price feed tokens](2026-12-price-feed.md) (`ozp_`). Energy data tokens are listed there, but are
 created with their source, because a token cannot exist without a metering point and a provider. The admin
-console gets the same overview across users. The three models stay as they are.
+console gets the same overview across users. Each credential keeps its own model.
 
 ## 2. Scope
 
@@ -44,13 +44,13 @@ console gets the same overview across users. The three models stay as they are.
 | Aggregator | `GET /api/v1/auth/me/credentials/` (own) and `GET /api/v1/auth/credentials/` (admin: all users), normalized rows (§5) |
 | Energy token metadata | `push_token_created_at`, `push_token_last_used_at` on `SupplementarySource`; new action `revoke-push-token` (§4, §6) |
 | Analytics token privacy | an analytics token is visible to its creator only (and, for oversight, to admins); managers no longer see participants' tokens (§3) |
-| Account UI | tab `api-keys` becomes `tokens` ("Tokens & keys"), unified list, filter chips, create forms for API key and analytics token, shared one-time secret panel (§7) |
-| Admin UI | the "API keys" tab of the Accounts hub becomes "Tokens & keys", all three kinds, user/type/status filters (§7.4) |
+| Account UI | tab `api-keys` becomes `tokens` ("Tokens & keys"), unified list, filter chips, create forms for API keys, analytics and price feed tokens, shared one-time secret panel (§7) |
+| Admin UI | the "API keys" tab of the Accounts hub becomes "Tokens & keys", all four kinds, user/type/status filters (§7.4) |
 | Docs | user guide (16, 20, 21), baseline and feature specs (§10) |
 
 ### Out of scope
 
-- Merging the three models or prefixes, or one creation wizard (an energy token needs its source).
+- Merging the four models or prefixes, or one creation wizard (an energy token needs its source).
 - Expiry for energy push tokens (`null` is shown as "no expiry"). Devices already pushing must not start failing.
 - Managers or admins creating tokens for others in the UI (the analytics API still allows a manager to create a
   participant-scoped token; the UI offers own tokens only).
@@ -61,9 +61,9 @@ console gets the same overview across users. The three models stay as they are.
 
 | Actor | Own list (`/auth/me/credentials/`) | Admin list (`/auth/credentials/`) |
 |---|---|---|
-| any signed-in account (session) | the account's API keys, the analytics tokens it created, the push tokens of sources whose participant is linked to the account, and, for a manager, the push tokens of ZEV-held sources in the ZEVs they manage (SPEC-2026-live-energy-data §3) | `403` |
-| `admin` | same as above | every API key, analytics token and push token, with owner |
-| API key, analytics token, push token | `401`: only a session authenticates (`CookieJWTAuthentication` is the one authentication class), so a credential cannot enumerate credentials | same |
+| any signed-in account (session) | the account's API keys, the analytics and price feed tokens it created, the push tokens of sources whose participant is linked to the account, and, for a manager, the push tokens of ZEV-held sources in the ZEVs they manage (SPEC-2026-live-energy-data §3) | `403` |
+| `admin` | same as above | every API key, analytics token, price feed token and push token, with owner |
+| API key, analytics token, price feed token, push token | `401`: only a session authenticates (`CookieJWTAuthentication` is the one authentication class), so a credential cannot enumerate credentials | same |
 
 **Analytics tokens are private to their creator.** `AnalyticsTokenViewSet.get_queryset` returns the caller's own
 non-revoked tokens, or all non-revoked tokens for an admin. The earlier rule that a ZEV manager sees and
@@ -72,9 +72,9 @@ for it (a manager can already read everything in the ZEV, and an account losing 
 with it, SPEC-2026-analytics-dataset-api §8). Admin oversight is kept, as for API keys.
 
 Creating a credential is unchanged *for an ordinary session*: API key by any session, analytics
-token by the rules of `analytics.scope.can_create_token`, push token with a source. An
-impersonation session is refused all three (`403`): each one outlives the impersonation
-(`SPEC-2026-10-account-creation-and-sign-in` §5.10). Revocation remains available for all three kinds.
+token by the rules of `analytics.scope.can_create_token`, price feed token by [its scope rules](2026-12-price-feed.md#2-access-and-credential-lifecycle), push token with a source. An
+impersonation session is refused all four (`403`): each one outlives the impersonation
+(`SPEC-2026-10-account-creation-and-sign-in` §5.10). Revocation remains available for all four kinds.
 
 ## 4. Data model
 
@@ -95,9 +95,9 @@ No other model changes. The `ApiKey` and `AnalyticsToken` models are untouched.
 
 ```jsonc
 {
-  "kind": "api_key" | "analytics" | "energy_push",
+  "kind": "api_key" | "analytics" | "price_feed" | "energy_push",
   "id": "<uuid>",
-  "name": "…",                       // api_key/analytics: name; energy_push: source label or "Energy data <meter id>"
+  "name": "…",                       // api_key/analytics/price_feed: name; energy_push: source label or "Energy data <meter id>"
   "prefix": "ozv_3f9a1c04b7e2",      // namespace + prefix, never the secret
   "access": "read_write" | "read_only" | "read" | "write_readings",
   "held_by": "account" | "zev",      // zev: push token of a ZEV-held energy data source (no participant)
@@ -116,7 +116,7 @@ No other model changes. The `ApiKey` and `AnalyticsToken` models are untouched.
 ```
 
 `access`: API key `read_only` → `read_only`, else `read_write` (it acts with the owner's permissions);
-analytics → `read`; energy push → `write_readings`. `status`: `expired` when `expires_at` has passed; revoked
+analytics and price feed → `read`; energy push → `write_readings`. `status`: `expired` when `expires_at` has passed; revoked
 credentials are not listed.
 
 The admin list adds `owner: {id, username, email}` to each row; it is `null` for a ZEV-held push token, which
@@ -132,15 +132,16 @@ belongs to the ZEV rather than to one account, and a `user` filter leaves such r
 ```json
 {
   "credentials": [<row>, …],
-  "can_create": {"api_key": true, "analytics": false}
+  "can_create": {"api_key": true, "analytics": false, "price_feed": false}
 }
 ```
 
-During impersonation both `can_create` flags are false and each credential offers only `revoke`.
+During impersonation all `can_create` flags are false and each credential offers only `revoke`.
 
 `credentials` is sorted by `created_at` descending, rows without one last, then `kind`, `id`. Sources:
 
 - API keys: `ApiKey` of the account, not revoked.
+- Price feed tokens use `PriceFeedToken` with `created_by` = account. Include unrevoked tokens even when disabled. Only the ZEV appears in the scope.
 - Analytics tokens: `AnalyticsToken` with `created_by` = account, not revoked, only while the flag is on.
 - Energy push tokens: `SupplementarySource` with a `push_token_prefix` and either `participant__user` = account,
   or `held_by = zev` in a ZEV the account manages (`zev.access.managed_zev_ids`; an admin without a grant sees
@@ -150,8 +151,8 @@ During impersonation both `can_create` flags are false and each credential offer
   meter id, or the ZEV name for the grid connection point. The managers rotate and revoke it through the
   source's own actions, on which they hold owner rights.
 
-`can_create.analytics` requires the feature flag and a live participant link or viewable ZEV.
-`can_create.api_key` is true for an ordinary session. Both are false during impersonation.
+`can_create.analytics` and `can_create.price_feed` each require their respective flag. Admins qualify automatically when enabled. Other users need a live participant link or a viewable ZEV, which must be enabled for the price feed. Analytics keeps its existing membership check. Both forms exclude disabled communities from the available choices.
+`can_create.api_key` is true for an ordinary session. All are false during impersonation.
 
 ### 5.2 `GET /api/v1/auth/credentials/` (admin)
 
@@ -165,6 +166,7 @@ instance has tens of credentials, not thousands. Response `{"credentials": [<row
 | Kind | Revoke | Rotate |
 |---|---|---|
 | `api_key` | `DELETE /auth/me/api-keys/{id}/` (admin: `DELETE /auth/api-keys/{id}/`) | – |
+| `price_feed` | `DELETE /price-feed/tokens/{id}/` (admin allowed) | – |
 | `analytics` | `DELETE /analytics/tokens/{id}/` (admin allowed, §3) | – |
 | `energy_push` | **new** `POST /metering/supplementary/sources/{id}/revoke-push-token/` | `POST …/rotate-push-token/` (exists) |
 
@@ -178,8 +180,8 @@ behaviour).
 
 ## 6. Backend structure
 
-- `accounts/credentials.py`: `list_credentials(user=None)`, building rows from the three querysets; imports
-  `analytics` and `metering` lazily to keep `accounts` free of app-load cycles.
+- `accounts/credentials.py`: `list_credentials(user=None)`, building rows from four querysets; imports
+  `analytics`, `tariffs` and `metering` lazily to keep `accounts` free of app-load cycles.
 - `accounts/views_credentials.py`: `MyCredentialsView`, `AdminCredentialsView`; routes in `accounts/urls.py`
   (`me/credentials/`, `credentials/`).
 - `analytics/views.py`: queryset change (§3).
@@ -198,7 +200,7 @@ the old `?tab=api-keys` to `tokens`, so existing links keep working. `AccountPro
 
 - Query `queryKeys.auth.credentials()` → `fetchMyCredentials()`.
 - The selected tab names the panel. It starts with the description, one-time secret panel, "New" buttons, `FilterTabs` (`All`, `API key`, `Analytics token`,
-  `Energy data token`), then the list. Filter recovery follows SPEC-2026-08 §15.3.
+  `Price feed token`, `Energy data token`), then the list. Filter recovery follows SPEC-2026-08 §15.3.
 - Load states follow the [component catalogue §10.2](2026-10-ui-patterns-and-component-catalog.md#102-feedback-and-wording).
   The list shows a `tableRows` skeleton on first load, `account.tokens.loadError` if that load fails,
   and a refresh warning above cached results if a refresh fails. An empty selection shows
@@ -209,6 +211,7 @@ the old `?tab=api-keys` to `tokens`, so existing links keep working. `AccountPro
   expiry"); "expired" / "expires soon" badge as `apiKeyStatus` does today (reused for any row with `expires_at`).
 - Row actions by `actions`: **Revoke** (confirmation dialog, danger) calling the endpoint of §5.3; **Rotate** for
   energy tokens (confirmation, opens the secret panel with the new token); a "Manage source" link for energy tokens.
+- **New price feed token** uses the shared `CreateScopedTokenForm` when `can_create.price_feed` is true. `priceFeedOptions` offers one choice per eligible ZEV. The panel shows the secret once, with current and 15-minute forecast URLs. Impersonation keeps the creation button disabled.
 - The **New API key** (shown when `can_create.api_key`; name, expiry, read-only) and
   **New analytics token** (shown when `can_create.analytics`) buttons open `FormModal` forms.
   On success the form closes and the credential appears in the one-time secret panel.
@@ -235,9 +238,9 @@ the old `?tab=api-keys` to `tokens`, so existing links keep working. `AccountPro
 ### 7.3 Types and API client
 
 `types/api.ts`: `CredentialKind`, `CredentialAccess`, `CredentialScope`, `AccessCredential`,
-`MyCredentialsResponse`, `AdminAccessCredential`, `AnalyticsToken`, `AnalyticsTokenInput`,
-`AnalyticsTokenWithSecret`; `SupplementarySource` gains `push_token_created_at`/`push_token_last_used_at`.
-`lib/api/credentials.ts`: `fetchMyCredentials`, `fetchAllCredentials`, `createAnalyticsToken`,
+`MyCredentialsResponse`, `AdminAccessCredential`, `ScopedTokenInput`,
+`ScopedTokenWithSecret`; `SupplementarySource` gains `push_token_created_at`/`push_token_last_used_at`.
+`lib/api/credentials.ts`: `fetchMyCredentials`, `fetchAllCredentials`, `createAnalyticsToken`, `createPriceFeedToken`,
 `revokeAnalyticsToken`, `revokeCredential(row)` (dispatch by kind). `lib/api/supplementary.ts`:
 `revokeSupplementaryPushToken`. `queryKeys.auth.credentials()` and `allCredentials(...)`; creating, revoking or
 rotating invalidates both prefixes and the supplementary sources query.
@@ -275,6 +278,8 @@ labelled group of buttons with `aria-pressed`; revoke buttons name the credentia
 
 Backend (near the affected modules):
 
+The [price feed tests](2026-12-price-feed.md#6-validation-and-recovery) also cover the fourth kind in the account and admin inventories, including revocation after disabling the feed.
+
 | Module | Count | Covers |
 |---|---|---|
 | `accounts/test_credentials.py` | 24 | `MyCredentialsTests` (12): the three kinds in one row shape, no secret or hash listed, newest first, revoked excluded and expired flagged, push token created/last-used, a revoked push token leaves the list, flags off hide analytics and energy rows, only the account's own credentials appear, a manager sees no participant's tokens, `can_create`, impersonation offers revocation only, anonymous 401 and an API key or analytics token cannot list; `AdminCredentialsTests` (5): non-admin 403, every kind of every owner with the owner, revoked included and filterable, `kind`/`user` filters, bad filters 400; `ZevHeldPushTokenTests` (7): a manager of the ZEV sees the token in their own list with `held_by = zev` and the metering-points link, gains no participant's tokens, participants/viewers/strangers do not see it, an admin without a grant sees it only in the admin list with `owner = null`, the `user` filter leaves it out, participant-held rows say `account`, the manager rotates and revokes it |
@@ -287,8 +292,8 @@ Frontend (`frontend/tests/`):
 
 | File | Count | Covers |
 |---|---|---|
-| `tokens-section.test.ts` | 18 | list rows with type, access, scope and prefix; filter chips; expiring badge; empty state; a failed load says so with a retry instead of the empty state; rotate and manage link only on energy tokens; revoke through confirmation and the kind's endpoint; rotate shows the new token once; create API key and analytics token (scope options, participant scope, ready-made command); an administrator can pick any community and an ordinary account triggers no community lookup; impersonation shows disabled creation/rotation with explanatory tooltips, including stale creation capabilities, and preserves revocation; link to the energy data page; a ZEV-held push token is marked as operated by the community |
-| `credentials-helpers.test.ts` | 6 | counts and filters; `analyticsScopeOptions` for grants, roles, participant records, ended rows, disabled communities, the administrator's extra communities, no memberships |
+| `tokens-section.test.ts` | 22 | price feed creation, empty administrator scope, scoped request and one-time secret, list rows with type, access, scope and prefix; filter chips; expiring badge; empty state; a failed load says so with a retry instead of the empty state; rotate and manage link only on energy tokens; revoke through confirmation and the kind's endpoint; rotate shows the new token once; create API key and analytics token (scope options, participant scope, ready-made command); an administrator can pick any community and an ordinary account triggers no community lookup; impersonation shows disabled creation/rotation with explanatory tooltips, including stale creation capabilities, and preserves revocation; link to the energy data page; a ZEV-held push token is marked as operated by the community |
+| `credentials-helpers.test.ts` | 6 | price feed option binding, counts and filters; `analyticsScopeOptions` for grants, roles, participant records, ended rows, disabled communities, the administrator's extra communities, no memberships |
 | `secret-reveal.test.ts` | 3 | shows, copies and dismisses; copy failure; caller wording and test id |
 | `admin-credentials-page.test.ts` | 10 | complete scope ordering; every kind with owner and counts; a ZEV-held push token shows the community as owner; revoke only for non-revoked; revoke as admin through the kind after confirmation; type filter reaches the server; initial load and error hide filters and counts, with retry on error; an empty inventory without filters versus a filter matching nothing, with Clear filters |
 | `account-tabs.test.ts` (14) | – | `tokens` tab, the old `?tab=api-keys` still opens it; `route-guard-matrix.test.ts` gains `/admin/accounts/tokens` |
@@ -300,7 +305,7 @@ Validation: backend `ruff check .`, `manage.py check`, `makemigrations --check`,
 
 | Risk | Mitigation |
 |---|---|
-| The aggregator drifts from the three sources of truth | it only reads; each kind's mutations stay on its own endpoint; tests cover each kind |
+| The aggregator drifts from the four sources of truth | it only reads; each kind's mutations stay on its own endpoint; tests cover each kind |
 | Revoking a push token silently stops a device | confirmation text names the consequence; the source card shows "no token" and offers rotate |
 | Admin oversight of private analytics tokens | admin only, read and revoke, same as API keys; documented |
 | `accounts` importing app models | lazy imports inside `list_credentials` |

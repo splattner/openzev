@@ -671,6 +671,7 @@ export const fr = {
             kind: {
                 api_key: 'Clé API',
                 analytics: 'Jeton d’analyse',
+                price_feed: 'Jeton de flux de prix',
                 energy_push: 'Jeton de données énergétiques',
             },
             access: {
@@ -680,6 +681,7 @@ export const fr = {
                 write_readings: 'Livre des relevés',
             },
             newApiKey: 'Nouvelle clé API',
+            newPriceFeed: 'Nouveau jeton de flux de prix',
             newAnalytics: 'Nouveau jeton d’analyse',
             energyDataLink: 'Connecter des données énergétiques',
             energyDataHint: 'Les jetons de données énergétiques sont créés avec une source de données énergétiques, sous Mes points de mesure.',
@@ -697,20 +699,33 @@ export const fr = {
             revokeConfirmMessage: {
                 api_key: 'Révoquer « {{name}} » ? Tout script qui l’utilise cesse de fonctionner dès sa prochaine requête. Cette action est irréversible.',
                 analytics: 'Révoquer « {{name}} » ? Tout outil qui l’utilise, comme Grafana, perd l’accès dès sa prochaine requête. Cette action est irréversible.',
+                price_feed: 'Révoquer définitivement « {{name}} » ? Les outils qui utilisent ce jeton perdront leur accès.',
                 energy_push: 'Révoquer le jeton « {{name}} » ? L’appareil ou l’automatisation qui livre des relevés avec lui est rejeté dès maintenant. La source et ses relevés sont conservés ; vous pourrez émettre un nouveau jeton ensuite.',
             },
             rotateConfirmTitle: 'Émettre un nouveau jeton ?',
             rotateConfirmMessage: 'Le jeton actuel de « {{name}} » cesse de fonctionner immédiatement. Le nouveau n’est affiché qu’une fois.',
+            scoped: {
+                nameRequired: 'Donnez un nom au jeton pour le reconnaître plus tard.',
+                create: 'Créer le jeton',
+                shownOnceBody: 'Le jeton n’est affiché qu’une seule fois. Nous n’en stockons qu’un hachage. Si vous le perdez, révoquez-le et créez-en un nouveau.',
+                noCommunities: 'Aucune communauté active disponible',
+            },
+            priceFeed: {
+                summary: 'Les jetons de flux de prix ne donnent accès qu’aux prix de l’électricité d’une communauté.',
+                description: 'Permet à evcc ou Home Assistant de lire les prix par kWh d’une communauté sans accéder aux relevés. Le jeton cesse de fonctionner si vous perdez votre accès.',
+                namePlaceholder: 'p. ex. Home Assistant',
+                scopeLabel: 'Communauté',
+                usageHint: 'Envoyez le jeton dans l’en-tête Authorization avec le préfixe Bearer.',
+                current: 'Prix actuel du réseau',
+                forecast: 'Prévisions des prix du réseau pour evcc',
+            },
             analytics: {
                 description: 'Permet à un outil comme Grafana de lire les données d’analyse d’une communauté, ou seulement les vôtres, et rien d’autre. Il cesse de fonctionner quand votre accès prend fin.',
                 namePlaceholder: 'p. ex. Grafana',
-                nameRequired: 'Donnez un nom au jeton pour le reconnaître plus tard.',
                 scopeLabel: 'Ce qu’il peut lire',
                 scopeZev: 'Toute la communauté : {{zev}}',
                 scopeMine: 'Mes données uniquement : {{zev}}',
-                create: 'Créer le jeton',
                 shownOnceTitle: "Nouveau jeton d'analyse",
-                shownOnceBody: 'Le jeton n’est affiché qu’une seule fois. Nous n’en stockons qu’un hachage. Si vous le perdez, révoquez-le et créez-en un nouveau.',
                 usage: 'Essayer',
                 usageHint: 'Envoyez-le comme jeton Bearer. Les paramètres sont décrits dans le guide d’utilisation, sous Analyse et Grafana.',
             },
@@ -1004,6 +1019,7 @@ export const fr = {
             revokeConfirmMessage: {
                 api_key: 'Révoquer « {{name}} » de {{user}} ? Tout script qui l’utilise cesse de fonctionner dès sa prochaine requête. Cette action est irréversible.',
                 analytics: 'Révoquer « {{name}} » de {{user}} ? Tout outil qui l’utilise perd l’accès dès sa prochaine requête. Cette action est irréversible.',
+                price_feed: 'Révoquer définitivement « {{name}} » de {{user}} ? Les outils qui utilisent ce jeton perdront leur accès.',
                 energy_push: 'Révoquer le jeton « {{name}} » de {{user}} ? L’appareil qui livre des relevés avec lui est rejeté dès maintenant ; la source et ses relevés sont conservés.',
             },
             revokeSuccess: 'Révoqué.',
@@ -1487,6 +1503,10 @@ export const fr = {
                 system: 'Système',
             },
             events: {
+                price_feed_token: {
+                    create: 'Créer un jeton de flux de prix',
+                    revoke: 'Révoquer un jeton de flux de prix',
+                },
                 analytics_token: {
                     create: 'Créer un jeton d\'analyse',
                     revoke: 'Révoquer un jeton d\'analyse',
@@ -5410,6 +5430,7 @@ export const fr = {
         zevNote: 'Certains points de mesure ont une installation photovoltaïque derrière le compteur. Pour ceux-ci, la production correspond au surplus injecté, et les taux décrivent l\'énergie échangée aux points de raccordement, pas l\'autoconsommation propre de l\'installation.',
     },
     features: {
+        priceFeed: 'Autoriser les membres de toutes les communautés actives à partager les prix de l’électricité avec des outils externes. Chaque jeton permet de lire les prix d’une communauté sans accéder aux relevés.',
         geocoding: 'Le géocodage automatique envoie les adresses des bâtiments à OpenStreetMap (Nominatim).',
         title: 'Fonctionnalités',
         description: 'Activer ou désactiver les fonctionnalités de l\'application.',

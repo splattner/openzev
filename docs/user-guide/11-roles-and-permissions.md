@@ -177,8 +177,8 @@ sign the other account out on other devices.
 While impersonating, you cannot create credentials, rotate tokens, change account security
 settings, or connect a new energy data source. Token creation and rotation buttons and energy-data
 connection buttons stay visible but disabled, with an explanation on hover. You can still
-edit profile names, manage existing energy data, and revoke API keys, analytics tokens, or
-energy data push tokens.
+edit profile names, manage existing energy data, and revoke API keys, analytics tokens,
+[price feed tokens](23-price-feed.md), or energy data push tokens.
 
 ## Accounts Without a Community
 

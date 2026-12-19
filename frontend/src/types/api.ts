@@ -495,8 +495,8 @@ export interface ApiKeyInput {
     expires_at?: string | null
 }
 
-/** The three bearer credentials OpenZEV issues (SPEC-2026-tokens-and-keys). */
-export type CredentialKind = 'api_key' | 'analytics' | 'energy_push'
+/** Bearer credentials OpenZEV issues (SPEC-2026-tokens-and-keys). */
+export type CredentialKind = 'api_key' | 'analytics' | 'price_feed' | 'energy_push'
 
 /** What a credential can do: an API key acts as its owner, the others are narrower. */
 export type CredentialAccess = 'read_write' | 'read_only' | 'read' | 'write_readings'
@@ -532,7 +532,7 @@ export interface AccessCredential {
 
 export interface MyCredentialsResponse {
     credentials: AccessCredential[]
-    can_create: { api_key: boolean; analytics: boolean }
+    can_create: { api_key: boolean; analytics: boolean; price_feed: boolean }
 }
 
 /** A row as the admin console sees it: plus its owner and, for revoked ones, when. */
@@ -542,7 +542,8 @@ export interface AdminAccessCredential extends AccessCredential {
     revoked_at: string | null
 }
 
-export interface AnalyticsTokenInput {
+/** Both scoped read tokens have the same creation fields. */
+export interface ScopedTokenInput {
     name: string
     zev: string
     participant?: string | null
@@ -550,7 +551,7 @@ export interface AnalyticsTokenInput {
 }
 
 /** The one response that carries the secret. It is never retrievable again. */
-export interface AnalyticsTokenWithSecret {
+export interface ScopedTokenWithSecret {
     id: string
     name: string
     zev: string
