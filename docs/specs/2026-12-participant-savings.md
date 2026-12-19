@@ -111,9 +111,17 @@ clears the result. Changing account, community or links resets the form.
 results. `SavingsParams`, `SavingsEstimate`, `SavingsMonth`, `SolarSavings`,
 `SavingsScenarios` and `SavingsScenario` follow §5.
 
-Show savings or extra cost, comparison totals, solar value with measured
-dates, and a monthly breakdown for longer ranges. Keep “Without ZEV”
-consistent regardless of solar coverage. Translate all copy in de, fr, it and en.
+Show savings or extra cost, comparison totals and solar value with measured
+dates. Keep “Without ZEV” consistent regardless of solar coverage. Translate
+all copy in de, fr, it and en.
+
+For ranges spanning multiple months, **Monthly breakdown** shows one row per
+month and columns for **With ZEV**, **Without ZEV** and **More local energy**.
+Default to costs in CHF. Switch to grid or local energy in kWh without
+refetching. Show signed differences from the baseline in brackets for cost
+and grid energy. Keep empty months visible and mark missing prices with a dash.
+When a solar window exists, offer **Solar self-use** separately with its
+dates, coverage, measured kWh and value in CHF, even in months without purchases.
 
 ## 8. Risks and mitigations
 
@@ -125,6 +133,6 @@ month when known. Reverting removes the surface without data recovery.
 The 15 `SavingsTests` cover account scope, validation, transfers, weights,
 Swiss boundaries, missing prices, VAT and invoice parity, dynamic prices
 and independent solar windows. Two isolation tests guard imports and
-read-only replay with an existing invoice. Five dashboard tests cover
-shortcuts, eligibility, revoked access, monthly results, scope changes,
+read-only replay with an existing invoice. Six dashboard tests cover
+shortcuts, eligibility, revoked access, monthly comparisons, scope changes,
 resubmission and the duration limit. Check desktop and phone layouts.

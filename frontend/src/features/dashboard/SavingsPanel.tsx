@@ -2,6 +2,7 @@ import axios from 'axios'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
+import { ChoiceFilter } from '../../components/ChoiceFilter'
 import { Disclosure } from '../../components/Disclosure'
 import { EmptyState } from '../../components/EmptyState'
 import { Notice } from '../../components/Notice'
@@ -13,9 +14,8 @@ import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { daysInPeriod, formatMonthYear } from '../../lib/dates'
 import { formatChfAmount, formatKwh, formatPercent } from '../../lib/numbers'
 import type { BillingRange } from '../../lib/useBillingPeriodParams'
-import type { SavingsMonth, SavingsParams, SavingsScenarios } from '../../types/api'
+import type { SavingsMonth, SavingsParams, SavingsScenario, SavingsScenarios } from '../../types/api'
 import type { SavingsScope } from './dashboardShared'
-import './SavingsPanel.css'
 
 export function SavingsPanel({ userId, zevId, participants, period }: SavingsScope & { period: BillingRange }) {
     const { t } = useTranslation()
@@ -141,16 +141,8 @@ function SavingsResults({ userId, params }: { userId: number; params: SavingsPar
                 {months.length === 1 ? (
                     <SolarNote solar={months[0].solar} minimum={result.minimum_pct} />
                 ) : (
-                    <Disclosure summary={t('savings.monthly')} lazy>
-                        {months.map(month => (
-                            <section key={month.month} className="form-section">
-                                <h4>{monthLabel(month.month)}</h4>
-                                {month.scenarios
-                                    ? <ScenarioTable extra={extra} scenarios={month.scenarios} />
-                                    : <p className="muted">{t('savings.noReadings')}</p>}
-                                <SolarNote solar={month.solar} minimum={result.minimum_pct} monthly />
-                            </section>
-                        ))}
+                    <Disclosure className="savings-months" summary={t('savings.monthly')} lazy>
+                        <MonthlyComparison months={months} minimum={result.minimum_pct} />
                     </Disclosure>
                 )}
             </section>
@@ -166,20 +158,98 @@ function kwh(value: number) {
     return formatKwh(value, { maxDecimals: 4 })
 }
 
-function SolarNote({ solar, minimum, monthly }: { solar: SavingsMonth['solar']; minimum: number; monthly?: boolean }) {
+type PurchaseMetric = 'total_chf' | 'grid_kwh' | 'local_kwh'
+
+function MonthlyValue({ row, metric, baseline }: {
+    row: SavingsScenario | null
+    metric: PurchaseMetric
+    baseline?: boolean
+}) {
+    if (!row) return <td className="numeric">—</td>
+    const format = metric === 'total_chf' ? formatChfAmount : kwh
+    const delta = metric === 'total_chf' ? row.delta_chf : metric === 'grid_kwh' ? row.delta_grid_kwh : null
+    return (
+        <td className="numeric">
+            {format(row[metric])}
+            {!baseline && delta !== null && (
+                <span className="savings-change"> ({delta > 0 ? '+' : ''}{format(delta)})</span>
+            )}
+        </td>
+    )
+}
+
+function MonthlyComparison({ months, minimum }: { months: SavingsMonth[]; minimum: number }) {
     const { t } = useTranslation()
     const { settings } = useAppSettings()
-    if (!solar) return null
-    if (!solar.start || !solar.end || solar.coverage_pct === null) {
-        return monthly ? <p className="muted">{t('savings.netOnly')}</p> : null
-    }
-    const coverage = solar.reason === 'low_coverage' ? `< ${formatPercent(minimum)}` : formatPercent(solar.coverage_pct)
+    const [metric, setMetric] = useState<PurchaseMetric | 'solar'>('total_chf')
+    const options = [
+        { value: 'total_chf', label: t('savings.total') },
+        { value: 'grid_kwh', label: t('savings.grid') },
+        { value: 'local_kwh', label: t('savings.local') },
+        { value: 'solar', label: t('savings.selfUse') },
+    ] as const
+    const hasSolar = months.some(m => m.solar?.start)
+    const columns = metric === 'solar'
+        ? [t('savings.pvCoverage'), 'kWh', 'CHF']
+        : [t('savings.with'), t('savings.without'), t('savings.higherShare')]
+    return (
+        <>
+            <div className="filter-bar">
+                <ChoiceFilter label={t('savings.monthly')} value={metric} onChange={setMetric}
+                    options={options.filter(o => o.value !== 'solar' || hasSolar)} />
+                {(metric === 'total_chf' || metric === 'grid_kwh') && (
+                    <p className="form-section-note">{t('savings.inBrackets')}</p>
+                )}
+            </div>
+            <div className="table-scroll">
+                <table aria-label={options.find(o => o.value === metric)?.label}>
+                    <thead><tr>
+                        <th scope="col">{t('savings.month')}</th>
+                        {columns.map(label => <th scope="col" key={label}>{label}</th>)}
+                    </tr></thead>
+                    <tbody>
+                        {months.map(({ month, scenarios, solar }) => (
+                            <tr key={month}>
+                                <th scope="row">
+                                    {monthLabel(month)}
+                                    {metric === 'solar' && solar?.start && solar.end && (
+                                        <span className="savings-window">
+                                            {formatShortDate(solar.start, settings)} – {formatShortDate(solar.end, settings)}
+                                        </span>
+                                    )}
+                                </th>
+                                {metric === 'solar' ? <>
+                                    <td className="numeric">{solarCoverage(solar, minimum)}</td>
+                                    <td className="numeric">{solar?.self_kwh == null ? '—' : kwh(solar.self_kwh)}</td>
+                                    <td className="numeric">{solar?.value_chf == null ? '—' : formatChfAmount(solar.value_chf)}</td>
+                                </> : scenarios ? <>
+                                    <MonthlyValue row={scenarios.baseline} metric={metric} baseline />
+                                    <MonthlyValue row={scenarios.without_zev} metric={metric} />
+                                    <MonthlyValue row={scenarios.more_local} metric={metric} />
+                                </> : <td colSpan={3} className="muted">{t('savings.noReadings')}</td>}
+                            </tr>
+                        ))}
+                    </tbody>
+                </table>
+            </div>
+        </>
+    )
+}
+
+function solarCoverage(solar: SavingsMonth['solar'], minimum: number) {
+    if (solar?.coverage_pct == null) return '—'
+    return solar.reason === 'low_coverage' ? `< ${formatPercent(minimum)}` : formatPercent(solar.coverage_pct)
+}
+
+function SolarNote({ solar, minimum }: { solar: SavingsMonth['solar']; minimum: number }) {
+    const { t } = useTranslation()
+    const { settings } = useAppSettings()
+    if (!solar?.start || !solar.end || solar.coverage_pct === null) return null
     return (
         <p className="muted">
             {t('savings.coverage', {
-                from: formatShortDate(solar.start, settings), to: formatShortDate(solar.end, settings), coverage,
+                from: formatShortDate(solar.start, settings), to: formatShortDate(solar.end, settings), coverage: solarCoverage(solar, minimum),
             })}
-            {monthly && (solar.reason ? ' —' : ` ${t('savings.own', { kwh: kwh(solar.self_kwh) })} (CHF ${formatChfAmount(solar.value_chf)})`)}
         </p>
     )
 }

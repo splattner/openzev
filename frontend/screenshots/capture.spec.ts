@@ -175,6 +175,8 @@ test.describe('User Guide Screenshots', () => {
     await page.getByRole('button', { name: 'Ersparnis schätzen' }).click()
     await expect(page.getByRole('rowheader', { name: 'Ohne ZEV' })).toBeVisible()
     await expect(page.getByRole('rowheader', { name: 'ZEV mit 10 Prozentpunkten mehr lokalem Strom' })).toBeVisible()
+    await page.getByText('Monatsübersicht', { exact: true }).click()
+    await expect(page.getByRole('table', { name: 'Kosten (CHF)' }).locator('tbody tr')).toHaveCount(3)
     await screenshotFull(page, '02f-participant-savings')
     expect(errors).toEqual([])
   })

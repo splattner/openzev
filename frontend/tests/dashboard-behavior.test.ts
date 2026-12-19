@@ -547,6 +547,44 @@ describe('dashboard behavior preservation', () => {
         expect(container.querySelector('.savings-values')).toBeNull()
     })
 
+    async function openMonths(container: HTMLElement) {
+        act(() => container.querySelector<HTMLElement>('.savings-comparison summary')!.click())
+        await waitForCondition(() => !!container.querySelector('.savings-months table'), 'monthly comparison')
+        return container.querySelector<HTMLElement>('.savings-months')!
+    }
+
+    it('compares all months in one table and switches measures without running another estimate', async () => {
+        mockState.relation = 'participant'
+        const container = await renderDashboard(undefined, undefined, '/dashboard?tab=savings&period_start=2026-01-01&period_end=2026-02-28')
+        const priced = { ...scenarios, more_local: {
+            total_chf: 1.55, grid_kwh: 3.5, local_kwh: 1.5, delta_chf: -0.15, delta_grid_kwh: -0.5,
+        } }
+        mockState.savings.mockResolvedValue({
+            ...estimate, behind_meter: false, totals: {
+                baseline: { total_chf: 3.4, grid_kwh: 8, local_kwh: 2, delta_chf: 0, delta_grid_kwh: 0 },
+                without_zev: { total_chf: 3.2, grid_kwh: 10, local_kwh: 0, delta_chf: -0.2, delta_grid_kwh: 2 },
+                more_local: null,
+            },
+            months: [
+                { month: '2026-01-01', scenarios: priced, solar: null },
+                { month: '2026-02-01', scenarios, solar: null },
+            ],
+        } satisfies SavingsEstimate)
+        await submitSavings(container)
+        const months = await openMonths(container)
+        expect(months.querySelectorAll('table')).toHaveLength(1)
+        expect(months.querySelectorAll('tbody tr')).toHaveLength(2)
+        expect(months.querySelector('input[value="solar"]')).toBeNull()
+        const values = () => Array.from(months.querySelectorAll('tbody td'), cell => cell.textContent)
+        expect(values()).toEqual(['1.70', '1.60 (−0.10)', '1.55 (−0.15)', '1.70', '1.60 (−0.10)', '—'])
+        act(() => months.querySelector<HTMLInputElement>('input[value="grid_kwh"]')!.click())
+        expect(values()).toEqual(['4', '5 (+1)', '3.5 (-0.5)', '4', '5 (+1)', '—'])
+        act(() => months.querySelector<HTMLInputElement>('input[value="local_kwh"]')!.click())
+        expect(values()).toEqual(['1', '0', '1.5', '1', '0', '—'])
+        expect(months.textContent).not.toContain('savings.inBrackets')
+        expect(mockState.savings).toHaveBeenCalledTimes(1)
+    })
+
     it('shows monthly solar coverage and clears results and inputs on a community switch', async () => {
         mockState.relation = 'participant'
         mockState.summary = participantSummary('me')
@@ -563,11 +601,14 @@ describe('dashboard behavior preservation', () => {
         expect(container.textContent).toContain('savings.extraCost')
         expect(container.textContent).toContain('savings.low')
         expect(container.textContent).toContain('savings.shared')
-        act(() => container.querySelector<HTMLElement>('.savings-comparison summary')!.click())
-        await waitForCondition(() => !!container.querySelector('.disclosure .savings-values'), 'monthly comparison')
-        expect(container.textContent!.match(/savings\.without/g)).toHaveLength(2)
-        expect(container.textContent).toContain('savings.own')
-        expect(container.textContent).toContain('savings.noReadings')
+        const months = await openMonths(container)
+        expect(months.textContent).toContain('savings.without')
+        expect(months.textContent).toContain('savings.noReadings')
+        act(() => months.querySelector<HTMLInputElement>('input[value="solar"]')!.click())
+        expect(Array.from(months.querySelectorAll('tbody td'), cell => cell.textContent)).toEqual([
+            '99\u00a0%', '3', '0.96', '< 95\u00a0%', '—', '—',
+        ])
+        expect(months.textContent).not.toContain('savings.noReadings')
         mockState.selectedZevId = 'z2'
         await rerenderDashboard()
         expect(container.querySelector('.savings-values')).toBeNull()

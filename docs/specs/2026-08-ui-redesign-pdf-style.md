@@ -499,7 +499,8 @@ shares the period and any participant filter between the default tab and
 
 Savings shares the explicit period and offers only the account's own live
 participations, independent of the manager's filter. Both bodies suspend
-balance and hourly requests on Savings.
+balance and hourly requests on Savings. The monthly disclosure uses a
+`ChoiceFilter` to switch measures in one table with a row per month.
 
 - [`ManagementDashboardBody`](../../frontend/src/features/dashboard/ManagementDashboardBody.tsx)
   shows Energy balance. The five KPIs always cover the whole ZEV. Selecting
