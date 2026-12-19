@@ -224,6 +224,7 @@ REST_FRAMEWORK = {
         "live_push": env("LIVE_PUSH_THROTTLE_RATE", default="900/hour"),
         # Per user or API key on the live read endpoints: one request every 5 s.
         "live_read": env("LIVE_READ_THROTTLE_RATE", default="720/hour"),
+        "price_feed": env("PRICE_FEED_THROTTLE_RATE", default="240/hour"),
         # Per analytics token; a Grafana dashboard refreshing a handful of panels every 30 s needs ~600/hour.
         "analytics_token": env("ANALYTICS_TOKEN_THROTTLE_RATE", default="1200/hour"),
         "auth_login": env("AUTH_LOGIN_THROTTLE_RATE", default="40/hour"),

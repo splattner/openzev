@@ -369,6 +369,7 @@ log recording that the instance was restored.
 - **New records after a restore work normally.** The restore moves the database's
   counters past the restored records so the next new user or rate does not clash
   with an old one.
+- **[Price feed tokens](23-price-feed.md) are excluded.** Issue new tokens after restoring an installation.
 - **Destinations and schedules are not restored.** Backup destinations are
   instance configuration (they may hold credentials that belong to the old
   environment); add them again under **Backup**.

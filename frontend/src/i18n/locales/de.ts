@@ -680,6 +680,7 @@ export const de = {
             kind: {
                 api_key: 'API-Schlüssel',
                 analytics: 'Analyse-Token',
+                price_feed: 'Preisfeed-Token',
                 energy_push: 'Energiedaten-Token',
             },
             access: {
@@ -689,6 +690,7 @@ export const de = {
                 write_readings: 'Liefert Messwerte',
             },
             newApiKey: 'Neuer API-Schlüssel',
+            newPriceFeed: 'Neues Preisfeed-Token',
             newAnalytics: 'Neues Analyse-Token',
             energyDataLink: 'Energiedaten anbinden',
             energyDataHint: 'Energiedaten-Token werden zusammen mit einer Energiedatenquelle erstellt, unter Meine Messpunkte.',
@@ -706,20 +708,33 @@ export const de = {
             revokeConfirmMessage: {
                 api_key: '«{{name}}» widerrufen? Jedes Skript, das ihn verwendet, funktioniert ab der nächsten Anfrage nicht mehr. Das kann nicht rückgängig gemacht werden.',
                 analytics: '«{{name}}» widerrufen? Jedes Werkzeug, das es verwendet, etwa Grafana, verliert mit der nächsten Anfrage den Zugriff. Das kann nicht rückgängig gemacht werden.',
+                price_feed: '«{{name}}» endgültig widerrufen? Anwendungen mit diesem Token verlieren den Zugriff.',
                 energy_push: 'Das Token «{{name}}» widerrufen? Das Gerät oder die Automatisierung, die damit Messwerte liefert, wird ab sofort abgewiesen. Quelle und Messwerte bleiben bestehen; danach können Sie ein neues Token ausstellen.',
             },
             rotateConfirmTitle: 'Neues Token ausstellen?',
             rotateConfirmMessage: 'Das aktuelle Token von «{{name}}» funktioniert sofort nicht mehr. Das neue wird einmal angezeigt.',
+            scoped: {
+                nameRequired: 'Geben Sie dem Token einen Namen, damit Sie es später erkennen.',
+                create: 'Token erstellen',
+                shownOnceBody: 'Das Token wird nur dieses eine Mal angezeigt. Wir speichern nur einen Hash davon. Wenn Sie es verlieren, widerrufen Sie es und erstellen ein neues.',
+                noCommunities: 'Keine aktive Gemeinschaft verfügbar',
+            },
+            priceFeed: {
+                summary: 'Preisfeed-Token lesen nur die Strompreise einer Gemeinschaft.',
+                description: 'Damit können evcc oder Home Assistant die Strompreise pro kWh einer Gemeinschaft abrufen. Messwerte bleiben privat. Wenn Sie den Zugriff verlieren, funktioniert das Token nicht mehr.',
+                namePlaceholder: 'z. B. Home Assistant',
+                scopeLabel: 'Gemeinschaft',
+                usageHint: 'Senden Sie das Token als Bearer-Token im Authorization-Header.',
+                current: 'Aktueller Netzstrompreis',
+                forecast: 'Netzstromprognose für evcc',
+            },
             analytics: {
                 description: 'Erlaubt einem Werkzeug wie Grafana, die Analysedaten einer Gemeinschaft oder nur Ihre eigenen zu lesen, und sonst nichts. Es funktioniert nicht mehr, sobald Ihr Zugriff endet.',
                 namePlaceholder: 'z. B. Grafana',
-                nameRequired: 'Geben Sie dem Token einen Namen, damit Sie es später erkennen.',
                 scopeLabel: 'Was gelesen werden darf',
                 scopeZev: 'Ganze Gemeinschaft: {{zev}}',
                 scopeMine: 'Nur meine Daten: {{zev}}',
-                create: 'Token erstellen',
                 shownOnceTitle: 'Neues Analyse-Token',
-                shownOnceBody: 'Das Token wird nur dieses eine Mal angezeigt. Wir speichern nur einen Hash davon. Wenn Sie es verlieren, widerrufen Sie es und erstellen ein neues.',
                 usage: 'Ausprobieren',
                 usageHint: 'Senden Sie es als Bearer-Token. Die Parameter stehen im Benutzerhandbuch unter Analyse und Grafana.',
             },
@@ -1013,6 +1028,7 @@ export const de = {
             revokeConfirmMessage: {
                 api_key: '«{{name}}» von {{user}} widerrufen? Jedes Skript, das ihn verwendet, funktioniert ab der nächsten Anfrage nicht mehr. Das kann nicht rückgängig gemacht werden.',
                 analytics: '«{{name}}» von {{user}} widerrufen? Jedes Werkzeug, das es verwendet, verliert mit der nächsten Anfrage den Zugriff. Das kann nicht rückgängig gemacht werden.',
+                price_feed: '«{{name}}» von {{user}} endgültig widerrufen? Anwendungen mit diesem Token verlieren den Zugriff.',
                 energy_push: 'Das Token «{{name}}» von {{user}} widerrufen? Das Gerät, das damit Messwerte liefert, wird ab sofort abgewiesen; Quelle und Messwerte bleiben bestehen.',
             },
             revokeSuccess: 'Widerrufen.',
@@ -1496,6 +1512,10 @@ export const de = {
                 system: 'System',
             },
             events: {
+                price_feed_token: {
+                    create: 'Preisfeed-Token erstellen',
+                    revoke: 'Preisfeed-Token widerrufen',
+                },
                 analytics_token: {
                     create: 'Analytics-Token erstellen',
                     revoke: 'Analytics-Token widerrufen',
@@ -5425,6 +5445,7 @@ export const de = {
         zevNote: 'Einige Messpunkte haben eine Photovoltaikanlage hinter dem Zähler. Für diese bedeutet Produktion den eingespeisten Überschuss, und die Quoten beschreiben die an den Anschlusspunkten ausgetauschte Energie, nicht den Eigenverbrauch der Anlage selbst.',
     },
     features: {
+        priceFeed: 'Mitglieder aller aktiven Gemeinschaften dürfen Strompreise mit externen Anwendungen teilen. Jedes Token kann die Preise einer Gemeinschaft lesen und hat keinen Zugriff auf Messwerte.',
         geocoding: 'Die automatische Geokodierung sendet Gebäudeadressen an OpenStreetMap (Nominatim).',
         title: 'Feature-Flags',
         description: 'Anwendungsfunktionen aktivieren oder deaktivieren.',

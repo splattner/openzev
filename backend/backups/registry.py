@@ -178,6 +178,7 @@ MEDIA_FIELDS: tuple[tuple[str, str, str], ...] = (
 # ── deliberately not backed up ───────────────────────────────────────────────
 
 EXCLUDED_MODELS: dict[str, str] = {
+    "tariffs.PriceFeedToken": "reissue after restore to avoid reactivating a revoked external credential",
     # Short-lived credentials and flow state: restoring a stale one is worse
     # than not having it.
     "accounts.EmailVerificationToken": "short-lived; a restored token would be stale or replayable",

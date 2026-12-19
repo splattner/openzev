@@ -863,7 +863,7 @@ feasibility prefill):
 | `daily_vat_rate(rates, day)` | the rate on `day`, for day-by-day views only (`2026-11-tariff-progression.md` §5.5) |
 | `bears_input_vat(tariff)` | §4.8 classifier |
 | `with_input_vat(tariff, net, rate)` | `net × (1 + rate)` if the tariff bears input VAT, else `net` |
-| `gross_price(vat_mode, tariff, net, rate)` | Used by tariff progression. Registered mode applies VAT except to per-kWh feed-in, inclusive mode uses input VAT, unregistered mode returns `None` (entered price is final). |
+| `gross_price(vat_mode, tariff, net, rate)` | Shared by the price feed and progression. Registered mode applies VAT except to per-kWh feed-in, inclusive mode uses input VAT, unregistered mode returns `None` (entered price is final). |
 | `percentage_base(tariff, net_base, gross_base)` | net base if the percentage tariff bears input VAT, else gross (§4.8) |
 | `DynamicSeries` | a source's stored points; `point_at(ts)` returns the interval and price by bisection, `price_at(ts)` returns the price, and both return `None` for a gap |
 | `floored(tariff, price)` | `max(price, minimum_price_chf_per_kwh)` when a minimum is set |
@@ -1466,7 +1466,7 @@ still shows its band's real rate.
 ## 6. Actors, permissions, and ZEV scope
 
 - `admin` and `zev_owner` can trigger invoice generation and manage tariffs within their ZEVs.
-- `participant` consumes resulting invoice information only (read-only).
+- Participants can read their invoices and, when enabled, access their community’s per-kWh prices through a dedicated token.
 
 ### 6.1 Tariff transfer (superseded)
 
@@ -1485,6 +1485,13 @@ every section and rolls the whole import back rather than stopping at the first
 one.
 
 ---
+
+### External price feed
+
+The [price feed](2026-12-price-feed.md) exposes `GET /api/v1/price-feed/current/`
+and `GET /api/v1/price-feed/series/` for one ZEV. It sums per-kWh prices using
+the active versions, daily VAT and §4.4’s grid base. It never queries readings or
+changes invoice calculations.
 
 ### Combined price progression
 
