@@ -863,6 +863,7 @@ feasibility prefill):
 | `daily_vat_rate(rates, day)` | the rate on `day`, for day-by-day views only (`2026-11-tariff-progression.md` §5.5) |
 | `bears_input_vat(tariff)` | §4.8 classifier |
 | `with_input_vat(tariff, net, rate)` | `net × (1 + rate)` if the tariff bears input VAT, else `net` |
+| `gross_price(vat_mode, tariff, net, rate)` | Used by tariff progression. Registered mode applies VAT except to per-kWh feed-in, inclusive mode uses input VAT, unregistered mode returns `None` (entered price is final). |
 | `percentage_base(tariff, net_base, gross_base)` | net base if the percentage tariff bears input VAT, else gross (§4.8) |
 | `DynamicSeries` | a source's stored points; `point_at(ts)` returns the interval and price by bisection, `price_at(ts)` returns the price, and both return `None` for a gap |
 | `floored(tariff, price)` | `max(price, minimum_price_chf_per_kwh)` when a minimum is set |
