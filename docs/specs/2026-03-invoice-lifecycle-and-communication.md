@@ -696,8 +696,8 @@ the same page's owner/admin branch, under **Annual documents** next to the
 tax overview (`AnnualStatementsExportCard`; the former Billing tab
 **/billing/statements** redirects to **/reports**): the frontend creates an
 export job, polls its status, and downloads the artifact when it completes
-(§8.1, ADR 0017). The owner/admin branch also shows the annual ZEV report
-(`docs/specs/2026-09-annual-zev-report.md`).
+(§8.1, ADR 0017). The [annual report CSV downloads](2026-09-annual-zev-report.md#section-csv-downloads)
+need no export job.
 
 | Method | URL | Permission | Frontend usage |
 |---|---|---|---|

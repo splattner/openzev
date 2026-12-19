@@ -822,7 +822,7 @@ Deletion is permanent; the invoice is removed from the database.
 Open **Reports** (`/reports`) and select a year at the top of the page. The
 default is the last completed year.
 
-**Admins and managers** see the selected ZEV's annual report first:
+**Admins, managers and viewers** see the selected ZEV's annual report first:
 
 - **Key figures** — the year's **self-consumption rate** (share of the ZEV's
   production used inside the ZEV), **self-sufficiency rate** (share of the
@@ -853,15 +853,27 @@ default is the last completed year.
 The rates use the same definitions as **Energy balance**, so the figures
 match. A year without metering data shows a short notice instead.
 
+Select the download icon beside a chart or table heading to save that
+section as a CSV. **Over the year** exports monthly kWh and both years'
+rates. Months without readings have zero kWh and blank rates. Table
+downloads include names and participant IDs in the order shown, without
+totals. Missing comparisons are blank.
+
+In Excel, use **Data → From Text/CSV** with **UTF-8** and **Comma**.
+Keep names as text. If Excel expects decimal commas, turn off automatic
+type detection and choose **Transform Data**. The CSV uses decimal points.
+For numeric columns, use [**Change Type → Using Locale**](https://learn.microsoft.com/en-us/power-query/data-types#document-or-project-locale)
+with **Decimal Number** and **English (United States)**.
+
 If a metering point is marked **Generation behind the meter** (see
 [Metering points](04-metering-points.md#generation-behind-the-meter)), the
-participant who holds it shows **—** instead of a self-sufficiency rate, with
-a badge explaining why. Their consumption and production kWh are unaffected.
-A note under the key figures explains that, for those meters, "production"
-means only the surplus fed into the community and the rates describe energy
-exchanged at the connection point — not the plant's own self-consumption. The
-same **—** and note appear on that participant's annual statement PDF, on
-**Energy balance**, and on the participant's own dashboard.
+participant's self-sufficiency rate comes from their own system when it has
+enough data. The CSV identifies this source as `own_system`. Otherwise the
+table shows **—** and the CSV leaves the rate blank. Their consumption and
+production kWh are unaffected.
+For these meters, the ZEV key figures count only surplus production fed
+into the community. The rates describe energy exchanged at the connection
+point and exclude electricity used directly behind the meter.
 
 Below the report, under **Annual documents**:
 

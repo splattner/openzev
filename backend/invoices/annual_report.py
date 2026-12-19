@@ -2,7 +2,7 @@
 participation saved each consumer, and what selling locally earned each
 producer over feeding the grid.
 
-Owner/admin view of one ZEV and one calendar year (docs/specs/
+Admin, manager and viewer report for one ZEV and calendar year (docs/specs/
 2026-09-annual-zev-report.md). Energy figures come from
 ``metering.annual_balance``; the dashboard's per-reading path remains the
 reference. Savings are the annual statement's (``compute_savings``) summed per
@@ -16,7 +16,7 @@ from decimal import Decimal
 from metering.annual_balance import year_energy
 from metering.supplementary.stats import civil_window
 from metering.supplementary.surfaces import participants_gross
-from zev.models import Participant
+from zev.models import Participant, PartyKind
 
 from .annual_statement import compute_savings
 from .models import billed_invoices
@@ -101,6 +101,13 @@ def compute_producer_uplift(invoices) -> dict | None:
     }
 
 
+def _participant_name(participant: Participant) -> str:
+    """Use the organisation's name and keep personal names free of titles."""
+    if participant.kind == PartyKind.ORGANISATION:
+        return participant.full_name
+    return f"{participant.first_name} {participant.last_name}".strip()
+
+
 def build_annual_report(zev, year: int) -> dict:
     """The annual report payload for ``zev`` and civil ``year``."""
     current = year_energy(zev, year, with_participants=True)
@@ -117,17 +124,12 @@ def build_annual_report(zev, year: int) -> dict:
     invoices = _invoices_by_participant(zev, year)
     savings = {pid: compute_savings(rows) for pid, rows in invoices.items()}
     uplift = {pid: compute_producer_uplift(rows) for pid, rows in invoices.items()}
-    names = {str(p.id): f"{p.first_name} {p.last_name}".strip() for p in zev.participants.all()}
+    names = {str(p.id): _participant_name(p) for p in zev.participants.all()}
     # Historical or direct-DB assignments may reference a participant outside
     # this ZEV; the dashboard still names those rows.
     missing_names = [pid for pid in current.participants if pid not in names]
     if missing_names:
-        names.update(
-            {
-                str(p.id): f"{p.first_name} {p.last_name}".strip()
-                for p in Participant.objects.filter(id__in=missing_names)
-            }
-        )
+        names.update({str(p.id): _participant_name(p) for p in Participant.objects.filter(id__in=missing_names)})
 
     participants = {}
     for pid, stat in current.participants.items():
