@@ -600,6 +600,7 @@ class FeatureFlag(models.Model):
     PARTICIPANT_GEOCODING_ENABLED = "participant_geocoding_enabled"
     MCP_SERVER_ENABLED = "mcp_server_enabled"
     SUPPLEMENTARY_ENERGY_DATA_ENABLED = "supplementary_energy_data_enabled"
+    PRICE_FEED_ENABLED = "price_feed_enabled"
     ANALYTICS_TOKENS_ENABLED = "analytics_tokens_enabled"
     LIVE_ENERGY_DATA_ENABLED = "live_energy_data_enabled"
 
@@ -879,6 +880,14 @@ FeatureFlag.register(
         "Allow AI assistants to read OpenZEV data through the MCP endpoint (/api/v1/mcp/) "
         "using a user's API key. Answers are sent to the assistant's LLM provider, "
         "which may be a third party outside Switzerland."
+    ),
+)
+FeatureFlag.register(
+    FeatureFlag.PRICE_FEED_ENABLED,
+    default=False,
+    description=(
+        "Allow members of every enabled community to issue tokens for its electricity prices. "
+        "Tokens cannot access meter readings."
     ),
 )
 FeatureFlag.register(

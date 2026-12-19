@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
@@ -13,7 +13,7 @@ import { SecretReveal } from '../../components/SecretReveal'
 import { PushTokenPanel } from '../supplementary/PushTokenPanel'
 import { API_BASE_URL } from '../../lib/api/client'
 import { createApiKey } from '../../lib/api/auth'
-import { createAnalyticsToken, fetchMyCredentials, revokeCredential } from '../../lib/api/credentials'
+import { createAnalyticsToken, createPriceFeedToken, fetchMyCredentials, revokeCredential } from '../../lib/api/credentials'
 import { formatApiError } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { rotateSupplementaryPushToken } from '../../lib/api/supplementary'
@@ -27,6 +27,7 @@ import {
     analyticsScopeOptions,
     credentialCounts,
     filterCredentials,
+    priceFeedOptions,
     type CredentialFilter,
 } from './credentials'
 import { EmptyState } from '../../components/EmptyState'
@@ -39,27 +40,25 @@ const EXPIRY_CHOICES: Array<{ days: number | null; labelKey: string }> = [
     { days: null, labelKey: 'account.apiKeys.expiryNever' },
 ]
 
-type Creating = null | 'api_key' | 'analytics'
+type ScopedKind = 'analytics' | 'price_feed'
+type Creating = null | 'api_key' | ScopedKind
 
-type FreshSecret =
-    | { kind: 'api_key'; secret: string }
-    | { kind: 'analytics'; secret: string }
-    | { kind: 'energy_push'; secret: string }
+type FreshSecret = { kind: AccessCredential['kind']; secret: string }
 
 interface Props {
     onRevoke: (options: { name: string; kind: AccessCredential['kind']; onConfirm: () => void }) => void
     onRotate: (options: { name: string; onConfirm: () => void }) => void
 }
 
-function seriesUrl(): string {
+function apiUrl(path: string): string {
     const origin = typeof window === 'undefined' ? '' : window.location.origin
     const base = /^https?:\/\//.test(API_BASE_URL) ? API_BASE_URL : `${origin}${API_BASE_URL}`
-    return `${base.replace(/\/+$/, '')}/analytics/series/`
+    return `${base.replace(/\/+$/, '')}${path}`
 }
 
 /**
- * Tokens & keys: the account's API keys, analytics tokens and energy data push
- * tokens in one list (SPEC-2026-tokens-and-keys). API keys and analytics tokens
+ * Tokens & keys: the account's bearer credentials in one list
+ * (SPEC-2026-tokens-and-keys). API keys and scoped read tokens
  * are created here; an energy data token is created with its source, so it is
  * only listed (and rotated or revoked) here.
  */
@@ -74,15 +73,22 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
     const [creating, setCreating] = useState<Creating>(null)
     // Held in component state only, and only until dismissed: the backend stores a hash.
     const [fresh, setFresh] = useState<FreshSecret | null>(null)
+    const pricePanel = useRef<HTMLDivElement>(null)
+    useEffect(() => {
+        // Restoring focus to the trigger can leave the one-time secret above a narrow viewport.
+        pricePanel.current?.scrollIntoView?.({ block: 'center' })
+    }, [fresh])
 
     const query = useQuery({ queryKey: queryKeys.auth.credentials(), queryFn: fetchMyCredentials })
     const credentials = query.data?.credentials ?? []
+    const canCreatePriceFeed = query.data?.can_create.price_feed ?? false
     const canCreateAnalytics = query.data?.can_create.analytics ?? false
     const counts = credentialCounts(credentials)
     const visible = filterCredentials(credentials, filter)
 
     function refresh() {
         void queryClient.invalidateQueries({ queryKey: queryKeys.auth.credentials() })
+        void queryClient.invalidateQueries({ queryKey: queryKeys.auth.allCredentialsRoot })
         void queryClient.invalidateQueries({ queryKey: queryKeys.auth.apiKeys() })
         void queryClient.invalidateQueries({ queryKey: queryKeys.metering.supplementarySources() })
     }
@@ -109,11 +115,13 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
         { value: 'all' as const, label: t('account.tokens.filterAll'), count: counts.all },
         { value: 'api_key' as const, label: t('account.tokens.kind.api_key'), count: counts.api_key },
         { value: 'analytics' as const, label: t('account.tokens.kind.analytics'), count: counts.analytics },
+        { value: 'price_feed' as const, label: t('account.tokens.kind.price_feed'), count: counts.price_feed },
         { value: 'energy_push' as const, label: t('account.tokens.kind.energy_push'), count: counts.energy_push },
     ]
 
     function scopeLine(credential: AccessCredential): string | null {
         const { scope } = credential
+        if (credential.kind === 'price_feed') return scope.zev_name
         const parts = [
             scope.zev_name,
             credential.held_by === 'zev'
@@ -126,7 +134,10 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
 
     return (
         <div className="card">
-            <p className="muted mb-15">{t('account.tokens.description')}</p>
+            <p className="muted mb-15">
+                {t('account.tokens.description')}
+                {(canCreatePriceFeed || counts.price_feed > 0) && <> {t('account.tokens.priceFeed.summary')}</>}
+            </p>
 
             {fresh?.kind === 'api_key' && (
                 <SecretReveal
@@ -142,17 +153,36 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
                     secret={fresh.secret}
                     testId="analytics-token-secret"
                     title={t('account.tokens.analytics.shownOnceTitle')}
-                    body={t('account.tokens.analytics.shownOnceBody')}
+                    body={t('account.tokens.scoped.shownOnceBody')}
                     onDismiss={() => setFresh(null)}
                 >
                     <div style={{ display: 'grid', gap: '0.35rem' }}>
                         <strong>{t('account.tokens.analytics.usage')}</strong>
                         <code style={{ wordBreak: 'break-all' }}>
-                            {`curl -H "Authorization: Bearer ${fresh.secret}" "${seriesUrl()}?from=2026-01-01&to=2026-01-31"`}
+                            {`curl -H "Authorization: Bearer ${fresh.secret}" "${apiUrl('/analytics/series/')}?from=2026-01-01&to=2026-01-31"`}
                         </code>
                         <small className="muted">{t('account.tokens.analytics.usageHint')}</small>
                     </div>
                 </SecretReveal>
+            )}
+            {fresh?.kind === 'price_feed' && (
+                <div ref={pricePanel} className="mb-15">
+                    <SecretReveal
+                        secret={fresh.secret}
+                        testId="price-feed-token-secret"
+                        title={t('account.tokens.newPriceFeed')}
+                        body={t('account.tokens.scoped.shownOnceBody')}
+                        onDismiss={() => setFresh(null)}
+                    >
+                        <p className="muted m-0">{t('account.tokens.priceFeed.usageHint')}</p>
+                        <div style={{ display: 'grid', gap: '0.35rem', overflowWrap: 'anywhere' }}>
+                            <strong>{t('account.tokens.priceFeed.current')}</strong>
+                            <code>{apiUrl('/price-feed/current/')}</code>
+                            <strong>{t('account.tokens.priceFeed.forecast')}</strong>
+                            <code>{apiUrl('/price-feed/series/?resolution=15m')}</code>
+                        </div>
+                    </SecretReveal>
+                </div>
             )}
             {fresh?.kind === 'energy_push' && <PushTokenPanel token={fresh.secret} onDismiss={() => setFresh(null)} />}
 
@@ -166,12 +196,13 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
                     }}
                 />
             )}
-            {!isImpersonating && creating === 'analytics' && (
-                <CreateAnalyticsTokenForm
+            {!isImpersonating && ((creating === 'analytics' && canCreateAnalytics) || (creating === 'price_feed' && canCreatePriceFeed)) && (
+                <CreateScopedTokenForm
+                    kind={creating}
                     onCancel={() => setCreating(null)}
                     onCreated={(secret) => {
                         setCreating(null)
-                        setFresh({ kind: 'analytics', secret })
+                        setFresh({ kind: creating, secret })
                         refresh()
                     }}
                     memberships={user?.memberships}
@@ -200,6 +231,17 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
                         onClick={() => setCreating('analytics')}
                     >
                         {t('account.tokens.newAnalytics')}
+                    </button>
+                )}
+                {(canCreatePriceFeed || isImpersonating) && (
+                    <button
+                        type="button"
+                        className="button button-secondary"
+                        disabled={isImpersonating}
+                        title={isImpersonating ? t('account.impersonationRestrictions') : undefined}
+                        onClick={() => setCreating('price_feed')}
+                    >
+                        {t('account.tokens.newPriceFeed')}
                     </button>
                 )}
                 <Link className="button button-secondary" style={{ textDecoration: 'none' }} to="/me/metering-points">
@@ -421,13 +463,15 @@ function CreateApiKeyForm({ onCancel, onCreated }: { onCancel: () => void; onCre
     )
 }
 
-function CreateAnalyticsTokenForm({
+function CreateScopedTokenForm({
+    kind,
     onCancel,
     onCreated,
     memberships,
     user,
 }: {
     onCancel: () => void
+    kind: ScopedKind
     onCreated: (secret: string) => void
     memberships: Parameters<typeof analyticsScopeOptions>[0]
     user: { role?: string } | null | undefined
@@ -436,7 +480,25 @@ function CreateAnalyticsTokenForm({
     const isAdmin = user?.role === 'admin'
     // An admin reads any community, so the list is not limited to their own memberships.
     const zevsQuery = useQuery({ queryKey: queryKeys.zev.list(), queryFn: fetchZevs, enabled: isAdmin })
-    const options = analyticsScopeOptions(memberships, isAdmin ? zevsQuery.data : undefined)
+    const scopes = analyticsScopeOptions(memberships, isAdmin ? zevsQuery.data : undefined)
+    const { title, description, placeholder, scopeLabel, issueToken, options } = kind === 'price_feed' ? {
+        title: t('account.tokens.newPriceFeed'),
+        description: t('account.tokens.priceFeed.description'),
+        placeholder: t('account.tokens.priceFeed.namePlaceholder'),
+        scopeLabel: t('account.tokens.priceFeed.scopeLabel'),
+        issueToken: createPriceFeedToken,
+        options: priceFeedOptions(scopes).map(option => ({ ...option, label: option.zevName })),
+    } : {
+        title: t('account.tokens.newAnalytics'),
+        description: t('account.tokens.analytics.description'),
+        placeholder: t('account.tokens.analytics.namePlaceholder'),
+        scopeLabel: t('account.tokens.analytics.scopeLabel'),
+        issueToken: createAnalyticsToken,
+        options: scopes.map(option => ({
+            ...option,
+            label: t(option.kind === 'zev' ? 'account.tokens.analytics.scopeZev' : 'account.tokens.analytics.scopeMine', { zev: option.zevName }),
+        })),
+    }
     const [name, setName] = useState('')
     const [scopeValue, setScopeValue] = useState('')
     // Derived, so a list that grows after it first rendered (the admin's communities) still has a choice.
@@ -445,7 +507,8 @@ function CreateAnalyticsTokenForm({
 
     const errors = useFormErrors()
     const create = useMutation({
-        mutationFn: (scope: NonNullable<typeof selected>) => createAnalyticsToken({
+        gcTime: 0,
+        mutationFn: (scope: NonNullable<typeof selected>) => issueToken({
             name: name.trim(),
             zev: scope.zev,
             participant: scope.participant ?? null,
@@ -456,17 +519,11 @@ function CreateAnalyticsTokenForm({
     })
     const scopeField = errors.field('scope', undefined, [errors.fields.zev, errors.fields.participant].filter(Boolean).join(' '))
 
-    function optionLabel(option: (typeof options)[number]) {
-        return option.kind === 'zev'
-            ? t('account.tokens.analytics.scopeZev', { zev: option.zevName })
-            : t('account.tokens.analytics.scopeMine', { zev: option.zevName })
-    }
-
     // Options can arrive after editing begins. Their automatic default is clean.
     return (
         <FormModal
             isOpen
-            title={t('account.tokens.newAnalytics')}
+            title={title}
             onClose={onCancel}
             size="xs"
             dirty={name !== '' || expiryDays !== 365 || selected?.value !== options[0]?.value}
@@ -477,21 +534,26 @@ function CreateAnalyticsTokenForm({
                 if (!selected || create.isPending) return
                 errors.reset()
                 if (!name.trim()) {
-                    errors.setFieldErrors({ name: t('account.tokens.analytics.nameRequired') })
+                    errors.setFieldErrors({ name: t('account.tokens.scoped.nameRequired') })
                     return
                 }
                 create.mutate(selected)
             }}>
-                <p className="muted m-0">{t('account.tokens.analytics.description')}</p>
+                <p className="muted m-0">{description}</p>
+                {isAdmin && zevsQuery.isError && (
+                    <Notice tone="error" onRetry={() => void zevsQuery.refetch()} isRetrying={zevsQuery.isFetching}>
+                        {t('common.error')}
+                    </Notice>
+                )}
                 <fieldset className="form-grid" disabled={create.isPending}>
                     <TokenNameField
                         value={name}
                         onChange={(value) => { setName(value); errors.clearField('name') }}
-                        placeholder={t('account.tokens.analytics.namePlaceholder')}
+                        placeholder={placeholder}
                         field={errors.field('name')}
                     />
                     <label className="grid-span-full">
-                        <span>{t('account.tokens.analytics.scopeLabel')}</span>
+                        <span>{scopeLabel}</span>
                         <select
                             value={selected?.value ?? ''}
                             onChange={(event) => {
@@ -501,8 +563,11 @@ function CreateAnalyticsTokenForm({
                             }}
                             {...scopeField.controlProps}
                         >
+                            {!selected && !zevsQuery.isFetching && !zevsQuery.isError && (
+                                <option value="">{t('account.tokens.scoped.noCommunities')}</option>
+                            )}
                             {options.map((option) => (
-                                <option key={option.value} value={option.value}>{optionLabel(option)}</option>
+                                <option key={option.value} value={option.value}>{option.label}</option>
                             ))}
                         </select>
                         <FormFieldError {...scopeField} />
@@ -520,7 +585,7 @@ function CreateAnalyticsTokenForm({
                     onCancel={onCancel}
                     isPending={create.isPending}
                     disabled={!selected}
-                    submitLabel={t('account.tokens.analytics.create')}
+                    submitLabel={t('account.tokens.scoped.create')}
                 />
             </form>
         </FormModal>

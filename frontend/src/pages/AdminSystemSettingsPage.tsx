@@ -117,6 +117,8 @@ export function AdminSystemSettingsPage() {
         mutationFn: ({ id, enabled }: { id: number; enabled: boolean }) => updateFeatureFlag(id, { enabled }),
         onSuccess: () => {
             void queryClient.invalidateQueries({ queryKey: queryKeys.auth.featureFlags() })
+            void queryClient.invalidateQueries({ queryKey: queryKeys.auth.credentials() })
+            void queryClient.invalidateQueries({ queryKey: queryKeys.auth.allCredentialsRoot })
             void queryClient.invalidateQueries({ queryKey: queryKeys.zev.buildingMapTiles() })
             // A flag decides what the shell offers and what the health tab reports; the energy data
             // flag in particular drives the eligibility check, the sources and the meters' status chip.
@@ -163,6 +165,10 @@ export function AdminSystemSettingsPage() {
     const previewDate = '2026-03-18'
     const previewDateTime = '2026-03-18T14:35:00Z'
     const flags = featureFlagsQuery.data ?? []
+    const flagDescriptions: Record<string, string> = {
+        participant_geocoding_enabled: t('features.geocoding'),
+        price_feed_enabled: t('features.priceFeed'),
+    }
     const providers = oauthProvidersQuery.data ?? []
     const providerSort = useTableSorting(providers, {
         colName: row => row.display_name,
@@ -401,9 +407,7 @@ export function AdminSystemSettingsPage() {
                                         <tr key={flag.id}>
                                             <td><code>{flag.name}</code></td>
                                             <td>
-                                                {flag.name === 'participant_geocoding_enabled'
-                                                    ? t('features.geocoding')
-                                                    : flag.description || <span className="muted">—</span>}
+                                                {flagDescriptions[flag.name] || flag.description || <span className="muted">—</span>}
                                                 {flag.controlled_by_env ? (
                                                     <small className="muted feature-flag-note">
                                                         {t('features.controlledByEnv', { variable: `FEATURE_${flag.name.toUpperCase()}` })}

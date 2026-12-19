@@ -12,6 +12,7 @@ urlpatterns = [
     # API v1
     path("api/v1/auth/", include("accounts.urls")),
     path("api/v1/zev/", include("zev.urls")),
+    path("api/v1/price-feed/", include("tariffs.price_feed.urls")),
     path("api/v1/tariffs/", include("tariffs.urls")),
     path("api/v1/metering/", include("metering.urls")),
     path("api/v1/invoices/", include("invoices.urls")),

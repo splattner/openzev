@@ -545,7 +545,11 @@ Helper `accounts.jwt_utils.make_jwt_for_user(user, *, impersonated_by=None, part
 
 `analytics.authentication.AnalyticsTokenAuthentication` (`backend/analytics/authentication.py`) is a second non-user credential, accepted only by `GET /api/v1/analytics/series/` (SPEC-2026-analytics-dataset-api §8): `Authorization: Bearer oza_<prefix>_<secret>`, `request.user` anonymous and `request.auth` the `AnalyticsToken`, scoped to one ZEV or one participant, and re-checked per request against its creator's current access. It passes on any bearer value that is not shaped `oza_…`, so session JWTs still authenticate on that view. Every other endpoint answers `401` for it.
 
-`GET /api/v1/auth/me/credentials/` and `GET /api/v1/auth/credentials/` (admin) list API keys, analytics tokens and energy data push tokens in one shape (SPEC-2026-tokens-and-keys §5). Session-only: they authenticate with `CookieJWTAuthentication` alone and are absent from `ACCOUNTS_API_KEY_ALLOWLIST`.
+`PriceFeedAuthentication` accepts `Bearer ozp_<prefix>_<secret>` only on the
+[price feed](2026-12-price-feed.md). The user stays anonymous. Each read rechecks the
+token's community and access binding. Only sessions can issue or revoke credentials.
+
+`GET /api/v1/auth/me/credentials/` and `GET /api/v1/auth/credentials/` (admin) list API keys, analytics tokens, price feed tokens and energy data push tokens in one shape (SPEC-2026-tokens-and-keys §5). Session-only: they authenticate with `CookieJWTAuthentication` alone and are absent from `ACCOUNTS_API_KEY_ALLOWLIST`.
 
 ### 5.1a Last-login tracking
 
@@ -919,7 +923,7 @@ explicit one:
 | `POST /api/v1/auth/users/{id}/revoke-sessions/` (IsAdmin; `400` for the admin's own account) | all of the target's sessions end; audited `auth.sessions.revoked` (`scope: all`, admin as actor) |
 | `POST /api/v1/auth/logout/` (AllowAny; CSRF-enforced, unauthenticated by design so it still clears cookies when the access token is already expired — the user is resolved from the refresh cookie instead) | **all** of the caller's sessions end, on every device; audited `auth.logout` (`scope: all`). Only a token from a currently valid session revokes; stale tokens just clear cookies. During impersonation this revokes the *impersonated* account (the main cookies hold its tokens), never the admin parked in the backup cookies — the event's actor is the impersonated account. |
 
-API keys remain separate credentials; independent-access promotion also retires
+API keys and price feed tokens remain separate credentials. Independent-access promotion also retires
 them (onboarding spec §4). MFA challenges carry the session version and become
 invalid when sessions are revoked. OAuth exchange locks the user before the code,
 rechecks account activity and code validity, and consumes/mints in one transaction.

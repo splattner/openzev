@@ -671,6 +671,7 @@ export const it = {
             kind: {
                 api_key: 'Chiave API',
                 analytics: 'Token di analisi',
+                price_feed: 'Token del flusso prezzi',
                 energy_push: 'Token dei dati energetici',
             },
             access: {
@@ -680,6 +681,7 @@ export const it = {
                 write_readings: 'Consegna letture',
             },
             newApiKey: 'Nuova chiave API',
+            newPriceFeed: 'Nuovo token del flusso prezzi',
             newAnalytics: 'Nuovo token di analisi',
             energyDataLink: 'Collega dati energetici',
             energyDataHint: 'I token dei dati energetici si creano insieme a una fonte di dati energetici, in I miei punti di misura.',
@@ -697,20 +699,33 @@ export const it = {
             revokeConfirmMessage: {
                 api_key: 'Revocare «{{name}}»? Ogni script che lo usa smette di funzionare alla richiesta successiva. L’operazione non può essere annullata.',
                 analytics: 'Revocare «{{name}}»? Ogni strumento che lo usa, come Grafana, perde l’accesso alla richiesta successiva. L’operazione non può essere annullata.',
+                price_feed: 'Revocare definitivamente «{{name}}»? Gli strumenti che usano questo token perderanno l’accesso.',
                 energy_push: 'Revocare il token «{{name}}»? Il dispositivo o l’automazione che consegna letture con esso viene rifiutato da subito. La fonte e le sue letture restano; poi puoi emettere un nuovo token.',
             },
             rotateConfirmTitle: 'Emettere un nuovo token?',
             rotateConfirmMessage: 'Il token attuale di «{{name}}» smette subito di funzionare. Il nuovo viene mostrato una sola volta.',
+            scoped: {
+                nameRequired: 'Dai un nome al token per riconoscerlo in seguito.',
+                create: 'Crea token',
+                shownOnceBody: 'Il token viene mostrato una sola volta. Ne conserviamo solo un hash. Se lo perdi, revocalo e creane uno nuovo.',
+                noCommunities: 'Nessuna comunità attiva disponibile',
+            },
+            priceFeed: {
+                summary: 'I token del flusso prezzi consentono di leggere solo i prezzi dell’elettricità di una comunità.',
+                description: 'Consente a evcc o Home Assistant di leggere i prezzi per kWh di una comunità senza accedere alle letture dei contatori. Il token smette di funzionare se perdi l’accesso.',
+                namePlaceholder: 'ad es. Home Assistant',
+                scopeLabel: 'Comunità',
+                usageHint: 'Invia il token nell’intestazione Authorization con il prefisso Bearer.',
+                current: 'Prezzo attuale della rete',
+                forecast: 'Previsioni dei prezzi di rete per evcc',
+            },
             analytics: {
                 description: 'Permette a uno strumento come Grafana di leggere i dati di analisi di una comunità, o solo i tuoi, e nient’altro. Smette di funzionare quando il tuo accesso termina.',
                 namePlaceholder: 'p. es. Grafana',
-                nameRequired: 'Dai un nome al token per riconoscerlo in seguito.',
                 scopeLabel: 'Cosa può leggere',
                 scopeZev: 'Tutta la comunità: {{zev}}',
                 scopeMine: 'Solo i miei dati: {{zev}}',
-                create: 'Crea token',
                 shownOnceTitle: 'Nuovo token di analisi',
-                shownOnceBody: 'Il token viene mostrato una sola volta. Ne conserviamo solo un hash. Se lo perdi, revocalo e creane uno nuovo.',
                 usage: 'Provalo',
                 usageHint: 'Invialo come token Bearer. I parametri sono descritti nella guida utente, sotto Analisi e Grafana.',
             },
@@ -1004,6 +1019,7 @@ export const it = {
             revokeConfirmMessage: {
                 api_key: 'Revocare «{{name}}» di {{user}}? Ogni script che lo usa smette di funzionare alla richiesta successiva. L’operazione non può essere annullata.',
                 analytics: 'Revocare «{{name}}» di {{user}}? Ogni strumento che lo usa perde l’accesso alla richiesta successiva. L’operazione non può essere annullata.',
+                price_feed: 'Revocare definitivamente «{{name}}» di {{user}}? Gli strumenti che usano questo token perderanno l’accesso.',
                 energy_push: 'Revocare il token «{{name}}» di {{user}}? Il dispositivo che consegna letture con esso viene rifiutato da subito; la fonte e le sue letture restano.',
             },
             revokeSuccess: 'Revocato.',
@@ -1487,6 +1503,10 @@ export const it = {
                 system: 'Sistema',
             },
             events: {
+                price_feed_token: {
+                    create: 'Creare un token del flusso prezzi',
+                    revoke: 'Revocare un token del flusso prezzi',
+                },
                 analytics_token: {
                     create: 'Creare un token di analisi',
                     revoke: 'Revocare un token di analisi',
@@ -5410,6 +5430,7 @@ export const it = {
         zevNote: 'Alcuni punti di misura hanno un impianto fotovoltaico dietro il contatore. Per questi, la produzione significa il surplus immesso, e i tassi descrivono l\'energia scambiata ai punti di connessione, non l\'autoconsumo dell\'impianto stesso.',
     },
     features: {
+        priceFeed: 'Consente ai membri di tutte le comunità attive di condividere i prezzi dell’elettricità con strumenti esterni. Ogni token può leggere i prezzi di una comunità senza accedere alle letture dei contatori.',
         geocoding: 'La geocodifica automatica invia gli indirizzi degli edifici a OpenStreetMap (Nominatim).',
         title: 'Feature Flag',
         description: 'Attiva o disattiva le funzionalità dell\'applicazione.',

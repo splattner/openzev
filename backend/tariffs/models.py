@@ -1,6 +1,7 @@
 import uuid
 from datetime import date
 from decimal import Decimal
+from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.validators import MinValueValidator
 from django.db import connection, models, transaction
@@ -26,6 +27,36 @@ def lock_tariff_writes(zev_id):
             row = cursor.fetchone()
             if row:
                 cursor.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", [f"tariffs:{row[0]}"])
+
+
+PRICE_FEED_NAMESPACE = "ozp"
+
+
+class PriceFeedToken(models.Model):
+    """A tariff-only credential tied to one community and its creator's access."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=100)
+    created_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="price_feed_tokens")
+    zev = models.ForeignKey(Zev, on_delete=models.CASCADE, related_name="price_feed_tokens")
+    participant = models.ForeignKey(
+        "zev.Participant", on_delete=models.CASCADE, null=True, blank=True, related_name="price_feed_tokens",
+    )
+    prefix = models.CharField(max_length=16, unique=True)
+    hashed_key = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField(null=True, blank=True)
+    last_used_at = models.DateTimeField(null=True, blank=True)
+    revoked_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "id"]
+
+    def clean(self):
+        if self.participant_id and (
+            self.participant.zev_id != self.zev_id or self.participant.user_id != self.created_by_id
+        ):
+            raise ValidationError({"participant": "Choose your own participant in this ZEV."})
 
 
 class EnergyType(models.TextChoices):

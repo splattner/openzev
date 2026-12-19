@@ -680,6 +680,7 @@ export const en = {
             kind: {
                 api_key: 'API key',
                 analytics: 'Analytics token',
+                price_feed: 'Price feed token',
                 energy_push: 'Energy data token',
             },
             access: {
@@ -689,6 +690,7 @@ export const en = {
                 write_readings: 'Delivers readings',
             },
             newApiKey: 'New API key',
+            newPriceFeed: 'New price feed token',
             newAnalytics: 'New analytics token',
             energyDataLink: 'Connect energy data',
             energyDataHint: 'Energy data tokens are created together with an energy data source, under My metering points.',
@@ -706,20 +708,33 @@ export const en = {
             revokeConfirmMessage: {
                 api_key: 'Revoke "{{name}}"? Any script using it stops working on its next request. This cannot be undone.',
                 analytics: 'Revoke "{{name}}"? Any tool using it, such as Grafana, loses access on its next request. This cannot be undone.',
+                price_feed: 'Permanently revoke "{{name}}"? Tools using it will lose access.',
                 energy_push: 'Revoke the token "{{name}}"? The device or automation delivering readings with it is rejected from now on. The source and its readings stay; you can issue a new token afterwards.',
             },
             rotateConfirmTitle: 'Issue a new token?',
             rotateConfirmMessage: 'The current token of "{{name}}" stops working at once. The new one is shown once.',
+            scoped: {
+                nameRequired: 'Give the token a name so you can recognise it later.',
+                create: 'Create token',
+                shownOnceBody: 'This is the only time the token is shown. We store only a hash of it. If you lose it, revoke it and create a new one.',
+                noCommunities: 'No enabled communities available',
+            },
+            priceFeed: {
+                summary: 'Price feed tokens only read electricity prices for one community.',
+                description: 'Lets evcc or Home Assistant read one community’s prices per kWh without access to meter readings. The token stops working if you lose access.',
+                namePlaceholder: 'e.g. Home Assistant',
+                scopeLabel: 'Community',
+                usageHint: 'Send the token in the Authorization header using Bearer.',
+                current: 'Current grid price',
+                forecast: 'Grid forecast for evcc',
+            },
             analytics: {
                 description: 'Lets a tool such as Grafana read the analytics data of a community, or only your own, and nothing else. It stops working when your access ends.',
                 namePlaceholder: 'e.g. Grafana',
-                nameRequired: 'Give the token a name so you can recognise it later.',
                 scopeLabel: 'What it may read',
                 scopeZev: 'Whole community: {{zev}}',
                 scopeMine: 'Only my data: {{zev}}',
-                create: 'Create token',
                 shownOnceTitle: 'New analytics token',
-                shownOnceBody: 'This is the only time the token is shown. We store only a hash of it. If you lose it, revoke it and create a new one.',
                 usage: 'Try it',
                 usageHint: 'Send it as a bearer token. The parameters are described in the user guide under Analytics and Grafana.',
             },
@@ -1013,6 +1028,7 @@ export const en = {
             revokeConfirmMessage: {
                 api_key: 'Revoke "{{name}}" belonging to {{user}}? Any script using it stops working on its next request. This cannot be undone.',
                 analytics: 'Revoke "{{name}}" belonging to {{user}}? Any tool using it loses access on its next request. This cannot be undone.',
+                price_feed: 'Permanently revoke "{{name}}" for {{user}}? Tools using it will lose access.',
                 energy_push: 'Revoke the token "{{name}}" belonging to {{user}}? The device delivering readings with it is rejected from now on; the source and its readings stay.',
             },
             revokeSuccess: 'Revoked.',
@@ -1496,6 +1512,10 @@ export const en = {
                 system: 'System',
             },
             events: {
+                price_feed_token: {
+                    create: 'Create price feed token',
+                    revoke: 'Revoke price feed token',
+                },
                 analytics_token: {
                     create: 'Create analytics token',
                     revoke: 'Revoke analytics token',
@@ -5421,6 +5441,7 @@ export const en = {
         zevNote: "Some metering points have a PV system behind them. For those, production means the surplus fed in, and the rates describe energy exchanged at the connection points, not the plant's own self-consumption.",
     },
     features: {
+        priceFeed: 'Allow members of every enabled community to share electricity prices with external tools. Each token can read one community’s prices and has no access to meter readings.',
         geocoding: 'Automatic geocoding sends building addresses to OpenStreetMap (Nominatim).',
         title: 'Feature Flags',
         description: 'Enable or disable application features.',

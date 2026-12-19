@@ -1,7 +1,7 @@
 # API Keys
 
 !!! note "Tokens & keys"
-    **Account → Tokens & keys** lists every credential you have: API keys, [analytics tokens](21-analytics-and-grafana.md#analytics-tokens)
+    **Account → Tokens & keys** lists every credential you have: API keys, [price feed tokens](23-price-feed.md), [analytics tokens](21-analytics-and-grafana.md#analytics-tokens)
     and [energy data tokens](20-energy-data.md#send-the-data-yourself-push-or-file), with what each one can do, when it
     was last used and when it expires, and revokes any of them. Use the type tabs
     to narrow the list. If your selected type has no matches, use **All** or
