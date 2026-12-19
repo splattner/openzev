@@ -215,6 +215,7 @@ describe('ReportsPage participant entry', () => {
         expect(container.textContent).toContain('pages.reports.annualStatement.description')
         expect(container.textContent).not.toContain('pages.reports.annualStatement.ownerDescription')
         expect(container.textContent).not.toContain('pages.reports.annualStatement.prepare')
+        expect(container.querySelector('button[aria-label^="pages.reports.annualReport.downloadCsv"]')).toBeNull()
 
         const tabs = Array.from(container.querySelectorAll('[role="tab"]'))
         expect(tabs.map((tab) => tab.textContent)).toEqual([

@@ -52,7 +52,7 @@ the report agrees with both.
 | Backend — report | New `invoices/annual_report.py` with `build_annual_report(zev, year)`; year energy aggregated in SQL by `metering/annual_balance.py` (see §5) |
 | Backend — savings | `invoices/annual_statement.py`: `_compute_savings` renamed to public `compute_savings` (behaviour unchanged) |
 | Backend — API | `AnnualReportView` in `invoices/views_reports.py`, `GET /api/v1/invoices/invoices/annual-report/` |
-| Frontend — report | New `features/reports/AnnualReportSection.tsx` on the owner/admin branch of `ReportsPage` |
+| Frontend — report | `AnnualReportSection` on the ZEV branch of `ReportsPage` for admins, managers and viewers |
 | Frontend — move | `AnnualStatementsExportCard` moved from the Billing hub to `ReportsPage`; `BillingStatementsPage.tsx` deleted; `/billing/statements` → alias to `/reports` |
 | Docs | User guide chapter 09 and 01; route tables in the community-and-access, invoice-lifecycle, and UI-redesign specs |
 
@@ -74,8 +74,8 @@ the report agrees with both.
 
 - Backend: `permission_classes = [IsAuthenticated, HasZevAccess]`, then
   `_get_authorised_zev(request, zev_id)` (shared with the other report views):
-  unknown or malformed id → `404 {"error": "ZEV not found."}`, a ZEV owned by
-  someone else → `403 {"error": "Permission denied."}`.
+  unknown or malformed id → `404 {"error": "ZEV not found."}`, a ZEV outside
+  the caller's read access → `403 {"error": "Permission denied."}`.
 - Frontend: `/reports` stays open to any authenticated user. The report and
   both document cards render on the admin/manager/viewer branch, gated by
   the [ScopeGuard contract](2026-04-frontend-management-page-design.md#41-shared-components).
@@ -187,8 +187,8 @@ timestamp, then summed, in both the dashboard and the annual report.
   `saved_chf = hypothetical_chf − local_chf`.
 - **Participants**: everyone in `YearEnergy.participants`, plus anyone with
   savings but no readings that year (still a participant of the ZEV), with
-  zero energy and `null` rate. Historical cross-ZEV assignments retain the
-  attributed participant's name, matching the dashboard.
+  zero energy and `null` rate. Use the organisation name or a person's first
+  and last name without a title, including for historical cross-ZEV assignments.
 - **`savings_total_chf`**: sum of `saved_chf` over rows with savings, two
   decimals, or `null` when no row has savings.
 
@@ -228,7 +228,7 @@ export-job flow (ADR 0017); only its location in the UI changed.
 
 The participant-savings and producer-uplift tables sort by raw names and numeric figures, with missing figures last. Totals remain in the footer and are not reordered. They follow the shared sorting contract in [management-page design §7.2](2026-04-frontend-management-page-design.md#72-information-architecture-rules).
 
-### 7.1 ReportsPage (owner/admin branch)
+### 7.1 ReportsPage (admin, manager and viewer)
 
 **File:** `frontend/src/pages/ReportsPage.tsx`, route `/reports`.
 
@@ -278,9 +278,9 @@ aborts/disposes old document state and generates only the active document.
   inside `.table-scroll`, with columns participant, consumption, from ZEV,
   self-sufficiency, ZEV electricity cost (`savings.local_chf`), cost at grid
   rate (`savings.hypothetical_chf`), savings (`savings.saved_chf`). Missing
-  values show `—` — `self_sufficiency_rate` is already `null` for a
-  net-metered participant, so it renders `—` here too; that row's name cell
-  also gets a `BehindMeterBadge` (`behindMeter.participantHint`). A `tfoot`
+  values show `—`. For net-metered participants, `NetMeteredRate` shows
+  the own-system rate when available and `—` otherwise. The name cell
+  also gets a `BehindMeterBadge`. A `tfoot`
   total row appears when `savings_total_chf` is set, followed by an
   explanatory note (`participants.note`). A year with data but no
   participant rows shows an `EmptyState` titled `participants.emptyTitle`:
@@ -294,6 +294,34 @@ aborts/disposes old document state and generates only the active document.
 
 CSS (`styles/components/table.css`): `.participant-table--static tbody tr { cursor: default }`
 and `.participant-table tfoot td` (bold, top border).
+
+#### Section CSV downloads
+
+On a successful report with `has_data`, admins, managers and viewers see a
+download icon beside the chart title and each nonempty table title.
+Its accessible name and hover/focus tooltip identify the CSV and section.
+A failed refresh hides the icons until the report loads successfully.
+
+The browser saves `annual-report-{year}-{section}-{zev_id}.csv` from the
+loaded report. Table exports follow the current sort order and omit totals.
+
+| Section | Rows | Columns after `year`, in order |
+|---|---|---|
+| `monthly-energy` | The 12 months in calendar order | `month` (1–12), `produced_kwh`, `consumed_kwh`, `imported_kwh`, `exported_kwh`, `self_consumed_kwh`, `self_consumption_pct`, `self_sufficiency_pct`, `previous_self_consumption_pct`, `previous_self_sufficiency_pct` |
+| `participant-savings` | All report participants | `participant_id`, `participant_name`, `consumed_kwh`, `from_zev_kwh`, `self_sufficiency_pct`, `self_sufficiency_source`, `local_cost_chf`, `cost_at_grid_rate_chf`, `savings_chf` |
+| `producer-uplift` | Producers, including those with unknown comparisons | `participant_id`, `participant_name`, `local_sold_kwh`, `local_revenue_chf`, `revenue_at_feed_in_tariff_chf`, `uplift_chf` |
+
+Round metered kWh to four decimal places. Preserve the report's decimal
+strings for sold kWh and CHF, including negative uplift. Rates are percentages.
+Missing figures are blank. `self_sufficiency_source` is `metering` or
+`own_system` and stays blank when the rate is missing or withheld.
+
+Use UTF-8 with a BOM, commas, decimal points and CRLF after every record.
+Quote fields containing commas, semicolons, quotes or line breaks and double
+embedded quotes. Prefix formula-like names (including hidden or full-width
+operators) and names starting with a tab, CR or LF with an apostrophe.
+This precaution targets initial import. A spreadsheet may remove the prefix
+when [saving and reopening the CSV](https://owasp.org/www-community/attacks/CSV_Injection).
 
 ### 7.3 Billing hub
 
@@ -377,10 +405,11 @@ Query key: `queryKeys.invoices.annualReport(zevId, year)` →
 
 All four locales, under `pages.reports`: `documentsTitle`, and
 `annualReport.{title, error, noData, noDataHint, importAction}`,
+`annualReport.downloadCsv.{trend, participants, uplift}`,
 `annualReport.stats.{selfConsumptionRate, selfSufficiencyRate, produced, consumed, savings}`,
 `annualReport.hints.{previousYear, savings}`,
 `annualReport.trend.{title, description, selfConsumption, selfSufficiency}`,
-`annualReport.participants.{title, description, empty, total, note}`,
+`annualReport.participants.{title, description, emptyTitle, emptyDescription, total, note}`,
 `annualReport.col.{participant, consumption, fromZev, selfSufficiency, localCost, gridCost, savings}`.
 Behind-the-meter generation reuses the shared top-level namespace
 `behindMeter.{badge, participantHint, zevNote}` (`SPEC-2026-behind-the-meter-generation` §7.5), not a `pages.reports`-scoped key.
@@ -400,7 +429,7 @@ Behind-the-meter generation reuses the shared top-level namespace
 
 ### Backend — `backend/invoices/test_annual_report.py`
 
-**`AnnualReportContentTests`** (22 tests; producer uplift cases are covered below):
+**`AnnualReportContentTests`** (23 tests including the producer uplift cases below):
 
 | Test | Asserts |
 |---|---|
@@ -411,6 +440,7 @@ Behind-the-meter generation reuses the shared top-level namespace
 | `test_previous_totals_are_null_without_previous_year_readings` | `previous_totals` null, all previous month rates null |
 | `test_year_follows_swiss_civil_time` | local-midnight reading in January of the new year; 23:45 on 31 Dec in the previous year |
 | `test_participants_carry_their_split_and_rate` | consumer split and rate; producer rate `null` |
+| `test_organisation_names_with_and_without_a_contact` | organisation name on metered and invoice-only rows |
 | `test_participant_from_another_zev_keeps_their_name` | cross-ZEV/historical assignment's name resolved from the global participant |
 | `test_net_metered_participant_has_null_rate_and_flag` | flagged holder's `self_sufficiency_rate` null and `has_behind_meter_generation` true; kWh/savings unchanged; top-level flag true (SPEC-2026-behind-the-meter-generation) |
 | `test_totals_are_unchanged_by_the_flag` | `totals` identical with the flag toggled on an otherwise-unchanged reading set |
@@ -427,7 +457,8 @@ checks both directions in the selected and previous year;
 `test_negative_readings_outside_the_zev_and_report_years_are_ignored` checks
 ZEV scoping and the Swiss civil-year boundaries.
 
-**`AnnualReportAccessTests`** (7 tests): `test_admin_can_read_any_zev`,
+**`AnnualReportAccessTests`** (8 tests): `test_admin_can_read_any_zev`,
+`test_viewer_can_only_read_the_granted_zev` (same rows as the manager, 403 outside the grant),
 `test_owner_cannot_read_another_owners_zev` (403),
 `test_participant_is_forbidden` (403), `test_anonymous_is_rejected` (401),
 `test_zev_id_is_required` (400), `test_year_is_required_and_bounded` (400 for
@@ -456,6 +487,12 @@ selected-producer exports, mixed personal/community energy and separate ZEV pool
   state per audience; and (SPEC-2026-behind-the-meter-generation) a net-metered
   participant's row rendering `—` plus the `behindMeter.badge`, and the
   `behindMeter.zevNote` note under the KPI row when the top-level flag is set.
+  CSV checks cover year selection by a viewer, downloads without refetching,
+  table order, empty states and recovery after a failed refresh.
+- `tests/annual-report-csv.test.ts` covers filenames, encoding, column order,
+  precision, name escaping, missing figures, rate sources and negative uplift.
+- `tests/participant-documents.test.ts` checks that participant document tabs
+  omit the report downloads.
 - `tests/annual-statements-export.test.ts`: the page-level export tests render
   `ReportsPage` instead of the deleted `BillingStatementsPage`.
 - `tests/billing-hub-order.test.ts`: two tabs.

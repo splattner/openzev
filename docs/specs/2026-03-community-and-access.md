@@ -1804,7 +1804,7 @@ reaches every ZEV-scope route and sees its pages read-only
 | `/me/documents` | `participant`, `former`, and the management shells for an account that holds a participation (nav entry only then) | `DocumentsPage` (what was delivered to the account; read-only list over `/api/v1/inbox/documents/`, own rows only; [participant document inbox §7.1](2026-11-participant-document-inbox.md)) |
 | `/me/invoices` | any authenticated | alias → `/me/documents` (My invoices was folded into My documents, #862; the bell, bookmarks and the former-participant home land there) |
 | `/me/metering-points` | `participant`, `manager`, `viewer`, `admin` | `MyMeteringPointsPage` (the participant's own metering points and the energy data setup of those with generation behind the meter; a management shell shows only the flagged meters the user holds personally; see [supplementary energy data §7.1](2026-10-supplementary-energy-data.md)) |
-| `/reports` | ZEV scope, `participant` | `ReportsPage` (participants: own downloads; owners/admins: annual ZEV report, tax overview, and annual-statement ZIP) |
+| `/reports` | ZEV scope, `participant` | `ReportsPage` shows admins, managers and viewers the annual ZEV report with [section CSV downloads](2026-09-annual-zev-report.md#section-csv-downloads), tax overview and annual-statement ZIP. Participants see their own issued documents. |
 | `/login` | public | `LoginPage` |
 | `/privacy` | public | `PrivacyPage` (operator notice, linked from `AppFooter` and the signed-in account menu) |
 | `/verify-email` | public | `VerifyEmailPage` |
