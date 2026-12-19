@@ -346,7 +346,8 @@ are, not where invoices go.
   building name, its address, and its current participants (or "No participant has meters
   here"). The note below the map counts buildings that could not be located.
 - Title "Buildings" / "Gebäude" etc.; user guide 03 "Map" section rewritten accordingly.
-- `fetchBuildingMapTiles` reads the flag and provider together and extracts the display host without the optional `{s}.` prefix. In management scope, mount Leaflet only after a successful read on this visit and with at least one footprint. Suspend the map during refetches. A disabled, failed or missing configuration leaves it hidden. Other sessions pick up changes on their next refresh, including when returning to a hidden tab.
+- `fetchBuildingMapTiles` reads the flag and provider together and extracts the display host without the optional `{s}.` prefix. In management scope, show the map only after a successful read on this visit supplies tiles. Hide it during configuration refetches and on a disabled, failed or missing configuration. Other sessions pick up changes on their next refresh, including when returning to a hidden tab.
+- Once buildings load, `BuildingsMap` shows the empty message if none have outlines. Otherwise it renders the privacy notice and reserves the 350 px frame while `BuildingMapLayer` loads Leaflet. A failed module shows a local warning and leaves the list usable. A failed building query offers retry and keeps any cached buildings.
 - Send only the origin as referrer. Name the host and explain the IP and map area transfer. Escape custom credit as text in Leaflet's on-map attribution before the fixed OpenStreetMap copyright link for building outlines.
 
 ### 7.6 i18n
@@ -439,7 +440,8 @@ building; landowner role keeps no building when buildings are not imported.
 Backend (`backend/backups`): registry order covers `Building`.
 
 Frontend unit tests: building select visible only with several buildings; copy address from
-building fills the participant form.
+building fills the participant form. Map tests cover provider changes, missing outlines,
+loading the layer in its frame and keeping the list on import failure.
 
 ## 12. Acceptance criteria
 

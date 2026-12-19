@@ -33,6 +33,7 @@ LABEL org.opencontainers.image.title="$OCI_TITLE" \
 # compose overrides this with nginx.compose.conf to proxy /api same-origin.
 ARG NGINX_CONF=nginx.conf
 COPY docker/nginx-logging.conf /etc/nginx/openzev-logging.conf
+COPY docker/nginx-assets.conf /etc/nginx/openzev-assets.conf
 COPY frontend/$NGINX_CONF /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
 # Run unprivileged: use a /tmp PID and writable nginx runtime directories.

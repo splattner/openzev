@@ -7,23 +7,20 @@ export default defineConfig({
   build: {
     rolldownOptions: {
       output: {
-        // Vite 8 bundles with Rolldown, where the Rollup-style `manualChunks`
-        // function is deprecated and its per-module assignments are overridden
-        // by importer relationships. `codeSplitting.groups` with priorities is
-        // the supported equivalent: a module matching several groups goes to
-        // the group with the highest priority. Only libraries the shell needs
-        // at boot get a group: a group chunk loads whole, so a catch-all would
-        // put page-only libraries (recharts, leaflet, ...) on every first paint.
+        // Limit groups to startup modules so route-only code stays lazy.
+        // Merge the remaining shared startup modules to reduce preload requests.
         codeSplitting: {
           groups: [
-            { name: 'vendor-react-query', test: /@tanstack\/react-query/, priority: 50 },
-            { name: 'vendor-mantine', test: /@mantine\//, priority: 35 },
-            { name: 'vendor-router', test: /react-router/, priority: 25 },
+            { name: 'vendor-react-query', tags: ['$initial'], test: /@tanstack\/react-query/, priority: 50 },
+            { name: 'vendor-mantine', tags: ['$initial'], test: /@mantine\//, priority: 35 },
+            { name: 'vendor-router', tags: ['$initial'], test: /react-router/, priority: 25 },
             {
               name: 'vendor-react',
+              tags: ['$initial'],
               test: /[\\/](?:react-dom|react|scheduler)[\\/]/,
               priority: 20,
             },
+            { name: 'shell', tags: ['$initial'] },
           ],
         },
       },

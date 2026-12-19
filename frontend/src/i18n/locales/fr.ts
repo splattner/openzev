@@ -2291,6 +2291,8 @@ export const fr = {
                 empty: 'Aucune adresse de bâtiment n\'a encore pu être localisée.',
                 notShown_one: '{{count}} bâtiment non affiché (adresse introuvable).',
                 notShown_other: '{{count}} bâtiments non affichés (adresses introuvables).',
+                loadFailed: 'Impossible de charger les bâtiments.',
+                unavailable: 'La carte est indisponible. Rechargez la page pour réessayer.',
                 tilePrivacy: 'Votre navigateur transmet votre adresse IP et la zone affichée sur la carte à {{host}}.',
                 popupParticipants: 'Participants :',
                 popupNoParticipants: 'Aucun participant n\'a de compteur ici',
