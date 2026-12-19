@@ -922,16 +922,20 @@ price; click one to show its card underneath. A tariff
 without ended versions has no history. Switching versions in the pane does not
 change the version shown in the list.
 
-Use the pencil to edit or the trash icon to delete. On hover or keyboard
-focus, the tooltip identifies the version by date or the price band by name. Deleting a saved version or band asks
-for confirmation and explains that existing invoices are not recalculated. Correcting a superseded version's end date is a normal follow-up
-to adding a new one, so **Edit** is on every card.
+Use the pencil to edit or the trash icon to delete. Hover over an icon or
+tab to it to see the version dates or band name. Press **F2** to hide the
+label without moving focus. Deleting a saved version or band asks for
+confirmation and explains that existing invoices are not recalculated.
+You can edit any version, including the end date of a superseded version.
 
-The pane stays open across a page reload or a shared link — the URL records
-which tariff and version you're looking at. **X**, **Escape** and the browser's
-**Back** button all return to the list. Focus returns to the tariff name or
-scheduled change you opened, even if you switched versions. In
-forced colours an outline marks the selected tariff beside the pane.
+The pane stays open across a reload or a shared link. With focus in the pane,
+press **Escape** or choose **X** to close it. If you opened it from the list,
+you can also use **Back**. Focus returns to the original tariff name or
+scheduled change, even after a version switch. In forced colours an outline
+marks the selected tariff beside the pane.
+
+While editing, **Escape** closes an open calendar first, then cancels the edit.
+If you made changes, you can keep editing or discard them.
 
 ![Tariff version history and price chart](screenshots/07b-tariff-versions.png)
 

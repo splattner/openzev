@@ -66,6 +66,8 @@
 /* The brand's dark green, as the list's group bands, with the title, the
    facts line, a notice and the close button turned to match. */
 .detail-pane-header--brand {
+  --focus-ring: var(--white);
+
   border-bottom-color: var(--brand-deep);
   background: var(--brand-deep);
 }

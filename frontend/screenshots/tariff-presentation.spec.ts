@@ -157,16 +157,115 @@ test('a fully priced tariff needs no warning key', async ({ page }) => {
   await expect(page.locator('.tariff-overview-key .issue-legend')).toBeHidden()
 })
 
-test('forced colours preserve selection and keyboard focus names the band', async ({ page }) => {
-  await page.emulateMedia({ forcedColors: 'active' })
-  const named = { ...current, periods: [band('peak', '0.295', { period_type: 'band', label: 'Peak' })] }
-  await tariffs(page, [{ ...grid, versions: [named], version_count: 1 }])
-  await page.goto('/tariffs?tariff=42%3AGrid&version=current')
-  await expect(page.locator('.tariff-table tr.is-selected')).toHaveCSS('outline-style', 'solid')
-  await page.getByRole('button', { name: 'Edit: Peak' }).focus()
-  await page.keyboard.press('Tab')
-  await expect(page.getByRole('button', { name: 'Delete: Peak' })).toBeFocused()
-  await expect(page.getByRole('tooltip', { name: 'Delete: Peak' })).toBeVisible()
+const peak = { ...current, periods: [band('peak', '0.295', { period_type: 'band', label: 'Peak' })] }
+const namedGrid = { ...grid, versions: [peak], version_count: 1 }
+
+test('a pointer can move from a band action onto its label and then away', async ({ page }) => {
+  await tariffs(page, [namedGrid])
+  await page.goto('/tariffs?tariff=42%3AGrid')
+  const edit = page.getByRole('button', { name: 'Edit: Peak' })
+  await edit.hover()
+  const tooltip = page.locator('.action-tooltip')
+  await expect(tooltip).toHaveText('Edit: Peak')
+  const box = (await tooltip.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 12 })
+  await expect(tooltip).toBeVisible()
+  await expect(edit).not.toBeFocused()
+  await page.mouse.move(0, 0)
+  await expect(tooltip).toHaveCount(0)
+})
+
+for (const width of [1440, 400]) {
+  test(`hover temporarily replaces the focused action label at ${width}px`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 900 })
+    await tariffs(page, [namedGrid])
+    await page.goto('/tariffs')
+    const opener = page.locator('.tariff-select')
+    await opener.press('Enter')
+    const edit = page.getByRole('button', { name: 'Edit: Peak' })
+    const remove = page.getByRole('button', { name: 'Delete: Peak' })
+    const label = page.locator('.action-tooltip:visible')
+    await edit.press('Tab')
+    await expect(remove).toBeFocused()
+    await expect(remove).toHaveAccessibleDescription('')
+    await expect(label).toHaveText(['Delete: Peak'])
+    await expect(page.getByRole('tooltip')).toHaveCount(0)
+    await edit.hover()
+    await expect(label).toHaveText(['Edit: Peak'])
+    await page.mouse.move(0, 0)
+    await expect(label).toHaveText(['Delete: Peak'])
+    await expect(remove).toBeFocused()
+
+    await edit.hover()
+    await expect(label).toHaveText(['Edit: Peak'])
+    await page.keyboard.press('F2')
+    await expect(label).toHaveCount(0)
+    await expect(remove).toBeFocused()
+    await page.mouse.move(0, 0)
+    await expect(label).toHaveCount(0)
+    await edit.hover()
+    await expect(label).toHaveText(['Edit: Peak'])
+    await page.keyboard.press('Escape')
+    await expect(page.locator('.detail-pane')).toBeHidden()
+    await expect(opener).toBeFocused()
+  })
+
+  test(`forced colours outline the focused action, label and visible selection at ${width}px`, async ({ page }) => {
+    await page.emulateMedia({ forcedColors: 'active' })
+    await page.setViewportSize({ width, height: 900 })
+    await tariffs(page, [namedGrid])
+    await page.goto('/tariffs')
+    await page.locator('.tariff-select').press('Enter')
+    if (width === 1440) await expect(page.locator('.tariff-table tr.is-selected')).toHaveCSS('outline-style', 'solid')
+    await page.getByRole('button', { name: 'Edit: Peak' }).press('Tab')
+    await expect(page.getByRole('button', { name: 'Delete: Peak' })).toHaveCSS('outline-style', 'solid')
+    await expect(page.locator('.action-tooltip')).toHaveCSS('border-top-width', '1px')
+  })
+}
+
+test('a full-length band name and its tooltip fit on a phone', async ({ page }) => {
+  const label = 'Solarspitzenstromtarif_2026_Sonnenstunden_Montag_bis_Freitag'
+  const named = { ...current, periods: [band('peak', '0.295', { period_type: 'band', label })] }
+  await tariffs(page, [{ ...grid, versions: [named], version_count: 1 }], 'de')
+  await page.setViewportSize({ width: 400, height: 900 })
+  await page.goto('/tariffs?tariff=42%3AGrid')
+  const edit = page.getByRole('button', { name: `Bearbeiten: ${label}` })
+  await edit.focus()
+  await expect(edit).toBeInViewport({ ratio: 1 })
+  const tooltip = page.locator('.action-tooltip')
+  await expect(tooltip).toHaveText(`Bearbeiten: ${label}`)
+  for (const element of [page.locator('.detail-pane .tariff-band-name'), tooltip]) {
+    await expect(element).toBeInViewport({ ratio: 1 })
+    await expect.poll(() => element.evaluate(node => {
+      const box = node.getBoundingClientRect()
+      const text = document.createRange()
+      text.selectNodeContents(node)
+      return [...text.getClientRects()].every(r =>
+        r.left >= box.left && r.right <= box.right && r.top >= box.top && r.bottom <= box.bottom)
+    })).toBe(true)
+  }
+  await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)
+})
+
+test('Escape closes the calendar, then the editor, then the pane with its edit tooltip', async ({ page }) => {
+  await tariffs(page, [grid])
+  await page.goto('/tariffs')
+  const opener = page.locator('.tariff-select')
+  await opener.press('Enter')
+  const edit = page.locator('[data-action-key="edit-current"]')
+  await edit.press('Enter')
+  const date = page.getByRole('button', { name: 'Valid from' })
+  await date.press('Enter')
+  await expect(page.getByRole('button', { name: '1 January 2026', exact: true })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(date).toHaveAttribute('aria-expanded', 'false')
+  await expect(date).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(edit).toBeFocused()
+  await expect(page.locator('.action-tooltip')).toHaveText((await edit.getAttribute('aria-label'))!)
+  await page.keyboard.press('Escape')
+  await expect(opener).toBeFocused()
+  await expect(page.locator('.detail-pane')).toBeHidden()
 })
 
 test('band and version Delete buttons use the same danger color before hover', async ({ page }) => {
