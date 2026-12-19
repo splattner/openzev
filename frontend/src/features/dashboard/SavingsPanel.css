@@ -1,0 +1,47 @@
+.savings-values thead th:not(:first-child) {
+  text-align: right;
+}
+
+.savings-values tbody th {
+  text-align: left;
+}
+
+.savings-comparison {
+  container-type: inline-size;
+}
+
+@container (max-width: 46rem) {
+  .savings-values,
+  .savings-values tbody,
+  .savings-values tr,
+  .savings-values tbody th {
+    display: block;
+  }
+
+  .savings-values thead {
+    position: absolute;
+    clip-path: inset(50%);
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+  }
+
+  .page-stack .savings-values tbody tr {
+    height: auto;
+  }
+
+  .page-stack .savings-values tbody th {
+    background: var(--surface);
+  }
+
+  .savings-values tbody td {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-8);
+  }
+
+  .savings-values td::before {
+    content: attr(data-label);
+    text-align: left;
+  }
+}

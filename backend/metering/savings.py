@@ -1,0 +1,207 @@
+"""Participant savings estimates. Only the statistics layer sees own-system data."""
+
+from datetime import date, timedelta
+from decimal import Decimal, ROUND_HALF_UP
+
+from django.conf import settings
+from django.shortcuts import get_object_or_404
+from rest_framework import serializers
+
+from allocation.errors import AllocationError
+from allocation.validity import civil_date, period_window
+from invoices.engine import DynamicTariffError, months_between
+from invoices.replay import MissingRate, consumption_replay
+from zev import access
+from zev.models import AllocationMode, MeteringPointAssignment, Participant
+
+from .supplementary.permissions import feature_enabled
+from .supplementary.stats import gross_energy
+
+CENT = Decimal("0.01")
+ZERO = Decimal("0")
+
+
+class SavingsParams(serializers.Serializer):
+    zev_id = serializers.UUIDField()
+    participant_id = serializers.UUIDField()
+    date_from = serializers.DateField()
+    date_to = serializers.DateField()
+    grid_chf_per_kwh = serializers.DecimalField(max_digits=7, decimal_places=5, min_value=ZERO)
+    extra_local_pct = serializers.IntegerField(min_value=0, max_value=100, default=10)
+
+    def validate(self, attrs):
+        start, end = attrs["date_from"], attrs["date_to"]
+        if not 0 <= (end - start).days < 366:
+            raise serializers.ValidationError({"date_to": "Select a valid range of up to 366 days."})
+        try:
+            period_window(start, end)
+        except OverflowError:
+            raise serializers.ValidationError({"date_to": "Date range outside supported bounds."}) from None
+        return attrs
+
+
+class SavingsScenarioSerializer(serializers.Serializer):
+    total_chf = serializers.FloatField()
+    grid_kwh = serializers.FloatField()
+    local_kwh = serializers.FloatField()
+    delta_chf = serializers.FloatField()
+    delta_grid_kwh = serializers.FloatField()
+
+
+class SavingsScenariosSerializer(serializers.Serializer):
+    baseline = SavingsScenarioSerializer()
+    without_zev = SavingsScenarioSerializer()
+    more_local = SavingsScenarioSerializer(allow_null=True)
+
+
+class SolarSavingsSerializer(serializers.Serializer):
+    start = serializers.DateField()
+    end = serializers.DateField()
+    self_kwh = serializers.FloatField()
+    value_chf = serializers.FloatField()
+
+
+class MonthlySolarSavingsSerializer(serializers.Serializer):
+    self_kwh = serializers.FloatField(allow_null=True)
+    value_chf = serializers.FloatField(allow_null=True)
+    reason = serializers.ChoiceField(choices=["low_coverage", "no_data"], allow_null=True)
+    coverage_pct = serializers.FloatField(allow_null=True)
+    start = serializers.DateField(allow_null=True)
+    end = serializers.DateField(allow_null=True)
+
+
+class SavingsMonthSerializer(serializers.Serializer):
+    month = serializers.DateField()
+    scenarios = SavingsScenariosSerializer(allow_null=True)
+    solar = MonthlySolarSavingsSerializer(allow_null=True)
+
+
+class SavingsEstimateSerializer(serializers.Serializer):
+    unavailable = serializers.ChoiceField(choices=["no_readings", "allocation", "tariff"], allow_null=True)
+    missing_month = serializers.DateField(required=False)
+    includes_shared = serializers.BooleanField(required=False)
+    behind_meter = serializers.BooleanField(required=False)
+    minimum_pct = serializers.FloatField(required=False)
+    totals = SavingsScenariosSerializer(required=False)
+    solar = SolarSavingsSerializer(required=False, allow_null=True)
+    months = SavingsMonthSerializer(many=True, required=False)
+
+
+def _scenario(cost, grid, local, baseline):
+    return {
+        "total_chf": cost,
+        "grid_kwh": grid,
+        "local_kwh": local,
+        "delta_chf": cost - baseline.total_chf,
+        "delta_grid_kwh": grid - baseline.total_grid_kwh,
+    }
+
+
+def _purchases(totals, baseline):
+    return _scenario(totals.total_chf, totals.total_grid_kwh, totals.total_local_kwh, baseline)
+
+
+def _flat_cost(kwh, price):
+    return (kwh * price).quantize(CENT, rounding=ROUND_HALF_UP)
+
+
+def _solar(participant, start, end, price, enabled):
+    gross = gross_energy([participant.pk], *period_window(start, end)) if enabled else None
+    reason = gross["rates_withheld_reason"] if gross else "no_data"
+    measured = None if reason else Decimal(str(gross["self_consumption_kwh"]))
+    return {
+        "reason": reason,
+        "coverage_pct": gross["coverage_pct"] if gross else None,
+        "start": civil_date(gross["covered_from"]) if gross else None,
+        "end": civil_date(gross["covered_to"] - timedelta(microseconds=1)) if gross else None,
+        "self_kwh": measured,
+        "value_chf": _flat_cost(measured, price) if measured is not None else None,
+    }
+
+
+def _solar_total(months):
+    rows = [month["solar"] for month in months if month["solar"]]
+    if not rows or any(row["reason"] for row in rows):
+        return None
+    return {
+        "start": rows[0]["start"], "end": rows[-1]["end"],
+        "self_kwh": sum(row["self_kwh"] for row in rows),
+        "value_chf": sum(row["value_chf"] for row in rows),
+    }
+
+
+def _sum_scenarios(months):
+    """Sum displayed amounts. Never add up just the successful months of a scenario."""
+    totals = {}
+    for key in ("baseline", "without_zev", "more_local"):
+        rows = [m["scenarios"][key] for m in months if m["scenarios"]]
+        totals[key] = (
+            {field: sum(row[field] for row in rows) for field in rows[0]}
+            if rows and all(rows) else None
+        )
+    return totals
+
+
+def simulate_savings(user, *, zev_id, participant_id, date_from, date_to, grid_chf_per_kwh, extra_local_pct):
+    # Never resolve via management access, even for administrators.
+    participant = get_object_or_404(
+        Participant.objects.select_related("zev").filter(access.live_participant_q()),
+        pk=participant_id, user=user, zev_id=zev_id, zev__disabled_at__isnull=True,
+    )
+    try:
+        return _simulate(participant, date_from, date_to, grid_chf_per_kwh, extra_local_pct)
+    except (DynamicTariffError, MissingRate):
+        return {"unavailable": "tariff"}
+    except AllocationError:
+        return {"unavailable": "allocation"}
+
+
+def _simulate(participant: Participant, start: date, end: date, price: Decimal, extra: int):
+    replay = consumption_replay(participant, start, end)
+    if not replay.months:
+        return {"unavailable": "no_readings"}
+
+    solar_windows = list(MeteringPointAssignment.objects.filter(
+        participant=participant, allocation_mode=AllocationMode.PERSONAL,
+        metering_point__has_behind_meter_generation=True,
+    ).active_during(start, end).values_list("valid_from", "valid_to"))
+    enabled = bool(solar_windows) and feature_enabled()
+    months = []
+    shared = False
+    for month, lo, hi in months_between(start, end):
+        readings = replay.months.get(month)
+        scenarios = None
+        if readings:
+            shared |= any(row.community_share is not None for row in readings)
+            try:
+                baseline = replay.price(readings).totals
+            except (MissingRate, DynamicTariffError):
+                return {"unavailable": "tariff", "missing_month": month}
+            try:
+                alternative = replay.price(readings, extra).totals if extra else baseline
+                more_local = _purchases(alternative, baseline)
+            except (MissingRate, DynamicTariffError):
+                more_local = None
+
+            draw = baseline.total_grid_kwh + baseline.total_local_kwh
+            scenarios = {
+                "baseline": _purchases(baseline, baseline),
+                "without_zev": _scenario(_flat_cost(draw, price), draw, ZERO, baseline),
+                "more_local": more_local,
+            }
+
+        # Solar history has its own time window. Never add it to official purchases.
+        solar = None
+        if any(first <= hi and (last is None or last >= lo) for first, last in solar_windows):
+            solar = _solar(participant, lo, hi, price, enabled)
+        months.append({"month": month, "scenarios": scenarios, "solar": solar})
+
+    return {
+        "unavailable": None,
+        "includes_shared": shared,
+        "behind_meter": bool(solar_windows),
+        "minimum_pct": settings.SUPPLEMENTARY_MIN_COVERAGE * 100,
+        "totals": _sum_scenarios(months),
+        "solar": _solar_total(months),
+        "months": months,
+    }

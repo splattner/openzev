@@ -71,6 +71,10 @@ your [readings](06-metering-analysis.md). **My energy system** appears when
 the relevant features are available. **Annual statement** shows statements
 and tax overviews issued to you.
 
+[Dashboard → Savings](06-metering-analysis.md#estimate-your-savings) compares
+your electricity costs with and without the ZEV. If you also have manager or
+viewer access in that community, open **Energy balance → Savings**.
+
 For help signing in, see [password setup and recovery](03-participant-management.md#a-participant-forgot-their-password).
 
 ### Reaching a Participant Without an Account

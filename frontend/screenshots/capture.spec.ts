@@ -150,9 +150,15 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '02e-analysis')
   })
 
-  test('02b-participant-dashboard', async ({ page }) => {
+  async function openParticipantDashboard(page: Page, route: string) {
     await impersonateDemoParticipant(page)
-    await navigateTo(page, '/')
+    await navigateTo(page, route)
+    // Chromium hides the scrollbar but leaves its gutter beside the impersonation banner.
+    await page.addStyleTag({ content: 'html { scrollbar-width: none; }' })
+  }
+
+  test('02b-participant-dashboard', async ({ page }) => {
+    await openParticipantDashboard(page, '/')
     await page.waitForSelector('.card, .stat-card', { timeout: 10_000 })
     await Promise.all([
       page.waitForResponse(response => response.url().includes('/dashboard-summary/') && response.ok()),
@@ -160,6 +166,17 @@ test.describe('User Guide Screenshots', () => {
     ])
     await page.waitForSelector('.sankey-participant-label', { timeout: 15_000 })
     await screenshotFull(page, '02b-participant-dashboard')
+  })
+
+  test('02f-participant-savings', async ({ page }) => {
+    const errors = collectBrowserErrors(page)
+    await openParticipantDashboard(page, '/dashboard?tab=savings')
+    await page.getByRole('spinbutton', { name: /Netzpreis ohne ZEV/ }).fill('0.32')
+    await page.getByRole('button', { name: 'Ersparnis schätzen' }).click()
+    await expect(page.getByRole('rowheader', { name: 'Ohne ZEV' })).toBeVisible()
+    await expect(page.getByRole('rowheader', { name: 'ZEV mit 10 Prozentpunkten mehr lokalem Strom' })).toBeVisible()
+    await screenshotFull(page, '02f-participant-savings')
+    expect(errors).toEqual([])
   })
 
   test('03-participants', async ({ page }) => {

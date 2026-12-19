@@ -459,6 +459,7 @@ The planned mockup routes never shipped (§14).
 |---|---|---|---|---|
 | Dashboard | `frontend/src/pages/DashboardPage.tsx` with role views in `frontend/src/features/dashboard/` and cards in `frontend/src/components/dashboard/` | `/dashboard` for active roles (Energy balance for ZEV roles), also `/` for participants | `queryKeys.metering.dashboardSummary({…})` and `queryKeys.metering.hourlyProfile(…)` | Read-only. See [Dashboard](#dashboard). |
 | [Analysis](2026-12-analysis-page.md) | `frontend/src/features/analysis/AnalysisPanel.tsx` inside `DashboardViews` | `?tab=analysis` on Energy balance or Dashboard | `queryKeys.metering.analysis(zevId, …)` per scope, period and granularity | Read-only comparisons, recorded ZEV feed-in or personal source mix, heatmap and monthly trend |
+| [Savings](2026-12-participant-savings.md) | `SavingsPanel` inside `DashboardViews` | `/dashboard?tab=savings` with a live personal link | `queryKeys.metering.savings(userId, params)` | Read-only estimate on submit |
 | Reports | `frontend/src/pages/ReportsPage.tsx` | `/reports` (`/billing/statements` redirects here) | `queryKeys.invoices.annualReport(zevId, year)` and `['annualStatementExport', 'latest', zevId, year]` for the ZEV view | `ScopeGuard` wraps both views. The ZEV view shows `AnnualReportSection` with [section CSV downloads](2026-09-annual-zev-report.md#section-csv-downloads), the `downloadFinancialSummary` card and `AnnualStatementsExportCard`. The year selector is disabled during the tax download or while the ZIP job is queued or running. |
 | Participant statement | `frontend/src/features/reports/ParticipantYearDocuments.tsx` in `ReportsPage` | `/me/statement` and the participant view of `/reports` | `queryKeys.inbox.list('mine', { kinds: ['annual_statement', 'financial_summary'] })` | Read-only. The selected year and community determine which delivered documents the tabs display (§6.2). |
 | Invoices list | `frontend/src/pages/InvoicesPage.tsx` (`InvoicesContent` shared with Billing hub) | `/billing/invoices` | `queryKeys.invoices.periodOverview(...)` = `['invoices', 'period-overview', zevId, periodStart, periodEnd]` (`lib/api/queryKeys.ts`) | `generate/approve-all/send-all` invalidates period-overview |
@@ -469,7 +470,8 @@ Dashboard, Metering and invoice period URL state share `useBillingPeriodParams`
 (consumer policies are documented in the management-page reference §4.1).
 Dashboard accepts canonical period deep links. Community or interval changes
 reset to the current billing period on Balance / Overview and to the last 28
-closed Swiss days on Analysis. Managed period requests wait for the ZEV record.
+closed Swiss days on Analysis. Savings defaults to the previous billing period.
+Managed period requests wait for the ZEV record.
 Metering preserves custom and legacy ranges, and resolves the URL meter against
 the loaded current-scope list before querying it. Invoice URLs accept historical
 ranges from community start; their default remains the previous complete period
@@ -494,6 +496,10 @@ names the selected community and identifies viewers.
 shares the period and any participant filter between the default tab and
 [Analysis](2026-12-analysis-page.md). Analysis replaces the hour, day
 (default) or month resolution selector with a comparison filter.
+
+Savings shares the explicit period and offers only the account's own live
+participations, independent of the manager's filter. Both bodies suspend
+balance and hourly requests on Savings.
 
 - [`ManagementDashboardBody`](../../frontend/src/features/dashboard/ManagementDashboardBody.tsx)
   shows Energy balance. The five KPIs always cover the whole ZEV. Selecting

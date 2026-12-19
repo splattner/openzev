@@ -226,7 +226,8 @@ present. Dates must be real ISO calendar days with `from <= to`.
   scope or confirmed absence of a community clears it.
 - `DashboardPage` defaults to the current billing period on Balance / Overview.
   Analysis supplies a `BillingRange` fallback for 28 complete Swiss days ending yesterday.
-  Both tabs use the same explicit dates, no legacy reads or minimum range,
+  Savings defaults to the previous complete billing period.
+  All three tabs use the same explicit dates, no legacy reads or minimum range,
   `scopeChange: 'reset'`. Deep links are honoured on entry, reload and history
   navigation. A community/interval change resets to the active tab’s default and
   replaces the URL. The reset remains in effect until that URL update commits,

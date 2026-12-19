@@ -24,11 +24,13 @@ tabs are Balance and Analysis in Energy balance (`/dashboard`) or Overview
 and Analysis on the participant Dashboard (`/` or `/dashboard`).
 Choosing Analysis opens `/dashboard?tab=analysis` from both entry points so that
 switching from participant to manager does not lead to the manager's home page.
-`tab=analysis` activates the lazy `AnalysisPanel`. Other values select the default.
+`tab=analysis` activates the lazy `AnalysisPanel`. Accounts with a live personal
+link also see [Savings](2026-12-participant-savings.md) at `tab=savings`.
+Other values select the default.
 The active tab alone mounts its contents. The guarded `/analysis` alias replaces
 the URL with `/dashboard?tab=analysis`, retaining dates, comparison and fragment.
 
-Both tabs share explicit dates and the manager’s participant filter. The header
+Balance and Analysis share explicit dates and the manager’s participant filter. The header
 provides the scope note and community switch. Resolution applies only to Balance.
 For periods up to 100 days, reuse the dashboard summary’s period-specific
 participant list. This costs a summary request even on Analysis. Retain choices

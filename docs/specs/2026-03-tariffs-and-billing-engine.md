@@ -666,6 +666,13 @@ production, each in timestamp order. Each billable reading carries its stored
 resolution for dynamic price lookups (§4.4.3). The engine uses the returned
 tariff and band IDs to build line descriptions and persist the invoice.
 
+The [participant savings estimate](2026-12-participant-savings.md) uses
+`invoices.replay.consumption_replay` to resolve official purchases and
+`price_invoice` to price the recorded and hypothetical local share by month.
+Generation and replay share `pricing_inputs` for period-end VAT, rate resolution
+and tariff treatment. Replay bypasses persistence. The flat utility comparison and
+own-system figures stay in the statistics layer.
+
 Regeneration refuses partial replacement of an overlapping draft: the new period must contain the entire old period before any pricing or deletion.
 
 The engine runs **inside a single database transaction**.

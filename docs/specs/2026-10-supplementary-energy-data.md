@@ -724,6 +724,11 @@ state without actions.
 
 ### 7.3 Statistics surfaces
 
+- [Participant savings](2026-12-participant-savings.md) uses `gross_energy`
+  for the caller's own linked participation only. Apply §4.4 per month to
+  withhold the value of self-use when history is thin. The official draw,
+  allocation and ZEV comparison are independent of the connected source.
+
 - **The own-system card moved** to "My energy system" (`/my-energy`, SPEC-2026-live-energy-data §7.1):
   `components/dashboard/GrossEnergyCard.tsx` (production, consumption, import, export, self-consumption,
   the two rates, coverage and "based on data from … to …", a production-vs-export timeline, labelled
@@ -876,7 +881,7 @@ participant row and `MeteringPoint` gain `gross_energy: GrossEnergy | null` /
 All counts are targets for the implementing PRs and are updated to the real numbers when
 each lands.
 
-### Backend — foundation (PR 1: 59 tests)
+### Backend — foundation (63 tests including follow-ups)
 
 **`metering/test_supplementary_models.py`: `SupplementaryModelTests`** (15):
 
@@ -913,10 +918,11 @@ assignment, a later holder does not inherit the earlier holder's data, community
 excluded, back-to-back assignments merge, a gap stays a gap, a disconnected source still counts,
 several flagged meters summed, timeline buckets, no timeline unless asked.
 
-**`metering/test_supplementary_isolation.py`** (4): `SupplementaryIsolationTests` (2: no billing
-module mentions supplementary data; the scanned file list covers the known modules) and
-`InvoiceInvariantTests` (2: identical invoice amounts and items with and without supplementary
-data, and ingest never touches `MeterReading`).
+**`metering/test_supplementary_isolation.py`** (8). `SupplementaryIsolationTests`
+(5) covers the billing file list, supplementary and live import boundaries,
+and isolation of billing and quality checks from savings. `InvoiceInvariantTests`
+(3) covers identical invoice amounts and items with and without supplementary
+data, write-free savings replay and unchanged meter readings on ingest.
 
 **`backups/test_supplementary_backup.py`** (8): `SupplementaryArchiveTests` (3: the
 `supplementary` section holds the source before its readings, the credential travels as
