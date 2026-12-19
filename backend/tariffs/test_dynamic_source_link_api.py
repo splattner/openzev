@@ -20,6 +20,7 @@ from tariffs.dynamic.models import DynamicPricePoint, DynamicTariffSource
 from tariffs.models import BillingMode, EnergyType, Tariff, TariffCategory, TariffPeriod
 from testing import factories
 from testing.helpers import authenticate, make_user
+from testing.openapi import validate_json_response
 from zev.models import ZevAccessGrant
 
 pytestmark = pytest.mark.django_db
@@ -69,6 +70,9 @@ class TestPickingASourceThroughTheTariffApi:
             with CaptureQueriesContext(connection) as queries:
                 series = api_client.get(f"/api/v1/tariffs/tariffs/series/?zev_id={zev.pk}")
         assert listing.status_code == series.status_code == detail.status_code == 200
+        validate_json_response(listing)
+        validate_json_response(detail, path="/api/v1/tariffs/tariffs/{id}/")
+        validate_json_response(series)
         assert sum(DynamicPricePoint._meta.db_table in query["sql"] for query in queries) == 1
         listed = next(row for row in listing.data["results"] if row["name"] == "Local")
         version = next(item for item in series.data if item["name"] == "Local")["versions"][0]

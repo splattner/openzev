@@ -1,10 +1,19 @@
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
 from .models import Notification
 
 
+@extend_schema_field(str | float | None)
+class NotificationPayloadValue(serializers.JSONField):
+    pass
+
+
 class NotificationSerializer(serializers.ModelSerializer):
     zev_name = serializers.CharField(source="zev.name", read_only=True)
+    payload = serializers.DictField(
+        child=NotificationPayloadValue(), read_only=True, help_text="Event-specific fields exclude amounts and personal names.",
+    )
 
     class Meta:
         model = Notification

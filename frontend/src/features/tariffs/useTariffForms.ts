@@ -1,12 +1,12 @@
 import { z } from 'zod'
 import { todayBusinessIso } from '../../lib/dates'
-import type { InitialTariffPeriodInput, Tariff, TariffInput, TariffPeriod, TariffPeriodInput } from '../../types/api'
+import type { InitialTariffPeriodInput, Tariff, TariffBillingMode, TariffInput, TariffPeriod, TariffPeriodInput, TariffPeriodType } from '../../types/api'
 
 export type TariffFormValues = {
   name: string
-  category: TariffInput['category']
-  billing_mode: TariffInput['billing_mode']
-  energy_type: NonNullable<TariffInput['energy_type']>
+  category: Tariff['category']
+  billing_mode: TariffBillingMode
+  energy_type: Exclude<Tariff['energy_type'], '' | null>
   fixed_price_chf: string
   /** Create-only: the percentage of the one flat band a new tariff starts with. */
   initial_percentage: string
@@ -15,7 +15,7 @@ export type TariffFormValues = {
    * the form and written with the tariff. Their `tariff` is blank.
    */
   initial_periods: TariffPeriodFormValues[]
-  split_key: NonNullable<TariffInput['split_key']>
+  split_key: Tariff['split_key']
   valid_from: string
   valid_to: string
   notes: string
@@ -37,8 +37,8 @@ export type TariffFormValues = {
 export type TariffPeriodFormValues = {
   tariff: string
   /** The selected tariff's billing mode: decides `price_chf_per_kwh` vs `percentage` below. */
-  billing_mode: TariffInput['billing_mode']
-  period_type: TariffPeriodInput['period_type']
+  billing_mode: TariffBillingMode
+  period_type: TariffPeriodType
   label: string
   price_chf_per_kwh: string
   percentage: string
@@ -291,7 +291,7 @@ export function mapTariffFormValuesToInput(values: TariffFormValues, zevId: stri
     // Create-only (§5.5): sending it on update is rejected by the API, so it
     // is only ever included while creating a new percentage tariff.
     ...(values.is_new && values.billing_mode === 'percentage_of_energy'
-      ? { initial_percentage: values.initial_percentage || null }
+      ? { initial_percentage: values.initial_percentage }
       : {}),
     // Create-only, static energy tariff only (the API rejects it anywhere
     // else). Bands drafted before switching to another mode or to a fetched
@@ -325,7 +325,7 @@ export function mapTariffFormValuesToInput(values: TariffFormValues, zevId: stri
 
 export function mapTariffPeriodToFormValues(
   period: TariffPeriod,
-  billingMode: TariffInput['billing_mode'],
+  billingMode: TariffBillingMode,
 ): TariffPeriodFormValues {
   return {
     tariff: period.tariff,

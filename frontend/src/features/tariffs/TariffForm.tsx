@@ -8,7 +8,7 @@ import { useTranslation } from 'react-i18next'
 import { FormModalFooter } from '../../components/FormModalFooter'
 import { CivilDateInput } from '../../components/CivilDateInput'
 import type { ItemFieldErrors } from '../../lib/api/errors'
-import type { DynamicTariffSource, Tariff, TariffBillingMode, TariffInput, TariffPeriod } from '../../types/api'
+import type { DynamicTariffSource, Tariff, TariffBillingMode, TariffInput } from '../../types/api'
 import {
   dynamicSourceOptions,
   impliedEnergyType,
@@ -35,10 +35,7 @@ import {
 const SHARED_FEE_MODES: TariffBillingMode[] = ['shared_monthly_fee', 'shared_yearly_fee']
 
 type TariffFormProps = {
-  // Every caller actually passes a `TariffVersion` (the flattened `Tariff[]`
-  // lists upstream just don't say so) — `periods` is read to decide whether
-  // switching this version to a dynamic source is currently possible.
-  initialTariff?: Tariff & { periods?: TariffPeriod[] }
+  initialTariff?: Tariff
   selectedZevId: string
   isPending?: boolean
   /** A failure that belongs to no field: shown in the form, not only as a toast. */

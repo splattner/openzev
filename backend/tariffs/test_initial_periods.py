@@ -13,6 +13,7 @@ from tariffs.dynamic.models import DynamicTariffSource
 from tariffs.models import BillingMode, EnergyType, PeriodType, Tariff, TariffCategory, TariffPeriod
 from testing import factories
 from testing.helpers import authenticate as auth
+from testing.openapi import json_request_validator, validate_json_response
 from zev.models import ZevAccessGrant, ZevAccessRole
 
 pytestmark = pytest.mark.django_db
@@ -55,9 +56,12 @@ def nothing_written():
 def test_one_request_creates_the_tariff_and_its_bands(owner_client):
     client, zev = owner_client
 
-    response = post(client, zev, initial_periods=[HT, NT])
+    body = payload(zev, initial_periods=[HT, NT])
+    response = client.post(URL, body, format="json")
 
     assert response.status_code == 201, response.data
+    json_request_validator(URL).validate(body)
+    validate_json_response(response)
     tariff = Tariff.objects.get(pk=response.data["id"])
     bands = {band.label: band for band in tariff.periods.all()}
     assert set(bands) == {"HT", "NT"}
@@ -152,6 +156,7 @@ def test_an_empty_list_is_rejected(owner_client):
     client, zev = owner_client
 
     response = post(client, zev, initial_periods=[])
+    assert not json_request_validator(URL).is_valid(payload(zev, initial_periods=[]))
 
     assert response.status_code == 400
     assert "initial_periods" in response.data
@@ -213,16 +218,22 @@ def test_initial_periods_are_rejected_on_update(owner_client, method):
 
     assert response.status_code == 400
     assert "initial_periods" in response.data
+    validator = json_request_validator(URL + "{id}/", method)
+    assert not validator.is_valid(body)
+    assert not validator.is_valid({**payload(zev), "initial_percentage": "42.00"})
+    validator.validate(payload(zev))
     assert not tariff.periods.exists()
 
 
 def test_percentage_creation_still_takes_initial_percentage_and_logs_no_band_event(owner_client):
     client, zev = owner_client
 
-    response = post(
-        client, zev, billing_mode=BillingMode.PERCENTAGE_OF_ENERGY, energy_type=EnergyType.LOCAL,
+    body = payload(
+        zev, billing_mode=BillingMode.PERCENTAGE_OF_ENERGY, energy_type=EnergyType.LOCAL,
         initial_percentage="42.00",
     )
+    response = client.post(URL, body, format="json")
+    json_request_validator(URL).validate(body)
 
     assert response.status_code == 201, response.data
     assert Tariff.objects.get(pk=response.data["id"]).periods.count() == 1

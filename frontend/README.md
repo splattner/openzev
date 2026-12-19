@@ -59,14 +59,14 @@ update that volume.
 - `src/lib/` — shared utilities, API client and date helpers
 - `src/i18n/locales/` — translation files (all user-facing text must go
   through i18n; never hardcode UI strings)
-- `src/types/api.ts` — API contract types (keep in sync with the backend
-  serializers)
+- `src/types/api.ts` — API types, including aliases to generated declarations
 - `tests/` — unit tests
 - `screenshots/` — Playwright configuration used by `npm run screenshots`
 
 ## Conventions
 
 - Prefer small, targeted changes; preserve existing style and naming.
-- Update `src/types/api.ts` when backend response shapes change.
+- [Regenerate the contract](../CONTRIBUTING.md#api-contract-snapshot) when a
+  covered endpoint changes. Maintain other API types in `src/types/api.ts`.
 - When changing API behavior, update backend tests and frontend consumers
   together.

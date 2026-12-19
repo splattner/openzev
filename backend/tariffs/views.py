@@ -4,6 +4,8 @@ import logging
 from uuid import uuid4
 
 from django.core.exceptions import ValidationError as DjangoValidationError
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, OpenApiResponse, extend_schema, extend_schema_view
 from rest_framework import viewsets, status
 from rest_framework.decorators import action
 from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError as DRFValidationError
@@ -16,6 +18,7 @@ from django.db.models.functions import Coalesce
 from django.utils import timezone
 from django.utils.dateparse import parse_date
 from accounts.permissions import HasZevAccess
+from config.pagination import ContractPageNumberPagination
 from zev import access
 from allocation.validity import period_window
 from .display_pricing import build_tariff_display_summaries
@@ -47,6 +50,8 @@ from .serializers import (
     TariffPeriodSerializer,
     TariffProgressionQuerySerializer,
     TariffSerializer,
+    TariffSeriesSerializer,
+    TariffUpdateSerializer,
     apply_tariff_changes,
 )
 from .series import active_version, find_gaps, plan_new_version, series_key, sort_versions
@@ -60,6 +65,7 @@ from audit.services import record_audit_event
 # Every audit event in this module is a tariff event; bind the category once.
 _record_tariff_event = partial(record_audit_event, action_category=AuditActionCategory.TARIFF)
 logger = logging.getLogger(__name__)
+ZEV_FILTER = OpenApiParameter("zev_id", OpenApiTypes.UUID, description="Filter results to one ZEV.")
 
 
 def _source_busy_response():
@@ -198,6 +204,7 @@ def _copy_or_replace_periods(source, target, periods_data) -> None:
 
 
 class _TariffWriteViewSet(TariffErrorResponseMixin, AuditedUpdateMixin, ZevScopedQuerySetMixin, viewsets.ModelViewSet):
+    pagination_class = ContractPageNumberPagination
     permission_classes = [IsAuthenticated, HasZevAccess]
 
     def _lock_for_write(self, instance=None, *, data=None):
@@ -242,8 +249,17 @@ class _TariffWriteViewSet(TariffErrorResponseMixin, AuditedUpdateMixin, ZevScope
         return Response(serializer.data)
 
 
+@extend_schema(parameters=[ZEV_FILTER], methods=["GET", "PUT", "PATCH", "DELETE"])
+@extend_schema_view(
+    update=extend_schema(request=TariffUpdateSerializer),
+    partial_update=extend_schema(request=TariffUpdateSerializer),
+)
 class TariffViewSet(_TariffWriteViewSet):
+    """Tariff versions with the same name in one ZEV form a series."""
+
+
     tariff_error_statuses = {"progression": (404, 422)}
+    queryset = Tariff.objects.none()  # Model for OpenAPI. get_queryset scopes each request.
     serializer_class = TariffSerializer
     zev_lookup = "zev"
     participant_path = None
@@ -339,7 +355,10 @@ class TariffViewSet(_TariffWriteViewSet):
     # affordances: grouping them for display, and editing the timeline without
     # hand-computing end dates.
 
-    @action(detail=False, methods=['get'], url_path='series')
+    @extend_schema(responses={200: OpenApiResponse(
+        TariffSeriesSerializer(many=True), description="Unpaginated. Each version includes its bands.",
+    )})
+    @action(detail=False, methods=['get'], url_path='series', pagination_class=None)
     def list_series(self, request):
         """Tariffs grouped into series, newest version first, with gaps flagged."""
         today = timezone.localdate()
@@ -643,7 +662,12 @@ class TariffViewSet(_TariffWriteViewSet):
         return Response(TariffSerializer(source, context={'request': request}).data)
 
 
+@extend_schema(parameters=[ZEV_FILTER], methods=["GET", "PUT", "PATCH", "DELETE"])
 class TariffPeriodViewSet(_TariffWriteViewSet):
+    """Each band belongs to one tariff version. Times use the local clock."""
+
+
+    queryset = TariffPeriod.objects.none()  # Model for OpenAPI. get_queryset scopes each request.
     serializer_class = TariffPeriodSerializer
     zev_lookup = "tariff__zev"
     participant_path = None

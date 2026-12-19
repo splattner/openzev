@@ -60,6 +60,7 @@ This directory captures key architectural decisions for OpenZEV.
 - [0054: Scrape counters where the work runs](0054-workload-metrics.md)
 
 - [0055: Connect to the addresses checked for each outbound request](0055-connect-to-checked-outbound-addresses.md)
+- [0056: Generate the API contract from DRF](0056-generate-api-contract-from-drf.md)
 
 ## Conventions
 

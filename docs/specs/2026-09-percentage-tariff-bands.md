@@ -224,9 +224,9 @@ returns one dict per band of the tariff, in `Meta.ordering`:
 ### 5.7 Frontend
 
 **Types (`frontend/src/types/api.ts`)**:
-- `TariffPeriod.price_chf_per_kwh: string | null`, and new `percentage?: string | null`.
+- `TariffPeriod` always includes `price_chf_per_kwh: string | null` and `percentage: string | null`.
 - `TariffPeriodInput`: `price_chf_per_kwh?: string | null`, `percentage?: string | null`.
-- `Tariff.percentage` and `TariffVersionInput.percentage` removed. `TariffInput.percentage` is replaced by `initial_percentage?: string | null`.
+- `Tariff.percentage` and `TariffVersionInput.percentage` removed. `TariffInput.percentage` is replaced by `initial_percentage?: string`.
 
 **Tariff form (`TariffForm.tsx`, `useTariffForms.ts`)**: in percentage mode
 the percentage input is shown **only when creating**, labelled "Initial

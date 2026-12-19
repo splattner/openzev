@@ -1,15 +1,43 @@
 from decimal import Decimal
 
 from django.conf import settings
+from drf_spectacular.utils import extend_schema_field
 from rest_framework import serializers
 
-from invoices.models import Credit
+from invoices.models import Credit, CreditStatus, InvoiceStatus
 
 from .models import DeliveredDocument, DocumentKind
 
 
+UPLOAD_AUDIENCES = [("all", "Current participants"), ("selected", "Named participants")]
+
+
 def _chf(value) -> str:
     return f"{Decimal(value):.2f}"
+
+
+class InvoiceFiguresSerializer(serializers.Serializer):
+    status = serializers.ChoiceField(choices=InvoiceStatus.choices)
+    due_date = serializers.DateField(allow_null=True)
+    total_chf = serializers.CharField()
+    credit_applied_chf = serializers.CharField()
+    amount_due_chf = serializers.CharField()
+    paid_chf = serializers.CharField()
+    outstanding_chf = serializers.CharField()
+    open_data_impact_count = serializers.IntegerField(min_value=0)
+
+
+class CreditApplicationFiguresSerializer(serializers.Serializer):
+    invoice_number = serializers.CharField()
+    amount_chf = serializers.CharField()
+
+
+class CreditFiguresSerializer(serializers.Serializer):
+    amount_chf = serializers.CharField()
+    remaining_chf = serializers.CharField()
+    status = serializers.ChoiceField(choices=CreditStatus.choices)
+    source_invoice_number = serializers.CharField(allow_null=True)
+    applied_to = CreditApplicationFiguresSerializer(many=True)
 
 
 class DeliveredDocumentListSerializer(serializers.ListSerializer):
@@ -25,7 +53,10 @@ class DeliveredDocumentSerializer(serializers.ModelSerializer):
     zev_name = serializers.CharField(source="zev.name", read_only=True)
     participant_name = serializers.SerializerMethodField()
     delivered_by_name = serializers.SerializerMethodField()
-    invoice_status = serializers.CharField(source="invoice.status", read_only=True, default=None)
+    invoice_status = serializers.ChoiceField(
+        choices=InvoiceStatus.choices, source="invoice.status", read_only=True, default=None, allow_null=True,
+        help_text="Current status, including cancellation after delivery.",
+    )
     invoice_figures = serializers.SerializerMethodField()
     credit_figures = serializers.SerializerMethodField()
 
@@ -58,9 +89,9 @@ class DeliveredDocumentSerializer(serializers.ModelSerializer):
             .select_related("source_invoice").prefetch_related("applications__invoice").first()
         )
 
+    @extend_schema_field(InvoiceFiguresSerializer(allow_null=True))
     def get_invoice_figures(self, obj):
-        """What the participant needs to see of an invoice that is live and so not in the file:
-        what it comes to and where it stands. Read from the invoice, never stored in the row."""
+        """Read current invoice figures independently of the delivered PDF."""
         invoice = obj.invoice
         if invoice is None:
             return None
@@ -77,6 +108,7 @@ class DeliveredDocumentSerializer(serializers.ModelSerializer):
             "open_data_impact_count": getattr(obj, "open_data_impacts", 0) or 0,
         }
 
+    @extend_schema_field(CreditFiguresSerializer(allow_null=True))
     def get_credit_figures(self, obj):
         if obj.kind != DocumentKind.CREDIT_NOTE:
             return None
@@ -94,51 +126,49 @@ class DeliveredDocumentSerializer(serializers.ModelSerializer):
             ],
         }
 
-    def get_participant_name(self, obj):
+    def get_participant_name(self, obj) -> str | None:
         return obj.participant.display_name if obj.participant_id else None
 
-    def get_delivered_by_name(self, obj):
+    def get_delivered_by_name(self, obj) -> str | None:
         user = obj.delivered_by
         return (user.get_full_name() or user.username) if user else None
 
 
 class DeliverContractSerializer(serializers.Serializer):
-    """A stored contract version, or a participant whose latest issued version is meant."""
+    """Send exactly one of `contract_issue` and `participant`."""
+
+    selector_fields = ("contract_issue", "participant")
 
     contract_issue = serializers.UUIDField(required=False)
     participant = serializers.UUIDField(required=False)
     notify = serializers.BooleanField(default=False)
 
     def validate(self, attrs):
-        if ("contract_issue" in attrs) == ("participant" in attrs):
+        if len(attrs.keys() & self.selector_fields) != 1:
             raise serializers.ValidationError("Give exactly one of contract_issue and participant.")
         return attrs
 
 
 class DeliveryResultSerializer(serializers.Serializer):
-    """The response of every write that delivers documents (spec §5.2)."""
-
     batch_id = serializers.UUIDField()
     delivered = serializers.IntegerField()
     without_account = serializers.IntegerField()
-    # Emails queued, and recipients skipped for want of an address; both 0 unless ``notify`` was set.
-    emailed = serializers.IntegerField()
-    without_email = serializers.IntegerField()
+    emailed = serializers.IntegerField(help_text="Emails queued. Zero unless `notify` is true.")
+    without_email = serializers.IntegerField(help_text="Recipients skipped for lack of email. Zero unless `notify` is true.")
     documents = DeliveredDocumentSerializer(many=True)
 
 
 class UploadDocumentSerializer(serializers.Serializer):
-    """An operator document for the whole ZEV or a chosen few (spec §5.2).
-
-    The file is judged by its content, never by its name or the client's
-    content type: it has to start with the PDF magic bytes.
-    """
-
     zev = serializers.UUIDField()
     title = serializers.CharField(max_length=200)
-    file = serializers.FileField(allow_empty_file=True)
-    audience = serializers.ChoiceField(choices=["all", "selected"], default="all")
-    participant_ids = serializers.ListField(child=serializers.UUIDField(), required=False, allow_empty=True)
+    file = serializers.FileField(
+        allow_empty_file=True, help_text="PDF starting with `%PDF-`, within the server's upload size limit.",
+    )
+    audience = serializers.ChoiceField(choices=UPLOAD_AUDIENCES, default="all")
+    participant_ids = serializers.ListField(
+        child=serializers.UUIDField(), required=False, allow_empty=True,
+        help_text="For `audience=selected`, send at least one participant ID.",
+    )
     notify = serializers.BooleanField(default=False)
 
     def validate_title(self, value):
@@ -153,6 +183,7 @@ class UploadDocumentSerializer(serializers.Serializer):
             raise serializers.ValidationError("The file is empty.")
         if value.size > limit:
             raise serializers.ValidationError(f"The file is larger than {limit // (1024 * 1024)} MiB.")
+        # The filename and MIME type come from the client. Check the file signature instead.
         head = value.read(5)
         value.seek(0)
         if head != b"%PDF-":
@@ -166,10 +197,10 @@ class UploadDocumentSerializer(serializers.Serializer):
 
 
 class IssueSerializer(serializers.Serializer):
-    """Shared by the three issue endpoints; ``year`` and ``participant_ids`` apply where meaningful."""
-
     zev = serializers.UUIDField()
-    participant_ids = serializers.ListField(child=serializers.UUIDField(), required=False, allow_empty=False)
+    participant_ids = serializers.ListField(
+        child=serializers.UUIDField(), required=False, allow_empty=False, min_length=1,
+    )
     notify = serializers.BooleanField(default=False)
 
 

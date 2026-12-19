@@ -21,6 +21,7 @@ from tariffs.models import BillingMode, EnergyType, PeriodType, Tariff, TariffCa
 from tariffs.periods import average_percentage, resolve_band
 from testing import factories
 from testing.helpers import authenticate as auth
+from testing.openapi import json_request_validator, validate_json_response
 
 pytestmark = pytest.mark.django_db
 
@@ -160,6 +161,15 @@ def test_a_band_can_be_created_on_a_percentage_tariff(owner_client):
     assert response.status_code == 201, response.data
     assert response.data["percentage"] == "60.00"
     assert response.data["price_chf_per_kwh"] is None
+
+    validate_json_response(response)
+    path = "/api/v1/tariffs/periods/{id}/"
+    update = {"percentage": "65.00"}
+    json_request_validator(path, "patch").validate(update)
+    updated = client.patch(f"/api/v1/tariffs/periods/{response.data['id']}/", update, format="json")
+    assert updated.status_code == 200, updated.data
+    validate_json_response(updated, path=path)
+    assert updated.data["percentage"] == "65.00"
 
 
 def test_the_flat_beside_timed_rule_applies_to_percentage_tariffs(owner_client):

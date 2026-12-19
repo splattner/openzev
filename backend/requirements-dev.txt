@@ -10,4 +10,6 @@ pytest==9.2.0
 pytest-cov==7.1.0
 pytest-django==4.14.0
 pytest-xdist==3.9.0
+rfc3339-validator==0.1.4
+rfc3986-validator==0.1.1
 ruff==0.17.8

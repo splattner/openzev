@@ -1,0 +1,3095 @@
+openapi: 3.1.0
+info:
+  title: OpenZEV API
+  version: 1.0.0
+  description: OpenZEV API contract for participant documents, notifications, and
+    tariff management.
+paths:
+  /api/v1/inbox/documents/:
+    get:
+      operationId: inbox_documents_list
+      description: List documents delivered to you or visible through your ZEV grants.
+      parameters:
+      - in: query
+        name: include_superseded
+        schema:
+          type: boolean
+          default: true
+      - in: query
+        name: include_withdrawn
+        schema:
+          type: boolean
+          default: false
+        description: Only for management access.
+      - in: query
+        name: kind
+        schema:
+          type: array
+          items:
+            type: string
+            enum:
+            - annual_statement
+            - contract
+            - credit_note
+            - financial_summary
+            - invoice
+            - operator
+            - tariff_overview
+        description: Repeatable. Also accepts comma-separated values.
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - in: query
+        name: participant_id
+        schema:
+          type: string
+          format: uuid
+      - in: query
+        name: year
+        schema:
+          type: integer
+        description: Period start year, or delivery year if there is no period.
+      - in: query
+        name: zev_id
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - inbox
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedDeliveredDocumentList'
+          description: ''
+    post:
+      operationId: inbox_documents_create
+      description: |-
+        Deliver one operator document to the whole ZEV or to chosen participants.
+
+        Recipients are fixed at delivery.
+      tags:
+      - inbox
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/UploadDocumentRequest'
+        required: true
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryResult'
+          description: Delivery created.
+  /api/v1/inbox/documents/{id}/:
+    get:
+      operationId: inbox_documents_retrieve
+      description: Invoice and credit figures reflect the current balance. The delivered
+        PDF stays unchanged.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this delivered document.
+        required: true
+      - in: query
+        name: zev_id
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - inbox
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveredDocument'
+          description: ''
+  /api/v1/inbox/documents/{id}/file/:
+    get:
+      operationId: inbox_documents_file_retrieve
+      description: Download the delivered PDF.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this delivered document.
+        required: true
+      - in: query
+        name: zev_id
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - inbox
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+              required: true
+            Cache-Control:
+              schema:
+                type: string
+              required: true
+            X-Content-Type-Options:
+              schema:
+                type: string
+              required: true
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+          description: ''
+  /api/v1/inbox/documents/{id}/withdraw/:
+    post:
+      operationId: inbox_documents_withdraw_create
+      description: Withdraw an operator document without deleting its record or PDF.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this delivered document.
+        required: true
+      - in: query
+        name: zev_id
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - inbox
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveredDocument'
+          description: ''
+  /api/v1/inbox/documents/deliver-contract/:
+    post:
+      operationId: inbox_documents_deliver_contract_create
+      description: Deliver the participant's latest issued contract. A stale version
+        returns 409.
+      tags:
+      - inbox
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeliverContractRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/DeliverContractRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/DeliverContractRequest'
+        required: true
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryResult'
+          description: Existing delivery returned.
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryResult'
+          description: Delivery created.
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StaleContract'
+          description: The requested contract version is outdated.
+  /api/v1/inbox/issue/annual-statement/:
+    post:
+      operationId: inbox_issue_annual_statement_create
+      description: Issue annual statements for the selected year.
+      tags:
+      - inbox
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IssueYearRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/IssueYearRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/IssueYearRequest'
+        required: true
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryResult'
+          description: Delivery created.
+  /api/v1/inbox/issue/financial-summary/:
+    post:
+      operationId: inbox_issue_financial_summary_create
+      description: Issue financial summaries for the selected year.
+      tags:
+      - inbox
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IssueYearRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/IssueYearRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/IssueYearRequest'
+        required: true
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryResult'
+          description: Delivery created.
+  /api/v1/inbox/issue/tariff-overview/:
+    post:
+      operationId: inbox_issue_tariff_overview_create
+      description: Issue the current tariff overview to current participants or to
+        the specified recipients.
+      tags:
+      - inbox
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/IssueRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/IssueRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/IssueRequest'
+        required: true
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeliveryResult'
+          description: Delivery created.
+  /api/v1/notifications/:
+    get:
+      operationId: notifications_list
+      description: The caller's notifications, newest first.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - in: query
+        name: unread
+        schema:
+          type: boolean
+          default: false
+      - in: query
+        name: zev
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - notifications
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedNotificationList'
+          description: ''
+  /api/v1/notifications/{id}/read/:
+    post:
+      operationId: notifications_read_create
+      description: Mark a visible notification as read and return it.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        required: true
+      - in: query
+        name: zev
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - notifications
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+          description: ''
+  /api/v1/notifications/read-all/:
+    post:
+      operationId: notifications_read_all_create
+      description: Mark the caller's visible unread notifications as read.
+      parameters:
+      - in: query
+        name: zev
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - notifications
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationsReadAll'
+          description: Number of notifications marked as read.
+  /api/v1/notifications/unread-count/:
+    get:
+      operationId: notifications_unread_count_retrieve
+      description: Count the caller's visible unread notifications.
+      parameters:
+      - in: query
+        name: zev
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - notifications
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotificationUnreadCount'
+          description: ''
+  /api/v1/tariffs/imports/vse/apply/:
+    post:
+      operationId: tariffs_imports_vse_apply_create
+      description: Create the tariffs the user selected in the preview.
+      tags:
+      - tariffs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VseTariffImportApplyRequestRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/VseTariffImportApplyRequestRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/VseTariffImportApplyRequestRequest'
+        required: true
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VseTariffImportResult'
+          description: Import finished without creating tariffs.
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VseTariffImportResult'
+          description: Import created one or more tariffs.
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '409':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+  /api/v1/tariffs/imports/vse/preview/:
+    post:
+      operationId: tariffs_imports_vse_preview_create
+      description: Fetch the operator's document and report what importing it would
+        do.
+      tags:
+      - tariffs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VseTariffImportPreviewRequestRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/VseTariffImportPreviewRequestRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/VseTariffImportPreviewRequestRequest'
+        required: true
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/VseTariffImportPreview'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+  /api/v1/tariffs/periods/:
+    get:
+      operationId: tariffs_periods_list
+      description: Each band belongs to one tariff version. Times use the local clock.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - in: query
+        name: zev_id
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - tariffs
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedTariffPeriodList'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+    post:
+      operationId: tariffs_periods_create
+      description: Each band belongs to one tariff version. Times use the local clock.
+      tags:
+      - tariffs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TariffPeriodRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TariffPeriodRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TariffPeriodRequest'
+        required: true
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffPeriod'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+  /api/v1/tariffs/periods/{id}/:
+    get:
+      operationId: tariffs_periods_retrieve
+      description: Each band belongs to one tariff version. Times use the local clock.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this tariff period.
+        required: true
+      - in: query
+        name: zev_id
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - tariffs
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffPeriod'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+    put:
+      operationId: tariffs_periods_update
+      description: Each band belongs to one tariff version. Times use the local clock.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this tariff period.
+        required: true
+      - in: query
+        name: zev_id
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - tariffs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TariffPeriodRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TariffPeriodRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TariffPeriodRequest'
+        required: true
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffPeriod'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+    patch:
+      operationId: tariffs_periods_partial_update
+      description: Each band belongs to one tariff version. Times use the local clock.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this tariff period.
+        required: true
+      - in: query
+        name: zev_id
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - tariffs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedTariffPeriodRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedTariffPeriodRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedTariffPeriodRequest'
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffPeriod'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+    delete:
+      operationId: tariffs_periods_destroy
+      description: Each band belongs to one tariff version. Times use the local clock.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this tariff period.
+        required: true
+      - in: query
+        name: zev_id
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - tariffs
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '204':
+          description: No response body
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+  /api/v1/tariffs/tariffs/:
+    get:
+      operationId: tariffs_tariffs_list
+      description: Tariff versions with the same name in one ZEV form a series.
+      parameters:
+      - name: page
+        required: false
+        in: query
+        description: A page number within the paginated result set.
+        schema:
+          type: integer
+      - in: query
+        name: zev_id
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - tariffs
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaginatedTariffList'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+    post:
+      operationId: tariffs_tariffs_create
+      description: Tariff versions with the same name in one ZEV form a series.
+      tags:
+      - tariffs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TariffRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TariffRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TariffRequest'
+        required: true
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '201':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tariff'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+  /api/v1/tariffs/tariffs/{id}/:
+    get:
+      operationId: tariffs_tariffs_retrieve
+      description: Tariff versions with the same name in one ZEV form a series.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this tariff.
+        required: true
+      - in: query
+        name: zev_id
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - tariffs
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tariff'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+    put:
+      operationId: tariffs_tariffs_update
+      description: Tariff versions with the same name in one ZEV form a series.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this tariff.
+        required: true
+      - in: query
+        name: zev_id
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - tariffs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/TariffUpdateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/TariffUpdateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/TariffUpdateRequest'
+        required: true
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tariff'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+    patch:
+      operationId: tariffs_tariffs_partial_update
+      description: Tariff versions with the same name in one ZEV form a series.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this tariff.
+        required: true
+      - in: query
+        name: zev_id
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - tariffs
+      requestBody:
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PatchedTariffUpdateRequest'
+          application/x-www-form-urlencoded:
+            schema:
+              $ref: '#/components/schemas/PatchedTariffUpdateRequest'
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/PatchedTariffUpdateRequest'
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tariff'
+          description: ''
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+    delete:
+      operationId: tariffs_tariffs_destroy
+      description: Tariff versions with the same name in one ZEV form a series.
+      parameters:
+      - in: path
+        name: id
+        schema:
+          type: string
+          format: uuid
+        description: A UUID string identifying this tariff.
+        required: true
+      - in: query
+        name: zev_id
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - tariffs
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '204':
+          description: No response body
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '404':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+  /api/v1/tariffs/tariffs/series/:
+    get:
+      operationId: tariffs_tariffs_series_retrieve
+      description: Tariffs grouped into series, newest version first, with gaps flagged.
+      parameters:
+      - in: query
+        name: zev_id
+        schema:
+          type: string
+          format: uuid
+        description: Filter results to one ZEV.
+      tags:
+      - tariffs
+      security:
+      - CookieJwtAuth: []
+      - ApiKeyAuth: []
+      responses:
+        '200':
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/TariffSeries'
+          description: Unpaginated. Each version includes its bands.
+        '400':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '401':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+        '403':
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TariffErrorResponse'
+          description: ''
+components:
+  schemas:
+    BillingModeEnum:
+      enum:
+      - energy
+      - percentage_of_energy
+      - monthly_fee
+      - yearly_fee
+      - per_metering_point_monthly_fee
+      - per_metering_point_yearly_fee
+      - shared_monthly_fee
+      - shared_yearly_fee
+      type: string
+      description: |-
+        * `energy` - By energy
+        * `percentage_of_energy` - Percentage of energy tariffs
+        * `monthly_fee` - Monthly fee
+        * `yearly_fee` - Yearly fee
+        * `per_metering_point_monthly_fee` - Per metering point monthly fee
+        * `per_metering_point_yearly_fee` - Per metering point yearly fee
+        * `shared_monthly_fee` - Shared monthly fee (split across participants)
+        * `shared_yearly_fee` - Shared yearly fee (split across participants)
+    BlankEnum:
+      enum:
+      - ''
+    CreditApplicationFigures:
+      type: object
+      properties:
+        invoice_number:
+          type: string
+        amount_chf:
+          type: string
+      required:
+      - amount_chf
+      - invoice_number
+    CreditFigures:
+      type: object
+      properties:
+        amount_chf:
+          type: string
+        remaining_chf:
+          type: string
+        status:
+          $ref: '#/components/schemas/CreditStatus'
+        source_invoice_number:
+          type:
+          - string
+          - 'null'
+        applied_to:
+          type: array
+          items:
+            $ref: '#/components/schemas/CreditApplicationFigures'
+      required:
+      - amount_chf
+      - applied_to
+      - remaining_chf
+      - source_invoice_number
+      - status
+    CreditStatus:
+      enum:
+      - open
+      - used
+      - refunded
+      type: string
+      description: |-
+        * `open` - Open
+        * `used` - Used
+        * `refunded` - Refunded
+    DeliverContractRequest:
+      type: object
+      description: Send exactly one of `contract_issue` and `participant`.
+      properties:
+        contract_issue:
+          type: string
+          format: uuid
+        participant:
+          type: string
+          format: uuid
+        notify:
+          type: boolean
+          default: false
+      oneOf:
+      - required:
+        - contract_issue
+      - required:
+        - participant
+    DeliveredDocument:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        zev:
+          type: string
+          format: uuid
+          readOnly: true
+        zev_name:
+          type: string
+          readOnly: true
+        participant:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          readOnly: true
+        participant_name:
+          type:
+          - string
+          - 'null'
+          readOnly: true
+        kind:
+          allOf:
+          - $ref: '#/components/schemas/DocumentKind'
+          readOnly: true
+        title:
+          type: string
+          readOnly: true
+        document_number:
+          type: string
+          readOnly: true
+          default: ''
+        period_start:
+          type:
+          - string
+          - 'null'
+          format: date
+          readOnly: true
+        period_end:
+          type:
+          - string
+          - 'null'
+          format: date
+          readOnly: true
+        file_name:
+          type: string
+          readOnly: true
+        size_bytes:
+          type:
+          - integer
+          - 'null'
+          readOnly: true
+        sha256:
+          type: string
+          readOnly: true
+        delivered_at:
+          type: string
+          format: date-time
+          readOnly: true
+        delivered_by_name:
+          type:
+          - string
+          - 'null'
+          readOnly: true
+        superseded_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          readOnly: true
+        superseded_by:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          readOnly: true
+        withdrawn_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          readOnly: true
+        batch_id:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          readOnly: true
+        invoice:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          readOnly: true
+        invoice_status:
+          readOnly: true
+          description: |-
+            Current status, including cancellation after delivery.
+
+            * `draft` - Draft
+            * `approved` - Approved
+            * `sent` - Sent
+            * `paid` - Paid
+            * `cancelled` - Cancelled
+          oneOf:
+          - $ref: '#/components/schemas/InvoiceStatus'
+          - $ref: '#/components/schemas/NullEnum'
+        invoice_figures:
+          oneOf:
+          - $ref: '#/components/schemas/InvoiceFigures'
+          - type: 'null'
+          readOnly: true
+        credit_figures:
+          oneOf:
+          - $ref: '#/components/schemas/CreditFigures'
+          - type: 'null'
+          readOnly: true
+        contract_issue:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          readOnly: true
+      required:
+      - batch_id
+      - contract_issue
+      - credit_figures
+      - delivered_at
+      - delivered_by_name
+      - document_number
+      - file_name
+      - id
+      - invoice
+      - invoice_figures
+      - invoice_status
+      - kind
+      - participant
+      - participant_name
+      - period_end
+      - period_start
+      - sha256
+      - size_bytes
+      - superseded_at
+      - superseded_by
+      - title
+      - withdrawn_at
+      - zev
+      - zev_name
+    DeliveryResult:
+      type: object
+      properties:
+        batch_id:
+          type: string
+          format: uuid
+        delivered:
+          type: integer
+        without_account:
+          type: integer
+        emailed:
+          type: integer
+          description: Emails queued. Zero unless `notify` is true.
+        without_email:
+          type: integer
+          description: Recipients skipped for lack of email. Zero unless `notify`
+            is true.
+        documents:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeliveredDocument'
+      required:
+      - batch_id
+      - delivered
+      - documents
+      - emailed
+      - without_account
+      - without_email
+    DocumentKind:
+      enum:
+      - invoice
+      - contract
+      - annual_statement
+      - financial_summary
+      - tariff_overview
+      - credit_note
+      - operator
+      type: string
+      description: |-
+        * `invoice` - Invoice
+        * `contract` - Participation contract
+        * `annual_statement` - Annual statement
+        * `financial_summary` - Financial summary
+        * `tariff_overview` - Tariff overview
+        * `credit_note` - Credit note
+        * `operator` - Operator document
+    DynamicPriceCoverage:
+      enum:
+      - complete
+      - partial
+      - unavailable
+      type: string
+      description: |-
+        * `complete` - complete
+        * `partial` - partial
+        * `unavailable` - unavailable
+    DynamicPriceSummary:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/DynamicPriceCoverage'
+        average_chf_per_kwh:
+          type:
+          - string
+          - 'null'
+        reference_from:
+          type:
+          - string
+          - 'null'
+          format: date
+        reference_to:
+          type:
+          - string
+          - 'null'
+          format: date
+        quarter:
+          type:
+          - string
+          - 'null'
+          description: Zurich quarter for statutory premium tariffs, e.g. 2027-Q1.
+        premium_chf_per_kwh:
+          type:
+          - string
+          - 'null'
+          description: Quarterly premium included in the average.
+      required:
+      - average_chf_per_kwh
+      - premium_chf_per_kwh
+      - quarter
+      - reference_from
+      - reference_to
+      - status
+    EnergyTypeEnum:
+      enum:
+      - local
+      - grid
+      - feed_in
+      type: string
+      description: |-
+        * `local` - Local (Solar/ZEV)
+        * `grid` - Grid (Netzstrom)
+        * `feed_in` - Feed-in (Einspeisung)
+    FeedInPricingModeEnum:
+      enum:
+      - floor
+      - statutory_premium
+      type: string
+      description: |-
+        * `floor` - Contractual floor
+        * `statutory_premium` - Statutory quarterly premium
+    FeedInRoleEnum:
+      enum:
+      - base
+      - add_on
+      type: string
+      description: |-
+        * `base` - Base remuneration
+        * `add_on` - Add-on
+    InitialTariffPeriod:
+      type: object
+      description: 'A band sent along with a new tariff: same fields, no tariff or
+        id.'
+      properties:
+        period_type:
+          $ref: '#/components/schemas/PeriodTypeEnum'
+        label:
+          type: string
+          description: Name for this band, e.g. 'Peak'. Only used for period type
+            'band'.
+          maxLength: 60
+        price_chf_per_kwh:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,5})?$
+          description: Price in CHF per kWh. Required on a band of an energy tariff,
+            and must be null on a percentage-of-energy tariff.
+        percentage:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          description: Percentage of all grid energy tariffs used as the effective
+            price. Only for percentage-of-energy tariffs.
+        time_from:
+          type:
+          - string
+          - 'null'
+          description: Start of this period (HH:MM)
+          pattern: ^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?$
+        time_to:
+          type:
+          - string
+          - 'null'
+          description: End of this period (HH:MM)
+          pattern: ^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?$
+        weekdays:
+          type: string
+          description: Comma-separated weekday numbers 0-6 (Mon-Sun). Leave blank
+            for all days.
+          maxLength: 20
+        months:
+          type: string
+          description: Comma-separated month numbers 1-12. Leave blank for all months.
+          maxLength: 40
+      required:
+      - period_type
+      - label
+      - price_chf_per_kwh
+      - percentage
+      - time_from
+      - time_to
+      - weekdays
+      - months
+    InitialTariffPeriodRequest:
+      type: object
+      description: 'A band sent along with a new tariff: same fields, no tariff or
+        id.'
+      properties:
+        period_type:
+          $ref: '#/components/schemas/PeriodTypeEnum'
+        label:
+          type: string
+          description: Name for this band, e.g. 'Peak'. Only used for period type
+            'band'.
+          maxLength: 60
+        price_chf_per_kwh:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,5})?$
+          description: Price in CHF per kWh. Required on a band of an energy tariff,
+            and must be null on a percentage-of-energy tariff.
+        percentage:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          description: Percentage of all grid energy tariffs used as the effective
+            price. Only for percentage-of-energy tariffs.
+        time_from:
+          type:
+          - string
+          - 'null'
+          description: Start of this period (HH:MM)
+          pattern: ^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?$
+        time_to:
+          type:
+          - string
+          - 'null'
+          description: End of this period (HH:MM)
+          pattern: ^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?$
+        weekdays:
+          type: string
+          description: Comma-separated weekday numbers 0-6 (Mon-Sun). Leave blank
+            for all days.
+          maxLength: 20
+        months:
+          type: string
+          description: Comma-separated month numbers 1-12. Leave blank for all months.
+          maxLength: 40
+    InvoiceFigures:
+      type: object
+      properties:
+        status:
+          $ref: '#/components/schemas/InvoiceStatus'
+        due_date:
+          type:
+          - string
+          - 'null'
+          format: date
+        total_chf:
+          type: string
+        credit_applied_chf:
+          type: string
+        amount_due_chf:
+          type: string
+        paid_chf:
+          type: string
+        outstanding_chf:
+          type: string
+        open_data_impact_count:
+          type: integer
+          minimum: 0
+      required:
+      - amount_due_chf
+      - credit_applied_chf
+      - due_date
+      - open_data_impact_count
+      - outstanding_chf
+      - paid_chf
+      - status
+      - total_chf
+    InvoiceStatus:
+      enum:
+      - draft
+      - approved
+      - sent
+      - paid
+      - cancelled
+      type: string
+      description: |-
+        * `draft` - Draft
+        * `approved` - Approved
+        * `sent` - Sent
+        * `paid` - Paid
+        * `cancelled` - Cancelled
+    IssueRequest:
+      type: object
+      properties:
+        zev:
+          type: string
+          format: uuid
+        participant_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          minItems: 1
+        notify:
+          type: boolean
+          default: false
+      required:
+      - zev
+    IssueYearRequest:
+      type: object
+      properties:
+        zev:
+          type: string
+          format: uuid
+        participant_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          minItems: 1
+        notify:
+          type: boolean
+          default: false
+        year:
+          type: integer
+          maximum: 9998
+          minimum: 1900
+      required:
+      - year
+      - zev
+    Notification:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        type:
+          type: string
+          readOnly: true
+          description: A key of notifications.registry.EVENTS.
+        audience:
+          allOf:
+          - $ref: '#/components/schemas/NotificationAudience'
+          readOnly: true
+        zev:
+          type: string
+          format: uuid
+          readOnly: true
+        zev_name:
+          type: string
+          readOnly: true
+        payload:
+          type: object
+          additionalProperties:
+            oneOf:
+            - type: string
+            - type: number
+              format: double
+            - type: 'null'
+          readOnly: true
+          description: Event-specific fields exclude amounts and personal names.
+        target_type:
+          type: string
+          readOnly: true
+        target_id:
+          type: string
+          readOnly: true
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        read_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+          readOnly: true
+      required:
+      - audience
+      - created_at
+      - id
+      - payload
+      - read_at
+      - target_id
+      - target_type
+      - type
+      - zev
+      - zev_name
+    NotificationAudience:
+      enum:
+      - manager
+      - participant
+      type: string
+      description: |-
+        * `manager` - Manager
+        * `participant` - Participant
+    NotificationUnreadCount:
+      type: object
+      properties:
+        count:
+          type: integer
+          minimum: 0
+      required:
+      - count
+    NotificationsReadAll:
+      type: object
+      properties:
+        updated:
+          type: integer
+          minimum: 0
+      required:
+      - updated
+    NullEnum:
+      type: 'null'
+    PaginatedDeliveredDocumentList:
+      type: object
+      required:
+      - count
+      - results
+      - next
+      - previous
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type:
+          - string
+          - 'null'
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type:
+          - string
+          - 'null'
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/DeliveredDocument'
+    PaginatedNotificationList:
+      type: object
+      required:
+      - count
+      - results
+      - next
+      - previous
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type:
+          - string
+          - 'null'
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type:
+          - string
+          - 'null'
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Notification'
+    PaginatedTariffList:
+      type: object
+      required:
+      - count
+      - results
+      - next
+      - previous
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type:
+          - string
+          - 'null'
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type:
+          - string
+          - 'null'
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/Tariff'
+    PaginatedTariffPeriodList:
+      type: object
+      required:
+      - count
+      - results
+      - next
+      - previous
+      properties:
+        count:
+          type: integer
+          example: 123
+        next:
+          type:
+          - string
+          - 'null'
+          format: uri
+          example: http://api.example.org/accounts/?page=4
+        previous:
+          type:
+          - string
+          - 'null'
+          format: uri
+          example: http://api.example.org/accounts/?page=2
+        results:
+          type: array
+          items:
+            $ref: '#/components/schemas/TariffPeriod'
+    PatchedTariffPeriodRequest:
+      type: object
+      properties:
+        period_type:
+          $ref: '#/components/schemas/PeriodTypeEnum'
+        label:
+          type: string
+          description: Name for this band, e.g. 'Peak'. Only used for period type
+            'band'.
+          maxLength: 60
+        price_chf_per_kwh:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,5})?$
+          description: Price in CHF per kWh. Required on a band of an energy tariff,
+            and must be null on a percentage-of-energy tariff.
+        percentage:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          description: Percentage of all grid energy tariffs used as the effective
+            price. Only for percentage-of-energy tariffs.
+        time_from:
+          type:
+          - string
+          - 'null'
+          description: Start of this period (HH:MM)
+          pattern: ^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?$
+        time_to:
+          type:
+          - string
+          - 'null'
+          description: End of this period (HH:MM)
+          pattern: ^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?$
+        weekdays:
+          type: string
+          description: Comma-separated weekday numbers 0-6 (Mon-Sun). Leave blank
+            for all days.
+          maxLength: 20
+        months:
+          type: string
+          description: Comma-separated month numbers 1-12. Leave blank for all months.
+          maxLength: 40
+        tariff:
+          type: string
+          format: uuid
+    PatchedTariffUpdateRequest:
+      type: object
+      description: Update a tariff without replacing its bands.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        category:
+          $ref: '#/components/schemas/TariffCategory'
+        billing_mode:
+          $ref: '#/components/schemas/BillingModeEnum'
+        energy_type:
+          oneOf:
+          - $ref: '#/components/schemas/EnergyTypeEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        fixed_price_chf:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        split_key:
+          $ref: '#/components/schemas/SplitKeyEnum'
+        valid_from:
+          type: string
+          format: date
+        valid_to:
+          type:
+          - string
+          - 'null'
+          format: date
+        notes:
+          type: string
+        feed_in_pricing_mode:
+          $ref: '#/components/schemas/FeedInPricingModeEnum'
+        feed_in_settlement_confirmed:
+          type: boolean
+          description: The grid operator pays the ZEV by agreement, all plants share
+            the premium terms, and the agreed allocation pays each producer only once.
+            Reconfirm on every premium tariff write, including edits that omit the
+            pricing mode.
+        feed_in_role:
+          $ref: '#/components/schemas/FeedInRoleEnum'
+        minimum_price_chf_per_kwh:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,5})?$
+          description: Contractual floor or statutory minimum, according to the feed-in
+            pricing mode.
+        zev:
+          type: string
+          format: uuid
+        dynamic_source:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: Price series this tariff is billed from.
+        rmp_source:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: Quarterly reference price for the feed-in premium.
+      not:
+        anyOf:
+        - required:
+          - initial_periods
+        - required:
+          - initial_percentage
+    PercentageBaseSummary:
+      type: object
+      properties:
+        price_chf_per_kwh:
+          type:
+          - string
+          - 'null'
+        dynamic_status:
+          oneOf:
+          - $ref: '#/components/schemas/DynamicPriceCoverage'
+          - $ref: '#/components/schemas/NullEnum'
+        reference_date:
+          type: string
+          format: date
+      required:
+      - dynamic_status
+      - price_chf_per_kwh
+      - reference_date
+    PeriodTypeEnum:
+      enum:
+      - flat
+      - high
+      - low
+      - band
+      type: string
+      description: |-
+        * `flat` - Flat rate (all hours)
+        * `high` - High tariff (HT)
+        * `low` - Low tariff (NT)
+        * `band` - Time band
+    SourceComponentEnum:
+      enum:
+      - base
+      - energy
+      type: string
+      description: |-
+        * `base` - Base price (Grundpreis)
+        * `energy` - Energy price (Arbeitspreis)
+    SplitKeyEnum:
+      enum:
+      - equal
+      - weight
+      type: string
+      description: |-
+        * `equal` - Equal (headcount)
+        * `weight` - Weight
+    StaleContract:
+      type: object
+      properties:
+        detail:
+          type: string
+      required:
+      - detail
+    Tariff:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        periods:
+          type: array
+          items:
+            $ref: '#/components/schemas/TariffPeriod'
+          readOnly: true
+        dynamic_price_summary:
+          oneOf:
+          - $ref: '#/components/schemas/DynamicPriceSummary'
+          - type: 'null'
+          readOnly: true
+        percentage_base_summary:
+          oneOf:
+          - $ref: '#/components/schemas/PercentageBaseSummary'
+          - type: 'null'
+          readOnly: true
+        name:
+          type: string
+          maxLength: 200
+        category:
+          $ref: '#/components/schemas/TariffCategory'
+        billing_mode:
+          $ref: '#/components/schemas/BillingModeEnum'
+        energy_type:
+          oneOf:
+          - $ref: '#/components/schemas/EnergyTypeEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        fixed_price_chf:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        split_key:
+          $ref: '#/components/schemas/SplitKeyEnum'
+        valid_from:
+          type: string
+          format: date
+        valid_to:
+          type:
+          - string
+          - 'null'
+          format: date
+        notes:
+          type: string
+        source_component:
+          readOnly: true
+          oneOf:
+          - $ref: '#/components/schemas/SourceComponentEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+        source_series_name:
+          type: string
+          readOnly: true
+          description: The operator's own name for this component, before the name
+            suffix.
+        feed_in_pricing_mode:
+          $ref: '#/components/schemas/FeedInPricingModeEnum'
+        feed_in_settlement_confirmed:
+          type: boolean
+          description: The grid operator pays the ZEV by agreement, all plants share
+            the premium terms, and the agreed allocation pays each producer only once.
+            Reconfirm on every premium tariff write, including edits that omit the
+            pricing mode.
+        feed_in_role:
+          $ref: '#/components/schemas/FeedInRoleEnum'
+        minimum_price_chf_per_kwh:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,5})?$
+          description: Contractual floor or statutory minimum, according to the feed-in
+            pricing mode.
+        created_at:
+          type: string
+          format: date-time
+          readOnly: true
+        updated_at:
+          type: string
+          format: date-time
+          readOnly: true
+        zev:
+          type: string
+          format: uuid
+        dynamic_source:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: Price series this tariff is billed from.
+        rmp_source:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: Quarterly reference price for the feed-in premium.
+      required:
+      - id
+      - periods
+      - dynamic_price_summary
+      - percentage_base_summary
+      - name
+      - category
+      - billing_mode
+      - energy_type
+      - fixed_price_chf
+      - split_key
+      - valid_from
+      - valid_to
+      - notes
+      - source_component
+      - source_series_name
+      - feed_in_pricing_mode
+      - feed_in_settlement_confirmed
+      - feed_in_role
+      - minimum_price_chf_per_kwh
+      - created_at
+      - updated_at
+      - zev
+      - dynamic_source
+      - rmp_source
+    TariffCategory:
+      enum:
+      - energy
+      - grid_fees
+      - levies
+      - metering
+      type: string
+      description: |-
+        * `energy` - Energy
+        * `grid_fees` - Grid Fees
+        * `levies` - Levies
+        * `metering` - Metering Tariff
+    TariffError:
+      type: object
+      properties:
+        code:
+          type: string
+        field:
+          type:
+          - string
+          - 'null'
+        path:
+          type: array
+          items: {}
+        params:
+          type: object
+          additionalProperties: {}
+        message:
+          type: string
+      required:
+      - code
+      - field
+      - message
+      - params
+      - path
+    TariffErrorResponse:
+      type: object
+      description: Legacy DRF field/message properties remain alongside validation_errors.
+      properties:
+        detail:
+          description: Legacy non-field messages.
+        validation_errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/TariffError'
+      required:
+      - validation_errors
+    TariffGap:
+      type: object
+      properties:
+        start:
+          type: string
+          format: date
+        end:
+          type: string
+          format: date
+      required:
+      - end
+      - start
+    TariffPeriod:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+          readOnly: true
+        period_type:
+          $ref: '#/components/schemas/PeriodTypeEnum'
+        label:
+          type: string
+          description: Name for this band, e.g. 'Peak'. Only used for period type
+            'band'.
+          maxLength: 60
+        price_chf_per_kwh:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,5})?$
+          description: Price in CHF per kWh. Required on a band of an energy tariff,
+            and must be null on a percentage-of-energy tariff.
+        percentage:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          description: Percentage of all grid energy tariffs used as the effective
+            price. Only for percentage-of-energy tariffs.
+        time_from:
+          type:
+          - string
+          - 'null'
+          description: Start of this period (HH:MM)
+          pattern: ^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?$
+        time_to:
+          type:
+          - string
+          - 'null'
+          description: End of this period (HH:MM)
+          pattern: ^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?$
+        weekdays:
+          type: string
+          description: Comma-separated weekday numbers 0-6 (Mon-Sun). Leave blank
+            for all days.
+          maxLength: 20
+        months:
+          type: string
+          description: Comma-separated month numbers 1-12. Leave blank for all months.
+          maxLength: 40
+        tariff:
+          type: string
+          format: uuid
+      required:
+      - id
+      - period_type
+      - label
+      - price_chf_per_kwh
+      - percentage
+      - time_from
+      - time_to
+      - weekdays
+      - months
+      - tariff
+    TariffPeriodRequest:
+      type: object
+      properties:
+        period_type:
+          $ref: '#/components/schemas/PeriodTypeEnum'
+        label:
+          type: string
+          description: Name for this band, e.g. 'Peak'. Only used for period type
+            'band'.
+          maxLength: 60
+        price_chf_per_kwh:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,5})?$
+          description: Price in CHF per kWh. Required on a band of an energy tariff,
+            and must be null on a percentage-of-energy tariff.
+        percentage:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          description: Percentage of all grid energy tariffs used as the effective
+            price. Only for percentage-of-energy tariffs.
+        time_from:
+          type:
+          - string
+          - 'null'
+          description: Start of this period (HH:MM)
+          pattern: ^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?$
+        time_to:
+          type:
+          - string
+          - 'null'
+          description: End of this period (HH:MM)
+          pattern: ^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?$
+        weekdays:
+          type: string
+          description: Comma-separated weekday numbers 0-6 (Mon-Sun). Leave blank
+            for all days.
+          maxLength: 20
+        months:
+          type: string
+          description: Comma-separated month numbers 1-12. Leave blank for all months.
+          maxLength: 40
+        tariff:
+          type: string
+          format: uuid
+      required:
+      - tariff
+    TariffRequest:
+      type: object
+      properties:
+        initial_percentage:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          writeOnly: true
+          description: Create one flat band. Only valid for `percentage_of_energy`
+            tariffs.
+        initial_periods:
+          type: array
+          items:
+            $ref: '#/components/schemas/InitialTariffPeriodRequest'
+          writeOnly: true
+          description: Initial bands for static energy tariffs only. Band errors follow
+            the input order.
+          minItems: 1
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        category:
+          $ref: '#/components/schemas/TariffCategory'
+        billing_mode:
+          $ref: '#/components/schemas/BillingModeEnum'
+        energy_type:
+          oneOf:
+          - $ref: '#/components/schemas/EnergyTypeEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        fixed_price_chf:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        split_key:
+          $ref: '#/components/schemas/SplitKeyEnum'
+        valid_from:
+          type: string
+          format: date
+        valid_to:
+          type:
+          - string
+          - 'null'
+          format: date
+        notes:
+          type: string
+        feed_in_pricing_mode:
+          $ref: '#/components/schemas/FeedInPricingModeEnum'
+        feed_in_settlement_confirmed:
+          type: boolean
+          description: The grid operator pays the ZEV by agreement, all plants share
+            the premium terms, and the agreed allocation pays each producer only once.
+            Reconfirm on every premium tariff write, including edits that omit the
+            pricing mode.
+        feed_in_role:
+          $ref: '#/components/schemas/FeedInRoleEnum'
+        minimum_price_chf_per_kwh:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,5})?$
+          description: Contractual floor or statutory minimum, according to the feed-in
+            pricing mode.
+        zev:
+          type: string
+          format: uuid
+        dynamic_source:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: Price series this tariff is billed from.
+        rmp_source:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: Quarterly reference price for the feed-in premium.
+      required:
+      - name
+      - valid_from
+      - zev
+    TariffSeries:
+      type: object
+      properties:
+        zev:
+          type: string
+          format: uuid
+        name:
+          type: string
+        category:
+          $ref: '#/components/schemas/TariffCategory'
+        billing_mode:
+          $ref: '#/components/schemas/BillingModeEnum'
+        energy_type:
+          oneOf:
+          - $ref: '#/components/schemas/EnergyTypeEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        version_count:
+          type: integer
+        active_version_id:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: Null when no version covers today.
+        gaps:
+          type: array
+          items:
+            $ref: '#/components/schemas/TariffGap'
+        versions:
+          type: array
+          items:
+            $ref: '#/components/schemas/Tariff'
+      required:
+      - active_version_id
+      - billing_mode
+      - category
+      - energy_type
+      - gaps
+      - name
+      - version_count
+      - versions
+      - zev
+    TariffUpdateRequest:
+      type: object
+      description: Update a tariff without replacing its bands.
+      properties:
+        name:
+          type: string
+          minLength: 1
+          maxLength: 200
+        category:
+          $ref: '#/components/schemas/TariffCategory'
+        billing_mode:
+          $ref: '#/components/schemas/BillingModeEnum'
+        energy_type:
+          oneOf:
+          - $ref: '#/components/schemas/EnergyTypeEnum'
+          - $ref: '#/components/schemas/BlankEnum'
+          - $ref: '#/components/schemas/NullEnum'
+        fixed_price_chf:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        split_key:
+          $ref: '#/components/schemas/SplitKeyEnum'
+        valid_from:
+          type: string
+          format: date
+        valid_to:
+          type:
+          - string
+          - 'null'
+          format: date
+        notes:
+          type: string
+        feed_in_pricing_mode:
+          $ref: '#/components/schemas/FeedInPricingModeEnum'
+        feed_in_settlement_confirmed:
+          type: boolean
+          description: The grid operator pays the ZEV by agreement, all plants share
+            the premium terms, and the agreed allocation pays each producer only once.
+            Reconfirm on every premium tariff write, including edits that omit the
+            pricing mode.
+        feed_in_role:
+          $ref: '#/components/schemas/FeedInRoleEnum'
+        minimum_price_chf_per_kwh:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,5})?$
+          description: Contractual floor or statutory minimum, according to the feed-in
+            pricing mode.
+        zev:
+          type: string
+          format: uuid
+        dynamic_source:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: Price series this tariff is billed from.
+        rmp_source:
+          type:
+          - string
+          - 'null'
+          format: uuid
+          description: Quarterly reference price for the feed-in premium.
+      required:
+      - name
+      - valid_from
+      - zev
+      not:
+        anyOf:
+        - required:
+          - initial_periods
+        - required:
+          - initial_percentage
+    UiNotice:
+      type: object
+      properties:
+        code:
+          type: string
+        params:
+          type: object
+          additionalProperties: {}
+      required:
+      - code
+      - params
+    UploadAudience:
+      enum:
+      - all
+      - selected
+      type: string
+      description: |-
+        * `all` - Current participants
+        * `selected` - Named participants
+    UploadDocumentRequest:
+      type: object
+      properties:
+        zev:
+          type: string
+          format: uuid
+        title:
+          type: string
+          minLength: 1
+          maxLength: 200
+        file:
+          type: string
+          format: binary
+          description: PDF starting with `%PDF-`, within the server's upload size
+            limit.
+        audience:
+          allOf:
+          - $ref: '#/components/schemas/UploadAudience'
+          default: all
+        participant_ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+          description: For `audience=selected`, send at least one participant ID.
+        notify:
+          type: boolean
+          default: false
+      required:
+      - file
+      - title
+      - zev
+    VseTariffCandidate:
+      type: object
+      properties:
+        key:
+          type: string
+        name:
+          type: string
+        category:
+          $ref: '#/components/schemas/TariffCategory'
+        billing_mode:
+          type: string
+        billing_mode_options:
+          type: array
+          items:
+            type: string
+        energy_type:
+          type:
+          - string
+          - 'null'
+        fixed_price_chf:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        valid_from:
+          type: string
+          format: date
+        valid_to:
+          type:
+          - string
+          - 'null'
+          format: date
+        notes:
+          type: string
+        periods:
+          type: array
+          items:
+            $ref: '#/components/schemas/VseTariffPeriodPreview'
+        source_tariff_name:
+          type: string
+        source_tariff_type:
+          type: string
+        source_customer_type:
+          type: string
+        source_voltage_level:
+          type:
+          - integer
+          - 'null'
+        standard_basegroup:
+          type: boolean
+        dynamic_url:
+          type: string
+        series_name:
+          type: string
+        status:
+          $ref: '#/components/schemas/VseTariffCandidateStatus'
+        detail:
+          type: string
+        detail_diagnostic:
+          oneOf:
+          - $ref: '#/components/schemas/UiNotice'
+          - type: 'null'
+          readOnly: true
+        warnings:
+          type: array
+          items:
+            type: string
+        warning_diagnostics:
+          type: array
+          items:
+            oneOf:
+            - $ref: '#/components/schemas/UiNotice'
+            - type: 'null'
+            readOnly: true
+          readOnly: true
+        recommended:
+          type: boolean
+        effective_valid_to:
+          type:
+          - string
+          - 'null'
+          format: date
+      required:
+      - billing_mode
+      - billing_mode_options
+      - category
+      - detail
+      - detail_diagnostic
+      - dynamic_url
+      - effective_valid_to
+      - energy_type
+      - fixed_price_chf
+      - key
+      - name
+      - notes
+      - periods
+      - recommended
+      - series_name
+      - source_customer_type
+      - source_tariff_name
+      - source_tariff_type
+      - source_voltage_level
+      - standard_basegroup
+      - status
+      - valid_from
+      - valid_to
+      - warning_diagnostics
+      - warnings
+    VseTariffCandidateStatus:
+      enum:
+      - new
+      - new_version
+      - duplicate
+      - conflict
+      - unsupported
+      type: string
+      description: |-
+        * `new` - New tariff
+        * `new_version` - New version
+        * `duplicate` - Duplicate
+        * `conflict` - Conflict
+        * `unsupported` - Unsupported
+    VseTariffImportAppliedError:
+      type: object
+      properties:
+        name:
+          type: string
+        error:
+          type: string
+        error_diagnostic:
+          oneOf:
+          - $ref: '#/components/schemas/UiNotice'
+          - type: 'null'
+          readOnly: true
+      required:
+      - error
+      - error_diagnostic
+      - name
+    VseTariffImportApplyRequestRequest:
+      type: object
+      properties:
+        zev:
+          type: string
+          format: uuid
+        url:
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 500
+          - type: string
+            maxLength: 0
+        selections:
+          type: array
+          items:
+            $ref: '#/components/schemas/VseTariffImportSelectionRequest'
+          minItems: 1
+        document_digest:
+          type: string
+          minLength: 1
+          maxLength: 64
+        remember_url:
+          type: boolean
+          default: true
+      required:
+      - document_digest
+      - selections
+      - zev
+    VseTariffImportCreated:
+      type: object
+      properties:
+        name:
+          type: string
+        category:
+          $ref: '#/components/schemas/TariffCategory'
+        billing_mode:
+          type: string
+        valid_from:
+          type: string
+          format: date
+        valid_to:
+          type:
+          - string
+          - 'null'
+          format: date
+        dynamic:
+          type: boolean
+        dynamic_source_warnings:
+          type: array
+          items:
+            type: string
+          readOnly: true
+        dynamic_source_warning_diagnostics:
+          type: array
+          items:
+            oneOf:
+            - $ref: '#/components/schemas/UiNotice'
+            - type: 'null'
+            readOnly: true
+          readOnly: true
+      required:
+      - billing_mode
+      - category
+      - dynamic
+      - dynamic_source_warning_diagnostics
+      - dynamic_source_warnings
+      - name
+      - valid_from
+      - valid_to
+    VseTariffImportError:
+      type: object
+      properties:
+        tariff:
+          type: string
+        error:
+          type: string
+        error_diagnostic:
+          oneOf:
+          - $ref: '#/components/schemas/UiNotice'
+          - type: 'null'
+          readOnly: true
+      required:
+      - error
+      - error_diagnostic
+      - tariff
+    VseTariffImportPreview:
+      type: object
+      properties:
+        dso_name:
+          type: string
+        dso_number:
+          type:
+          - integer
+          - 'null'
+        source_url:
+          type: string
+        document_digest:
+          type: string
+        candidates:
+          type: array
+          items:
+            $ref: '#/components/schemas/VseTariffCandidate'
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/VseTariffImportError'
+      required:
+      - candidates
+      - document_digest
+      - dso_name
+      - dso_number
+      - errors
+      - source_url
+    VseTariffImportPreviewRequestRequest:
+      type: object
+      properties:
+        zev:
+          type: string
+          format: uuid
+        url:
+          oneOf:
+          - type: string
+            format: uri
+            maxLength: 500
+          - type: string
+            maxLength: 0
+      required:
+      - zev
+    VseTariffImportResult:
+      type: object
+      properties:
+        created:
+          type: array
+          items:
+            $ref: '#/components/schemas/VseTariffImportCreated'
+        skipped:
+          type: array
+          items:
+            $ref: '#/components/schemas/VseTariffImportSkipped'
+        errors:
+          type: array
+          items:
+            $ref: '#/components/schemas/VseTariffImportAppliedError'
+      required:
+      - created
+      - errors
+      - skipped
+    VseTariffImportSelectionRequest:
+      type: object
+      description: 'One ticked row: which candidate, and how the user chose to bill
+        it.'
+      properties:
+        key:
+          type: string
+          minLength: 1
+          maxLength: 300
+        billing_mode:
+          type:
+          - string
+          - 'null'
+          minLength: 1
+          maxLength: 40
+        dynamic_tariff_name:
+          type: string
+          maxLength: 120
+      required:
+      - key
+    VseTariffImportSkipped:
+      type: object
+      properties:
+        name:
+          type: string
+        reason:
+          type: string
+        reason_diagnostic:
+          oneOf:
+          - $ref: '#/components/schemas/UiNotice'
+          - type: 'null'
+          readOnly: true
+      required:
+      - name
+      - reason
+      - reason_diagnostic
+    VseTariffPeriodPreview:
+      type: object
+      properties:
+        period_type:
+          $ref: '#/components/schemas/PeriodTypeEnum'
+        price_chf_per_kwh:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,5})?$
+        time_from:
+          type:
+          - string
+          - 'null'
+          pattern: ^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?$
+        time_to:
+          type:
+          - string
+          - 'null'
+          pattern: ^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,6})?)?$
+        weekdays:
+          type: string
+        months:
+          type: string
+      required:
+      - period_type
+      - price_chf_per_kwh
+      - time_from
+      - time_to
+      - weekdays
+      - months
+  securitySchemes:
+    ApiKeyAuth:
+      type: apiKey
+      in: header
+      name: Authorization
+      description: |-
+        A personal API key, created under Account → API Keys.
+
+        Send it as `Authorization: Api-Key ozv_<prefix>_<secret>`.
+
+        A key acts with its owner's permissions. Read-only keys are refused on any method other than GET, HEAD and OPTIONS. Endpoints under `/auth/` that mint a session, change how the owner signs in, or manage keys are closed to key authentication entirely.
+    CookieJwtAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: 'The browser session. The access token normally travels in the
+        `openzev_access` httpOnly cookie; the `Authorization: Bearer <token>` header
+        is accepted as well.'

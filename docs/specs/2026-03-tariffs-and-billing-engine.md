@@ -436,6 +436,17 @@ and the typed validity) built on the field set shared with the band form
 (`lib/api/errors.ts`) and hands `saveBandErrors` to the form, which marks the
 rejected rows and shows the messages beside the named fields when a row is opened.
 
+The [OpenAPI snapshot](../../backend/openapi.yaml) covers tariff and band CRUD
+and `GET /api/v1/tariffs/tariffs/series/`. Tariff and band lists always include
+nullable `next` and `previous` links. The unpaginated series response nests
+versions and their bands. Band times use local clock values without a UTC offset.
+
+The snapshot restricts `initial_periods` and `initial_percentage` to creation
+and requires a nonempty list when `initial_periods` is present. Django checks
+whether the billing mode and price source allow these fields. Every premium
+write requires `feed_in_settlement_confirmed: true`, even when an edit omits
+the pricing mode and the server uses the saved mode (§3.1.2).
+
 ### 3.2b Seasonal bands
 
 Winter/summer pricing is ordinary in Switzerland. A seasonal tariff is several
