@@ -81,7 +81,7 @@ def _get_authorised_zev(request, zev_id) -> tuple[Zev | None, Response | None]:
     """Fetch ``zev_id`` and confirm the caller may read it.
 
     Returns ``(zev, None)`` or ``(None, error response)``. Admins may read any
-    ZEV; everyone else only the ones they own.
+    ZEV. Managers and viewers can read their own communities.
     """
     try:
         zev = Zev.objects.get(pk=zev_id)
@@ -234,9 +234,8 @@ class FinancialSummaryView(APIView):
 class AnnualReportView(APIView):
     """A ZEV's year in figures: energy balance, monthly trend, participant savings.
 
-    Owner/admin only, JSON (it is drawn on the Reports page, not printed) —
-    see docs/specs/2026-09-annual-zev-report.md §5. Both parameters are
-    required: the report is about exactly one ZEV and one civil year.
+    Admins, managers and viewers can read the JSON for one ZEV and civil
+    year (docs/specs/2026-09-annual-zev-report.md §5).
     """
 
     permission_classes = [IsAuthenticated, HasZevAccess]

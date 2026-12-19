@@ -4503,6 +4503,11 @@ export const it = {
             documentsTitle: 'Documenti annuali',
             annualReport: {
                 title: 'Rapporto annuale {{year}}',
+                downloadCsv: {
+                    trend: 'Scarica i dati mensili in CSV',
+                    participants: 'Scarica i risparmi in CSV',
+                    uplift: 'Scarica il maggior ricavo in CSV',
+                },
                 error: 'Impossibile caricare il rapporto annuale.',
                 noData: 'Nessun dato di misura per il {{year}}',
                 noDataHint: 'Il rapporto annuale si basa sulle letture importate.',

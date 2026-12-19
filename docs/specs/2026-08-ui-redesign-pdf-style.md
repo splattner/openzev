@@ -698,7 +698,7 @@ Order: Dashboard → invoices list → participants → metering/imports → tar
 
 - `frontend/src/main.tsx` — imports generated `styles/tokens.css` + `styles/generatedTheme.ts` (forest ramp replaces sky `#f0f9ff … #0c4a6e`; the entrypoint itself stays hand-written).
 - `frontend/src/index.css` (since split into topic stylesheets under `frontend/src/styles/`, #1016) — full token sweep (§7.2): shell/sidebar/buttons/stat-card/page-stack/badge-*/inputs/modals/toasts/mobile-menu/impersonation-banner/login.
-- `ReportsPage.tsx` and `ParticipantYearDocuments.tsx` — participants see annual document tabs at `/me/statement` and `/reports`; managers get the annual report, the tax overview card, and the annual-statement ZIP card at `/reports`. `AppRoutes.tsx` guards both routes. Report labels live in all four locale files.
+- `ReportsPage.tsx` and `ParticipantYearDocuments.tsx` — participants see annual document tabs at `/me/statement` and `/reports`. The ZEV view at `/reports` shows the annual report with [section CSV downloads](2026-09-annual-zev-report.md#section-csv-downloads), the tax overview and the annual-statement ZIP.
 - `AnnualStatementsExportCard.tsx` — admin/owner ZIP preparation, polling, download, and recovery after reload or selection changes, on `/reports` (formerly the `/billing/statements` tab, now a redirect).
 - `frontend/src/components/DateLocaleProvider.tsx` — drop the MUI `LocalizationProvider`/`AdapterDayjs` half; Mantine `DatesProvider` only (Phase 2).
 - The five date-picker call sites (`ZevGeneralSettingsFields`, `AdminVatSettingsPage`, `TariffFormModal`, `MeteringAssignmentFormModal`, `TariffVersionModal`) — MUI `DatePicker` → Mantine `DatePickerInput` (Phase 2).

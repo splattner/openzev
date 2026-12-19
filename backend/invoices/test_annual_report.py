@@ -20,7 +20,10 @@ from allocation.errors import InvalidAllocationInputError
 from metering.models import MeterReading, ReadingDirection, ReadingResolution
 from testing.helpers import authenticate as auth, make_user
 from tariffs.models import TariffCategory
-from zev.models import AllocationMode, MeteringPoint, MeteringPointAssignment, MeteringPointType, Participant
+from zev.models import (
+    AllocationMode, MeteringPoint, MeteringPointAssignment, MeteringPointType,
+    Participant, PartyKind, ZevAccessGrant, ZevAccessRole,
+)
 
 from .annual_report import build_annual_report, compute_producer_uplift
 from .annual_statement import compute_savings
@@ -180,6 +183,20 @@ class AnnualReportContentTests(AnnualReportTestCase):
         producer = rows[str(self.producer.pk)]
         self.assertEqual(producer["produced_kwh"], 10.0)
         self.assertIsNone(producer["self_sufficiency_rate"])
+
+    def test_organisation_names_with_and_without_a_contact(self):
+        self.consumer.kind = PartyKind.ORGANISATION
+        self.consumer.organisation_name = "Müller AG"
+        self.consumer.save(update_fields=["kind", "organisation_name"])
+        company = Participant.objects.create(
+            zev=self.zev, kind=PartyKind.ORGANISATION, organisation_name="Soleil SA",
+            valid_from=date(2026, 1, 1),
+        )
+        self._invoice(company, (date(2026, 1, 1), date(2026, 1, 31)), ("1", "0.10"), ("1", "0.20"))
+
+        names = {row["participant_id"]: row["participant_name"] for row in self._report()["participants"]}
+        self.assertEqual(names[str(self.consumer.pk)], "Müller AG")
+        self.assertEqual(names[str(company.pk)], "Soleil SA")
 
     def test_participant_from_another_zev_keeps_their_name(self):
         # Historical/direct-DB assignments may reference a participant outside
@@ -414,6 +431,15 @@ class AnnualReportAccessTests(AnnualReportTestCase):
 
         self.assertEqual(resp.status_code, 200)
         self.assertTrue(resp.data["has_data"])
+
+    def test_viewer_can_only_read_the_granted_zev(self):
+        viewer = make_user("ar_viewer")
+        ZevAccessGrant.objects.create(zev=self.zev, user=viewer, role=ZevAccessRole.VIEWER)
+
+        granted = self._get(viewer, year=2026, zev_id=str(self.zev.pk))
+        self.assertEqual(granted.status_code, 200)
+        self.assertEqual(granted.data["participants"], self._report()["participants"])
+        self.assertEqual(self._get(viewer, year=2026, zev_id=str(self.other_zev.pk)).status_code, 403)
 
     def test_owner_cannot_read_another_owners_zev(self):
         resp = self._get(self.owner, year=2026, zev_id=str(self.other_zev.pk))
