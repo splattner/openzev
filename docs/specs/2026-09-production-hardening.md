@@ -65,6 +65,14 @@ copy-on-write. Loading the app opens no cache or broker connection and starts
 no thread, and `config/wsgi.py` closes any database connection before the fork
 (`config/test_worker_warmup.py`), so nothing is shared across it.
 
+### Frontend asset delivery
+
+All three nginx configurations use `docker/nginx-assets.conf`. JS, CSS and
+WOFF2 files matching Vite's eight-character fingerprint convention under
+`/assets/` are public and immutable for one year. Missing assets return 404.
+Only static JS and CSS negotiate gzip, keeping authenticated responses out
+of compression. SPA entry HTML and token routes revalidate with `no-cache`.
+
 ### Outbound HTTP for tariffs and OAuth
 
 Tariff downloads and OAuth token/userinfo calls share `config.net`'s direct
@@ -181,8 +189,10 @@ Regression coverage:
   PostgreSQL, debug fullstack and Celery on SQLite, three images as UID/GID 10001,
   immutable code/config, fresh and migrated media/PDF writes, buffered uploads,
   redirects/HSTS, and token-safe success/failure logs for canonical and mixed-case
-  token routes. Proxy checks cover connection refusal and a truncated body
-  after a 200 header. Both Python images start worker and beat as UID/GID
+  token routes. Each nginx variant checks compressed JS and CSS against their
+  original bytes, entry and asset cache headers, and 404s for missing assets
+  with and without a fingerprint. Proxy checks cover connection refusal and
+  a truncated body after a 200 header. Both Python images start worker and beat as UID/GID
   10001. A smoke-only task retries once and queues OAuth-token cleanup.
   A separate cleanup task checks that request context was cleared.
 

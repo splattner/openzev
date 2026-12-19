@@ -306,6 +306,9 @@ See [Privacy](14-admin-console.md#privacy) for the data shared with external ser
 - An address that can't be located (typo, incomplete, or simply not entered yet) is just left off the map — a note below it says how many buildings aren't shown. There's no manual pin-placement in this iteration.
 - Locating a building can take a short while after saving a new or changed building address, since it happens in the background — refresh the page if a just-added building hasn't appeared yet.
 
+If the map fails to load, you can still manage participants. Use **Retry** if
+available, or save your work and reload the page.
+
 ## Removing a Participant
 
 When someone leaves the community, **end their membership instead of deleting

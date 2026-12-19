@@ -2293,6 +2293,8 @@ export const en = {
                 empty: 'No building addresses could be located yet.',
                 notShown_one: '{{count}} building not shown (address could not be located).',
                 notShown_other: '{{count}} buildings not shown (addresses could not be located).',
+                loadFailed: 'Could not load the buildings.',
+                unavailable: 'The map is unavailable. Reload the page to try again.',
                 tilePrivacy: 'Your browser sends your IP address and the area shown on the map to {{host}}.',
                 popupParticipants: 'Participants:',
                 popupNoParticipants: 'No participant has meters here',
