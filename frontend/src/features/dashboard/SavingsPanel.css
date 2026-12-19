@@ -1,13 +1,83 @@
-.savings-values thead th:not(:first-child) {
+.savings-comparison thead th:not(:first-child) {
   text-align: right;
 }
 
-.savings-values tbody th {
-  text-align: left;
+.savings-comparison :is(th, td) {
+  vertical-align: middle;
+}
+
+.savings-comparison tbody tr:last-child th {
+  border-bottom-color: transparent;
+}
+
+.savings-comparison tbody tr:hover th {
+  background: var(--surface);
 }
 
 .savings-comparison {
   container-type: inline-size;
+}
+
+.savings-months .filter-bar {
+  align-items: center;
+  margin-bottom: var(--space-12);
+}
+
+.savings-months .table-scroll {
+  margin-inline: calc(-1 * var(--sheet-pad-inline));
+}
+
+.savings-comparison tr > :first-child {
+  padding-inline-start: var(--sheet-pad-inline);
+}
+
+.savings-comparison tr > :last-child {
+  padding-inline-end: var(--sheet-pad-inline);
+}
+
+.savings-months thead th {
+  border-radius: 0;
+}
+
+.savings-window {
+  display: block;
+  color: var(--text-body);
+  font-size: var(--font-size-12);
+  font-weight: 400;
+}
+
+.savings-change {
+  display: inline-block;
+  min-width: 10ch;
+  margin-inline-start: var(--space-8);
+  color: var(--text-body);
+  font-size: var(--font-size-13);
+}
+
+@container (max-width: 36rem) {
+  .savings-months .choice-filter {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+  }
+
+  .savings-months .choice-filter:has(:nth-child(4)) {
+    grid-template-columns: repeat(2, 1fr);
+  }
+
+  .savings-months :is(th, td) {
+    padding-inline: 0.25rem;
+  }
+
+  .savings-months tbody {
+    font-size: var(--font-size-13);
+  }
+
+  .savings-change {
+    display: block;
+    min-width: 0;
+    margin: 0;
+    font-size: var(--font-size-12);
+  }
 }
 
 @container (max-width: 46rem) {
@@ -28,6 +98,10 @@
 
   .page-stack .savings-values tbody tr {
     height: auto;
+  }
+
+  .savings-values tbody tr > :is(th, td) {
+    padding-inline: var(--sheet-pad-inline);
   }
 
   .page-stack .savings-values tbody th {

@@ -480,7 +480,8 @@ group. Analysis swaps resolution for a comparison filter and uses the descriptio
 `pages.analysis.community` and `pages.analysis.personal` respectively.
 Savings shares the explicit period and offers only the account's own live
 participations, independent of the manager's filter. Both bodies suspend
-balance and hourly requests on Savings.
+balance and hourly requests on Savings. The monthly disclosure uses a
+`ChoiceFilter` to switch measures in one table with a row per month.
 The following describes the default tab. Each body
 starts with the period selector and a resolution select (hour / day / month,
 default day) and shows a retryable notice when the summary fails. Summary KPIs
