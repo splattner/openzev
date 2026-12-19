@@ -31,6 +31,7 @@ from audit.models import AuditActionCategory
 from audit.services import record_audit_event
 from config.logging import Event
 from zev import access
+from zev.grid_operators import load_grid_operators
 from zev.models import Zev
 from zev.scoping import assert_zev_not_disabled
 
@@ -38,6 +39,7 @@ from .importers.planner import PlannedCandidate, Selection, apply_import, plan_i
 from .importers.remote import TariffFetchError, fetch_tariff_document
 from .errors import TariffErrorResponseMixin, error_detail, exception_detail
 from .importers.vse_json import ParsedDocument, TariffDocumentError, parse_document
+from .reference.elcom import standard_references
 from .serializers import (
     VseTariffImportApplyRequestSerializer,
     VseTariffImportPreviewRequestSerializer,
@@ -119,6 +121,7 @@ def _candidate_payload(planned: PlannedCandidate) -> dict:
         "source_customer_type": candidate.source_customer_type,
         "source_voltage_level": candidate.source_voltage_level,
         "standard_basegroup": candidate.standard_basegroup,
+        "unrestricted_rate": candidate.unrestricted_rate,
         "dynamic_url": candidate.dynamic_url,
         "status": planned.status,
         "detail": planned.detail,
@@ -131,6 +134,29 @@ def _candidate_payload(planned: PlannedCandidate) -> dict:
         "recommended": candidate.recommended and planned.is_applicable,
         "effective_valid_to": planned.effective_valid_to,
     }
+
+
+def _preview_references(zev: Zev, url: str, document: ParsedDocument):
+    references = standard_references(zev.grid_operator_elcom_id, zev.postal_code)
+    if not references:
+        return []
+    # VSE dsoNumber and ElCom IDs are unrelated. A registered direct URL
+    # can rule out the saved operator, but cannot establish a site match.
+    try:
+        providers = {
+            op["id"] for op in load_grid_operators()["operators"]
+            if op["tariff_url_is_direct"] and op["tariff_url"] == url
+        }
+    except (OSError, ValueError, KeyError, TypeError):
+        return []
+    if providers and zev.grid_operator_elcom_id not in providers:
+        return []
+    return [
+        ref for ref in references if any(
+            row.valid_from.year <= ref.year and (row.valid_to is None or ref.year <= row.valid_to.year)
+            for row in document.candidates
+        )
+    ]
 
 
 class VseTariffImportPreviewView(TariffErrorResponseMixin, APIView):
@@ -162,6 +188,7 @@ class VseTariffImportPreviewView(TariffErrorResponseMixin, APIView):
                 "source_url": url,
                 "document_digest": digest,
                 "candidates": [_candidate_payload(item) for item in planned],
+                "elcom_references": _preview_references(zev, url, document),
                 "errors": document.errors,
             }).data
         )

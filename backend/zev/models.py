@@ -76,10 +76,9 @@ class Zev(models.Model):
     start_date = models.DateField(default=timezone.localdate)
     zev_type = models.CharField(max_length=10, choices=ZevType.choices, default=ZevType.VZEV)
     # Postal code of the grid connection (not a participant's address — a ZEV
-    # has one ``grid_connection_point``, so one site postal code). Used only to
-    # look up a grid-operator suggestion from the ElCom register
-    # (``zev.grid_operators.grid_operators_for_postal_code``); never
-    # validated, since a ZEV with no resolvable operator must stay enterable.
+    # has one ``grid_connection_point``, so one site postal code). Used for
+    # ElCom operator suggestions and tariff comparisons. Never require
+    # a match, since sites outside the register must stay enterable.
     postal_code = models.CharField(max_length=10, blank=True)
     grid_operator = models.CharField(max_length=200, blank=True, help_text="Name of the VNB (Verteilnetzbetreiber)")
     # Set when the name was chosen from the official ElCom list, null when it

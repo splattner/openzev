@@ -2567,6 +2567,7 @@ export type VseTariffImportApplyInput = OpenApi.TariffsImportsVseApplyCreateData
 export type VseTariffImportPreview = OpenApi.TariffsImportsVsePreviewCreateResponse
 export type VseTariffImportResult = OpenApi.TariffsImportsVseApplyCreateResponse
 export type VseTariffImportSelection = VseTariffImportApplyInput['selections'][number]
+export type ElcomReference = VseTariffImportPreview['elcom_references'][number]
 export type VseTariffCandidate = VseTariffImportPreview['candidates'][number]
 export type VseTariffCandidateStatus = VseTariffCandidate['status']
 export type VseTariffPeriodPreview = VseTariffCandidate['periods'][number]

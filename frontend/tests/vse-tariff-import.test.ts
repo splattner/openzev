@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { api } from '../src/lib/api/client'
 import { applyVseTariffImport, previewVseTariffImport } from '../src/lib/api/tariffs'
+import { compareVseSelection } from '../src/features/tariffs/compareVseSelection'
 import {
     canChooseBillingMode,
     candidateYears,
@@ -39,6 +40,7 @@ function candidate(overrides: Partial<VseTariffCandidate> = {}): VseTariffCandid
         source_customer_type: 'Haushalte',
         source_voltage_level: 7,
         standard_basegroup: true,
+        unrestricted_rate: true,
         dynamic_url: '',
         series_name: 'Netznutzung Basis (Arbeitspreis)',
         status: 'new',
@@ -51,6 +53,96 @@ function candidate(overrides: Partial<VseTariffCandidate> = {}): VseTariffCandid
         ...overrides,
     }
 }
+
+describe('ElCom preview comparison', () => {
+    const reference = {
+        year: 2027, category: 'H4', annual_kwh: 4500, reference_rp_per_kwh: '28.617',
+        aidfee_rp_per_kwh: '2.300', charge_rp_per_kwh: '1.500',
+    }
+    const rate = (category: VseTariffCandidate['category'], price: string) => candidate({
+        key: category, category, periods: [{ ...candidate().periods[0], price_chf_per_kwh: price }],
+        standard_basegroup: category !== 'levies', recommended: category !== 'levies',
+    })
+    const energy = rate('energy', '0.11800')
+    const grid = rate('grid_fees', '0.13450')
+    const lowGrid = rate('grid_fees', '0.11150')
+    const regional = rate('levies', '0.01500')
+    const fee = candidate({
+        key: 'fee', energy_type: null, billing_mode: 'shared_monthly_fee', periods: [], fixed_price_chf: '7.00',
+    })
+    const compare = (rows: VseTariffCandidate[], selected = new Set(rows.map(row => row.key))) =>
+        compareVseSelection(reference, rows, selected)
+
+    it('shows the selected sum but checks the federal surcharge independently of regional charges', () => {
+        for (const [product, expected] of [[grid, false], [lowGrid, true]] as const) {
+            const rows = [energy, product, fee, regional]
+            expect(compare(rows, recommendedKeys(rows))).toMatchObject({
+                total: expected ? 24.817 : 27.117, fees: 1.867, possibleMissingLevy: expected,
+                coreBenchmark: 27.117, coreTotal: expected ? 24.817 : 27.117,
+            })
+            expect(compare(rows)).toMatchObject({
+                total: expected ? 26.317 : 28.617, shortfall: expected ? 2.3 : 0, possibleMissingLevy: expected,
+            })
+        }
+    })
+
+    it('does not blame the grid when the unticked regional charge equals the federal surcharge', () => {
+        const rows = [energy, grid, fee, rate('levies', '0.02300')]
+        expect(compareVseSelection({
+            ...reference, reference_rp_per_kwh: '29.417', charge_rp_per_kwh: '2.300',
+        }, rows, recommendedKeys(rows))).toMatchObject({ total: 27.117, possibleMissingLevy: false })
+    })
+
+    it('uses the published levy and an inclusive ±0.100 Rp. window', () => {
+        for (const [price, expected] of [['0.11250', true], ['0.11251', false], ['0.11050', true], ['0.11049', false]] as const) {
+            expect(compare([energy, rate('grid_fees', price), fee])?.possibleMissingLevy).toBe(expected)
+        }
+        const rows = [energy, lowGrid, fee]
+        expect(compareVseSelection({ ...reference, aidfee_rp_per_kwh: '2.000' }, rows, recommendedKeys(rows))
+            ?.possibleMissingLevy).toBe(false)
+    })
+
+    it('keeps incomplete or nonstandard selections neutral, including a missing base fee', () => {
+        for (const rows of [
+            [rate('grid_fees', '0.26317')], [rate('energy', '0.26317')], [rate('levies', '0.26317')],
+            [rate('levies', '0.00250'), fee], [energy, { ...lowGrid, standard_basegroup: false }, fee],
+            [energy, { ...lowGrid, warnings: ['omitted component'] }, fee],
+        ]) {
+            expect(compare(rows)).toMatchObject({ comparable: false, possibleMissingLevy: false, unitMismatch: false })
+        }
+        const rows = [energy, rate('grid_fees', '0.13017'), fee]
+        expect(compare(rows, new Set(['energy', 'grid_fees']))).toMatchObject({ total: 24.817, possibleMissingLevy: false })
+    })
+
+    it('checks a factor of 100 in either direction on one or both rates, leaving the fee alone', () => {
+        for (const [e, g] of [['11.80000', '0.13450'], ['0.11800', '0.00135'], ['11.80000', '13.45000'], ['0.00118', '0.00135']]) {
+            expect(compare([rate('energy', e), rate('grid_fees', g), fee])?.unitMismatch).toBe(true)
+        }
+        expect(compare([rate('energy', '1.18000'), rate('grid_fees', '1.34500'), fee])?.unitMismatch).toBe(false)
+    })
+
+    it('excludes metering, feed-in and other years and accepts each monthly allocation mode', () => {
+        for (const billing_mode of ['monthly_fee', 'shared_monthly_fee', 'per_metering_point_monthly_fee']) {
+            expect(compare([
+                energy, grid, regional, { ...fee, billing_mode }, rate('metering', '0.02000'),
+                candidate({ energy_type: 'feed_in' }), candidate({ valid_from: '2026-01-01', valid_to: '2026-12-31' }),
+            ])).toMatchObject({ total: 28.617, fees: 1.867, unitMismatch: false })
+        }
+    })
+
+    it('never annualises partial, competing, restricted, dynamic or invalid selections', () => {
+        for (const rows of [
+            [], [fee], [energy, { ...fee, valid_from: '2027-07-01' }],
+            [{ ...energy, effective_valid_to: '2027-06-01' }, { ...grid, valid_from: '2027-06-01' }],
+            [energy, grid, { ...lowGrid, key: 'alternative' }], [energy, { ...energy, key: 'alternative' }, grid],
+            [energy, { ...grid, unrestricted_rate: false, periods: [{ ...grid.periods[0], months: '1,2,3' }] }],
+            [energy, { ...grid, dynamic_url: 'https://example.org', periods: [] }],
+            [energy, { ...grid, periods: [...grid.periods, ...lowGrid.periods] }],
+            [rate('energy', 'n/a'), grid], [energy, { ...fee, fixed_price_chf: '' }],
+            [energy, { ...fee, billing_mode: 'yearly_fee' }],
+        ]) expect(compare(rows)).toBeNull()
+    })
+})
 
 describe('which candidates can be imported', () => {
     it('allows a new tariff and a new version of an existing one', () => {

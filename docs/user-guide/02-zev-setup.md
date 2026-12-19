@@ -122,7 +122,7 @@ In **Grid Connection**, each field's guidance appears directly beneath it.
 
 | Setting | Purpose | Required |
 | --- | --- | --- |
-| **Postal Code** | Postal code of the grid connection. Used only to suggest a grid operator and its tariff document URL from the official ElCom register — see below | No |
+| **Postal Code** | The grid connection postcode helps suggest a grid operator and tariff URL. It also helps [compare imported rates with ElCom](07-tariff-configuration.md#comparing-your-selection-with-elcom) | No |
 | **Grid Operator** | VNB name (Verteilnetzbetreiber) | No |
 | **Tariff document URL** | Where this operator publishes its machine-readable tariffs (Art. 7b StromVV). Used by the [tariff import](07-tariff-configuration.md#importing-tariffs-from-your-grid-operator); the field's guidance ends in a link to it (not shown to read-only roles) | No |
 | **Grid Connection Point** | Verknüpfungspunkt / EAN identifier | No |

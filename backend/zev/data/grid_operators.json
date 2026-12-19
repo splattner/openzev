@@ -1,7 +1,7 @@
 {
   "source": "https://lindas.admin.ch/query",
   "cube": "https://energy.ld.admin.ch/elcom/electricityprice",
-  "licence": "https://ld.admin.ch/vocabulary/TermsOfUse/Open-Use",
+  "licence": "https://ld.admin.ch/vocabulary/TermsOfUse/Provide-the-Source",
   "period": "2026",
   "fetched_on": "2026-09-11",
   "operators": [

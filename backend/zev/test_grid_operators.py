@@ -27,7 +27,7 @@ class GridOperatorFixtureTests(TestCase):
         data = load_grid_operators()
 
         self.assertEqual(data["source"], "https://lindas.admin.ch/query")
-        self.assertEqual(data["licence"], "https://ld.admin.ch/vocabulary/TermsOfUse/Open-Use")
+        self.assertEqual(data["licence"], "https://ld.admin.ch/vocabulary/TermsOfUse/Provide-the-Source")
         self.assertTrue(data["period"])
         self.assertTrue(data["fetched_on"])
 
@@ -106,7 +106,7 @@ class GridOperatorEndpointTests(TestCase):
         body = response.json()
         self.assertNotIn("results", body, "response is paginated; the picker needs the full list")
         self.assertEqual(len(body["operators"]), len(load_grid_operators()["operators"]))
-        self.assertEqual(body["licence"], "https://ld.admin.ch/vocabulary/TermsOfUse/Open-Use")
+        self.assertEqual(body["licence"], "https://ld.admin.ch/vocabulary/TermsOfUse/Provide-the-Source")
 
     def test_available_to_any_authenticated_role(self):
         """The self-setup wizard is the first form a new owner sees, and they

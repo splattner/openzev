@@ -59,7 +59,7 @@ for (const [language, locale] of [['de', de], ['fr', fr]] as const) {
         energy_type: 'grid', fixed_price_chf: null, valid_from: '2027-01-01', valid_to: '2027-12-31', notes: '',
         periods: [{ period_type: 'flat', price_chf_per_kwh: '0.1', time_from: null, time_to: null, weekdays: '', months: '' }],
         source_tariff_name: 'Published tariff', source_tariff_type: 'grid', source_customer_type: '', source_voltage_level: null,
-        standard_basegroup: true, dynamic_url: '', series_name: 'Published tariff', status: 'new',
+        standard_basegroup: true, unrestricted_rate: true, dynamic_url: '', series_name: 'Published tariff', status: 'new',
         detail: 'Creates a new tariff.', detail_diagnostic: { code: 'tariff_new', params: {} },
         warnings: ['Technical English: omitted demand charge'], warning_diagnostics: [{ code: 'demand_omitted', params: {} }],
         recommended: true, effective_valid_to: '2027-12-31',
@@ -71,6 +71,7 @@ for (const [language, locale] of [['de', de], ['fr', fr]] as const) {
       { key: 'malformed', price: 'N/A', display: '—' },
     ]
     await page.route('**/api/v1/tariffs/imports/vse/preview/', route => route.fulfill({ json: {
+      elcom_references: [],
       dso_name: 'Operator', dso_number: 1, source_url: 'https://operator.example/tariffs.json', document_digest: 'digest',
       errors: [], candidates: [energy, ...fees.map(({ key, price }) => ({
         ...energy, key, name: `${key} fee`, series_name: `${key} fee`, billing_mode: 'shared_monthly_fee',
