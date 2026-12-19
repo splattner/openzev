@@ -5,6 +5,7 @@ import { selectedCommunityName } from '../lib/membership'
 import { useManagedZev } from '../lib/managedZev'
 import { ScopeGuard } from '../components/ScopeGuard'
 import { PageHeader } from '../components/PageHeader'
+import { savingsPeriods, type DashboardBodyProps } from '../features/dashboard/dashboardShared'
 import { ManagementDashboardBody } from '../features/dashboard/ManagementDashboardBody'
 import { ParticipantDashboardBody } from '../features/dashboard/ParticipantDashboardBody'
 import { type BillingInterval } from '../lib/billingPeriod'
@@ -24,19 +25,25 @@ export function DashboardPage() {
     const interval =
         (selectedZev?.billing_interval as BillingInterval | undefined) ?? selectedMembership?.zev_billing_interval
     const { searchParams } = usePageNavigation()
-    const analysis = searchParams.get('tab') === 'analysis'
+    const participants = selectedMembership?.participants.filter(row => row.live)
+    const savingsScope = user && !selectedMembership?.zev_disabled && participants?.length
+        ? { userId: user.id, zevId: selectedZevId, participants } : undefined
+    const requested = searchParams.get('tab')
+    const tab = requested === 'analysis' || (requested === 'savings' && savingsScope) ? requested : 'balance'
     const { period, setPeriod, isReady: periodReady } = useBillingPeriodParams({
         interval,
         ready: isZevScopedRole ? !!selectedZev : isParticipantScope,
         scopeId: selectedZevId,
-        fallback: analysis ? lastCompleteDays(todayBusinessIso(), 28) : 'current',
+        fallback: tab === 'analysis' ? lastCompleteDays(todayBusinessIso(), 28)
+            : tab === 'savings' && interval ? savingsPeriods(todayBusinessIso(), interval).previous : 'current',
         scopeChange: 'reset',
     })
-    const periodProps = { interval, period, onPeriodChange: setPeriod, periodReady, analysis }
+    const periodProps: DashboardBodyProps = { interval, period, onPeriodChange: setPeriod, periodReady, tab, savingsScope }
 
     const scopeName = selectedCommunityName({ selectedZev, entries, selectedZevId })
     let descriptionKey = 'dashboard.description'
-    if (analysis) descriptionKey = isZevScopedRole ? 'pages.analysis.community' : 'pages.analysis.personal'
+    if (tab === 'analysis') descriptionKey = isZevScopedRole ? 'pages.analysis.community' : 'pages.analysis.personal'
+    else if (tab === 'savings') descriptionKey = 'savings.description'
     else if (isZevScopedRole) descriptionKey = 'pages.energyBalancePage.description'
     else if (isParticipantScope) descriptionKey = 'dashboard.participantDescription'
 

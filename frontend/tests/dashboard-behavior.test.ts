@@ -5,7 +5,9 @@ import { act } from 'react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { MantineProvider } from '@mantine/core'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import type { GrossEnergy, HourlyProfileEntry, MembershipParticipant } from '../src/types/api'
+import type { GrossEnergy, HourlyProfileEntry, MembershipParticipant, SavingsEstimate } from '../src/types/api'
+import { savingsPeriods } from '../src/features/dashboard/dashboardShared'
+import { setInputValue } from './helpers/render'
 import { waitForCondition } from './helpers/waitForCondition'
 
 type ProfileData = HourlyProfileEntry[] | null
@@ -32,6 +34,7 @@ const mockState = vi.hoisted(() => ({
     summary: null as unknown,
     analysisCalls: [] as Array<{ zev: string; scope: string; date: string; participant?: string }>,
     summaryCalls: [] as Array<Record<string, unknown>>,
+    savings: vi.fn(),
     hourlyProfile: null as ProfileMock,
     hourlyCalls: [] as Array<Record<string, unknown>>,
     participantMemberships: [{ id: 'me', valid_from: '2026-01-01', valid_to: null, live: true }] as MembershipParticipant[],
@@ -100,6 +103,7 @@ vi.mock('../src/lib/appSettings', () => ({
 }))
 
 vi.mock('../src/lib/api/metering', () => ({
+    fetchSavings: mockState.savings,
     fetchAnalysisSeries: async (zev: string, scope: string, period: { from: string }, _: string, _signal: AbortSignal, participant?: string) => {
         mockState.analysisCalls.push({ zev, scope, date: period.from, participant })
         return { meta: { zev, scope: 'zev', group_by: scope }, results: [] }
@@ -214,7 +218,9 @@ function DashboardLocation() {
     return createElement('span', { 'data-dashboard-url': location.pathname + location.search })
 }
 
-async function renderDashboard(page?: ReactElement, client = new QueryClient({ defaultOptions: { queries: { retry: false } } })) {
+async function renderDashboard(
+    page?: ReactElement, client = new QueryClient({ defaultOptions: { queries: { retry: false } } }), url = '/',
+) {
     const container = document.createElement('div')
     document.body.appendChild(container)
     const root = createRoot(container)
@@ -228,7 +234,7 @@ async function renderDashboard(page?: ReactElement, client = new QueryClient({ d
                     { client },
                     // The page header's community switcher confirms through a toast.
                     createElement(ToastProvider, null,
-                        createElement(MemoryRouter, null, page ?? createElement(DashboardPage), createElement(DashboardLocation))),
+                        createElement(MemoryRouter, { initialEntries: [url] }, page ?? createElement(DashboardPage), createElement(DashboardLocation))),
                 ),
             ),
         )
@@ -479,6 +485,162 @@ describe('dashboard behavior preservation', () => {
         expect(rows[1].textContent).not.toContain('behindMeter.badge')
 
         expect(container.textContent).toContain('behindMeter.zevNote')
+    })
+
+    it('offers closed billing, calendar and rolling periods including leap days', () => {
+        expect(savingsPeriods('2024-03-01', 'quarterly')).toEqual({
+            previous: { from: '2023-10-01', to: '2023-12-31' },
+            year: { from: '2023-01-01', to: '2023-12-31' },
+            twelve: { from: '2023-03-01', to: '2024-02-29' },
+        })
+    })
+
+    const scenarios = {
+        baseline: { total_chf: 1.7, grid_kwh: 4, local_kwh: 1, delta_chf: 0, delta_grid_kwh: 0 },
+        more_local: null,
+        without_zev: { total_chf: 1.6, grid_kwh: 5, local_kwh: 0, delta_chf: -0.1, delta_grid_kwh: 1 },
+    }
+    const solar = { start: '2026-01-01', end: '2026-01-16', self_kwh: 3, value_chf: 0.96 }
+    const estimate = {
+        unavailable: null, includes_shared: true, behind_meter: true, minimum_pct: 95, solar: null,
+        totals: scenarios,
+        months: [{
+            month: '2026-01-01', scenarios, solar: { ...solar, reason: null, coverage_pct: 99 },
+        }, {
+            month: '2026-02-01', scenarios: null, solar: {
+                start: '2026-02-01', end: '2026-02-15', coverage_pct: 81, reason: 'low_coverage', self_kwh: null, value_chf: null,
+            },
+        }],
+    } satisfies SavingsEstimate
+
+    function savingsTab(container: HTMLElement) {
+        return Array.from(container.querySelectorAll<HTMLButtonElement>('[role="tab"]')).find(tab => tab.textContent === 'savings.tab')
+    }
+
+    async function submitSavings(container: HTMLElement) {
+        const price = () => container.querySelector<HTMLInputElement>('input[name=grid_chf_per_kwh]')
+        await waitForCondition(() => !!price(), 'savings panel')
+        expect(mockState.savings).not.toHaveBeenCalled()
+        act(() => setInputValue(price()!, '0.32000'))
+        act(() => price()!.form!.querySelector('button')!.click())
+        await waitForCondition(() => !!container.querySelector('.savings-values'), 'savings results')
+        return price
+    }
+
+    it('requires an own live link even on a management deep link and discards data on revocation', async () => {
+        mockState.relation = 'manager'
+        mockState.summary = managerSummary()
+        const links = mockState.participantMemberships
+        mockState.participantMemberships = []
+        const client = new QueryClient()
+        const container = await renderDashboard(undefined, client, '/dashboard?tab=savings')
+        expect(savingsTab(container)).toBeUndefined()
+        expect(container.querySelector('input[name=grid_chf_per_kwh]')).toBeNull()
+        mockState.participantMemberships = links
+        await rerenderDashboard()
+        mockState.savings.mockResolvedValue(estimate)
+        await submitSavings(container)
+        expect(mockState.savings.mock.calls[0][0].participant_id).toBe('me')
+        mockState.savings.mockRejectedValueOnce({ isAxiosError: true, response: { status: 404 } })
+        await act(async () => { await client.refetchQueries({ queryKey: ['metering', 'savings'] }) })
+        await waitForCondition(() => container.textContent!.includes('savings.denied'), 'revoked access')
+        expect(container.querySelector('.savings-values')).toBeNull()
+    })
+
+    async function openMonths(container: HTMLElement) {
+        act(() => container.querySelector<HTMLElement>('.savings-comparison summary')!.click())
+        await waitForCondition(() => !!container.querySelector('.savings-months table'), 'monthly comparison')
+        return container.querySelector<HTMLElement>('.savings-months')!
+    }
+
+    it('compares all months in one table and switches measures without running another estimate', async () => {
+        mockState.relation = 'participant'
+        const container = await renderDashboard(undefined, undefined, '/dashboard?tab=savings&period_start=2026-01-01&period_end=2026-02-28')
+        const priced = { ...scenarios, more_local: {
+            total_chf: 1.55, grid_kwh: 3.5, local_kwh: 1.5, delta_chf: -0.15, delta_grid_kwh: -0.5,
+        } }
+        mockState.savings.mockResolvedValue({
+            ...estimate, behind_meter: false, totals: {
+                baseline: { total_chf: 3.4, grid_kwh: 8, local_kwh: 2, delta_chf: 0, delta_grid_kwh: 0 },
+                without_zev: { total_chf: 3.2, grid_kwh: 10, local_kwh: 0, delta_chf: -0.2, delta_grid_kwh: 2 },
+                more_local: null,
+            },
+            months: [
+                { month: '2026-01-01', scenarios: priced, solar: null },
+                { month: '2026-02-01', scenarios, solar: null },
+            ],
+        } satisfies SavingsEstimate)
+        await submitSavings(container)
+        const months = await openMonths(container)
+        expect(months.querySelectorAll('table')).toHaveLength(1)
+        expect(months.querySelectorAll('tbody tr')).toHaveLength(2)
+        expect(months.querySelector('input[value="solar"]')).toBeNull()
+        const values = () => Array.from(months.querySelectorAll('tbody td'), cell => cell.textContent)
+        expect(values()).toEqual(['1.70', '1.60 (−0.10)', '1.55 (−0.15)', '1.70', '1.60 (−0.10)', '—'])
+        act(() => months.querySelector<HTMLInputElement>('input[value="grid_kwh"]')!.click())
+        expect(values()).toEqual(['4', '5 (+1)', '3.5 (-0.5)', '4', '5 (+1)', '—'])
+        act(() => months.querySelector<HTMLInputElement>('input[value="local_kwh"]')!.click())
+        expect(values()).toEqual(['1', '0', '1.5', '1', '0', '—'])
+        expect(months.textContent).not.toContain('savings.inBrackets')
+        expect(mockState.savings).toHaveBeenCalledTimes(1)
+    })
+
+    it('shows monthly solar coverage and clears results and inputs on a community switch', async () => {
+        mockState.relation = 'participant'
+        mockState.summary = participantSummary('me')
+        mockState.hourlyProfile = null
+        mockState.secondMembershipInterval = 'monthly'
+        const container = await renderDashboard(undefined, undefined, '/dashboard?period_start=2026-01-01&period_end=2026-02-28')
+        act(() => savingsTab(container)!.click())
+        mockState.savings.mockResolvedValue(estimate)
+        const price = await submitSavings(container)
+        expect(mockState.savings.mock.calls[0][0]).toEqual({
+            zev_id: 'z1', participant_id: 'me', grid_chf_per_kwh: '0.32000', extra_local_pct: 10,
+            date_from: '2026-01-01', date_to: '2026-02-28',
+        })
+        expect(container.textContent).toContain('savings.extraCost')
+        expect(container.textContent).toContain('savings.low')
+        expect(container.textContent).toContain('savings.shared')
+        const months = await openMonths(container)
+        expect(months.textContent).toContain('savings.without')
+        expect(months.textContent).toContain('savings.noReadings')
+        act(() => months.querySelector<HTMLInputElement>('input[value="solar"]')!.click())
+        expect(Array.from(months.querySelectorAll('tbody td'), cell => cell.textContent)).toEqual([
+            '99\u00a0%', '3', '0.96', '< 95\u00a0%', '—', '—',
+        ])
+        expect(months.textContent).not.toContain('savings.noReadings')
+        mockState.selectedZevId = 'z2'
+        await rerenderDashboard()
+        expect(container.querySelector('.savings-values')).toBeNull()
+        expect(price()?.value).toBe('')
+        expect(mockState.savings).toHaveBeenCalledTimes(1)
+    })
+
+    it('requires resubmission after date changes and keeps the price', async () => {
+        mockState.relation = 'participant'
+        const container = await renderDashboard(undefined, undefined, '/dashboard?tab=savings')
+        mockState.savings.mockResolvedValue({
+            ...estimate, months: [{ month: '2026-01-01', scenarios, solar: {
+                reason: 'no_data', start: null, end: null, coverage_pct: null, value_chf: null, self_kwh: null,
+            } }],
+        } satisfies SavingsEstimate)
+        const price = await submitSavings(container)
+        expect(container.textContent).toContain('savings.netOnly')
+        await previousPeriod(container)
+        await flush()
+        expect(container.querySelector('.savings-values')).toBeNull()
+        expect(price()?.value).toBe('0.32000')
+        expect(price()?.form!.querySelector('button')!.disabled).toBe(false)
+        expect(mockState.savings).toHaveBeenCalledTimes(1)
+    })
+
+    it('keeps the form visible and disables replay beyond 366 days', async () => {
+        mockState.relation = 'participant'
+        const container = await renderDashboard(undefined, undefined, '/dashboard?tab=savings&period_start=2025-01-01&period_end=2026-01-02')
+        await waitForCondition(() => container.textContent!.includes('savings.limit'), 'period warning')
+        const price = container.querySelector<HTMLInputElement>('input[name=grid_chf_per_kwh]')!
+        expect(price.form!.querySelector('button')!.disabled).toBe(true)
+        expect(mockState.savings).not.toHaveBeenCalled()
     })
 
     it.each(['manager', 'participant'])('shares the %s period and scope across balance and analysis', async relation => {

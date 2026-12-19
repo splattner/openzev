@@ -1216,6 +1216,15 @@ enabled memberships and no `zev_id`, it retains a single-community profile,
 selecting the smallest enabled ZEV UUID; it does not combine communities.
 Management requests require a participant selection to compute a profile.
 
+### 5.4a Participant savings
+
+`GET /readings/savings/` (`MeterReadingViewSet.savings`, `IsAuthenticated`)
+requires the caller's own current `participant_id` and matching enabled
+`zev_id`. It compares recorded purchases over `date_from` through `date_to`
+with a flat `grid_chf_per_kwh` and an optional `extra_local_pct` increase.
+See [participant savings §5](2026-12-participant-savings.md#5-api-contract)
+for validation, monthly results and withheld comparisons.
+
 ### 5.5 Data quality status
 
 | Method | URL | Permission | Query params |

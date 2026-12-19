@@ -760,9 +760,10 @@ is narrow.
 The **Energy balance** and participant dashboard date selectors update the
 page URL. Bookmark or share a link with `period_start` and `period_end` to
 return to that exact range, including a custom range, after reload or browser
-Back. Without a valid range the page opens the current period. Switching
-community or changing its billing interval resets the dashboard to the current
-period. Switching community also clears any selected participant.
+Back. The overview defaults to the current billing period, **Analysis**
+to the last 28 complete days and **Savings** to the previous billing period.
+Changing community or billing interval resets the active tab to its default.
+Switching community also clears any selected participant.
 
 In the participant table, Tab to a name and press Enter or Space to filter the
 charts; swipe the table horizontally on narrow screens to see every column.
@@ -777,6 +778,7 @@ or cannot load. Use **Retry** if the consumption profile fails.
 Login as a participant (Anna or Ben):
 - **Dashboard** shows your selected community's energy overview
 - [**Dashboard → Analysis**](06-metering-analysis.md#analysis) shows when you used electricity and how much came from the ZEV
+- [**Dashboard → Savings**](06-metering-analysis.md#estimate-your-savings) compares your electricity costs with and without the ZEV
 - **My documents** lists everything delivered to you: invoices with their amounts and payment state, credit notes, statements, the contract and notices
 - **Annual statement** shows the yearly statement and financial summary your community issued to you
 

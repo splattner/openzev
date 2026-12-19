@@ -1,3 +1,5 @@
+import type { SavingsParams } from '../../types/api'
+
 export const queryKeys = {
   notifications: {
     all: ['notifications'] as const,
@@ -112,6 +114,7 @@ export const queryKeys = {
     auditFilterOptions: () => ['admin', 'audit-events', 'filter-options'] as const,
   },
   metering: {
+    savings: (userId: number, params: SavingsParams) => ['metering', 'savings', userId, params] as const,
     points: (zevId?: string) => ['metering', 'points', zevId ?? 'all'] as const,
     pointAssignmentsRoot: ['metering', 'point-assignments'] as const,
     pointAssignments: (meteringPointId?: string) => [...queryKeys.metering.pointAssignmentsRoot, meteringPointId ?? 'all'] as const,

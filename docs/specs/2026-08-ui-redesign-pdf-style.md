@@ -438,6 +438,7 @@ The planned dev-only mockup routes `frontend/src/pages/design/PreviewDashboard.t
 |---|---|---|---|---|
 | Dashboard | `frontend/src/pages/DashboardPage.tsx`; role bodies in `frontend/src/features/dashboard/`; cards in `frontend/src/components/dashboard/` | manager `/dashboard` (Energy balance) + participant `/` | `queryKeys.metering.dashboardSummary({…})` + `queryKeys.metering.hourlyProfile(…)`; participant also `queryKeys.invoices.mine()` | none — read-only; layout in [Dashboard](#dashboard) below |
 | [Analysis](2026-12-analysis-page.md) | `frontend/src/features/analysis/AnalysisPanel.tsx` inside `DashboardViews` | `?tab=analysis` on Energy balance or Dashboard | `queryKeys.metering.analysis(zevId, …)` per scope, period and granularity | Read-only comparisons, recorded ZEV feed-in or personal source mix, heatmap and monthly trend |
+| [Savings](2026-12-participant-savings.md) | `SavingsPanel` inside `DashboardViews` | `/dashboard?tab=savings` with a live personal link | `queryKeys.metering.savings(userId, params)` | Read-only estimate on submit |
 | Reports | `frontend/src/pages/ReportsPage.tsx` + `frontend/src/features/reports/ParticipantYearDocuments.tsx` | `/reports` (participant branch also served at `/me/statement`) | none (manager mutation + local `usePdfObjectUrl` state) | `downloadAnnualStatement({year, zev_id?}, signal?)` behind the participant Annual Statement tab; `downloadFinancialSummary({year, zev_id?}, signal?)` — management requests use the selected ZEV; participant tabs supply it when there are multiple community entries. ScopeGuard gates the management content. Managers get the annual ZEV report (`AnnualReportSection`, spec `2026-09-annual-zev-report.md`), then an **Annual documents** grid with the tax-overview mutation card and the whole-ZEV ZIP card (`AnnualStatementsExportCard`; `/billing/statements` redirects here); participants get the document tabs (shared year selector above, per-document description + Download/new-tab row above one full-width viewer). Each tab's hook sits above its `Tabs.Panel` so inactive documents keep their state; panels are keyed by document/user/year, the feature by user id, and the fetcher identity changes with year, document descriptor, or retry attempt. |
 | Participant statement | `frontend/src/pages/ReportsPage.tsx` + `frontend/src/features/reports/ParticipantYearDocuments.tsx` | `/me/statement` (participant-only canonical host; `/reports` serves all three roles) | none (local `usePdfObjectUrl` state per document) | Statement generates on entry, tax overview on first selection; revisits, Download, and Open-in-new-tab reuse the loaded blob; per-document Retry; year change preserves the tab and fetches only the active document; user change/unmount disposes all participant document state. |
 | Invoices list | `frontend/src/pages/InvoicesPage.tsx` (`InvoicesContent` shared with Billing hub) | `/billing/invoices` | `queryKeys.invoices.periodOverview(...)` = `['invoices', 'period-overview', zevId, periodStart, periodEnd]` (`lib/api/queryKeys.ts`) | `generate/approve-all/send-all` invalidates period-overview |
@@ -449,7 +450,8 @@ Dashboard, Metering and invoice period URL state share `useBillingPeriodParams`
 (consumer policies are documented in the management-page reference §4.1).
 Dashboard accepts canonical period deep links. Community or interval changes
 reset to the current billing period on Balance / Overview and to the last 28
-closed Swiss days on Analysis. Managed period requests wait for the ZEV record.
+closed Swiss days on Analysis. Savings defaults to the previous billing period.
+Managed period requests wait for the ZEV record.
 Metering preserves custom and legacy ranges, and resolves the URL meter against
 the loaded current-scope list before querying it. Invoice URLs accept historical
 ranges from community start; their default remains the previous complete period
@@ -476,6 +478,10 @@ ZEV-scoped roles or `ParticipantDashboardBody` for participants. Both bodies use
 the manager's participant filter. Two choices use a visible `ChoiceFilter` radio
 group. Analysis swaps resolution for a comparison filter and uses the descriptions
 `pages.analysis.community` and `pages.analysis.personal` respectively.
+Savings shares the explicit period and offers only the account's own live
+participations, independent of the manager's filter. Both bodies suspend
+balance and hourly requests on Savings. The monthly disclosure uses a
+`ChoiceFilter` to switch measures in one table with a row per month.
 The following describes the default tab. Each body
 starts with the period selector and a resolution select (hour / day / month,
 default day) and shows a retryable notice when the summary fails. Summary KPIs
