@@ -44,7 +44,7 @@ import { useTranslation } from 'react-i18next'
 import { deliverContract } from '../lib/api/inbox'
 import { useToast } from '../lib/toast'
 import { todayBusinessIso } from '../lib/dates'
-import { formatParticipantName } from '../lib/participantFormat'
+import { formatParticipantName, repeatedParties } from '../lib/participantFormat'
 import { getTitleLabelMap } from '../lib/participantTitle'
 import type { Participant, ParticipantInput } from '../types/api'
 import { PageHeader } from '../components/PageHeader'
@@ -191,13 +191,17 @@ export function ParticipantsPage() {
         return formatApiError(error, t('pages.participants.messages.onboardingLinkFailed'))
     }
 
+    function refreshOnboardingStatus(submitted: typeof scope) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(submitted.selectedZevId), exact: true })
+    }
+
     const sendLinkMutation = useMutation({
         mutationFn: ({ participantId, scope: submittingScope }: { participantId: string; scope: typeof scope }) => {
             assertWritable(submittingScope)
             return sendOnboardingLink(participantId)
         },
         onSuccess: (result, variables) => {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(variables.scope.selectedZevId) })
+            refreshOnboardingStatus(variables.scope)
             if (!isCurrent(variables.scope)) return
             const { participantId } = variables
             const participant = data?.find((entry) => entry.id === participantId)
@@ -223,7 +227,7 @@ export function ParticipantsPage() {
             return getOnboardingLink(participantId)
         },
         onSuccess: (result, variables) => {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(variables.scope.selectedZevId) })
+            refreshOnboardingStatus(variables.scope)
             if (!isCurrent(variables.scope)) return
             const { participantId } = variables
             setOnboardingNotice({
@@ -244,7 +248,7 @@ export function ParticipantsPage() {
             return revokeOnboardingLink(participantId)
         },
         onSuccess: (_, variables) => {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(variables.scope.selectedZevId) })
+            refreshOnboardingStatus(variables.scope)
             if (!isCurrent(variables.scope)) return
             pushToast(t('pages.participants.messages.onboardingLinkRevoked'), 'success')
         },
@@ -376,6 +380,7 @@ export function ParticipantsPage() {
     // A refresh can reveal an archive while a ZIP is open. Unmounting aborts the download.
     const exportParticipant = participants.find((participant) => participant.id === exportId && !participant.anonymized_at)
     const todayIso = todayBusinessIso()
+    const repeatedPartyIds = repeatedParties(participants.map(participant => participant.party))
     const participantCards = [...participants]
         .map((participant) => {
             const issues = participantIssues(participant)
@@ -384,6 +389,9 @@ export function ParticipantsPage() {
                 .filter((role) => role.valid_from <= todayIso)
                 .map((role) => role.role))]
             const validityState = getParticipantValidityState(participant, todayIso)
+            // The list includes past and future meters, so never pick the first of several.
+            const meter = participant.party && repeatedPartyIds.has(participant.party) && participant.metering_points?.length === 1
+                ? participant.metering_points[0] : undefined
 
             return {
                 participant,
@@ -391,6 +399,7 @@ export function ParticipantsPage() {
                 roles,
                 validityState,
                 displayName: formatParticipantNameWithTitle(participant),
+                meterLabel: meter?.location_description?.trim() || meter?.meter_id,
                 address: formatParticipantAddress(participant),
             }
         })
@@ -412,7 +421,7 @@ export function ParticipantsPage() {
         noMetering: activeCards.filter((entry) => !entry.participant.has_metering_point_assignment),
     }
     const matchesSearch = (entry: typeof participantCards[number]) =>
-        search.matches(entry.displayName, entry.participant.email, entry.address)
+        search.matches(entry.displayName, entry.participant.email, entry.address, entry.meterLabel)
     const visibleCards = views[readinessFilter]
     const filteredParticipants = search.text ? visibleCards.filter(matchesSearch) : visibleCards
 
@@ -434,13 +443,20 @@ export function ParticipantsPage() {
     }
 
     function downloadContract(participant: Participant) {
-        // A viewer may read the issued contract but not issue a new version.
-        // Managers of a disabled ZEV keep read access only.
-        const download = canWriteSelectedCommunity && !participant.anonymized_at ? downloadParticipantContractPdf : downloadIssuedParticipantContractPdf
+        const canIssue = canWriteSelectedCommunity && !participant.anonymized_at
+        const download = canIssue ? downloadParticipantContractPdf : downloadIssuedParticipantContractPdf
         void download(
             participant.id,
             `contract_${participant.last_name}_${participant.first_name}.pdf`,
-        ).catch(() => pushToast(t('pages.participants.contractDownloadError'), 'error'))
+        ).then(() => {
+            if (!canIssue || !isCurrentSession()) return
+            const queryKey = queryKeys.zev.participantHistory(participant.zev, participant.id)
+            // Invalidation alone reuses a pending first read, which can hide the new version.
+            void queryClient.cancelQueries({ queryKey })
+            void queryClient.invalidateQueries({ queryKey })
+        }).catch(() => {
+            if (isCurrent(scope)) pushToast(t('pages.participants.contractDownloadError'), 'error')
+        })
     }
 
     function deliverContractToInbox(participant: Participant) {
@@ -560,6 +576,7 @@ export function ParticipantsPage() {
                 />
             )}
             <ParticipantCardsSection
+                key={`${user?.id}:${selectedZevId}:${canWriteSelectedCommunity}`}
                 participantCards={participantCards}
                 filteredParticipants={filteredParticipants}
                 settings={settings}

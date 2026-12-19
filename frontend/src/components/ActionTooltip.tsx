@@ -7,7 +7,13 @@ export function ActionTooltip({ label, disabled, children }: {
     children: ReactElement
 }) {
     return (
-        <Tooltip label={label} disabled={disabled || !label} events={{ hover: true, focus: true, touch: false }}>
+        <Tooltip
+            label={label}
+            disabled={disabled || !label}
+            events={{ hover: true, focus: true, touch: false }}
+            multiline
+            classNames={{ tooltip: 'action-tooltip' }}
+        >
             {children}
         </Tooltip>
     )

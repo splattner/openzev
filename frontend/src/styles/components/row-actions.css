@@ -1,3 +1,10 @@
+.action-tooltip {
+  /* Keep the width stable while the tooltip moves away from a screen edge. */
+  width: max-content;
+  max-width: min(28rem, calc(100vw - 3rem));
+  overflow-wrap: anywhere;
+}
+
 .actions-cell {
   text-align: right;
 }

@@ -17,7 +17,8 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
-from drf_spectacular.utils import extend_schema, inline_serializer
+from drf_spectacular.types import OpenApiTypes
+from drf_spectacular.utils import OpenApiParameter, extend_schema, inline_serializer
 from config.ui_notices import UiNotice, notice_data
 from accounts.permissions import IsAdmin
 from accounts.throttling import ApiKeyRateThrottle, TransferArchiveThrottle
@@ -42,6 +43,7 @@ from .serializers import (
     ZevDetailSerializer,
     ZevCreateWithOwnerSerializer,
     SelfSetupOwnerAddressSerializer,
+    ParticipantHistorySerializer,
     ParticipantSerializer,
     PartySerializer,
     BuildingSerializer,
@@ -611,6 +613,8 @@ class ParticipantViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScope
         return instance.full_name
 
     def get_queryset(self):
+        if self.action in {"history", "contract_version"}:
+            return self.scope_queryset(Participant.objects.select_related("zev"))
         return self.scope_queryset(participant_queryset(for_list=self.action == "list"))
 
     def get_audit_create_summary(self, instance):
@@ -703,6 +707,32 @@ class ParticipantViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScope
             metadata=result,
         )
         return Response(result)
+
+    # A participant link alone grants access only to the latest PDF via contract_pdf.
+    @extend_schema(responses=ParticipantHistorySerializer)
+    @action(detail=True, methods=["get"])
+    def history(self, request, pk=None):
+        participant = self.get_object()
+        assignments = participant.metering_point_assignments.filter(
+            metering_point__zev_id=participant.zev_id,
+        ).select_related("metering_point")
+        contracts = participant.contract_issues.filter(zev_id=participant.zev_id).values(
+            "version", "document_number", "rendered_on",
+        )
+        return Response(ParticipantHistorySerializer({"assignments": assignments, "contracts": contracts}).data)
+
+    @extend_schema(
+        parameters=[OpenApiParameter("version", int, OpenApiParameter.PATH)],
+        responses={(200, "application/pdf"): OpenApiTypes.BINARY},
+    )
+    @action(detail=True, methods=["get"], url_path=r"contract-versions/(?P<version>[1-9][0-9]{0,9})")
+    def contract_version(self, request, pk=None, version=None):
+        participant = self.get_object()
+        issue = participant.contract_issues.filter(zev_id=participant.zev_id, version=version).first()
+        if issue is None:
+            raise Http404
+        self._audit_contract_download(request, participant, issue)
+        return self._stream_contract_issue(participant, issue)
 
     def _contract_pdf_access_denied(self, request, participant):
         """True when the caller may not reach this participant's contract.

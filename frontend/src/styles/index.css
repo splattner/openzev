@@ -117,6 +117,7 @@
 @import '../pages/AdminDashboardPage.css' layer(pages);
 @import '../features/meteringPoints/MeteringChart.css' layer(pages);
 @import '../features/analysis/AnalysisPanel.css' layer(pages);
+@import '../components/MeterAssignmentDetails.css' layer(pages);
 
 @import './layout/responsive.css' layer(responsive);
 

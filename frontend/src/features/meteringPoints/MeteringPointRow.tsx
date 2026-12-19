@@ -1,11 +1,10 @@
 import { ActionTooltip } from '../../components/ActionTooltip'
 import { IconActionButton } from '../../components/IconActionButton'
-import { useMemo, type MouseEvent } from 'react'
+import { useMemo } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
   faBolt,
   faChartLine,
-  faChevronDown,
   faDatabase,
   faEllipsis,
   faPen,
@@ -21,17 +20,15 @@ import { useTranslation } from 'react-i18next'
 import { ActionMenu, type ActionMenuItem } from '../../components/ActionMenu'
 import { Badge } from '../../components/Badge'
 import { IssueText } from '../../components/IssueText'
+import { MeterAssignmentDetails } from '../../components/MeterAssignmentDetails'
+import { RowExpansionButton, toggleOnRowClick } from '../../components/RowExpansionButton'
 import { formatDateTime, formatShortDate } from '../../lib/appSettings'
 import { formatBusinessIsoDate } from '../../lib/dates'
+import { assignmentStateSortOrder, getAssignmentState } from '../../lib/meteringPoints'
 import { formatNumber } from '../../lib/numbers'
 import type { AppSettings, MeteringPoint, MeteringPointAssignment } from '../../types/api'
 import type { MeteringPointSelection } from './useMeteringPointBulk'
-import {
-  assignmentStateSortOrder,
-  getAssignmentState,
-  meteringPointNeedsAttention,
-  type MeteringPointHealth,
-} from './useMeteringPointForms'
+import { meteringPointNeedsAttention, type MeteringPointHealth } from './useMeteringPointForms'
 
 export type ConfirmOptions = {
   title: string
@@ -238,16 +235,6 @@ export function MeteringPointRow({
     })
   }
 
-  // The whole line opens the details, but a click on a control inside it (or in its menu, which
-  // React still bubbles through the portal) belongs to that control, and so does the end of a drag
-  // that selected the meter ID to copy it.
-  function handleRowClick(event: MouseEvent<HTMLTableRowElement>) {
-    const target = event.target as HTMLElement
-    if (!event.currentTarget.contains(target) || target.closest('a, button, input, select, [role="menu"]')) return
-    if (window.getSelection()?.toString()) return
-    onToggle()
-  }
-
   function renderHolder() {
     if (!assignmentsAvailable) return <span className="muted">{t('pages.meteringPoints.assignmentsUnavailable')}</span>
     if (current.length > 0) {
@@ -300,7 +287,7 @@ export function MeteringPointRow({
 
   return (
     <tbody role="rowgroup" className={`metering-point-card${expanded ? ' is-expanded' : ''}`}>
-      <tr role="row" className={`metering-point-row${point.is_active ? '' : ' is-inactive'}`} onClick={handleRowClick}>
+      <tr role="row" className={`metering-point-row${point.is_active ? '' : ' is-inactive'}`} onClick={toggleOnRowClick(onToggle)}>
         <td role="cell" className="metering-point-title">
           <div className="metering-point-id">
             <span className="metering-point-id-main">
@@ -372,15 +359,13 @@ export function MeteringPointRow({
               items={pointMenuItems}
             />
           )}
-          <IconActionButton
-            className="metering-point-expand disclosure-toggle"
-            aria-expanded={expanded}
-            aria-controls={expanded ? detailId : undefined}
+          <RowExpansionButton
+            className="metering-point-expand"
+            expanded={expanded}
+            detailId={detailId}
             label={t(expanded ? 'pages.meteringPoints.detail.hide' : 'pages.meteringPoints.detail.show', { meterId: point.meter_id })}
-            onClick={onToggle}
-          >
-            <FontAwesomeIcon icon={faChevronDown} className="disclosure-toggle-icon" fixedWidth />
-          </IconActionButton>
+            onToggle={onToggle}
+          />
         </td>
       </tr>
 
@@ -407,23 +392,9 @@ export function MeteringPointRow({
                       const state = getAssignmentState(assignment, todayIso)
                       return (
                         <li key={assignment.id} className={`metering-assignment-row${state === 'ended' ? ' is-ended' : ''}`}>
-                          <div className="metering-assignment-main">
-                            <span className="metering-assignment-line">
-                              <strong>{nameOf(assignment)}</strong>
-                              {state !== 'current' && (
-                                <Badge status={state} domain="assignment">
-                                  {t(`pages.meteringPoints.assignmentState.${state}`)}
-                                </Badge>
-                              )}
-                              {assignment.allocation_mode === 'community' && (
-                                <Badge tone="tag">{t('pages.meteringPoints.communityBadge')}</Badge>
-                              )}
-                            </span>
-                            <span className="muted">
-                              {formatShortDate(assignment.valid_from, settings)} –{' '}
-                              {assignment.valid_to ? formatShortDate(assignment.valid_to, settings) : t('pages.meteringPoints.openEnded')}
-                            </span>
-                          </div>
+                          <MeterAssignmentDetails assignment={assignment} state={state} settings={settings}>
+                            <strong>{nameOf(assignment)}</strong>
+                          </MeterAssignmentDetails>
                           {canWrite && assignmentsAvailable && !assignment.participant_anonymized_at && (
                             <div className="metering-assignment-actions">
                               <IconActionButton

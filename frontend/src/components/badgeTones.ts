@@ -1,7 +1,7 @@
 import type { ApiKeyStatus } from '../features/account/apiKeyStatus'
 import type { VerificationState } from '../features/backups/backupHelpers'
 import type { DocumentStanding } from '../features/inbox/documentPresentation'
-import type { AssignmentState } from '../features/meteringPoints/useMeteringPointForms'
+import type { AssignmentState } from '../lib/meteringPoints'
 import type { ParticipantValidityState } from '../features/participants/types'
 import type {
   AccessCredential,
