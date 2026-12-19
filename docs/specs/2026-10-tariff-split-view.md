@@ -68,19 +68,17 @@ completion must not select or reopen anything (`useWriteScope`, reference spec ย
 
 ## 4. Overview
 
-**Files to start from:** `TariffsPage.tsx`, `TariffCategorySections.tsx/.css`,
-`TariffDetailDrawer.tsx/.css`, `TariffToolbar.tsx`, the tariff form dialogs,
-`useTariffCrud.ts`, `useTariffVersions.ts`. The route stays `/tariffs`; the
-`queryKeys.tariffs.series(selectedZevId || undefined)` query and
-`fetchTariffSeries` contract are unchanged.
+`TariffsPage` renders `TariffOverview` followed by `TariffTimeline` beside
+`TariffDetailPane`. All three use the same `fetchTariffSeries` result, keyed by
+`queryKeys.tariffs.series(selectedZevId || undefined)`.
 
 - Show the tariffs in force (the first group carries no visible heading, only an accessible one), then **Upcoming**, with **Ended tariffs** (formerly History) collapsed by default,
   keeping the energy / grid fees / levies / metering category order inside each.
   This replaces the `FilterTabs` Valid / Upcoming / All view (`TariffListView`).
-- A series with current and future versions can appear in both sections. Each
-  row shows the relevant version; in Upcoming, the nearest upcoming version
-  first. History gives access to past versions even when the series has a
-  current one.
+- Each series appears once in the list. A current row links to the nearest
+  scheduled change. **Upcoming** shows the nearest scheduled version when
+  none is in force. **Ended tariffs** shows the most recently ended version
+  when none is current or scheduled. The pane gives access to older versions.
 - In the pane, current information comes first, then future changes, then past
   versions. An explicitly selected past or future version stays selected and is
   clearly identified. Full history and technical source detail are on demand;
@@ -115,6 +113,33 @@ completion must not select or reopen anything (`useWriteScope`, reference spec ย
 - The **Tariffs** page uses routed tabs: **Tariff components** (`/tariffs`)
   contains this list and pane; **Price progression** (`/tariffs/progression`)
   shows the read-only combined prices (SPEC-2026-tariff-progression ยง8.1).
+
+### 4.1 Validity by billing period
+
+When the community has tariffs, show the comparison directly below the
+list and its legend. Give each series its own row so one levy cannot hide
+a gap in another.
+
+- Start with the community's whole billing period containing today in Zurich.
+  Use the same date for recent periods. Stepping or selecting a period leaves
+  the list and PDF unchanged. Opening and closing a version preserves the
+  period. Reset to the current period when the account, community, write
+  access or billing interval changes.
+- Clip version dates (including open ends) and server-reported gaps to the
+  period, including both endpoints. Show intersecting series in response order
+  or an empty message with the selector. Hatch and date only interior gaps.
+  Leave time before introduction and after retirement blank.
+- Align all bars by civil day. Separate adjacent versions even in forced
+  colours. Stack names above the bars on narrow screens. When a short segment
+  needs more room, scroll the tracks together without widening the page.
+- The name opens a single full-period version and includes the period in its
+  accessible name. Otherwise each dated button opens that exact version.
+  A whole-period gap links to the latest preceding version.
+- Viewers and writers use the guarded pane. Every activation focuses its title.
+  Browsing history preserves the opener. Closing returns focus there, or to
+  the comparison heading if the button disappeared.
+- Compare dates only. Price bands and fetched prices stay in the pane.
+  Billing and readiness are unchanged.
 
 ## 5. The pane
 
@@ -187,9 +212,15 @@ completion must not select or reopen anything (`useWriteScope`, reference spec ย
   navigation and selecting another tariff or version. Staying keeps the draft
   and the original selection. Confirmations use the modal manager; the pane
   itself stays non-modal.
-- **Schedule price change** is the prominent task-oriented action for future
-  prices; ordinary edits remain separate. Show the effective date and the
-  resulting prices before submission, without a redundant confirmation step.
+- The list tooltip and pane warning explain that a gap can omit charges or
+  credits for this tariff while other tariffs may still apply. Everyone sees
+  the gap dates. Only writers see guidance and **Edit previous version** for
+  each gap, which opens the version immediately preceding its actual start.
+- **Schedule price change** starts on today's Zurich date. Preview the effective
+  date and resulting prices. Use the chosen date to identify the predecessor,
+  even when copying another version's prices. Show its new end date for an
+  overlap, the remaining gap dates for an earlier end, or a warning for an
+  existing start date. An adjacent version needs no warning.
 - After a create or a scheduled change, select the resulting tariff or version.
   Rename keeps the selection and updates the name-derived series key in the URL.
   No billing or versioning semantics change.
@@ -221,9 +252,10 @@ boundary.
 | Scenario | Required observation |
 |---|---|
 | Overview hierarchy | In force, then Upcoming, collapsed Ended tariffs; correct price and version in each; no gratuitous counts |
+| Validity comparison | One-day gaps beside short versions on a phone, visible forced-colour dividers, exact selection and focus return, viewer access, cancelled switches and Zurich period boundaries |
 | Historical / disabled | Grey but readable history; a separate explicit reason for true disablement |
 | Wide layout | List fully visible, reflows by container width, scrolls independently of the pane |
-| Narrow layout | One usable pane, X returns to the list, no horizontal overflow, no detached price, unit or schedule |
+| Narrow layout | One usable pane, X returns to the list, no horizontal page overflow, no detached price, unit or schedule |
 | Comprehension | Short labels only where needed; touch- and focus-accessible explanations; long translations wrap |
 | Selection | Direct links and reload show the intended series and version; Back, Forward and X keep the list state |
 | Editing | Prefilled fields in the same pane; Save and Cancel return to viewing, the table stays available; a layout change keeps the draft |

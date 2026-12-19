@@ -136,7 +136,7 @@ export function TariffCategorySections({
                                                 {series.name}
                                             </button>
                                             {series.gaps.length > 0 && (
-                                                <IssueText title={t('pages.tariffs.versions.gapTooltip')}>
+                                                <IssueText title={t('pages.tariffs.versions.gapWarningBody')}>
                                                     {t('pages.tariffs.versions.gapBadge', { count: series.gaps.length })}
                                                 </IssueText>
                                             )}

@@ -21,7 +21,8 @@ import { MONTH_KEYS, WEEKDAY_KEYS } from './recurrence'
 import { bandPriceFigures, formatBandSchedule } from './rateLines'
 import { CHF_PREFIX, formatChf } from '../../lib/numbers'
 import { useTariffDisplay } from './useTariffDisplay'
-import { listedVersion, validityState } from './validity'
+import { listedVersion, validityState, versionBefore } from './validity'
+import { validityRange } from './datePresentation'
 import { deltaSummary, formatDelta, versionDeltas, type PriceDelta } from './priceDelta'
 import { bandCoverage, type BandSeed } from './bandCoverage'
 import { TariffPriceHistoryChart } from './TariffPriceHistoryChart'
@@ -438,13 +439,29 @@ export function TariffDetailPane({
                     <div className="tariff-gap-warning">
                         <FontAwesomeIcon icon={faTriangleExclamation} fixedWidth />
                         <div>
-                            <strong>{t('pages.tariffs.versions.gapWarningTitle')}</strong>
-                            <p>
-                                {series.gaps.map((gap) => (
-                                    `${formatShortDate(gap.start, settings)} – ${formatShortDate(gap.end, settings)}`
-                                )).join(', ')}
+                            <strong>{t('pages.tariffs.versions.gapBadge', { count: series.gaps.length })}</strong>
+                            <p className="muted">
+                                {t('pages.tariffs.versions.gapWarningBody')}
+                                {!readOnly && <> {t('pages.tariffs.versions.gapRemedy')}</>}
                             </p>
-                            <p className="muted">{t('pages.tariffs.versions.gapWarningBody')}</p>
+                            <ul>
+                                {series.gaps.map(gap => {
+                                    const previous = versionBefore(versions, gap.start)
+                                    const actionKey = `edit-before-gap-${gap.start}`
+                                    return (
+                                        <li key={gap.start} className="actions-row actions-row-wrap">
+                                            {validityRange(gap.start, gap.end, settings)}
+                                            {!readOnly && previous && (
+                                                <button type="button" className="button button-secondary button-compact"
+                                                    data-action-key={actionKey} onClick={() => onEditTariff(previous, actionKey)}>
+                                                    {t('pages.tariffs.versions.editPrevious')}
+                                                    <span className="visually-hidden"> · {dateWindow(previous)}</span>
+                                                </button>
+                                            )}
+                                        </li>
+                                    )
+                                })}
+                            </ul>
                         </div>
                     </div>
                 )}

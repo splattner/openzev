@@ -92,8 +92,6 @@ export function TariffPriceHistoryChart({ series, allSeries, settings, titled = 
             <ResponsiveContainer width="100%" height={220}>
                 <LineChart data={data} margin={{ top: 8, right: 16, left: 4, bottom: 4 }}>
                     <CartesianGrid strokeDasharray="3 3" stroke={CHART_GRIDLINE} />
-                    {/* Shade uncovered stretches: nothing was billed there, and the
-                        broken line alone does not say why. */}
                     {history.gaps.map((gap) => (
                         <ReferenceArea
                             key={gap.from}

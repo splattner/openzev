@@ -1,6 +1,7 @@
 import { formatIsoDate, formatMonthName, formatMonthYear } from './dates'
 
 export type BillingInterval = 'monthly' | 'quarterly' | 'semi_annual' | 'annual'
+export type BillingRange = { from: string; to: string }
 
 export function startOfBillingPeriod(today: Date, interval: BillingInterval): Date {
     const year = today.getFullYear()
@@ -63,14 +64,14 @@ export function invoiceRangeFromParams(
     return range
 }
 
-/** Whole billing periods for the preset menu, newest first, capped at
- * `count`, never predating `minFrom` (the community's first period). */
+/** The current period and up to `count` earlier ones, newest first, starting no earlier than `minFrom`. */
 export function recentBillingPeriods(
     interval: BillingInterval,
     count = 5,
     minFrom?: string | null,
-): Array<{ from: string; to: string }> {
-    const periods = [getCurrentBillingPeriod(interval)]
+    current = getCurrentBillingPeriod(interval),
+): BillingRange[] {
+    const periods = [current]
     for (let i = 0; i < count; i += 1) {
         periods.push(shiftBillingPeriod(periods[periods.length - 1].from, interval, -1))
     }

@@ -93,6 +93,22 @@ button.
 The list waits for the selected community to load. If loading fails, use **Retry**;
 a failed community refresh keeps the loaded scope and your open draft available.
 
+## Comparing tariff dates for a billing period
+
+On **Tariff components**, scroll below the list to **Validity by billing
+period**. The chart starts with the current billing period. Use the arrows
+to change periods or pick a recent one from the menu. The list above stays
+unchanged.
+
+Each tariff has its own bar, so you can spot a missing levy even when
+another levy still applies. Stripes and a **Gap** label mark dates between
+versions. Blank space before a tariff starts or after it ends is normal.
+Scroll sideways if the bars need more room to show short versions.
+
+Select an underlined name or date range to check that version's prices and
+price bands. If a gap fills the period, **View previous version** opens the
+last version before the gap.
+
 ## Creating a Tariff
 
 **Managers** create tariffs in **Tariffs**.
@@ -219,9 +235,8 @@ Re-importing is the normal yearly workflow, and it is safe to run twice:
 
 - Rows you have already imported come back as **Already imported** and are left
   alone. Nothing is rewritten.
-- A newer price arrives as **New version**. Your existing version is closed the
-  day before the new one starts, so the two never overlap and no period is
-  billed twice.
+- A newer price arrives as **New version**. If the existing version would
+  overlap, it ends the day before the new one starts.
 - **If you renamed a tariff after importing it**, the new version still lands in
   it. OpenZEV records which published price each tariff came from, so it
   recognises your renamed tariff as the same one; the row says *Will be added
@@ -875,15 +890,18 @@ Local Energy                                    ← one tariff, three versions
    choose the BFE sources and enter the applicable minimum.
 4. Click **Schedule price change**
 
-OpenZEV **closes the previous version automatically** on the day before, so the
-timeline stays continuous. You never set an end date by hand — the form names
-the closing date it will use as you pick the start date.
+If the previous version would overlap, OpenZEV ends it the day before the
+change. If it ended earlier, the form shows the dates that would remain
+uncovered.
 
-> **Why this matters:** if a day falls between two versions, OpenZEV has no price
-> for it. The energy still appears on the invoice but is **charged at nothing** —
-> a whole month can be given away without any warning. Letting OpenZEV compute
-> the end date removes the off-by-one that causes this. Any series that already
-> has a gap is flagged on the tariff entry.
+**Check gaps before billing.** Charges or credits for this tariff may be
+missing from the invoice. Other tariffs may still apply. A fixed fee can
+still cover a whole month if the version applies for part of it.
+
+Find the dates under [Validity by billing period](#comparing-tariff-dates-for-a-billing-period).
+If the old rate should have continued, choose **Edit previous version**
+beside the gap in the detail pane and adjust **Valid to**. If the price
+changed, schedule the new rate from the first missing day.
 
 You can also insert a version *between* two existing ones; OpenZEV bounds it on
 both sides.
@@ -929,9 +947,10 @@ to adding a new one, so **Edit** is on every card.
 
 The pane stays open across a page reload or a shared link — the URL records
 which tariff and version you're looking at. **X**, **Escape** and the browser's
-**Back** button all return to the list. Focus returns to the tariff name or
-scheduled change you opened, even if you switched versions. In
-forced colours an outline marks the selected tariff beside the pane.
+**Back** button all return to the list. Focus returns to the control that
+opened the pane, even after you switch versions. If changing the billing
+period removed that control, focus returns to **Validity by billing period**.
+In forced colours an outline marks the selected tariff beside the pane.
 
 ![Tariff version history and price chart](screenshots/07b-tariff-versions.png)
 
@@ -945,9 +964,10 @@ its price moved over time; open **History** to see the chart.
 - HT and NT are **separate lines**, so you can see the spread widen or narrow.
 - The chart tooltip shows saved band prices with three to five decimals, just
   like the detail pane (for example, `CHF 0.295/kWh`).
-- **Uncovered stretches are shaded red** and the line breaks: nothing was billed
-  there. This is the same problem the list's gap badge reports, shown on a
-  timeline.
+- **Red shading and a break in the line** mark a gap between versions of
+  this tariff. The same gap appears in the list and the date comparison.
+  For percentage tariffs, the chart also shades stretches where all
+  calculated band prices are zero.
 - For a **percentage tariff** the chart shows one line per band, each the
   *effective* price it worked out to, derived from the grid tariffs in force
   at each point — so it moves when those move, even in months this tariff
@@ -1132,10 +1152,8 @@ Set **Valid To** to exclude from future invoices:
 
 > **Important:** Never delete a tariff—always set Valid To instead. This preserves invoice audit trail.
 
-This applies to **Delete this version** too. Deleting a version
-removes the prices that applied in its window, which leaves a gap: energy in
-those days is then billed at nothing. Reserve it for a version created by
-mistake — one you have not billed against.
+**Delete this version** can leave a gap and cause missing charges or credits.
+Reserve it for a version created by mistake that you have never used for billing.
 
 ## Tariff Application During Billing
 

@@ -7,10 +7,11 @@ import {
     isBillingAlignedPeriod,
     alignedPeriodEndingWith,
     type BillingInterval,
+    type BillingRange,
 } from './billingPeriod'
 import { usePageNavigation } from './usePageNavigation'
 
-export type BillingRange = { from: string; to: string }
+export type { BillingRange } from './billingPeriod'
 
 type BillingPeriodParamsPolicy = {
     interval: BillingInterval | undefined

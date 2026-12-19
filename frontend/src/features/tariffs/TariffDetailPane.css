@@ -310,6 +310,13 @@
   color: var(--text-body);
 }
 
+.tariff-gap-warning ul {
+  display: grid;
+  gap: 0.5rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+  list-style: none;
+}
 
 .disclosure .tariff-price-history {
   margin-top: 0;
