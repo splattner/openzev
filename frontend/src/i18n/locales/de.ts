@@ -73,6 +73,15 @@ export const de = {
         reports: 'Berichte',
         logout: 'Abmelden',
     },
+    apiErrors: {
+        requestFailed: 'Die Anfrage ist fehlgeschlagen. Bitte versuchen Sie es erneut.',
+        validation: 'Validierung',
+        throttled: 'Zu viele Anfragen. Versuchen Sie es später erneut.',
+        throttledWithWait: 'Zu viele Anfragen. Versuchen Sie es in {{seconds}}\u00a0s erneut.',
+        throttledMinutes: 'Zu viele Anfragen. Versuchen Sie es in {{minutes}}\u00a0Min. erneut.',
+        uploadTooLarge: 'Die Datei ist zu gross. Versuchen Sie es mit einer kleineren Datei.',
+        registrationUnavailable: 'Die Registrierung ist vorübergehend nicht verfügbar. Versuchen Sie es später erneut.',
+    },
     auth: {
         pageTitle: 'Anmelden',
         welcome: 'Willkommen',

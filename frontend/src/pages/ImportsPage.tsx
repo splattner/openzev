@@ -20,6 +20,7 @@ import {
     type BatchFileOutcome,
 } from '../lib/api/metering'
 import { queryKeys } from '../lib/api/queryKeys'
+import { translateApiError } from '../lib/api/errors'
 import { invalidateReadingQueries } from '../lib/api/invalidateReadingQueries'
 import { formatDateTime, useAppSettings } from '../lib/appSettings'
 import { businessDayStartMs, nextIsoDate } from '../lib/dates'
@@ -247,7 +248,7 @@ export function ImportsContent() {
     function describeUploadError(error: unknown, fallback?: string): string {
         const response = (error as { response?: { status?: number; data?: { error?: string; detail?: string } } })?.response
         if (response?.status === 413) return t('pages.imports.messages.importTooLarge', { limit: formatBytes(MAX_UPLOAD_BYTES) })
-        if (response?.status === 429) return t('pages.imports.messages.importThrottled')
+        if (response?.status === 429) return translateApiError(response.data, t) ?? t('pages.imports.messages.importThrottled')
         // `detail` is the proxy's error shape (e.g. the nginx 413 body).
         const data = response?.data
         return data?.error || data?.detail || fallback || t('pages.imports.messages.importFailed')

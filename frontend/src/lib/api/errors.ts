@@ -1,4 +1,53 @@
 import axios from 'axios'
+import i18n from 'i18next'
+import { en } from '../../i18n/locales/en'
+import type { ApiErrorResponse } from '../../types/api'
+import type { Translate } from '../translate'
+
+function isRecord(data: unknown): data is Record<string, unknown> {
+  return typeof data === 'object' && data !== null && !Array.isArray(data)
+}
+
+export function isErrorMetadata(data: object, key: string): boolean {
+  return (key === 'code' || key === 'params') && 'code' in data && typeof data.code === 'string'
+}
+
+function isApiError(data: unknown): data is ApiErrorResponse {
+  return isRecord(data) && typeof data.code === 'string' && typeof data.detail === 'string'
+    && (data.params === undefined || isRecord(data.params))
+}
+
+function fallbackText(key: 'requestFailed' | 'validation'): string {
+  return i18n.isInitialized ? i18n.t(`apiErrors.${key}`) : en.apiErrors[key]
+}
+
+/** Recognized codes only. Each caller owns its legacy fallback. */
+export function translateApiError(data: unknown, t: Translate): string | undefined {
+  if (!isApiError(data)) return
+  switch (data.code) {
+    case 'invalid_credentials':
+      return t('auth.invalid')
+    case 'registration_unavailable':
+      return t('apiErrors.registrationUnavailable')
+    case 'throttled': {
+      const seconds = data.params?.wait_seconds
+      if (typeof seconds !== 'number' || !Number.isSafeInteger(seconds) || seconds <= 0) return t('apiErrors.throttled')
+      return seconds < 60
+        ? t('apiErrors.throttledWithWait', { seconds })
+        : t('apiErrors.throttledMinutes', { minutes: Math.ceil(seconds / 60) })
+    }
+  }
+}
+
+/** Translate coded and transient failures. Callers supply their own validation messages. */
+export function requestFailureMessage(error: unknown, t: Translate): string | undefined {
+  if (!axios.isAxiosError(error)) return
+  const { response } = error
+  const translated = translateApiError(response?.data, t)
+  if (translated) return translated
+  if (response?.status === 429) return t('apiErrors.throttled')
+  if (!response || response.status >= 500) return t('apiErrors.requestFailed')
+}
 
 function flattenErrorMessages(data: unknown, prefix = ''): string[] {
   if (data == null) {
@@ -6,6 +55,7 @@ function flattenErrorMessages(data: unknown, prefix = ''): string[] {
   }
 
   if (typeof data === 'string') {
+    if (!data.trim()) return []
     return [prefix ? `${prefix}: ${data}` : data]
   }
 
@@ -13,10 +63,12 @@ function flattenErrorMessages(data: unknown, prefix = ''): string[] {
     return data.flatMap((entry) => flattenErrorMessages(entry, prefix))
   }
 
-  if (typeof data === 'object') {
-    const entries = Object.entries(data as Record<string, unknown>)
+  if (isRecord(data)) {
+    const entries = Object.entries(data)
     return entries.flatMap(([key, value]) => {
-      const nextPrefix = prefix ? `${prefix}.${key}` : key
+      if (!prefix && isErrorMetadata(data, key)) return []
+      const label = key === 'non_field_errors' ? fallbackText('validation') : key
+      const nextPrefix = prefix ? `${prefix} → ${label}` : label
       return flattenErrorMessages(value, nextPrefix)
     })
   }
@@ -24,45 +76,33 @@ function flattenErrorMessages(data: unknown, prefix = ''): string[] {
   return [prefix ? `${prefix}: ${String(data)}` : String(data)]
 }
 
-export function formatApiError(error: unknown, fallbackMessage = 'Request failed.'): string {
+/** Formats JSON objects and arrays. Transport errors and text bodies use the fallback. */
+export function formatApiError(
+  error: unknown,
+  fallbackMessage = fallbackText('requestFailed'),
+): string {
   if (!axios.isAxiosError(error)) {
     return fallbackMessage
   }
 
-  const responseData = error.response?.data
-  if (!responseData) {
-    return error.message || fallbackMessage
-  }
-
-  return formatResponseData(responseData, fallbackMessage)
+  return formatResponseData(error.response?.data, fallbackMessage)
 }
 
 function formatResponseData(responseData: unknown, fallbackMessage: string): string {
-  if (typeof responseData === 'string') {
-    return responseData
-  }
-
-  if (typeof responseData === 'object' && responseData !== null) {
-    const detail = (responseData as { detail?: unknown }).detail
+  if (isRecord(responseData)) {
+    const translated = i18n.isInitialized && translateApiError(responseData, i18n.t)
+    if (translated) return translated
+    const { detail, error: message } = responseData
     if (typeof detail === 'string' && detail.trim()) {
       return detail
     }
-    const message = (responseData as { error?: unknown }).error
     if (typeof message === 'string' && message.trim()) {
       return message
     }
   }
 
-  const flattened = flattenErrorMessages(responseData)
-  if (!flattened.length) {
-    return fallbackMessage
-  }
-
-  const cleaned = flattened
-    .map((entry) => entry.replace(/^non_field_errors\.?/i, 'Validation'))
-    .map((entry) => entry.replace(/\./g, ' → '))
-
-  return cleaned.join(' | ')
+  if (!isRecord(responseData) && !Array.isArray(responseData)) return fallbackMessage
+  return flattenErrorMessages(responseData).join(' | ') || fallbackMessage
 }
 
 /** Errors of one nested object, by field: `{ price_chf_per_kwh: ['A price band needs a price.'] }`. */
@@ -81,9 +121,9 @@ export function splitIndexedErrors(
   const payload = apiErrorPayload(error)
   if (!payload) return { items: null, rest: null }
   const { [key]: indexed, ...rest } = payload
-  const isList = Array.isArray(indexed) && indexed.every((entry) => typeof entry === 'object' && entry !== null && !Array.isArray(entry))
+  const isList = Array.isArray(indexed) && indexed.every(isRecord)
   if (!isList) return { items: null, rest: payload }
-  const items = (indexed as Array<Record<string, unknown>>).map((entry) => Object.fromEntries(
+  const items = indexed.map((entry) => Object.fromEntries(
     Object.entries(entry).map(([field, messages]) => [field, (Array.isArray(messages) ? messages : [messages]).map(String)]),
   ))
   return { items, rest }
@@ -99,9 +139,7 @@ export function apiErrorPayload(error: unknown): Record<string, unknown> | null 
     return null
   }
   const data = error.response?.data
-  return typeof data === 'object' && data !== null
-    ? data as Record<string, unknown>
-    : null
+  return isRecord(data) ? data : null
 }
 
 export interface InvoiceNotReplaceablePayload {

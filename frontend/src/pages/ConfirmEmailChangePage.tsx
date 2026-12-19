@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { focusOnMount } from '../lib/useRouteFocus'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { confirmEmailChange } from '../lib/api/auth'
+import { requestFailureMessage } from '../lib/api/errors'
 import { Notice } from '../components/Notice'
 
 type Step = 'confirming' | 'done' | 'error'
@@ -18,6 +19,7 @@ export function ConfirmEmailChangePage() {
     const { t } = useTranslation()
     const [searchParams] = useSearchParams()
     const [step, setStep] = useState<Step>('confirming')
+    const [failure, setFailure] = useState<string>()
     // The link is single-use: React's dev double-effect must not spend it twice.
     const started = useRef(false)
 
@@ -31,13 +33,17 @@ export function ConfirmEmailChangePage() {
         }
         confirmEmailChange(token)
             .then(() => setStep('done'))
-            .catch(() => setStep('error'))
-    }, [searchParams])
+            .catch((err) => {
+                setFailure(requestFailureMessage(err, t))
+                setStep('error')
+            })
+    }, [searchParams, t])
 
+    const errorTitle = failure ? 'account.emailChange.button' : 'auth.emailChange.errorTitle'
     useDocumentTitle(t({
         confirming: 'auth.emailChange.confirming',
         done: 'auth.emailChange.successTitle',
-        error: 'auth.emailChange.errorTitle',
+        error: errorTitle,
     }[step]))
 
     return (
@@ -52,8 +58,8 @@ export function ConfirmEmailChangePage() {
                 )}
                 {step === 'error' && (
                     <>
-                        <h1>{t('auth.emailChange.errorTitle')}</h1>
-                        <Notice tone="error">{t('auth.emailChange.errorMessage')}</Notice>
+                        <h1 ref={focusOnMount} tabIndex={-1}>{t(errorTitle)}</h1>
+                        <Notice tone="error">{failure ?? t('auth.emailChange.errorMessage')}</Notice>
                     </>
                 )}
                 {step !== 'confirming' && (

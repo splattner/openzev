@@ -615,6 +615,10 @@ The route/history policy is described in `2026-03-community-and-access.md` §9.2
 ### `frontend/src/features/zev/ZevImportModal.tsx`
 
 - Opened from `/admin/zevs` (Platform → Overview → ZEVs).
+- When inspection or import is [rate limited](2026-12-api-error-codes.md),
+  the dialog shows a localized retry message with the delay when available.
+  A 413 asks for a smaller file. Connection and server failures show a request
+  failure even when inspection could not read the archive.
 - Uploads the zip, calls `inspect-archive` first, shows per-section row counts
   and a name field, then submits `import-archive` with the chosen sections;
   per-entry errors are listed from the response body. Section, entry label and error

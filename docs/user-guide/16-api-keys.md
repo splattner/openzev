@@ -133,7 +133,7 @@ keys; a non-admin key is refused there.
 
 Key-authenticated requests are limited to **600 requests per hour per key**
 (configurable by your administrator via `API_KEY_THROTTLE_RATE`). Exceeding it
-returns `429 Request was throttled.`
+returns HTTP 429 with `"code": "throttled"` and a readable `detail` message.
 
 This general limit is per key. The audit list also has a separate limit of
 60 requests per minute per account by default, shared across all that account's
@@ -142,10 +142,9 @@ Browser sessions are exempt from the general per-key limit; the login, registrat
 refresh, verification and OAuth login/exchange endpoints carry their own
 per-IP limits (see `AUTH_*_THROTTLE_RATE` settings).
 
-Rejected responses normally carry a `Retry-After` header with the seconds to
-wait — but **not always**: once you are well past the limit the header is
-omitted. Retry logic should treat it as optional and fall back to a default
-backoff rather than reading it unconditionally.
+When the server can estimate the wait, the `Retry-After` header and
+`params.wait_seconds` give the same number of seconds. Wait that long
+before retrying. If both are absent, use your script's usual retry delay.
 
 ## Expiry
 

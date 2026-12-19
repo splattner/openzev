@@ -295,6 +295,7 @@ it('retains readable uncoded diagnostics and ignores obsolete structured codes',
     .toBe(`Band 1: ${t('pages.tariffs.form.timeTo')}: Old readable sentence.`)
   expect(formatTariffError(codedResponse([coded('timed_band_required')]), 'fallback', t)).toBe('Arbitrarily reworded server diagnostic.')
   expect(formatTariffError(new Error('offline'), 'fallback', t)).toBe('fallback')
+  expect(formatTariffError({ isAxiosError: true, response: { data: '<html>Proxy error</html>' } }, 'fallback', t)).toBe('fallback')
 })
 
 it.each(['constructor', 'toString', '__proto__'])('treats inherited object names as unknown metadata: %s', name => {
@@ -396,4 +397,22 @@ it('names the premium fields when the server reports an unknown problem on them'
     expect(formatTariffError(codedResponse([coded('future_code', field)]), 'fallback', t))
       .toBe(`${t(label)}: Arbitrarily reworded server diagnostic.`)
   }
+})
+
+it('prefers the localized retry delay to the generic tariff diagnostic and ignores unknown parameters', () => {
+  const t = translations.getFixedT('fr')
+  const data = {
+    code: 'throttled', detail: 'Too many requests.', params: { wait_seconds: 15 },
+    validation_errors: [coded('throttled')],
+  }
+  expect(formatTariffError({ isAxiosError: true, response: { data } }, 'fallback', t))
+    .toBe(t('apiErrors.throttledWithWait', { seconds: 15 }))
+  expect(formatTariffErrorData({ code: 'future', detail: 'Unavailable.', params: { reason: 'internal' } }, 'fallback', t))
+    .toBe('Unavailable.')
+})
+
+it('retains tariff field errors named code and params', () => {
+  const data = { code: ['Invalid.'], params: ['Required.'] }
+  expect(formatTariffErrorData(data, 'fallback', translations.getFixedT('en')))
+    .toBe('code: Invalid. params: Required.')
 })

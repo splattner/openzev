@@ -441,10 +441,10 @@ alongside `onboarding_url`, which the Participants page shows under the link
 
 ## 6. Frontend
 
-- `ParticipantOnboardingPage` (`/join/:prefix?s=`) mirrors `MagicSignInPage`'s
-  shape but is not one-shot: visiting it again after a successful sign-in is
-  not an error, so there is no "link already used" state, only "link is
-  invalid or revoked."
+- `ParticipantOnboardingPage` (`/join/:prefix?s=`) accepts reusable invitations.
+  Only a missing or rejected link shows the invalid-link message. As on
+  `MagicSignInPage`, [rate limits and temporary failures](2026-12-api-error-codes.md)
+  show a retry message and a link back to sign-in. The page never retries automatically.
 - All states show the [localized notice](2026-03-admin-governance-and-settings.md#94-adminsystemsettingspage) inline. Sign-in starts on mount even if the notice fails. Direct success replaces the secret in the URL with an `onboardingComplete: true` history marker and shows **Open my account**. Reopening that marked history entry redirects to the protected `/` route. MFA success goes directly to `/`. Both paths replace the invitation entry so Back cannot replay it.
 - Participants page: the single "Send Invitation" action is replaced by three
   — send, copy, and revoke (shown only for `sent` or `active` links). The

@@ -154,3 +154,27 @@ it('translates dynamic source types inside component notices', () => {
   expect(text).toContain(t('pages.dynamicSources.types.grid'))
   expect(text).toContain(`${t('pages.dynamicSources.types.metering')}, ${t('pages.dynamicSources.types.national_fees')}`)
 })
+
+it('shows an import throttle as the headline instead of blaming the file', () => {
+  const t = translations.getFixedT('de')
+  const data = { code: 'throttled', detail: 'Too many requests.', params: { wait_seconds: 45 } }
+  expect(importRequestFailure({ isAxiosError: true, response: { status: 429, data } }, t))
+    .toEqual({ message: t('apiErrors.throttledWithWait', { seconds: 45 }), text: '' })
+})
+
+it.each([
+  [undefined, de.apiErrors.requestFailed],
+  [{ status: 502, data: '<html>Gateway</html>' }, de.apiErrors.requestFailed],
+  [{ status: 413, data: { detail: 'File too large.' } }, de.apiErrors.uploadTooLarge],
+] as const)('shows an actionable import failure for %j', (response, expected) => {
+  const failure = importRequestFailure({ isAxiosError: true, response }, translations.getFixedT('de'))
+  const html = renderToStaticMarkup(createElement(I18nextProvider, { i18n: translations },
+    createElement(ImportDiagnostic, { ...failure, fallback: de.zevTransfer.unreadableArchive })))
+  expect(html).toBe(expected)
+})
+
+it('retains import field errors named code and params', () => {
+  const data = { code: ['Invalid.'], params: ['Required.'] }
+  expect(importRequestFailure({ isAxiosError: true, response: { data } }, translations.getFixedT('de')).text)
+    .toBe('code: Invalid. | params: Required.')
+})

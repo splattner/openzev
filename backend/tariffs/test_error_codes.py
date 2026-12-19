@@ -26,7 +26,7 @@ from rest_framework.test import APIClient, APIRequestFactory
 from rest_framework.views import APIView
 
 from tariffs.dynamic.models import DynamicTariffSource
-from tariffs.errors import TariffErrorResponseMixin, TariffValidationMixin, model_validation_error
+from tariffs.errors import TariffErrorResponseMixin, TariffValidationMixin, _error_entries, model_validation_error
 from tariffs.importers.remote import TariffFetchError
 from tariffs.model_errors import model_error
 from tariffs.models import Tariff, TariffPeriod
@@ -545,6 +545,13 @@ def test_decimal_serializer_parameters_survive_nested_response():
     assert entry["code"] == "min_value"
     assert entry["path"] == ["outer", 0, "value"]
     assert entry["params"] == {"value": "0.1234567890123456789"}
+
+
+def test_only_coded_responses_have_root_metadata():
+    fields = {"code": ["Invalid."], "params": ["Required."]}
+    assert [entry["field"] for entry in _error_entries(fields)] == ["code", "params"]
+    coded = {"code": "future", "params": {"source": "metadata"}, "detail": "Failed."}
+    assert [entry["error"] for entry in _error_entries(coded)] == ["Failed."]
 
 
 @pytest.mark.parametrize("status", [200, 400])
