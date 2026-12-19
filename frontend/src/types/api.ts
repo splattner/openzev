@@ -2358,6 +2358,59 @@ export interface ParticipantDashboardSummary {
     zev_has_behind_meter_generation: boolean
 }
 
+export type SavingsParams = {
+    zev_id: string
+    participant_id: string
+    date_from: string
+    date_to: string
+    grid_chf_per_kwh: string
+    extra_local_pct: number
+}
+
+export type SavingsScenario = {
+    total_chf: number
+    grid_kwh: number
+    local_kwh: number
+    delta_chf: number
+    delta_grid_kwh: number
+}
+
+export type SavingsScenarios = {
+    baseline: SavingsScenario
+    without_zev: SavingsScenario
+    more_local: SavingsScenario | null
+}
+
+export type SolarSavings = {
+    start: string
+    end: string
+    self_kwh: number
+    value_chf: number
+}
+
+export type SavingsMonth = {
+    month: string
+    scenarios: SavingsScenarios | null
+    solar: null | (SolarSavings & { reason: null; coverage_pct: number }) | {
+        reason: 'low_coverage' | 'no_data'
+        start: string | null
+        end: string | null
+        coverage_pct: number | null
+        self_kwh: null
+        value_chf: null
+    }
+}
+
+export type SavingsEstimate = {
+    unavailable: null
+    behind_meter: boolean
+    includes_shared: boolean
+    minimum_pct: number
+    totals: SavingsScenarios
+    solar: SolarSavings | null
+    months: SavingsMonth[]
+} | { unavailable: 'tariff' | 'allocation' | 'no_readings'; missing_month?: string }
+
 export type MeteringDashboardSummary = ZevOwnerDashboardSummary | ParticipantDashboardSummary
 
 /** A ZEV's energy balance over a period, with the two rates derived from it. Rates are percentages (one decimal), null when undefined. */

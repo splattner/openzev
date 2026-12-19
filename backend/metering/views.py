@@ -23,6 +23,7 @@ from zev.models import Zev, Participant, MeteringPoint, MeteringPointAssignment
 from notifications import producers as notification_producers
 
 from .models import MeterReading, ImportLog, QuarantinedReading
+from .savings import SavingsEstimateSerializer, SavingsParams, simulate_savings
 from .readings_csv import ReadingsCsvNegotiation, ReadingsCsvParams, readings_csv_response
 from .deletion import (
     OVERWRITE_PROTECTED,
@@ -385,6 +386,14 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
     def raw_data_csv(self, request):
         """Download one meter's readings for up to 3,660 Swiss calendar days, both dates inclusive."""
         return readings_csv_response(self.get_queryset(), request.query_params)
+
+    @extend_schema(parameters=[SavingsParams], responses=SavingsEstimateSerializer)
+    @action(detail=False, methods=["get"], url_path="savings", permission_classes=[IsAuthenticated])
+    def savings(self, request):
+        """Estimate energy purchases for one current participation."""
+        params = SavingsParams(data=request.query_params)
+        params.is_valid(raise_exception=True)
+        return Response(simulate_savings(request.user, **params.validated_data), headers={"Cache-Control": "no-store"})
 
     @action(detail=False, methods=["get"], url_path="dashboard-summary", permission_classes=[IsAuthenticated])
     def dashboard_summary(self, request):

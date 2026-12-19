@@ -124,6 +124,7 @@ The participant sidebar includes **Dashboard**, **My documents** and **Annual st
 
 - **Dashboard:** View own energy consumption/production overview
 - [**Dashboard → Analysis**](06-metering-analysis.md#analysis) compares your own metered electricity use by hour, source and period.
+- [**Dashboard → Savings**](06-metering-analysis.md#estimate-your-savings) compares your own energy costs. Managers with a current participation find it under **Energy balance**.
 - **My documents:** Read and download what the community delivered to them (invoices with their amounts and payment state, credit notes, statements, contract, notices); a former participant keeps this access. A manager or viewer who is also a participant (in any community) finds **My documents** (and, with a flagged meter of their own, **My metering points**) in a separate **Personal** block of their menu, listing only what was addressed to them
 - **Annual statement:** Read the annual statement and tax overview their community issued to them
 - **Metering Data:** Direct route to own consumption charts and trends
