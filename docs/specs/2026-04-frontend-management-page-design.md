@@ -6,7 +6,7 @@
 - Type: Change
 - Owners: Core maintainers
 - Created: 2026-04-05
-- Updated: 2026-12-05
+- Updated: 2026-12-19
 - Target Release: Ongoing baseline
 - Related Issues: n/a
 - Related ADRs: n/a
@@ -290,8 +290,9 @@ language and should be reused instead of ad hoc page-local CSS when possible:
 | `.skeleton-block` | Skeleton item radius/spacing bound to tokens, capped at `max-width: 100%` so fixed-width placeholders shrink with the page; `prefers-reduced-motion: reduce` disables Mantine shimmer via `useReducedMotion() → animate={false}` + `.skeleton-block` CSS |
 | `.skeleton-table-rows` | Grid for `PageSkeleton` table rows (`display:grid; gap:0.6rem`); shared by `table` and `tableRows` variants |
 | `.skeleton-lines` | Grid for the `PageSkeleton` `lines` variant (`display:grid; gap:0.5rem`) |
-| `.checkbox-row` | Flex row for a checkbox and its label (`display:flex; align-items:center; gap:0.6rem`) |
-| `.checkbox-row.align-start`, `.checkbox-row-text` | Checkbox with its label and hint stacked |
+| `.checkbox-row` | Clickable label at least 1.5rem high, with the checkbox aligned to the first text line |
+| `.checkbox-row-text` | Stacked text and hint beside the checkbox |
+| `.checkbox-target` | 1.5rem square label around a centred table checkbox whose accessible name identifies the row |
 | `.form-grid` | Two columns with a `1rem` gap. Stacks at viewport widths up to `768px`. |
 | `.form-grid.form-grid--fit` | Top-aligned fields wrap to fit the form. Minimum column width is `12.5rem` (`11.25rem` with `.form-grid--fit-compact`, `13.75rem` with `.form-grid--fit-wide`), capped at the form width. |
 | `.inline-form--narrow` | Caps an `.inline-form` holding one short control at 320px |
@@ -342,12 +343,11 @@ narrowly scoped; do not build a speculative size/variant framework.
 
 The base field rule sets `width: 100%`, which is written for text fields.
 Checkboxes, radios, file/range/color inputs, hidden inputs, input buttons, and
-multiple selects are excluded. Checkboxes and radios additionally have an
-explicit `width: auto` guard — without that guard a checkbox
-stretches across its flex row and pushes its own label to the far right, where
-it wraps (#490). Guarded by
-`frontend/tests/form-control-widths.test.ts`, which resolves the cascade in
-jsdom.
+multiple selects are excluded. Radios retain `width: auto`. Native checkboxes
+are 1.125rem squares with zero default margin and `flex: none` so the label
+cannot resize them (#490). Mantine inputs keep their own sizing. Preserve
+native states, keyboard operation and the global focus ring. Clicking anywhere
+in a row's `.checkbox-target` toggles only the checkbox.
 
 Tables additionally follow the operational contract introduced by the UI
 redesign: sticky `thead` with uppercase white kicker labels on `--brand-deep`, 44px row rhythm, row-hover on `var(--surface)`, and
@@ -753,6 +753,10 @@ These pages define the current management-page reference set.
   `screenshots/table-sorting.spec.ts` exercises dashboard, invoice, document and
   numeric tariff sorting, plus metering-point URL sorting within the first building
   at 1440px and 400px, including console errors and page overflow.
+- `frontend/tests/form-control-widths.test.ts` checks native sizing and Mantine exclusions.
+- Browser checks cover read-only checkbox alignment (`page-anatomy.spec.ts`),
+  row selection and select-all (`metering-points.spec.ts`), and tariff import
+  targets (`import-language.spec.ts`, also run in browser CI).
 - `frontend/screenshots/field-geometry.spec.ts`: real-browser geometry, neutral
   border and label/helper spacing parity, native checkbox sizing, VAT and modal
   fields, calendar/autocomplete interaction above modals, keyboard focus,

@@ -41,7 +41,7 @@ props) are unlayered and win; they only set what the component was asked to set.
 | --- | --- |
 | `tokens.css` | Generated design tokens (`design/tokens.json`) — never edit by hand |
 | `base.css` | Reset, typography, field-token sizing of native inputs (skips Mantine's own) |
-| `native-controls.css` | Native element defaults a Mantine class must beat (labels, checkbox width); layer `native` |
+| `native-controls.css` | Native labels, checkbox size and radio width in layer `native` |
 | `layout/` | App shell, sidebar, account menu, page header, footer; `responsive.css` is its own `responsive` layer |
 | `components/` | Shared, reusable pieces, one file per piece, named after it: `table.css`, `sheet.css`, `button.css`, `badge.css`, `status-dot.css`, `toast.css`, `dialog.css`, … |
 | `pages/` | Page-level rules shared by several pages: sign-in shell, form grids, invoice rows, public card |

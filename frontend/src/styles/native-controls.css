@@ -6,9 +6,16 @@ select {
   font: inherit;
 }
 
-/* Keep checkboxes and radios at intrinsic width even when another form rule
-   applies a width to inputs. They are excluded from the field rule above. */
-input[type="checkbox"],
+/* Mantine inputs manage their own sizing. */
+input[type="checkbox"]:not([class*="mantine-"]) {
+  --native-checkbox-size: 1.125rem;
+  flex: none;
+  width: var(--native-checkbox-size);
+  height: var(--native-checkbox-size);
+  margin: 0;
+  cursor: inherit;
+}
+
 input[type="radio"] {
   width: auto;
 }

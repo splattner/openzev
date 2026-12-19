@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { expectCheckboxGeometry } from './helpers'
 import { mockApi } from './page-anatomy-fixtures'
 import { de } from '../src/i18n/locales/de'
 import { fr } from '../src/i18n/locales/fr'
@@ -87,6 +88,8 @@ for (const [language, locale] of [['de', de], ['fr', fr]] as const) {
       await expect(modal).toContainText(locale.importDiagnostics.demand_omitted)
       await expect(modal).toContainText(locale.importDiagnostics.tariff_new)
       await expect(modal).not.toContainText('Technical English')
+      await expectCheckboxGeometry(modal.getByRole('checkbox', { name: energy.name, exact: true }))
+      await expect(modal.getByRole('checkbox', { name: 'missing fee' })).toBeDisabled()
       const priceHeader = modal.getByRole('columnheader', { name: locale.pages.tariffs.import.columns.price })
       await priceHeader.scrollIntoViewIfNeeded()
       await expect(priceHeader).toBeInViewport({ ratio: 0.99 })

@@ -407,7 +407,7 @@ function CreateApiKeyForm({ onCancel, onCreated }: { onCancel: () => void; onCre
                         />
                     </div>
                     <div className="grid-span-full">
-                        <label className="actions-row">
+                        <label className="checkbox-row">
                             <input type="checkbox" checked={readOnly} onChange={(event) => setReadOnly(event.target.checked)} />
                             <span>{t('account.apiKeys.readOnlyLabel')}</span>
                         </label>

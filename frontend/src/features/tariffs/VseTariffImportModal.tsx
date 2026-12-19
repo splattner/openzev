@@ -304,7 +304,7 @@ export function VseTariffImportModal({ isOpen, onClose, zevId, initialUrl }: Vse
                         </section>
                     ))}
 
-                    <label className="actions-row">
+                    <label className="checkbox-row">
                         <input
                             type="checkbox"
                             checked={rememberUrl}
@@ -413,13 +413,15 @@ function CandidateRow({
     return (
         <tr>
             <td>
-                <input
-                    type="checkbox"
-                    checked={checked}
-                    disabled={!selectable}
-                    onChange={onToggle}
-                    aria-label={candidate.name}
-                />
+                <label className="checkbox-target">
+                    <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={!selectable}
+                        onChange={onToggle}
+                        aria-label={candidate.name}
+                    />
+                </label>
             </td>
             <td>
                 <div>

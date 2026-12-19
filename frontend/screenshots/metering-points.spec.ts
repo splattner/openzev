@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { impersonateDemoParticipant, navigateTo, pinDemoZev } from './helpers'
+import { expectCheckboxGeometry, impersonateDemoParticipant, navigateTo, pinDemoZev } from './helpers'
 
 for (const width of [1440, 400]) {
   test(`metering table semantics and keyboard editors at ${width}px`, async ({ page }, testInfo) => {
@@ -31,11 +31,23 @@ for (const width of [1440, 400]) {
 
     const checkbox = row.getByRole('checkbox', { name: `Messpunkt ${meterId} auswählen`, exact: true })
     const selectAll = page.getByRole('checkbox', { name: 'Alle sichtbaren Messpunkte auswählen' })
-    await checkbox.focus()
+    await expectCheckboxGeometry(checkbox)
+    await expectCheckboxGeometry(selectAll)
+
+    // Click one pixel inside the label, outside the centred input.
+    const expand = row.locator('.metering-point-expand')
+    await row.locator('.checkbox-target').click({ position: { x: 1, y: 12 } })
+    await expect(checkbox).toBeChecked()
+    await expect(selectAll).toHaveJSProperty('indeterminate', true)
+    await expect(expand).toHaveAttribute('aria-expanded', 'false')
+
+    await checkbox.press('Space')
+    await expect(checkbox).not.toBeChecked()
     await checkbox.press('Space')
     await expect(checkbox).toBeChecked()
     await expect(selectAll).toHaveJSProperty('indeterminate', true)
-    await expect(row.locator('.metering-point-expand')).toHaveAttribute('aria-expanded', 'false')
+    await expect(checkbox).toHaveCSS('outline-style', 'solid')
+    await expect(expand).toHaveAttribute('aria-expanded', 'false')
     await expect(page.getByRole('button', { name: 'CSV exportieren' })).toBeEnabled()
     if (width === 1440) await page.screenshot({ path: testInfo.outputPath('metering-selection.png') })
     const change = page.getByRole('button', { name: /^(Deaktivieren|Aktivieren)$/ })
@@ -70,7 +82,7 @@ for (const width of [1440, 400]) {
     await expect(pointMenu).toBeFocused()
 
     const participantName = (await row.locator('.metering-holder-name').innerText()).trim()
-    await row.locator('.metering-point-expand').click()
+    await expand.click()
     const assignmentPeriod = await table.locator('.metering-assignment-main > .muted').first().innerText()
     const [assignmentFrom, assignmentTo] = assignmentPeriod.split(' – ')
     const assignmentEdit = table.locator('.metering-assignment-row').first().getByRole('button', { name: `Bearbeiten: ${participantName}`, exact: true })
@@ -82,7 +94,7 @@ for (const width of [1440, 400]) {
     await page.keyboard.press('Escape')
     await expect(page.getByRole('dialog')).toHaveCount(0)
     await expect(assignmentEdit).toBeFocused()
-    await row.locator('.metering-point-expand').click()
+    await expand.click()
 
     const building = table.locator('..').locator('.building-header')
     const buildingName = await building.getByRole('heading').innerText()

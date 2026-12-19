@@ -45,7 +45,9 @@ describe('metering point inventory actions', () => {
         expect(button('deactivate')).toBeUndefined()
         expect(all().labels?.[0].textContent).toContain('bulk.selectAll')
         expect(rows()[0].getAttribute('aria-label')).toContain('A-1')
-        act(() => rows()[0].click())
+        // The hit area around the tick must select the meter without opening its row.
+        act(() => rows()[0].labels![0].click())
+        expect(rows()[0].checked).toBe(true)
         expect(container.querySelector('.metering-point-detail')).toBeNull()
         expect(all().indeterminate).toBe(true)
         expect(button('activate')).toBeUndefined()

@@ -243,7 +243,7 @@ export function MeteringPointRow({
   // that selected the meter ID to copy it.
   function handleRowClick(event: MouseEvent<HTMLTableRowElement>) {
     const target = event.target as HTMLElement
-    if (!event.currentTarget.contains(target) || target.closest('a, button, input, select, [role="menu"]')) return
+    if (!event.currentTarget.contains(target) || target.closest('a, button, input, label, select, [role="menu"]')) return
     if (window.getSelection()?.toString()) return
     onToggle()
   }
@@ -305,14 +305,15 @@ export function MeteringPointRow({
           <div className="metering-point-id">
             <span className="metering-point-id-main">
               {canWrite && selection && (
-                <input
-                  className="metering-point-select"
-                  type="checkbox"
-                  aria-label={t('pages.meteringPoints.bulk.select', { meterId: point.meter_id })}
-                  checked={selection.selected.has(point.id)}
-                  disabled={selection.isPending}
-                  onChange={() => selection.toggle(point.id)}
-                />
+                <label className="checkbox-target">
+                  <input
+                    type="checkbox"
+                    aria-label={t('pages.meteringPoints.bulk.select', { meterId: point.meter_id })}
+                    checked={selection.selected.has(point.id)}
+                    disabled={selection.isPending}
+                    onChange={() => selection.toggle(point.id)}
+                  />
+                </label>
               )}
               <span className="metering-point-type" role="img" aria-label={typeLabel} title={typeLabel}>
                 <FontAwesomeIcon icon={METER_TYPE_ICON[point.meter_type]} fixedWidth />

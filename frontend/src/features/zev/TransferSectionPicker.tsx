@@ -45,11 +45,7 @@ export function TransferSectionPicker({
           <label
             key={section.name}
             className="checkbox-row"
-            style={{
-              alignItems: 'flex-start',
-              opacity: isDisabled ? 0.55 : 1,
-              cursor: isDisabled ? 'not-allowed' : 'pointer',
-            }}
+            style={{ opacity: isDisabled ? 0.55 : 1 }}
           >
             <input
               type="checkbox"
@@ -57,7 +53,7 @@ export function TransferSectionPicker({
               disabled={isDisabled}
               onChange={() => onChange(toggleSection(sections, selected, section.name))}
             />
-            <span style={{ display: 'grid', gap: '0.15rem' }}>
+            <span className="checkbox-row-text">
               <span>
                 {t(`zevTransfer.sections.${section.name}`)}
                 {typeof count === 'number' && (

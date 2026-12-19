@@ -1,5 +1,5 @@
 /** Shared helpers for screenshot capture (user-guide + one-off release-note shots). */
-import { expect, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, type APIRequestContext, type Locator, type Page } from '@playwright/test'
 import { writeFile } from 'fs/promises'
 import path from 'path'
 import sharp from 'sharp'
@@ -49,6 +49,20 @@ export function collectBrowserErrors(page: Page) {
     if (message.type() === 'error') errors.push(message.text())
   })
   return errors
+}
+
+export async function expectCheckboxGeometry(checkbox: Locator) {
+  await expect(checkbox).toBeVisible()
+  const { size, target } = await checkbox.evaluate((input: HTMLInputElement) => {
+    const box = input.getBoundingClientRect()
+    const label = input.labels?.[0]?.getBoundingClientRect()
+    return {
+      size: [box.width, box.height],
+      target: label ? Math.min(label.width, label.height) : 0,
+    }
+  })
+  expect(size, checkbox.toString()).toEqual([18, 18])
+  expect(target, `Missing or undersized label for ${checkbox}`).toBeGreaterThanOrEqual(24)
 }
 
 /** Navigate, then wait for network idle, webfonts and no visible loading placeholder. */

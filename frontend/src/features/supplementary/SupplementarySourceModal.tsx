@@ -244,11 +244,11 @@ export function SupplementarySourceModal({ holder = 'participant', point, zevId,
                 <fieldset className="grid-span-full" style={{ border: 0, padding: 0, margin: 0, display: 'grid', gap: '0.5rem' }}>
                     <legend>{t('supplementary.modal.what')}</legend>
                     {offered.map((capability) => (
-                        <label key={capability} style={{ display: 'flex', gap: '0.6rem', alignItems: 'flex-start' }}>
+                        <label key={capability} className="checkbox-row">
                             <input type="checkbox" name="supplementary-capability" checked={chosen.includes(capability)} onChange={() => toggle(capability)} />
-                            <span>
+                            <span className="checkbox-row-text">
                                 <strong>{t(`supplementary.capability.${capability}`)}</strong>
-                                <small className="muted" style={{ display: 'block' }}>
+                                <small className="muted">
                                     {t(`supplementary.modal.capabilityHint.${capability}`)}
                                 </small>
                             </span>
@@ -347,7 +347,7 @@ export function SupplementarySourceModal({ holder = 'participant', point, zevId,
                         consentKeys.map((key) => <li key={key}>{t(`supplementary.consent.${key}`)}</li>)
                     )}
                 </ul>
-                <label style={{ display: 'flex', alignItems: 'flex-start', gap: '0.5rem' }}>
+                <label className="checkbox-row">
                     <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
                     <span>{t(agreeKey)}</span>
                 </label>
