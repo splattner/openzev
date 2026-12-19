@@ -5,7 +5,7 @@ database as "EKZ", "Elektrizitätswerke des Kantons Zürich", or a typo — and 
 value is printed on contracts and invoices via ``{{ zev.grid_operator }}``.
 
 ElCom publishes its electricity-tariff data as Linked Data on the federal
-LINDAS platform under `TermsOfUse/Open-Use`. The operator list is derived from
+LINDAS platform under `TermsOfUse/Provide-the-Source`. The operator list is derived from
 it by ``manage.py fetch_grid_operators`` and checked in as a fixture rather
 than queried at request time: it changes on a tariff-year cadence, it is a few
 hundred kilobytes, and the ZEV-creation wizard must not fail because an

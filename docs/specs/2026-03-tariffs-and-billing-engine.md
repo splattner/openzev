@@ -561,6 +561,13 @@ tariff publication and reports the `Tariff` + `TariffPeriod` records it would
 create; `.../apply/` creates the ones the user selects. Imported tariffs are
 ordinary tariffs — nothing in this document special-cases them.
 
+For a known operator and unambiguous site postal code, the preview also
+returns the available ElCom H4 standard-product references for the document
+years. The wizard compares the selected rates with those benchmarks and can
+flag a possible missing federal grid surcharge or a unit error. This is
+advisory only. Apply, percentage bases and invoice pricing do not use these
+figures. See [VSE tariff import §9.1](2026-09-vse-tariff-import.md#91-elcom-comparison).
+
 Two consequences are worth knowing here, because they follow from the shape of
 `Tariff` and `TariffPeriod` rather than from the import:
 

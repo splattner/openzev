@@ -14,6 +14,7 @@ import { FormModal } from '../../components/FormModal'
 import { applyVseTariffImport, previewVseTariffImport } from '../../lib/api/tariffs'
 import { useToast } from '../../lib/toast'
 import { invalidateTariffQueries } from './invalidate'
+import { VseComparison } from './VseComparison'
 import { bandName } from './bands'
 import { MONTH_KEYS, formatSeason } from './recurrence'
 import {
@@ -261,6 +262,15 @@ export function VseTariffImportModal({ isOpen, onClose, zevId, initialUrl }: Vse
                             {t('pages.tariffs.import.selectNone')}
                         </button>
                     </div>
+
+                    {preview.elcom_references.filter(ref => year === null || ref.year === year).map(ref => (
+                        <VseComparison
+                            key={ref.year}
+                            reference={ref}
+                            candidates={visible}
+                            selected={selected}
+                        />
+                    ))}
 
                     <p className="muted m-0">
                         {t('pages.tariffs.import.billingModeHint')}

@@ -1547,8 +1547,69 @@ class ImportEndpointTests(TestCase):
         body = response.json()
         self.assertEqual(body["dso_name"], "Test Werke")
         self.assertEqual(body["document_digest"], self.digest)
+        self.assertEqual(body["elcom_references"], [])
         self.assertEqual(body["candidates"][0]["status"], CandidateStatus.NEW)
         self.assertEqual(Tariff.objects.count(), 0)
+
+    def test_elcom_benchmark_is_offline_and_preview_only(self):
+        self.document = real_document()
+        # Simulate the missing surcharge with the municipal charge left unticked.
+        self.document["tariffs"][1]["prices"]["energy"][0]["price"] = 0.11150
+        self.zev.grid_operator_elcom_id = 625
+        self.zev.postal_code = "3110"
+        self.zev.save()
+        with mock.patch("urllib.request.urlopen", side_effect=AssertionError("unexpected network call")):
+            response = self._preview()
+        validate_json_response(response)
+        body = response.json()
+        self.assertEqual(body["elcom_references"], [{
+            "year": 2027, "category": "H4", "annual_kwh": 4500,
+            "reference_rp_per_kwh": "28.617", "aidfee_rp_per_kwh": "2.300", "charge_rp_per_kwh": "1.500",
+        }])
+        self.assertFalse(Tariff.objects.exists())
+        recommended = [row for row in body["candidates"] if row["recommended"]]
+        self.assertCountEqual([row["category"] for row in recommended], ["energy", "grid_fees", "grid_fees"])
+        self.assertTrue(all(row["unrestricted_rate"] for row in recommended if row["billing_mode"] == "energy"))
+        keys = [row["key"] for row in recommended]
+        with mock.patch("tariffs.views_import.standard_references", side_effect=AssertionError):
+            response = self._apply(keys)
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(Tariff.objects.count(), 3)
+        grid = Tariff.objects.get(category=TariffCategory.GRID_FEES, billing_mode=BillingMode.ENERGY)
+        self.assertEqual(grid.periods.get().price_chf_per_kwh, Decimal("0.11150"))
+
+    def test_preview_preserves_source_restrictions_even_when_normalized_to_flat(self):
+        for restriction in [{"months": ["Jan"]}, {"weekdays": ["Mo"]}, {"from": "08:00", "to": "18:00"}]:
+            with self.subTest(restriction=restriction):
+                self.document = document(entry())
+                self.document["tariffs"][0]["prices"]["energy"][0].update(restriction)
+                row = self._preview().json()["candidates"][0]
+                self.assertEqual(row["periods"][0]["period_type"], "flat")
+                self.assertFalse(row["unrestricted_rate"])
+
+    def test_missing_vse_number_does_not_change_site_lookup(self):
+        self.zev.grid_operator_elcom_id = 625
+        self.zev.postal_code = "3110"
+        self.zev.save()
+        del self.document["dsoNumber"]
+        self.assertEqual(len(self._preview().json()["elcom_references"]), 1)
+
+    def test_known_other_provider_url_suppresses_comparison_only(self):
+        self.zev.grid_operator_elcom_id = 625
+        self.zev.postal_code = "3110"
+        self.zev.save()
+        other = {"id": 113, "tariff_url": self.URL, "tariff_url_is_direct": True}
+        with mock.patch("tariffs.views_import.load_grid_operators", return_value={"operators": [other]}):
+            body = self._preview().json()
+        self.assertEqual(body["elcom_references"], [])
+        self.assertEqual(self._apply([body["candidates"][0]["key"]]).status_code, 201)
+
+    def test_preview_never_substitutes_a_different_tariff_year(self):
+        self.zev.grid_operator_elcom_id = 625
+        self.zev.postal_code = "3110"
+        self.zev.save()
+        self.document = document(entry(startDate="2025-01-01", endDate="2025-12-31"))
+        self.assertEqual(self._preview().json()["elcom_references"], [])
 
     def test_preview_offers_a_refreshed_fee_as_a_new_version_with_its_mode_intact(self):
         """What the wizard keys off: a conflicting row is rendered

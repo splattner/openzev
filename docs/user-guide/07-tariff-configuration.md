@@ -171,6 +171,19 @@ OpenZEV at that file and it will show you exactly what it would create.
 Leave **Remember this address for next year's tariffs** ticked and the URL is
 stored on the ZEV, so next year's refresh is one click.
 
+### Comparing your selection with ElCom
+
+The preview compares selected rates with [ElCom’s H4 standard product](https://energy.ld.admin.ch/elcom/electricityprice)
+for your grid operator and municipality. It spreads monthly base fees over
+4,500 kWh per year. Both prices exclude VAT and metering.
+
+The surcharge check compares energy and grid costs without regional charges.
+A gap close to that year's federal grid surcharge may mean it is missing
+from the grid price. The preview never changes imported prices.
+
+The comparison needs a matching operator, postcode and tariff year, with
+unrestricted flat rates for the full year.
+
 ### One published tariff can become two
 
 A published tariff often carries both a monthly **base price** (Grundpreis) and

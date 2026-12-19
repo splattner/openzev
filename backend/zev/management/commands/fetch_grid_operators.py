@@ -32,20 +32,13 @@ from __future__ import annotations
 
 import json
 import re
-import urllib.error
-import urllib.parse
-import urllib.request
 from collections import Counter, defaultdict
 from datetime import date
 
 from django.core.management.base import BaseCommand, CommandError
 
 from zev.grid_operators import DATA_FILE
-
-SPARQL_ENDPOINT = "https://lindas.admin.ch/query"
-CUBE = "https://energy.ld.admin.ch/elcom/electricityprice"
-LICENCE = "https://ld.admin.ch/vocabulary/TermsOfUse/Open-Use"
-REQUEST_TIMEOUT_SECONDS = 120
+from zev.management.lindas import CUBE, LICENCE, SPARQL_ENDPOINT, query_lindas
 
 # One row per (operator, municipality, category, product) observation that
 # carries a tariff-year record, not DISTINCT: the same operator can publish
@@ -197,8 +190,8 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         period = options["period"]
-        operators = build_operators(self._query(QUERY_OPERATORS % {"period": period}))
-        postal_codes = build_postal_codes(self._query(QUERY_POSTAL_CODES % {"period": period}))
+        operators = build_operators(query_lindas(QUERY_OPERATORS % {"period": period}))
+        postal_codes = build_postal_codes(query_lindas(QUERY_POSTAL_CODES % {"period": period}))
 
         if len(operators) < options["min_operators"]:
             raise CommandError(
@@ -264,19 +257,3 @@ class Command(BaseCommand):
                 f"{len(postal_codes)} postal codes for {period} to {DATA_FILE}."
             )
         )
-
-    def _query(self, query: str) -> list[dict]:
-        request = urllib.request.Request(
-            SPARQL_ENDPOINT,
-            data=urllib.parse.urlencode({"query": query}).encode("utf-8"),
-            headers={
-                "Accept": "application/sparql-results+json",
-                "Content-Type": "application/x-www-form-urlencoded",
-            },
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=REQUEST_TIMEOUT_SECONDS) as response:
-                payload = json.load(response)
-        except (urllib.error.URLError, TimeoutError, json.JSONDecodeError) as exc:
-            raise CommandError(f"Querying {SPARQL_ENDPOINT} failed: {exc}") from exc
-        return payload["results"]["bindings"]
