@@ -1013,8 +1013,8 @@ API contracts unchanged.
   unit together. Flag uncovered hours beside
   current and upcoming banded rates. Open the pane with the name button
   (`aria-expanded`) or a row click. Editing and version actions belong in the pane.
-  The optional [Validity by billing period](2026-10-tariff-split-view.md#41-validity-by-billing-period)
-  disclosure sits above the list.
+  [Validity by billing period](2026-10-tariff-split-view.md#41-validity-by-billing-period)
+  appears directly below the list and its legend.
 - **Prices.** `buildRateLines` formats stored energy prices with three to
   five decimals, dynamic averages and percentage estimates with three, and
   fees with two. Show an average rounded to zero as `0.000`. A catch-all

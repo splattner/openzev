@@ -1,6 +1,5 @@
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Disclosure } from '../../components/Disclosure'
 import { IssueText } from '../../components/IssueText'
 import { PeriodSelector } from '../../components/PeriodSelector'
 import { formatShortDate } from '../../lib/appSettings'
@@ -18,20 +17,7 @@ type Props = {
     onOpenDetail: (series: TariffSeries, versionId: string, trigger: HTMLButtonElement) => void
 }
 
-export function TariffTimeline(props: Props) {
-    const { t } = useTranslation()
-    return (
-        <Disclosure
-            lazy
-            className="tariff-timeline"
-            summary={<h2 className="tariff-overview-title">{t('pages.tariffs.timeline.title')}</h2>}
-        >
-            <TimelineBody {...props} />
-        </Disclosure>
-    )
-}
-
-function TimelineBody({ series, interval, settings, onOpenDetail }: Props) {
+export function TariffTimeline({ series, interval, settings, onOpenDetail }: Props) {
     const { t } = useTranslation()
     const today = todayBusinessIso()
     const current = alignedPeriodEndingWith({ from: today, to: today }, interval)
@@ -45,31 +31,36 @@ function TimelineBody({ series, interval, settings, onOpenDetail }: Props) {
     const minWidth = `calc(var(--name-width) + ${Math.ceil(4 * days / shortest)}px)`
 
     return (
-        <div className="card tariff-timeline-body">
-            <div className="tariff-timeline-controls">
-                <PeriodSelector compact allowCustomRange={false} interval={interval} currentPeriod={current}
-                    {...period} onChange={setPeriod} />
-                <p className="muted m-0">{t('pages.tariffs.timeline.description')}</p>
-            </div>
-            {rows.length === 0 ? (
-                <p className="muted m-0">{t('pages.tariffs.timeline.empty')}</p>
-            ) : (
-                <div className="tariff-timeline-scroll" tabIndex={0} role="region" aria-label={t('pages.tariffs.timeline.title')}>
-                    <div className="tariff-timeline-chart" style={{ minWidth }}>
-                        <div className="tariff-timeline-axis" aria-hidden="true">
-                            <span>{formatShortDate(period.from, settings)}</span>
-                            <span>{formatShortDate(period.to, settings)}</span>
-                        </div>
-                        <ul>
-                            {rows.map(row => (
-                                <TimelineRow key={seriesKeyOf(row.entry)} {...row} days={days}
-                                    settings={settings} onOpenDetail={onOpenDetail} />
-                            ))}
-                        </ul>
-                    </div>
+        <section className="tariff-timeline">
+            <h2 className="tariff-overview-title" id="tariff-timeline-title" tabIndex={-1}>
+                {t('pages.tariffs.timeline.title')}
+            </h2>
+            <div className="card tariff-timeline-body">
+                <div className="tariff-timeline-controls">
+                    <PeriodSelector compact allowCustomRange={false} interval={interval} currentPeriod={current}
+                        {...period} onChange={setPeriod} />
+                    <p className="muted m-0">{t('pages.tariffs.timeline.description')}</p>
                 </div>
-            )}
-        </div>
+                {rows.length === 0 ? (
+                    <p className="muted m-0">{t('pages.tariffs.timeline.empty')}</p>
+                ) : (
+                    <div className="tariff-timeline-scroll" tabIndex={0} role="region" aria-labelledby="tariff-timeline-title">
+                        <div className="tariff-timeline-chart" style={{ minWidth }}>
+                            <div className="tariff-timeline-axis" aria-hidden="true">
+                                <span>{formatShortDate(period.from, settings)}</span>
+                                <span>{formatShortDate(period.to, settings)}</span>
+                            </div>
+                            <ul>
+                                {rows.map(row => (
+                                    <TimelineRow key={seriesKeyOf(row.entry)} {...row} days={days}
+                                        settings={settings} onOpenDetail={onOpenDetail} />
+                                ))}
+                            </ul>
+                        </div>
+                    </div>
+                )}
+            </div>
+        </section>
     )
 }
 

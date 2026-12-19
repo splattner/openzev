@@ -93,10 +93,10 @@ a failed community refresh keeps the loaded scope and your open draft available.
 
 ## Comparing tariff dates for a billing period
 
-On **Tariff components**, open **Validity by billing period** above the list.
-Use the arrows to change periods or pick a recent one from the menu.
-The tariff list stays unchanged. Reopening the comparison resets it to the
-current period.
+On **Tariff components**, scroll below the list to **Validity by billing
+period**. The chart starts with the current billing period. Use the arrows
+to change periods or pick a recent one from the menu. The list above stays
+unchanged.
 
 Each tariff has its own bar, so you can spot a missing levy even when
 another levy still applies. Stripes and a **Gap** label mark dates between
@@ -953,8 +953,8 @@ You can edit any version, including the end date of a superseded version.
 The pane stays open across a reload or a shared link. With focus in the pane,
 press **Escape** or choose **X** to close it. If you opened it from the list
 or the comparison, you can also use **Back**. Focus returns to the control that
-opened the pane, even after you switch versions. If that control disappeared
-when you closed the comparison, focus returns to the comparison heading.
+opened the pane, even after you switch versions. If changing the billing
+period removed that control, focus returns to **Validity by billing period**.
 In forced colours an outline marks the selected tariff beside the pane.
 
 While editing, **Escape** closes an open calendar first, then cancels the edit.
