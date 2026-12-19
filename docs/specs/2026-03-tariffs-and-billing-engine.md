@@ -1510,7 +1510,7 @@ restores focus to the original name, scheduled-change or validity button when
 present, even after switching versions. See the split-view spec for the layout contract.
 
 [Validity by billing period](2026-10-tariff-split-view.md#41-validity-by-billing-period)
-compares each tariff's versions and gaps above the list.
+compares each tariff's versions and gaps below the list.
 
 Tariff create, edit, rename, duplicate, schedule price
 change, price-band create/edit and the dynamic source form are forms inside the

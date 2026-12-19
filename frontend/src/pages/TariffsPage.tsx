@@ -353,7 +353,7 @@ export function TariffsPage() {
             returnFocusAction.current = null
             const list = listRef.current
             const row = list?.querySelector<HTMLElement>(`[data-series-key="${CSS.escape(seriesKey)}"]`)
-            const timeline = trigger?.isConnected ? trigger : trigger && list?.querySelector<HTMLElement>('.tariff-timeline > summary')
+            const timeline = trigger?.isConnected ? trigger : trigger && list?.querySelector<HTMLElement>('#tariff-timeline-title')
             const opener = timeline ?? row?.querySelector<HTMLElement>(`[data-change-key="${CSS.escape(versionId)}"]`)
                 ?? row?.querySelector<HTMLElement>('.tariff-select')
             const folded = opener?.closest('details:not([open])')
@@ -502,6 +502,12 @@ export function TariffsPage() {
                                 <TariffEmptyState onOpenCreateTariff={createTariff} readOnly={readOnly} />
                             ) : (
                                 <>
+                                    <TariffOverview
+                                        groups={overview}
+                                        settings={settings}
+                                        selected={selected}
+                                        onOpenDetail={openFromList}
+                                    />
                                     {selectedZev && (
                                         <TariffTimeline
                                             key={`${scopeKey}|${selectedZev.billing_interval}`}
@@ -511,12 +517,6 @@ export function TariffsPage() {
                                             onOpenDetail={openFromList}
                                         />
                                     )}
-                                    <TariffOverview
-                                        groups={overview}
-                                        settings={settings}
-                                        selected={selected}
-                                        onOpenDetail={openFromList}
-                                    />
                                 </>
                             )}
                         </div>

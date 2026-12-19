@@ -68,7 +68,7 @@ completion must not select or reopen anything (`useWriteScope`, reference spec Â
 
 ## 4. Overview
 
-`TariffsPage` renders `TariffTimeline` and `TariffOverview` in the list beside
+`TariffsPage` renders `TariffOverview` followed by `TariffTimeline` beside
 `TariffDetailPane`. All three use the same `fetchTariffSeries` result, keyed by
 `queryKeys.tariffs.series(selectedZevId || undefined)`.
 
@@ -116,14 +116,15 @@ completion must not select or reopen anything (`useWriteScope`, reference spec Â
 
 ### 4.1 Validity by billing period
 
-With tariffs in scope, a folded comparison above the list shows each series
-separately so one levy cannot hide a gap in another.
+When the community has tariffs, show the comparison directly below the
+list and its legend. Give each series its own row so one levy cannot hide
+a gap in another.
 
 - Start with the community's whole billing period containing today in Zurich.
   Use the same date for recent periods. Stepping or selecting a period leaves
-  the list and PDF unchanged. Opening a version preserves the period. Closing
-  the comparison resets it. Account, community, write access or billing
-  interval changes close it.
+  the list and PDF unchanged. Opening and closing a version preserves the
+  period. Reset to the current period when the account, community, write
+  access or billing interval changes.
 - Clip version dates (including open ends) and server-reported gaps to the
   period, including both endpoints. Show intersecting series in response order
   or an empty message with the selector. Hatch and date only interior gaps.
@@ -136,7 +137,7 @@ separately so one levy cannot hide a gap in another.
   A whole-period gap links to the latest preceding version.
 - Viewers and writers use the guarded pane. Every activation focuses its title.
   Browsing history preserves the opener. Closing returns focus there, or to
-  the comparison summary if the button disappeared.
+  the comparison heading if the button disappeared.
 - Compare dates only. Price bands and fetched prices stay in the pane.
   Billing and readiness are unchanged.
 
