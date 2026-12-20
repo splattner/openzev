@@ -35,7 +35,7 @@ const mockState = vi.hoisted(() => ({
     analysisCalls: [] as Array<{ zev: string; scope: string; date: string; participant?: string }>,
     summaryCalls: [] as Array<Record<string, unknown>>,
     savings: vi.fn(),
-    options: { participants: [], references: [] } as SavingsOptions,
+    options: null as SavingsOptions | null,
     hourlyProfile: null as ProfileMock,
     hourlyCalls: [] as Array<Record<string, unknown>>,
     participantMemberships: [{ id: 'me', valid_from: '2026-01-01', valid_to: null, live: true }] as MembershipParticipant[],
@@ -105,7 +105,10 @@ vi.mock('../src/lib/appSettings', () => ({
 
 vi.mock('../src/lib/api/metering', () => ({
     fetchSavings: mockState.savings,
-    fetchSavingsOptions: async () => mockState.options,
+    fetchSavingsOptions: async ({ zev_id }: { zev_id: string }): Promise<SavingsOptions> => mockState.options ?? {
+        participants: [{ id: zev_id === 'z1' ? 'me' : 'me-z2', name: 'Anna', valid_from: '2026-01-01', meters: [] }],
+        references: [],
+    },
     fetchAnalysisSeries: async (zev: string, scope: string, period: { from: string }, _: string, _signal: AbortSignal, participant?: string) => {
         mockState.analysisCalls.push({ zev, scope, date: period.from, participant })
         return { meta: { zev, scope: 'zev', group_by: scope }, results: [] }
@@ -145,7 +148,7 @@ afterEach(() => {
     cleanups.splice(0).forEach((cleanup) => cleanup())
     mockState.selectedZevId = 'z1'
     mockState.userId = 11
-    mockState.options = { participants: [], references: [] }
+    mockState.options = null
     vi.clearAllMocks()
     vi.useRealTimers()
     mockState.membershipInterval = 'monthly'
@@ -557,6 +560,46 @@ describe('dashboard behavior preservation', () => {
         })
     }
 
+    const sites = [
+        { id: 'p1', name: 'Ben', valid_from: '2025-01-01', meters: [{ meter_id: 'M1', location: 'Flat 2' }] },
+        { id: 'p2', name: 'Ben', valid_from: '2025-01-01', meters: [{ meter_id: 'M2', location: 'Parking 4' }] },
+    ]
+
+    it('distinguishes personal sites with the same start date and submits only the chosen one', async () => {
+        mockState.relation = 'participant'
+        mockState.participantMemberships = sites.map(({ id, valid_from }) => ({ id, valid_from, valid_to: null, live: true }))
+        mockState.options = { participants: sites, references: [] }
+        const container = await renderDashboard(undefined, undefined, '/dashboard?tab=savings')
+        await waitForCondition(() => !!container.querySelector('[name=participant_id]'), 'personal sites')
+        const selector = container.querySelector<HTMLSelectElement>('[name=participant_id]')!
+        expect(Array.from(selector.options, o => o.text)).toEqual(['Flat 2', 'Parking 4'])
+        selectValue(selector, 'p2')
+        mockState.savings.mockResolvedValue(estimate)
+        await submitSavings(container)
+        const params = mockState.savings.mock.calls[0][0]
+        expect(params).toMatchObject({ participant_id: 'p2', extra_local_pct: 20 })
+        expect(params).not.toHaveProperty('managed')
+        selectValue(selector, 'p1')
+        expect(container.querySelector('.savings-values')).toBeNull()
+    })
+
+    it('uses dates only for ambiguous sites and meter IDs for missing or identical labels', async () => {
+        mockState.relation = 'manager'
+        mockState.participantMemberships = []
+        mockState.options = { references: [], participants: [
+            ...sites,
+            { ...sites[0], id: 'p3', valid_from: '2026-02-01' },
+            { ...sites[1], id: 'p4', meters: [{ meter_id: 'M4', location: 'Parking 4' }] },
+            { ...sites[0], id: 'p5', meters: [{ meter_id: 'M5', location: '' }] },
+        ] }
+        const container = await renderDashboard(undefined, undefined, '/dashboard?tab=savings')
+        await waitForCondition(() => !!container.querySelector('[name=participant_id]'), 'meter fallback')
+        expect(Array.from(container.querySelectorAll('[name=participant_id] option'), o => o.textContent).slice(1)).toEqual([
+            'Ben · Flat 2 · 2025-01-01', 'Ben · Parking 4 · M2', 'Ben · Flat 2 · 2026-02-01',
+            'Ben · Parking 4 · M4', 'Ben · M5',
+        ])
+    })
+
     it.each(['admin', 'manager'])('lets a %s select an official-only estimate and change the suggested profile', async role => {
         mockState.relation = role
         mockState.participantMemberships = []
@@ -564,14 +607,12 @@ describe('dashboard behavior preservation', () => {
             { source: 'H3', annual_kwh: 4500, prices: [{ year: 2026, chf_per_kwh: '0.31000' }] },
             { source: 'H4', annual_kwh: 4500, prices: [{ year: 2026, chf_per_kwh: '0.32000' }] },
         ]
-        mockState.options = { references, participants: [
-            { id: 'p1', name: 'Anna', valid_from: '2025-01-01' },
-            { id: 'p2', name: 'Bob', valid_from: '2025-02-01' },
-        ] }
+        mockState.options = { references, participants: sites }
         const container = await renderDashboard(undefined, undefined, '/dashboard?tab=savings')
         const selector = () => container.querySelector<HTMLSelectElement>('[name=participant_id]')
         await waitForCondition(() => !!selector(), 'participant choices')
         expect(selector()!.value).toBe('')
+        expect(Array.from(selector()!.options, o => o.text).slice(1)).toEqual(['Ben · Flat 2', 'Ben · Parking 4'])
         const button = selector()!.form!.querySelector('button')!
         expect(button.disabled).toBe(true)
         selectValue(selector()!, 'p1')
@@ -599,7 +640,7 @@ describe('dashboard behavior preservation', () => {
     it('keeps a manager’s own participation personal and suggests H4', async () => {
         mockState.relation = 'manager'
         mockState.options = {
-            participants: [{ id: 'me', name: 'Anna', valid_from: '2026-01-01' }],
+            participants: [{ id: 'me', name: 'Anna', valid_from: '2026-01-01', meters: [] }],
             references: [{ source: 'H4', annual_kwh: 4500, prices: [{ year: 2026, chf_per_kwh: '0.32000' }] }],
         }
         const container = await renderDashboard(undefined, undefined, '/dashboard?tab=savings')
@@ -709,7 +750,7 @@ describe('dashboard behavior preservation', () => {
         mockState.savings.mockResolvedValue(estimate)
         const price = await submitSavings(container)
         expect(mockState.savings.mock.calls[0][0]).toEqual({
-            zev_id: 'z1', participant_id: 'me', grid_chf_per_kwh: '0.32000', extra_local_pct: 10,
+            zev_id: 'z1', participant_id: 'me', grid_chf_per_kwh: '0.32000', extra_local_pct: 20,
             date_from: '2026-01-01', date_to: '2026-02-28',
         })
         expect(container.textContent).toContain('savings.extraCost')

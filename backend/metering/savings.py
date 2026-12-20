@@ -48,7 +48,7 @@ class SavingsParams(SavingsRange):
     participant_id = serializers.UUIDField()
     grid_chf_per_kwh = serializers.DecimalField(max_digits=7, decimal_places=5, min_value=ZERO, required=False)
     reference = serializers.ChoiceField(choices=list(ANNUAL_KWH), required=False)
-    extra_local_pct = serializers.IntegerField(min_value=0, max_value=100, default=10)
+    extra_local_pct = serializers.IntegerField(min_value=0, max_value=100, default=20)
 
     def validate(self, attrs):
         if ("reference" in attrs) == ("grid_chf_per_kwh" in attrs):
@@ -56,10 +56,16 @@ class SavingsParams(SavingsRange):
         return super().validate(attrs)
 
 
+class SavingsMeterSerializer(serializers.Serializer):
+    meter_id = serializers.CharField()
+    location = serializers.CharField(allow_blank=True)
+
+
 class SavingsParticipantSerializer(serializers.Serializer):
     id = serializers.UUIDField()
     name = serializers.CharField()
     valid_from = serializers.DateField()
+    meters = SavingsMeterSerializer(many=True)
 
 
 class SavingsPriceSerializer(serializers.Serializer):
@@ -81,15 +87,24 @@ class SavingsOptionsSerializer(serializers.Serializer):
 def savings_options(user, *, zev_id, date_from, date_to):
     zev = get_object_or_404(Zev, pk=zev_id, disabled_at__isnull=True)
     participants = Participant.objects.filter(access.live_participant_q(), zev=zev)
-    choices = []
-    if access.can_manage(user, zev):
-        choices = [
-            {"id": p.pk, "name": p.display_name, "valid_from": p.valid_from}
-            for p in participants.select_related("party")
-        ]
-        choices.sort(key=lambda p: (p["name"].casefold(), p["valid_from"]))
-    elif not participants.filter(user=user).exists():
+    managed = access.can_manage(user, zev)
+    if not managed:
+        participants = participants.filter(user=user)
+    by_id = {
+        p.pk: {"id": p.pk, "name": p.display_name, "valid_from": p.valid_from, "meters": []}
+        for p in participants.select_related("party")
+    }
+    if not managed and not by_id:
         raise Http404
+    meters = MeteringPointAssignment.objects.filter(
+        participant_id__in=by_id, allocation_mode=AllocationMode.PERSONAL,
+        metering_point__zev=zev, metering_point__meter_type__in=CONSUMPTION_METER_TYPES,
+    ).active_during(date_from, date_to).order_by("metering_point__meter_id").values_list(
+        "participant_id", "metering_point__meter_id", "metering_point__location_description",
+    ).distinct()
+    for participant_id, meter_id, location in meters:
+        by_id[participant_id]["meters"].append({"meter_id": meter_id, "location": location.strip()})
+    choices = sorted(by_id.values(), key=lambda p: (p["name"].casefold(), p["valid_from"]))
     prices = savings_prices(zev, date_from, date_to)
     return {"participants": choices, "references": [price_option(key, rates) for key, rates in prices.items()]}
 

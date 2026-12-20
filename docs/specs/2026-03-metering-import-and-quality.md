@@ -1298,7 +1298,8 @@ requires the caller's own current `participant_id` and matching enabled
 with a flat `grid_chf_per_kwh` or a published `reference` and an optional
 `extra_local_pct` increase. `GET /readings/managed-savings/` requires
 management access and skips personal solar data. `GET /readings/savings-options/`
-lists price choices and, for management only, current participants.
+lists price choices and current participations with their personal consumption
+meter labels. Only management can list other accounts' participations.
 See [participant savings §5](2026-12-participant-savings.md#5-api-contract)
 for validation, monthly results and withheld comparisons.
 

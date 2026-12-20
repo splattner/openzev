@@ -54,7 +54,7 @@ access check. Return `SavingsEstimateSerializer` data with HTTP 200 and
 | `date_from`, `date_to` | Required inclusive range of 1–366 days |
 | `grid_chf_per_kwh` | Manual decimal 0–99.99999 with up to five places, variable charges and VAT included |
 | `reference` | Alternative to manual entry. Supply exactly one of the two fields. Accept H1–H8 or C1–C7 only when available for the entire period. |
-| `extra_local_pct` | Integer 0–100, default 10, percentage points per interval |
+| `extra_local_pct` | Integer 0–100, default 20, percentage points per interval |
 
 On failure return only `unavailable` and, for a failed monthly baseline,
 `missing_month` (first day). Reasons are `no_readings` for no assigned
@@ -77,9 +77,12 @@ On success `unavailable` is null and the following fields are present.
 
 GET `savings-options/` takes `zev_id`, `date_from` and `date_to` with the
 same limits and no-store policy. Require management access or a live link.
-Return `participants` (current IDs, display names and start dates as `id`,
-`name`, `valid_from` for management, empty for personal access) and
-`references`. Each option has `source` (profile code), `annual_kwh` and `prices` with
+Return `participants` and `references`. Scope participants to the caller's
+live links, or all live links in the selected ZEV for management.
+Each has `id`, `name`, `valid_from` and `meters`. List each personal consumption
+or bidirectional meter assigned during the period once, with its primary
+`meter_id` and trimmed `location`. Exclude shared meters and private notes.
+Each option has `source` (profile code), `annual_kwh` and `prices` with
 `year` and a decimal `chf_per_kwh` string per year.
 Resolve again on submission. Never substitute another profile or year.
 
@@ -131,9 +134,11 @@ Synchronous stored-data reads only. No price fetch, sync, task or invoice genera
 
 ## 7. Frontend
 
-The lazy `SavingsPanel` at `/dashboard?tab=savings` offers the account's own
-links and, to managers and admins, other current participants for official-only
-replay. Require an explicit choice before replaying someone else's purchases.
+At `/dashboard?tab=savings`, `SavingsPanel` groups meter locations by
+participation under **Consumption site**. Use meter IDs for blank locations
+or the participant name if no meter exists. Disambiguate by start date,
+then meter IDs or short participation ID. Management sees the participant
+name and must explicitly select anyone else's entry. Submit the participation ID.
 
 Keep explicit dates or default to the previous billing period. Offer last
 year, twelve complete Swiss months and custom dates. Suggest H4 when available,
@@ -160,9 +165,9 @@ month when known. Reverting removes the surface without data recovery.
 
 ## 9. Test plan
 
-The 21 `SavingsTests` cover personal and managed isolation, replay against monthly
+The 22 `SavingsTests` cover personal and managed isolation, replay against monthly
 invoice previews, VAT changes, dynamic price gaps, weighted meters, Swiss
 clock changes, incomplete readings and disjoint solar windows. Check ElCom
 fee removal against source observations and verify read-only replay with
-an existing invoice. The 11 dashboard cases cover prices, site selection,
+an existing invoice. The 13 dashboard cases cover prices, site selection,
 comparisons, resubmission and scope. Inspect desktop and phone layouts.

@@ -1,4 +1,6 @@
 import axios from 'axios'
+import { faChevronDown } from '@fortawesome/free-solid-svg-icons'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { useQuery } from '@tanstack/react-query'
@@ -14,7 +16,7 @@ import { daysInPeriod, formatMonthName, formatMonthYear } from '../../lib/dates'
 import { formatChf, formatChfAmount, formatKwh, formatNumber, formatPercent } from '../../lib/numbers'
 import { useMinWidth } from '../../lib/useMinWidth'
 import type { BillingRange } from '../../lib/useBillingPeriodParams'
-import type { SavingsEstimate, SavingsParams, SavingsReference, SavingsScenarios } from '../../types/api'
+import type { AppSettings, SavingsEstimate, SavingsParams, SavingsParticipant, SavingsReference, SavingsScenarios } from '../../types/api'
 import type { SavingsScope } from './dashboardShared'
 
 function referencePrice(reference: SavingsReference) {
@@ -23,13 +25,33 @@ function referencePrice(reference: SavingsReference) {
     ).join(' / ')
 }
 
+function consumptionSites(rows: SavingsParticipant[], managed: boolean, settings: AppSettings) {
+    const counts = new Map<string, number>()
+    const dates = new Map<string, number>()
+    const sites = rows.map(({ id, name, meters, valid_from }) => {
+        const locations = [...new Set(meters.map(m => m.location || m.meter_id))].join(', ')
+        const label = managed && locations ? `${name} · ${locations}` : locations || name
+        const dated = `${label} · ${valid_from}`
+        counts.set(label, (counts.get(label) ?? 0) + 1)
+        dates.set(dated, (dates.get(dated) ?? 0) + 1)
+        return { id, label, dated, valid_from, meters }
+    })
+    return sites.map(({ id, label, dated, valid_from, meters }) => {
+        if (counts.get(label) === 1) return { id, label }
+        const detail = dates.get(dated) === 1
+            ? formatShortDate(valid_from, settings)
+            : meters.map(m => m.meter_id).join(', ') || id.slice(0, 8)
+        return { id, label: `${label} · ${detail}` }
+    })
+}
+
 export function SavingsPanel({ userId, zevId, participants, canManage, period }: SavingsScope & { period: BillingRange }) {
     const { t } = useTranslation()
     const { settings } = useAppSettings()
     const [participant, setParticipant] = useState(participants[0]?.id ?? '')
     const [source, setSource] = useState<string | null>(null)
     const [price, setPrice] = useState('')
-    const [extra, setExtra] = useState('10')
+    const [extra, setExtra] = useState('20')
     const [submitted, setSubmitted] = useState<SavingsParams | null>(null)
     const tooLong = daysInPeriod(period.from, period.to) > 366
     const range = { zev_id: zevId, date_from: period.from, date_to: period.to }
@@ -41,9 +63,13 @@ export function SavingsPanel({ userId, zevId, participants, canManage, period }:
         staleTime: Infinity,
         retry: false,
     })
-    const own = participants.some(row => row.id === participant)
-    const others = canManage ? (options.data?.participants ?? []).filter(row => !participants.some(p => p.id === row.id)) : []
-    const selected = own || others.some(row => row.id === participant)
+    const ownIds = new Set(participants.map(p => p.id))
+    const own = ownIds.has(participant)
+    const available = (options.data?.participants ?? []).filter(row => canManage || ownIds.has(row.id))
+    const choices = consumptionSites(available, canManage, settings).map(({ id, label }) => ({
+        id, label: canManage && ownIds.has(id) ? `${label} (${t('pages.dashboard.youBadge')})` : label,
+    }))
+    const selected = choices.find(row => row.id === participant)
     const references = options.data?.references ?? []
     const reference = references.find(row => row.source === (source ?? 'H4'))
     if (submitted && (submitted.date_from !== period.from || submitted.date_to !== period.to || !selected)) {
@@ -59,7 +85,7 @@ export function SavingsPanel({ userId, zevId, participants, canManage, period }:
             {t('savings.optionsFailed')}
         </Notice>
     )
-    if (!tooLong && !participants.length && !others.length) return <EmptyState titleKey="savings.empty" />
+    if (!tooLong && !choices.length) return <EmptyState titleKey="savings.empty" />
 
     return (
         <>
@@ -73,22 +99,19 @@ export function SavingsPanel({ userId, zevId, participants, canManage, period }:
                         ...(reference ? { reference: reference.source } : { grid_chf_per_kwh: price }),
                     })
                 }}>
-                    {(canManage || participants.length > 1) && (
+                    {!tooLong && (canManage || choices.length > 1 || !selected) && (
                         <label>
-                            <span>{t('pages.dashboard.participant')}</span>
-                            <select name="participant_id" required value={selected ? participant : ''} onChange={e => setParticipant(e.target.value)}>
-                                {(!selected || !participants.length) && <option value="">{t('savings.choose')}</option>}
-                                {participants.map((row, i) => (
-                                    <option key={row.id} value={row.id}>
-                                        {t('savings.participation', { index: i + 1, date: formatShortDate(row.valid_from, settings) })}
-                                    </option>
-                                ))}
-                                {others.map(row => (
-                                    <option key={row.id} value={row.id}>
-                                        {row.name} · {formatShortDate(row.valid_from, settings)}
-                                    </option>
-                                ))}
-                            </select>
+                            <span>{t(canManage ? 'savings.participantSite' : 'savings.site')}</span>
+                            <span className="savings-site">
+                                <select name="participant_id" required value={selected?.id ?? ''} onChange={e => setParticipant(e.target.value)}>
+                                    {(!selected || !participants.length) && <option value="">{t('savings.choose')}</option>}
+                                    {choices.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
+                                </select>
+                                <span aria-hidden="true">
+                                    {selected?.label ?? t('savings.choose')}
+                                    <FontAwesomeIcon icon={faChevronDown} size="xs" />
+                                </span>
+                            </span>
                             {!own && <small className="muted">{t('savings.official')}</small>}
                         </label>
                     )}

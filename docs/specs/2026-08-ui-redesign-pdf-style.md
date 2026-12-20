@@ -497,8 +497,9 @@ shares the period and any participant filter between the default tab and
 [Analysis](2026-12-analysis-page.md). Analysis replaces the hour, day
 (default) or month resolution selector with a comparison filter.
 
-Savings shares the explicit period and offers the account's live participations.
-Admins and managers can select another current participant for an official-only
+Savings shares the explicit period and identifies the account's live
+participations by consumption site. Admins and managers see names alongside
+sites and can select another current participant for an official-only
 comparison, independent of the balance filter. Both bodies suspend
 balance and hourly requests on Savings. Savings flags incomplete months and shows monthly costs
 and savings with a total for multi-month periods. Disclosures reveal kWh,

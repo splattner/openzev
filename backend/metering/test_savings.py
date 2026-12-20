@@ -16,7 +16,7 @@ from metering.models import MeterReading, SupplementaryReading, SupplementarySou
 from metering.supplementary.testing import SupplementaryApiTestCase, client_for, enable_feature
 from testing import factories
 from testing.helpers import clear_vat_rates
-from zev.models import AllocationMode, MeteringPointType, VatMode, ZevAccessGrant, ZevAccessRole
+from zev.models import AllocationMode, MeteringPointType, Participant, VatMode, ZevAccessGrant, ZevAccessRole
 
 URL = "/api/v1/metering/readings/savings/"
 OPTIONS = "/api/v1/metering/readings/savings-options/"
@@ -88,7 +88,7 @@ class SavingsTests(SupplementaryApiTestCase):
         self.draw(10, point=factories.assignment_for(self.other).metering_point)
         production = factories.MeteringPointFactory(zev=self.zev, meter_type=MeteringPointType.PRODUCTION)
         self.draw(8, point=production, direction="out")
-        result = self.get(extra_local_pct=20)
+        result = self.get()
         totals = result["totals"]
         self.assertEqual(totals["baseline"], {
             "total_chf": 2.2, "grid_kwh": 6, "local_kwh": 4, "delta_chf": 0, "delta_grid_kwh": 0,
@@ -120,7 +120,7 @@ class SavingsTests(SupplementaryApiTestCase):
         result = self.get()
         self.assertTrue(result["includes_shared"])
         self.assertEqual(result["totals"]["baseline"]["grid_kwh"], 5)
-        self.assertEqual(result["totals"]["more_local"]["grid_kwh"], 4.5)
+        self.assertEqual(result["totals"]["more_local"]["grid_kwh"], 4)
         self.assertEqual(result["totals"]["without_zev"]["total_chf"], 2)
 
     def test_swiss_months_tariff_versions_and_missing_month(self):
@@ -349,8 +349,35 @@ class SavingsTests(SupplementaryApiTestCase):
             enabled.assert_not_called()
             gross.assert_not_called()
 
+    def test_options_distinguish_own_units_with_matching_dates_and_exclude_other_meters(self):
+        self.point.location_description = "Flat 2"
+        self.point.save()
+        parking = Participant.objects.create(
+            zev=self.zev, party=self.holder.party, user=self.holder_user, valid_from=self.holder.valid_from,
+            notes="Internal note",
+        )
+        charger = factories.assignment_for(parking).metering_point
+        charger.location_description = "Parking 4"
+        charger.save()
+        factories.assignment_for(self.other)
+        factories.assignment_for(parking, valid_from=END + timedelta(days=1))
+        factories.assignment_for(parking, meter_type=MeteringPointType.PRODUCTION)
+        shared = factories.assignment_for(parking)
+        shared.allocation_mode = AllocationMode.COMMUNITY
+        shared.save()
+        response = self.client.get(OPTIONS, self.params)
+        self.assertNotContains(response, "Internal note")
+        own = {p["id"]: p["meters"] for p in response.json()["participants"]}
+        self.assertEqual(own, {
+            str(self.holder.pk): [{"meter_id": self.point.meter_id, "location": "Flat 2"}],
+            str(parking.pk): [{"meter_id": charger.meter_id, "location": "Parking 4"}],
+        })
+        managed = client_for(self.manager).get(OPTIONS, self.params).json()["participants"]
+        self.assertEqual({p["id"]: p["meters"] for p in managed if p["id"] in own}, own)
+
     def test_management_selection_requires_matching_enabled_community_and_live_participant(self):
-        self.assertEqual(self.client.get(OPTIONS, self.params).json()["participants"], [])
+        self.assertEqual([p["id"] for p in self.client.get(OPTIONS, self.params).json()["participants"]],
+                         [str(self.holder.pk)])
         for user in (self.viewer, self.stranger):
             self.assertEqual(client_for(user).get(OPTIONS, self.params).status_code, 404)
         for user in (self.viewer, self.stranger, self.holder_user, self.other_user):

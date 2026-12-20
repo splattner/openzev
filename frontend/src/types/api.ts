@@ -2401,8 +2401,15 @@ export type SavingsReference = {
     prices: { year: number; chf_per_kwh: string }[]
 }
 
+export type SavingsParticipant = {
+    id: string
+    name: string
+    valid_from: string
+    meters: { meter_id: string; location: string }[]
+}
+
 export type SavingsOptions = {
-    participants: { id: string; name: string; valid_from: string }[]
+    participants: SavingsParticipant[]
     references: SavingsReference[]
 }
 

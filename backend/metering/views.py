@@ -386,7 +386,7 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
     @extend_schema(parameters=[SavingsRange], responses=SavingsOptionsSerializer)
     @action(detail=False, methods=["get"], url_path="savings-options", permission_classes=[IsAuthenticated])
     def savings_options(self, request):
-        """Reference offers and, for managers only, current participants."""
+        """Reference prices and the caller's selectable participations with consumption meter labels."""
         params = SavingsRange(data=request.query_params)
         params.is_valid(raise_exception=True)
         return Response(savings_options(request.user, **params.validated_data), headers={"Cache-Control": "no-store"})

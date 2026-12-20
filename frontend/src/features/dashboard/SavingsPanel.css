@@ -1,3 +1,35 @@
+/* Keep the native select and its keyboard controls. Let long site names wrap. */
+.savings-site {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.savings-site select {
+  grid-area: 1 / 1;
+  min-height: var(--field-height);
+  height: 100%;
+  appearance: none;
+  cursor: pointer;
+}
+
+.savings-site > span {
+  grid-area: 1 / 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  margin: 1px;
+  padding: 0.375rem var(--field-padding-inline);
+  border-radius: var(--field-radius);
+  color: var(--text-primary);
+  background: var(--white);
+  font-size: var(--field-font-size);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
 .savings-comparison {
   container-type: inline-size;
   gap: var(--space-16);
