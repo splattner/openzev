@@ -281,7 +281,7 @@ export function Layout() {
                 role={isMobile && isMobileMenuOpen ? 'dialog' : undefined}
                 aria-modal={isMobile && isMobileMenuOpen ? true : undefined}
                 aria-label={isMobile && isMobileMenuOpen ? t('nav.menu') : undefined}
-                className={`sidebar${isNavigationCollapsed ? ' collapsed' : ''}${isMobileMenuOpen ? ' mobile-open' : ''}`}
+                className={`sidebar${isMobileMenuOpen ? ' mobile-open' : ''}`}
             >
                 {/* Persistent scope context (replaces switcher on platform routes). */}
                 <div className="sidebar-fixed">
