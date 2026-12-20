@@ -8,10 +8,15 @@ An interval can be 15 minutes, an hour or a day.
 
 ## Inputs for One Invoice
 
-OpenZEV uses the participant’s consumption (`IN`) and production (`OUT`)
-readings, the ZEV’s active tariffs and the community totals for each interval.
-The totals include **all meters in the ZEV**, even those without a current
-assignment.
+For each interval in the billing period, OpenZEV totals consumption (`IN`)
+and production (`OUT`) from all relevant meters in the community. A meter
+with no assignment in that interval still contributes to the totals.
+
+For a personal meter, the reading goes to the participant whose assignment
+covers the reading’s **Swiss calendar date**, including the first and last
+days of the assignment. If no assignment covers that date, nobody is billed
+for that reading. [Common-area consumption](#common-area-community-metering-points)
+is shared. OpenZEV applies the community’s tariffs for the billing period.
 
 ## Timestamp-Level Allocation
 
@@ -151,9 +156,8 @@ month-by-month logic above is identical; only the denominator changes.
 
 ## Common-Area (Community) Metering Points
 
-Everything above attributes each reading to **one** participant: whoever held
-the meter at that moment. A common-area meter — stairwell, lift, laundry,
-shared heat pump — measures energy nobody uses alone.
+A common-area meter measures shared consumption, for example in a stairwell,
+lift, laundry room or shared heat pump.
 
 For a [Community assignment](04-metering-points.md#shared-common-area-metering-points),
 OpenZEV splits the meter's consumption into local and grid energy. It divides
@@ -290,10 +294,7 @@ Assignment dates include both endpoints. If the new meter starts on
 1 February, set **Valid To** on the old assignment to 31 January and
 **Valid From** on the new one to 1 February.
 
-## Worked Example: Two-Timestamp Period
-
-These two one-hour intervals show how the same households draw from the
-grid in the morning and use only local energy in the afternoon.
+## Worked Example With Two One-Hour Intervals {#worked-example-two-timestamp-period}
 
 | Interval | Production | Consumption | Local pool | Alice (local + grid) | Bob (local + grid) |
 | --- | ---: | ---: | ---: | ---: | ---: |
