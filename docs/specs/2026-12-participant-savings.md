@@ -142,8 +142,10 @@ name and must explicitly select anyone else's entry. Submit the participation ID
 
 Keep explicit dates or default to the previous billing period. Offer last
 year, twelve complete Swiss months and custom dates. Suggest H4 when available,
-otherwise manual entry. Show the profile volume and
-selected prices by year. Always allow manual entry.
+otherwise manual entry. Explain that extra points apply even at night.
+Show each profile's description, code, annual kWh and rounded CHF/kWh by
+year before and after selection. Explain H and C below the picker. Hide
+the picker when no prices match. Always allow manual entry.
 
 Submit `SavingsParams` explicitly. Key `SavingsEstimate` by account and inputs,
 discard it on edits and reset the form on account, community or link changes.
@@ -169,5 +171,5 @@ The 22 `SavingsTests` cover personal and managed isolation, replay against month
 invoice previews, VAT changes, dynamic price gaps, weighted meters, Swiss
 clock changes, incomplete readings and disjoint solar windows. Check ElCom
 fee removal against source observations and verify read-only replay with
-an existing invoice. The 13 dashboard cases cover prices, site selection,
+an existing invoice. The 14 dashboard cases cover prices, site selection,
 comparisons, resubmission and scope. Inspect desktop and phone layouts.

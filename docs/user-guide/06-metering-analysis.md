@@ -85,6 +85,7 @@ estimate includes all its personal meters and its share of common meters.
    levies and VAT. Leave out fixed fees. For 32 cents per kWh, enter **0.32**.
 2. Choose how many percentage points to add to your local share. The default
    of **20** raises a 25% share to 45% and caps a 95% share at 100%.
+   This assumes extra local energy is available even at night.
 3. Select **Estimate savings**. After changing the dates or a field,
    select **Estimate savings** again.
 
@@ -107,19 +108,20 @@ export credits can make your invoice differ.
 
 ### Choosing a reference price
 
-OpenZEV suggests **ElCom H4** when available. You can change the profile or
-enter your own rate. Prices are rounded for display.
+Open **Price without the ZEV** to see each year's rate in CHF/kWh.
+The Swiss electricity regulator [ElCom](https://energy.ld.admin.ch/elcom/electricityprice)
+compares prices for example households (H1–H8) and businesses (C1–C7).
+For example, **C1** is a microbusiness using 8,000 kWh a year.
 
-The [ElCom standard profiles](https://energy.ld.admin.ch/elcom/electricityprice)
-cover households (H1–H8) and businesses (C1–C7). Check the description as
-well as the yearly consumption. For example, H3 and H4 both use 4,500 kWh
-per year. H3 assumes electric water heating and H4 assumes a tumble dryer
-without electric water heating.
+Look for a similar annual consumption and check the description. **H3**
+and **H4** both use 4,500 kWh per year. H3 assumes electric water heating
+and H4 assumes a tumble dryer without electric water heating. The estimate
+uses your recorded purchases even if the example uses more or less.
 
-The benchmark excludes fixed, metering and capacity fees and includes VAT.
-OpenZEV uses each year's price for that year's months. Only profiles with
-data for the whole period appear. A profile average can differ from your
-own tariff, especially if prices vary by time of day.
+OpenZEV suggests **H4** when available. Choose **My own price** for your
+actual rate. Only profiles covering the entire period appear. Each month
+uses its year's rate, including VAT and excluding fixed, metering and
+capacity fees. The rates shown are rounded for readability.
 
 ### Comparing costs for a participant
 
@@ -134,7 +136,7 @@ marked **You** to see your solar data.
 
 **Without ZEV** keeps your solar self-use unchanged. It prices the electricity
 you still bought at your grid rate. With [your own energy data](20-energy-data.md),
-you also see the value of the solar electricity you used directly at that rate.
+you can also estimate the grid purchases avoided by using solar power directly.
 For longer periods, open **Solar self-use** to check each month's dates and
 coverage when solar data is available. Your solar readings may cover different
 intervals from the official meter, so the two estimates are shown separately.

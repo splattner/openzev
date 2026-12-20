@@ -30,6 +30,52 @@
   pointer-events: none;
 }
 
+.savings-prices {
+  max-height: min(25rem, 44dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.savings-prices [role='option'] {
+  cursor: pointer;
+  padding-block: var(--space-8);
+}
+
+.savings-prices [aria-selected='true']:not([data-combobox-selected]) {
+  background: var(--brand-pale);
+  color: var(--brand-deep);
+}
+
+.savings-price {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.125rem var(--space-12);
+  line-height: 1.4;
+  font-weight: 500;
+}
+
+.savings-price > span:first-child {
+  flex: 1 1 11rem;
+}
+
+.savings-price small {
+  display: block;
+  font-size: var(--field-help-size);
+  font-weight: 400;
+  color: var(--text-body);
+}
+
+.savings-prices [data-combobox-selected] small {
+  color: inherit;
+}
+
+.savings-price > span:last-child > span {
+  display: block;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
 .savings-comparison {
   container-type: inline-size;
   gap: var(--space-16);

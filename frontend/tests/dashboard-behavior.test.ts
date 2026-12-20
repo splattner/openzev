@@ -528,7 +528,7 @@ describe('dashboard behavior preservation', () => {
         await waitForCondition(() => !!price(), 'savings panel')
         expect(mockState.savings).not.toHaveBeenCalled()
         act(() => setInputValue(price()!, '0.32000'))
-        act(() => price()!.form!.querySelector('button')!.click())
+        act(() => price()!.form!.querySelector<HTMLButtonElement>('button[type=submit]')!.click())
         await waitForCondition(() => !!container.querySelector('.savings-values'), 'savings results')
         return price
     }
@@ -600,6 +600,43 @@ describe('dashboard behavior preservation', () => {
         ])
     })
 
+    async function priceOption(picker: HTMLButtonElement, text: string) {
+        await act(async () => {
+            picker.click()
+            // Mantine scrolls the active option into view. jsdom has no layout.
+            document.querySelectorAll<HTMLElement>('[role=listbox] [role=option]').forEach(option => {
+                option.scrollIntoView = vi.fn()
+            })
+        })
+        expect(picker.getAttribute('aria-expanded')).toBe('true')
+        const options = Array.from(document.querySelectorAll<HTMLElement>('[role=listbox] [role=option]'))
+        return options.find(option => option.textContent?.includes(text))!
+    }
+
+    it('shows every year and price before choosing a profile and clears the estimate after a change', async () => {
+        mockState.relation = 'participant'
+        mockState.options = {
+            participants: [{ id: 'me', name: 'Anna', valid_from: '2025-01-01', meters: [] }],
+            references: [{ source: 'C1', annual_kwh: 8000, prices: [
+                { year: 2025, chf_per_kwh: '0.32109' }, { year: 2026, chf_per_kwh: '0.31000' },
+            ] }],
+        }
+        const container = await renderDashboard(undefined, undefined, '/dashboard?tab=savings&period_start=2025-12-01&period_end=2026-01-31')
+        mockState.savings.mockResolvedValue(estimate)
+        await submitSavings(container)
+        const picker = container.querySelector<HTMLButtonElement>('[name=reference]')!
+        expect(picker.textContent).toBe('savings.manual')
+        expect(container.textContent).toContain('savings.sourceHint')
+        const option = await priceOption(picker, 'savings.profiles.C1')
+        expect(option.textContent).toContain('2025 · 0.32109 CHF/kWh')
+        expect(option.textContent).toContain('2026 · 0.31 CHF/kWh')
+        await act(async () => option.click())
+        expect(picker.textContent).toBe(option.textContent)
+        expect(container.textContent).toContain('savings.sourceHint')
+        expect(container.querySelector('.savings-values')).toBeNull()
+        expect(mockState.savings).toHaveBeenCalledTimes(1)
+    })
+
     it.each(['admin', 'manager'])('lets a %s select an official-only estimate and change the suggested profile', async role => {
         mockState.relation = role
         mockState.participantMemberships = []
@@ -613,14 +650,15 @@ describe('dashboard behavior preservation', () => {
         await waitForCondition(() => !!selector(), 'participant choices')
         expect(selector()!.value).toBe('')
         expect(Array.from(selector()!.options, o => o.text).slice(1)).toEqual(['Ben · Flat 2', 'Ben · Parking 4'])
-        const button = selector()!.form!.querySelector('button')!
+        const button = selector()!.form!.querySelector<HTMLButtonElement>('button[type=submit]')!
         expect(button.disabled).toBe(true)
         selectValue(selector()!, 'p1')
-        const reference = container.querySelector<HTMLSelectElement>('[name=reference]')!
+        const reference = container.querySelector<HTMLButtonElement>('[name=reference]')!
         expect(reference.value).toBe('H4')
         expect(container.textContent).toContain('savings.official')
-        selectValue(reference, 'H3')
-        expect(container.textContent).toContain('2026 · 0.31 CHF/kWh')
+        const profile = await priceOption(reference, 'savings.profiles.H3')
+        await act(async () => profile.click())
+        expect(reference.textContent).toContain('2026 · 0.31 CHF/kWh')
         mockState.savings.mockResolvedValue({
             ...estimate, behind_meter: false, reference: references[0],
             months: [{ month: '2026-01-01', incomplete: false, scenarios, solar: null }],
@@ -632,23 +670,26 @@ describe('dashboard behavior preservation', () => {
         expect(container.querySelector('.savings-solar')).toBeNull()
         selectValue(selector()!, 'p2')
         expect(container.querySelector('.savings-values')).toBeNull()
-        selectValue(reference, '')
+        const manual = await priceOption(reference, 'savings.manual')
+        await act(async () => manual.click())
         expect(container.querySelector('[name=grid_chf_per_kwh]')).not.toBeNull()
         expect(mockState.savings).toHaveBeenCalledTimes(1)
     })
 
-    it('keeps a manager’s own participation personal and suggests H4', async () => {
+    it('keeps a manager’s own participation personal and shows the rounded H4 price', async () => {
         mockState.relation = 'manager'
         mockState.options = {
             participants: [{ id: 'me', name: 'Anna', valid_from: '2026-01-01', meters: [] }],
-            references: [{ source: 'H4', annual_kwh: 4500, prices: [{ year: 2026, chf_per_kwh: '0.32000' }] }],
+            references: [{ source: 'H4', annual_kwh: 4500, prices: [{ year: 2026, chf_per_kwh: '0.30840209332973' }] }],
         }
         const container = await renderDashboard(undefined, undefined, '/dashboard?tab=savings')
         await waitForCondition(() => !!container.querySelector('[name=reference]'), 'H4 price')
-        const reference = container.querySelector<HTMLSelectElement>('[name=reference]')!
+        const reference = container.querySelector<HTMLButtonElement>('[name=reference]')!
         expect(reference.value).toBe('H4')
+        expect(reference.textContent).toContain('2026 · 0.3084 CHF/kWh')
         expect(container.querySelectorAll('[name=participant_id] option')).toHaveLength(1)
-        selectValue(reference, '')
+        const manual = await priceOption(reference, 'savings.manual')
+        await act(async () => manual.click())
         mockState.savings.mockResolvedValue(estimate)
         await submitSavings(container)
         expect(mockState.savings.mock.calls[0][0]).not.toHaveProperty('managed')

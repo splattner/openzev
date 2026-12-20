@@ -168,12 +168,25 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '02b-participant-dashboard')
   })
 
+  async function chooseSavingsPrice(page: Page, preferH4 = false) {
+    await page.locator('[name=extra_local_pct]').waitFor()
+    const picker = page.getByRole('combobox', { name: 'Preis ohne ZEV', exact: true })
+    if (await picker.count()) {
+      await picker.click()
+      const h4 = page.getByRole('option', { name: /H4 ·/ })
+      if (preferH4 && await h4.count()) {
+        await h4.click()
+        return
+      }
+      await page.getByRole('option', { name: 'Eigener Preis' }).click()
+    }
+    await page.getByRole('spinbutton', { name: /Netzpreis ohne ZEV/ }).fill('0.32')
+  }
+
   test('02f-participant-savings', async ({ page }) => {
     const errors = collectBrowserErrors(page)
     await openParticipantDashboard(page, '/dashboard?tab=savings')
-    const source = page.locator('select[name=reference]')
-    if (await source.count()) await source.selectOption('')
-    await page.getByRole('spinbutton', { name: /Netzpreis ohne ZEV/ }).fill('0.32')
+    await chooseSavingsPrice(page)
     await page.getByRole('button', { name: 'Ersparnis schätzen' }).click()
     const costs = page.getByRole('table', { name: 'Geschätzte Stromkosten in CHF' })
     await expect(costs.locator('tbody tr')).toHaveCount(3)
@@ -191,13 +204,7 @@ test.describe('User Guide Screenshots', () => {
     await expect(ben).toHaveCount(2)
     const flat = ben.filter({ hasText: /Wohnung 2|Apartment 2/ })
     await participant.selectOption({ label: await flat.innerText() })
-    const source = page.locator('select[name=reference]')
-    if (await source.locator('option[value=H4]').count()) {
-      await source.selectOption('H4')
-    } else {
-      if (await source.count()) await source.selectOption('')
-      await page.getByRole('spinbutton', { name: /Netzpreis ohne ZEV/ }).fill('0.32')
-    }
+    await chooseSavingsPrice(page, true)
     await page.getByRole('button', { name: 'Ersparnis schätzen' }).click()
     await expect(page.getByRole('table', { name: 'Geschätzte Stromkosten in CHF' })).toBeVisible()
     await expect(page.getByText('Wert des PV-Eigenverbrauchs')).toHaveCount(0)

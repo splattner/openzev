@@ -501,7 +501,9 @@ Savings shares the explicit period and identifies the account's live
 participations by consumption site. Admins and managers see names alongside
 sites and can select another current participant for an official-only
 comparison, independent of the balance filter. Both bodies suspend
-balance and hourly requests on Savings. Savings flags incomplete months and shows monthly costs
+balance and hourly requests on Savings. The price picker shows each year's
+CHF/kWh rate alongside a description, profile code and annual consumption
+for ElCom examples. Savings flags incomplete months and shows monthly costs
 and savings with a total for multi-month periods. Disclosures reveal kWh,
 solar details and, on narrow screens, the higher local share comparison.
 
