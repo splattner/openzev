@@ -7,7 +7,7 @@
   "nav_docs": "Documentazione",
 
   "hero_eyebrow": "Open source · RCP &amp; vRCP svizzeri · <span class=\"nowrap\">self-hosted</span> · AGPL-3.0",
-  "hero_title": "Dalle letture dei contatori alla <em>fattura pagata</em>.",
+  "hero_title": "Dalle letture dei contatori alla <em>QR-fattura</em>.",
   "hero_lede": "Importa le curve di carico, ripartisci l’energia solare tra i partecipanti per ogni intervallo di misura, applica le tue tariffe e invia le QR-fatture.",
   "cta_start": "Avvia con un solo comando",
   "cta_source": "Codice sorgente su GitHub",
@@ -100,7 +100,7 @@
 
   "qs_eyebrow": "Avvio rapido",
   "qs_title": "Tre modi per avviare OpenZEV",
-  "qs_lede": "I comandi per la demo e Docker Compose qui sotto creano le immagini di OpenZEV in locale. Il chart Helm usa immagini già pronte.",
+  "qs_lede": "La demo crea le immagini in locale. Il file Compose della versione pubblicata e il chart Helm usano immagini già pronte.",
 
   "p1_eyebrow": "Provalo",
   "p1_title": "Comunità demo",
@@ -108,11 +108,12 @@
   "p1_clone": "clona, poi:",
   "p2_eyebrow": "Self-hosting",
   "p2_title": "Docker Compose",
-  "p2_text": "Crea l’intero stack in locale senza dati demo.",
-  "p2_setup": "Configura prima backend/.env usando il modello per la produzione.",
+  "p2_text": "Scarica <code>docker-compose.yml</code> e <code>env.production.example</code> della stessa versione in una cartella vuota.",
+  "p2_setup": "Configura il server prima di avviarlo.",
+  "p2_edit": "Compila prima .env",
   "p3_eyebrow": "Kubernetes",
   "p3_title": "Kubernetes, con Helm",
-  "p3_text": "Il chart usa i tuoi servizi PostgreSQL e Valkey esistenti.",
+  "p3_text": "Helm installa frontend, API, worker e Beat con un volume condiviso per i file e un Ingress opzionale. Servono anche PostgreSQL e Valkey già configurati.",
   "p3_setup": "Prepara i secret e il file values-prod.yaml prima di installare il chart.",
 
   "after1_b": "Immagini",

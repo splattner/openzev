@@ -292,7 +292,7 @@ section { padding-block: clamp(56px, 8vw, 104px); }
   background: rgba(255,255,255,.04);
   border: 1px solid rgba(158,195,172,.2);
   border-radius: var(--radius);
-  padding: 24px 22px 26px;
+  padding: 20px 16px 16px;
   display: flex; flex-direction: column;
   min-width: 0;
 }
@@ -304,10 +304,10 @@ pre {
   background: rgba(0,0,0,.34);
   border: 1px solid rgba(158,195,172,.15);
   border-radius: 10px;
-  padding: 14px 16px;
+  padding: 14px 8px;
   overflow-x: auto;
   font-family: "IBM Plex Mono", ui-monospace, monospace;
-  font-size: .8rem;
+  font-size: .75rem;
   line-height: 1.75;
   color: #dcecdf;
 }

@@ -7,7 +7,7 @@
   "nav_docs": "Documentation",
 
   "hero_eyebrow": "Open source · RCP &amp; vRCP suisses · <span class=\"nowrap\">auto-hébergé</span> · AGPL-3.0",
-  "hero_title": "Des relevés de compteur à la <em>facture payée</em>.",
+  "hero_title": "Des relevés de compteur à la <em>QR-facture</em>.",
   "hero_lede": "Importez les courbes de charge, répartissez l’électricité solaire entre les participants à chaque intervalle de mesure, appliquez vos tarifs et envoyez des QR-factures.",
   "cta_start": "Démarrer en une commande",
   "cta_source": "Code source sur GitHub",
@@ -100,7 +100,7 @@
 
   "qs_eyebrow": "Démarrage rapide",
   "qs_title": "Trois façons de lancer OpenZEV",
-  "qs_lede": "Les commandes de démo et de Docker Compose ci-dessous construisent les images OpenZEV localement. Le chart Helm utilise des images préconstruites.",
+  "qs_lede": "La démo construit les images localement. Le fichier Compose de la version publiée et le chart Helm utilisent des images préconstruites.",
 
   "p1_eyebrow": "Essayer",
   "p1_title": "Communauté de démo",
@@ -108,11 +108,12 @@
   "p1_clone": "cloner, puis :",
   "p2_eyebrow": "Auto-hébergement",
   "p2_title": "Docker Compose",
-  "p2_text": "Construisez toutes les images en local, sans données de démonstration.",
-  "p2_setup": "Configurez d’abord backend/.env à partir du modèle de production.",
+  "p2_text": "Téléchargez <code>docker-compose.yml</code> et <code>env.production.example</code> de la même version dans un répertoire vide.",
+  "p2_setup": "Configurez le serveur avant le démarrage.",
+  "p2_edit": "Complétez d’abord .env",
   "p3_eyebrow": "Kubernetes",
   "p3_title": "Kubernetes, via Helm",
-  "p3_text": "Le chart utilise vos services PostgreSQL et Valkey existants.",
+  "p3_text": "Helm déploie l’interface, l’API, le worker et Beat avec un stockage partagé pour les médias et un Ingress facultatif. Vous fournissez PostgreSQL et Valkey.",
   "p3_setup": "Préparez les secrets et le fichier values-prod.yaml avant l’installation.",
 
   "after1_b": "Images",

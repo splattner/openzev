@@ -47,7 +47,7 @@
     <div class="hero-grid">
       <div>
         <p class="eyebrow">Open source · RCP &amp; vRCP svizzeri · <span class="nowrap">self-hosted</span> · AGPL-3.0</p>
-        <h1>Dalle letture dei contatori alla <em>fattura pagata</em>.</h1>
+        <h1>Dalle letture dei contatori alla <em>QR-fattura</em>.</h1>
         <p class="hero-lede">Importa le curve di carico, ripartisci l’energia solare tra i partecipanti per ogni intervallo di misura, applica le tue tariffe e invia le QR-fatture.</p>
         <div class="cta-row">
           <a class="btn btn-primary" href="#quickstart">Avvia con un solo comando</a>
@@ -244,7 +244,7 @@
     <div class="sec-head">
       <p class="eyebrow">Avvio rapido</p>
       <h2>Tre modi per avviare OpenZEV</h2>
-      <p>I comandi per la demo e Docker Compose qui sotto creano le immagini di OpenZEV in locale. Il chart Helm usa immagini già pronte.</p>
+      <p>La demo crea le immagini in locale. Il file Compose della versione pubblicata e il chart Helm usano immagini già pronte.</p>
     </div>
 
     <div class="paths">
@@ -262,8 +262,10 @@
       <article class="path">
         <span class="eyebrow">Self-hosting</span>
         <h3>Docker Compose</h3>
-        <p>Crea l’intero stack in locale senza dati demo. <a href="../docs/01-getting-started/#building-from-source" hreflang="en">Configura prima backend/.env usando il modello per la produzione.</a></p>
-<pre><span class="p">docker compose up -d --build</span>
+        <p>Scarica <code>docker-compose.yml</code> e <code>env.production.example</code> della stessa versione in una cartella vuota. <a href="../docs/01-getting-started/#production-with-docker-compose" hreflang="en">Configura il server prima di avviarlo.</a></p>
+<pre><span class="p">cp env.production.example .env</span>
+<span class="c"># Compila prima .env</span>
+<span class="p">docker compose up -d</span>
 
 <span class="c"># UI  127.0.0.1:8080/</span>
 <span class="c"># API 127.0.0.1:8080/api/v1/</span></pre>
@@ -272,9 +274,9 @@
       <article class="path">
         <span class="eyebrow">Kubernetes</span>
         <h3>Kubernetes, con Helm</h3>
-        <p>Il chart usa i tuoi servizi PostgreSQL e Valkey esistenti. <a href="../docs/01-getting-started/#production-on-kubernetes-helm" hreflang="en">Prepara i secret e il file values-prod.yaml prima di installare il chart.</a></p>
+        <p>Helm installa frontend, API, worker e Beat con un volume condiviso per i file e un Ingress opzionale. Servono anche PostgreSQL e Valkey già configurati. <a href="../docs/01-getting-started/#production-on-kubernetes-helm" hreflang="en">Prepara i secret e il file values-prod.yaml prima di installare il chart.</a></p>
 <pre><span class="p">helm repo add openzev \
-https://splattner.github.io/openzev</span>
+  https://splattner.github.io/openzev</span>
 <span class="p">helm repo update</span>
 <span class="p">helm install openzev \
   openzev/openzev \

@@ -7,12 +7,12 @@
   "nav_docs": "Docs",
 
   "hero_eyebrow": "Open source · Swiss ZEV &amp; vZEV · <span class=\"nowrap\">self-hosted</span> · AGPL-3.0",
-  "hero_title": "From meter readings to a <em>paid invoice</em>.",
+  "hero_title": "From meter readings to <em>Swiss QR-bills</em>.",
   "hero_lede": "Import meter readings, share solar energy among participants for each metering interval, apply your tariffs and send Swiss QR-bills.",
   "cta_start": "Start in one command",
   "cta_source": "View source on GitHub",
   "selfhost_b": "Self-hosted.",
-  "selfhost_t": "You run OpenZEV on your own server. No subscription or registration with the project is required.",
+  "selfhost_t": "Run OpenZEV on your own server. No subscription or project account required.",
 
   "flow_eyebrow": "Energy balance · demo community · Q3 2026",
   "flow_aria": "Energy flow for one quarter. Of 1888.85 kWh produced on site, 625.8 kWh is used locally and 1263.05 kWh is exported to the grid. A further 738.9 kWh is imported from the grid, bringing local consumption to 1364.7 kWh and the self-consumption rate to 33.1 percent.",
@@ -100,7 +100,7 @@
 
   "qs_eyebrow": "Quick start",
   "qs_title": "Three ways to run OpenZEV",
-  "qs_lede": "The demo and Docker Compose commands below build OpenZEV locally. The Helm chart uses prebuilt images.",
+  "qs_lede": "The demo builds locally. The release Compose file and the Helm chart use prebuilt images.",
 
   "p1_eyebrow": "Try it",
   "p1_title": "Demo community",
@@ -108,11 +108,12 @@
   "p1_clone": "clone, then:",
   "p2_eyebrow": "Self-host",
   "p2_title": "Docker Compose",
-  "p2_text": "Build the full stack locally without demo data.",
-  "p2_setup": "Configure backend/.env from the production example first.",
+  "p2_text": "Download <code>docker-compose.yml</code> and <code>env.production.example</code> from the same release into an empty directory.",
+  "p2_setup": "Configure the server before starting.",
+  "p2_edit": "Fill in .env first",
   "p3_eyebrow": "Kubernetes",
   "p3_title": "Kubernetes, via Helm",
-  "p3_text": "The chart uses your existing PostgreSQL and Valkey services.",
+  "p3_text": "Helm deploys the frontend, API, worker and Beat with shared media storage and optional Ingress. Supply PostgreSQL and Valkey.",
   "p3_setup": "Prepare the secrets and values-prod.yaml before installing.",
 
   "after1_b": "Images",
