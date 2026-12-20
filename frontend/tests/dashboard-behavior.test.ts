@@ -547,14 +547,21 @@ describe('dashboard behavior preservation', () => {
         expect(container.querySelector('.savings-values')).toBeNull()
     })
 
-    async function openMonths(container: HTMLElement) {
-        act(() => container.querySelector<HTMLElement>('.savings-comparison summary')!.click())
-        await waitForCondition(() => !!container.querySelector('.savings-months table'), 'monthly comparison')
-        return container.querySelector<HTMLElement>('.savings-months')!
+    function setSavingsWidth(width: number) {
+        const bounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, width, 800))
+        cleanups.push(() => bounds.mockRestore())
     }
 
-    it('compares all months in one table and switches measures without running another estimate', async () => {
+    async function openDetails(container: HTMLElement, label: string) {
+        const summary = Array.from(container.querySelectorAll('summary')).find(el => el.textContent?.includes(label))!
+        act(() => summary.click())
+        await waitForCondition(() => !!summary.parentElement!.querySelector('table'), label)
+        return summary.parentElement!.querySelector('table')!
+    }
+
+    it('shows costs and savings by month with totals and opens energy details without refetching', async () => {
         mockState.relation = 'participant'
+        setSavingsWidth(1100)
         const container = await renderDashboard(undefined, undefined, '/dashboard?tab=savings&period_start=2026-01-01&period_end=2026-02-28')
         const priced = { ...scenarios, more_local: {
             total_chf: 1.55, grid_kwh: 3.5, local_kwh: 1.5, delta_chf: -0.15, delta_grid_kwh: -0.5,
@@ -571,18 +578,57 @@ describe('dashboard behavior preservation', () => {
             ],
         } satisfies SavingsEstimate)
         await submitSavings(container)
-        const months = await openMonths(container)
-        expect(months.querySelectorAll('table')).toHaveLength(1)
-        expect(months.querySelectorAll('tbody tr')).toHaveLength(2)
-        expect(months.querySelector('input[value="solar"]')).toBeNull()
-        const values = () => Array.from(months.querySelectorAll('tbody td'), cell => cell.textContent)
-        expect(values()).toEqual(['1.70', '1.60 (−0.10)', '1.55 (−0.15)', '1.70', '1.60 (−0.10)', '—'])
-        act(() => months.querySelector<HTMLInputElement>('input[value="grid_kwh"]')!.click())
-        expect(values()).toEqual(['4', '5 (+1)', '3.5 (-0.5)', '4', '5 (+1)', '—'])
-        act(() => months.querySelector<HTMLInputElement>('input[value="local_kwh"]')!.click())
-        expect(values()).toEqual(['1', '0', '1.5', '1', '0', '—'])
-        expect(months.textContent).not.toContain('savings.inBrackets')
+        const costs = container.querySelector('.savings-values')!
+        expect(container.querySelector('.savings-comparison [type="radio"]')).toBeNull()
+        expect(container.querySelector('.savings-solar')).toBeNull()
+        expect(costs.querySelectorAll('tbody tr')).toHaveLength(2)
+        expect(Array.from(costs.querySelectorAll('tbody td'), cell => cell.textContent)).toEqual([
+            '1.60', '1.70', '−0.10', '1.55', '0.15', '1.60', '1.70', '−0.10', '—', '—',
+        ])
+        expect(Array.from(costs.querySelectorAll('tfoot td'), cell => cell.textContent)).toEqual([
+            '3.20', '3.40', '−0.20', '—', '—',
+        ])
+        expect(container.textContent).toContain('savings.missingLocal')
+        const energy = await openDetails(container, 'savings.energy')
+        expect(Array.from(energy.querySelectorAll('tbody tr:first-child td'), cell => cell.textContent)).toEqual([
+            '5.0000', '4.0000', '1.0000', '3.5000', '1.5000', '0.5000',
+        ])
+        expect(costs.isConnected).toBe(true)
         expect(mockState.savings).toHaveBeenCalledTimes(1)
+    })
+
+    it('shows extra cost in the narrow comparison and omits it at zero extra points', async () => {
+        mockState.relation = 'participant'
+        setSavingsWidth(360)
+        const container = await renderDashboard(undefined, undefined, '/dashboard?tab=savings')
+        const baseline = { ...scenarios.baseline, total_chf: 1.5 }
+        const priced = {
+            baseline, without_zev: { ...scenarios.without_zev, delta_chf: 0.1 },
+            more_local: { total_chf: 1.55, grid_kwh: 3.5, local_kwh: 1.5, delta_chf: 0.05, delta_grid_kwh: -0.5 },
+        }
+        const single = (data: typeof priced) => ({
+            ...estimate, behind_meter: false, totals: data, months: [{ month: '2026-01-01', scenarios: data, solar: null }],
+        } satisfies SavingsEstimate)
+        mockState.savings.mockResolvedValueOnce(single(priced))
+        const price = await submitSavings(container)
+        const summary = container.querySelector('.savings-comparison .stat-grid')!
+        expect(summary.textContent).toContain('savings.saved')
+        expect(summary.textContent).toContain('savings.additionalCost')
+        expect(Array.from(summary.querySelectorAll('.stat-figure'), el => el.textContent)).toEqual(['0.10', '0.05'])
+        expect(container.querySelector('.savings-values tfoot')).toBeNull()
+        expect(container.querySelector('.savings-values tbody td:last-child')!.textContent).toBe('0.10')
+        const extra = await openDetails(container, 'savings.higherShare')
+        expect(Array.from(extra.querySelectorAll('tbody td'), el => el.textContent)).toEqual(['1.50', '1.55', '−0.05'])
+        expect(mockState.savings).toHaveBeenCalledTimes(1)
+        expect(container.textContent).toContain('savings.lossHint')
+
+        act(() => setInputValue(container.querySelector<HTMLInputElement>('input[name=extra_local_pct]')!, '0'))
+        mockState.savings.mockResolvedValueOnce(single({ ...priced, more_local: baseline }))
+        act(() => price()!.form!.querySelector('button')!.click())
+        await waitForCondition(() => !!container.querySelector('.savings-values'), 'ZEV comparison only')
+        expect(container.querySelectorAll('.savings-comparison .stat-card')).toHaveLength(1)
+        expect(container.querySelectorAll('.savings-values tbody td')).toHaveLength(3)
+        expect(container.textContent).not.toContain('savings.higherShare')
     })
 
     it('shows monthly solar coverage and clears results and inputs on a community switch', async () => {
@@ -601,14 +647,15 @@ describe('dashboard behavior preservation', () => {
         expect(container.textContent).toContain('savings.extraCost')
         expect(container.textContent).toContain('savings.low')
         expect(container.textContent).toContain('savings.shared')
-        const months = await openMonths(container)
+        const months = container.querySelector('.savings-values')!
         expect(months.textContent).toContain('savings.without')
         expect(months.textContent).toContain('savings.noReadings')
-        act(() => months.querySelector<HTMLInputElement>('input[value="solar"]')!.click())
-        expect(Array.from(months.querySelectorAll('tbody td'), cell => cell.textContent)).toEqual([
-            '99\u00a0%', '3', '0.96', '< 95\u00a0%', '—', '—',
+        const selfUse = await openDetails(container, 'savings.selfUse')
+        expect(selfUse.textContent).toContain('2026-01-01 – 2026-01-16')
+        expect(Array.from(selfUse.querySelectorAll('tbody td'), cell => cell.textContent)).toEqual([
+            '99\u00a0%', '3.0000', '0.96', '< 95\u00a0%', '—', '—',
         ])
-        expect(months.textContent).not.toContain('savings.noReadings')
+        expect(selfUse.textContent).not.toContain('savings.noReadings')
         mockState.selectedZevId = 'z2'
         await rerenderDashboard()
         expect(container.querySelector('.savings-values')).toBeNull()

@@ -89,17 +89,16 @@ of any common meters.
 
 ![Savings estimate at CHF 0.32 per kWh comparing the recorded ZEV mix, grid purchases and 10 extra percentage points of local energy](screenshots/02f-participant-savings.png)
 
-To check the headline saving, subtract the **With ZEV** cost from the
-**Without ZEV** cost. In the example, CHF 292.20 − CHF 230.93 gives
-**CHF 61.27**. The negative difference for **More local energy** means a higher
-local share would have saved another CHF 8.89. The grid difference shows
-the change in kWh bought from the grid.
+Each row shows one month. For longer periods, the last row shows the total.
+In this example the estimated cost with the ZEV is CHF 230.93. Buying the same electricity
+at the grid rate would have cost CHF 292.20, so you saved **CHF 61.27**.
+With more local energy the estimated cost falls to CHF 222.04, an additional
+saving of **CHF 8.89**. A negative saving means higher costs.
 
-For longer periods, open **Monthly breakdown**. Each row compares one month
-across the three scenarios. In July, buying without the ZEV would have cost
-CHF 19.88 more. The figures in brackets show the difference from **With ZEV**.
-Switch from **Cost (CHF)** to **Grid energy (kWh)** or **Local energy (kWh)**
-to compare quantities.
+On a phone, open **With more local energy** to see the monthly comparison.
+Enter **0** extra percentage points to compare only the costs with and
+without the ZEV. Open **Electricity purchases in kWh** to see how much
+electricity came from the grid and how much came from the ZEV.
 
 The comparison covers recorded purchases only. Fixed fees, capacity
 charges, one-off costs and export credits can make your invoice differ.
@@ -109,7 +108,7 @@ charges, one-off costs and export credits can make your invoice differ.
 **Without ZEV** keeps your solar self-use unchanged. It prices the electricity
 you still bought at your grid rate. With [your own energy data](20-energy-data.md),
 you also see the value of the solar electricity you used directly at that rate.
-Select **Solar self-use** in the monthly breakdown to check the dates and
+For longer periods, open **Solar self-use** to check each month's dates and
 coverage when solar data is available. Your solar readings may cover different
 intervals from the official meter, so the two estimates are shown separately.
 
