@@ -246,20 +246,102 @@ longer available*, the worker and the web process are not looking at the same lo
 directory: use a shared volume, or an S3 destination. See
 [Scheduling and keeping backups](18-backups.md#scheduling-and-keeping-backups).
 
-A plain database dump is still useful as an additional safety net, but **it does
-not include the invoice PDFs**, which are files in the media volume
-(`backend_media`), not database rows. Back that volume up as well, or a restore
-leaves every invoice pointing at a document that is not there.
+### Move a Compose database and its media to fresh volumes
+
+Use this procedure to move an existing installation between Compose projects
+on the same Docker host. A SQL dump alone leaves invoice PDFs behind. For a
+backup made in OpenZEV, use the [instance restore](18-backups.md#restoring-an-instance)
+instead.
+
+These commands assume the stock database, user and named volumes. Run them
+in one shell. **Stop on any error.** Keep the original Compose file, environment,
+PostgreSQL version and mount path available. Carry the original application
+secrets and encryption keys over to the new configuration.
+
+#### 1. Check the source and stop writes
+
+In the original project directory, select the file you used to run it.
+Replace the example project names. Check `docker compose ls -a` and
+`docker volume ls` first. The source volumes must exist and the new project
+name and both target volumes must be unused.
 
 ```bash
-docker compose exec -T db pg_dump -U openzev openzev > backup_$(date +%Y%m%d).sql
+old=openzev
+new=openzev-migrated
+export COMPOSE_FILE=docker-compose.yml
+docker compose ls -a
+docker volume ls
+docker volume inspect "${old}_postgres_data" "${old}_backend_media"
+docker compose -p "$old" ps -a
 ```
 
-To restore into an empty database, replace the example filename with your dump.
+Block incoming traffic and stop any external writers. Stop the stack, then
+start only the original database. Wait for `pg_isready` to report that it is
+accepting connections.
 
 ```bash
-docker compose exec -T db psql -v ON_ERROR_STOP=1 -U openzev openzev < backup_YYYYMMDD.sql
+docker compose -p "$old" stop
+docker compose -p "$old" start db
+docker compose -p "$old" exec -T db pg_isready -h 127.0.0.1 -U openzev
 ```
+
+#### 2. Back up both volumes
+
+Check that the community names are the ones you expect before taking the
+dump. Keep the SQL and media archive together in a private directory outside
+the volumes.
+
+```bash
+docker compose -p "$old" exec -T db psql -U openzev -c 'SELECT name FROM zev_zev ORDER BY name'
+umask 077
+backup=$(mktemp -d "$HOME/openzev-move.XXXXXXXX")
+docker compose -p "$old" exec -T db pg_dump -U openzev openzev > "$backup/database.sql"
+docker run --rm -v "${old}_backend_media:/media:ro" postgres:19-alpine \
+  tar -C /media -cf - . > "$backup/media.tar"
+ls -lh "$backup"
+docker compose -p "$old" stop db
+```
+
+#### 3. Restore into the new project
+
+Switch to the directory with the new configuration and set `COMPOSE_FILE`
+to its filename. Start only the database. Create the media volume with the
+project labels so Compose can reuse it before any worker runs.
+
+```bash
+export COMPOSE_FILE=docker-compose.yml
+docker compose -p "$new" up -d db
+docker volume create --label "com.docker.compose.project=$new" \
+  --label com.docker.compose.volume=backend_media "${new}_backend_media"
+docker volume inspect "${new}_postgres_data" "${new}_backend_media"
+docker compose -p "$new" exec -T db pg_isready -h 127.0.0.1 -U openzev
+```
+
+Wait for the database to accept connections. Check that the volumes belong
+to the new project, the database has no tables and the media volume is empty.
+
+```bash
+docker compose -p "$new" exec -T db psql -U openzev -c '\dt'
+docker run --rm -v "${new}_backend_media:/media:ro" postgres:19-alpine ls -A /media
+```
+
+If either contains data, stop and choose a fresh project name. Otherwise
+restore both backups and compare the community list with the original.
+
+```bash
+docker compose -p "$new" exec -T db psql -X -v ON_ERROR_STOP=1 -U openzev openzev < "$backup/database.sql"
+docker run --rm -i -v "${new}_backend_media:/media" postgres:19-alpine \
+  tar -C /media -xf - < "$backup/media.tar"
+docker compose -p "$new" exec -T db psql -U openzev -c 'SELECT name FROM zev_zev ORDER BY name'
+```
+
+#### 4. Check the restored application
+
+Start the new stack with `docker compose -p "$new" up -d`. Sign in, check
+recent invoices and open several PDFs before admitting traffic. Keep using
+the new project name for future Compose commands. Keep the old volumes
+until the migration is verified. If checks fail, stop the new project and
+restart the original with its original file, project name and environment.
 
 ## Email & Async Jobs
 

@@ -943,18 +943,16 @@ docker compose logs db
 All three compose files (`docker-compose.yml`, `docker-compose.dev.yml`,
 `docker-compose.fullstack.yml`) share the `postgres_data` volume and mount it at
 `/var/lib/postgresql/data`, with `PGDATA` pinned to the `pgdata` subdirectory —
-so switching between them keeps one database.
+so switching between them keeps one database **within the same Compose project**.
 
 Older revisions used different mount paths. On first start with a new path,
 PostgreSQL can initialise an empty cluster while the original data still exists.
 
 1. Stop writes and return to the original Compose project, mount path and
    PostgreSQL version. Check that you can see the expected records.
-2. [Dump the database](12-troubleshooting.md#database-backup) and copy the
-   matching media files. Keep both outside the original volumes.
-3. Start only the database in a new Compose project with fresh volumes.
-   Restore the SQL dump into the empty database and copy the media files into
-   the new media volume before starting the application and workers.
+2. Follow [Move a Compose database and its media to fresh volumes](12-troubleshooting.md#move-a-compose-database-and-its-media-to-fresh-volumes)
+   to save a matching SQL dump and media archive outside the old volumes.
+3. Restore both into a new project before starting the application and workers.
 4. Check community records and open a few invoice PDFs. Keep the original
    volumes until you have verified the migration.
 
