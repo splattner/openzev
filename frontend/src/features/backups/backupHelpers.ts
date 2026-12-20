@@ -79,8 +79,7 @@ export function destinationToForm(destination: BackupDestination): DestinationFo
 }
 
 /**
- * Clear fields belonging to the previous destination type. For a stored secret, omission
- * preserves it, an empty string clears it and a new value replaces it.
+ * Omit a stored secret to keep it, send an empty string to clear it or a new value to replace it.
  */
 export function buildDestinationPayload(
     form: DestinationFormState,

@@ -4,7 +4,7 @@
 !docker
 !frontend
 
-# Host dependencies could overwrite the container's platform-specific npm install.
+# COPY frontend after npm ci must not overwrite the container's native dependencies.
 **/node_modules
 frontend/dist
 

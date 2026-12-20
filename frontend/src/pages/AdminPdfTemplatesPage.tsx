@@ -510,7 +510,6 @@ function TemplateEditor({
     )
 }
 
-/** AdminTemplatesHubPage supplies the heading and picker when this page is embedded. */
 export function AdminPdfTemplatesPage({ embedded = false, template }: {
     embedded?: boolean
     template?: PdfTemplateTab

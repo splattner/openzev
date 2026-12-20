@@ -85,7 +85,7 @@ type MeteringPointError = 'missing' | 'duplicate'
 
 let meteringPointKeySeed = 0
 
-// Row indexes shift on deletion. Use stable keys for edits and focus.
+// Stable keys preserve edits and focus when a row is deleted.
 function createMeteringPointKey(): string {
     meteringPointKeySeed += 1
     return `metering-point-${meteringPointKeySeed}`
@@ -143,7 +143,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
         queryFn: fetchUsers,
         enabled: showCreateModal && ownerMode === 'existing',
     })
-    // The server checks for independent sign-in or a pending invitation.
+    // Admins cannot own a ZEV. The server also checks sign-in and invitation status.
     const ownerAccounts = (accountsQuery.data ?? []).filter((account) => account.role !== 'admin')
     const selectedOwnerAccount = ownerAccounts.find((account) => account.id === createForm.owner.account)
     const accountName = (account: { first_name: string; last_name: string; username: string }) =>

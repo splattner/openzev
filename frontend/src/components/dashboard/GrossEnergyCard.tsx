@@ -14,7 +14,6 @@ import { StatCard } from '../StatCard'
 
 interface Props {
     gross: GrossEnergy
-    /** Show the signed-in participant's figures or those of the selected participant. */
     whose: 'own' | 'participant'
     participantName?: string
     formatBucketLabel: (value: string) => string

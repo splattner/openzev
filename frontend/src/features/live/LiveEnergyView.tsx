@@ -10,8 +10,7 @@ import { LiveEnergyCard } from './LiveEnergyCard'
 import { LivePointsTable } from './LivePointsTable'
 
 /**
- * Poll the snapshot every 15 seconds while mounted. A disabled feature returns 404 on the first
- * request. Participant history remains available independently.
+ * A disabled live feed returns 404 on the first request. Participant history remains available.
  */
 export function LiveEnergyView({ zevId, points = true }: {
     zevId: string | undefined

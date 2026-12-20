@@ -206,7 +206,6 @@ function EmailTemplateEditor({ templateKey }: { templateKey: EmailTemplateKey })
     )
 }
 
-/** AdminTemplatesHubPage supplies the heading and picker when this page is embedded. */
 export function AdminEmailTemplatesPage({ embedded = false, template }: {
     embedded?: boolean
     template?: EmailTemplateKey

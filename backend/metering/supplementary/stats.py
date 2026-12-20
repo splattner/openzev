@@ -1,8 +1,8 @@
 """Compute gross energy from measured supplementary flows (ADR 0030).
 
 Use one measurement system for both sides of each rate. Official meter
-data belongs in reconciliation. Vendor-derived fields can disagree even
-without a battery, and imports and exports can occur in the same interval.
+data belongs in reconciliation. Solar Manager's ``cPvWh`` and ``scWh`` can
+disagree even without a battery. Import and export can share an interval.
 
 Per quarter hour::
 
