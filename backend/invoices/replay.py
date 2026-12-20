@@ -33,7 +33,7 @@ class _ConsumptionRates(engine.TariffResolver):
 
 @dataclass
 class ConsumptionReplay:
-    months: dict[date, list[BillableReading]]
+    readings: list[BillableReading]
     consumption: dict[datetime, Decimal]
     production: dict[datetime, Decimal]
     rates: engine.TariffResolver
@@ -41,7 +41,7 @@ class ConsumptionReplay:
     gross_rate: Decimal | None
     vat_rate: Decimal | None
 
-    def price(self, readings: list[BillableReading], extra_local_pct: int = 0) -> PricedInvoice:
+    def price(self, extra_local_pct: int = 0) -> PricedInvoice:
         production = self.production
         if extra_local_pct:
             # Pricing only consults the timestamps being replayed. The shared
@@ -50,16 +50,16 @@ class ConsumptionReplay:
             production = {
                 row.timestamp: self.production.get(row.timestamp, Decimal(0))
                 + self.consumption.get(row.timestamp, Decimal(0)) * fraction
-                for row in readings
+                for row in self.readings
             }
         return price_invoice(
-            readings, consumption_by_ts=self.consumption, production_by_ts=production,
+            self.readings, consumption_by_ts=self.consumption, production_by_ts=production,
             rates=self.rates, tariffs=self.treatments, gross_rate=self.gross_rate, vat_rate=self.vat_rate,
         )
 
 
-def consumption_replay(participant: Participant, start: date, end: date) -> ConsumptionReplay:
-    """Resolve assignments and prices once for all scenarios in the window."""
+def consumption_replay(participant: Participant, start: date, end: date) -> dict[date, ConsumptionReplay]:
+    """Share readings and dynamic series across monthly purchase comparisons."""
     zev = participant.zev
     tariffs = [
         tariff for tariff in Tariff.objects.filter(
@@ -79,8 +79,13 @@ def consumption_replay(participant: Participant, start: date, end: date) -> Cons
     for row in engine._billable_readings(participant, purchases, engine._ReadingGaps()):
         months[row.day.replace(day=1)].append(row)
 
-    rates, treatments, gross, vat = engine.pricing_inputs(zev, end, tariffs, context, resolver=_ConsumptionRates)
-    return ConsumptionReplay(
-        months=months, consumption=period.zev_consumption_by_ts, production=period.zev_production_by_ts,
-        rates=rates, treatments=treatments, gross_rate=gross, vat_rate=vat,
-    )
+    replay = {}
+    for month, _, last in engine.months_between(start, end):
+        if month not in months:
+            continue
+        rates, treatments, gross, vat = engine.pricing_inputs(zev, last, tariffs, context, resolver=_ConsumptionRates)
+        replay[month] = ConsumptionReplay(
+            readings=months[month], consumption=period.zev_consumption_by_ts, production=period.zev_production_by_ts,
+            rates=rates, treatments=treatments, gross_rate=gross, vat_rate=vat,
+        )
+    return replay

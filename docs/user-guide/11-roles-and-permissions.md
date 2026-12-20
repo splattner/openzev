@@ -15,6 +15,7 @@ can still sign in.
 | [**Participant data ZIP**](03-participant-management.md#exporting-participant-data) | Prepare for any community | Prepare in an enabled community | — | — |
 | **Metering Points** | Manage across ZEVs | Manage in the ZEV | View in the ZEV | View own meters |
 | **Metering Data** | Import and view across ZEVs | Import and view in the ZEV | View in the ZEV | View own readings |
+| [**Savings**](06-metering-analysis.md#estimate-your-savings) | Official readings in enabled ZEVs | Official readings in the ZEV, own solar data as a participant | Own participation only | Own participation only |
 | **Tariffs** | Manage across ZEVs | Create/edit in the ZEV | View, download the overview | Prices on invoices and delivered tariff overviews |
 | **Invoices** | Manage across ZEVs | Create, approve, send in the ZEV | View, download PDFs | Delivered copies in My documents |
 | **Email Templates** | Manage defaults | Customize in the ZEV | View | — |

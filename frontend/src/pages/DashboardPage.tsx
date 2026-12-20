@@ -19,15 +19,16 @@ export function DashboardPage() {
     const { user } = useAuth()
     const scopeNote = useScopeNote()
     const { entries, selectedZevId, selectedZev } = useManagedZev()
-    const { isZevScope: isZevScopedRole, isParticipantScope } = useCommunityAccess()
+    const { isZevScope: isZevScopedRole, isParticipantScope, canManage } = useCommunityAccess()
 
     const selectedMembership = user?.memberships?.find((membership) => membership.zev === selectedZevId)
     const interval =
         (selectedZev?.billing_interval as BillingInterval | undefined) ?? selectedMembership?.zev_billing_interval
     const { searchParams } = usePageNavigation()
-    const participants = selectedMembership?.participants.filter(row => row.live)
-    const savingsScope = user && !selectedMembership?.zev_disabled && participants?.length
-        ? { userId: user.id, zevId: selectedZevId, participants } : undefined
+    const participants = selectedMembership?.participants.filter(row => row.live) ?? []
+    const savingsScope = user && selectedZevId && !selectedZev?.disabled_at && !selectedMembership?.zev_disabled
+        && (canManage || participants.length)
+        ? { userId: user.id, zevId: selectedZevId, participants, canManage } : undefined
     const requested = searchParams.get('tab')
     const tab = requested === 'analysis' || (requested === 'savings' && savingsScope) ? requested : 'balance'
     const { period, setPeriod, isReady: periodReady } = useBillingPeriodParams({
@@ -43,7 +44,7 @@ export function DashboardPage() {
     const scopeName = selectedCommunityName({ selectedZev, entries, selectedZevId })
     let descriptionKey = 'dashboard.description'
     if (tab === 'analysis') descriptionKey = isZevScopedRole ? 'pages.analysis.community' : 'pages.analysis.personal'
-    else if (tab === 'savings') descriptionKey = 'savings.description'
+    else if (tab === 'savings') descriptionKey = canManage ? 'savings.management' : 'savings.description'
     else if (isZevScopedRole) descriptionKey = 'pages.energyBalancePage.description'
     else if (isParticipantScope) descriptionKey = 'dashboard.participantDescription'
 

@@ -459,7 +459,7 @@ The planned mockup routes never shipped (§14).
 |---|---|---|---|---|
 | Dashboard | `frontend/src/pages/DashboardPage.tsx` with role views in `frontend/src/features/dashboard/` and cards in `frontend/src/components/dashboard/` | `/dashboard` for active roles (Energy balance for ZEV roles), also `/` for participants | `queryKeys.metering.dashboardSummary({…})` and `queryKeys.metering.hourlyProfile(…)` | Read-only. See [Dashboard](#dashboard). |
 | [Analysis](2026-12-analysis-page.md) | `frontend/src/features/analysis/AnalysisPanel.tsx` inside `DashboardViews` | `?tab=analysis` on Energy balance or Dashboard | `queryKeys.metering.analysis(zevId, …)` per scope, period and granularity | Read-only comparisons, recorded ZEV feed-in or personal source mix, heatmap and monthly trend |
-| [Savings](2026-12-participant-savings.md) | `SavingsPanel` inside `DashboardViews` | `/dashboard?tab=savings` with a live personal link | `queryKeys.metering.savings(userId, params)` | Read-only estimate on submit |
+| [Savings](2026-12-participant-savings.md) | `SavingsPanel` inside `DashboardViews` | `/dashboard?tab=savings` with a live personal link or management access | `queryKeys.metering.savingsOptions(userId, managed, range)` and `queryKeys.metering.savings(userId, params)` | Load choices on entry, estimate on submit |
 | Reports | `frontend/src/pages/ReportsPage.tsx` | `/reports` (`/billing/statements` redirects here) | `queryKeys.invoices.annualReport(zevId, year)` and `['annualStatementExport', 'latest', zevId, year]` for the ZEV view | `ScopeGuard` wraps both views. The ZEV view shows `AnnualReportSection` with [section CSV downloads](2026-09-annual-zev-report.md#section-csv-downloads), the `downloadFinancialSummary` card and `AnnualStatementsExportCard`. The year selector is disabled during the tax download or while the ZIP job is queued or running. |
 | Participant statement | `frontend/src/features/reports/ParticipantYearDocuments.tsx` in `ReportsPage` | `/me/statement` and the participant view of `/reports` | `queryKeys.inbox.list('mine', { kinds: ['annual_statement', 'financial_summary'] })` | Read-only. The selected year and community determine which delivered documents the tabs display (§6.2). |
 | Invoices list | `frontend/src/pages/InvoicesPage.tsx` (`InvoicesContent` shared with Billing hub) | `/billing/invoices` | `queryKeys.invoices.periodOverview(...)` = `['invoices', 'period-overview', zevId, periodStart, periodEnd]` (`lib/api/queryKeys.ts`) | `generate/approve-all/send-all` invalidates period-overview |
@@ -497,10 +497,11 @@ shares the period and any participant filter between the default tab and
 [Analysis](2026-12-analysis-page.md). Analysis replaces the hour, day
 (default) or month resolution selector with a comparison filter.
 
-Savings shares the explicit period and offers only the account's own live
-participations, independent of the manager's filter. Both bodies suspend
-balance and hourly requests on Savings. Savings shows monthly costs and
-savings with a total for multi-month periods. Disclosures reveal kWh,
+Savings shares the explicit period and offers the account's live participations.
+Admins and managers can select another current participant for an official-only
+comparison, independent of the balance filter. Both bodies suspend
+balance and hourly requests on Savings. Savings flags incomplete months and shows monthly costs
+and savings with a total for multi-month periods. Disclosures reveal kWh,
 solar details and, on narrow screens, the higher local share comparison.
 
 - [`ManagementDashboardBody`](../../frontend/src/features/dashboard/ManagementDashboardBody.tsx)

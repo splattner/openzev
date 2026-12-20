@@ -669,9 +669,10 @@ tariff and band IDs to build line descriptions and persist the invoice.
 The [participant savings estimate](2026-12-participant-savings.md) uses
 `invoices.replay.consumption_replay` to resolve official purchases and
 `price_invoice` to price the recorded and hypothetical local share by month.
-Generation and replay share `pricing_inputs` for period-end VAT, rate resolution
-and tariff treatment. Replay bypasses persistence. The flat utility comparison and
-own-system figures stay in the statistics layer.
+Both use `pricing_inputs` for rate resolution and tariff treatment. Invoices
+resolve VAT at the invoice period end. Replay uses the end of each selected
+month segment and bypasses persistence. Manual and variable ElCom prices
+and own-system data remain in statistics and never affect applied tariffs.
 
 Regeneration refuses partial replacement of an overlapping draft: the new period must contain the entire old period before any pricing or deletion.
 

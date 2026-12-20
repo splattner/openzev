@@ -2,6 +2,7 @@
 
 from datetime import date, timedelta
 from decimal import Decimal
+from unittest.mock import patch
 from uuid import uuid4
 
 from django.utils import timezone
@@ -18,6 +19,8 @@ from testing.helpers import clear_vat_rates
 from zev.models import AllocationMode, MeteringPointType, VatMode, ZevAccessGrant, ZevAccessRole
 
 URL = "/api/v1/metering/readings/savings/"
+OPTIONS = "/api/v1/metering/readings/savings-options/"
+MANAGED = "/api/v1/metering/readings/managed-savings/"
 START = date(2026, 1, 1)
 END = date(2026, 1, 31)
 MIDNIGHT = period_start_dt(START)
@@ -133,7 +136,19 @@ class SavingsTests(SupplementaryApiTestCase):
         self.assertEqual(jan["scenarios"]["baseline"]["total_chf"], 0.3)
         self.assertEqual(february["scenarios"]["baseline"]["total_chf"], 0.5)
         self.assertIsNone(march["scenarios"])
+        self.assertTrue(all(m["incomplete"] for m in result["months"]))
         self.assertEqual(result["totals"]["baseline"]["total_chf"], 0.8)
+
+    def test_partial_month_counts_missing_meters_and_swiss_hours(self):
+        for day, hours in ((date(2026, 3, 29), 23), (date(2026, 10, 25), 25)):
+            for index in range(hours):
+                self.draw(1, period_start_dt(day) + timedelta(hours=index), resolution="hourly")
+            result = self.get(date_from=day, date_to=day)
+            self.assertFalse(result["months"][0]["incomplete"])
+        factories.assignment_for(self.holder)
+        sparse = self.get(date_from=day, date_to=day)
+        self.assertTrue(sparse["months"][0]["incomplete"])
+        self.assertEqual(sparse["totals"]["without_zev"]["grid_kwh"], 25)
 
     def test_band_percentage_and_vat_match_invoice_preview(self):
         self.zev.vat_mode = VatMode.INCLUSIVE
@@ -152,7 +167,7 @@ class SavingsTests(SupplementaryApiTestCase):
         self.assertEqual(totals["baseline"]["local_kwh"], 1)
         self.assertLess(totals["more_local"]["total_chf"], totals["baseline"]["total_chf"])
 
-    def test_registered_vat_uses_the_invoice_period_end_across_a_rate_change(self):
+    def test_registered_vat_matches_monthly_invoices_across_a_rate_change(self):
         clear_vat_rates()
         VatRate.objects.create(valid_from=START, valid_to=END, rate="0.05")
         feb = date(2026, 2, 1)
@@ -162,10 +177,12 @@ class SavingsTests(SupplementaryApiTestCase):
         self.zev.save()
         self.draw(10)
         self.draw(10, period_start_dt(feb))
-        preview = generate_invoice(self.holder, START, feb, preview=True)
         result = self.get(date_to=feb)
-        self.assertEqual(result["totals"]["baseline"]["total_chf"], 6.6)
-        self.assertEqual(result["totals"]["baseline"]["total_chf"], float(preview.total_chf))
+        for month, first, last in zip(result["months"], [START, feb], [END, feb], strict=True):
+            preview = generate_invoice(self.holder, first, last, preview=True)
+            self.assertEqual(month["scenarios"]["baseline"]["total_chf"], float(preview.total_chf))
+        self.assertEqual(result["totals"]["baseline"]["total_chf"], 6.45)
+        self.assertEqual(generate_invoice(self.holder, START, feb, preview=True).total_chf, Decimal("6.60"))
 
     def test_dynamic_prices_and_missing_price(self):
         self.grid.delete()
@@ -249,11 +266,36 @@ class SavingsTests(SupplementaryApiTestCase):
             consumption_kwh=2, production_kwh=2, import_kwh=0, export_kwh=0,
         )
         result = self.get()
-        self.assertEqual(result["solar"], {
-            "start": "2026-01-01", "end": "2026-01-01", "self_kwh": 2, "value_chf": 0.8,
-        })
+        self.assertEqual(result["solar"], {"self_kwh": 2, "value_chf": 0.8})
+        self.assertEqual(result["months"][0]["solar"]["end"], "2026-01-01")
         self.assertEqual(result["totals"]["without_zev"]["grid_kwh"], 4)
         self.assertNotIn("without_pv", result["totals"])
+
+    def test_solar_total_does_not_bridge_unassigned_months(self):
+        self.point.has_behind_meter_generation = True
+        self.point.save()
+        self.assignment.valid_to = END
+        self.assignment.save()
+        march = date(2026, 3, 1)
+        factories.MeteringPointAssignmentFactory(metering_point=self.point, participant=self.holder, valid_from=march)
+        jan_slot = period_start_dt(END + timedelta(days=1)) - QUARTER
+        mar_slot = period_start_dt(march)
+        self.draw(3, jan_slot)
+        source = SupplementarySource.objects.create(
+            metering_point=self.point, participant=self.holder, provider="push",
+            covers_from=jan_slot, synced_through=mar_slot + QUARTER,
+        )
+        for ts in (jan_slot, mar_slot):
+            SupplementaryReading.objects.create(
+                source=source, metering_point=self.point, timestamp=ts, consumption_kwh=1,
+                production_kwh=1, import_kwh=0, export_kwh=0,
+            )
+        result = self.get(date_to=march)
+        self.assertEqual(result["solar"], {"self_kwh": 2, "value_chf": 0.8})
+        jan, feb, mar = result["months"]
+        self.assertEqual(jan["solar"]["end"], "2026-01-31")
+        self.assertIsNone(feb["solar"])
+        self.assertEqual(mar["solar"]["start"], "2026-03-01")
 
     def test_only_own_personal_history_at_the_coverage_threshold(self):
         self.point.has_behind_meter_generation = True
@@ -286,3 +328,90 @@ class SavingsTests(SupplementaryApiTestCase):
         self.assertIsNone(low["months"][0]["solar"]["self_kwh"])
         enable_feature(False)
         self.assertEqual(self.get()["months"][0]["solar"]["reason"], "no_data")
+
+    def test_managed_comparison_never_consults_personal_history(self):
+        self.point.has_behind_meter_generation = True
+        self.point.save()
+        self.draw(10)
+        with patch("metering.savings.feature_enabled") as enabled, patch("metering.savings.gross_energy") as gross:
+            for user in (self.manager, self.admin):
+                client = client_for(user)
+                options = client.get(OPTIONS, self.params)
+                self.assertEqual(options["Cache-Control"], "no-store")
+                self.assertEqual({p["id"] for p in options.json()["participants"]},
+                                 {str(self.holder.pk), str(self.other.pk)})
+                result = client.get(MANAGED, self.params).json()
+                self.assertEqual(result["totals"]["baseline"]["grid_kwh"], 10)
+                self.assertFalse(result["behind_meter"])
+                self.assertIsNone(result["solar"])
+                self.assertIsNone(result["months"][0]["solar"])
+                self.assertEqual(client.get(URL, {**self.params, "managed": True}).status_code, 404)
+            enabled.assert_not_called()
+            gross.assert_not_called()
+
+    def test_management_selection_requires_matching_enabled_community_and_live_participant(self):
+        self.assertEqual(self.client.get(OPTIONS, self.params).json()["participants"], [])
+        for user in (self.viewer, self.stranger):
+            self.assertEqual(client_for(user).get(OPTIONS, self.params).status_code, 404)
+        for user in (self.viewer, self.stranger, self.holder_user, self.other_user):
+            self.assertEqual(client_for(user).get(MANAGED, self.params).status_code, 404)
+        other_zev = factories.ZevFactory(owner=self.stranger)
+        other = factories.ParticipantFactory(zev=other_zev)
+        foreign = {**self.params, "participant_id": other.pk}
+        for user in (self.manager, self.admin):
+            self.assertEqual(client_for(user).get(MANAGED, foreign).status_code, 404)
+        client = client_for(self.manager)
+        self.assertEqual(client.get(MANAGED, {**foreign, "zev_id": other_zev.pk}).status_code, 404)
+        self.holder.valid_to = timezone.localdate() - timedelta(days=1)
+        self.holder.save()
+        self.assertEqual(client.get(MANAGED, self.params).status_code, 404)
+        self.assertEqual([p["id"] for p in client.get(OPTIONS, self.params).json()["participants"]], [str(self.other.pk)])
+        self.zev.disabled_at = timezone.now()
+        self.zev.save()
+        for path in (OPTIONS, MANAGED):
+            self.assertEqual(client_for(self.admin).get(path, {**self.params, "participant_id": self.other.pk}).status_code, 404)
+
+    def set_site(self):
+        self.zev.grid_operator_elcom_id = 625
+        self.zev.postal_code = "3110"
+        self.zev.save()
+        clear_vat_rates()
+        VatRate.objects.create(valid_from=START, rate=Decimal("0.081"))
+
+    def test_profile_prices_by_year_and_manual_override(self):
+        self.set_site()
+        self.draw(10, period_start_dt(date(2026, 12, 31)))
+        self.draw(10, period_start_dt(date(2027, 1, 1)))
+        params = {**self.params, "date_from": "2026-12-01", "date_to": "2027-01-31"}
+        del params["grid_chf_per_kwh"]
+        references = self.client.get(OPTIONS, params).json()["references"]
+        self.assertTrue({"H1", "H3", "H4", "H8", "C1"} <= {ref["source"] for ref in references})
+        self.assertNotIn("operator", {ref["source"] for ref in references})
+        ref = next(r for r in references if r["source"] == "H4")
+        self.assertEqual({p["year"]: Decimal(p["chf_per_kwh"]) for p in ref["prices"]}, {
+            2026: Decimal("0.30840209332973"), 2027: Decimal("0.28917110332973"),
+        })
+        result = self.client.get(URL, {**params, "reference": "H4"}).json()
+        self.assertEqual(result["reference"], ref)
+        self.assertEqual(result["totals"]["without_zev"]["total_chf"], 5.97)
+        self.assertEqual(self.get(**params)["totals"]["without_zev"]["total_chf"], 8)
+        self.assertEqual(self.client.get(URL, {**self.params, "reference": "H4"}).status_code, 400)
+        for ref in ("operator", "C7", "bad"):
+            self.assertEqual(self.client.get(URL, {**params, "reference": ref}).status_code, 400)
+        self.assertEqual(self.client.get(OPTIONS, {**params, "date_from": "2025-12-01",
+                                                  "date_to": "2026-01-31"}).json()["references"], [])
+        clear_vat_rates()
+        self.assertEqual(self.client.get(OPTIONS, params).json()["references"], [])
+
+    def test_industrial_cost_uses_the_full_rate_before_rounding(self):
+        self.set_site()
+        self.zev.grid_operator_elcom_id = 511
+        self.zev.postal_code = "3645"
+        self.zev.save()
+        day = date(2027, 1, 1)
+        self.draw(7500000, period_start_dt(day))
+        params = {**self.params, "date_from": day, "date_to": day, "reference": "C7"}
+        del params["grid_chf_per_kwh"]
+        result = self.client.get(URL, params).json()
+        # (19.741 - 0.007) Rp × 7.5 million kWh, less CHF 86,064 capacity, plus VAT.
+        self.assertEqual(result["totals"]["without_zev"]["total_chf"], 1506898.87)

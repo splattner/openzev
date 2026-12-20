@@ -1295,7 +1295,10 @@ Management requests require a participant selection to compute a profile.
 `GET /readings/savings/` (`MeterReadingViewSet.savings`, `IsAuthenticated`)
 requires the caller's own current `participant_id` and matching enabled
 `zev_id`. It compares recorded purchases over `date_from` through `date_to`
-with a flat `grid_chf_per_kwh` and an optional `extra_local_pct` increase.
+with a flat `grid_chf_per_kwh` or a published `reference` and an optional
+`extra_local_pct` increase. `GET /readings/managed-savings/` requires
+management access and skips personal solar data. `GET /readings/savings-options/`
+lists price choices and, for management only, current participants.
 See [participant savings §5](2026-12-participant-savings.md#5-api-contract)
 for validation, monthly results and withheld comparisons.
 

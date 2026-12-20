@@ -728,6 +728,7 @@ state without actions.
   for the caller's own linked participation only. Apply §4.4 per month to
   withhold the value of self-use when history is thin. The official draw,
   allocation and ZEV comparison are independent of the connected source.
+  Managed savings never loads the source, coverage or generation flag.
 
 - **The own-system card moved** to "My energy system" (`/my-energy`, SPEC-2026-live-energy-data §7.1):
   `components/dashboard/GrossEnergyCard.tsx` (production, consumption, import, export, self-consumption,

@@ -13,9 +13,8 @@
 
 ## 1. Problem and outcome
 
-Participants can compare their recorded ZEV purchases with a utility offer
-or a higher local share. They supply a flat rate because their utility offer
-may differ from the community's contract.
+Compare recorded purchases with a utility price or a higher local share.
+A household can use a published benchmark or enter its own variable price.
 
 ## 2. Scope
 
@@ -27,30 +26,34 @@ Forecasts, hypothetical equipment, prospect simulations and MCP are out of scope
 
 ## 3. Actors, permissions and ZEV scope
 
-`MeterReadingViewSet.savings` requires `IsAuthenticated` (401 otherwise).
-Match one participation by ID, `user=request.user`, selected `zev_id`,
-`zev__disabled_at__isnull=True` and `access.live_participant_q()` (no end
-date or ending today or later). Return 404 for any mismatch. Management
-rights grant no access to someone else’s simulation, even for dual-role users.
+Require `IsAuthenticated` (401 otherwise), an enabled ZEV and a matching
+participation satisfying `access.live_participant_q()` (no end date or ending
+today or later). A mismatch returns 404.
+
+- Personal replay requires `user=request.user`, including for dual-role users.
+- Managed replay requires `access.can_manage` (admin or manager of the selected
+  community). Viewers have no management access. Skip the solar assignment,
+  feature flag and history lookups, even for the manager's own meter.
+  Return `behind_meter=false` and null solar objects in this mode.
 
 ## 4. Data model
 
-No migration or stored result. Only official meter readings, assignment
-windows, weights, tariffs and stored prices enter billing replay. Personal
-solar history stays in statistics, isolated from billing, allocation and
-quality checks.
+No migration or stored result. Only official readings enter allocation
+and billing. Personal solar history stays in statistics.
 
 ## 5. API contract
 
-`GET /api/v1/metering/readings/savings/` validates `SavingsParams` (400 on
-invalid inputs). Return `SavingsEstimateSerializer` data with HTTP 200 and
+Under `/api/v1/metering/readings/`, GET `savings/` and `managed-savings/`
+validate `SavingsParams` (400 on invalid inputs). The route determines the
+access check. Return `SavingsEstimateSerializer` data with HTTP 200 and
 `Cache-Control: no-store`. Dates are ISO calendar dates in Swiss civil time.
 
 | Query parameter | Constraint |
 | --- | --- |
 | `participant_id`, `zev_id` | Required UUIDs |
 | `date_from`, `date_to` | Required inclusive range of 1–366 days |
-| `grid_chf_per_kwh` | Required decimal 0–99.99999 with up to five places, variable charges and VAT included |
+| `grid_chf_per_kwh` | Manual decimal 0–99.99999 with up to five places, variable charges and VAT included |
+| `reference` | Alternative to manual entry. Supply exactly one of the two fields. Accept H1–H8 or C1–C7 only when available for the entire period. |
 | `extra_local_pct` | Integer 0–100, default 10, percentage points per interval |
 
 On failure return only `unavailable` and, for a failed monthly baseline,
@@ -61,29 +64,56 @@ On success `unavailable` is null and the following fields are present.
 
 | Field | Meaning |
 | --- | --- |
+| `reference` | Only for a successful published-price comparison. The actual option applied, as defined below. |
 | `includes_shared`, `behind_meter` | Booleans for included community consumption and an overlapping personal assignment with behind-meter generation |
 | `totals` | Scenario set with `baseline`, `without_zev` and nullable `more_local` |
 | Each scenario | Numeric `total_chf`, `grid_kwh`, `local_kwh`, `delta_chf`, `delta_grid_kwh`. Differences are scenario minus baseline. Local means supplied by the ZEV. |
-| `months` | Ascending array by Swiss month, including partial months. Each has `month` (first day), `scenarios` (null without purchases) and `solar` (null without an applicable assignment). |
+| `months` | Ascending array by Swiss month, including partial months. Each has `month` (first day), `incomplete` (boolean), `scenarios` (null without purchases) and `solar` (null without an applicable assignment). |
 | `minimum_pct` | Required coverage as a percentage, default 95 |
-| `solar` | Nullable measured self-use summary with inclusive window bounds `start`, `end`, numeric `self_kwh` and `value_chf` |
-| Monthly `solar` | Same fields plus `coverage_pct` and `reason` (null, `no_data` or `low_coverage`). Withhold kWh and CHF as null on either failure. Dates and coverage are null without a source window. |
+| `solar` | Nullable measured self-use summary with numeric `self_kwh` and `value_chf` |
+| Monthly `solar` | Same fields plus inclusive source bounds `start`, `end`, `coverage_pct` and `reason` (null, `no_data` or `low_coverage`). Withhold kWh and CHF as null on either failure. Dates and coverage are null without a source window. |
+
+### Price and participant options
+
+GET `savings-options/` takes `zev_id`, `date_from` and `date_to` with the
+same limits and no-store policy. Require management access or a live link.
+Return `participants` (current IDs, display names and start dates as `id`,
+`name`, `valid_from` for management, empty for personal access) and
+`references`. Each option has `source` (profile code), `annual_kwh` and `prices` with
+`year` and a decimal `chf_per_kwh` string per year.
+Resolve again on submission. Never substitute another profile or year.
+
+Use the same unambiguous operator, connection postcode and year match as
+the [VSE comparison](2026-09-vse-tariff-import.md#91-elcom-comparison).
+Refresh offline via `manage.py fetch_elcom_profiles 2026 2027`. For each
+[ElCom standard product](https://energy.ld.admin.ch/elcom/electricityprice)
+subtract metering from the total in Rp/kWh, then subtract annual energy
+and grid base and power fees in CHF × 100 / profile kWh. Store net Rp/kWh to
+nine decimal places, half up. Omit conflicting, discounted or incomplete observations.
+Use the profile volumes in [ElCom's guide, §7.3](https://www.elcom.admin.ch/dam/de/sd-web/r2cyvoFjFaT1/Wegleitung%20zur%20Tarifdeklaration%20f%C3%BCr%20Tarife%202027%20-%20DE.pdf).
+
+Require a VAT record covering each selected year segment. Add VAT and
+convert to CHF/kWh. Only the UI rounds rates to five decimal places.
+A similar imported rate cannot establish which standard product applies.
 
 ### Calculation
 
 1. Resolve personal assignments and shared weights at the reading date
    through `invoices.replay.consumption_replay`. Price purchases by month
    with `price_invoice`, the physical pool, historical bands, percentage
-   bases, stored dynamic prices and the ZEV VAT mode. Apply one VAT rate
-   at the selected end date as for an invoice spanning that range.
+   bases, stored dynamic prices and the ZEV VAT mode. Resolve VAT at the last selected
+   day of each month, as for separate monthly invoices.
    Require applicable prices, including a grid base for nonzero percentages.
-   Explicit zero prices count.
+   Explicit zero prices count. Mark a month `incomplete` if any selected
+   day lacks an assigned consumption meter or has fewer readings than
+   expected across personal and shared meters. Count daily, hourly or
+   quarter-hour slots using the actual length of each Swiss day.
 2. For `more_local` increase hypothetical production at each interval by
    community demand × extra points / 100. The shared allocation split caps
    local supply at demand. Zero extra points reuse the baseline. A price
    missing only here withholds this scenario alone.
 3. For `without_zev` multiply baseline grid plus local kWh by the entered
-   rate. This preserves existing solar self-use.
+   rate or the selected reference for that Swiss year. This preserves existing solar self-use.
 4. Value measured solar self-use separately at the same rate. Apply the
    [coverage rule](2026-10-supplementary-energy-data.md#44-coverage) each
    month to this participation's eligible source windows via `gross_energy`.
@@ -92,7 +122,8 @@ On success `unavailable` is null and the following fields are present.
 5. Round flat-rate products to cents with `ROUND_HALF_UP`. Sum displayed
    months, skipping empty purchase months for comparisons. Withhold the
    corresponding total if any relevant month lacks an alternative price
-   or sufficient solar coverage.
+   or sufficient solar coverage. Report dates per source month only.
+   Windows separated by an unassigned month remain distinct.
 
 ## 6. Async and integration behavior
 
@@ -100,45 +131,38 @@ Synchronous stored-data reads only. No price fetch, sync, task or invoice genera
 
 ## 7. Frontend
 
-The lazy `SavingsPanel` at `/dashboard?tab=savings` offers only the account's
-current participations in the selected community. Show a selector for multiple
-links. Keep explicit dates or default to the previous billing period. Offer
-last year, the last twelve complete Swiss months and custom dates.
+The lazy `SavingsPanel` at `/dashboard?tab=savings` offers the account's own
+links and, to managers and admins, other current participants for official-only
+replay. Require an explicit choice before replaying someone else's purchases.
 
-Submit the required price and extra points to estimate. Editing dates or inputs
-clears the result. Changing account, community or links resets the form.
-`fetchSavings` keys the query by account and all parameters and drops unused
-results. `SavingsParams`, `SavingsEstimate`, `SavingsMonth`, `SolarSavings`,
-`SavingsScenarios` and `SavingsScenario` follow §5.
+Keep explicit dates or default to the previous billing period. Offer last
+year, twelve complete Swiss months and custom dates. Suggest H4 when available,
+otherwise manual entry. Show the profile volume and
+selected prices by year. Always allow manual entry.
 
-Show **Saved with the ZEV** (`without_zev.delta_chf`) and **Potential
-additional savings** (`-more_local.delta_chf`). Label negative outcomes
-as extra costs on the cards and keep their minus signs in the table.
-Omit the higher-share comparison at zero extra points.
+Submit `SavingsParams` explicitly. Key `SavingsEstimate` by account and inputs,
+discard it on edits and reset the form on account, community or link changes.
+Show `without_zev.delta_chf` as savings and `-more_local.delta_chf` as additional
+savings. Label losses as extra costs on cards and keep signs in monthly rows.
+Show monthly costs alongside savings, a multi-month total, empty months and
+dashes for missing prices. Hide the additional comparison at zero points.
+Below 42 rem, move it and the baseline cost into a disclosure. Reveal grid
+and local kWh and `-more_local.delta_grid_kwh` on demand without refetching.
 
-Show costs and savings in CHF side by side, one row per month and a total
-for multi-month ranges. Keep empty months visible and use a dash for missing
-prices. Below 42 rem of available width, put the higher-share columns in
-a disclosure alongside the baseline cost. Show grid and local kWh together
-on demand without refetching. Report the reduction in grid purchases as
-`-more_local.delta_grid_kwh`.
-
-Keep **Without ZEV** consistent regardless of solar coverage. Present solar
-self-use separately with measured dates, coverage, kWh and CHF, including
-monthly details for windows without purchases. Translate all copy in de,
-fr, it and en.
+Keep **Without ZEV** consistent across months. Show solar self-use and
+avoided grid costs separately with monthly dates and coverage, even when
+purchases are missing. Translate all copy in de, fr, it and en.
 
 ## 8. Risks and mitigations
 
-Flag shared consumption, skipped months and withheld values. Show the failing
+Name incomplete months. Flag shared consumption and withheld values. Show the failing
 month when known. Reverting removes the surface without data recovery.
 
 ## 9. Test plan
 
-The 15 `SavingsTests` cover account scope, validation, transfers, weights,
-Swiss boundaries, missing prices, VAT and invoice parity, dynamic prices
-and independent solar windows. Two isolation tests guard imports and
-read-only replay with an existing invoice. Seven dashboard tests cover
-shortcuts, eligibility, revoked access, monthly comparisons, extra costs,
-zero extra points, scope changes, resubmission and the duration limit.
-Check desktop and phone layouts.
+The 21 `SavingsTests` cover personal and managed isolation, replay against monthly
+invoice previews, VAT changes, dynamic price gaps, weighted meters, Swiss
+clock changes, incomplete readings and disjoint solar windows. Check ElCom
+fee removal against source observations and verify read-only replay with
+an existing invoice. The 11 dashboard cases cover prices, site selection,
+comparisons, resubmission and scope. Inspect desktop and phone layouts.

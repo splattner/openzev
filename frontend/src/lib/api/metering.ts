@@ -14,7 +14,9 @@ import type {
   RawMeteringDailyRow,
   RawMeteringReading,
   SavingsEstimate,
+  SavingsOptions,
   SavingsParams,
+  SavingsRange,
 } from '../../types/api'
 import { api } from './client'
 import { fetchAllPages } from './pagination'
@@ -259,8 +261,14 @@ export async function fetchHeldMeteringReadings(params: {
   return data
 }
 
-export async function fetchSavings(params: SavingsParams, signal: AbortSignal): Promise<SavingsEstimate> {
-  const { data } = await api.get<SavingsEstimate>('/metering/readings/savings/', { params, signal })
+export async function fetchSavingsOptions(params: SavingsRange, signal: AbortSignal): Promise<SavingsOptions> {
+  const { data } = await api.get<SavingsOptions>('/metering/readings/savings-options/', { params, signal })
+  return data
+}
+
+export async function fetchSavings({ managed, ...params }: SavingsParams, signal: AbortSignal): Promise<SavingsEstimate> {
+  const path = managed ? '/metering/readings/managed-savings/' : '/metering/readings/savings/'
+  const { data } = await api.get<SavingsEstimate>(path, { params, signal })
   return data
 }
 

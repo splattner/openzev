@@ -7,27 +7,59 @@ import { EmptyState } from '../../components/EmptyState'
 import { Notice } from '../../components/Notice'
 import { PageSkeleton } from '../../components/PageSkeleton'
 import { StatCard } from '../../components/StatCard'
-import { fetchSavings } from '../../lib/api/metering'
+import { fetchSavings, fetchSavingsOptions } from '../../lib/api/metering'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { daysInPeriod, formatMonthName, formatMonthYear } from '../../lib/dates'
 import { formatChf, formatChfAmount, formatKwh, formatNumber, formatPercent } from '../../lib/numbers'
 import { useMinWidth } from '../../lib/useMinWidth'
 import type { BillingRange } from '../../lib/useBillingPeriodParams'
-import type { SavingsEstimate, SavingsParams, SavingsScenarios } from '../../types/api'
+import type { SavingsEstimate, SavingsParams, SavingsReference, SavingsScenarios } from '../../types/api'
 import type { SavingsScope } from './dashboardShared'
 
-export function SavingsPanel({ userId, zevId, participants, period }: SavingsScope & { period: BillingRange }) {
+function referencePrice(reference: SavingsReference) {
+    return reference.prices.map(({ year, chf_per_kwh }) =>
+        `${year} · ${formatNumber(Number(chf_per_kwh), { minDecimals: 2, maxDecimals: 5 })} CHF/kWh`
+    ).join(' / ')
+}
+
+export function SavingsPanel({ userId, zevId, participants, canManage, period }: SavingsScope & { period: BillingRange }) {
     const { t } = useTranslation()
     const { settings } = useAppSettings()
-    const [participant, setParticipant] = useState(participants[0].id)
+    const [participant, setParticipant] = useState(participants[0]?.id ?? '')
+    const [source, setSource] = useState<string | null>(null)
     const [price, setPrice] = useState('')
     const [extra, setExtra] = useState('10')
     const [submitted, setSubmitted] = useState<SavingsParams | null>(null)
     const tooLong = daysInPeriod(period.from, period.to) > 366
-    if (submitted && (submitted.date_from !== period.from || submitted.date_to !== period.to)) {
+    const range = { zev_id: zevId, date_from: period.from, date_to: period.to }
+    const options = useQuery({
+        queryKey: queryKeys.metering.savingsOptions(userId, canManage, range),
+        queryFn: ({ signal }) => fetchSavingsOptions(range, signal),
+        enabled: !tooLong,
+        gcTime: 0,
+        staleTime: Infinity,
+        retry: false,
+    })
+    const own = participants.some(row => row.id === participant)
+    const others = canManage ? (options.data?.participants ?? []).filter(row => !participants.some(p => p.id === row.id)) : []
+    const selected = own || others.some(row => row.id === participant)
+    const references = options.data?.references ?? []
+    const reference = references.find(row => row.source === (source ?? 'H4'))
+    if (submitted && (submitted.date_from !== period.from || submitted.date_to !== period.to || !selected)) {
         setSubmitted(null)
     }
+
+    if (!tooLong && options.isPending) return <PageSkeleton variant="card" />
+    if (options.isError && axios.isAxiosError(options.error) && options.error.response?.status === 404) {
+        return <Notice tone="error">{t('savings.denied')}</Notice>
+    }
+    if (options.isError) return (
+        <Notice tone="error" onRetry={() => void options.refetch()} isRetrying={options.isFetching}>
+            {t('savings.optionsFailed')}
+        </Notice>
+    )
+    if (!tooLong && !participants.length && !others.length) return <EmptyState titleKey="savings.empty" />
 
     return (
         <>
@@ -35,30 +67,64 @@ export function SavingsPanel({ userId, zevId, participants, period }: SavingsSco
                 {tooLong && <Notice tone="warning">{t('savings.limit')}</Notice>}
                 <form onChange={() => setSubmitted(null)} onSubmit={event => {
                     event.preventDefault()
-                    if (!tooLong) setSubmitted({
-                        zev_id: zevId, participant_id: participant, date_from: period.from, date_to: period.to,
-                        grid_chf_per_kwh: price, extra_local_pct: Number(extra),
+                    if (!tooLong && selected) setSubmitted({
+                        ...range, participant_id: participant, extra_local_pct: Number(extra),
+                        ...(!own && { managed: true }),
+                        ...(reference ? { reference: reference.source } : { grid_chf_per_kwh: price }),
                     })
                 }}>
-                    {participants.length > 1 && (
+                    {(canManage || participants.length > 1) && (
                         <label>
                             <span>{t('pages.dashboard.participant')}</span>
-                            <select value={participant} onChange={e => setParticipant(e.target.value)}>
+                            <select name="participant_id" required value={selected ? participant : ''} onChange={e => setParticipant(e.target.value)}>
+                                {(!selected || !participants.length) && <option value="">{t('savings.choose')}</option>}
                                 {participants.map((row, i) => (
                                     <option key={row.id} value={row.id}>
                                         {t('savings.participation', { index: i + 1, date: formatShortDate(row.valid_from, settings) })}
                                     </option>
                                 ))}
+                                {others.map(row => (
+                                    <option key={row.id} value={row.id}>
+                                        {row.name} · {formatShortDate(row.valid_from, settings)}
+                                    </option>
+                                ))}
                             </select>
+                            {!own && <small className="muted">{t('savings.official')}</small>}
                         </label>
                     )}
                     <div className="form-grid form-grid--fit">
-                        <label>
-                            <span>{t('savings.price')}</span>
-                            <input name="grid_chf_per_kwh" type="number" required min="0" max="99.99999" step="0.00001" inputMode="decimal"
-                                value={price} onChange={e => setPrice(e.target.value)} />
-                            <small className="muted">{t('savings.priceHint')}</small>
-                        </label>
+                        {!!references.length && (
+                            <label>
+                                <span>{t('savings.source')}</span>
+                                <select name="reference" value={reference?.source ?? ''} onChange={e => setSource(e.target.value)}>
+                                    {references.map(row => (
+                                        <option key={row.source} value={row.source}>
+                                            {t('savings.profile', {
+                                                code: row.source, kwh: row.annual_kwh,
+                                            })}
+                                        </option>
+                                    ))}
+                                    <option value="">{t('savings.manual')}</option>
+                                </select>
+                                {reference && (
+                                    <small className="muted">
+                                        {t(`savings.profiles.${reference.source}`)} · {' '}
+                                        {referencePrice(reference)}
+                                    </small>
+                                )}
+                            </label>
+                        )}
+                        {!reference && (
+                            <label>
+                                <span>{t('savings.price')}</span>
+                                <input name="grid_chf_per_kwh" type="number" required min="0" max="99.99999" step="0.00001" inputMode="decimal"
+                                    value={price} onChange={e => { setSource(''); setPrice(e.target.value) }} />
+                                <small className="muted">
+                                    {!tooLong && !references.length && <>{t('savings.noReference')}{' '}</>}
+                                    {t('savings.priceHint')}
+                                </small>
+                            </label>
+                        )}
                         <label>
                             <span>{t('savings.share')}</span>
                             <input name="extra_local_pct" type="number" required min="0" max="100" step="1"
@@ -66,9 +132,12 @@ export function SavingsPanel({ userId, zevId, participants, period }: SavingsSco
                             <small className="muted">{t('savings.shareHint')}</small>
                         </label>
                     </div>
-                    <button type="submit" className="button button-primary" disabled={tooLong || !!submitted}>{t('savings.calculate')}</button>
+                    <button type="submit" className="button button-primary" disabled={tooLong || !selected || !!submitted}>{t('savings.calculate')}</button>
                 </form>
-                <p className="muted form-section-note">{t('savings.assumptions')}</p>
+                <p className="muted form-section-note">
+                    {reference && t('savings.profileHint')}{' '}
+                    {t('savings.assumptions')}
+                </p>
             </section>
             {submitted && <SavingsResults userId={userId} params={submitted} />}
         </>
@@ -126,12 +195,15 @@ function SavingsComparison({ result, params }: { result: Estimate; params: Savin
     const hasLoss = months.some(({ scenarios }) => scenarios && (
         scenarios.without_zev.delta_chf < 0 || (scenarios.more_local?.delta_chf ?? 0) > 0
     ))
+    const gaps = months.filter(m => m.incomplete).map(m => monthLabel(m.month))
     const notes = [
         hasLoss && t('savings.lossHint'),
         result.includes_shared && t('savings.shared'),
         hasSolar && t('savings.keepSolar'),
     ].filter(Boolean)
-    const gridPrice = formatNumber(Number(params.grid_chf_per_kwh), { minDecimals: 2, maxDecimals: 5 })
+    const priceHint = result.reference
+        ? `${t('savings.elcom', { code: result.reference.source })} · ${referencePrice(result.reference)}`
+        : t('savings.atPrice', { price: formatNumber(Number(params.grid_chf_per_kwh), { minDecimals: 2, maxDecimals: 5 }) })
 
     return (
         <section ref={ref} className="page-stack savings-comparison">
@@ -141,14 +213,14 @@ function SavingsComparison({ result, params }: { result: Estimate; params: Savin
             </div>
             <div className="stat-grid" aria-live="polite">
                 <StatCard accent label={t(saved < 0 ? 'savings.extraCost' : 'savings.saved')} currency="CHF"
-                    value={formatChfAmount(Math.abs(saved))} hint={t('savings.atPrice', { price: gridPrice })} />
+                    value={formatChfAmount(Math.abs(saved))} hint={priceHint} />
                 {compareLocal && (
                     <StatCard label={t(additional !== null && additional < 0 ? 'savings.additionalCost' : 'savings.possible')} currency="CHF"
                         value={additional === null ? null : formatChfAmount(Math.abs(additional))}
                         hint={t('savings.moreLocal', { count: params.extra_local_pct })} />
                 )}
             </div>
-            {months.some(m => !m.scenarios) && <Notice tone="warning">{t('savings.partial')}</Notice>}
+            {!!gaps.length && <Notice tone="warning">{t('savings.partial', { months: gaps.join(', ') })}</Notice>}
             {compareLocal && !totals.more_local && <Notice tone="warning">{t('savings.missingLocal')}</Notice>}
             <section className="table-card">
                 <ComparisonTable result={result} layout={layout} />
@@ -282,10 +354,8 @@ function SolarComparison({ result }: { result: Estimate }) {
             </div>
             {solar ? (
                 <p className="form-section-note">
-                    {t('savings.measured', {
-                        kwh: formatKwh(solar.self_kwh, { maxDecimals: 4 }),
-                        from: formatShortDate(solar.start, settings), to: formatShortDate(solar.end, settings),
-                    })}
+                    {t('savings.measured', { kwh: formatKwh(solar.self_kwh, { maxDecimals: 4 }) })}
+                    {single?.start && single.end && ` · ${formatShortDate(single.start, settings)} – ${formatShortDate(single.end, settings)}`}
                     {single?.coverage_pct != null && ` · ${t('savings.pvCoverage')} ${formatPercent(single.coverage_pct)}`}
                 </p>
             ) : <Notice tone="warning">{low ? t('savings.low', { minimum }) : t('savings.netOnly')}</Notice>}
@@ -309,7 +379,8 @@ function SolarComparison({ result }: { result: Estimate }) {
                                             </span>}
                                         </th>
                                         <td className="numeric">{data?.coverage_pct == null ? '—' :
-                                            data.reason === 'low_coverage' ? `< ${minimum}` : formatPercent(data.coverage_pct)}</td>
+                                            data.reason === 'low_coverage' && data.coverage_pct >= minimum_pct
+                                                ? `< ${minimum}` : formatPercent(data.coverage_pct)}</td>
                                         <td className="numeric">{data?.self_kwh == null ? '—' : kwh(data.self_kwh)}</td>
                                         <td className="numeric">{data?.value_chf == null ? '—' : formatChfAmount(data.value_chf)}</td>
                                     </tr>

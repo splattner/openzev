@@ -16,22 +16,21 @@ MIN_POSTCODES = 2000
 
 # Resolve the municipality across all categories first. For instance,
 # operator 113 serves two municipalities at 4303 but only one has H4.
-QUERY = """
+SITE_QUERY = """
 PREFIX schema: <http://schema.org/>
 PREFIX e: <https://energy.ld.admin.ch/elcom/electricityprice/dimension/>
-SELECT DISTINCT ?operator ?municipality ?plz ?total ?meteringrate ?aidfee ?charge WHERE {
+SELECT DISTINCT ?operator ?municipality ?plz %(fields)s WHERE {
   {
     SELECT ?operator ?plz (SAMPLE(?area) AS ?municipality) WHERE {
       GRAPH <https://lindas.admin.ch/territorial> { ?area schema:postalCode ?plz }
-      ?entry e:period "%(year)d"^^<http://www.w3.org/2001/XMLSchema#gYear> ;
+      ?entry e:period "%(year)s"^^<http://www.w3.org/2001/XMLSchema#gYear> ;
              e:operator ?operator ; e:municipality ?area .
     } GROUP BY ?operator ?plz HAVING (COUNT(DISTINCT ?area) = 1)
   }
-  ?obs e:period "%(year)d"^^<http://www.w3.org/2001/XMLSchema#gYear> ;
+  ?obs e:period "%(year)s"^^<http://www.w3.org/2001/XMLSchema#gYear> ;
        e:operator ?operator ; e:municipality ?municipality ;
-       e:category <https://energy.ld.admin.ch/elcom/electricityprice/category/H4> ;
        e:product <https://energy.ld.admin.ch/elcom/electricityprice/product/standard> ;
-       e:total ?total ; e:meteringrate ?meteringrate ; e:aidfee ?aidfee ; e:charge ?charge .
+       %(prices)s .
 }
 """
 
@@ -57,6 +56,17 @@ def build_references(rows: list[dict]) -> list[tuple]:
 class Command(BaseCommand):
     help = "Replace the ElCom H4 standard-product fixture with the specified tariff years."
 
+    data_file = DATA_FILE
+    columns = ("municipality_id", "total", "meteringrate", "aidfee", "charge")
+
+    def references(self, year):
+        query = SITE_QUERY % {
+            "year": year, "fields": "?total ?meteringrate ?aidfee ?charge",
+            "prices": """e:category <https://energy.ld.admin.ch/elcom/electricityprice/category/H4> ;
+                e:total ?total ; e:meteringrate ?meteringrate ; e:aidfee ?aidfee ; e:charge ?charge""",
+        }
+        return build_references(query_lindas(query))
+
     def add_arguments(self, parser):
         parser.add_argument("years", nargs="+", type=int, help="All years to retain, from 2026 onwards.")
         parser.add_argument("--drop-years", action="store_true", help="Allow removal of years omitted from this run.")
@@ -65,26 +75,25 @@ class Command(BaseCommand):
         years = sorted(set(options["years"]))
         if min(years) < 2026:
             raise CommandError("ElCom only reports metering separately from 2026.")
-        if DATA_FILE.exists():
-            with DATA_FILE.open(encoding="utf-8", newline="") as handle:
+        if self.data_file.exists():
+            with self.data_file.open(encoding="utf-8", newline="") as handle:
                 removed = {int(row["year"]) for row in csv.DictReader(handle)} - set(years)
             if removed and not options["drop_years"]:
                 raise CommandError(f"Would remove {sorted(removed)}. Include these years or pass --drop-years.")
 
         records = []
         for year in years:
-            rows = build_references(query_lindas(QUERY % {"year": year}))
+            rows = self.references(year)
             if len({row[0] for row in rows}) < MIN_OPERATORS or len({row[1] for row in rows}) < MIN_POSTCODES:
-                raise CommandError(f"Insufficient ElCom coverage for {year}. Refusing to overwrite {DATA_FILE.name}.")
+                raise CommandError(f"Insufficient ElCom coverage for {year}. Refusing to overwrite {self.data_file.name}.")
             records.extend((year, *row) for row in rows)
             self.stdout.write(f"{year}: {len(rows)} references")
 
-        with TemporaryDirectory(dir=DATA_FILE.parent) as directory:
-            snapshot = Path(directory) / DATA_FILE.name
+        with TemporaryDirectory(dir=self.data_file.parent) as directory:
+            snapshot = Path(directory) / self.data_file.name
             with snapshot.open("w", encoding="utf-8", newline="") as handle:
                 writer = csv.writer(handle, lineterminator="\n")
-                writer.writerow(["year", "operator_id", "postal_code", "municipality_id",
-                                 "total", "meteringrate", "aidfee", "charge"])
+                writer.writerow(["year", "operator_id", "postal_code", *self.columns])
                 writer.writerows(records)
-            snapshot.replace(DATA_FILE)
-        self.stdout.write(f"Replaced {DATA_FILE.name} with {len(records)} ElCom H4 references for {years}.")
+            snapshot.replace(self.data_file)
+        self.stdout.write(f"Replaced {self.data_file.name} with {len(records)} ElCom references for {years}.")

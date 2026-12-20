@@ -17,7 +17,7 @@ export function savingsPeriods(today: string, interval: BillingInterval) {
     }
 }
 
-export type SavingsScope = { userId: number; zevId: string; participants: MembershipParticipant[] }
+export type SavingsScope = { userId: number; zevId: string; canManage: boolean; participants: MembershipParticipant[] }
 
 export type DashboardBucket = 'hour' | 'day' | 'month'
 

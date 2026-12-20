@@ -171,6 +171,8 @@ test.describe('User Guide Screenshots', () => {
   test('02f-participant-savings', async ({ page }) => {
     const errors = collectBrowserErrors(page)
     await openParticipantDashboard(page, '/dashboard?tab=savings')
+    const source = page.locator('select[name=reference]')
+    if (await source.count()) await source.selectOption('')
     await page.getByRole('spinbutton', { name: /Netzpreis ohne ZEV/ }).fill('0.32')
     await page.getByRole('button', { name: 'Ersparnis schätzen' }).click()
     const costs = page.getByRole('table', { name: 'Geschätzte Stromkosten in CHF' })
@@ -178,6 +180,27 @@ test.describe('User Guide Screenshots', () => {
     await expect(costs.getByRole('columnheader', { name: 'Zusätzlich gespart' })).toBeVisible()
     await expect(page.getByText('Mit 10 Prozentpunkten mehr lokalem Strom', { exact: true })).toBeVisible()
     await screenshotFull(page, '02f-participant-savings')
+    expect(errors).toEqual([])
+  })
+
+  test('02g-managed-savings', async ({ page }) => {
+    const errors = collectBrowserErrors(page)
+    await navigateTo(page, '/dashboard?tab=savings')
+    const participant = page.locator('select[name=participant_id]')
+    const anna = participant.locator('option').filter({ hasText: 'Anna Consumer' })
+    await participant.selectOption({ label: await anna.innerText() })
+    const source = page.locator('select[name=reference]')
+    if (await source.locator('option[value=H4]').count()) {
+      await source.selectOption('H4')
+    } else {
+      if (await source.count()) await source.selectOption('')
+      await page.getByRole('spinbutton', { name: /Netzpreis ohne ZEV/ }).fill('0.32')
+    }
+    await page.getByRole('button', { name: 'Ersparnis schätzen' }).click()
+    await expect(page.getByRole('table', { name: 'Geschätzte Stromkosten in CHF' })).toBeVisible()
+    await expect(page.getByText('Wert des PV-Eigenverbrauchs')).toHaveCount(0)
+    await page.addStyleTag({ content: 'html { scrollbar-width: none; }' })
+    await screenshotFull(page, '02g-managed-savings')
     expect(errors).toEqual([])
   })
 

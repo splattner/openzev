@@ -25,7 +25,8 @@ and Analysis on the participant Dashboard (`/` or `/dashboard`).
 Choosing Analysis opens `/dashboard?tab=analysis` from both entry points so that
 switching from participant to manager does not lead to the manager's home page.
 `tab=analysis` activates the lazy `AnalysisPanel`. Accounts with a live personal
-link also see [Savings](2026-12-participant-savings.md) at `tab=savings`.
+link or management access in an enabled ZEV also see
+[Savings](2026-12-participant-savings.md) at `tab=savings`.
 Other values select the default.
 The active tab alone mounts its contents. The guarded `/analysis` alias replaces
 the URL with `/dashboard?tab=analysis`, retaining dates, comparison and fragment.

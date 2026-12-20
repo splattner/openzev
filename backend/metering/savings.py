@@ -1,19 +1,26 @@
 """Participant savings estimates. Only the statistics layer sees own-system data."""
 
+from collections import Counter
 from datetime import date, timedelta
 from decimal import Decimal, ROUND_HALF_UP
 
 from django.conf import settings
+from django.db.models import Q
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 
 from allocation.errors import AllocationError
-from allocation.validity import civil_date, period_window
+from allocation.read_model import CONSUMPTION_METER_TYPES
+from allocation.validity import DateWindow, civil_date, day_length, period_window
 from invoices.engine import DynamicTariffError, months_between
 from invoices.replay import MissingRate, consumption_replay
+from tariffs.reference.profiles import ANNUAL_KWH
 from zev import access
-from zev.models import AllocationMode, MeteringPointAssignment, Participant
+from zev.models import AllocationMode, MeteringPointAssignment, Participant, Zev
 
+from .models import ReadingResolution
+from .savings_prices import price_option, savings_prices
 from .supplementary.permissions import feature_enabled
 from .supplementary.stats import gross_energy
 
@@ -21,13 +28,10 @@ CENT = Decimal("0.01")
 ZERO = Decimal("0")
 
 
-class SavingsParams(serializers.Serializer):
+class SavingsRange(serializers.Serializer):
     zev_id = serializers.UUIDField()
-    participant_id = serializers.UUIDField()
     date_from = serializers.DateField()
     date_to = serializers.DateField()
-    grid_chf_per_kwh = serializers.DecimalField(max_digits=7, decimal_places=5, min_value=ZERO)
-    extra_local_pct = serializers.IntegerField(min_value=0, max_value=100, default=10)
 
     def validate(self, attrs):
         start, end = attrs["date_from"], attrs["date_to"]
@@ -38,6 +42,56 @@ class SavingsParams(serializers.Serializer):
         except OverflowError:
             raise serializers.ValidationError({"date_to": "Date range outside supported bounds."}) from None
         return attrs
+
+
+class SavingsParams(SavingsRange):
+    participant_id = serializers.UUIDField()
+    grid_chf_per_kwh = serializers.DecimalField(max_digits=7, decimal_places=5, min_value=ZERO, required=False)
+    reference = serializers.ChoiceField(choices=list(ANNUAL_KWH), required=False)
+    extra_local_pct = serializers.IntegerField(min_value=0, max_value=100, default=10)
+
+    def validate(self, attrs):
+        if ("reference" in attrs) == ("grid_chf_per_kwh" in attrs):
+            raise serializers.ValidationError("Choose one reference or enter a price.")
+        return super().validate(attrs)
+
+
+class SavingsParticipantSerializer(serializers.Serializer):
+    id = serializers.UUIDField()
+    name = serializers.CharField()
+    valid_from = serializers.DateField()
+
+
+class SavingsPriceSerializer(serializers.Serializer):
+    year = serializers.IntegerField()
+    chf_per_kwh = serializers.CharField()
+
+
+class SavingsReferenceSerializer(serializers.Serializer):
+    source = serializers.CharField()
+    annual_kwh = serializers.IntegerField()
+    prices = SavingsPriceSerializer(many=True)
+
+
+class SavingsOptionsSerializer(serializers.Serializer):
+    participants = SavingsParticipantSerializer(many=True)
+    references = SavingsReferenceSerializer(many=True)
+
+
+def savings_options(user, *, zev_id, date_from, date_to):
+    zev = get_object_or_404(Zev, pk=zev_id, disabled_at__isnull=True)
+    participants = Participant.objects.filter(access.live_participant_q(), zev=zev)
+    choices = []
+    if access.can_manage(user, zev):
+        choices = [
+            {"id": p.pk, "name": p.display_name, "valid_from": p.valid_from}
+            for p in participants.select_related("party")
+        ]
+        choices.sort(key=lambda p: (p["name"].casefold(), p["valid_from"]))
+    elif not participants.filter(user=user).exists():
+        raise Http404
+    prices = savings_prices(zev, date_from, date_to)
+    return {"participants": choices, "references": [price_option(key, rates) for key, rates in prices.items()]}
 
 
 class SavingsScenarioSerializer(serializers.Serializer):
@@ -55,8 +109,6 @@ class SavingsScenariosSerializer(serializers.Serializer):
 
 
 class SolarSavingsSerializer(serializers.Serializer):
-    start = serializers.DateField()
-    end = serializers.DateField()
     self_kwh = serializers.FloatField()
     value_chf = serializers.FloatField()
 
@@ -72,6 +124,7 @@ class MonthlySolarSavingsSerializer(serializers.Serializer):
 
 class SavingsMonthSerializer(serializers.Serializer):
     month = serializers.DateField()
+    incomplete = serializers.BooleanField()
     scenarios = SavingsScenariosSerializer(allow_null=True)
     solar = MonthlySolarSavingsSerializer(allow_null=True)
 
@@ -79,6 +132,7 @@ class SavingsMonthSerializer(serializers.Serializer):
 class SavingsEstimateSerializer(serializers.Serializer):
     unavailable = serializers.ChoiceField(choices=["no_readings", "allocation", "tariff"], allow_null=True)
     missing_month = serializers.DateField(required=False)
+    reference = SavingsReferenceSerializer(required=False)
     includes_shared = serializers.BooleanField(required=False)
     behind_meter = serializers.BooleanField(required=False)
     minimum_pct = serializers.FloatField(required=False)
@@ -124,7 +178,6 @@ def _solar_total(months):
     if not rows or any(row["reason"] for row in rows):
         return None
     return {
-        "start": rows[0]["start"], "end": rows[-1]["end"],
         "self_kwh": sum(row["self_kwh"] for row in rows),
         "value_chf": sum(row["value_chf"] for row in rows),
     }
@@ -142,43 +195,91 @@ def _sum_scenarios(months):
     return totals
 
 
-def simulate_savings(user, *, zev_id, participant_id, date_from, date_to, grid_chf_per_kwh, extra_local_pct):
-    # Never resolve via management access, even for administrators.
-    participant = get_object_or_404(
-        Participant.objects.select_related("zev").filter(access.live_participant_q()),
-        pk=participant_id, user=user, zev_id=zev_id, zev__disabled_at__isnull=True,
+def simulate_savings(user, *, zev_id, participant_id, date_from, date_to, extra_local_pct,
+                     grid_chf_per_kwh=None, reference=None, managed=False):
+    participants = Participant.objects.select_related("zev").filter(
+        access.live_participant_q(), zev_id=zev_id, zev__disabled_at__isnull=True,
     )
+    if managed:
+        if not access.can_manage(user, zev_id):
+            raise Http404
+    else:
+        participants = participants.filter(user=user)
+    participant = get_object_or_404(participants, pk=participant_id)
+    if reference:
+        prices = savings_prices(participant.zev, date_from, date_to).get(reference)
+        if not prices:
+            raise serializers.ValidationError({"reference": "Reference unavailable for this period."})
+    else:
+        prices = {year: grid_chf_per_kwh for year in range(date_from.year, date_to.year + 1)}
     try:
-        return _simulate(participant, date_from, date_to, grid_chf_per_kwh, extra_local_pct)
+        result = _simulate(participant, date_from, date_to, prices, extra_local_pct, personal=not managed)
+        if reference and not result["unavailable"]:
+            result["reference"] = price_option(reference, prices)
+        return result
     except (DynamicTariffError, MissingRate):
         return {"unavailable": "tariff"}
     except AllocationError:
         return {"unavailable": "allocation"}
 
 
-def _simulate(participant: Participant, start: date, end: date, price: Decimal, extra: int):
+def _meter_counts(participant, start, end):
+    """Expected consumption meters by civil day, including allocated common meters."""
+    assignments = MeteringPointAssignment.objects.filter(
+        Q(participant=participant, allocation_mode=AllocationMode.PERSONAL) | Q(allocation_mode=AllocationMode.COMMUNITY),
+        metering_point__zev=participant.zev, metering_point__meter_type__in=CONSUMPTION_METER_TYPES,
+    ).active_during(start, end).values_list("valid_from", "valid_to", "allocation_mode")
+    counts = Counter()
+    for first, last, mode in assignments:
+        if mode == AllocationMode.COMMUNITY:
+            first = max(first, participant.valid_from)
+            last = min(last or end, participant.valid_to or end)
+        counts.update(DateWindow(max(start, first), min(last or end, end)).days())
+    return counts
+
+
+def _incomplete(readings, meters, start, end):
+    if not readings:
+        return True
+    # Billing rejects mixed resolutions. Compare per day so a second meter cannot hide missing days.
+    resolution = readings[0].reading_resolution
+    actual = Counter(row.day for row in readings)
+    for day in DateWindow(start, end).days():
+        slots = 1
+        if resolution != ReadingResolution.DAILY:
+            minutes = 15 if resolution == ReadingResolution.FIFTEEN_MIN else 60
+            slots = day_length(day) // timedelta(minutes=minutes)
+        if not meters[day] or actual[day] < slots * meters[day]:
+            return True
+    return False
+
+
+def _simulate(participant: Participant, start: date, end: date, prices, extra: int, *, personal: bool):
     replay = consumption_replay(participant, start, end)
-    if not replay.months:
+    if not replay:
         return {"unavailable": "no_readings"}
 
+    meters = _meter_counts(participant, start, end)
     solar_windows = list(MeteringPointAssignment.objects.filter(
         participant=participant, allocation_mode=AllocationMode.PERSONAL,
         metering_point__has_behind_meter_generation=True,
-    ).active_during(start, end).values_list("valid_from", "valid_to"))
+    ).active_during(start, end).values_list("valid_from", "valid_to")) if personal else []
     enabled = bool(solar_windows) and feature_enabled()
     months = []
     shared = False
     for month, lo, hi in months_between(start, end):
-        readings = replay.months.get(month)
+        price = prices[month.year]
+        purchases = replay.get(month)
         scenarios = None
-        if readings:
+        readings = purchases.readings if purchases else []
+        if purchases:
             shared |= any(row.community_share is not None for row in readings)
             try:
-                baseline = replay.price(readings).totals
+                baseline = purchases.price().totals
             except (MissingRate, DynamicTariffError):
                 return {"unavailable": "tariff", "missing_month": month}
             try:
-                alternative = replay.price(readings, extra).totals if extra else baseline
+                alternative = purchases.price(extra).totals if extra else baseline
                 more_local = _purchases(alternative, baseline)
             except (MissingRate, DynamicTariffError):
                 more_local = None
@@ -194,7 +295,10 @@ def _simulate(participant: Participant, start: date, end: date, price: Decimal, 
         solar = None
         if any(first <= hi and (last is None or last >= lo) for first, last in solar_windows):
             solar = _solar(participant, lo, hi, price, enabled)
-        months.append({"month": month, "scenarios": scenarios, "solar": solar})
+        months.append({
+            "month": month, "incomplete": _incomplete(readings, meters, lo, hi),
+            "scenarios": scenarios, "solar": solar,
+        })
 
     return {
         "unavailable": None,

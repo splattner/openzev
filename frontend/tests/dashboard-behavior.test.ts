@@ -5,7 +5,7 @@ import { act } from 'react'
 import { MemoryRouter, useLocation } from 'react-router-dom'
 import { MantineProvider } from '@mantine/core'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import type { GrossEnergy, HourlyProfileEntry, MembershipParticipant, SavingsEstimate } from '../src/types/api'
+import type { GrossEnergy, HourlyProfileEntry, MembershipParticipant, SavingsEstimate, SavingsOptions } from '../src/types/api'
 import { savingsPeriods } from '../src/features/dashboard/dashboardShared'
 import { setInputValue } from './helpers/render'
 import { waitForCondition } from './helpers/waitForCondition'
@@ -35,6 +35,7 @@ const mockState = vi.hoisted(() => ({
     analysisCalls: [] as Array<{ zev: string; scope: string; date: string; participant?: string }>,
     summaryCalls: [] as Array<Record<string, unknown>>,
     savings: vi.fn(),
+    options: { participants: [], references: [] } as SavingsOptions,
     hourlyProfile: null as ProfileMock,
     hourlyCalls: [] as Array<Record<string, unknown>>,
     participantMemberships: [{ id: 'me', valid_from: '2026-01-01', valid_to: null, live: true }] as MembershipParticipant[],
@@ -67,7 +68,7 @@ vi.mock('../src/lib/auth', () => ({
     useAuth: () => ({
         user: {
             id: mockState.userId,
-            role: 'user',
+            role: mockState.relation === 'admin' ? 'admin' : 'user',
             memberships: mockState.membershipsAvailable
                 ? [
                     ...(mockState.participantMemberships.length ? [{ zev: 'z1', zev_billing_interval: mockState.membershipInterval, participants: mockState.participantMemberships }] : []),
@@ -104,6 +105,7 @@ vi.mock('../src/lib/appSettings', () => ({
 
 vi.mock('../src/lib/api/metering', () => ({
     fetchSavings: mockState.savings,
+    fetchSavingsOptions: async () => mockState.options,
     fetchAnalysisSeries: async (zev: string, scope: string, period: { from: string }, _: string, _signal: AbortSignal, participant?: string) => {
         mockState.analysisCalls.push({ zev, scope, date: period.from, participant })
         return { meta: { zev, scope: 'zev', group_by: scope }, results: [] }
@@ -143,6 +145,7 @@ afterEach(() => {
     cleanups.splice(0).forEach((cleanup) => cleanup())
     mockState.selectedZevId = 'z1'
     mockState.userId = 11
+    mockState.options = { participants: [], references: [] }
     vi.clearAllMocks()
     vi.useRealTimers()
     mockState.membershipInterval = 'monthly'
@@ -505,9 +508,9 @@ describe('dashboard behavior preservation', () => {
         unavailable: null, includes_shared: true, behind_meter: true, minimum_pct: 95, solar: null,
         totals: scenarios,
         months: [{
-            month: '2026-01-01', scenarios, solar: { ...solar, reason: null, coverage_pct: 99 },
+            month: '2026-01-01', incomplete: false, scenarios, solar: { ...solar, reason: null, coverage_pct: 99 },
         }, {
-            month: '2026-02-01', scenarios: null, solar: {
+            month: '2026-02-01', incomplete: true, scenarios: null, solar: {
                 start: '2026-02-01', end: '2026-02-15', coverage_pct: 81, reason: 'low_coverage', self_kwh: null, value_chf: null,
             },
         }],
@@ -527,8 +530,8 @@ describe('dashboard behavior preservation', () => {
         return price
     }
 
-    it('requires an own live link even on a management deep link and discards data on revocation', async () => {
-        mockState.relation = 'manager'
+    it('requires a personal link for viewers and discards results on revocation', async () => {
+        mockState.relation = 'viewer'
         mockState.summary = managerSummary()
         const links = mockState.participantMemberships
         mockState.participantMemberships = []
@@ -545,6 +548,70 @@ describe('dashboard behavior preservation', () => {
         await act(async () => { await client.refetchQueries({ queryKey: ['metering', 'savings'] }) })
         await waitForCondition(() => container.textContent!.includes('savings.denied'), 'revoked access')
         expect(container.querySelector('.savings-values')).toBeNull()
+    })
+
+    function selectValue(select: HTMLSelectElement, value: string) {
+        act(() => {
+            select.value = value
+            select.dispatchEvent(new Event('change', { bubbles: true }))
+        })
+    }
+
+    it.each(['admin', 'manager'])('lets a %s select an official-only estimate and change the suggested profile', async role => {
+        mockState.relation = role
+        mockState.participantMemberships = []
+        const references = [
+            { source: 'H3', annual_kwh: 4500, prices: [{ year: 2026, chf_per_kwh: '0.31000' }] },
+            { source: 'H4', annual_kwh: 4500, prices: [{ year: 2026, chf_per_kwh: '0.32000' }] },
+        ]
+        mockState.options = { references, participants: [
+            { id: 'p1', name: 'Anna', valid_from: '2025-01-01' },
+            { id: 'p2', name: 'Bob', valid_from: '2025-02-01' },
+        ] }
+        const container = await renderDashboard(undefined, undefined, '/dashboard?tab=savings')
+        const selector = () => container.querySelector<HTMLSelectElement>('[name=participant_id]')
+        await waitForCondition(() => !!selector(), 'participant choices')
+        expect(selector()!.value).toBe('')
+        const button = selector()!.form!.querySelector('button')!
+        expect(button.disabled).toBe(true)
+        selectValue(selector()!, 'p1')
+        const reference = container.querySelector<HTMLSelectElement>('[name=reference]')!
+        expect(reference.value).toBe('H4')
+        expect(container.textContent).toContain('savings.official')
+        selectValue(reference, 'H3')
+        expect(container.textContent).toContain('2026 · 0.31 CHF/kWh')
+        mockState.savings.mockResolvedValue({
+            ...estimate, behind_meter: false, reference: references[0],
+            months: [{ month: '2026-01-01', incomplete: false, scenarios, solar: null }],
+        } satisfies SavingsEstimate)
+        act(() => button.click())
+        await waitForCondition(() => !!container.querySelector('.savings-values'), 'official comparison')
+        expect(mockState.savings.mock.calls[0][0]).toMatchObject({ managed: true, participant_id: 'p1', reference: 'H3' })
+        expect(mockState.savings.mock.calls[0][0]).not.toHaveProperty('grid_chf_per_kwh')
+        expect(container.querySelector('.savings-solar')).toBeNull()
+        selectValue(selector()!, 'p2')
+        expect(container.querySelector('.savings-values')).toBeNull()
+        selectValue(reference, '')
+        expect(container.querySelector('[name=grid_chf_per_kwh]')).not.toBeNull()
+        expect(mockState.savings).toHaveBeenCalledTimes(1)
+    })
+
+    it('keeps a manager’s own participation personal and suggests H4', async () => {
+        mockState.relation = 'manager'
+        mockState.options = {
+            participants: [{ id: 'me', name: 'Anna', valid_from: '2026-01-01' }],
+            references: [{ source: 'H4', annual_kwh: 4500, prices: [{ year: 2026, chf_per_kwh: '0.32000' }] }],
+        }
+        const container = await renderDashboard(undefined, undefined, '/dashboard?tab=savings')
+        await waitForCondition(() => !!container.querySelector('[name=reference]'), 'H4 price')
+        const reference = container.querySelector<HTMLSelectElement>('[name=reference]')!
+        expect(reference.value).toBe('H4')
+        expect(container.querySelectorAll('[name=participant_id] option')).toHaveLength(1)
+        selectValue(reference, '')
+        mockState.savings.mockResolvedValue(estimate)
+        await submitSavings(container)
+        expect(mockState.savings.mock.calls[0][0]).not.toHaveProperty('managed')
+        expect(container.querySelector('.savings-solar')).not.toBeNull()
     })
 
     function setSavingsWidth(width: number) {
@@ -573,8 +640,8 @@ describe('dashboard behavior preservation', () => {
                 more_local: null,
             },
             months: [
-                { month: '2026-01-01', scenarios: priced, solar: null },
-                { month: '2026-02-01', scenarios, solar: null },
+                { month: '2026-01-01', incomplete: false, scenarios: priced, solar: null },
+                { month: '2026-02-01', incomplete: true, scenarios, solar: null },
             ],
         } satisfies SavingsEstimate)
         await submitSavings(container)
@@ -588,6 +655,7 @@ describe('dashboard behavior preservation', () => {
         expect(Array.from(costs.querySelectorAll('tfoot td'), cell => cell.textContent)).toEqual([
             '3.20', '3.40', '−0.20', '—', '—',
         ])
+        expect(container.textContent).toContain('savings.partial')
         expect(container.textContent).toContain('savings.missingLocal')
         const energy = await openDetails(container, 'savings.energy')
         expect(Array.from(energy.querySelectorAll('tbody tr:first-child td'), cell => cell.textContent)).toEqual([
@@ -607,7 +675,7 @@ describe('dashboard behavior preservation', () => {
             more_local: { total_chf: 1.55, grid_kwh: 3.5, local_kwh: 1.5, delta_chf: 0.05, delta_grid_kwh: -0.5 },
         }
         const single = (data: typeof priced) => ({
-            ...estimate, behind_meter: false, totals: data, months: [{ month: '2026-01-01', scenarios: data, solar: null }],
+            ...estimate, behind_meter: false, totals: data, months: [{ month: '2026-01-01', incomplete: false, scenarios: data, solar: null }],
         } satisfies SavingsEstimate)
         mockState.savings.mockResolvedValueOnce(single(priced))
         const price = await submitSavings(container)
@@ -653,21 +721,42 @@ describe('dashboard behavior preservation', () => {
         const selfUse = await openDetails(container, 'savings.selfUse')
         expect(selfUse.textContent).toContain('2026-01-01 – 2026-01-16')
         expect(Array.from(selfUse.querySelectorAll('tbody td'), cell => cell.textContent)).toEqual([
-            '99\u00a0%', '3.0000', '0.96', '< 95\u00a0%', '—', '—',
+            '99\u00a0%', '3.0000', '0.96', '81\u00a0%', '—', '—',
         ])
         expect(selfUse.textContent).not.toContain('savings.noReadings')
         mockState.selectedZevId = 'z2'
         await rerenderDashboard()
         expect(container.querySelector('.savings-values')).toBeNull()
-        expect(price()?.value).toBe('')
+        await waitForCondition(() => price()?.value === '', 'new community form')
         expect(mockState.savings).toHaveBeenCalledTimes(1)
+    })
+
+    it('keeps separate solar windows in the breakdown and shows only measured self-use in the summary', async () => {
+        const container = await renderDashboard(undefined, undefined, '/dashboard?tab=savings')
+        mockState.savings.mockResolvedValue({
+            ...estimate, solar: { self_kwh: 6, value_chf: 1.92 },
+            months: [
+                estimate.months[0],
+                { month: '2026-02-01', incomplete: true, scenarios: null, solar: null },
+                { month: '2026-03-01', incomplete: false, scenarios, solar: {
+                    ...solar, reason: null, coverage_pct: 98, start: '2026-03-01', end: '2026-03-20',
+                } },
+            ],
+        } satisfies SavingsEstimate)
+        await submitSavings(container)
+        const summary = container.querySelector('.savings-solar')!
+        expect(summary.textContent).toContain('CHF 1.92')
+        expect(summary.textContent).not.toContain('2026-01-01')
+        const detail = await openDetails(container, 'savings.selfUse')
+        expect(detail.textContent).toContain('2026-01-01 – 2026-01-16')
+        expect(detail.textContent).toContain('2026-03-01 – 2026-03-20')
     })
 
     it('requires resubmission after date changes and keeps the price', async () => {
         mockState.relation = 'participant'
         const container = await renderDashboard(undefined, undefined, '/dashboard?tab=savings')
         mockState.savings.mockResolvedValue({
-            ...estimate, months: [{ month: '2026-01-01', scenarios, solar: {
+            ...estimate, months: [{ month: '2026-01-01', incomplete: false, scenarios, solar: {
                 reason: 'no_data', start: null, end: null, coverage_pct: null, value_chf: null, self_kwh: null,
             } }],
         } satisfies SavingsEstimate)

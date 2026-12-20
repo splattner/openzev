@@ -79,9 +79,10 @@ period of up to 366 days. If you have several current participations in the comm
 choose one. All its personal meters count, along with its weighted share
 of any common meters.
 
-1. Enter what your electricity supplier would charge per kWh without the
-   ZEV. Include variable grid charges, levies and VAT. Leave out fixed fees.
-   For 32 cents per kWh, enter **0.32**.
+1. Choose the **Price without the ZEV**. Check the suggested price and
+   year, or choose **My own price**. If no reference matches the location
+   and period, enter the price directly. Include variable grid charges,
+   levies and VAT. Leave out fixed fees. For 32 cents per kWh, enter **0.32**.
 2. Choose how many percentage points to add to your local share. For example,
    adding **10** changes 25% to 35% and 95% to 100% in those intervals.
 3. Select **Estimate savings**. After changing the dates or a field,
@@ -100,8 +101,34 @@ Enter **0** extra percentage points to compare only the costs with and
 without the ZEV. Open **Electricity purchases in kWh** to see how much
 electricity came from the grid and how much came from the ZEV.
 
-The comparison covers recorded purchases only. Fixed fees, capacity
-charges, one-off costs and export credits can make your invoice differ.
+If readings are missing, the estimate lists the affected months. It only
+counts recorded purchases. Fixed fees, capacity charges, one-off costs and
+export credits can make your invoice differ.
+
+### Choosing a reference price
+
+OpenZEV suggests **ElCom H4** when available. You can change the profile or
+enter your own rate. Prices are rounded for display.
+
+The [ElCom standard profiles](https://energy.ld.admin.ch/elcom/electricityprice)
+cover households (H1–H8) and businesses (C1–C7). Check the description as
+well as the yearly consumption. For example, H3 and H4 both use 4,500 kWh
+per year. H3 assumes electric water heating and H4 assumes a tumble dryer
+without electric water heating.
+
+The benchmark excludes fixed, metering and capacity fees and includes VAT.
+OpenZEV uses each year's price for that year's months. Only profiles with
+data for the whole period appear. A profile average can differ from your
+own tariff, especially if prices vary by time of day.
+
+### Comparing costs for a participant
+
+Admins and managers can open **Energy balance → Savings** and select a
+current participant. The estimate uses official meter readings only.
+If you also participate in the ZEV, select **My participation** to see
+your own solar data.
+
+![Admin comparing official purchases with the ElCom H4 profile](screenshots/02g-managed-savings.png)
 
 ### If you have your own solar panels
 

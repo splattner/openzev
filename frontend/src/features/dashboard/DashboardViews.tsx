@@ -92,7 +92,7 @@ export function DashboardViews({ tab = 'balance', savingsScope, interval, period
                 <AppTabs.Panel value="savings">
                     <Suspense fallback={<PageSkeleton variant="card" />}>
                         {periodReady && <SavingsPanel
-                            key={[savingsScope.userId, savingsScope.zevId, ...savingsScope.participants.map(p => p.id)].join(':')}
+                            key={[savingsScope.userId, savingsScope.zevId, savingsScope.canManage, ...savingsScope.participants.map(p => p.id)].join(':')}
                             {...savingsScope} period={period}
                         />}
                     </Suspense>
