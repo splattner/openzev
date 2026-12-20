@@ -128,7 +128,7 @@ export const en = {
                 generic: 'OAuth error: {{code}}',
                 email_not_verified:
                     "Your provider did not verify your email. Register or sign in first, then link the provider in Account.",
-                invalid_state: 'This sign-in attempt is no longer valid. Sign in again.',
+                invalid_state: 'This sign-in attempt is no longer valid. If you started another one in a different tab, continue there. Otherwise, sign in again.',
                 missingCode: 'Missing authorisation code.',
                 exchangeFailed: 'Could not complete sign-in. Try again.',
                 initFailed: 'Could not start sign-in with this provider. Try again.',
@@ -986,7 +986,7 @@ export const en = {
                 participant: 'No metering point is assigned to you in this community yet.',
                 manager: 'You do not hold a metering point with generation behind the meter in this community.',
             },
-            flagHint: 'To connect the history of your own system (production, self-sufficiency), your community\'s management has to mark the meter "Generation behind the meter". If a PV system sits behind your meter, ask them to do so.',
+            flagHint: 'If you have solar panels behind your meter, ask a community manager to mark it as “Generation behind the meter” so you can connect your production and self-sufficiency history.',
             flagHintLive: 'You can already connect live data above without this mark.',
             notHolder: 'Only the person who holds this meter personally can connect energy data for it.',
             viewData: 'View meter data',
@@ -5113,7 +5113,7 @@ export const en = {
         },
         zev: {
             off: 'Energy data is not enabled on this instance.',
-            description: 'Connect meters without a participant and the grid connection point. You can also disable or remove a participant’s source. These readings are for statistics only and never affect billing.',
+            description: 'Connect the grid connection point or a meter with no current personal assignment. You can also disable or remove a participant’s source. These readings are for statistics only and never affect billing.',
             descriptionReadOnly: 'Sources that report readings from devices. Only shown and used for statistics, never for billing.',
             connect: 'Connect a source',
             nothingToConnect: 'There is nothing left to connect.',

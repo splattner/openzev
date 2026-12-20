@@ -191,8 +191,8 @@ admin, admin MFA reset, and promotion. Reactivating an account does not revive o
 - **Refusals:** missing or mismatched cookies and legacy rows with an empty binding return
   `invalid_state`, audited as `state_binding_missing`, `state_not_bound`, or
   `state_binding_unset`, respectively. Old in-flight logins fail closed at deployment;
-  users retry sign-in. The frontend translates `invalid_state` to inform users that their
-  sign-in attempt was invalid or superseded.
+  users retry sign-in. For `invalid_state`, the frontend suggests continuing in the
+  other tab if the user started a newer attempt there, or signing in again.
 - **State lifecycle:** expired and mismatched attempts are discarded. A valid callback must
   delete its state before provider I/O; checking the affected-row count permits only one
   concurrent callback to proceed. Provider errors and missing-code callbacks discard a state
