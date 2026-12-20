@@ -14,10 +14,10 @@ check the **Billing** overview and the data quality page.
 | Participant | an invoice is sent to you, a document is delivered to you (an annual statement, a notice, your contract…), an invoice of yours is paid, new data arrived for one of your metering points |
 | Manager | an import finished or failed (not the one you started yourself), invoices were generated for a period or the generation failed |
 
-You can see participant notifications while the membership is linked to your
-account and has not ended, even before its start date. Invoice and document
-notifications open **My documents**. Unread
-notifications for imports on the same meter and day combine the dates covered.
+Participant notifications appear as soon as the membership is linked to your
+account, even before its start date. Invoice and document notifications open
+**My documents**. Unread notifications for imports on the same meter and day
+combine the dates covered.
 
 ## Using the bell
 

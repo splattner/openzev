@@ -58,7 +58,7 @@ Development stack (`docker-compose.dev.yml`) uses port 8001 instead.
 | Email-change link says it "does not work" | The link was already used, is older than 24 hours, or your password or address changed after you asked | Request the change again under **My Account → Profile** |
 | Password-reset link says it "does not work" | The link was already used, is older than one hour, or your password or address changed after you asked | Request a new one with **Forgot your password?** on the sign-in page |
 | "Request failed. Try again." | A connection or server problem interrupted the request | Check your connection. If an email link has already been used, return to sign-in or request a new link |
-| "Too many requests" | Too many attempts in a short time | Wait for the time shown, or try again later. For a sign-in or confirmation link, reopen the email link after the wait |
+| "Too many requests" (HTTP 429) | Too many attempts in a short time | Wait for the time shown, or try again later. For a sign-in or confirmation link, reopen the email link after the wait. If people on different networks hit the same limit, ask the operator to [check the proxy settings](#shared-429-errors) |
 | "Registration is temporarily unavailable" | The service that limits registration attempts is temporarily unavailable | Try registering again later |
 
 ### Forgot Password
@@ -98,6 +98,31 @@ to activate the account, use the original verification or invitation email.
 **Expected behavior:** you only see the communities you have access to or take part in.
 
 **If you need access:** ask a manager of that ZEV (or an admin) to give you access.
+
+### Shared 429 Errors
+
+People behind the same office router often share a public IP address and
+the same sign-in and registration limits. When present, the `Retry-After`
+header gives the wait in seconds. If people on different networks hit the
+limit together, OpenZEV may be counting their requests against a proxy's address.
+
+As a platform admin, compare `ip_address` on recent `auth.login` events
+from different networks in the [audit API](14-admin-console.md#audit-logs).
+An invalid address appears as `null`. Check which `X-Forwarded-For` entries
+reach the backend and how many it trusts (`NUM_PROXIES`).
+
+- **Direct connections** use `0` by default. Keep it at `0` if clients can
+  reach the backend directly or you cannot trust the proxy.
+- **Production Compose** uses `1`, the rightmost address. Bundled nginx
+  replaces the header with its peer's address. With a TLS proxy in front,
+  that is the proxy's address. Increasing the count cannot recover a
+  discarded client address.
+
+For custom deployments, count only trusted addresses from the right.
+A positive count also enables trust in `X-Forwarded-Proto`. Restrict
+backend access to trusted proxies and follow the
+[proxy configuration guide](../../charts/openzev/README.md#reverse-proxies-and-num_proxies)
+before changing the count. Keep rate limits in place.
 
 ## Data Import & Metering
 
@@ -388,6 +413,13 @@ docker compose logs -f backend
 ```bash
 docker compose logs > openzev_logs.txt
 ```
+
+Before sharing the file, remove credentials, personal billing data and
+private links. Anyone with a valid
+[participant invoice link](02-zev-setup.md#participant-access-from-the-invoice)
+can open that invoice without signing in.
+[Revoke an exposed link](09-invoice-management.md#revoking-a-link) on the
+affected invoice.
 
 ### System Information
 

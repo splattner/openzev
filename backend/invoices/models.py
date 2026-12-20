@@ -1035,48 +1035,17 @@ class EmailLog(models.Model):
 
 
 class InvoiceAccessToken(models.Model):
-    """A bearer credential printed on one invoice, granting that invoice only.
+    """A printed link grants read access to one invoice without signing in.
 
-    Shaped after ``accounts.ApiKey``: the prefix is stored in clear because it
-    identifies the row rather than authorising it, and only the hash of the
-    secret is kept.
-
-    Two properties matter and are easy to lose:
-
-    **It is per-invoice, not per-participant.** The security argument for
-    serving this without a login is that a link showing only the invoice it is
-    printed on tells the bearer nothing the paper in their hand does not — see
-    the spec's §9. That argument dies the moment this resolves to anything
-    wider, so the token deliberately has no route to the participant's other
-    invoices.
-
-    **It has no expiry.** It is printed on a document that stays in a folder
-    for years, and a link that dies underneath it is a support ticket rather
-    than a security control. Revocation is the control.
+    The token has no expiry. Re-enabling participant access restores
+    suspended links. Revoked tokens stay invalid.
     """
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     invoice = models.ForeignKey(Invoice, on_delete=models.CASCADE, related_name="access_tokens")
-    # In clear and indexed: one lookup by prefix, then one constant-time
-    # comparison of the secret, rather than hashing every row.
     prefix = models.CharField(max_length=32, unique=True, db_index=True)
-    # Stored in clear, unlike ApiKey.hashed_key, and that is deliberate.
-    #
-    # An API key is hashed because its blast radius exceeds the database it
-    # lives in: it authenticates actions across the whole API, so a leaked key
-    # table would hand an attacker capabilities they could not otherwise reach.
-    # This token grants read access to exactly one invoice — a row in the same
-    # database as the token. Anyone who can read this table can already read
-    # what it protects, so hashing defends nothing that is not already open.
-    #
-    # What hashing would cost is the property the printed link depends on: a
-    # secret that cannot be recovered cannot be reprinted, and a regenerated
-    # PDF must carry the same QR as the copy already in the post.
-    #
-    # The alternative — deriving the secret from SECRET_KEY by HMAC, storing
-    # nothing — was rejected because rotating SECRET_KEY is ordinary practice
-    # and would silently kill every QR ever printed, with no signal that it
-    # had happened.
+    # Store the secret in plaintext to reproduce the same QR on a reprint,
+    # even after SECRET_KEY rotation. Together these fields grant access.
     secret = models.CharField(max_length=64)
     created_at = models.DateTimeField(auto_now_add=True)
     revoked_at = models.DateTimeField(null=True, blank=True)

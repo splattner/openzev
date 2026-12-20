@@ -329,7 +329,9 @@ before changing this topology.
 
 > **Keep media private.** The supplied production configuration does not serve
 > `/media/`. Custom proxies and storage must also prevent direct access to
-> invoice files and export ZIPs. Use the authenticated API for downloads.
+> invoice files and export ZIPs. OpenZEV serves downloads through the API.
+> A valid [participant invoice link](02-zev-setup.md#participant-access-from-the-invoice)
+> also lets its holder download that invoice without signing in.
 
 ### 5. Create the first admin account
 

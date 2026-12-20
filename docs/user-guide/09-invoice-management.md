@@ -620,23 +620,36 @@ For custom templates that omit the second address line, ask an admin to
 
 ## Participant Access Links
 
-Only relevant if you turned on **Participant QR code on the invoice** — see [ZEV Setup → Participant Access from the Invoice](02-zev-setup.md#participant-access-from-the-invoice). It is off by default.
+The optional [participant QR code](02-zev-setup.md#participant-access-from-the-invoice)
+opens one invoice without signing in. The public page includes the
+[operator's privacy notice](14-admin-console.md#privacy) in the invoice
+language when available.
 
-When it is on, every invoice you generate carries a QR code on its insights page that opens that one invoice without an account. The public page includes the [operator's privacy notice](14-admin-console.md#privacy) in the invoice language when available. The invoice detail page then shows a **Participant access link** card with:
+For an invoice with an unrevoked link, managers and admins see a
+**Participant access link** card on the invoice detail page.
 
-- **Printed since** — when the link was first minted, which is when the invoice first got a PDF.
-- **Last opened** — the last time somebody scanned it, or **Never opened**. Recorded at most once per hour, so it answers "has this been read at all?" rather than "how often". This is a useful thing to check before chasing a payment.
-- **Revoke link** — the only way to stop a printed link.
+- **Printed since** shows when OpenZEV created the link.
+- **Last opened** shows the last recorded visit or **Never opened**.
+  OpenZEV records a visit at most once per hour when someone opens the
+  invoice details. Opening a chart or PDF alone does not count.
+- **Revoke link** disables this link even if the community later switches
+  participant access back on.
 
 ### Revoking a link
 
-The link **never expires**, so revoking is the control. Revoke when an invoice was sent to the wrong address, or a participant tells you their copy went astray.
+The link has no automatic expiry. Choose **Revoke link** if the invoice
+went to the wrong address, a copy went missing or the link appeared in a
+shared log. The QR on every copy that uses that link stops working.
+Other invoices keep their links. OpenZEV records the revocation in the
+audit log.
 
-Revoking is per invoice: it kills the QR on that invoice and touches nothing else, including the participant's other invoices.
+After [restoring a community](18-backups.md#what-else-to-know), check for
+links that were active when the backup was taken. Revoke any exposed links
+again.
 
-What it costs: the code on the copy already in the post stops working for good. The next time you generate that invoice's PDF it gets a fresh code, but a reprint will not match the sheet somebody is already holding. If the participant needs access again, send them the regenerated PDF.
-
-Revoking is recorded in the audit log, as is every first open of a link in a given hour.
+If the participant needs a replacement, generate the PDF again with
+participant access enabled. Check that it carries a new code before
+sending the new PDF.
 
 ## Sending Invoices by Email
 

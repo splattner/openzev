@@ -1,14 +1,9 @@
 """Unauthenticated invoice access, reached from the QR printed on the invoice.
 
-Everything in this module is served without a session, which is only defensible
-because of one property: **a response describes exactly one invoice, the one the
-reader is holding.** The argument is in
-``docs/specs/2026-09-participant-invoice-access.md`` §9, and §9 also says what
-must not happen — the moment a response here carries a second invoice, a
-neighbour's figure or a ZEV-wide total, the reason it needs no login stops
-holding.
-
-Read that section before adding a field.
+Anyone with the link can read that invoice, including its current payment
+status and the charts printed on it. Signing in requires a separate link
+sent to the address on file. Read the scope rules in
+``docs/specs/2026-09-participant-invoice-access.md`` §9 before adding a field.
 """
 import logging
 
@@ -216,9 +211,8 @@ def magic_link_request(request):
     this design rather than mitigating it: there is no address field to probe,
     and no answer that could confirm one.
 
-    Always 202, including when the participant has no address on file. Saying
-    "there is no account here" would answer a question the requester is not
-    entitled to ask.
+    Once past throttling, return 202 even if no message was sent. The
+    response must not reveal whether the account can receive a link.
     """
     prefix = (request.data or {}).get("prefix", "")
     secret = (request.data or {}).get("s", "")
@@ -349,11 +343,8 @@ def public_invoice_charts(request, prefix):
     page these came from, and a second rendering path would be somewhere the
     screen and the paper could quietly start disagreeing.
 
-    This is also why the energy-flow diagram is here despite naming other
-    producers and showing community totals — it is printed on the same sheet as
-    the QR that led here, so serving it discloses nothing to this bearer. See
-    the spec's §9, which states that limit as "nothing beyond the printed
-    document" rather than as a list of forbidden fields.
+    The printed flow diagram includes producer names and community totals.
+    Keep these figures scoped to this invoice (§9).
     """
     token, error = _resolve(request, prefix)
     if error is not None:
