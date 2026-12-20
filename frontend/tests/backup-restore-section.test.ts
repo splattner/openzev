@@ -182,6 +182,8 @@ describe('previewing', () => {
         expect(api.createRestoreJob).toHaveBeenCalledWith({ source_backup_id: 'b1', target_zev_id: 'z1', dry_run: true })
         expect(container.textContent).toContain('pages.backups.restore.sections.readings')
         expect(container.textContent).toContain('pages.backups.restore.plan.kept')
+        expect(container.textContent).toContain('pages.backups.restore.managementWarning')
+        expect(container.textContent).toContain('pages.backups.restore.linkWarning')
         expect(container.textContent).toContain('100')
     })
 
@@ -284,6 +286,8 @@ describe('applying', () => {
         await preview(container, job({ plan_json: gone }))
         expect(container.textContent).not.toContain('pages.backups.restore.safetyDestination')
         expect(container.textContent).toContain('pages.backups.restore.warningNew')
+        expect(container.textContent).toContain('pages.backups.restore.managementWarning')
+        expect(container.textContent).toContain('pages.backups.restore.linkWarning')
         await act(async () => setValue(confirmInput(container)!, 'Sonnenhof'))
         api.createRestoreJob.mockResolvedValue(job({ id: 'r2', dry_run: false, status: 'queued', plan_json: {} }))
         await click(button(container, 'pages.backups.restore.apply'))

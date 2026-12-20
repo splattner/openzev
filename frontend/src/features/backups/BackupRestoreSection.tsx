@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Switch } from '@mantine/core'
+import { Stack, Switch } from '@mantine/core'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faEye, faRotateLeft } from '@fortawesome/free-solid-svg-icons'
 import { useTranslation } from 'react-i18next'
@@ -240,11 +240,15 @@ export function BackupRestoreSection({ status }: { status?: BackupStatus } = {})
                             {restoreBlockedByEncryption && (
                                 <Notice tone="error">{t('pages.backups.restore.blockedByEncryption')}</Notice>
                             )}
-                            <div className="warning-banner">
-                                {plan.zev.exists_now
-                                    ? t('pages.backups.restore.warning', { name: plan.zev.current_name })
-                                    : t('pages.backups.restore.warningNew', { name: plan.zev.name })}
-                            </div>
+                            <Stack gap="xs" className="warning-banner">
+                                <div>
+                                    {plan.zev.exists_now
+                                        ? t('pages.backups.restore.warning', { name: plan.zev.current_name })
+                                        : t('pages.backups.restore.warningNew', { name: plan.zev.name })}
+                                </div>
+                                <div>{t('pages.backups.restore.managementWarning')}</div>
+                                <div>{t('pages.backups.restore.linkWarning')}</div>
+                            </Stack>
 
                             {forceableConflicts(plan).length > 0 && (
                                 <Switch

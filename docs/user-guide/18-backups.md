@@ -14,12 +14,10 @@ platform audit log filtered to system events, including backups and restores.
 If a section fails to load, choose **Retry** in that section.
 A failed refresh leaves the last known status visible with a warning.
 
-The Destinations, Jobs and restore History tables offer sorting when there are
-at least two rows. Click a column header to sort; the first click on Status
-puts failures first, as does Integrity in Jobs. Destinations start in name
-order, while Jobs and History start with the newest first. Tables show up to
-100 rows per page; longer tables have page controls below. In History,
-**Backup taken** sorts newest first; undated archives stay last.
+[Sort](01-getting-started.md#sorting-tables) by **Status** or, in Jobs,
+**Integrity** to see failures first. Tables show up to 100 rows per page.
+In History, **Backup taken** puts the newest backups first and undated
+archives last.
 
 ## What a backup contains
 
@@ -103,8 +101,9 @@ python -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).dec
   backup.
 - Keep the original `MFA_ENCRYPTION_KEYS` for authenticator apps and
   `INTEGRATION_ENCRYPTION_KEYS` for stored energy source credentials.
-  [Restoring an instance](#restoring-an-instance) can succeed even if these
-  secrets are unreadable.
+  An [instance restore](#restoring-an-instance) can finish without these keys.
+  OpenZEV then cannot read the affected authenticator secrets or energy
+  source credentials.
 
 ### Upgrading and rolling back
 
