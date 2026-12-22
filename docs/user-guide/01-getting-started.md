@@ -221,7 +221,8 @@ Alert on both `up{job="openzev"} == 0` and
 `openzev_metrics_collection_success{job="openzev"} == 0`. The first detects
 failed scrapes. The second detects missing readings even with HTTP 200.
 For delivery failures use `openzev_invoice_emails{status="failed"}`. A
-successful retry clears that invoice's failure. See the
+successful retry clears that invoice's failure. `status="unknown"` counts
+emails that were interrupted and may have arrived. See the
 [metric reference](../specs/2026-09-observability-logging-and-metrics.md#7-private-prometheus-exporter-phase-2a).
 
 #### Request, task and scheduler metrics
@@ -374,6 +375,13 @@ retain a [verified backup for rollback](18-backups.md#upgrading-and-rolling-back
 a `postgres://` or `postgresql://` URL before upgrading. Compose sets this
 automatically. For Helm, use `database.url` or the existing database secret.
 Both application images now omit the MySQL driver.
+
+**Invoice email recovery.** Before upgrading across `invoices.0036`, let queued
+invoice jobs finish. The first recovery check also looks at older invoices.
+If the latest email log shows a send at or after approval at least 30 minutes
+ago, OpenZEV marks the approved invoice as sent unless the participant is
+archived. On first delivery this can add the stored PDF to the participant's
+inbox and notify them. The check never emails the invoice again.
 
 > **Credential-provenance upgrade:** when upgrading across `accounts.0028`/`0029`,
 > use the [maintenance rollout](../credential-provenance-upgrade.md) instead of

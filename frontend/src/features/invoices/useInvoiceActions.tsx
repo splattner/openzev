@@ -38,7 +38,7 @@ import { useAppSettings } from '../../lib/appSettings'
 import { useToast } from '../../lib/toast'
 import { useWriteScope } from '../../lib/useWriteScope'
 import type { GenerationTargets } from './pdfWatch'
-import { isHistoricalDraft, liveInvoice, type InvoiceRowWork } from './invoiceRowState'
+import { isDeliveryUnknown, isHistoricalDraft, liveInvoice, type InvoiceRowWork } from './invoiceRowState'
 import { getLatestEmailLog } from './emailLogs'
 import { useEmailDelivery } from './useEmailDelivery'
 import { refreshAfterInvoiceDelete } from './refreshInvoiceViews'
@@ -49,9 +49,9 @@ import { useInvoiceApproval, useInvoicePayment } from './useInvoiceWrite'
 import type { ActionMenuItem } from '../../components/ActionMenu'
 import type { InvoicePeriodParticipantRow } from '../../types/api'
 
-/** Send all queues approved invoices that have a recipient. */
+/** Send all queues approved invoices that have a recipient and were not possibly delivered already. */
 function isSendable(row: InvoicePeriodParticipantRow): boolean {
-    return row.invoice?.status === 'approved' && !!row.participant_email
+    return row.invoice?.status === 'approved' && !!row.participant_email && !isDeliveryUnknown(row.invoice)
 }
 
 export function useInvoiceActions({
@@ -283,11 +283,15 @@ export function useInvoiceActions({
         onSuccess: (result, _variables, submitted) => {
             void queryClient.invalidateQueries({ queryKey: submitted?.queryKey ?? periodOverviewInvalidationKey })
             if (submitted && !isCurrent(submitted.scope)) return
-            if (result.queued > 0 && submitted?.targets.length) delivery.track(submitted.targets)
+            // An invoice left out keeps its log, so waiting for a new one would time out.
+            const targets = submitted?.targets.filter(target => result.invoice_ids.includes(target.invoiceId)) ?? []
+            if (targets.length) delivery.track(targets)
             const msg = result.skipped > 0
                 ? t('pages.invoices.batch.sentAllWithSkipped', { queued: result.queued, skipped: result.skipped })
                 : t('pages.invoices.batch.sentAll', { n: result.queued })
-            pushToast(msg, 'success')
+            pushToast(result.unconfirmed
+                ? `${msg} ${t('pages.invoices.batch.sentAllUnconfirmed', { n: result.unconfirmed })}`
+                : msg, 'success')
             invalidateInvoicesList()
             invalidateCockpit()
         },
@@ -437,6 +441,17 @@ export function useInvoiceActions({
             }
         }
 
+        if (nextAction === 'send-email' && isDeliveryUnknown(invoice) && !isSending(invoice.id)) {
+            // The invoice page explains the choice between sending again and marking as sent.
+            const destination = detailDestination(invoice.id)
+            return {
+                key: 'review-delivery',
+                label: t('pages.overview.cards.reviewDelivery'),
+                icon: <FontAwesomeIcon icon={faTriangleExclamation} fixedWidth />,
+                onClick: () => navigate(destination.pathname, { state: destination.state }),
+            }
+        }
+
         if (nextAction === 'send-email') {
             return {
                 key: 'send-email',
@@ -482,7 +497,8 @@ export function useInvoiceActions({
         const items: ActionMenuItem[] = []
         if (invoice.needs_data_review && !isHistoricalDraft(row)) {
             const workflowAction = getWorkflowRowAction(row)
-            if (workflowAction) items.push({ ...workflowAction, section: t('pages.invoices.menuSections.invoice') })
+            // The corrections open the same page and come first there.
+            if (workflowAction && workflowAction.key !== 'review-delivery') items.push({ ...workflowAction, section: t('pages.invoices.menuSections.invoice') })
         }
 
         // Cancelled rows already offer generation or conflict review as primary.

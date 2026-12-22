@@ -2,6 +2,7 @@
 
 - Status: Accepted
 - Date: 2026-03-24
+- Amended by: [ADR 0059](0059-recover-interrupted-invoice-jobs.md) (attempts are recorded when queued; delivery can be `unknown`, and only a message that was certainly not accepted is retried)
 
 ## Context
 
@@ -15,7 +16,7 @@ Deliver invoice emails asynchronously via Celery tasks with persistent delivery 
 
 - Queue `send-email` operations as background tasks.
 - Ensure PDF exists before sending.
-- Record each send attempt in `EmailLog` (`pending`/`sent`/`failed` with error details).
+- Record each send attempt in `EmailLog` (`pending`/`sent`/`failed`/`unknown` with error details).
 - Retry a **failed SMTP send** up to configured task retry count. Retrying
   resends the message, so nothing past that point may trigger it — see
   "Post-delivery bookkeeping is not part of the retried step" below.
@@ -35,9 +36,9 @@ second manual resend.
 The send is now its own try/except; nothing after it can retry the task or
 mark the `EmailLog` `failed`. A bookkeeping failure there is logged and
 recorded as its own `FAILED` audit event (still naming the delivery as
-having happened, via `metadata.delivered = true`) instead, leaving a visible
-gap an operator resolves with the existing "Mark sent" action rather than a
-resend.
+having happened, via `metadata.delivered = true`) instead. The sweep of
+[ADR 0059](0059-recover-interrupted-invoice-jobs.md) then marks the invoice as
+sent; an operator can also use "Mark sent".
 
 ## Consequences
 

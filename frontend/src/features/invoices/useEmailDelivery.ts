@@ -5,7 +5,8 @@ import { getLatestEmailLog } from './emailLogs'
 import type { InvoicePeriodParticipantRow } from '../../types/api'
 
 const POLL_MS = 2_500
-export const EMAIL_DELIVERY_TIMEOUT_MS = 90_000
+// Allow for three 60-second retry delays and four SMTP attempts (20s timeout by default).
+const EMAIL_DELIVERY_TIMEOUT_MS = 5 * 60_000
 
 /** An invoice whose queued email is awaited; `announce` toasts its delivery. */
 export type EmailTarget = { invoiceId: string; previousLogId: string | null; announce?: boolean }
@@ -15,14 +16,14 @@ function settled(rows: Pick<InvoicePeriodParticipantRow, 'invoice'>[], { invoice
     if (!invoice) return null
     if (['paid', 'cancelled'].includes(invoice.status)) return 'done'
     const latest = getLatestEmailLog(invoice)
-    return latest && latest.id !== previousLogId && (latest.status === 'sent' || latest.status === 'failed')
+    return latest && latest.id !== previousLogId && latest.status !== 'pending'
         ? latest.status
         : null
 }
 
 /**
- * Refreshes invoice data until every queued email has a new sent/failed
- * attempt, for at most 90 seconds. Tracking ends when `scope` changes.
+ * Refreshes invoice data until every queued email has a new attempt with an
+ * outcome, for at most five minutes. Tracking ends when `scope` changes.
  */
 export function useEmailDelivery({ rows, scope, refreshOverview, refreshRelated, showTimeoutToast = true }: {
     rows: Pick<InvoicePeriodParticipantRow, 'invoice'>[]

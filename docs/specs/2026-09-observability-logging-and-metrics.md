@@ -125,7 +125,7 @@ prefork parent also reports child loss and hard timeouts via `task_failure`.
 | App | Tasks | Handled failures that also count on normal return |
 |---|---|---|
 | `backups` | `run_backup_job`, `run_restore_job`, `scheduled_backup`, `run_verify_job`, `sweep_backup_artifacts` | Failed scheduling, negative verification, stalled jobs or verification claims, or failed file deletion during expiry or retention |
-| `invoices` | `generate_zev_invoices_task`, `generate_zev_pdfs_task`, `generate_invoice_pdf_task`, `generate_credit_pdf_task`, `send_invoice_email_task` | Unexpected shared or participant calculation errors, isolated PDF failures or bookkeeping failure after successful SMTP |
+| `invoices` | `generate_zev_invoices_task`, `generate_zev_pdfs_task`, `generate_invoice_pdf_task`, `generate_credit_pdf_task`, `send_invoice_email_task` | Unexpected shared or participant calculation errors, isolated PDF failures, unknown email delivery or bookkeeping failure after successful SMTP |
 | `inbox`, `accounts` | `send_document_email_task`, `send_security_notification` respectively | Document notification gave up after its final attempt |
 | `exports` | `run_export_job`, `sweep_export_jobs` | Stalled export or failed deletion of an expired file |
 | `privacy` | `sweep_personal_data` | None |
@@ -186,7 +186,7 @@ exporter's collection worker. The following gauges span all communities.
 
 | Gauge | Source and semantics |
 |---|---|
-| `openzev_invoice_emails{status}` | Latest `EmailLog` per invoice by `created_at`, then ID, excluding paid and cancelled invoices. Count `pending`, `sent`, `failed` as in invoice readiness. A successful retry clears the earlier failure |
+| `openzev_invoice_emails{status}` | Latest `EmailLog` per invoice by `created_at`, then ID, excluding paid and cancelled invoices. Count `pending`, `sent`, `failed`, `unknown` (may have arrived, needs a decision) as in invoice readiness. A successful retry clears the earlier failure |
 | `openzev_invoice_pdfs{status}` | `Invoice.pdf_status` counts by `none`, `pending`, `ready`, `failed` |
 | `openzev_export_jobs{status}` | `ExportJob.status` counts by `queued`, `running`, `completed`, `failed` |
 | `openzev_export_jobs_overdue{status}` | Early warning after more than `EXPORT_RUNNER_TIMEOUT_S` (default 1800 seconds) since `created_at` for queued jobs or `started_at` for running jobs. Recovery uses separate cutoffs of four hours queued or the runner timeout plus 1800 seconds running |

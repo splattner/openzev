@@ -47,6 +47,7 @@ const STATUS_TONES = {
     pending: { tone: 'info' },
     sent: { tone: 'success' },
     failed: { tone: 'danger', quiet: true },
+    unknown: { tone: 'warning', quiet: true },
   } satisfies Treatments<EmailLog['status']>,
   // Backup and restore jobs share one status set.
   backup: {

@@ -155,6 +155,9 @@ class Invoice(models.Model):
         choices=InvoicePdfStatus.choices,
         default=InvoicePdfStatus.NONE,
     )
+    # While pending: when the render counts as lost (invoices.job_recovery).
+    # Queueing sets it and the worker keeps moving it. Meaningless otherwise.
+    pdf_pending_until = models.DateTimeField(null=True, blank=True, editable=False)
     sent_at = models.DateTimeField(null=True, blank=True)
     # Stamped on approval and never cleared, not even on cancellation: from
     # here on the invoice counts as issued and is never deleted (ADR 0037).
@@ -345,6 +348,7 @@ class Credit(models.Model):
     pdf_status = models.CharField(
         max_length=20, choices=InvoicePdfStatus.choices, default=InvoicePdfStatus.NONE,
     )
+    pdf_pending_until = models.DateTimeField(null=True, blank=True, editable=False)  # as on Invoice
     issuer = models.JSONField(default=dict, blank=True)
     recipient = models.JSONField(default=dict, blank=True)
     created_by = models.ForeignKey(
@@ -1030,12 +1034,21 @@ class EmailTemplate(models.Model):
 
 
 class EmailLog(models.Model):
-    """Audit log for invoice emails."""
+    """One attempt to email an invoice, recorded when it is queued (invoices.email_attempts)."""
 
     class Status(models.TextChoices):
         PENDING = "pending", "Pending"
         SENT = "sent", "Sent"
         FAILED = "failed", "Failed"
+        # Handed to the mail server, but its answer never came: the worker died or the connection broke.
+        # Never resent automatically: the participant may already have it.
+        UNKNOWN = "unknown", "Delivery unknown"
+
+    class ErrorCode(models.TextChoices):
+        """Failures the UI words itself. Neither attempt reached the mail server."""
+
+        INTERRUPTED = "interrupted", "Interrupted before sending"
+        REPLACED = "replaced", "Replaced by a newer attempt"
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     invoice = models.ForeignKey(Invoice, on_delete=models.CASCADE, related_name="email_logs")
@@ -1048,6 +1061,15 @@ class EmailLog(models.Model):
     )
     error_message = models.TextField(blank=True)
     payment_error = models.JSONField(null=True, blank=True, editable=False)
+    # The database default serves workers of the previous version during an upgrade.
+    error_code = models.CharField(
+        max_length=20, choices=ErrorCode.choices, blank=True, default="", db_default="", editable=False,
+    )
+    # Set by the one worker allowed to send this attempt, just before SMTP.
+    # Empty on a row that has a deadline means: certainly not sent.
+    send_started_at = models.DateTimeField(null=True, blank=True, editable=False)
+    # While pending: when the job counts as lost. Null only on rows from before it existed.
+    pending_until = models.DateTimeField(null=True, blank=True, editable=False)
     sent_at = models.DateTimeField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -1065,6 +1087,18 @@ class EmailLog(models.Model):
             "last_email_status": Subquery(latest.values("status")[:1]),
             "last_email_log_id": Subquery(latest.values("id")[:1]),
         }
+
+
+class InvoiceGenerationRun(models.Model):
+    """An unfinished ``generate-all``. The job deletes its row when it ends, so
+    one left past ``alive_until`` belongs to a worker that died."""
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    zev = models.ForeignKey(Zev, on_delete=models.CASCADE, related_name="+")
+    period_start = models.DateField()
+    period_end = models.DateField()
+    alive_until = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
 
 
 class InvoiceAccessToken(models.Model):

@@ -56,6 +56,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Invoice bulk export — ZIP download of available stored period PDFs (`POST /invoices/invoices/download-pdfs/`) | `shipped` | — | [spec](specs/2026-03-invoice-lifecycle-and-communication.md) |
 | Asynchronous invoice email delivery via Celery (3 retries, `EmailLog`) | `shipped` | — | [spec](specs/2026-03-invoice-lifecycle-and-communication.md) |
 | Email retry for failed `EmailLog` entries | `shipped` | — | — |
+| Recovery of invoice PDFs, emails and batches after a worker was killed, without resending emails that may have arrived | `shipped` | — | [spec](specs/2026-03-invoice-lifecycle-and-communication.md#81a-interrupted-jobs), [ADR 0059](adr/0059-recover-interrupted-invoice-jobs.md) |
 | Per-ZEV customizable email subject/body templates with nine variables and defaults in four languages | `shipped` | — | [spec](specs/2026-03-invoice-lifecycle-and-communication.md) |
 | Timestamp-level energy allocation billing engine (local vs. grid split) | `shipped` | — | [spec](specs/2026-03-tariffs-and-billing-engine.md) |
 | Producer credit allocation (local-consumption credit + feed-in compensation) | `shipped` | — | [spec](specs/2026-03-tariffs-and-billing-engine.md) |

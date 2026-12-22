@@ -4,8 +4,10 @@ import { faEnvelope } from '@fortawesome/free-solid-svg-icons'
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
+import { Link } from 'react-router-dom'
 import { getLatestEmailLog } from '../features/invoices/emailLogs'
-import { EMAIL_DELIVERY_TIMEOUT_MS } from '../features/invoices/useEmailDelivery'
+import { isDeliveryUnknown } from '../features/invoices/invoiceRowState'
+import { formatApiError } from '../lib/api/errors'
 import { useWriteScope } from '../lib/useWriteScope'
 import { usePageNavigation } from '../lib/usePageNavigation'
 import { useCommunityAccess } from '../lib/communityAccess'
@@ -24,20 +26,23 @@ import type { Invoice, InvoiceListFilters } from '../types/api'
 import { IssueLegend, IssueText } from '../components/IssueText'
 import { EmptyState } from '../components/EmptyState'
 
-type EmailFilter = 'all' | 'failed' | 'pending' | 'sent'
+type EmailFilter = 'all' | 'failed' | 'unknown' | 'pending' | 'sent'
 
-const FILTERABLE: EmailFilter[] = ['all', 'failed', 'pending', 'sent']
+const FILTERABLE: EmailFilter[] = ['all', 'failed', 'unknown', 'pending', 'sent']
 
-function EmailStatus({ status }: { status: string | null | undefined }) {
+function EmailStatus({ invoice, status }: { invoice: Invoice; status: Invoice['last_email_status'] }) {
     const { t } = useTranslation()
     if (!status) return <span className="muted">{t('pages.billingEmails.noEmailYet')}</span>
     const label = t(`pages.invoices.emailLogs.status.${status}`)
     if (status === 'failed') return <IssueText>{label}</IssueText>
+    if (isDeliveryUnknown(invoice)) return <IssueText tone="warning">{label}</IssueText>
     if (status === 'pending') return <Badge status={status} domain="email">{label}</Badge>
     return <span>{label}</span>
 }
 
 const DELIVERY_STATUSES = ['approved', 'sent', 'paid']
+// Each automatic retry gets its own log and starts a new polling window.
+const ATTEMPT_TIMEOUT_MS = 90_000
 
 function attemptKey(invoice: Invoice) {
     return `${invoice.last_email_log_id ?? invoice.id}:${invoice.last_email_status}`
@@ -53,7 +58,7 @@ function retryTarget(row: Invoice, detail: Invoice) {
     if (latest?.status === 'failed' && latest.recipient) return latest.id
 }
 
-/** A queued retry still has the old failed log. A worker can also finish a pending log in place. */
+/** Until the list refreshes, an accepted retry still shows the old failed log. */
 function useDeliveryList(zevId: string, filters: InvoiceListFilters) {
     // An expired attempt stays blocked until the server reports a change.
     const [deadlines, setDeadlines] = useState(new Map<string, number>())
@@ -65,14 +70,14 @@ function useDeliveryList(zevId: string, filters: InvoiceListFilters) {
         refetchInterval: Number.isFinite(nextDeadline) ? 3000 : false,
     })
     const track = (invoice: Invoice) => {
-        const until = Date.now() + EMAIL_DELIVERY_TIMEOUT_MS
+        const until = Date.now() + ATTEMPT_TIMEOUT_MS
         setDeadlines(previous => new Map(previous).set(attemptKey(invoice), until))
     }
 
     useEffect(() => {
         const rows = query.data
         if (!rows) return
-        const until = Date.now() + EMAIL_DELIVERY_TIMEOUT_MS
+        const until = Date.now() + ATTEMPT_TIMEOUT_MS
         setDeadlines(previous => {
             const next = new Map<string, number>()
             for (const invoice of rows) {
@@ -165,9 +170,9 @@ function BillingEmailsContent() {
             void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.mine() })
             void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.detail(invoice.id) })
         },
-        onError: (_error, { submitted, invoice }) => {
+        onError: (error, { submitted, invoice }) => {
             if (!isCurrent(submitted)) return
-            pushToast(t('pages.billingEmails.retryFailed'), 'error')
+            pushToast(formatApiError(error, t('pages.billingEmails.retryFailed')), 'error')
             void refetch()
             void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.detail(invoice.id) })
         },
@@ -203,6 +208,8 @@ function BillingEmailsContent() {
             {invoiceId === null && deliveryInvoices.some(invoice => statusFor(invoice) === 'failed') && (
                 <Notice tone="error" role="status">{t('pages.billingEmails.failedBanner')}</Notice>
             )}
+
+            {deliveryInvoices.some(isDeliveryUnknown) && <Notice tone="warning">{t('pages.billingEmails.unknownBanner')}</Notice>}
 
             {invoiceId === null && (
                 <section className="filter-bar">
@@ -252,20 +259,27 @@ function BillingEmailsContent() {
                                     <td>
                                         {deadlineFor(invoice) === 0
                                             ? t('pages.billingEmails.awaitingUpdate')
-                                            : <EmailStatus status={statusFor(invoice)} />}
+                                            : <EmailStatus invoice={invoice} status={statusFor(invoice)} />}
                                     </td>
                                     <td>
-                                        <button
-                                            type="button"
-                                            className="button button-secondary button-compact"
-                                            onClick={event => {
-                                                opener.current = event.currentTarget
-                                                setHistoryId(invoice.id)
-                                            }}
-                                        >
-                                            <FontAwesomeIcon icon={faEnvelope} fixedWidth />
-                                            {t('pages.billingEmails.viewHistory')}
-                                        </button>
+                                        <div className="actions-row actions-row-wrap">
+                                            <button
+                                                type="button"
+                                                className="button button-secondary button-compact"
+                                                onClick={event => {
+                                                    opener.current = event.currentTarget
+                                                    setHistoryId(invoice.id)
+                                                }}
+                                            >
+                                                <FontAwesomeIcon icon={faEnvelope} fixedWidth />
+                                                {t('pages.billingEmails.viewHistory')}
+                                            </button>
+                                            {canWriteSelectedCommunity && isDeliveryUnknown(invoice) && (
+                                                <Link className="button button-primary button-compact" to={`/billing/invoices/${invoice.id}`}>
+                                                    {t('pages.overview.cards.reviewDelivery')}
+                                                </Link>
+                                            )}
+                                        </div>
                                     </td>
                                 </tr>
                             ))}

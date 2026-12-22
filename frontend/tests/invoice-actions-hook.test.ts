@@ -624,7 +624,7 @@ describe('recommendedBatchAction ordering', () => {
     ['generateAllMutation', { participant_count: 1 }, undefined],
     ['generateMutation', {}, { participant_id: 'p1' }],
     ['generateAllPdfsMutation', {}, undefined],
-    ['sendAllMutation', { queued: 1, skipped: 0 }, undefined],
+    ['sendAllMutation', { queued: 1, skipped: 0, unconfirmed: 0, invoice_ids: ['invoice-p3'] }, undefined],
     ['emailMutation', {}, 'invoice-p3'],
   ]
 
@@ -706,6 +706,9 @@ describe('recommendedBatchAction ordering', () => {
       ...withStatus(id, 'approved'), participant_email: `${id}@example.test`,
       invoice: { ...withStatus(id, 'approved').invoice, email_logs: logs },
     })
+    const sendAllResult = (...ids: string[]) => ({
+      queued: ids.length, skipped: 0, unconfirmed: 0, invoice_ids: ids.map(id => `invoice-${id}`),
+    })
     const delivered = (id: string, status: string) => ({
       ...approved(id), invoice: { ...approved(id).invoice, status: status === 'sent' ? 'sent' : 'approved',
         email_logs: [{ id: `log-${id}`, status, created_at: '2026-06-01T10:00:00Z' }] },
@@ -721,7 +724,7 @@ describe('recommendedBatchAction ordering', () => {
     it('polls the period until every target has a terminal attempt', () => {
       const { Harness, getResult } = createHarness()
       act(() => root.render(createElement(Harness, { rows: [approved('p1'), approved('p2')] })))
-      submit(instanceOf(getResult()!.sendAllMutation), { queued: 2, skipped: 0 }).accept()
+      submit(instanceOf(getResult()!.sendAllMutation), sendAllResult('p1', 'p2')).accept()
       expect(getResult()!.batchMenuItems.find(item => item.key === 'send-all')?.disabled).toBe(true)
       invalidateQueries.mockClear()
       act(() => { vi.advanceTimersByTime(2_500) })
@@ -739,11 +742,36 @@ describe('recommendedBatchAction ordering', () => {
       expect(pushToast).not.toHaveBeenCalledWith('pages.invoices.messages.emailPollingTimeout', 'error')
     })
 
+    it('does not wait for an invoice the server left out', () => {
+      const { Harness, getResult } = createHarness()
+      const sending = approved('p2', [{ id: 'log-p2', status: 'pending', created_at: '2026-06-01T10:00:00Z' }])
+      act(() => root.render(createElement(Harness, { rows: [approved('p1'), sending] })))
+      submit(instanceOf(getResult()!.sendAllMutation), { ...sendAllResult('p1'), unconfirmed: 1 }).accept()
+      act(() => root.render(createElement(Harness, { rows: [delivered('p1', 'sent'), sending] })))
+      act(() => { vi.advanceTimersByTime(300_000) })
+      expect(pushToast).not.toHaveBeenCalledWith('pages.invoices.messages.emailPollingTimeout', 'error')
+    })
+
+    it('keeps watching through three one-minute retries until the final refusal', () => {
+      const { Harness, getResult } = createHarness()
+      act(() => root.render(createElement(Harness, { rows: [approved('p1')] })))
+      submit(instanceOf(getResult()!.sendAllMutation), sendAllResult('p1')).accept()
+      for (const id of ['retry-1', 'retry-2', 'retry-3']) {
+        const waiting = approved('p1', [{ id, status: 'pending', created_at: '2026-06-01T10:00:00Z' }])
+        act(() => root.render(createElement(Harness, { rows: [waiting] })))
+        act(() => { vi.advanceTimersByTime(60_000) })
+        expect(getResult()!.batchMenuItems.find(item => item.key === 'send-all')?.disabled).toBe(true)
+      }
+      act(() => root.render(createElement(Harness, { rows: [delivered('p1', 'failed')] })))
+      expect(getResult()!.batchMenuItems.find(item => item.key === 'send-all')?.disabled).toBe(false)
+      expect(pushToast).not.toHaveBeenCalledWith('pages.invoices.messages.emailPollingTimeout', 'error')
+    })
+
     it('stops at the deadline and says delivery is still unknown', () => {
       const { Harness, getResult } = createHarness()
       act(() => root.render(createElement(Harness, { rows: [approved('p1')] })))
-      submit(instanceOf(getResult()!.sendAllMutation), { queued: 1, skipped: 0 }).accept()
-      act(() => { vi.advanceTimersByTime(90_000) })
+      submit(instanceOf(getResult()!.sendAllMutation), sendAllResult('p1')).accept()
+      act(() => { vi.advanceTimersByTime(300_000) })
       expect(pushToast).toHaveBeenCalledWith('pages.invoices.messages.emailPollingTimeout', 'error')
       invalidateQueries.mockClear()
       act(() => { vi.advanceTimersByTime(10_000) })

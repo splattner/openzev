@@ -95,12 +95,12 @@ class DashboardStatisticsTests(TestCase):
     def test_email_statistics_are_grouped_by_status(self):
         invoice = make_invoice(self.zev, self.participant)
         for st in (EmailLog.Status.SENT, EmailLog.Status.SENT,
-                   EmailLog.Status.FAILED, EmailLog.Status.PENDING):
+                   EmailLog.Status.FAILED, EmailLog.Status.PENDING, EmailLog.Status.UNKNOWN):
             EmailLog.objects.create(invoice=invoice, recipient="x@example.com", status=st)
 
         data = self._get()
 
-        self.assertEqual(data["emails"], {"total": 4, "sent": 2, "failed": 1, "pending": 1})
+        self.assertEqual(data["emails"], {"total": 5, "sent": 2, "failed": 1, "pending": 1, "unknown": 1})
 
     def test_recent_invoices_are_capped_at_ten_newest_first(self):
         created = [make_invoice(self.zev, self.participant) for _ in range(12)]

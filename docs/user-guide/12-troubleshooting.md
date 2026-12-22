@@ -377,7 +377,7 @@ restart the original with its original file, project name and environment.
 
 ### Email not being sent
 
-Invoices stuck on **Pending** or **Failed** email delivery. See
+Invoices show **Pending**, **Failed** or **Delivery unknown**. See
 [Email Configuration → Handling Email Failures](10-email-configuration.md#handling-email-failures).
 A common cause is the Celery worker not running — check `docker compose logs worker`.
 
@@ -385,7 +385,22 @@ A common cause is the Celery worker not running — check `docker compose logs w
 
 **Problem:** Import or invoice generation never completes.
 
-**Fix:**
+If the worker was killed while it was working (often because the server ran out
+of memory), OpenZEV notices by itself. Jobs that had started are marked after
+about half an hour, waiting ones after four hours or longer. Nothing is repeated
+automatically:
+
+| You see | Do this |
+| --- | --- |
+| **PDF failed** on an invoice | **Generate PDF** on it, or **Regenerate all PDFs** for the period |
+| **PDF failed** on a credit note | **Generate PDF** next to it on the invoice page |
+| Notification that generating the invoices failed | Open the period and generate the missing invoices again |
+| Email **Failed**, *Interrupted before sending* | **Retry** in **Billing → Emails** |
+| Email **Delivery unknown** | [Ask before you send it again](10-email-configuration.md#delivery-unknown) |
+
+This check needs the scheduler (beat).
+
+**If nothing changes:**
 1. Restart worker service: `docker compose restart worker`
 2. Check Valkey: `docker compose logs valkey`
 3. Check worker and scheduler status under **Platform → Overview → System health**

@@ -181,6 +181,7 @@ class StepResult:
     count: int
     total: int | None = None
     failed: int | None = None
+    unconfirmed: int | None = None
     detail: str | None = None
     link: str | None = None
     # Structured fields the UI localizes from; `detail` is the English fallback.
@@ -465,6 +466,8 @@ def step_to_dict(step: StepResult) -> dict:
         data["total"] = step.total
     if step.failed is not None:
         data["failed"] = step.failed
+    if step.unconfirmed is not None:
+        data["unconfirmed"] = step.unconfirmed
     if step.detail is not None:
         data["detail"] = step.detail
     if step.detail_data:
@@ -853,24 +856,29 @@ def _bulk_invoice_steps(data: BulkData, period_start: date, period_end: date) ->
     else:
         approved_step = StepResult("approved", "done", 0, total=pool_size)
 
-    awaiting_send = approved
+    # An interrupted send may have arrived, so it is not counted as waiting to be sent.
+    unconfirmed = sum(
+        invoice.status == InvoiceStatus.APPROVED
+        and data.latest_email_status.get(invoice.id) == EmailLog.Status.UNKNOWN
+        for invoice in invoice_map.values()
+    )
+    awaiting_send = approved - unconfirmed
     if not pool_size:
         sent_step = StepResult("sent", "done", 0, total=0)
-    elif awaiting_send or failed_emails:
-        detail = (
-            (f"{awaiting_send} approved invoice(s) not sent" if awaiting_send else "")
-            + (
-                f"; {len(failed_emails)} failed email delivery"
-                + ("s" if len(failed_emails) != 1 else "")
-                if failed_emails
-                else ""
-            )
-        )
+    elif awaiting_send or failed_emails or unconfirmed:
+        detail = [
+            text for count, text in (
+                (awaiting_send, f"{awaiting_send} approved invoice(s) not sent"),
+                (len(failed_emails), f"{len(failed_emails)} failed email(s)"),
+                (unconfirmed, f"{unconfirmed} email(s) with unknown delivery"),
+            ) if count
+        ]
         sent_step = StepResult(
             "sent", "todo", awaiting_send, total=pool_size,
             failed=len(failed_emails) or None,
-            detail=detail or None,
-            link=link if (awaiting_send or failed_emails) else None,
+            unconfirmed=unconfirmed or None,
+            detail="; ".join(detail),
+            link=link,
         )
     elif draft:
         sent_step = StepResult("sent", "todo", 0, total=pool_size)
@@ -1305,7 +1313,8 @@ def compute_attention(zev, today: date | None = None) -> list[dict]:
     """ZEV-level cross-period operator attention with stable type-prefixed ids.
 
     Only items the readiness cockpit cannot show live here: unresolved failed
-    emails (per-recipient), overdue invoices and participant-validity endings.
+    emails (per-recipient), emails whose delivery is unknown, overdue invoices
+    and participant-validity endings.
     Period-scoped gaps (tariff/metering/assignment coverage) and setup state
     are cockpit-step concerns and must not be duplicated here.
     """
@@ -1357,7 +1366,30 @@ def compute_attention(zev, today: date | None = None) -> list[dict]:
             }
         )
 
-    # 2. Overdue sent invoices, most overdue first.
+    # 2. An interrupted send that may have arrived. "Mark as sent" and a new
+    #    send both settle it, so only approved invoices are listed.
+    unconfirmed = (
+        Invoice.objects.filter(zev=zev, status=InvoiceStatus.APPROVED)
+        .annotate(_latest_status=Subquery(
+            EmailLog.objects.filter(invoice=OuterRef("pk")).order_by("-created_at", "-id").values("status")[:1]
+        ))
+        .filter(_latest_status=EmailLog.Status.UNKNOWN)
+        .order_by("-period_end", "invoice_number")[:20]
+    )
+    for inv in unconfirmed:
+        items.append(
+            {
+                "type": "email_unconfirmed",
+                "id": f"email_unconfirmed:{inv.id}",
+                "invoice_id": str(inv.id),
+                "invoice_number": inv.invoice_number,
+                "period": _invoice_period(inv, _interval),
+                "link": _invoice_period_link(inv),
+                "label": f"{inv.invoice_number} — email delivery unknown",
+            }
+        )
+
+    # 3. Overdue sent invoices, most overdue first.
     overdue = Invoice.objects.filter(
         zev=zev,
         status=InvoiceStatus.SENT,
@@ -1377,7 +1409,7 @@ def compute_attention(zev, today: date | None = None) -> list[dict]:
             }
         )
 
-    # 3. Participant ending (or ended) while still holding assignments,
+    # 4. Participant ending (or ended) while still holding assignments,
     #    including finite ones running on past the participant's valid_to.
     #    One Exists annotation answers the assignment question for everyone.
     holds_assignments = Exists(

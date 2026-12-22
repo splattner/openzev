@@ -70,9 +70,14 @@ export function EmailLogsModal({
                                 {log.sent_at && <div>{t('pages.invoices.emailLogs.sent')} {formatDateTime(log.sent_at, settings)}</div>}
                             </div>
 
-                            {(log.payment_error || log.error_message) && (
+                            {log.status === 'unknown' && (
+                                <p className="muted m-0">{t('pages.invoices.emailLogs.unknownHint')}</p>
+                            )}
+                            {(log.payment_error || log.error_code || log.error_message) && (
                                 <div className="email-log-error">
-                                    {paymentErrorText(t, log.payment_error) ?? log.error_message}
+                                    {paymentErrorText(t, log.payment_error) ?? (log.error_code
+                                        ? t(`pages.invoices.emailLogs.errorCodes.${log.error_code}`)
+                                        : log.error_message)}
                                 </div>
                             )}
 

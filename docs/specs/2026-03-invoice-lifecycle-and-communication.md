@@ -78,6 +78,7 @@ lifecycle from scratch.
 | `credit_applied_chf` | `Decimal(10,2)` | Credit notes the engine set against the invoice at generation, after VAT (default `0`). Frozen as issued: cancelling the invoice releases the applications but leaves it. The amount due is the derived model property `amount_due_chf` = `max(total_chf − credit_applied_chf, 0) + due_rounding_chf` when `total_chf > 0`, else `total_chf`; it is not stored (`2026-10-payments-and-credits.md` §4.7) |
 | `due_rounding_chf` | `Decimal(10,2)` | 5-Rappen rounding of what is left to pay after credit (default `0`; only non-zero when credit was applied and the ZEV rounds). Set by `apply_open_credits`, frozen as issued |
 | `pdf_file` | `FileField` | Uploaded PDF path (`invoices/pdf/`) |
+| `pdf_pending_until` | `DateTimeField` (nullable), not editable | While `pdf_status` is `pending`: when the render counts as lost (§8.1a). Not serialized |
 | `sent_at` | `DateTimeField` (nullable) | Timestamp of most recent email send |
 | `approved_at` | `DateTimeField` (nullable) | Stamped by `approve_invoice` and by `approve-all`; never cleared, not even on cancellation. An invoice with it set — or, for rows written without the workflow, with status `approved`/`sent`/`paid` (`invoices.models.issued()`) — is *issued* and is never deleted by regeneration or by a non-admin (§4.4, §4.5, ADR 0037). Backfilled by migration `invoices/0023` from the newest `invoice.approve` audit event, else `sent_at`, else `updated_at` for approved/sent/paid rows |
 | `due_date` | `DateField` (nullable) | Payment due date. Set at generation to the generation date + `Zev.payment_term_days` (per-ZEV, default 30, min 1) |
@@ -194,14 +195,17 @@ Ordering: `["sort_order", "item_type", "description", "id"]`.
 |---|---|---|
 | `invoice` | FK → `Invoice` (`CASCADE`) | Associated invoice |
 | `recipient` | `EmailField` | Recipient email address |
-| `subject` | `CharField(500)` | Rendered email subject |
-| `status` | `EmailLog.Status` (`TextChoices`) | `pending`, `sent`, or `failed` |
+| `subject` | `CharField(500)` | Rendered email subject; the invoice number until the attempt is claimed |
+| `status` | `EmailLog.Status` (`TextChoices`) | `pending`, `sent`, `failed` or `unknown` (handed to the mail server without learning its answer, so the email may have arrived) |
 | `error_message` | `TextField` | Error details (empty on success) |
 | `payment_error` | `JSONField` (nullable) | Payment refusal code and parameters (§8.4) for localized feedback, otherwise null |
+| `error_code` | `CharField(20)`, blank, database default `""` | A failure the UI words itself: `interrupted` (lost before SMTP) or `replaced` (by a newer attempt). Neither was sent |
+| `send_started_at` | `DateTimeField` (nullable) | The claim: set by the one job that may send this attempt, just before SMTP |
+| `pending_until` | `DateTimeField` (nullable) | While `pending`: when the job counts as lost (§7.3a). Null only on rows from before the field existed. Not serialized |
 | `sent_at` | `DateTimeField` (nullable) | Timestamp of successful delivery |
-| `created_at` | `DateTimeField` (auto) | Log creation time |
+| `created_at` | `DateTimeField` (auto) | When the attempt was queued |
 
-Ordering: `["-created_at"]`.
+Ordering: `["-created_at", "id"]`.
 
 `recipient` and `error_message` are blanked to `""` by the privacy sweep once a row is older than
 `PRIVACY_EMAIL_LOG_RETENTION_DAYS` (default 730); the row stays so the newest-log-per-invoice status
@@ -270,7 +274,7 @@ A credit note (Gutschrift) for an invoice that received money. Specified in full
 `2026-10-payments-and-credits.md` §4.4: `invoices.models.Credit` (`credit_number` unique per ZEV from
 `Zev.credit_note_prefix`/`credit_note_counter`, `kind` `reversal` \| `adjustment`, `source_invoice`
 `PROTECT`, `reason`, gross `amount_chf` > 0, `vat_mode`/`vat_rate`/`vat_chf`/`embedded_vat_chf` worked
-out from the source invoice, `pdf_file`/`pdf_status`, `issuer`/`recipient` copies, `created_by`).
+out from the source invoice, `pdf_file`/`pdf_status`/`pdf_pending_until`, `issuer`/`recipient` copies, `created_by`).
 Read-only in the Django admin. Travels in the transfer archive nested under its invoice and in
 backups (`ZevPart("invoices.Credit", "zev")`, `MEDIA_FIELDS` entry for `pdf_file`).
 
@@ -280,6 +284,20 @@ a credit set against an invoice. Specified in `2026-10-payments-and-credits.md` 
 An open balance blocks [participant anonymisation](2026-12-participant-retention.md)
 even when the source invoice is paid. Credit corrections take the shared
 participant-link lock before the invoice lock on PostgreSQL.
+
+### 3.8 InvoiceGenerationRun
+
+Exists only while a `generate-all` is queued or running. The job deletes its row in the transaction
+that audits the outcome; the sweep reports a row left behind (§8.1a). A job whose row is gone, because it
+was delivered twice or already reported as lost, does not start. Not in backups or the transfer archive, no admin, no API.
+
+| Field | Type | Description |
+|---|---|---|
+| `id` | `UUIDField` (PK) | Passed to the job as `run_id` |
+| `zev` | FK → `Zev` (`CASCADE`) | Community being billed |
+| `period_start`, `period_end` | `DateField` | Billing period |
+| `alive_until` | `DateTimeField` | When the job counts as lost |
+| `created_at` | `DateTimeField` (auto) | When it was queued |
 
 ---
 
@@ -593,7 +611,8 @@ replacement rolls back the source invoice cancellation.
 The batch queues `generate_zev_invoices_task`. Its `participant_count`
 counts batch members (§5.5). The worker isolates failures
 per participant and records generated and failed counts and errors in its
-audit event. Unexpected calculation and PDF failures can trigger one
+audit event. A worker that is killed cannot do that; the sweep then reports the
+batch (§8.1a). Unexpected calculation and PDF failures can trigger one
 [operator alert](2026-09-observability-logging-and-metrics.md#61-critical-job-alerts) per batch.
 
 The single-invoice endpoint accepts a named participant outside their current
@@ -678,10 +697,10 @@ coverage runs against PostgreSQL only (§13, `test_workflow.py`).
 | Method | URL | Permission | Description |
 |---|---|---|---|
 | `POST` | `/invoices/{id}/generate-pdf/` | `HasZevAccess` | Returns `{pdf_url}` on success, `400` for a payment slip error, `409` if superseded twice, `404` if deleted mid-render, `500` for other rendering or storage failures (§8.1) |
-| `POST` | `/invoices/{id}/send-email/` | `HasZevAccess` | Queue email to participant (optional `email` override); returns `{detail}`; `400` (audited `DENIED` `invoice.send_email`) unless the invoice is `approved` or `sent` |
-| `POST` | `/invoices/{id}/retry-email/{email_log_id}/` | `HasZevAccess` | Queue the latest attempt again at its original address if it failed (§7.3) |
+| `POST` | `/invoices/{id}/send-email/` | `HasZevAccess` | Queue email to participant (optional `email` override); returns `{detail}`; `409` `{code: "email_in_progress", detail}` while an earlier attempt is at the mail server (§7.2); `400` (audited `DENIED` `invoice.send_email`) unless the invoice is `approved` or `sent` |
+| `POST` | `/invoices/{id}/retry-email/{email_log_id}/` | `HasZevAccess` | Queue the latest attempt again at its original address if it failed (§7.3). Returns `409` for `email_in_progress` or `email_attempt_outdated` |
 | `POST` | `/invoices/approve-all/` | `HasZevAccess` | Approves eligible drafts for `zev_id`, `period_start`, `period_end`. Returns `approved` (count) and, only for payment failures, `blocked: [{invoice_number, reason, code, …}]` (§8.4). Concurrent changes or deletions are skipped. The period page shows the approved count and localized reasons for blocked drafts together. Audit event `invoice.approve_all` records both counts. |
-| `POST` | `/invoices/send-all/` | `HasZevAccess` | Queue emails for all approved invoices in a ZEV period; returns `{queued, skipped}`; audit-logged (`invoice.send_all`, status `queued`) |
+| `POST` | `/invoices/send-all/` | `HasZevAccess` | Queue emails for all approved invoices in a ZEV period; returns `{queued, skipped, unconfirmed, invoice_ids}`: `skipped` have no recipient, `invoice_ids` are the queued ones. `unconfirmed` are left out because the invoice may have arrived: it is no longer `approved`, or its newest attempt is `unknown`, at the mail server, or `sent` since the approval. Each invoice is checked under its lock just before it is queued; audit-logged (`invoice.send_all`, status `queued`) |
 | `POST` | `/invoices/download-pdfs/` | `HasZevAccess` | Download period invoice PDFs as a ZIP (`{invoice_number}.pdf` entries). Skip and log storage I/O failures. Return `404` when no invoice references a PDF, or `200` with an empty ZIP when all referenced files fail to read. |
 
 #### Annual statement / financial summary downloads (frontend location)
@@ -888,7 +907,7 @@ required → 400, unknown ZEV → 404, non-owner → 403 via `HasZevAccess`).
 | Method | URL | Permission | Query params | Description |
 |---|---|---|---|---|
 | `GET` | `/invoices/invoices/readiness/` | `HasZevAccess` | `zev_id` with optional `period_start` + `period_end` or `periods=all` | Return the selected cockpit period, readiness for an explicit range, or billing history. See the response states below. |
-| `GET` | `/invoices/invoices/attention/` | `HasZevAccess` | `zev_id` | Cross-period attention items only (the types the readiness cockpit cannot show as steps): `email_failed`, `invoice_overdue`, `participant_validity` — tariff coverage, cockpit data gaps and setup state are readiness-step concerns and are not repeated here. Each item carries a `link`, its own period ref where item-scoped, structured fields for frontend localization, and a stable type-prefixed `id` (record identity, never list position). Failed-email items appear only while the **newest** attempt failed (a later success clears them); one per invoice. On Overview, grouped into the matching period card or a community notice when not period-scoped. |
+| `GET` | `/invoices/invoices/attention/` | `HasZevAccess` | `zev_id` | Cross-period attention items only (the types the readiness cockpit cannot show as steps): `email_failed`, `email_unconfirmed` (an approved invoice whose newest attempt is `unknown`; without the recipient), `invoice_overdue`, `participant_validity` — tariff coverage, cockpit data gaps and setup state are readiness-step concerns and are not repeated here. Each item carries a `link`, its own period ref where item-scoped, structured fields for frontend localization, and a stable type-prefixed `id` (record identity, never list position). Failed-email items appear only while the **newest** attempt failed (a later success clears them); one per invoice. On Overview, grouped into the matching period card or a community notice when not period-scoped. |
 
 **Readiness response states**
 
@@ -898,8 +917,8 @@ required → 400, unknown ZEV → 404, non-owner → 403 via `HasZevAccess`).
 - An explicit range spans at most 1,830 days inclusive and omits `setup`. History (`periods=all`) combines calendar and exact invoice periods in one bulk read, keyed by both dates and ordered newest end/start first. Entries carry `source` (`calendar` or `invoice`), `ended` (end before today), and `interval` for aligned periods. The envelope reports `history_from`, `total_periods` and `truncated`.
 
 `Readiness` payload: `{period: {start, end, interval} | null, steps: [{key,
-status, count, [total], [failed], [detail], [link], [detail_data]}],
-next_action, [setup], [awaiting_first_period], [caught_up]}`; step keys ∈
+status, count, [total], [failed], [unconfirmed], [detail], [link],
+[detail_data]}], next_action, [setup], [awaiting_first_period], [caught_up]}`; step keys ∈
 metering | assignments | tariffs | data_corrections | generated | charges | generation_conflicts |
 approved | sent | paid;
 statuses ∈ ok | warn | todo | done (never `blocked` — data quality is
@@ -945,7 +964,10 @@ issues open tariffs. The step retains `next_action = fix_tariffs` when primary.
 `detail` is an English API fallback never rendered;
 the UI localizes from `detail_data`. Both single-period and bulk readiness
 ignore failed email attempts for paid/cancelled invoices, and count the newest
-attempt for every other invoice in the exact period. Cross-period alerts remain
+attempt for every other invoice in the exact period. On the `sent` step,
+`unconfirmed` counts the approved invoices whose newest attempt is `unknown`.
+They are left out of `count`, because the email may have arrived, but keep the
+step `todo`. Cross-period alerts remain
 visible when readiness is loading, unavailable, or has no period; attention
 loading and failure states are shown independently.
 
@@ -1155,8 +1177,9 @@ keep the actions the invoice's state allows. Otherwise:
 button, and replacement and regeneration keep their own eligibility. List
 pages add no query per row (annotations beside `paid_sum`).
 
-`CreditSerializer.allowed_actions` is `["refund"]` while something remains of
-the credit and the caller may write to its ZEV, else `[]`.
+`CreditSerializer.allowed_actions` is `[]` unless the caller may write to the
+credit's ZEV. It offers `generate_pdf` while the credit note has no document and
+none is `pending`, and `refund` while something remains of the credit.
 
 The MCP server is read-only and builds its invoice output from an explicit
 field list, so it does not carry `allowed_actions`.
@@ -1217,20 +1240,30 @@ Total rendered output is not capped; repeated fields can amplify it.
 **Execution flow:**
 
 The task does not check the invoice status; `send-email`, `retry-email` and
-`send-all` check it when they queue (§5.4).
-A failure recording successful delivery can alert operators without resending the invoice.
+`send-all` check it when they queue (§5.4). They also create the `EmailLog`
+(`invoices.email_attempts`) and pass its ID as `email_log_id`: any
+attempt that still waits becomes `failed` with `error_code = "replaced"`.
+An attempt already at the mail server blocks an individual send or retry
+with `409` `email_in_progress`. **Send all** counts it as `unconfirmed` and
+continues. Under the invoice lock the batch first withdraws unclaimed attempts,
+then checks the newest outcome. A worker that won the claim may already have
+recorded `sent` or `unknown` by then. If queueing fails, the attempt becomes `failed`.
+
+An exception before step 6, other than a retry, closes the attempt as `failed`.
+An unknown delivery or a failure recording a successful one can alert operators
+without resending the invoice.
 
 1. Load invoice + participant + ZEV from database.
-2. If invoice has no `pdf_file` → generate and save PDF first. A publication conflict retries the task after 60s before any email is sent. Once all three retries are exhausted, record a `FAILED` `invoice.email_task` audit event (source `celery`) before re-raising the conflict; no `EmailLog` is created. Deletion skips delivery.
+2. If invoice has no `pdf_file` → generate and save PDF first. A publication conflict retries the task after 60s before any email is sent. Once all three retries are exhausted, record a `FAILED` `invoice.email_task` audit event (source `celery`) before re-raising the conflict. Deletion skips delivery.
 3. Resolve recipient: explicit `recipient_email` parameter, or `participant.email`. Skip if empty.
 4. Render subject and body from ZEV templates (with fallback).
-5. Create `EmailLog` entry with `status = "pending"`.
-6. Build `EmailMessage` with PDF attachment (`invoice_{number}.pdf`, `application/pdf`).
-7. Call `email.send()`.
-8. **On send failure** (steps 6–7 raise):
-   - Update `EmailLog`: `status = "failed"`, `error_message = str(exc)`.
-   - Record a `FAILED` `invoice.email_sent` audit event.
-   - Call `self.retry(exc=exc, countdown=60)` — up to 3 retries with 60s delay.
+5. Read the PDF and build the `EmailMessage` with it (`invoice_{number}.pdf`, `application/pdf`). A job queued before the upgrade has no `email_log_id` and creates its log now (`email_attempts.adopt`). It ends without sending if a newer attempt waits, is `unknown`, or delivered the `approved` invoice.
+6. Connect to the mail server.
+7. Claim the attempt (`email_attempts.claim`): one conditional update sets `send_started_at` and the subject on a row that is `pending` and unclaimed. If it changes nothing, the job ends without sending, because it was delivered twice, replaced, or given up by the sweep. The task makes the same check when it starts. Then call `email.send()`.
+8. **On send failure** (steps 6–7 raise), record a `FAILED` `invoice.email_sent` audit event and:
+   - **Not accepted** (`EmailLog` → `failed`, `error_message = str(exc)`): the connection failed, the server answered with a code of 400 or above or refused the recipient, or the message could not be built (`email_attempts.was_refused`). Create the `EmailLog` of the next attempt in the same transaction, under the invoice row lock, and call `self.retry(exc=exc, countdown=60)` with its ID — up to 3 retries with 60s delay. A send by hand during the wait replaces that attempt.
+   - **Anything else after the claim**, such as a lost connection or a timeout: the server may have accepted the message (RFC 5321 §4.5.3.2.6). Set the log to `unknown` and do not retry; the event has `metadata.delivery = "unknown"` (§7.3a).
+   - If the sweep or a newer send has already closed the attempt, or another copy of the job has claimed it, leave it and do not retry.
 9. **On send success**, the following bookkeeping runs in its own
    try/except — no exception here calls `self.retry()` (which would resend
    the already-delivered message) or marks the `EmailLog` `"failed"`
@@ -1243,25 +1276,53 @@ A failure recording successful delivery can alert operators without resending th
      participant inbox (SPEC-2026-11-participant-document-inbox §6.2), whatever
      the status has become; a resend adds nothing, and a failure to deliver is
      audited without affecting the recorded email.
-   - Record a `SUCCESS` `invoice.email_sent` audit event.
-10. **On a bookkeeping failure** (any write in step 9 raises): log the
+   - Record a `SUCCESS` `invoice.email_sent` audit event. A failed audit write is logged only, here and in step 8.
+10. **On a bookkeeping failure** (one of the other writes in step 9 raises): log the
     exception and record a `FAILED` `invoice.email_sent` audit event whose
     summary names the send as having succeeded and `metadata.delivered =
     true`, distinguishing it from a step-8 send failure. Whatever step-9
     write already committed (e.g. `EmailLog` reaching `"sent"` before
     `record_email_delivery` raised) stays committed. The task then returns
     normally — the underlying job (deliver the email) succeeded, only a
-    side effect around it didn't — leaving a visible gap an operator closes
-    with the existing "Mark sent" action rather than a resend.
+    side effect around it didn't. The sweep marks the invoice as sent if its
+    log says so (§7.3a); otherwise the log ends as `unknown`.
 
 ### 7.3 Email retry
 
 On an `approved`, `sent` or `paid` invoice, `retry-email` accepts only the
 newest log by `-created_at, -id`. It must be `failed` and still have a recipient.
-A log outside the invoice returns `404`. A superseded, pending, sent or
-recipient-less log returns `400`, as do drafts, cancellations and anonymised
-participants. The task uses the log's original address and records a new
-attempt. Queueing alone leaves the previous log unchanged.
+A log outside the invoice returns `404`. A superseded attempt returns `409`
+`email_attempt_outdated`. A pending attempt with a send claim returns `409`
+`email_in_progress`. Other pending, sent, unknown or recipient-less attempts
+return `400`, as do drafts, cancellations and anonymised participants.
+Under the invoice lock, `email_attempts.replace_failed` checks again that the
+attempt is still the latest failure. It creates a new pending log for the
+original address before queueing the task. The failed log stays unchanged.
+
+### 7.3a Interrupted emails
+
+The sweep (§8.1a) settles attempts whose worker was killed. It never sends:
+
+| Attempt | Becomes | Audit event |
+|---|---|---|
+| Past its deadline, not claimed | `failed`, `error_code = "interrupted"`: certainly not sent | `FAILED` `invoice.email_task`, `metadata.delivery = "not_sent"` |
+| Past its deadline, claimed | `unknown`: the mail server may have accepted it | `FAILED` `invoice.email_sent`, `metadata.delivery = "unknown"` |
+| `pending_until` null (written before the upgrade, right before SMTP), older than 30 minutes | `unknown` | as above |
+| Newest one, `sent` since the approval and at least 30 minutes ago, but the invoice is still `approved` | Unchanged; the invoice becomes `sent` (`record_email_delivery`), unless the participant is archived | `SUCCESS` `invoice.email_sent`, `metadata.delivery = "sent"` |
+
+The events carry `stale: true` and no recipient, since the participant may have
+been archived. A send that succeeds after the sweep still sets the log to `sent`
+and the invoice to `sent`.
+
+An `approved` invoice whose newest attempt is `unknown` needs a decision
+(`isDeliveryUnknown`). The period row shows **Email delivery unknown** and offers
+**Review delivery** instead of **Send Email**. The invoice page shows the same
+words as warning `IssueText`, explains that a new email may be a duplicate and
+offers **Mark as Sent** and **Resend Email** with equal weight to managers
+with those actions. If `needs_data_review` is true the correction notice comes
+first and the period row's correction action opens the same page. **Send all** and
+its count leave the invoice out. On a `sent` or `paid` invoice an `unknown`
+resend is shown in the email history only.
 
 ### 7.4 System email template management
 
@@ -1393,6 +1454,33 @@ forced FontTools fallback. It pins `SOURCE_DATE_EPOCH` so FontTools' embedded
 subset timestamps stay constant during byte-for-byte comparisons;
 otherwise crossing a wall-clock second changes font checksums and PDF offsets
 without changing the document layout.
+
+### 8.1a Interrupted jobs
+
+`invoices.job_recovery` settles jobs whose worker was killed. The reasons are in
+[ADR 0059](../adr/0059-recover-interrupted-invoice-jobs.md). Marking a document
+`pending` (`pending_pdf()`), recording an email attempt and queueing a
+`generate-all` set a deadline `QUEUED_FOR` ahead: four hours, or
+`BACKUP_RUNNER_TIMEOUT_S` plus one hour if that is longer. Before each document
+or participant a running job moves the deadlines of its remaining work to
+`RUNNING_FOR` (30 minutes) ahead, writing at most every five minutes (`Heartbeat`).
+
+Beat runs `invoices.tasks.sweep_interrupted_invoice_jobs` every 600 seconds, for
+all communities, deactivated ones included. Events have source `celery`, status
+`FAILED` (except for a completed delivery, §7.3a) and `metadata.stale = true`.
+
+| Past its deadline | Result |
+|---|---|
+| Invoice PDF `pending` | `failed`, `invoice.generate_pdf` event |
+| Credit note PDF `pending` | `failed`, `credit.generate_pdf` event |
+| Email attempt `pending` | §7.3a |
+| `InvoiceGenerationRun` | Deleted, `invoice.generate_all` event with `aborted: true`, `invoices.generation_failed` notification (none for a deactivated community) |
+
+A PDF marked `pending` before the upgrade has no deadline; the first sweep sets
+the full `QUEUED_FOR`. A render that finishes after the sweep publishes as usual
+(`ready`). **Generate PDF** works on `failed` and `pending` invoices, for a
+period also with **Regenerate all PDFs**. A credit note has its own **Generate
+PDF** (`allowed_actions`, §6.3).
 
 ### 8.2 Template context
 
@@ -1554,7 +1642,7 @@ Both the PDF rendering and the API serializer strip these suffixes using
 
 ### 9.1 InvoiceListSerializer / InvoiceSerializer
 
-Two shapes, split by cost. `InvoiceListSerializer` returns all invoice fields plus:
+Two shapes, split by cost. `InvoiceListSerializer` returns all invoice fields except `pdf_pending_until`, plus:
 - `participant_name`: derived from `participant.full_name`.
 - `zev_name`: derived from `zev.name`.
 - `pdf_url`: absolute URL to PDF file (or `null`).
@@ -1595,7 +1683,7 @@ Two shapes, split by cost. `InvoiceListSerializer` returns all invoice fields pl
 
 `InvoiceSerializer` subclasses it and adds the nested read-only relations:
 - `items`: nested `InvoiceItemSerializer` (read-only).
-- `email_logs`: nested `EmailLogSerializer` (read-only).
+- `email_logs`: nested `EmailLogSerializer` (read-only; every field of §3.3 except `pending_until`).
 - `payments`: nested `PaymentSerializer` list (`id, invoice, amount_chf, paid_on,
   note, source, created_by_name, created_at`) for callers with
   `zev.access.can_view` on the invoice's ZEV; `null` for a participant.
@@ -1655,6 +1743,10 @@ remain visible with their resolution links.
 Delivery failures appear once in the summary, using the larger of the readiness
 and attention counts. When sending is the next action but only failed deliveries
 remain, the summary shows the failure count without repeating the action.
+Emails with unknown delivery get their own line (`pages.overview.cards.unconfirmed`)
+in the caution colour, using the larger of the readiness and attention counts.
+When nothing else waits to be sent, the action reads **Review delivery** instead
+of **Send invoices** and the next step is not repeated.
 Expanded details group alerts by invoice ID, so one invoice with two issues
 has one detail row.
 
@@ -1778,13 +1870,13 @@ secondary action. **Go to Emails** replaces the current route with
 Emails queries the selected ZEV by invoice ID or, without one, by
 `approved,sent,paid`. A missing, inaccessible or malformed target shows
 an unavailable state. **Clear invoice filter** restores the full list.
-The full list filters by `all`, `failed`, `pending` or `sent`. An empty list
+The full list filters by `all`, `failed`, `unknown`, `pending` or `sent`. An empty list
 hides the filter. A filter with no matches offers **Show all**.
 
 **View history** loads invoice detail while the dialog is open. A change
-to the latest log ID or status refreshes the detail. Both dialogs translate
-payment errors, fall back to the recorded message and restore focus on
-close. Changing accounts or communities clears the selection.
+to the latest log ID or status refreshes the detail. Both dialogs explain
+`unknown`, translate payment errors and recovery codes, fall back to the
+recorded message and restore focus on close. Changing accounts or communities clears the selection.
 
 Only the Emails dialog offers **Retry**, with write access, for the current
 failure (§7.3) on a non-anonymised participant. The list and detail must agree
@@ -1793,6 +1885,10 @@ without editing history. Emails polls every three seconds for an accepted
 retry or pending log. After 90 seconds without a change, polling stops for
 that attempt. The row shows **Awaiting update** and **Check status** refreshes
 the list without sending another email.
+
+An approved invoice whose latest attempt is `unknown` shows **Delivery unknown**
+as a warning and a notice above the table. With write access, **Review delivery**
+opens the invoice (§7.3a). On sent and paid invoices the label is plain text.
 
 `useInvoiceActions` invalidates
 `queryKeys.invoices.readinessList(zevId)` after workflow mutations alongside
@@ -1813,6 +1909,11 @@ the cockpit readiness and attention caches.
 
 ## 11. Rollout and rollback
 
+- The first sweep after `invoices.0036_job_recovery` reconciles qualifying
+  `sent` logs (§7.3a) from before the upgrade as well. There is no maximum age.
+  On first delivery (`sent_at` was null on the invoice), `record_email_delivery`
+  also tries to deliver the stored PDF to the participant's inbox and can trigger
+  the `invoice.sent` notification.
 - State machine changes require migration and transition compatibility checks.
 - Rollback plan includes safe handling of in-flight async send tasks.
 - Invoice, contract, and annual-statement PDF templates can be hot-updated via admin API (§5.7) without deployment. Templates are stored in the database and survive container restarts.
@@ -1824,13 +1925,13 @@ the cockpit readiness and attention caches.
 | Risk | Impact | Mitigation |
 |---|---|---|
 | Invalid state transitions exposed in UI/API | High | Centralized transition guards per endpoint + frontend button gating by status |
-| Duplicate or lost email sends | High | Per-attempt `EmailLog` audit trail, bounded retries (max 3) scoped to the SMTP send only — a post-delivery bookkeeping failure cannot trigger one (`#576`) — manual retry restricted to the latest failure (§7.3) |
+| Duplicate or lost email sends | High | Per-attempt `EmailLog` audit trail, bounded retries (max 3) scoped to the SMTP send only — a post-delivery bookkeeping failure cannot trigger one (`#576`) — manual retry restricted to the latest failure (§7.3). Each attempt is recorded when queued and claimed once before SMTP. Only a message the server certainly did not accept is retried; one that may have arrived becomes `unknown` and waits for a person (§7.2, §7.3a) |
 | Regeneration races with approval/sending | High | Lock overlapping invoice rows before checking their status and deleting them; workflow transitions acquire the same invoice-row lock (§4.4) |
 | QR-Rechnung generation failure | High for payable structured invoices | Block approval and delivery on payment errors. Drafts may omit the slip with a warning (§8.4). |
 | PDF template corruption via admin API | Medium | Templates stored in DB; on-disk default always intact and recoverable via DELETE endpoint |
 | Contract template corruption via admin API | Medium | Same DB-backed recovery mechanism applies |
 | Annual statement template corruption via admin API | Medium | Same DB-backed recovery mechanism applies |
-| Orphaned pending email logs | Low | Status persisted before send attempt; failed tasks retry or surface in UI |
+| Jobs lost with a killed worker | High | Deadlines renewed while a job makes progress, a sweep that records and audits, and a manual way on for each result (§8.1a) |
 
 ---
 
@@ -1865,14 +1966,16 @@ visibility, restored access, and strict selection with a second membership.
 | `test_period_overview.py` | `GenerationEligibilityTests` | §5.5 generation eligibility: `eligible` without an invoice, an exact-period draft `eligible`, `blocked` by an overlapping paid invoice (while readiness counts it as generated, no conflict) or `covered` by sent/paid invoices of other periods, none for an issued exact-period invoice, `blocked` naming its destination (an issued blocker before a partial draft), `covered` naming the first covering invoice, draft overlaps the period covers stay eligible, a draft reaching past the period blocks, blocked rows protected past the cockpit truncation |
 | `test_invoice_replacement.py` | `InvoiceReplacementTests` | `replaces` newest first and `replaced_by` pointing to the newest invoice, no `replaced_by` before a replacement exists, other periods and participants unrelated, the period-overview row invoice carrying `replaces`, and no extra query per replaced invoice in the overview (6 tests) |
 | `test_period_overview_unit.py` | `ComputePeriodOverviewTests` (11 tests) | §5.5 unit level: complete/incomplete participants, single missing day, membership after an assignment ends, partial-assignment required-day windows and gaps, invoice period matching, historical drafts with reversed membership dates, row ordering, multiple-metering-point counts |
-| `test_readiness.py` | 23 test classes (134 tests) | §5.6a: inclusive membership boundaries and reversed dates, zero-amount approval through payment, setup-only delivery and overdue links, cockpit period resolution, bulk parity and stable query count, exact historical periods, single-day settlement gaps and conflict invoice order, running-versus-ended lifecycle metadata, first-run/awaiting/caught-up states, a zero-charge batch in a ZEV without meters, structured step details including static, dynamic, percentage-of-grid feed-in and statutory premium tariff coverage, settlement confirmation, open-quarter price gaps, coarse readings, attention and RBAC |
+| `test_readiness.py` | 23 test classes (136 tests) | §5.6a: inclusive membership boundaries and reversed dates, zero-amount approval through payment, setup-only delivery and overdue links, cockpit period resolution, bulk parity and stable query count, exact historical periods, single-day settlement gaps and conflict invoice order, running-versus-ended lifecycle metadata, first-run/awaiting/caught-up states, a zero-charge batch in a ZEV without meters, structured step details including static, dynamic, percentage-of-grid feed-in and statutory premium tariff coverage, settlement confirmation, open-quarter price gaps, coarse readings, attention and RBAC |
 | `test_readiness_perf.py` | `ReadingDaysTests` (7) | §5.5/§5.6a cover partial-day warnings, generation eligibility, Swiss day boundaries, assignment windows, query count and bulk parity |
 | `test_reading_impact.py` | `AttributionTests` (9), `CorrectionImportTests` (7), `DraftRegenerationTests` (5), `FinalInvoiceResolutionTests` (3), `VisibilityTests` (6), `ReadinessImpactTests` (1), `BackupRoundTripTests` (1), `DeletionImpactTests` (4), `GenerationCorrectionRaceTests` (9) | §4.6/§5.6a: physical-consumption and production shared-pool attribution, historical (not current) holder flagged, Swiss civil-day period routing, unrelated periods/ZEVs and cancelled invoices unflagged, metadata-only/empty changes flag nothing, per-import idempotency, end-to-end SDAT-CH correction flagging with snapshots/items/PDF/delivery records untouched, rollback of billable/held/invoice/impact history after promotion deletion and impact creation, held/duplicate/stale/rejected files flag nothing, repeated header-only cancellations preserve invoice rows/items, review flags and period readiness (`test_rejected_cancellation_preserves_invoice_and_readiness`), regeneration resolving incorporated revisions under the billing lock (failed run keeps the flag), paid keeping the flag with cancel refused, cancel/full-reversal API responses immediately clearing resolved flags, separate deletions from shared or absent batches retaining their evidence, completed deletion retries adding no impact, cancel resolving as `cancelled`, participant flag/count without evidence, manager/viewer/admin evidence access, missing-request redaction and other-ZEV isolation, readiness `data_corrections` warn step, backup/restore round trip, complete import/deletion attribution past evidence caps, and PostgreSQL locking for generation, calculation preview, correction and cancellation |
 | `metering/test_import_csv.py` | `CsvOverwriteImpactTests` (14) | CSV corrections and invoice attribution (metering import spec §4.1 and test plan) |
 | `test_engine_edge_cases.py` | `InvoiceMathEdgeCaseTests` | Edge cases: monthly fee month-boundary counting, tariff validity windows, zero/negative fees, rounding |
 | `test_engine_edge_cases.py` | `InvoiceVatRateSelectionTests` | VAT rate active at period_end, zero VAT when no vat_number |
 | `test_email_formatting.py` | `InvoiceEmailFormattingTests` | §7.1–7.2: date format in email body, custom ZEV templates, auto-transition to sent |
+| `test_batch_actions.py` | `TestInvoiceBatchActions.test_send_all_skips_an_attempt_claimed_during_replacement` | §7.2 covers a claim still in progress or already settled as sent or unknown, the remaining batch and its audit counts |
 | `test_email_task.py` | Function-based tests | §7.2: pre-delivery PDF conflict/deletion, audit on exhausted PDF retries, recipient guards, send logging/retry, status transitions, no duplicate delivery after a bookkeeping failure, the shipped default per invoice language, overrides applying to every language, and a broken template falling back to the default in the ZEV's language |
+| `test_job_recovery.py` | `TestPdfs`, `TestSweepingEmails`, `TestSendingEmails`, `TestGenerationRuns`, `test_the_sweep_is_scheduled` | §7.2/§7.3a/§8.1a: lost PDFs, emails and batches, slow but healthy work, renewal between query and update, late PDFs and emails, one email per attempt, refused and uncertain sends, delivered emails without a sent invoice, runs reported as lost, rows and jobs from before the upgrade, archived recipients, deactivated communities, several communities |
 | `test_reports.py` | `AnnualStatementTests` (11), `FinancialSummaryTests` (6), `MalformedInputTests` (5), `AnnualStatementMonthlyDataTests` (3) | §5.4/§8.2: single-statement report permissions and self-service scoping, malformed/out-of-range input handling, financial-summary fallbacks, `/auth/me` label-vs-download agreement for multi-membership users, and per-timestamp monthly data attribution (ADR 0013). The whole-ZEV ZIP tests moved to `exports/tests.py` with the job flow |
 | `exports/tests.py` | `ExportJobCreateTests` (17), `ExportJobListTests` (5), `ExportJobRunnerTests` (11), `ExportJobDownloadTests` (6), `ExportJobSweepTests` (5), `AnnualStatementExportBuilderTests` (13), `AnnualStatementExportRealRenderTests` (1, slow) | §5.4/§8.1 (ADR 0017): `202` creation with year/participant validation and `queued` audit, in-flight dedupe on the full validated params dict across any matching active job (not just the newest), per-type audit display/summaries/metadata from `ExportDefinition`, enqueue-after-commit wiring, enqueue failure → `503` + `failed`, requester-scoped list/status/download (including loss of ZEV ownership), task-level soft/hard time limits, one-claim duplicate delivery, retention anchored at completion, late completion never resurrecting a swept-failed job, soft time limits aborting a mid-batch render without publishing a (partial) ZIP, partial → completed with `omitted.txt` manifest and counts, all-fail / unexpected / publish failures → `failed` without an artifact, expired → `410` + `expired` flag, sweep file deletion with metadata retention, stale running / lost queued recovery that never fails a job claimed meanwhile (backlog-safe queued window), ZIP entry byte-budget + sanitization rules with pk appended only on collisions (including a final guard against readable names mimicking a pk-suffixed entry), storage roundtrip, and one real-render end-to-end job |
 | `test_invoice_numbering.py` | `TestInvoiceNumberAllocation`, `TestNumberingIsScopedToTheZev`, `TestDuplicatesWithinOneZevAreStillRejected` | §4.1: persisted numbering state, instance refresh, rollback reuse, and per-ZEV uniqueness |
@@ -1880,7 +1983,7 @@ visibility, restored access, and strict selection with a second membership.
 | `test_invoice_numbering.py` | `test_number_allocation_allows_foreign_key_inserts` (2 PostgreSQL cases) | Invoice and contract allocation locks allow a separate audit-event insert to commit before allocation commits |
 | `test_batch_actions.py` | `TestInvoiceRetryEmailAction` | §7.3 latest failure, tied timestamps, invoice status and recipient restrictions |
 | `test_serializers.py` | `InvoiceDescriptionSerializationTests`, `InvoiceListPayloadTests` | §8.9 period suffix stripping and §9.1 list, detail and period payloads, including paired latest-attempt annotations, ties and nulls |
-| `test_allowed_actions.py` | `AllowedActionsMatrixTests`, `DestroyHonoursThePredicateTests`, `CorrectionEndpointTests`, `ListQueryCountTests`, `CreditAllowedActionsTests` | §4.5/§6.3: action eligibility by state and role, offers against the delete and correct endpoints, delete concurrency, list query growth, credit refund |
+| `test_allowed_actions.py` | `AllowedActionsMatrixTests`, `DestroyHonoursThePredicateTests`, `CorrectionEndpointTests`, `ListQueryCountTests`, `CreditAllowedActionsTests` | §4.5/§6.3: action eligibility by state and role, offers against the delete and correct endpoints, delete concurrency, list query growth, credit refund and credit note PDF |
 | `test_template_context.py` | `BuildSampleInvoiceContextTests`, `BuildSampleContractContextTests`, `BuildSampleAnnualStatementContextTests` | §5.7 preview: sample context required keys, invoice number/totals, `grouped_items` structure, formatted dates, recipient address-line preview parity, annual-statement monthly data and chart |
 | `test_field_catalog.py` | `PdfCatalogResolutionTests` (7), `EmailCatalogResolutionTests` (2), `CatalogPayloadShapeTests` (5) | §5.7/§7.4: sample-path resolution, default-template output coverage, unique/current catalog coverage, four shared production email contexts, payload shape, unknown keys, null SVG/translation examples, and representative preview/example parity |
 | `test_template_admin.py` | `TemplateAdminPermissionTests` (10), `EmailTemplateAdminTests` (4), `TemplateFieldCatalogEndpointTests` (5), plus PDF admin/preview/override/download coverage | §5.7/§7.4: declarative permissions and mutation audits; admin email reads, owner invoice-email read only, with `?language=` selecting the shipped default; participant/unauthenticated read denials (`403`/`401`, no audit event); participant mutation denials (`403`, recorded as `DENIED`); CRUD validation; `fields` on single-template GET responses, and reduced PATCH/DELETE responses |
@@ -1984,11 +2087,14 @@ visibility, restored access, and strict selection with a second membership.
   outstanding, a warning offers a status refresh. A successful retry, a new
   watch or a scope change clears the warning.
 - `useEmailDelivery` tracks queued email for row sends and Send all alike.
-  Each target is an invoice and its prior latest-email-log ID (Send all counts
-  and snapshots approved invoices with a recipient). The overview polls every
-  2.5 seconds until each target has a new sent/failed attempt or becomes
-  paid/cancelled, bounded at 90 seconds with the delivery-timeout message; a
-  delivered row send is announced. Scope changes clear tracking, and an
+  Each target is an invoice and its prior latest-email-log ID. Send all counts
+  and snapshots approved invoices with a recipient and no unknown delivery, and
+  tracks those the server queued (`invoice_ids`). The overview polls every
+  2.5 seconds until each target has a new sent, failed or unknown attempt or becomes
+  paid/cancelled. The five-minute limit leaves room for three 60-second retry
+  delays and four SMTP attempts at the default 20-second timeout. The newest
+  attempt stays pending while a retry waits. Reaching the limit shows the
+  delivery-timeout message. A delivered row send is announced. Scope changes clear tracking, and an
   acceptance from the old scope is ignored. Row and batch sending share one lock: while either request runs, or
   any tracked delivery is open, Send all is disabled; row sends are disabled
   while any send request runs and for invoices whose delivery is tracked.
@@ -2056,7 +2162,7 @@ visibility, restored access, and strict selection with a second membership.
   cards show the currency next to the amount.
 - Role-aware home routing, invoices-first Billing tabs, compatibility redirects,
   cockpit compaction and the running-period card (no readiness actions) remain.
-- Billing rows keep the five progress icons; in the card layout (≤56rem) the next open or running step is also shown as visible text beside them (`InvoiceRowProgress`, `.invoice-progress-next`), since a card has room for words and no legend to decode. Problems already read as red text under the name, so they are not repeated. The PDF cell shows only a failed PDF (issue text) or a missing one (muted text), never a green "ready" mark, and the email-delivery column marks only a failed send (issue text) or a running one (info badge).
+- Billing rows keep the five progress icons; in the card layout (≤56rem) the next open or running step is also shown as visible text beside them (`InvoiceRowProgress`, `.invoice-progress-next`), since a card has room for words and no legend to decode. Problems already read as red text under the name, so they are not repeated. The PDF cell shows only a failed PDF (issue text) or a missing one (muted text), never a green "ready" mark, and the email-delivery column marks only a failed or undecided send (issue text) or a running one (info badge).
 - `invoice-actions-hook.test.ts`, `billing-email-history.test.ts`,
   `billing-hubs.test.ts` and `api-pagination.test.ts` cover history selection,
   scoped reads, retry eligibility, status changes and polling timeouts.
@@ -2077,14 +2183,17 @@ visibility, restored access, and strict selection with a second membership.
 - `InvoiceWorkflowAction` shares `nextInvoiceWorkflowAction` with billing:
   draft → Approve, approved → Send email, sent → Mark paid. Detail adds the
   first two as one right-aligned next-action button, matching correction resolution; sent invoices retain the existing
-  payment-card action. Paid/cancelled have no ordinary next action; flagged
-  invoices retain their correction resolver instead. PDF generation is secondary.
+  payment-card action. While delivery is unknown, detail offers Mark as sent and
+  Resend email instead (§7.3a), including on flagged invoices. A correction
+  replaces only the ordinary next action. Delivery progress and any failure
+  remain visible. Paid/cancelled have no ordinary next action. PDF generation is secondary.
   Effective write access belongs to the invoice's community, including its
   disabled state, for workflow/payment/credit/PDF actions; access-link revocation
   retains its existing role-only exception. Email delivery reuses `useEmailDelivery`
-  to refresh detail every 2.5 seconds for up to 90 seconds, with queued/disabled,
-  failed/retry and observed already-pending states. At the 90-second deadline,
-  automatic polling stops; detail offers an explicit status refresh and bounded
+  to refresh only the invoice detail every 2.5 seconds for up to five minutes
+  (`exact: true` leaves the correction preview alone), with queued/disabled,
+  failed/retry and observed already-pending states. At the deadline,
+  automatic polling stops. Detail offers an explicit status refresh and bounded
   polling resume without sending another email or duplicating the inline timeout
   message in a toast. Late feedback after permission
   or invoice scope changes is ignored. Backend workflow guards remain authoritative.

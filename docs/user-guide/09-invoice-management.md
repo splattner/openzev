@@ -219,6 +219,10 @@ quality or tariffs. **Open invoices** opens that period's invoices.
 
 ![Email delivery and retries](screenshots/08e-billing-emails.png)
 
+If an approved invoice shows **Delivery unknown**, choose **Review delivery**
+and [check whether it arrived](10-email-configuration.md#delivery-unknown)
+before sending it again.
+
 ## Delivered documents
 
 The **Documents** page (`/documents`, in the sidebar right after **Billing**) answers "did Anna get her statement?". It lists
@@ -350,7 +354,7 @@ resolve these drafts.
 - Problems list each affected meter with its missing and partial days,
   an overlapping invoice that blocks
   generation (an issued one, or a draft reaching past the period),
-  a failed PDF, a failed email, or an approved invoice whose participant has no
+  a failed PDF, a failed email, an email whose delivery is unknown, or an approved invoice whose participant has no
   email address (deliver it yourself, then **Mark as Sent**). The metering step
   shows when a participant has no assigned meters in the period. Only the holder's
   row lists a shared meter and its gaps. If the meter switches
@@ -383,7 +387,7 @@ appear under **More**.
 | --- | --- | --- |
 | *(none)* / Cancelled | **Generate invoice** / **Generate again** | Delete invoice (cancelled), Open PDF, Generate/Regenerate PDF |
 | Draft | **Approve** | Regenerate invoice (or Review conflict / View covering invoice, see below), Delete invoice, Open PDF, Generate/Regenerate PDF |
-| Approved | **Send Email** | Mark as Sent, Open PDF, Generate/Regenerate PDF |
+| Approved | **Send Email**, or **Review delivery** while it is unknown whether an email arrived | Mark as Sent, Open PDF, Generate/Regenerate PDF |
 | Sent | **Mark Paid** / **Mark rest as paid** | Record payment, Open PDF, Generate/Regenerate PDF, Resend Email |
 | Paid | — | Open PDF, Generate/Regenerate PDF |
 
@@ -689,8 +693,9 @@ sending the new PDF.
 Once an invoice is approved, you can email it to the participant.
 
 1. Click **Send Email** on an approved invoice's row (or **Send all**).
-2. The system queues the email and watches for the delivery result. **Send all**
-   checks the period until deliveries succeed or fail, for up to 90 seconds.
+2. OpenZEV queues the email and checks the result for up to five minutes,
+   including the wait between automatic retries. **Send all** tracks each
+   email it queued.
 3. While it waits, the button shows **Sending…** and is disabled.
 4. The row's **Sent** step updates automatically when the email is delivered or
    fails; a failure also appears in red under the participant.
@@ -778,7 +783,8 @@ under *Billing & payment*) and a PDF you can open from the card, based on the
 **Credit Note PDF Template** that admins can edit under *Templates*. Participants find their
 credit notes in **My documents** (type *Credit note*) as soon as the PDF exists,
 and are notified. That copy is fixed: rendering the credit note's PDF again later
-does not change what they were given.
+does not change what they were given. If the card shows **PDF failed**, click
+**Generate PDF** next to it.
 
 ![Credit note on a reversed invoice](screenshots/08g-invoice-credit-note.png)
 

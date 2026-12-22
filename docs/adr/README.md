@@ -62,6 +62,7 @@ This directory captures key architectural decisions for OpenZEV.
 - [0056: Generate the API contract from DRF](0056-generate-api-contract-from-drf.md)
 - [0057: API error codes with client-side localization](0057-api-error-codes.md)
 - [0058: Grant ZEV access to teams of independent accounts](0058-team-access.md) (extends 0027 and 0028)
+- [0059: Recover interrupted invoice jobs with deadlines, never with a resend](0059-recover-interrupted-invoice-jobs.md) (amends 0004 and 0011)
 
 ## Conventions
 

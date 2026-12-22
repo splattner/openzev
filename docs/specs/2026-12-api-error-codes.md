@@ -31,6 +31,13 @@ These public POSTs under `/api/v1/auth/` declare coded errors in OpenAPI.
 | `token/mfa/` · `TokenMfaView` | `AllowAny` | `mfa_token`, `code` | 429 `throttled` |
 | `register/` · `register` | `AllowAny`, self-registration enabled | `email` | 429 `throttled`, 503 `registration_unavailable` |
 
+`POST invoices/invoices/{id}/send-email/` and `…/retry-email/{email_log_id}/` answer
+409 `email_in_progress` (`invoices.email_attempts.EmailInProgress`) while an earlier
+email for the invoice is at the mail server. `retry-email` answers 409
+`email_attempt_outdated` (`EmailAttemptOutdated`) if the attempt is no longer the
+newest one ([invoice spec §5.4](2026-03-invoice-lifecycle-and-communication.md#54-pdf-and-email)).
+Invoice routes are not in the OpenAPI contract yet.
+
 - `CustomTokenObtainPairSerializer` returns the same 401 body and
   `WWW-Authenticate: Bearer realm="api"` for all rejected credentials.
   If an email has no unique match, run the password hasher once and reject it.
@@ -80,5 +87,7 @@ message in en, de, fr and it, and test the endpoint and displayed message.
 | `accounts/test_throttling.py` · `AuthEndpointThrottleTests` (7) and `accounts/test_mfa.py` · `MfaThrottleTests` (2) | `test_login_past_its_budget_gets_429` and `test_budget_is_per_account_not_per_ip` check the 429 code and delay against the header. |
 | `accounts/test_api_keys.py` · `ApiKeyThrottleTests` (3) | `test_a_key_past_its_limit_gets_429` verifies the code and retry delay for API clients. |
 | `config/test_api_errors.py` (8 cases) | `test_throttled_wait_matches_rounded_retry_after`, `test_throttled_without_a_wait_omits_retry_parameters`, `test_legacy_validation_errors_keep_their_field_shape`, `test_other_authentication_failures_keep_their_detail`, `test_unhandled_exceptions_still_propagate` and `test_openapi_documents_coded_auth_errors` check the exception boundary and schema. |
-| `api-errors.test.ts` (26 cases), `login-errors.test.ts` (11 cases) | Four locales, audit export limit guidance, retry validation, unknown and legacy errors, JSON and text fallbacks, MFA and sign-in link throttling, generic password rejection, offline and gateway errors. |
+| `invoices/test_batch_actions.py` · `TestInvoiceSendEmailAction` | `test_send_email_waits_while_an_attempt_is_at_the_mail_server` checks the 409 code of both email endpoints. |
+| `invoices/test_batch_actions.py` · `TestInvoiceRetryEmailAction` | `test_retry_email_refuses_an_attempt_that_is_no_longer_the_newest` checks `email_attempt_outdated`. |
+| `api-errors.test.ts` (27 cases), `login-errors.test.ts` (11 cases) | Four locales, audit export limit guidance, invoice email conflicts, retry validation, unknown and legacy errors, JSON and text fallbacks, MFA and sign-in link throttling, generic password rejection, offline and gateway errors. |
 | `tariff-errors.test.ts`, `import-diagnostics.test.ts`, `registration-dialog.spec.ts` | Field lists, retry delays, upload and connection errors, registration toast and reopened dialog. |

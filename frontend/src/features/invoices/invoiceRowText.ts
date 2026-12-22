@@ -17,6 +17,7 @@ export function invoiceStepReasonText(t: TFunction, reason: InvoiceStepReason, r
             return t('pages.invoices.issues.conflict', { number: row.generation_eligibility?.invoice_number ?? '' })
         case 'delivery':
             return paymentErrorText(t, getLatestEmailLog(row.invoice)?.payment_error) ?? t('pages.invoices.issues.delivery')
+        case 'deliveryUnknown':
         case 'outsideMembership':
         case 'pdf':
         case 'noEmail':

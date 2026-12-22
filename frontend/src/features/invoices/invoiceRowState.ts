@@ -1,4 +1,4 @@
-import type { Invoice, InvoicePeriodParticipantRow } from '../../types/api'
+import type { EmailLog, Invoice, InvoicePeriodParticipantRow } from '../../types/api'
 import { getLatestEmailLog } from './emailLogs'
 import { isPartlyPaid } from './invoiceStatus'
 
@@ -15,16 +15,23 @@ export function isHistoricalDraft(row: InvoicePeriodParticipantRow): boolean {
 }
 
 /** Status of the newest email attempt, from the annotation or the logs. */
-function latestDeliveryStatus(invoice: Invoice | null): 'pending' | 'sent' | 'failed' | null {
-    const status = invoice?.last_email_status ?? getLatestEmailLog(invoice)?.status
-    return status === 'pending' || status === 'sent' || status === 'failed' ? status : null
+function latestDeliveryStatus(invoice: Invoice | null): EmailLog['status'] | null {
+    return invoice?.last_email_status ?? getLatestEmailLog(invoice)?.status ?? null
+}
+
+/**
+ * The email may have arrived, and nobody has decided yet. Marking the invoice
+ * as sent and sending it again both settle that, so later statuses never ask.
+ */
+export function isDeliveryUnknown(invoice: Invoice | null): boolean {
+    return invoice?.status === 'approved' && latestDeliveryStatus(invoice) === 'unknown'
 }
 
 /** Statuses whose email delivery is still the operator's concern. */
 const DELIVERING = new Set(['approved', 'sent'])
 
 /** Problems an operator has to act on before the row can be billed cleanly. */
-type InvoiceRowIssue = 'correction' | 'outsideMembership' | 'metering' | 'conflict' | 'pdf' | 'delivery' | 'noEmail'
+type InvoiceRowIssue = 'correction' | 'outsideMembership' | 'metering' | 'conflict' | 'pdf' | 'delivery' | 'deliveryUnknown' | 'noEmail'
 
 /** Locally pending invoice, PDF or email work the overview may not show yet. */
 export type InvoiceRowWork = { generating?: boolean; pdfPending?: boolean; sending?: boolean }
@@ -41,6 +48,7 @@ export function invoiceRowIssues(row: InvoicePeriodParticipantRow, work: Invoice
     // While a new render runs, an old failure is no longer the news.
     if (invoice?.pdf_status === 'failed' && !invoice.pdf_url && !isPdfPending(invoice, work)) issues.push('pdf')
     if (invoice && DELIVERING.has(invoice.status) && latestDeliveryStatus(invoice) === 'failed' && !work.sending) issues.push('delivery')
+    if (isDeliveryUnknown(invoice) && !work.sending) issues.push('deliveryUnknown')
     if (invoice?.status === 'approved' && !row.participant_email) issues.push('noEmail')
     return issues
 }
@@ -88,6 +96,7 @@ export function invoiceRowProgress(row: InvoicePeriodParticipantRow, work: Invoi
         approved: issues.includes('outsideMembership') ? { state: 'issue', reason: 'outsideMembership' }
             : { state: reached('approved') ? 'done' : 'open' },
         sent: issues.includes('delivery') ? { state: 'issue', reason: 'delivery' }
+            : issues.includes('deliveryUnknown') ? { state: 'issue', reason: 'deliveryUnknown' }
             : work.sending || (delivering && delivery === 'pending') ? { state: 'active', reason: 'sending' }
                 : issues.includes('noEmail') ? { state: 'issue', reason: 'noEmail' }
                     : { state: reached('sent') ? 'done' : 'open' },

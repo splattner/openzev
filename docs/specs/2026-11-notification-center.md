@@ -162,7 +162,7 @@ A `dedupe_key` has two meanings, chosen by the registry's `coalesce` flag:
 | `invoice.paid` | `workflow.record_payment` and `workflow.mark_invoice_paid` | when the status becomes `paid` |
 | `metering.data` | `metering.views.ImportView._do_import`, through `notifications.producers.notify_metering_data(log)` | per metering point that received readings of the batch (`MeterReading.import_batch == log.batch_id`); recipients are accounts of participants whose assignment overlaps the covered days. Reversed assignments have no recipients |
 | `import.finished` / `import.failed` | the same place | `import.failed` when no row was imported and the log has errors or `result_status == "rejected"`; otherwise `import.finished` (its `rows_skipped` and `issues` tell a partial failure). The importing account is excluded |
-| `invoices.generated` / `invoices.generation_failed` | `invoices.tasks.generate_zev_invoices_task` | `generated` at the end (with `failed` = participants that failed); `generation_failed` where the task records an aborted batch |
+| `invoices.generated` / `invoices.generation_failed` | `invoices.tasks.generate_zev_invoices_task` | `generated` at the end (with `failed` = participants that failed); `generation_failed` where the task records an aborted batch, or from `invoices.job_recovery` when its worker was killed |
 
 Imports that are not an upload by a person (ZEV transfer archive restore, seeding, backups) do not notify.
 

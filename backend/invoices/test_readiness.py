@@ -619,6 +619,28 @@ class ReadinessComputationTests(ReadinessTestCase):
         failed = [i for i in compute_attention(self.zev, FROZEN_TODAY) if i["type"] == "email_failed"]
         self.assertEqual(len(failed), 1)
 
+    def test_unknown_delivery_is_not_counted_as_waiting_to_be_sent(self):
+        """The email may have arrived: the step stays open, but the invoice
+        must not be offered as one that still has to be sent."""
+        from invoices.test_helpers import make_invoice
+
+        inv = make_invoice(self.zev, self.participant, InvoiceStatus.APPROVED)
+        inv.period_start = date(2026, 8, 1)
+        inv.period_end = date(2026, 8, 31)
+        inv.save()
+        log = EmailLog.objects.create(
+            invoice=inv, recipient="ready@example.com", subject="Invoice", status=EmailLog.Status.UNKNOWN,
+        )
+        sent = self._steps_by_key(compute_readiness(self.zev, inv.period_start, inv.period_end))["sent"]
+        self.assertEqual((sent["status"], sent["count"], sent["unconfirmed"]), ("todo", 0, 1))
+        self.assertIn("/billing/invoices", sent["link"])
+
+        log.status = EmailLog.Status.FAILED
+        log.save()
+        sent = self._steps_by_key(compute_readiness(self.zev, inv.period_start, inv.period_end))["sent"]
+        self.assertEqual((sent["count"], sent["failed"]), (1, 1))
+        self.assertNotIn("unconfirmed", sent)
+
     # -- metering eligibility and count semantics -------------------------
 
     def test_expired_participant_not_counted_as_missing(self):
@@ -1064,6 +1086,28 @@ class AttentionTests(ReadinessTestCase):
             f"&period_end={inv.period_end.isoformat()}",
         )
 
+    def test_unknown_delivery_is_listed_until_somebody_decides(self):
+        from invoices.test_helpers import make_invoice
+
+        invoice = make_invoice(self.zev, self.participant, InvoiceStatus.APPROVED)
+        log = EmailLog.objects.create(
+            invoice=invoice, recipient="ready@example.com", subject="Invoice", status=EmailLog.Status.UNKNOWN,
+        )
+
+        def listed():
+            return [item for item in compute_attention(self.zev, FROZEN_TODAY) if item["type"].startswith("email_")]
+
+        item, = listed()
+        self.assertEqual((item["type"], item["id"]), ("email_unconfirmed", f"email_unconfirmed:{invoice.id}"))
+        self.assertNotIn("recipient", item)
+
+        type(invoice).objects.filter(pk=invoice.pk).update(status=InvoiceStatus.SENT)
+        self.assertEqual(listed(), [])
+
+        type(invoice).objects.filter(pk=invoice.pk).update(status=InvoiceStatus.APPROVED)
+        EmailLog.objects.create(invoice=invoice, recipient=log.recipient, subject="Invoice")
+        self.assertEqual(listed(), [])
+
     def test_attention_ids_never_collide(self):
         """The same invoice as both an overdue and an unresolved email item,
         plus repeated failures, must yield distinct stable ids."""
@@ -1137,7 +1181,7 @@ class AttentionTests(ReadinessTestCase):
         self.assertIn("items", response.data)
         for item in response.data["items"]:
             self.assertIn(item["type"], (
-                "email_failed", "invoice_overdue", "participant_validity",
+                "email_failed", "email_unconfirmed", "invoice_overdue", "participant_validity",
             ))
             self.assertIn("link", item)
             self.assertIn("id", item)

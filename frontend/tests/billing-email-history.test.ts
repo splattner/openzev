@@ -249,6 +249,50 @@ describe('billing email retries', () => {
     }
 })
 
+describe('billing email with unknown delivery', () => {
+    const button = (label: string) => Array.from(container.querySelectorAll('button')).find(item => item.textContent === label)
+
+    async function showInvoices(...changes: Partial<Invoice>[]) {
+        const invoices = await (vi.mocked(fetchInvoices).mock.results[0].value as Promise<Invoice[]>)
+        vi.mocked(fetchInvoices).mockResolvedValue(invoices.map((invoice, index) => ({ ...invoice, ...changes[index] })))
+        await act(async () => { await client.invalidateQueries() })
+    }
+
+    it('leads to the invoice while nobody has decided, and offers no retry', async () => {
+        await showInvoices(
+            { status: 'approved', last_email_status: 'unknown', last_email_log_id: 'log1' },
+            // Marked as sent in the meantime: history only.
+            { status: 'sent', last_email_status: 'unknown', last_email_log_id: 'log2' },
+        )
+        await waitForCondition(() => container.querySelector('.warning-banner') !== null, 'the unknown delivery notice')
+        const links = Array.from(container.querySelectorAll<HTMLAnchorElement>('.billing-workflow-table a'))
+        expect(links.map(link => link.getAttribute('href'))).toEqual(['/billing/invoices/1'])
+        expect(container.querySelectorAll('.issue-text--warning')).toHaveLength(1)
+        expect(container.textContent).toContain('pages.invoices.emailLogs.status.unknown')
+        expect(button('pages.billingEmails.retry')).toBeUndefined()
+    })
+
+    it('explains interrupted attempts and offers a retry on the newest attempt only', async () => {
+        const log = (id: string, hour: number, extra: Partial<EmailLog>): EmailLog => ({
+            id, invoice: '1', recipient: 'a@example.com', subject: 'A', status: 'failed', created_at: `2026-10-01T1${hour}:00:00Z`, ...extra,
+        })
+        const invoice = { ...failed, last_email_log_id: 'newest' }
+        vi.mocked(fetchInvoices).mockResolvedValue([invoice])
+        vi.mocked(fetchInvoice).mockResolvedValueOnce({ ...invoice, email_logs: [
+            log('newest', 3, { error_code: 'interrupted' }), log('lost', 2, { status: 'unknown' }), log('old', 1, { error_message: 'smtp down' }),
+        ] })
+        await render('/billing/emails?invoice_id=1')
+        act(() => historyButtons()[0].click())
+        await waitForCondition(() => container.querySelectorAll('.email-log').length === 3, 'email history')
+        const [newest, lost, old] = Array.from(container.querySelectorAll('.email-log'))
+        expect(newest.textContent).toContain('pages.invoices.emailLogs.errorCodes.interrupted')
+        expect(newest.querySelector('button')).not.toBeNull()
+        expect(lost.textContent).toContain('pages.invoices.emailLogs.unknownHint')
+        expect(old.textContent).toContain('smtp down')
+        expect(lost.querySelector('button') ?? old.querySelector('button')).toBeNull()
+    })
+})
+
 describe('billing email states', () => {
     it('shows an empty state without the filter when nothing was emailed yet', async () => {
         vi.mocked(fetchInvoices).mockResolvedValue([])

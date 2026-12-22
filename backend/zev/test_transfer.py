@@ -1603,6 +1603,7 @@ class SchemaParityTests(TestCase):
             "participant",
             "pdf_file",
             "pdf_status",
+            "pdf_pending_until",
             "created_at",
             "updated_at",
         },
@@ -1611,7 +1612,8 @@ class SchemaParityTests(TestCase):
         "PAYMENT_FIELDS": {"id", "invoice", "created_by", "created_at"},
         # Nested under its invoice; the PDF travels in ``invoice_pdfs``.
         "CREDIT_FIELDS": {
-            "id", "zev", "participant", "source_invoice", "pdf_file", "pdf_status", "created_by",
+            "id", "zev", "participant", "source_invoice", "pdf_file", "pdf_status", "pdf_pending_until",
+            "created_by",
         },
         # Nested under the invoice that used the credit; the credit travels by ``credit_number``.
         "CREDIT_APPLICATION_FIELDS": {"id", "credit", "invoice"},

@@ -16,9 +16,10 @@ Overview tabs. Legacy routes (`/admin/audit-logs`, `/admin/api-keys`,
 For general role information, see [Roles and Permissions](11-roles-and-permissions.md).
 
 **Overview** shows totals across all communities. Each invoice status shows
-its count and share of all invoices, including cancelled ones. Open
-**Invoices** for individual records or **System health** to investigate
-email delivery issues.
+its count and share of all invoices, including cancelled ones. Email statistics
+count each attempt separately. **Delivery unknown** appears when at least one
+attempt may have reached the recipient without confirmation. Open **Invoices**
+for individual records or **System health** to investigate email delivery issues.
 
 In the ZEV, account, OAuth-provider and VAT-rate lists, the pencil is **Edit**
 and the bin is **Delete** where deletion is offered. Use **⋯** for more actions.
