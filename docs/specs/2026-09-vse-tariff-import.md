@@ -7,7 +7,7 @@
 - Owners: Sebastian Plattner
 - Created: 2026-09-02
 - Target Release: 1.8.0
-- Related Issues: [#507](https://github.com/splattner/openzev/issues/507)
+- Related Issues: [#507](https://github.com/splattner/openzev/issues/507), [#692](https://github.com/splattner/openzev/issues/692)
 - Related ADRs: —
 - Impacted Areas: backend | frontend | docs
 
@@ -107,6 +107,7 @@ only exist while the user is deciding.
 | `fixed_price_chf` | `Decimal \| None` | Fee candidates only |
 | `valid_from`, `valid_to` | `date` | From the document's `startDate` / `endDate` |
 | `periods` | `list[ProposedPeriod]` | Energy candidates only |
+| `unrestricted_rate` | `bool` | One source band covering every month, weekday and hour before flat-price normalization. Defaults to false. Preview only. |
 | `source_component` | `str` | `base` or `energy` — which published price this candidate came from. Persisted on the created `Tariff` |
 | `source_series_name` | `str` | The operator's own name for the component's series, before the suffix. Persisted alongside `source_component` |
 | `source_tariff_name`, `source_tariff_type`, `source_customer_type`, `source_voltage_level`, `standard_basegroup` | | Provenance, shown in the preview only |
@@ -431,7 +432,8 @@ a ZEV with neither gets a 400 saying so.
 **Preview response** — `VseTariffImportPreviewSerializer`: `dso_name`,
 `dso_number`, `source_url`, `document_digest`, `candidates[]`
 (`VseTariffCandidateSerializer`, including `status`, `detail`, `warnings`,
-`recommended`, `effective_valid_to`), `errors[]` (`{tariff, error}`).
+`recommended`, `effective_valid_to`), `errors[]` (`{tariff, error}` plus the
+optional diagnostic), `elcom_references[]` (`ElcomReferenceSerializer`, §9.1).
 
 **Apply request** — `VseTariffImportApplyRequestSerializer`:
 
@@ -465,6 +467,26 @@ so the result confirms what was chosen), `skipped[]` (`{name, reason}`),
 
 **Errors:** `TariffFetchError` and `TariffDocumentError` become 400 with the
 message in `detail` — a bad URL is a user-correctable mistake, not a 500.
+
+### 9.1 ElCom comparison
+
+`standard_references` matches the saved ElCom operator ID and trimmed connection
+postcode offline. Preview sends references only for years covered by the document.
+Unknown or ambiguous sites, unavailable data and direct URLs registered only to
+other operators give no comparison. VSE operator numbers use a different ID system.
+Apply never reads these references.
+
+The [ElCom cube](https://energy.ld.admin.ch/elcom/electricityprice)
+([source attribution required](https://ld.admin.ch/vocabulary/TermsOfUse/Provide-the-Source))
+supplies the H4 standard product (4,500 kWh/year). Each reference carries
+`year`, `category`, `annual_kwh` and three-decimal Rp./kWh strings excluding VAT. The fields are
+`reference_rp_per_kwh` (total less metering), `aidfee_rp_per_kwh` (federal
+surcharge) and `charge_rp_per_kwh` (regional charges).
+
+Refresh the 2026–2027 snapshot with `python manage.py fetch_elcom_references 2026 2027`,
+adding new tariff years as published. The command resolves a single municipality
+across all categories before selecting H4, rejects conflicting observations
+and checks coverage before atomic replacement. Removing years requires `--drop-years`.
 
 ## 10. Fetch safety
 
@@ -569,6 +591,22 @@ billing decision the user already made.
 A row whose `series_name` differs from its `name` shows
 `import.addedToSeries` under the name — the column states what the document
 proposes, so the row has to say which existing series it would actually join.
+
+**Comparison.** For each visible year, `VseComparison` recalculates the selected
+energy, grid usage and regional charges. Count only selectable rows, excluding
+metering and feed-in. Require a full year through `effective_valid_to` (otherwise
+`valid_to`), at least one unrestricted static rate and no competing energy or
+grid rates. Sum in thousandths of a Rappen and add monthly fees once per
+connection as `round(monthly Rp. × 12 × 1000 / annual_kwh)`.
+
+Partial selections get a neutral comparison. Warnings require positive standard
+energy and grid rates, their applicable base fees and no mapping warnings on
+those components. Exclude regional charges from both sides of this check since
+they are normally unticked. The [VSE grid price](https://tariffconverter.strom.ch/ch-electricity-tariffs-openapi.yml)
+includes the federal surcharge. Flag a positive shortfall within ±0.100 Rp./kWh
+of the year's positive `aidfee`. A CHF/Rp. warning takes precedence when
+scaling either or both working prices by 100 or 1/100 brings a discrepancy
+within that tolerance. Neither warning changes selection, submission or billing.
 
 ### 12.3 ZEV settings
 
@@ -687,7 +725,7 @@ cases cover the size cap without `Content-Length`, invalid JSON, the digest,
 timeout classification and redaction of resolved addresses, TLS details
 and HTTP reason phrases.
 
-**`ImportEndpointTests`** (18) check authentication, refusal of participants
+**`ImportEndpointTests`** (23) check authentication, refusal of participants
 and other ZEVs' owners, read-only preview, stored and missing URLs, fetch
 failure (400), series matching, billing mode selection, selective creation,
 `remember_url: false` and audit metadata. They check preview and apply responses
@@ -701,6 +739,9 @@ Each of these was checked to fail with the production code reverted (duplicate
 detection, wrap-around splitting, the address checks, the billing-mode
 allowlist, and the message/log split were each disabled in turn).
 
+The ElCom endpoint and lookup tests cover offline matching, source restrictions,
+year and operator mismatches, fixture integrity and unchanged apply prices.
+
 ### Frontend — `frontend/tests/vse-tariff-import.test.ts`
 
 Selection rules (`isSelectable` for all five statuses, `recommendedKeys`
@@ -712,6 +753,10 @@ call shapes — including that apply sends only selections and a digest.
 
 - `npm run test:unit`, `npm run build`, `tsc --noEmit`, `eslint`, `stylelint`
 - Locale parity is enforced by the existing `tests/locale-parity.test.ts`
+
+Comparison tests cover eligibility, regional charges, base fees, levy tolerance
+and both unit directions. The tariff browser test checks selection changes,
+phone layout and the unmodified apply request.
 
 ### Acceptance criteria
 

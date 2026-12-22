@@ -518,6 +518,7 @@ class VseTariffCandidateSerializer(serializers.Serializer):
     source_customer_type = serializers.CharField(allow_blank=True)
     source_voltage_level = serializers.IntegerField(allow_null=True)
     standard_basegroup = serializers.BooleanField()
+    unrestricted_rate = serializers.BooleanField()
 
     #: Set only for a dynamic-tariff candidate — the URL its price would be
     #: fetched from. Blank for every static candidate.
@@ -542,12 +543,22 @@ class VseTariffImportErrorSerializer(serializers.Serializer):
     error_diagnostic = NoticeField(source="error")
 
 
+class ElcomReferenceSerializer(serializers.Serializer):
+    year = serializers.IntegerField()
+    category = serializers.CharField()
+    annual_kwh = serializers.IntegerField()
+    reference_rp_per_kwh = serializers.DecimalField(max_digits=8, decimal_places=3)
+    aidfee_rp_per_kwh = serializers.DecimalField(max_digits=8, decimal_places=3)
+    charge_rp_per_kwh = serializers.DecimalField(max_digits=8, decimal_places=3)
+
+
 class VseTariffImportPreviewSerializer(serializers.Serializer):
     dso_name = serializers.CharField()
     dso_number = serializers.IntegerField(allow_null=True)
     source_url = serializers.CharField()
     document_digest = serializers.CharField()
     candidates = VseTariffCandidateSerializer(many=True)
+    elcom_references = ElcomReferenceSerializer(many=True)
     errors = VseTariffImportErrorSerializer(many=True)
 
 

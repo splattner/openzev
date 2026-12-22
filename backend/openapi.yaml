@@ -1572,6 +1572,34 @@ components:
       - reference_from
       - reference_to
       - status
+    ElcomReference:
+      type: object
+      properties:
+        year:
+          type: integer
+        category:
+          type: string
+        annual_kwh:
+          type: integer
+        reference_rp_per_kwh:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,5}(?:\.\d{0,3})?$
+        aidfee_rp_per_kwh:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,5}(?:\.\d{0,3})?$
+        charge_rp_per_kwh:
+          type: string
+          format: decimal
+          pattern: ^-?\d{0,5}(?:\.\d{0,3})?$
+      required:
+      - aidfee_rp_per_kwh
+      - annual_kwh
+      - category
+      - charge_rp_per_kwh
+      - reference_rp_per_kwh
+      - year
     EnergyTypeEnum:
       enum:
       - local
@@ -2773,6 +2801,8 @@ components:
           - 'null'
         standard_basegroup:
           type: boolean
+        unrestricted_rate:
+          type: boolean
         dynamic_url:
           type: string
         series_name:
@@ -2827,6 +2857,7 @@ components:
       - source_voltage_level
       - standard_basegroup
       - status
+      - unrestricted_rate
       - valid_from
       - valid_to
       - warning_diagnostics
@@ -2964,6 +2995,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/VseTariffCandidate'
+        elcom_references:
+          type: array
+          items:
+            $ref: '#/components/schemas/ElcomReference'
         errors:
           type: array
           items:
@@ -2973,6 +3008,7 @@ components:
       - document_digest
       - dso_name
       - dso_number
+      - elcom_references
       - errors
       - source_url
     VseTariffImportPreviewRequestRequest:

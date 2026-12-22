@@ -111,6 +111,7 @@ links there (§4.1), never from the role.
 | `name` | `CharField(200)` | Community display name |
 | `start_date` | `DateField` | Community start date |
 | `zev_type` | `CharField(10)` | `zev` or `vzev` |
+| `postal_code` | `CharField(10)`, blank | Connection postcode used for operator suggestions and the VSE preview comparison |
 | `grid_operator` | `CharField(200)`, blank | Name of the VNB — free text (see §3.4a) |
 | `grid_operator_elcom_id` | `PositiveIntegerField`, null | ElCom operator id when the name was picked from the official list; null when typed |
 | `tariff_source_url` | `URLField(500)`, blank | Where this operator publishes its machine-readable tariffs (Art. 7b StromVV); used by the tariff import — see `2026-09-vse-tariff-import.md` |
@@ -133,7 +134,7 @@ Kantons Zürich", or a typo — and the value is printed on contracts and
 invoices via `{{ zev.grid_operator }}`.
 
 **Source.** ElCom publishes its electricity-tariff data as Linked Data on the
-federal LINDAS platform under `TermsOfUse/Open-Use`. `manage.py
+federal LINDAS platform under `TermsOfUse/Provide-the-Source`. `manage.py
 fetch_grid_operators` queries the SPARQL endpoint and writes
 `backend/zev/data/grid_operators.json` (553 operators for 2026, ~82 KB): id,
 name, UID, website, plus the source, cube, licence, period and fetch date.

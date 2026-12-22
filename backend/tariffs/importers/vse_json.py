@@ -167,6 +167,7 @@ class Candidate:
     source_customer_type: str = ""
     source_voltage_level: int | None = None
     standard_basegroup: bool = False
+    unrestricted_rate: bool = False
 
     #: Set only for a dynamic-tariff candidate: the URL and VSE tariff type
     #: named in ``prices.dynamic``. The planner uses these to get-or-create the
@@ -413,7 +414,7 @@ def _weekday_field(weekdays: list[int]) -> str:
     return "" if len(weekdays) == 7 else ",".join(str(number) for number in weekdays)
 
 
-def _map_energy_bands(entries: list, label: str, warnings: list[str]) -> list[ProposedPeriod]:
+def _map_energy_bands(entries: list, label: str, warnings: list[str]) -> tuple[list[ProposedPeriod], bool]:
     """``prices.energy`` → the ``TariffPeriod`` rows that reproduce it.
 
     Bands are grouped by the months they apply in, and the flat/HT/NT question
@@ -454,7 +455,13 @@ def _map_energy_bands(entries: list, label: str, warnings: list[str]) -> list[Pr
     periods: list[ProposedPeriod] = []
     for months, season_bands in seasons.items():
         periods.extend(_map_one_season(months, season_bands, warnings, seasonal=len(seasons) > 1))
-    return periods
+    # Mapping one price to FLAT drops time restrictions. Preserve whether the
+    # source itself was unrestricted for the advisory H4 comparison.
+    unrestricted = (
+        len(bands) == 1 and bands[0].months == ALL_MONTHS and len(bands[0].weekdays) == 7
+        and bands[0].start == 0 and bands[0].end == END_OF_DAY_MINUTES
+    )
+    return periods, unrestricted
 
 
 def _reject_overlapping_seasons(month_sets: list[frozenset[int]]) -> None:
@@ -572,6 +579,7 @@ def _candidate(
     energy_type: str | None = None,
     fixed_price_chf: Decimal | None = None,
     periods: list[ProposedPeriod] | None = None,
+    unrestricted_rate: bool = False,
     blocked_reason: str | None = None,
     source_component: str = "",
     source_series_name: str = "",
@@ -593,6 +601,7 @@ def _candidate(
         valid_to=header["end_date"],
         notes=header["notes"],
         periods=periods or [],
+        unrestricted_rate=unrestricted_rate,
         source_component=source_component,
         source_series_name=source_series_name[:MAX_TARIFF_NAME_LENGTH],
         source_tariff_name=header["tariff_name"],
@@ -651,7 +660,7 @@ def _energy_candidate(entries, *, series_name: str, category: str, header: dict,
         "source_series_name": series_name,
     }
     try:
-        periods = _map_energy_bands(list(entries), label, warnings)
+        periods, unrestricted = _map_energy_bands(list(entries), label, warnings)
     except (ValueError, _Unsupported) as exc:
         return _candidate(
             name=name, category=category, header=header, warnings=warnings,
@@ -661,6 +670,7 @@ def _energy_candidate(entries, *, series_name: str, category: str, header: dict,
     return _candidate(
         name=name, category=category, header=header, warnings=warnings,
         billing_mode=BillingMode.ENERGY, energy_type=EnergyType.GRID, periods=periods,
+        unrestricted_rate=unrestricted,
         **provenance,
     )
 

@@ -128,6 +128,15 @@ export type DynamicPriceSummary = {
     premium_chf_per_kwh: string | null;
 };
 
+export type ElcomReference = {
+    year: number;
+    category: string;
+    annual_kwh: number;
+    reference_rp_per_kwh: string;
+    aidfee_rp_per_kwh: string;
+    charge_rp_per_kwh: string;
+};
+
 /**
  * * `local` - Local (Solar/ZEV)
  * * `grid` - Grid (Netzstrom)
@@ -688,6 +697,7 @@ export type VseTariffCandidate = {
     source_customer_type: string;
     source_voltage_level: number | null;
     standard_basegroup: boolean;
+    unrestricted_rate: boolean;
     dynamic_url: string;
     series_name: string;
     status: VseTariffCandidateStatus;
@@ -745,6 +755,7 @@ export type VseTariffImportPreview = {
     source_url: string;
     document_digest: string;
     candidates: Array<VseTariffCandidate>;
+    elcom_references: Array<ElcomReference>;
     errors: Array<VseTariffImportError>;
 };
 
