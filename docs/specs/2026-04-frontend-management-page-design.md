@@ -294,7 +294,7 @@ language and should be reused instead of ad hoc page-local CSS when possible:
 | `.checkbox-row-text` | Stacked text and hint beside the checkbox |
 | `.checkbox-target` | 1.5rem square label around a centred table checkbox whose accessible name identifies the row |
 | `.form-grid` | Two columns with a `1rem` gap. Stacks at viewport widths up to `768px`. |
-| `.form-grid.form-grid--fit` | Top-aligned fields wrap to fit the form. Minimum column width is `12.5rem` (`11.25rem` with `.form-grid--fit-compact`, `13.75rem` with `.form-grid--fit-wide`), capped at the form width. |
+| `.form-grid.form-grid--fit` | Fields wrap to fit the form. Other items start at the top. Minimum column width is `12.5rem` (`11.25rem` with `.form-grid--fit-compact`, `13.75rem` with `.form-grid--fit-wide`), capped at the form width. |
 | `.inline-form--narrow` | Caps an `.inline-form` holding one short control at 320px |
 | `.grid-span-full` | Full-width row inside `.form-grid` and other grids |
 | `.m-0`, `.mt-0`, `.mt-05`, `.mt-1`, `.mb-1`, `.mb-15` | Margin utilities; suffix is rem (`05` = 0.5, `15` = 1.5) |
@@ -326,6 +326,11 @@ type at 1.5 line height (native selects retain platform line-height behavior),
 `styles/native-controls.css`; the text-field rule in `base.css` skips Mantine's own inputs
 (`[class*='mantine-']`, plus the input-type exclusions in `:where()`) so their state and section rules keep working. Native helpers (`label > small.muted`) use the shared
 helper size and line height.
+
+Adjacent single-line fields share rows for the label, control and messages.
+Wrap label text in a `span` and group multiple hints or errors in one
+`.field-messages` span. Use `.aligned-fields` on custom grids. Checkboxes,
+actions and multiline fields keep their own layout.
 
 Mantine defaults live in `frontend/src/lib/mantineTheme.ts`: `Input` box vars
 and `InputWrapper` label → input → description → error order, label/help type,

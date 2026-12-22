@@ -381,20 +381,24 @@ export function TariffForm({
             <label>
               <span>{t('pages.tariffs.form.initialPercentage')}</span>
               <input type="number" step="0.01" min="0" {...form.register('initial_percentage')} required />
-              <small className="muted">{t('pages.tariffs.form.initialPercentageHint')}</small>
-              {fieldError('initial_percentage')}
+              <span className="field-messages">
+                <small className="muted">{t('pages.tariffs.form.initialPercentageHint')}</small>
+                {fieldError('initial_percentage')}
+              </span>
             </label>
           )
         ) : billingMode !== 'energy' ? (
           <label>
             <span>{t(FIXED_PRICE_LABELS[billingMode] ?? 'pages.tariffs.form.monthlyFee')}</span>
             <input type="number" step="0.01" {...form.register('fixed_price_chf')} required />
-            {fieldError('fixed_price_chf')}
-            {isSharedFee && (
-              <small className="muted">
-                {t(splitKey === 'weight' ? 'pages.tariffs.form.sharedFeeHintWeight' : 'pages.tariffs.form.sharedFeeHint')}
-              </small>
-            )}
+            <span className="field-messages">
+              {fieldError('fixed_price_chf')}
+              {isSharedFee && (
+                <small className="muted">
+                  {t(splitKey === 'weight' ? 'pages.tariffs.form.sharedFeeHintWeight' : 'pages.tariffs.form.sharedFeeHint')}
+                </small>
+              )}
+            </span>
           </label>
         ) : null}
 

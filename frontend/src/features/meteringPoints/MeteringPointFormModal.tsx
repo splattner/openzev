@@ -71,10 +71,12 @@ export function MeteringPointFormModal({
             }}
             placeholder={t('pages.meteringPoints.form.secondaryMeterIdPlaceholder')}
           />
-          <small className="muted">{t('pages.meteringPoints.form.secondaryMeterIdHint')}</small>
-          {secondaryError && (
-            <span className="field-error" id="metering-point-form-secondary_meter_id-error" role="alert">{secondaryError}</span>
-          )}
+          <span className="field-messages">
+            <small className="muted">{t('pages.meteringPoints.form.secondaryMeterIdHint')}</small>
+            {secondaryError && (
+              <span className="field-error" id="metering-point-form-secondary_meter_id-error" role="alert">{secondaryError}</span>
+            )}
+          </span>
         </label>
 
         <label>
@@ -99,10 +101,12 @@ export function MeteringPointFormModal({
               </option>
             ))}
           </select>
-          {historyProtected && (
-            <small className="muted" id="metering-point-history-hint">{t('pages.meteringPoints.form.historyProtected')}</small>
-          )}
-          {fieldErrors.meter_type && <span className="field-error" role="alert">{fieldErrors.meter_type}</span>}
+          <span className="field-messages">
+            {historyProtected && (
+              <small className="muted" id="metering-point-history-hint">{t('pages.meteringPoints.form.historyProtected')}</small>
+            )}
+            {fieldErrors.meter_type && <span className="field-error" role="alert">{fieldErrors.meter_type}</span>}
+          </span>
         </label>
 
         <div className="grid-span-full">

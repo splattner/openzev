@@ -159,8 +159,10 @@ export function PvPlanesDialog({ point, canWrite, building, onEditBuilding, onCl
                         <label>
                             <span>{t('pages.meteringPoints.planes.tilt')}</span>
                             <input type="number" inputMode="numeric" min={0} max={90} step="1" value={draft.tilt} onChange={(event) => set('tilt', event.target.value)} required aria-invalid={problems.tilt || undefined} />
-                            {problems.tilt && <span className="field-error" role="alert">{t('pages.meteringPoints.planes.errors.tilt')}</span>}
-                            <small className="muted">{t('pages.meteringPoints.planes.tiltHint')}</small>
+                            <span className="field-messages">
+                                {problems.tilt && <span className="field-error" role="alert">{t('pages.meteringPoints.planes.errors.tilt')}</span>}
+                                <small className="muted">{t('pages.meteringPoints.planes.tiltHint')}</small>
+                            </span>
                         </label>
                         <label className="grid-span-full">
                             <span>{t('pages.meteringPoints.planes.azimuth')}</span>

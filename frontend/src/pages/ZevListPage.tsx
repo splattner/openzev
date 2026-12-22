@@ -634,7 +634,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                             <div className="grid-span-full payment-recipient-section">
                                 <strong>{t('pages.zevs.form.paymentRecipientHeader')}</strong>
                                 <p className="muted">{t('pages.zevs.form.paymentRecipientHint')}</p>
-                                <div className="payment-fields-grid">
+                                <div className="payment-fields-grid aligned-fields">
                                     <label>
                                         <span>{t('pages.zevs.form.bankName')}</span>
                                         <input
@@ -685,7 +685,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                                                     <FontAwesomeIcon icon={faTrash} fixedWidth />
                                                 </IconActionButton>
                                             </div>
-                                            <div className="wizard-metering-point-fields">
+                                            <div className="wizard-metering-point-fields aligned-fields">
                                                 <label>
                                                     <span>{t('pages.zevs.form.meterId')}</span>
                                                     <input
@@ -790,7 +790,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
 
                     {createError && <div className="grid-span-full"><Notice tone="error">{createError}</Notice></div>}
 
-                    <div className="actions-row actions-row-end actions-row-gap-lg grid-span-full mt-1">
+                    <div className="dialog-actions grid-span-full mt-1">
                         {wizardStep < 5 && (
                             <FormModalCancelButton onCancel={closeCreateModal} icon={<FontAwesomeIcon icon={faXmark} fixedWidth />} />
                         )}

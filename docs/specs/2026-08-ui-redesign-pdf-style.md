@@ -1190,7 +1190,7 @@ API contracts unchanged.
 | Area | Coverage |
 |---|---|
 | Navigation | [Layout](../../frontend/tests/layout-nav.test.ts) and [community switcher](../../frontend/tests/community-switcher.test.ts) cover account access, the current community and unsaved changes. [Layout overflow](../../frontend/screenshots/layout-overflow.spec.ts) checks menu scrolling, the account panel on short screens and focus recovery across breakpoints. |
-| Figures and fields | [Page primitives](../../frontend/tests/page-primitives.test.ts) check currency and unit placement, missing values and wrapping. [Field geometry](../../frontend/screenshots/field-geometry.spec.ts) checks 40px controls, 8px radii, 16px values, 14px labels and 13px help text. |
+| Figures and fields | [Page primitives](../../frontend/tests/page-primitives.test.ts) check currency and unit placement, missing values and wrapping. [Field geometry](../../frontend/screenshots/field-geometry.spec.ts) checks 40px controls, 8px radii, 16px values, 14px labels and 13px help text. [Form grids](../../frontend/screenshots/admin-form-grid.spec.ts) check wrapped labels, unequal hints, validation errors and stacking at 400px. |
 | Metering points | [List tests](../../frontend/tests/metering-points-list.test.ts) cover sorting, assignment actions by role and accessible table headings. [Draft scope](../../frontend/tests/metering-draft-scope.test.ts) covers community changes and failed requests. [Browser tests](../../frontend/screenshots/metering-points.spec.ts) check keyboard editing, focus return and layout with long names and IDs at desktop and phone widths. |
 
 Run the backend suite against PostgreSQL with Inter installed to verify PDF

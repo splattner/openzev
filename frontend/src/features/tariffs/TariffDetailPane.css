@@ -325,9 +325,7 @@
   gap: 1rem;
 }
 
-/* A label is a grid, so a label stretched to the height of its row (because the
-   field beside it carries a hint) would push its input down. Cells keep their
-   own height and start at the top, so the inputs of a row line up. */
+/* Keep non-field items at the top of the row. */
 
 .tariff-pane-form .form-grid {
   align-items: start;

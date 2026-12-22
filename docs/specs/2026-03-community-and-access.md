@@ -1497,7 +1497,8 @@ archive or run `openzev_backup` before purging. No frontend UI yet either.
 ### 7.2 Create-with-owner wizard
 
 **Frontend:** `ZevListPage` runs a four-step modal (ZEV details, responsible
-person + payment details, metering points, review). Step 3 lists every
+person + payment details, metering points, review). On phones the shared
+`.dialog-actions` footer wraps its buttons to fit the dialog. Step 3 lists every
 metering point as an inline-editable row (meter ID, meter type, location
 description) — there is no separate editor or draft, so what is on screen is
 exactly what gets sent. It starts with one empty row; "Add metering point"

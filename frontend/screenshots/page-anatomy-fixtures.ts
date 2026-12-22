@@ -154,6 +154,7 @@ export async function mockApi(page: Page, state: ApiState = {}) {
     if (path.endsWith('/auth/app-settings/')) return route.fulfill({ json: {
       date_format_short: 'dd.MM.yyyy', date_format_long: 'd MMMM yyyy', date_time_format: 'dd.MM.yyyy HH:mm',
       mfa_required: false, mfa_grace_period_days: 14,
+      map_tile_url: '', map_tile_attribution: '',
     } })
     if (state.endpoint && path.endsWith(state.endpoint)) {
       if (state.pending && (!state.pendingScope || state.pendingScope === scope)) {

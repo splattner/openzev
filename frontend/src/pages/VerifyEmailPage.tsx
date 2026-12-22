@@ -306,7 +306,7 @@ export function VerifyEmailPage() {
                     <div className="payment-recipient-section">
                         <strong>{t('auth.verify.paymentRecipientHeader')}</strong>
                         <p className="muted">{t('auth.verify.paymentRecipientHint')}</p>
-                        <div className="payment-fields-grid">
+                        <div className="payment-fields-grid aligned-fields">
                             <label>
                                 <span>{t('auth.verify.addressLine1')}</span>
                                 <input
