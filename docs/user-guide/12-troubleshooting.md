@@ -32,11 +32,22 @@ docker compose logs
 
 ### Can't Access API
 
-**Problem:** http://localhost:8080/api/docs/ returns error or no connection.
+**Problem:** Requests to the API return an error or no connection.
 
-Development stack (`docker-compose.dev.yml`) uses port 8001 instead.
+**Diagnosis:** Call an endpoint that needs no sign-in and reads the database:
 
-**Checks:**
+```bash
+curl -i https://your-openzev.example.com/api/v1/auth/privacy-notice/
+```
+
+If the backend and its database work, it returns `200` and one entry per language,
+such as `{"en":"","de":"","fr":"","it":""}`. In production use the public address:
+`localhost` returns `400` unless it is in `ALLOWED_HOSTS`. The demo stack answers at
+`http://localhost:8080`, the development stack (`docker-compose.dev.yml`) at
+`http://localhost:8001`.
+
+**Checks** for any other answer:
+
 1. Backend running? `docker compose ps`
 2. Check logs: `docker compose logs app` (`backend` on the two-container source build)
 3. Database connected? `docker compose logs db`

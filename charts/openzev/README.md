@@ -298,6 +298,14 @@ login bypasses the JWT MFA flow, so any production use needs a private backend
 hostname and an ingress allowlist. Keep public `/admin/...` routes pointed at
 the frontend for the platform pages.
 
+## API documentation pages
+
+Swagger UI (`/api/docs/`) and ReDoc (`/api/redoc/`) default to `DEBUG`
+(`API_DOCS_ENABLED`). To turn them on in production, set `API_DOCS_ENABLED: "True"`
+under `backend.extraEnv`. This is potentially unsafe: both pages run the latest
+scripts from a public CDN, which could act as any signed-in user who opens them.
+The OpenAPI schema at `/api/schema/` is always available.
+
 ## OAuth upgrades
 
 After upgrading, new OAuth accounts require `email_verified: true`. For a trusted

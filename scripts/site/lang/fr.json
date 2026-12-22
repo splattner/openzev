@@ -125,7 +125,7 @@
   "st2_dt": "Frontend", "st2_dd": "React, TypeScript, Vite, React Query, i18next",
   "st3_dt": "Asynchrone", "st3_dd": "Worker et beat Celery sur Valkey",
   "st4_dt": "Données", "st4_dd": "PostgreSQL en production ; SQLite pour le développement et les tests",
-  "st5_dt": "API", "st5_dd": "Schéma OpenAPI avec Swagger et ReDoc",
+  "st5_dt": "API", "st5_dd": "REST avec schéma OpenAPI",
   "st6_dt": "Déploiement", "st6_dd": "Docker Compose, ou Helm sur Kubernetes",
   "st7_dt": "Licence",
   "st7_dd": "l’exécuter, le modifier, l’héberger. Si vous proposez une version modifiée à d’autres via un réseau, ils reçoivent aussi le code source.",
