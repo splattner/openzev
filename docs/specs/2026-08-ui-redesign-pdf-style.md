@@ -1,7 +1,7 @@
 # Baseline Spec: UI redesign — print-parity design system
 
 - Spec ID: SPEC-2026-08-ui-redesign-pdf-style
-- Status: Implemented (see §14 implementation notes; Phase 0's mockup gate was dropped, §7.8)
+- Status: Implemented in [#470](https://github.com/splattner/openzev/pull/470). See [changes to the rollout plan](#14-deviations-from-the-phased-plan) and §15 for subsequent design changes.
 - Scope: Major
 - Type: Change
 - Owners: Core maintainers
@@ -16,253 +16,199 @@
 
 ## 1. Problem and outcome
 
-The app and its printable documents drifted into two product languages. The web UI uses a sky-blue Mantine ramp (`#0284c7` / `#f0f9ff`→`#0c4a6e` in `frontend/src/main.tsx:29-42`) plus a hand-rolled `frontend/src/index.css` (≈43 KB, ≈211 hardcoded hexes) and a slate `#0f172a` sidebar (`index.css:92`). The PDF system in `backend/templates/pdf/shared_pdf_base.html:23-42` already had a coherent forest/ink/paper system (`--brand-deep #0d2b1d`, `--brand #143828`, `--brand-mid #1f5c3a`, `--gold #bfa05a`, etc.) shared by invoice, contract, annual statement and financial summary via a single `<style>` partial. Three styling systems (hand-rolled CSS + Mantine v9 + MUI Data Grid on two pages) coexist; chart colors live in a 2-constant `frontend/src/lib/chartTokens.ts`.
+The app used a sky-blue theme while invoices and contracts shared a forest,
+ink and paper palette. The browser's HTML preview could not reproduce
+WeasyPrint pagination or the Swiss QR payment section.
 
-The PDF preview is structurally wrong: `POST /api/v1/invoices/invoices/preview-pdf-template/` returns HTML and `frontend/src/pages/AdminPdfTemplatesPage.tsx` does `iframe.contentDocument.write(html)`. Browsers ignore `@page`, margin boxes, `position: running(...)`, mm geometry and PDF/A XMP — the preview can never match the shipped bytes. `frontend/src/pages/InvoiceDetailPage.tsx` has no document preview at all even though `Invoice.pdf_file` / `pdf_url` stores the artifact.
-
-**Outcome:** the app and its documents read as one family. The web UI becomes a calm, scannable operating tool (readable hierarchy, disciplined density). Tokens and brand are shared between screen and print by construction, layout grammar is not copied 1:1, and previews embed the real PDF bytes. No per-ZEV branding; one product brand for every ZEV.
-
-The redesign is also a **simplification, not a re-theme of the same complexity**: one date-picker system (`@mui/x-date-pickers` removed in Phase 2), zero `@mui/*`/`@emotion/*` packages after Phase 5 (TanStack Table replaces the Data Grid, Mantine replaces the last MUI widgets), and a dead-rule sweep that shrinks `index.css` — the frontend ends with less styling code than it started with.
+The app and PDFs now share design tokens and chart colours. The template
+editor previews draft PDFs and invoice detail embeds the stored file.
+[ADR 0014](../adr/0014-print-parity-and-ui-tokens.md) records the decisions.
+[ADR 0032](../adr/0032-one-visual-language-for-screen-and-documents.md)
+later aligned typography and document layout elements (§15).
 
 ---
 
 ## 2. Scope
 
-### In scope
-
-| Area | Details |
+| Area | Scope |
 |---|---|
-| Design tokens | Single source `design/tokens.json` → generated `frontend/src/styles/tokens.css`, `styles/generatedTheme.ts` (Mantine), `lib/chartTokens.ts`, `backend/invoices/generated_chart_tokens.py` and `backend/templates/pdf/_tokens.css`; `shared_pdf_base.html` includes the generated PDF token file |
-| Token semantics | Primitive layer = PDF names verbatim; semantic layer (`--app-bg`, `--surface-card`, `--border-default`, `--text-*`, `--interactive`, `--focus-ring`, `--status-*`) is what components reference; themes are maps of the same semantic names |
-| Sidebar + chrome | Sidebar `#0f172a` → `--brand-deep`; active item = `--brand-pale` pill + 3px `--brand-mid` leading bar; `body` radials removed, `background: var(--surface)`; `.button` sky→green gradient removed |
-| Preview fix | `preview-pdf-template` can return `application/pdf` (real WeasyPrint bytes); admin editor shows it in an `<iframe>` via object URL; invoice detail uses `pdf_url` only as the stored-artifact signal, then embeds the authenticated `/pdf/` blob in a paper frame; this branch adds the participant annual documents (Annual Statement + Tax Overview tabs) on `ReportsPage` (contract embed deferred) |
-| Component hygiene | Tables (sticky header, tabular-nums, right-aligned money/kWh, 36–40px rows, hover, selected=`--brand-pale`); KPI cards (≤1 dark-accent variant per view); status pills (filled desaturated, never gold-on-white, never raw text); forms/modals/toasts/empty states; standardise date pickers on Mantine |
-| Page pass | Dashboard → invoices list → participants → metering/imports → tariffs → settings → admin; login = quiet paper+mark; charts everywhere consume generated chart tokens |
-| Tooling | `stylelint` `color-no-hex` + `scripts/check-frontend-hex.mjs` color sweep (hex + rgb/hsl functions) in `pr-quality.yml`; Playwright before-screenshot freeze + mockups gating |
-| Dependency & code reduction | Five MUI `DatePicker` call sites → Mantine and `@mui/x-date-pickers` removed (Phase 2, incl. dropping the MUI half of `DateLocaleProvider`); MUI Data Grid → TanStack Table and the last MUI widgets → Mantine, removing all `@mui/*` + `@emotion/*` packages (Phase 5, own ADR); dead-CSS sweep of `index.css` with before/after size reported |
+| Tokens | One source for screen and print, five generated files, CI checks and shared chart colours (§4). |
+| PDFs | Admin draft previews, stored invoice PDFs and delivered participant documents (§6). |
+| UI | Forest sidebar, keyboard focus, tables, cards, forms, dialogs, status pills and notices (§§5, 7, 15). |
+| Components | Mantine replaces MUI widgets and date pickers. TanStack Table replaces both MUI grids (ADR 0015). |
+| Visual review | Regenerate the guide screenshots and check the rendered PDFs (§12). |
 
-### Out of scope
-
-- Framework rewrite (React 19 stays).
-- PDF compiler swap (WeasyPrint + PDF/A-3b `invoices/pdf_render.py` stays; Typst revisit trigger = dropping free-form HTML overrides).
-- HTML facsimile of the invoice — the detail page embeds the real PDF, not a second maintained HTML view.
-- Dark mode (deferred; semantic layer makes it cheap later).
-- `PdfTemplate` DB override behaviour — stored full standalone HTML keeps working; overrides that inlined old hexes are flagged stale via the existing `default_digest` mechanism.
-- Per-ZEV branding — no per-ZEV logo/color, no ramp derivation, no tenant theme switcher. One brand for every ZEV (explicit follow-up if ever wanted).
-- New UI library. No new MUI outside the two Data Grid pages.
+React, WeasyPrint PDF/A-3b and standalone `PdfTemplate` overrides remain
+in place. Dark mode, per-ZEV branding and a separate HTML invoice view
+are out of scope.
 
 ---
 
 ## 3. Actors, permissions, and ZEV scope
 
-No new roles. The redesign is visual and does not change authorization.
+The redesign added no roles. Access to live documents follows the
+[ZEV access model](../adr/0027-per-zev-access-grants.md). Delivered copies
+follow the [participant inbox spec](2026-11-participant-document-inbox.md).
 
-| Actor | Preview (HTML or PDF) | Template write/reset | Invoice/contract PDF embed |
-|---|---|---|---|
-| `admin` | `POST /invoices/invoices/preview-pdf-template/` (sample data, no tenant scope) | `GET/PATCH/DELETE /invoices/invoices/{pdf,contract-pdf,annual-statement-pdf}-template/` — `IsAdmin` (`views_templates.py:_AdminTemplateView`) | Can open any invoice/contract PDF (`pdf_url` / `contract-pdf/` stream) across all ZEVs |
-| `zev_owner` | No | No (403) | Own ZEV invoices/contracts only (existing `HasZevAccess` + object checks) |
-| `participant` | No | No | Own invoices/contracts only |
-| `guest` | No | No | No |
+| Access | PDF template preview and administration | Invoice and contract PDFs |
+|---|---|---|
+| Platform admin | Yes, across the platform | All ZEVs |
+| ZEV manager or viewer | No | Read within the ZEV. Only managers and admins can generate invoice PDFs or issue contracts. |
+| Participant without a grant | No | Delivered invoices in My documents. The contract endpoint can also serve the latest issued version for the caller's own in-scope participation. |
+| Anonymous | No | No access to these authenticated endpoints |
 
-`preview-pdf-template` is intentionally tenant-free: it renders the three sample contexts from `invoices/template_context.py` (`build_sample_invoice_context`, `build_sample_contract_context`, `build_sample_annual_statement_context`) so there is no ZEV scoping to enforce.
+`_AdminTemplateView` requires `IsAdmin` for preview and for
+`GET/PATCH/DELETE` under `/api/v1/invoices/invoices/` at `pdf-template/`,
+`contract-pdf-template/`, `annual-statement-pdf-template/` and
+`credit-note-pdf-template/`. Preview uses synthetic sample data (§6.1).
 
 ---
 
 ## 4. Data model and file model
 
-No Django model or DB migration. The "model" is the token source file and its generated outputs.
+The redesign required no Django model changes or migrations.
 
 ### 4.1 `design/tokens.json` (single source of truth)
 
-**File:** `design/tokens.json` (new; JSON; committed).
-
-Top-level keys:
+The [token source](../../design/tokens.json) uses these top-level keys.
 
 | Key | Value | Notes |
 |---|---|---|
-| `primitives` | `object` | PDF names verbatim, plus `--white` and the desaturated status fills (`--neutral-100` `#e2e8f0`, `--info-100` `#e0f2fe`, `--success-100` `#dcfce7`, `--danger-100` `#fee2e2`, `--warning-100` `#fef9c3` — the existing `.badge-*` families) — the only place hex literals may live |
-| `semantics` | `object` | Alias map `semanticName → primitiveName` (e.g. `"--app-bg": "var(--surface)"`). Components reference semantics only. |
-| `themes` | `object<string, object>` | The default theme is expressed by `semantics` directly (emitted as `:root`). `themes` holds only *alternate* maps (`paper-light`, `high-contrast`, etc.) once one ships — deferred until a tested use case exists. Adding a theme is a token-file change only (pure data: reassignment of the same semantic names to primitives/ramp steps; no component code branches). |
-| `fields` | `object` | Frontend-only form-field dimensions (`--field-*`: height, type, radius, insets, label/help sizes, gaps). Dimension literals only — never hex, never `var()`; emitted to the frontend stylesheet only, so chart/PDF outputs stay color-only |
+| `primitives` | `object` | Named hex colours shared by the frontend and PDF stylesheets. The chart palette has its own hex values in `charts`. |
+| `semantics` | `object` | Each semantic name refers to a primitive, e.g. `"--app-bg": "var(--canvas)"`. |
+| `themes` | `object<string, object>` | Currently empty. The generator emits `semantics` on `:root`. Each alternate `[data-theme]` map can override existing semantic names with references to existing primitives. |
+| `fields` | `object` | Frontend-only `--field-*` values for height, typography, radius, insets and gaps. Dimension or unitless literals only. |
 | `spacing` | `object` | Frontend-only layout lengths (`--space-8/12/16/24` → `0.5/0.75/1/1.5rem`). Suffixes give the pixel equivalent at a 16px root; the generator rejects a value that does not match its suffix. |
 | `fontSize` | `object` | Frontend font sizes. `--font-size-N` equals `N / 16` rem, where `N` is a positive integer. |
 | `radius` | `object` | `--radius-xs/sm/md/lg/xl` (`0.375rem` → `1rem`) + `--radius-pill` `999px`. Dimension literals; frontend-only, like `fields` |
 | `shadow` | `object` | `--shadow-sheet` (hairline lift), `--shadow-raised`, `--shadow-overlay`. Each value is offsets plus `rgba()` layers (no hex, no `var()`); frontend-only |
-| `charts` | `object` | Mirrors `invoices/pdf_charts.py:7-18` 1:1 (see §4.3) |
-| `type` | `object` | Font families for screen (`'Inter Variable', Inter, …`) and print (`Inter, "Helvetica Neue", Helvetica, Arial, sans-serif` — Inter installed in the backend image, ADR 0032). Both stacks are validated as plain font-family lists (no `;{}<>`) and emitted: screen as `--font-sans` (`tokens.css`), print as `--font-print` (`pdf/_tokens.css`) and `_CHART_FONT_FAMILY` (`generated_chart_tokens.py`). Screen font sizes live in `fontSize`; tracking and numeric-policy properties are deferred until they are consumed by generated outputs.
+| `charts` | `object` | Resolved colours and series palettes for screen charts and PDF SVGs. Each output takes the entries it needs (§4.3). |
+| `type` | `object` | `fontFamily.screen` starts with `'Inter Variable', Inter`. `fontFamily.print` is `Inter, "Helvetica Neue", Helvetica, Arial, sans-serif` (ADR 0032). Both stacks must be nonempty strings without `;{}<>`. The generator emits `--font-sans`, `--font-print` and `_CHART_FONT_FAMILY`. |
 
-The schema is purpose-built (no external token framework). DTCG 2025.10 (`.tokens.json`, `$value`/`$type` groups) is the recognized standard and the migration target **if** a design-tool pipeline (Figma Variables, Style Dictionary) ever enters the workflow — not adopted now: there is no design-tool consumer today and the generator stays dependency-free. The primitive → semantic-alias → theme structure already maps 1:1 onto DTCG concepts.
+[Section 8](#8-shared-pdf-design-language-binding-reference) maps primitives
+to their hex values, PDF uses and screen aliases. The generator writes
+primitives to both stylesheets. Only the screen gets semantic aliases.
 
-`primitives` verbatim (from `shared_pdf_base.html:23-42`):
-
-```json
-{
-  "primitives": {
-    "--brand": "#143828",
-    "--brand-accent": "#9ec3ac",
-    "--brand-deep": "#0d2b1d",
-    "--brand-glow": "#d4e0d7",
-    "--brand-ink": "#091a14",
-    "--brand-light": "#d6ead9",
-    "--brand-mid": "#1f5c3a",
-    "--brand-muted": "#c8dccf",
-    "--brand-pale": "#e8f0ec",
-    "--chart-surface": "#fbfcfb",
-    "--danger-100": "#fee2e2",
-    "--danger-300": "#fecaca",
-    "--danger-600": "#dc2626",
-    "--danger-700": "#b91c1c",
-    "--gold": "#bfa05a",
-    "--info-100": "#e0f2fe",
-    "--info-200": "#bae6fd",
-    "--ink": "#0f172a",
-    "--ink-soft": "#334155",
-    "--line": "#e2e8f0",
-    "--line-subtle": "#f1f5f9",
-    "--line-strong": "#cbd5e1",
-    "--muted": "#64748b",
-    "--neutral-100": "#e2e8f0",
-    "--subtotal-color": "#24352c",
-    "--success-100": "#dcfce7",
-    "--success-200": "#bbf7d0",
-    "--success-600": "#15803d",
-    "--success-700": "#166534",
-    "--surface": "#f8faf7",
-    "--canvas": "#f2f5f0",
-    "--violet-200": "#ddd6fe",
-    "--warning-100": "#fef9c3",
-    "--warning-200": "#fde68a",
-    "--warning-300": "#fde047",
-    "--warning-800": "#854d0e",
-    "--white": "#ffffff",
-    "--zebra": "#f3f6f2"
-  }
-}
-```
-
-Semantic examples (final map decided in Phase 0; names below are normative):
-
-- `--app-bg` → `var(--canvas)` (`#f2f5f0`, one step darker than the documents' `--surface` paper so white sheets stand off the page; replaces `index.css:4 #f8fafc` + sky radials `index.css:25-28`)
-- `--surface-card` → `var(--white)` with `border: var(--line)` (replaces `card`/`table-card` `rgba(255,255,255,0.9)` / `rgba(148,163,184,0.2)`); semantics always alias primitives — never raw hex
-- `--text-primary` → `var(--ink)`; `--text-body` → `var(--ink-soft)`; `--text-muted` → `var(--muted)`
-- `--border-default` → `var(--line)`; `--border-subtle` → `var(--line-subtle)`
-- `--interactive` → `var(--brand-mid)`; `--interactive-hover` → `var(--brand)`; `--focus-ring` → `var(--brand-mid)` 2px / 2px offset
-- `--status-neutral` supplies neutral status fills; `--status-danger` remains for the public invoice cancellation notice. Badge treatments use the shared classes in §15; the unused info/success/warning status aliases are removed.
-- `--sidebar-bg` → `var(--brand-deep)` (§15.2); `--sidebar-active` → `var(--brand-pale)`; `--sidebar-hover` → `var(--brand-mid)`; `--sidebar-line` → `var(--brand-mid)` (hairlines and scrollbar on the sidebar)
-- §15 additions: `--text-heading` → `var(--brand-deep)` (h1–h4, as the documents set headings), `--border-strong` → `var(--line-strong)` (control borders: inputs, secondary buttons), `--surface-sunken` → `var(--zebra)` (table header band, hover, segmented tracks), `--accent-rule` → `var(--brand-mid)` (the header rule, active tab), `--sidebar-text` → `var(--brand-accent)` (sage, 7.9:1 on `--brand-deep`)
-
-No raw hex may appear outside `design/tokens.json` and its generated outputs, and neither may raw `rgb()/rgba()/hsl()/hsla()` function literals — the original hex-only sweep missed an `rgba(0, 102, 204, …)` legacy sky-blue in the template editor, so the sweep now covers color functions too. Enforcement is split by surface: `stylelint` `color-no-hex` covers `frontend/src/**/*.css` (only the generated `frontend/src/styles/tokens.css` is allowlisted); hand-written TSX is enforced by the `scripts/check-frontend-hex.mjs` color sweep, which also walks the backend PDF/HTML templates and `invoices` Python (generated outputs, tests, and migrations exempt). The sweep's allowlist (`scripts/hex-migration-allowlist.json`) supports per-file `"path@alpha"` entries that sanction *neutral alpha scrims/shadows only* (`rgba()`/`hsla()` white/black/slate fades in `index.css`, the overlay modals, and the invoice/contract dark headers); hex and opaque `rgb()`/`hsl()` are never allowlistable. The JSON source is enforced by `node scripts/generate-tokens.mjs --check` + the idempotence test — JSON is not CSS and never sits in a stylelint allowlist.
+Stylelint bans hex in frontend CSS outside `tokens.css`. The
+[colour sweep](../../scripts/check-frontend-hex.mjs) checks hex and colour
+functions in frontend CSS/TS/TSX, backend HTML/CSS templates and invoice
+Python. It skips generated files, invoice `test_*.py` files and migrations.
+A [`path@alpha` entry](../../scripts/hex-migration-allowlist.json) permits
+`rgba()` and `hsla()` for neutral scrims and shadows. It still blocks hex,
+`rgb()` and `hsl()`.
 
 ### 4.2 Generated outputs (committed, produced by `scripts/generate-tokens.mjs`)
 
-All five are pure derivations; hand-editing them is a lint/test error.
+Regenerate all five files after a token change.
 
 | File | Consumes | Consumed by |
 |---|---|---|
 | `frontend/src/styles/tokens.css` | `primitives + semantics + fields + spacing + fontSize + radius + shadow` → `:root` map, plus `--font-sans` from `type.fontFamily.screen`. `themes` supplies alternate `[data-theme]` maps when a second theme ships. | Imported by `frontend/src/styles/index.css` in the `tokens` layer. |
-| `frontend/src/styles/generatedTheme.ts` | Mantine theme object: `primitives.brand` ramp + semantics (`primaryColor: "brand"`, `primaryShade: 6`, `fontFamily` sync with `index.css:2`) — replaces sky ramp `#f0f9ff … #0c4a6e` | Imported by `MantineProvider` in `main.tsx`; the entrypoint stays hand-written — generated code lives only in visibly generated files |
-| `frontend/src/lib/chartTokens.ts` | `charts` block, emitted as **resolved literal strings** (Recharts props and SVG `fill="…"` need real color values; they do not resolve `var(--…)`) | dashboard cards (`components/dashboard/`), `MeteringChartPage`, `MeteringChart`, `TariffPriceHistoryChart`, `DynamicPriceHistoryModal`, `AnnualReportSection`, feasibility charts, `EnergyFlowChart`, `RawMeteringTable` (recharts); `BuildingsMap` (building footprints, Leaflet) |
-| `backend/invoices/generated_chart_tokens.py` | `charts` block as plain Python constants (same literals as `chartTokens.ts`), plus `_CHART_FONT_FAMILY` from `type.fontFamily.print` | imported by `invoices/pdf_charts.py` and `invoices/annual_statement.py` (its SVG chart) — no duplicated color literals in Python; every chart `<svg>` root sets `font-family='{_CHART_FONT_FAMILY}'` because inline SVG does not inherit the document font |
-| `backend/templates/pdf/_tokens.css` | `primitives` (same block as `shared_pdf_base.html:23-42`), plus `--font-print` from `type.fontFamily.print` (body and page-meta use `font-family: var(--font-print)`) | `{% include "pdf/_tokens.css" %}` from `shared_pdf_base.html` (or an equivalent `_tokens.html` partial) — the PDF stays the source of the same hex values; no hex drift between screen and print |
+| `frontend/src/styles/generatedTheme.ts` | Ten brand primitives from `--brand-pale` to `--brand-ink`, including `--brand-step-5` at index 5. Mantine uses `primaryColor: 'brand'`, `primaryShade: 6` (`--brand-mid`) and `type.fontFamily.screen`. | `frontend/src/lib/mantineTheme.ts` extends `generatedTheme` for `MantineProvider` in `main.tsx`. |
+| `frontend/src/lib/chartTokens.ts` | Screen colours and series palettes from `charts` as resolved literals | Dashboard and metering charts, tariff history, annual reports, feasibility charts, energy flow, raw metering and building footprints |
+| `backend/invoices/generated_chart_tokens.py` | PDF chart colours from `charts` and `_CHART_FONT_FAMILY` from `type.fontFamily.print` | `invoices/pdf_charts.py` and `invoices/annual_statement.py` set the font on their SVG roots. |
+| `backend/templates/pdf/_tokens.css` | `primitives` and `--font-print` from `type.fontFamily.print` | `shared_pdf_base.html` includes `pdf/_tokens.css` inside its `<style>` block. Body and page metadata use `var(--font-print)`. |
 
-`scripts/generate-tokens.mjs` (new, no deps): reads `tokens.json`, validates its schema (required keys; semantics reference existing primitives; hex literals only inside `primitives`; `fields` holds only `--field-*` dimension literals), enforces strictly decreasing WCAG 2.1 relative luminance across the 10-step brand ramp (`--brand-pale` → `--brand-ink`) in both generate and `--check` modes, and emits the five files deterministically. A unit test `design/tokens.test.mjs` asserts that regenerating and diffing produces no changes (parity by construction), and a negative test runs the generator against a temp tree with the historical `--brand-glow` ↔ `--brand-muted` inversion (plus an equal-luminance tie) and asserts non-zero exit with the actionable inversion message in both generate and `--check` modes.
+Run `node scripts/generate-tokens.mjs` from the repository root after editing
+the source. Both generation and `--check` validate the schema and require
+strictly decreasing relative luminance across the ten brand shades.
+`--check` compares the five expected files with the committed outputs
+without writing them. [Token tests](../../design/tokens.test.mjs) cover
+inverted shades in both modes and equal adjacent shades in `--check`.
 
 ### 4.3 Chart token parity
 
-`design/tokens.json:charts` defines the chart palette. `scripts/generate-tokens.mjs` emits it as resolved literals to `frontend/src/lib/chartTokens.ts` (Recharts props) and `backend/invoices/generated_chart_tokens.py` (PDF SVG), both of which take literal colour values; `--check` fails on drift. `frontend/src/lib/chartTheme.tsx` holds the shared Recharts config shapes (axis ticks, tooltip card, legend swatch) and no colours. Current values (Python names; TS uses the same names without the leading underscore, plus the screen-only `CHART_RATIO` and `CHART_CONSUMPTION`):
+Chart colours are literals. TypeScript drops the leading underscore from
+the Python names below. Only Python exports `_CHART_BG` and
+`_CHART_LABEL_ON_FILL`. Each series palette requires at least six
+colours. Recharts defaults live in `frontend/src/lib/chartTheme.tsx`.
 
 ```python
-_CHART_LOCAL = "#a58640"   # --gold darkened to 3:1 on white: local energy and production
+_CHART_LOCAL = "#a58640"   # local energy and production
 _CHART_GRID  = "#164557"   # slate-blue: grid
-_CHART_INK   = "#0f172a"   # = --ink; also CHART_RATIO (percentage lines)
+_CHART_INK   = "#0f172a"   # = --ink
 _CHART_MUTED = "#64748b"   # = --muted
 _CHART_GRIDLINE = "#e8edeb"
 _CHART_AXIS  = "#94a3b8"
 _CHART_BG    = "#fbfcfb"   # = --chart-surface
 _CHART_LABEL = "#334155"   # = --ink-soft
-_FLOW_LOCAL_CONS = "#5c4718"   # dark gold: own-use lines over local bars (screen only)
+_FLOW_LOCAL_CONS = "#5c4718"   # own-use lines over local bars
 _FLOW_GRID_EXP   = "#132b1a"   # deep forest: feed-in
 PROD_COLORS  = ["#a58640", "#7d6229", "#b0893a", "#8c6f2f", "#957637", "#5f4a1d"]   # each ≥3.2:1 on white
 CONS_COLORS  = ["#a4553a", "#6a5a8c", "#8c4f6b", "#2f8a83", "#3b5b92", "#2e6f8e"]   # bluish hues last, away from grid
 _OTHERS_COLOR = "#64776d"   # energy-flow "Others" node
+NEGATIVE_COLOR = "#dc2626"
 _DIVERGING_POSITIVE = "#1f5c3a"   # positive half of the forest/red diverging pair
 _CHART_LABEL_ON_FILL = "#fff"   # white labels on grid bars
-# CHART_CONSUMPTION = "#1f5c3a" (TS only): metering IN series, price lines, self-sufficiency
+# CHART_RATIO = "#0f172a" (TS only)
+# AXIS_COLOR = "#9ca3af", ANNOTATION_COLOR = "#6b7280" (TS only)
+# CHART_CONSUMPTION = "#1f5c3a" (TS only)
 ```
 
-Roles, the same on screen and in the PDFs (ADR 0032):
-
-| Role | Token |
+| Use | Key in `charts` |
 |---|---|
-| Local energy and production; HT band | `local`, `prodColors` (producers) |
-| Grid; NT band | `grid` |
-| Consumption | `consumption` |
-| One identity colour per consumer node in the energy flow | `consColors`, plain modulo |
-| Feed-in | `flowGridExp` |
-| Own-use lines drawn over `local` bars | `flowLocalCons` |
-| Percentage lines | `ratio` |
+| Local energy, production, metering OUT and HT tariffs | `local` |
+| Grid and NT tariffs | `grid` |
+| Metering IN and consumption | `consumption` |
+| Energy flow | Cycle `prodColors` and `consColors` by index. Use `local` for local consumption and `othersColor` for grouped consumers. |
+| Feed-in, own use and percentage lines | `flowGridExp`, `flowLocalCons` and `ratio` respectively |
+| Metering data quality | `divergingPositive`, `local`, `negativeColor` |
+| Fair-price band | `muted` at 12% opacity |
 
-The energy flow's local-consumption node and links use `local`, like the "used locally" bars. The metering charts colour IN (Bezug) `consumption` and OUT (feed-in or production) `local`, with the legend in series order. The metering data-quality bar is `DIVERGING_POSITIVE` / `local` / `NEGATIVE_COLOR`, and the feasibility fair-price band is a `muted` wash.
+Series need 3:1 contrast on white. `local` reaches 3.45:1 on white,
+3.01:1 against `grid` and 4.38:1 against `flowGridExp`. Dashboard lines over bars
+use `.chart-line-halo`. Default Recharts legends and tooltip items use
+`--text-body`. The cash-flow tooltip colours the amount by sign.
 
-Readability rules. Every series colour is at least 3:1 on white (`local` 3.45:1; raw `--gold` would be 2.50:1, so charts never use it). `local` is 3.01:1 against `grid` and 4.38:1 against `flowGridExp`, so the stacked local/grid and local/feed-in segments, and the HT/NT lines, separate by colour alone. `grid` and `flowGridExp` are both dark and differ in hue and lightness. Lines that cross bars (`ratio`, `flowLocalCons`) carry a surface-coloured halo (`.chart-line-halo` in `charts.css`). Invoice bar labels use ink on local gold and white (`labelOnFill`) on grid blue. Text never takes a series colour (§5.2): tooltip items and legend text use `--text-body` (`charts.css`); energy-flow percentages and the feasibility tooltip use ink beside a swatch.
-
-The annual-statement SVG chart and two `pdf_charts.py` accents previously carried pre-redesign literals (`#4caf50`, `#90a4ae`, `#888`, `#eee`, `#666`, `#fff`, `#eef5f0`). Nothing is in production, so they were remapped onto the shared palette instead of being frozen: ZEV/grid bar portions use `_CHART_LOCAL`/`_CHART_GRID` (the same local/grid pair as every other PDF chart), y-axis ticks `_CHART_MUTED`, month/legend labels `_CHART_LABEL`, gridlines and the metering daylight band `_CHART_GRIDLINE`, and on-bar labels on grid segments the `charts.labelOnFill` entry (`#fff`, emitted to the Python module; the screen-side TS emitter omits it — no screen chart currently paints on-bar labels). The legacy HTML templates were swept in the same pass: `annual_statement_pdf.html` and `financial_summary_pdf.html` now include `pdf/_tokens.css` and reference `var(--…)` — their `#2c5f2e` chrome became `--brand-mid` accents on `--brand-deep` dark table headers (white header text, matching the invoice's line-items treatment), the grey ladder collapsed onto `--ink`/`--ink-soft`/`--muted`/`--line`/`--line-subtle`, and `#f0f9f0` highlight washes became `--brand-pale`; the invoice/contract white fills use `var(--white)`. No pre-redesign colour value is retained anywhere outside `design/tokens.json` and its five generated outputs. The one sanctioned exception: neutral alpha scrims/shadows (white/black/slate `rgba()` fades in `frontend/src/styles/`, the overlay modals, and the invoice/contract dark headers) stay raw, allowlisted per file via `"path@alpha"` entries in `scripts/hex-migration-allowlist.json` — the sweep still rejects hex and opaque `rgb()`/`hsl()` in those files (see §5.1 enforcement).
+Annual statements use `local` and `grid` bars, `muted` ticks, `label` text
+and `gridline` rules. Invoices use `ink` labels on local bars and
+`labelOnFill` on grid bars.
 
 ### 4.4 `frontend/src/styles/` contracts retained
 
-The existing management-page contracts from `2026-04-frontend-management-page-design.md:100-112` (`.page-stack`, `.card/.table-card/.stat-card`, `.button*`, `.badge-*`, `.actions-row*`, `.participant-*/.metering-*/.tariff-*/.invoice-*`) remain the design system. This change re-skins them (values → `var(--semantic)`) and does not introduce a second component library.
-
-### 4.5 Deleted
-
-- `frontend/src/App.css` — unreferenced Vite scaffolding (git-tracked but imported nowhere in the bundle); deleted.
+The [management-page CSS contracts](2026-04-frontend-management-page-design.md#42-css-contracts) define the shared layout, cards, buttons and actions. Use `Badge` for status pills and `IssueText` for actionable problems.
 
 ---
 
 ## 5. Design philosophy (binding constraints on the implementation)
 
-### 5.1 The PDF is a sibling, not the parent
+### 5.1 Shared and print-specific design
 
-The PDF language is an excellent print system and a mediocre spec for a dense billing app. Copying it verbatim onto CRUD pages produces worse scanability (uppercase + tracking everywhere), a flat brochure-like admin, motif overuse (gradient cards on every button), and drift between two maintained "invoice views".
-
-**Share tokens, brand and chart palette. Do not share layout grammar 1:1.**
-
-> **Amended by ADR 0032 (§15).** The typeface is now shared (Inter on screen
-> and in every document), and so are the documents' meaning-carrying elements:
-> the header rule, the forest headings, the figure tile, the sage status
-> pill and the kicker table labels. Page geometry, `@page` machinery and
-> print-specific gradients stay in documents. The screen sidebar uses a
-> subtle forest gradient (§15.2). The table
-> below is kept as the historical baseline; where it disagrees, §15 wins.
-
-| Keep from the PDF | Do NOT copy to screen | Improve on both |
-|---|---|---|
-| Forest/ink/paper palette (`--brand*`, `--ink*`, `--surface`, `--zebra`) | 9.5pt / Helvetica print scale — screen stays `Inter Variable` (`index.css:2`, `main.tsx:25`) at functional sizes | Type hierarchy: page title 1.5–1.75rem/650/−0.02em + one-line description; labels 0.75–0.8125rem/500; uppercase only for true section kickers via `text-transform`, never in translation strings |
-| Tabular numerals for CHF/kWh (`font-variant-numeric: tabular-nums`) | Uppercase `.eyebrow` on every field label | Fewer boxes: one card surface, more whitespace, radius 8/10px, shadows only on overlays |
-| One accent (gold *or* mid-green), once per view | `.amount-card` gradient + `.amount-card-shine` circle repeated as button chrome (`invoice_pdf.html:91-113`; the contract analogue is `.tariff-card`/`.tariff-card-shine` at `contract_pdf.html:122-144` — the contract template has no `.amount-card`) | Tables: sticky header, right-aligned quantities/money, 36–40px rows, hover, selected = `var(--brand-pale)` |
-| Dark-header hairline tables (`line-items thead th` `var(--brand-deep)`) | `document-header` anatomy as page chrome for Imports/Tariffs/Admin | Status: small filled desaturated pills (`.badge-*` remapped), never raw text |
-| Shared chart palette (PDF ≡ dashboard) | Brand dots / accent bars / shine circles as recurring chrome | Dashboard: one hero number + 3–4 KPIs + one energy-flow + short exception list |
-| Paper + ink calm (`--surface #f8faf7`, `--ink #0f172a`) | | Login: quiet paper + brand mark (no gradient circus) |
+The app and documents share Inter, the palette, chart colours, header
+rules, forest headings, figure tiles, status pills and table labels
+([ADR 0032](../adr/0032-one-visual-language-for-screen-and-documents.md),
+§15). Screen typography and interactions follow §7. Page geometry, running
+headers and footers, and the Swiss QR payment section stay in the PDFs.
 
 ### 5.2 Gold usage (WCAG AA)
 
-`--gold #bfa05a` on white `#fff` is contrast `~2.5:1`. WCAG AA requires `4.5:1` for normal text (`3:1` for large/bold ≥18pt/14pt-bold) — gold-on-white **fails** and would block the Phase 4 contrast audit. The PDF already obeys this: gold is only `savings-row.highlight .savings-value` on `var(--brand-deep)` at `9pt/900` inside `.amount-card` (`invoice_pdf.html:180-184`). Binding rule:
+`--gold` (`#bfa05a`) has 2.5:1 contrast on white, below the AA thresholds
+of 4.5:1 for normal text and 3:1 for large text.
 
-- `--gold` may be a background behind contrasting dark text or a decorative rule
-  or dot; words must also convey any state. On dark brand surfaces it may be
-  display text at `≥16pt` or `≥14pt/700`. The sidebar uses its pale active row,
-  without a gold mark.
-- Never use raw `--gold` as text on white or other light surfaces. Dark-gold
-  warning text uses `--warning-800`; gold fills use a contrasting dark foreground.
-  Status, count and notice treatments are defined in §15, including these uses.
-- Manual axe-core / browser contrast check in Phase 4 must pass at AA+ (see §9).
+- Use gold for decoration or behind dark text. Convey state in words.
+  Use `--warning-800` for warning text on light backgrounds.
+- Gold meets AA for normal text on `--brand-deep` (6.08:1) and
+  `--brand-ink` (7.18:1). The screen design reserves gold text for dark
+  surfaces at 16pt or larger, or 14pt or larger at weight 700.
+- In `invoice_pdf.html`, the savings bar uses gold fill and
+  `.savings-row.highlight .savings-value` uses gold text at 9pt/900
+  on the `--brand-deep` amount card.
 
 ### 5.3 Screen quality bar (review checklist on every PR)
 
-- Page title + description; toolbar = filters left, primary action right, no second card wrapper.
-- Sidebar: forest gradient (§15.2), sage text; active item = pale row (`--sidebar-active`, `--brand-deep`, 600) (§15).
-- Page header ends in the documents' rule (hairline + short `--accent-rule` segment) unless the page has tabs, whose strip carries it; sheet titles are plain forest headings (no dot).
-- Focus uses `2px solid var(--focus-ring)` with a default 2px offset. Sidebar links and tabs draw the ring inside their scrolling area. The ring covers Mantine widgets (`DatePickerInput`, `Menu`, `Switch`) via global `:focus-visible` + Mantine `focusRing`. Exception: programmatic focus targets that are not tab stops (the shell's `main` and the page `h1`, focused by the skip link and after navigation) show no outline.
-- Readability > "premium": for a Swiss billing tool, clear > ornamental.
+- Put filters on the left and the primary action on the right below
+  the page title and description.
+- Use sage sidebar text on the forest gradient. The active row uses
+  `--sidebar-active` and `--brand-deep` text at weight 600 (§15.2).
+- End the page header with a hairline and short `--accent-rule` segment.
+  On tabbed pages the tab strip carries the rule. Use plain forest headings
+  for sheet titles.
+- Check keyboard focus on native and Mantine controls. The global
+  `:focus-visible` rule uses `2px solid var(--focus-ring)` with a default
+  2px offset. Sidebar links and tabs draw the ring inside their scrolling
+  area.
+  The programmatically focused `.content-main` and `.page-header h1`
+  suppress the outline.
 
 ---
 
@@ -270,64 +216,97 @@ The PDF language is an excellent print system and a mediocre spec for a dense bi
 
 ### 6.1 PDF template preview — PDF output (admin-only)
 
-**Endpoint:** `POST /api/v1/invoices/invoices/preview-pdf-template/` — `PdfTemplatePreviewView` (`invoices/views_templates.py:229`, `permission_classes=[IsAdmin]` via `_AdminTemplateView`). Audit behaviour: the mutation endpoints (`PdfTemplateView` PATCH/DELETE) are audit-logged and DENIED-log non-admin 403s via `denial_audit`; the preview endpoint is stateless and does not override `denial_audit`, so neither its successes nor its 403s are audit-logged — unchanged by this spec.
+`POST /api/v1/invoices/invoices/preview-pdf-template/` maps to
+[`PdfTemplatePreviewView`](../../backend/invoices/views_templates.py).
+It inherits `permission_classes = [IsAdmin]` from `_AdminTemplateView`.
+Preview writes no `PdfTemplate` row and records no success or denial audit
+event. `PdfTemplateView` audits updates, resets and authenticated denials.
 
-Today the view renders the submitted `content` with a sample context and returns `{ html }`. This change keeps HTML as a debug toggle and adds real PDF output:
-
-| Field | Type | Notes |
+| Field | Type | Behaviour |
 |---|---|---|
-| `content` | `string` | Required, non-blank — blank/whitespace → `400 {"error": "Template content is required."}`. Capped at `MAX_TEMPLATE_CHARS` (500 000 chars) on **both** the preview and the `PATCH` save path — oversized → `400 {"error": "Template content exceeds the …-character cap."}` — so a pasted megabyte-scale document cannot pin a WeasyPrint worker at preview time, or later at document/email render time once stored. Preview renders **non-strict** (`views_templates.py:81` — "preview stays non-strict so admins can type in progress"): syntax errors reject with `400 {"error": "Template rendering error: …"}`, unknown *output* variables render empty. The `strict-validation` engine + `string_if_invalid` sentinel rejection (with its documented limitation that variables consulted only in `{% if %}/{% for %}` control flow are not detected) applies at `PATCH` save time only. |
-| `template_type` | `"invoice" \| "contract" \| "annual_statement"` | Default `invoice`. Selects the sample context builder in `invoices/template_context.py`: `build_sample_invoice_context()` / `build_sample_contract_context()` / `build_sample_annual_statement_context()`. Unknown values → `400 {"error": "Unsupported template type."}` — the preview validates the body-supplied type; the PATCH save path keeps the helper's invoice fallback (its `template_type` arrives from fixed URL routes). |
-| `output` | `"html" \| "pdf"` | Default `html` for backwards compat; `pdf` requests real bytes. Also accepted as `?output=pdf` query param — either form selects PDF output. (The specced-elsewhere `?format=pdf` spelling is unavailable here: DRF's `URL_FORMAT_OVERRIDE` content negotiation intercepts unknown `format` values with a 404 before the view dispatches.) |
+| `content` | string | Required. Missing, non-string or blank input returns 400 with `Template content is required.` Preview and PATCH both enforce `MAX_TEMPLATE_CHARS` (500,000). Oversized input returns 400 with `Template content exceeds the 500000-character preview cap.` for preview or `Template content exceeds the 500000-character cap.` for PATCH. |
+| `template_type` | string | Defaults to `invoice`. Also accepts `contract`, `annual_statement` and `credit_note`. Other values return 400 with `Unsupported template type.` |
+| `output` | string | The first nonempty value wins in this order — request body, `?output=` query parameter, default `html`. Accepts `html` and `pdf`. Other values return 400 with `Unsupported output format.` |
 
-**Behaviour:**
+**Rendering and validation**
 
-- Resolve sample context for `template_type` (same helpers the existing preview and `PdfTemplateView` validation already use; invoice sample already gained `unit_label` and `zev.invoice_language`, contract sample `payment_terms_unit` so no variable is falsely flagged unknown — see `2026-08-contract-pdf-redesign.md:604`).
-- Render: `Template(content).render(Context(sampleContext))` via `_render_with_sample_context` (`views_templates.py:68`, non-strict). Unlike `invoices/pdf.py:_render_template` there is no `render_to_string` fallback — preview content is a complete template body, not an include-bearing partial. The contract sample context sets `is_preview: True` (`template_context.py:191`) so `{% if is_preview %}` placeholder prose (`local_tariff_note_placeholder`, `additional_placeholder`) renders in contract preview but never on issued documents; the invoice and annual-statement sample contexts do not set the flag today.
-- If `output == "html"`: return existing shape `200 { html }` (unchanged; debug mode). The frontend renders debug HTML as **escaped source text** — it is never written into an iframe or executed. (`iframe.contentDocument.write` of server-rendered admin HTML is a same-origin script-execution footgun even admin-only: a template pasted from elsewhere could run script in the app origin.) Render errors → `400 { error: "Template rendering error: …" }`; blank content → `400`.
-- If `output == "pdf"`: pipe the rendered HTML through the existing `invoices/pdf_render.py:render_pdf(html)` (WeasyPrint → PDF/A-3b, XMP `pdfaid` + sRGB OutputIntent + font subsets, same helper contract/financial-summary already use). Return `200` with `Content-Type: application/pdf`, `Content-Disposition: inline; filename="preview-{template_type}.pdf"`. Template-level failures (syntax errors, unrenderable input) → `400 { error }` (same error surface as HTML mode); unexpected renderer/infrastructure failures → `500 {"error": "PDF rendering failed."}` — deliberately generic (WeasyPrint exceptions can carry server paths); the server log records the exception class and bounded frame locations. Preview content is capped at a documented maximum size (oversized → `400`) to bound WeasyPrint work. No `PdfTemplate` row is written — preview is stateless.
-- No tenant or ZEV scoping — sample data is synthetic.
-- Parity ≠ byte-equality: sample contexts, timestamps and generated IDs differ from issued documents. The guarantee is the same rendering pipeline, template version, token output and PDF profile — the preview is visually and structurally representative of the issued document.
-- Server-side fetch policy: `render_pdf` passes WeasyPrint a `URLFetcher` restricted to `data:` URIs (`invoices/pdf_render.py:ALLOWED_URL_PROTOCOLS`). Every shipped template is fully inline (inline CSS, inline SVG, zero external references; the PDF/A ICC profile ships inside the weasyprint package and bypasses the fetcher), so document rendering needs no other protocol. Local-file reads (explicit `file:` URLs, and relative URLs resolved against `base_url`) and outbound http/https/ftp from admin-editable template content are denied on **both** the preview and the issued-document paths — WeasyPrint fetching is an SSRF/local-file-exposure consideration even on an admin-only surface. A rejected resource degrades like a missing one: WeasyPrint logs it and renders without it.
+- `_render_with_sample_context` uses `SAMPLE_CONTEXTS` with
+  `build_sample_invoice_context` as the fallback. The other builders in
+  [`template_context.py`](../../backend/invoices/template_context.py) are
+  `build_sample_contract_context`, `build_sample_annual_statement_context`
+  and `build_sample_credit_note_context`. The invoice sample supplies
+  `unit_label` and `invoice.zev.invoice_language`. The
+  [contract sample](2026-08-contract-pdf-redesign.md#9-sample-preview-context)
+  supplies `tr.payment_terms_unit` and sets `is_preview` so missing notes
+  can display `local_tariff_note_placeholder` and `additional_placeholder`.
+- Preview renders the submitted Django `Template` against the sample
+  `Context`. Unknown output variables render empty. A template exception
+  returns `400 {"error": "Template rendering error: …"}`. PATCH uses the
+  `strict-validation` engine and rejects unknown output variables via
+  `string_if_invalid`. Variables used only in control flow can escape that
+  check. PATCH does not run WeasyPrint.
+- HTML returns `200 {"html": "…"}`. PDF passes the rendered HTML to
+  [`render_pdf`](../../backend/invoices/pdf_render.py) and returns
+  `200 application/pdf` with `Content-Disposition: inline; filename="preview-{template_type}.pdf"`.
+  The view falls back to the default DRF renderer when `Accept: application/pdf`
+  would otherwise cause a 406. A renderer exception returns
+  `500 {"error": "PDF rendering failed."}`. The server log records the
+  exception class and bounded frame locations.
+- Preview and issued documents share the WeasyPrint PDF/A-3b pipeline,
+  including XMP, sRGB OutputIntent and font subsets. Content depends on the
+  submitted draft, data, timestamps and IDs. `ALLOWED_URL_PROTOCOLS` limits
+  WeasyPrint's `URLFetcher` to `data:` URIs on both paths. Local files,
+  relative file references and network resources cannot load. WeasyPrint
+  logs a rejected resource and renders without it.
 
-**Frontend consumer:** `frontend/src/lib/api/invoices.ts:previewPdfTemplateBlob(content, templateType, signal?)` — blob fetch posting `output:"pdf"` with `Accept: application/pdf` (when a client sends `Accept: application/pdf`, the view falls back to its default renderer instead of answering 406, since the success payload is opaque bytes produced outside DRF renderers); `AdminPdfTemplatesPage.tsx` renders the blob as an object-URL `<iframe title="PDF preview">` (native viewer gives A4 pagination/fidelity for free). The loaded template renders at once; later content changes are debounced 700 ms. Both go through one shared `renderPreview(source)` callback that owns the revision counter (discards out-of-order responses) and the `AbortController` (cancels superseded requests — a slow WeasyPrint render can otherwise finish after a newer one). Error handling rechecks both guards after asynchronously decoding an error body, so an older failure cannot overwrite a newer preview result. Auto-render fires whenever the preview view is visible and content changes; because editor and preview are mutually exclusive views, typing never renders — in practice this is one render on entering the preview and one after each editor round-trip, and it applies to every template size (the backend preview cap bounds pathological content). The last object URL stays visible with a transient "re-rendering…" state; after a replacement URL is installed, the previous URL is scheduled for revocation after 10 seconds, and the active URL is revoked on unmount. An HTML/source toggle stays for debugging pasted snippets — displayed as escaped text, never executed; an explicit render button remains for manual re-renders.
-
-**View name:** `PdfTemplatePreviewView` (existing). Permission and audit behaviour unchanged. No new URL — same path, new output mode.
+See [§7.7](#77-pdfpreview-component-and-object-url-lifecycle) for preview refreshes and error handling.
 
 ### 6.2 Invoice detail — embed the real PDF
 
-No new backend endpoint required, but the frontend behaviour is specified here because it is the "looks like the PDF" guarantee:
+[`InvoiceDetailPage`](../../frontend/src/pages/InvoiceDetailPage.tsx) loads
+`GET /api/v1/invoices/invoices/{id}/`. The header identifies the invoice,
+status, participant and period. Totals in CHF and local, grid and feed-in
+quantities in kWh sit above the document. The PDF supplies the line items.
 
-- `frontend/src/pages/InvoiceDetailPage.tsx` — after loading `GET /api/v1/invoices/invoices/{id}/`, read `invoice.pdf_url` (from `InvoiceSerializer.pdf_url` / `Invoice.pdf_file` [storage](2026-03-invoice-lifecycle-and-communication.md#81-pipeline)). If `pdf_url` is present, render:
-  - operational chrome **above** a paper-style frame: page header (invoice number title, participant/period subtitle, back link), a `grid-4` card row (status pill from the `invoice.status.*` i18n namespace — there is no `status_display` field on `InvoiceSerializer` or the `Invoice` TS type — plus total/subtotal/VAT CHF cards), and an energy-totals card (local/grid/feed-in kWh), then
-  - the blob-fetched artifact in an `<iframe src={objectUrl}>` inside `class="pdf-frame"` (`border: 1px solid var(--line)`, `border-radius: 8px`, `background: var(--surface)`), with `PdfPreview`'s open-in-new-tab fallback. The invoice and participant annual-statement embeds both fetch authenticated blobs and render object URLs, so they work with cookie- and token-based auth and across `Content-Disposition` values; an iframe `src` cannot attach an `Authorization` header, and the iframe never navigates to an API URL directly. `usePdfObjectUrl` associates state with the active request identity, removes a superseded document immediately, ignores out-of-order completions, and revokes object URLs on replacement, disable, and unmount.
-- If `pdf_url` is null (rare — invoice created but `generate_pdf` not yet run), show a "Generate PDF" affordance that calls the existing `POST /api/v1/invoices/invoices/{id}/generate-pdf/` (`HasZevAccess`, returns `{ pdf_url }`) and then embeds the result. No new generate-if-missing endpoint — reuse the existing action.
-- This is a restructure, not a facsimile: no second HTML rendering of line items in the detail page that would drift from the PDF (rejected alternative §11).
+- When `InvoiceSerializer.pdf_url` is present, `fetchInvoicePdfBlob` fetches
+  the authenticated file (§6.3). `usePdfObjectUrl` supplies a local URL to
+  `PdfPreview` (§7.7). A failed fetch offers Retry. Opening a new tab fetches
+  the file independently. The iframe uses the blob URL because it cannot
+  attach an authorization header to a navigation.
+- When the file is missing, `canWriteInvoice` shows Generate PDF for admins
+  and for managers whose ZEV is enabled. The action calls
+  `POST /api/v1/invoices/invoices/{id}/generate-pdf/` (`IsAuthenticated` and
+  `HasZevAccess`). On success the server returns `{ pdf_url }` and the page
+  refetches invoice detail. On failure it shows a translated error.
 
-`ReportsPage` mounts `ParticipantYearDocuments` for participants. Both report
-views render `components/YearPicker.tsx`; range, previous-year default and
-rollover reconciliation stay in ReportsPage, management pending disabling
-stays with its mutations, and the participant control retains its visible
-associated label. Annual Statement
-generates on entry; Tax Overview generates on first selection. The shared year
-label sits beside its selector. Each tab keeps its PDF for Download, Open in new
-tab, and revisits. Retry refetches only that tab. Changing year or participant
-resets the relevant PDFs. Admins and owners use the whole-ZEV ZIP export.
+**Participant annual documents**
 
-Contract embedding (`GET /api/v1/zev/participants/{pk}/contract-pdf/`) remains
-deferred until a participant detail surface can host the viewer.
+`ReportsPage` mounts [`ParticipantYearDocuments`](../../frontend/src/features/reports/ParticipantYearDocuments.tsx)
+with a labelled `YearPicker`. The tabs fetch delivered copies through the
+inbox (§7.11). The [inbox selection rules](2026-11-participant-document-inbox.md#73-participant-pages-on-the-inbox-phase-6b)
+determine the current copy, available years and Tax Overview visibility.
 
-### 6.3 New endpoint: authenticated PDF download
+Annual Statement opens first. Each tab loads its file on first use or shows
+that none was issued. Panels are keyed by kind, user, ZEV and year. Each
+keeps its `usePdfObjectUrl` state above `AppTabs.Panel`.
+Revisits, Download and Open in new tab reuse the blob. Retry targets the
+failed document. Changing the user, ZEV or year resets the panels.
+Admins, managers and viewers have the [annual ZEV report](2026-09-annual-zev-report.md),
+tax overview and whole-ZEV ZIP export.
 
-`GET /api/v1/invoices/invoices/{id}/pdf/` (``InvoiceViewSet.download_pdf``).
-Returns the stored PDF artifact via ``FileResponse`` (``Content-Type: application/pdf``).
-Permission: ``IsAuthenticated``; scoping is enforced by the invoice's queryset
-(owner/participant only, via ``scope_queryset``). Returns 404 if no ``pdf_file``
-is stored or the user is out of scope; 401 for anonymous.
+The participation contract remains a separate download through
+`GET /api/v1/zev/participants/{pk}/contract-pdf/`. Embedding it is deferred.
 
-See also: ``frontend/src/lib/api/invoices.ts`` ``fetchInvoicePdfBlob()``.
+### 6.3 Authenticated invoice PDF download
 
-`PdfTemplate` CRUD (`GET/PATCH/DELETE` per template name), `valid_from/valid_to` ZEV settings, and `AppSettings.load().date_format_short` (used by both `_build_template_context` and the contract context via `invoices/dates.py:format_date_value`) are unchanged. Template save-time validation and `is_stale` (`default_digest` sha256, migration `invoices/0009`) already shipped and stay as-is.
+`GET /api/v1/invoices/invoices/{id}/pdf/` maps to
+[`InvoiceViewSet.download_pdf`](../../backend/invoices/views.py).
+It requires `IsAuthenticated` and streams `Invoice.pdf_file` as
+`application/pdf` via `FileResponse`. Anonymous requests return 401.
+An empty `pdf_file` or an out-of-scope invoice returns 404. The scoped
+queryset allows admins and callers with view access to the invoice's ZEV.
+`participant_path = None` means a participant link alone grants no access,
+even after sending. Participants download the delivered copy from My documents.
 
 ---
 
@@ -335,29 +314,24 @@ See also: ``frontend/src/lib/api/invoices.ts`` ``fetchInvoicePdfBlob()``.
 
 ### 7.1 Approach
 
-Re-skin in place; no new UI library; one token sweep. Existing contracts from `2026-04-frontend-management-page-design.md` (`.button`, `.badge-*`, `.card`, `.page-stack`, `StatCard`, `ActionMenu`, `FormModal`) are extended, not duplicated. No new MUI outside the two Data Grid pages; dates/comboboxes/overlays = Mantine (`DatePickerInput`, `Popover`, `DatesProvider`).
+Extend the shared [management-page components](2026-04-frontend-management-page-design.md#41-shared-components) and CSS contracts (§4.4). Mantine provides date pickers, comboboxes and overlays. TanStack Table powers the shared `DataTable`.
 
 ### 7.2 Token sweep
 
-**Files first touched (Phase 1):**
-
-- `frontend/src/main.tsx:24-43` — replace sky ramp (`#f0f9ff`→`#0c4a6e`, `primaryShade:6`, `primaryColor:"brand"` sky) with brand ramp derived from tokens (`--brand-deep` base, `--brand-mid` interactive, `--brand-pale` hover). Update sync comment re `fontFamily` (superseded: ADR 0032 sets Inter on screen and in the PDFs, §5).
-- `frontend/src/index.css` — full tokenisation (the rules were later split into topic stylesheets under `frontend/src/styles/`, imported in cascade order from `frontend/src/styles/index.css`, #1016):
-  - `:root` `background: #f8fafc` (`index.css:4`) + `body` radials (`index.css:25-28` sky+green) → `background: var(--app-bg)` (`--surface #f8faf7`).
-  - `.sidebar` `background #0f172a` (`index.css:92`) → `var(--sidebar-bg)` (`--brand-deep #0d2b1d`).
-  - `.eyebrow #38bdf8` (`index.css:186`) → `var(--text-muted)` (`--muted #64748b`) or brand-mid where on-dark needs it; uppercase + `0.08em` only on true section kickers, not every form label.
-  - `.button` sky→green gradient (`index.css:1041` `#0284c7→#16a34a`) → `background: var(--interactive)` flat (with hover `var(--interactive-hover)`); retain `.button-secondary/.button-danger/.button-compact` as semantic but remapped to tokens.
-  - `.card/.table-card/.stat-card` `rgba(255,255,255,0.9)` + `rgba(148,163,184,0.2)` → `var(--surface-card)` + `var(--border-default)`; collapse double border+shadow on section cards.
-  - `.badge-*` remap (`index.css:979-1019` `#e2e8f0`/`#e0f2fe`/`#dcfce7`/`#fee2e2`/`#fef9c3` families) → `--brand-pale`/`--status-*` semantics (filled desaturated, `font-weight:700`, never gold-on-white).
-  - `.page-stack th` / `.raw-metering-*` header treatments → `var(--surface-card)` / `var(--border-default)` / `--brand-deep` dark-header variant only for document-like tables.
-  - Global `:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px }` (covers Mantine + MUI).
-  - Inputs/selects `border #cbd5e1` / `background #fff` → `var(--border-default)` / `var(--surface-card)`; errors stay `#fee2e2/#991b1b` but derived via semantics.
-
-A `rg --pcre2 '#[0-9a-fA-F]{3,8}\b' frontend/src` inventory is committed as a Phase 0 grep table in this spec's PR description, mapping each hex → semantic (not as a repo file). `stylelint` (next) prevents new hexes from Phase 1 onward.
+The [original redesign](https://github.com/splattner/openzev/commit/a26a27ac82be3d6fe5afa607c1b94b9547b50e6c)
+replaced the sky theme, gradients and slate sidebar with generated tokens.
+Today `styles/index.css` loads the token layer before base, layout and
+component styles. The page uses `--app-bg`, the sidebar a forest gradient
+through `--sidebar-bg` (§15.2) and primary buttons `--brand-deep`. See §5.3
+for keyboard focus.
 
 ### 7.3 Typography
 
-- One typeface (ADR 0032): the app sets `var(--font-sans)` (`'Inter Variable'`, loaded from `@fontsource-variable/inter/opsz.css` so display sizes use Inter's optical-size axis); every document sets `var(--font-print)` (Inter, installed in the backend images as Debian `fonts-inter`, falling back to the former Helvetica/Arial chain). The Swiss QR payment part keeps its standard's fonts (Liberation Sans via `qrbill`).
+The app loads Inter Variable with optical sizing from
+`@fontsource-variable/inter/opsz.css` (`--font-sans`). Documents use
+Inter from Debian's `fonts-inter` (`--font-print`). The Swiss QR payment
+section keeps Liberation Sans via `qrbill` (§15.1).
+
 | Role | Size | Treatment |
 |---|---|---|
 | Page title | `--font-size-28`, `--font-size-24` at ≤640px | 700, `-0.025em` tracking, `--text-heading` |
@@ -380,9 +354,16 @@ A `rg --pcre2 '#[0-9a-fA-F]{3,8}\b' frontend/src` inventory is committed as a Ph
 
 ### 7.4 Tables
 
-- Plain tables (`.page-stack table`) + the shared `frontend/src/components/DataTable.tsx` (TanStack) styled by the `.data-table` CSS contract (sticky header, `td.numeric`, hover). The planned bridging module `frontend/src/lib/dataGridTheme.ts` was never needed — MUI was retired in one sweep rather than re-themed first.
+Plain tables (`.page-stack table`) and `frontend/src/components/DataTable.tsx`
+(TanStack Table) share the rules in `table.css`.
+
 - **Header:** sticky cells on a `--brand-deep` band, with matching bottom border and white uppercase labels (`--font-size-11 / 650 / 0.05em`). Sort buttons inherit the label styling and use a white focus ring on dark headers. Document line-item tables and `.participant-table` use the same band; the raw metering grid keeps its light header. Fractional-pixel seam handling lives in `table.css`.
-- **Rows:** `44px` (`2.75rem`) at `--font-size-14`, `--border-default` separators except under the last row, hover and keyboard focus within a row use `--surface`, selection `--brand-pale`. Quantities and money align right with tabular numerals. DataTable cells have `0.75rem` horizontal padding; `td code` identifiers do not wrap. Optional zebra rows use `--zebra`.
+- **Rows:** `2.75rem` (44px), `--font-size-14`, `--border-default` separators
+  except under the last row. Hover and keyboard focus within a row use
+  `--surface`. The participant table
+  also uses `--surface` for selection with a 3px `--brand-mid` inset on the
+  first cell. Right-align quantities and money with tabular numerals.
+  DataTable uses `0.75rem` horizontal cell padding and keeps `td code` on one line.
 - **Sheet alignment:** tables meet the sheet's sides, and its top/bottom edges when they open/close the sheet. Outer-cell text aligns with sheet headings. Corners match the sheet at its outer edges and remain square within it. A nested final table opts into bottom alignment with `.sheet-table-body`; do not infer that intent from an unclassed wrapper. Document scrollbars meet the panel's bottom above the hidden phone cards. The margin and corner rules live in `sheet.css` and `DocumentCards.css`.
 - **Scrolling:** wide tables stay inside `.table-scroll`. Its height is bounded; headers stick within that scrollport, while page scrolling moves the panel as a whole. ZEV, account, VAT and feature lists use this shared wrapper.
 - **Cards and sorting:** follow the approved [responsive-table contract](2026-04-frontend-management-page-design.md#72-information-architecture-rules), including category-only tariff headings, retained order and focus recovery. Card dividers still span the sheet; content keeps the sheet inset.
@@ -390,25 +371,43 @@ A `rg --pcre2 '#[0-9a-fA-F]{3,8}\b' frontend/src` inventory is committed as a Ph
 
 ### 7.5 Cards and chrome
 
-- KPI cards: `StatCard` (`frontend/src/components/StatCard.tsx`) mirrors the documents' `.kpi-card` — uppercase kicker label (`.stat-label`, hyphenated), the figure with its unit set apart (`.stat-figure` + `.stat-unit`: the caller passes the figure as `value` and the unit as `unit`, set after it, or `currency`, set before it, joined by a no-break space; `value={null}` shows a dash without the unit). A figure never wraps (`white-space: nowrap`); a string value with neither unit nor currency (a date and time, a label) is `.stat-figure--text` and wraps (`overflow-wrap: anywhere`), optional hint, and an optional `info` note (a small info mark beside the label that shows the text in a bubble on hover, keyboard focus and tap; `.stat-info*`; never the only route to what a figure means, UI patterns §10.3 rule 8; not on a pressable tile) — one dark accent variant max per view (`stat-card--accent` `var(--brand-deep)`/`--brand-accent` on dark). `.stat-grid` is `repeat(auto-fill, minmax(min(100%, 150px), 1fr))` (`.stat-grid--wide`: 220px): `auto-fill` keeps the empty columns, so a tile is as wide as in a full row and one or two tiles do not stretch over the card, while a narrow screen still shares the row from the minimum up. In `.stat-grid`, `.kpi-row` and `.grid`, tiles are subgrids spanning three rows, so label, figure and hint align across a row; the value line is the size container and figures scale with `clamp(1.125rem, 16cqi, 1.625rem)` (the tile itself cannot be a container: layout containment disables subgrid). The accent tile is flat `var(--brand-deep)`, like the documents' dark cards: the PDF's `.kpi-card--accent`, the invoice `.amount-card` and the contract `.tariff-card` carry no gradient, glow or shadow, because transparency prints unevenly (WeasyPrint draws a blurred `box-shadow` in tiles that leave hairline seams).
-- Interactive `StatCard` severity filters use value tones, a selection outline
-  and the shared focus ring. Hover adds `--shadow-raised` to unselected buttons without moving them. Labels, values and hints remain phrasing content
-  inside the native button; `aria-pressed` always exposes the toggle state.
-- Login (`frontend/src/pages/LoginPage.tsx`) places the sign-in or MFA form
-  beside the logo, optional registration action and decorative solar village.
-  Recovery sits beside the password label. Tab moves from email to password
-  to recovery. At 45rem and below the logo moves above the form and the
-  lower panel appears only when registration is enabled. Forced colours hide
-  the illustration. The footer follows the sheet in document flow.
-- Verification, password recovery, email change, OAuth callback, sign-in links
-  and participant onboarding share a centred `.card.verify-card` inside `main`.
-  Titled steps use one 24px `h1`. Pending link and callback messages use
-  `role="status"`. When a link resolves in place, focus the next heading or
-  MFA input unless an alert announces the error.
+[`StatCard`](../../frontend/src/components/StatCard.tsx) mirrors a PDF
+`.kpi-card`. The uppercase label hyphenates. The figure and optional hint
+align across a row.
+
+- **Value** — Put `currency` before the figure and `unit` after it, separated
+  by nonbreaking spaces. A null value shows a dash alone. Only strings
+  without either affix wrap (`.stat-figure--text`).
+- **Interaction** — A static tile can show supplementary `info` on hover,
+  focus or tap. With `onPress`, use a native button with `aria-pressed`,
+  inline content, a selection outline and the shared focus ring. Hover adds
+  `--shadow-raised` to unselected buttons without moving them. Omit the
+  info button.
+- **Emphasis** — Use at most one flat forest `accent` tile per view, with
+  white figures and `--brand-accent` labels. It excludes `tone` and `flat`.
+  Severity tones colour the value. The PDF accent, invoice amount and
+  contract tariff cards avoid gradients and shadows to prevent print seams.
+- **Layout** — `.stat-grid` uses `repeat(auto-fill, minmax(min(100%, 150px), 1fr))`
+  (220px for `.stat-grid--wide`). In `.stat-grid`, `.kpi-row` and `.grid`,
+  each tile spans three subgrid rows. The value line is the size container
+  for `clamp(1.125rem, 16cqi, 1.625rem)`.
+
+`LoginPage` places the sign-in or MFA form beside the logo, optional
+registration action and decorative solar village. Recovery sits beside the
+password label. Tab moves from email to password to recovery. At 45rem and
+below the logo moves above the form and the lower panel appears only when
+registration is enabled. Forced colours hide the illustration. The footer
+follows the sheet in document flow.
+
+Verification, password recovery, email change, OAuth callback, sign-in links
+and participant onboarding share a centred `.card.verify-card` inside `main`.
+Titled steps use one 24px `h1`. Pending link and callback messages use
+`role="status"`. When a link resolves in place, focus the next heading or
+MFA input unless an alert announces the error.
 
 ### 7.6 Date pickers
 
-Standardise on Mantine (`DatePickerInput` + `DatesProvider`). In Phase 2, cut over the five existing `@mui/x-date-pickers:DatePicker` call sites (`ZevGeneralSettingsFields`, `AdminVatSettingsPage`, `TariffFormModal`, `MeteringAssignmentFormModal`, `TariffVersionModal`) to Mantine `DatePickerInput`; reduce `DateLocaleProvider` to its Mantine `DatesProvider` half (drop `LocalizationProvider`, `AdapterDayjs`, and the MUI `localeText` maps); and remove the `@mui/x-date-pickers` dependency — one date-picker system instead of two, net dependency reduction. This is a data-contract migration, not a cosmetic swap: every picker must keep submitting and displaying the same plain civil dates in the existing format (ADR 0007 UTC-storage/civil-display) with no `Date`-object round-trip that shifts timezones; per-picker tests assert the submitted format is unchanged.
+`CivilDateInput` wraps Mantine's `DatePickerInput` and passes plain `YYYY-MM-DD` dates without a JavaScript `Date` round trip. `DateLocaleProvider` passes the active language to Mantine's `DatesProvider`. The five original conversions are listed in §10. See [ADR 0026](../adr/0026-swiss-civil-time-for-billing.md) for civil dates.
 
 ### 7.7 PdfPreview component and object-URL lifecycle
 
@@ -425,25 +424,41 @@ interface PdfPreviewProps {
 ```
 
 - `PdfPreview` renders an object-URL iframe in `.pdf-frame`. With `actions`, Download and Open in new tab appear above it; otherwise Open stays below. The caller owns fetching and URL cleanup.
-- `usePdfObjectUrl(fetcher, enabled)` returns `{url, blob, loading, error}`. It rejects declared non-PDF types, clears stale state when the fetcher changes, aborts superseded browser requests, and revokes URLs on replacement, disable, or unmount. `AdminPdfTemplatesPage` retains its separate debounce and last-successful-frame behavior.
+- `usePdfObjectUrl(fetcher, enabled)` returns `{url, blob, loading, error}`. It rejects declared non-PDF types, clears stale state when the fetcher changes, aborts superseded browser requests, and revokes URLs on replacement, disable, or unmount.
 - `openInNewTabFetcher` supplies a fresh or cached blob. `PdfPreview` reserves the tab during the click, then navigates it to a separate object URL, revoked after 60 seconds. A failed fetch falls back to `src`.
 
-### 7.8 Code-only mockups (Phase 0 gate — dropped in practice)
+**Editor**
 
-The planned dev-only mockup routes `frontend/src/pages/design/PreviewDashboard.tsx` / `PreviewInvoiceDetail.tsx` / `PreviewCrudPage.tsx` were never created: the token sweep went straight onto the live pages, and the regenerated user-guide screenshots (Phase 4) served as the acceptance artefacts instead. The remaining Phase 0 references in this spec read as history, not inventory.
+[`AdminPdfTemplatesPage`](../../frontend/src/pages/AdminPdfTemplatesPage.tsx)
+uses `previewPdfTemplateBlob(content, templateType, signal?)` (§7.11).
+The first nonblank preview renders immediately. Later automatic renders
+wait 700 ms and run only in PDF preview mode. Editing and viewing source
+make no preview requests. Source shows the draft as escaped text in a
+`<pre>`. A manual render button uses the same `renderPreview` callback.
+
+Each request aborts its predecessor and increments a revision counter.
+Only the latest response can replace the frame. Errors recheck cancellation
+and revision after decoding the response blob. During a refresh the last
+successful PDF stays visible with a rendering indicator. The editor revokes
+the previous object URL ten seconds after replacement. On unmount it aborts
+pending work and revokes the active URL.
+
+### 7.8 Visual review
+
+Review the working pages with the [guide screenshots](../../frontend/screenshots/README.md).
+The planned mockup routes never shipped (§14).
 
 ### 7.9 Routes and query keys
 
-| Page | File | Route | Query key | Mutation |
+| Page | File | Route | Query key | Behaviour and mutations |
 |---|---|---|---|---|
-| Dashboard | `frontend/src/pages/DashboardPage.tsx`; role bodies in `frontend/src/features/dashboard/`; cards in `frontend/src/components/dashboard/` | manager `/dashboard` (Energy balance) + participant `/` | `queryKeys.metering.dashboardSummary({…})` + `queryKeys.metering.hourlyProfile(…)`; participant also `queryKeys.invoices.mine()` | none — read-only; layout in [Dashboard](#dashboard) below |
+| Dashboard | `frontend/src/pages/DashboardPage.tsx` with role views in `frontend/src/features/dashboard/` and cards in `frontend/src/components/dashboard/` | `/dashboard` for active roles (Energy balance for ZEV roles), also `/` for participants | `queryKeys.metering.dashboardSummary({…})` and `queryKeys.metering.hourlyProfile(…)` | Read-only. See [Dashboard](#dashboard). |
 | [Analysis](2026-12-analysis-page.md) | `frontend/src/features/analysis/AnalysisPanel.tsx` inside `DashboardViews` | `?tab=analysis` on Energy balance or Dashboard | `queryKeys.metering.analysis(zevId, …)` per scope, period and granularity | Read-only comparisons, recorded ZEV feed-in or personal source mix, heatmap and monthly trend |
-| Reports | `frontend/src/pages/ReportsPage.tsx` + `frontend/src/features/reports/ParticipantYearDocuments.tsx` | `/reports` (participant branch also served at `/me/statement`) | none (manager mutation + local `usePdfObjectUrl` state) | `downloadAnnualStatement({year, zev_id?}, signal?)` behind the participant Annual Statement tab; `downloadFinancialSummary({year, zev_id?}, signal?)` — management requests use the selected ZEV; participant tabs supply it when there are multiple community entries. ScopeGuard gates the management content. Managers get the annual ZEV report (`AnnualReportSection`, spec `2026-09-annual-zev-report.md`), then an **Annual documents** grid with the tax-overview mutation card and the whole-ZEV ZIP card (`AnnualStatementsExportCard`; `/billing/statements` redirects here); participants get the document tabs (shared year selector above, per-document description + Download/new-tab row above one full-width viewer). Each tab's hook sits above its `Tabs.Panel` so inactive documents keep their state; panels are keyed by document/user/year, the feature by user id, and the fetcher identity changes with year, document descriptor, or retry attempt. |
-| Participant statement | `frontend/src/pages/ReportsPage.tsx` + `frontend/src/features/reports/ParticipantYearDocuments.tsx` | `/me/statement` (participant-only canonical host; `/reports` serves all three roles) | none (local `usePdfObjectUrl` state per document) | Statement generates on entry, tax overview on first selection; revisits, Download, and Open-in-new-tab reuse the loaded blob; per-document Retry; year change preserves the tab and fetches only the active document; user change/unmount disposes all participant document state. |
+| Reports | `frontend/src/pages/ReportsPage.tsx` | `/reports` (`/billing/statements` redirects here) | `queryKeys.invoices.annualReport(zevId, year)` and `['annualStatementExport', 'latest', zevId, year]` for the ZEV view | `ScopeGuard` wraps both views. The ZEV view shows `AnnualReportSection`, the `downloadFinancialSummary` card and `AnnualStatementsExportCard`. The year selector is disabled during the tax download or while the ZIP job is queued or running. |
+| Participant statement | `frontend/src/features/reports/ParticipantYearDocuments.tsx` in `ReportsPage` | `/me/statement` and the participant view of `/reports` | `queryKeys.inbox.list('mine', { kinds: ['annual_statement', 'financial_summary'] })` | Read-only. The selected year and community determine which delivered documents the tabs display (§6.2). |
 | Invoices list | `frontend/src/pages/InvoicesPage.tsx` (`InvoicesContent` shared with Billing hub) | `/billing/invoices` | `queryKeys.invoices.periodOverview(...)` = `['invoices', 'period-overview', zevId, periodStart, periodEnd]` (`lib/api/queryKeys.ts`) | `generate/approve-all/send-all` invalidates period-overview |
-| Invoice detail | `frontend/src/pages/InvoiceDetailPage.tsx` | `/billing/invoices/:invoiceId` (`AppRoutes.tsx:242`) | `queryKeys.invoices.detail(invoiceId)` = `['invoices', 'detail', invoiceId]` (`queryKeys.ts:48`) | `generate-pdf` → refresh `pdf_url`; `fetchInvoicePdfBlob` → `usePdfObjectUrl` → `PdfPreview` object URL |
-| Template editor | `frontend/src/pages/AdminPdfTemplatesPage.tsx` | `/admin/pdf-templates` | `queryKeys.admin.invoicePdfTemplate()` / `.contractPdfTemplate()` / `.annualStatementPdfTemplate()` = `['admin', 'pdf-template', <type>]` (`queryKeys.ts`) | `previewPdfTemplateBlob` debounced → object URL |
-| Participants etc. | existing | existing | existing | existing — re-skin only |
+| Invoice detail | `frontend/src/pages/InvoiceDetailPage.tsx` | `/billing/invoices/:invoiceId` | `queryKeys.invoices.detail(invoiceId)` = `['invoices', 'detail', invoiceId]` | `generate-pdf` → refresh `pdf_url`. `fetchInvoicePdfBlob` → `usePdfObjectUrl` → `PdfPreview`. |
+| Template editor | `frontend/src/pages/AdminPdfTemplatesPage.tsx` | `/admin/templates/pdf` (alias `/admin/pdf-templates`) | `queryKeys.admin.invoicePdfTemplate()`, `.contractPdfTemplate()`, `.annualStatementPdfTemplate()`, `.creditNotePdfTemplate()` → `['admin', 'pdf-template', key]` with `invoice`, `contract`, `annual-statement`, `credit-note` respectively | `previewPdfTemplateBlob` → object URL (§6.1) |
 
 Dashboard, Metering and invoice period URL state share `useBillingPeriodParams`
 (consumer policies are documented in the management-page reference §4.1).
@@ -465,158 +480,114 @@ list.
 
 #### Dashboard
 
-`DashboardPage` owns the header and the billing period (above). Its interval is
-the selected ZEV record's `billing_interval`, else the selected membership's
-`zev_billing_interval`. Without either interval, the selector and analytics
-requests wait; invoice loading remains independent. Inside a
-`ScopeGuard` with the `kpiRow` skeleton, it renders `ManagementDashboardBody` for
-ZEV-scoped roles or `ParticipantDashboardBody` for participants. Both bodies use
-`DashboardViews` with `AppTabs` for Balance (Overview for participants) and
-[Analysis](2026-12-analysis-page.md). Both tabs share one `PeriodSelector` and
-the manager's participant filter. Two choices use a visible `ChoiceFilter` radio
-group. Analysis swaps resolution for a comparison filter and uses the descriptions
-`pages.analysis.community` and `pages.analysis.personal` respectively.
-The following describes the default tab. Each body
-starts with the period selector and a resolution select (hour / day / month,
-default day) and shows a retryable notice when the summary fails. Summary KPIs
-and charts depend on the summary query. Hourly profiles and participant invoices
-render independently of summary loading or failure; manager profiles require a
-participant selection. Both bodies use `HourlyProfileSection` in
-`frontend/src/components/dashboard/` for profile loading, errors and retry.
-Profile loading uses a card skeleton and a live status.
-Profile Retry refetches only the profile and retains keyboard focus in its
-section. Failed refreshes keep cached data visible with a refresh-specific
-notice. Empty/null profiles are hidden. The page is read-only: report exports
-live on Reports; participant invoice PDF actions remain on the dashboard.
+`DashboardPage` is read-only. The period selector and analytics wait for
+the selected ZEV's `billing_interval` or the membership's `zev_billing_interval`.
+`ScopeGuard` shows a KPI skeleton while resolving the role. The header
+names the selected community and identifies viewers.
 
-The balance, consumption split and hourly profile charts fit the kWh axis to
-its labels (`width="auto"`) and disable alphabetical legend sorting
-(`itemSorter={null}`). Balance and consumption split favour the first and last
-dates with a 12 px minimum tick gap.
+[`DashboardViews`](../../frontend/src/features/dashboard/DashboardViews.tsx)
+shares the period and any participant filter between the default tab and
+[Analysis](2026-12-analysis-page.md). Analysis replaces the hour, day
+(default) or month resolution selector with a comparison filter.
 
-- **Header.** The title is the Energy balance title for ZEV-scoped roles and the
-  dashboard title for participants. The description is
-  `pages.energyBalancePage.description` for ZEV-scoped roles and
-  `dashboard.participantDescription` for participants. The eyebrow is the scope line,
-  `selectedCommunityName` (`frontend/src/lib/membership.ts`): the readable ZEV
-  record's name, else the selected switcher entry's name, for every role;
-  blank when no community is selected. Viewers get the `nav.relation.viewer`
-  note after it (`useScopeNote()` → `PageHeader` `scopeNote`). The
-  participant body's energy-flow card takes the same name.
-- **Manager body.** A participant filter (default all participants) sits next
-  to the resolution select. Selection resets on community changes. The selected
-  participant remains named in the filter and profile when summary data is
-  unavailable. Other participant options come from the summary. Cards, in order:
-  1. KPI row: five `StatCard`s from `zev_totals`, ZEV-wide whatever the
-     participant filter: self-consumption rate (accent; (produced − exported) ÷
-     produced, with both kWh as hint), produced, consumed, imported from grid,
-     exported to grid. A muted note follows when the ZEV has behind-meter
-     generation.
-  2. `EnergyFlowCard` (when there are participant stats), highlighting the
-     selected participant.
-  3. `BalanceChart`, on the filtered timeline: production first, then
-     consumption, in the energy flow's left-to-right order. The production
-     chart stacks used-locally over exported, with the self-consumption-rate
-     line on a right-hand 0–100 % axis. The consumption chart stacks from-ZEV
-     (consumed − imported) over from-grid kWh, with the same kind of axis
-     carrying the `from_zev_rate` line (locally consumed ÷ consumed; empty
-     when the selected participant has behind-meter generation).
-  4. `ParticipantTableCard` (sortable raw-value headers, with row selection retained): consumption, production/export, from ZEV, from
-     grid and from-ZEV % per participant (reported gross-energy rates for
-     behind-meter participants, or — when withheld). Under each positive metered
-     consumption value, a decorative bar (`aria-hidden`) shows ZEV and grid kWh
-     scaled to the largest consumer across all pages. The colour key follows
-     the table only when there is consumption.
-     A row click sets the participant filter, the name button makes that
-     keyboard-reachable, and the table scrolls with a sticky header and name
-     column. It uses `DataTable` with 100 rows per page and sort controls for
-     at least two rows. Names use locale-aware natural ordering; energy values
-     and the displayed from-ZEV share sort numerically, descending on the first
-     click, with withheld rates last. Selection is identified
-     by `participant_id` across sorting and pagination.
-  5. `HourlyProfileCard`, only when a participant is selected and the profile
-     has data (the hourly-profile query runs only with a selection).
-- **Participant body.** No participant filter; the summary and hourly-profile
-  requests pass the ZEV only when the account has several communities. Cards, in
-  order:
-  1. Four `StatCard`s: consumed from ZEV, imported from grid, total consumption,
-     and the from-ZEV share `consumed_from_zev_kwh / total_consumed_kwh` (— with
-     a behind-meter hint when the participant has behind-meter generation). The
-     same behind-meter ZEV note follows. Cards and the consumption timeline
-     include personal readings and weighted community shares.
-  2. `EnergyFlowCard` (shown only when the summary carries
-     `current_participant_id`), combining consumption rows for all live
-     participant records in `user.memberships` into one node. It uses the
-     participant name for one consuming row and the total-consumption label
-     for several; its total matches the cards and timeline. If membership IDs
-     are unavailable, it highlights `current_participant_id` instead.
-     Zero-consumption records have no consumption node; if none of the
-     account's records consume, consuming records appear as Others.
-  3. `ConsumptionSplitCard`: stacked from-ZEV / from-grid kWh bars plus a
-     right-hand 0–100 % axis with the `from_zev_rate` line.
-  4. `HourlyProfileCard` when the profile has data.
-  There is no invoice list on the participant dashboard (removed with the document inbox, #862): *My documents* is the place for invoices, so the dashboard keeps to energy.
-Invoice actions, email retries and admin deletion invalidate the shared cache.
+- [`ManagementDashboardBody`](../../frontend/src/features/dashboard/ManagementDashboardBody.tsx)
+  shows Energy balance. The five KPIs always cover the whole ZEV. Selecting
+  a participant highlights their flow, filters the balance timeline and
+  enables the hourly profile. The filter defaults to everyone and resets
+  when the community changes. The participant table supports keyboard
+  selection by name and preserves selection across sorting and pagination.
+- [`ParticipantDashboardBody`](../../frontend/src/features/dashboard/ParticipantDashboardBody.tsx)
+  shows Overview without a participant filter. Personal readings and weighted
+  community shares feed the four consumption KPIs and `ConsumptionSplitCard`.
+  Behind-meter generation replaces the from-ZEV percentage with a dash and
+  a hint. `EnergyFlowCard` groups the account's consuming participations.
+  Summary and profile requests specify a ZEV only for multi-community accounts.
+
+Both views offer a retry when the summary fails. `HourlyProfileSection`
+loads independently, hides empty results and retains cached data on refresh
+failure. Retry refetches only the profile and keeps focus in the section.
 
 ### 7.10 TypeScript types
 
-No new API response shape besides the `output` param and the authenticated ``GET …/pdf/`` blob endpoint (see §6.3). The existing `frontend/src/types/api.ts` types `PdfTemplateResponse` (`template_name`, `content`, `is_customized`, `is_stale`, `detail?`) and `InvoiceSerializer.pdf_url` are unchanged. `PdfPreviewProps` (above) lives in `frontend/src/components/PdfPreview.tsx`, not in `types/api.ts`.
+In `frontend/src/types/api.ts`, `PdfTemplateResponse` includes `template_name: string`, `content: string`, `is_customized: boolean`, `is_stale?: boolean`, `detail?: string` and `fields: TemplateFieldGroup[]`. `PdfTemplateMutationResponse` omits `fields` and requires `detail`. The editor retains the field catalog across mutations. `PdfPreviewProps` lives in `frontend/src/components/PdfPreview.tsx` (§7.7).
 
 ### 7.11 API client
 
-**File:** `frontend/src/lib/api/invoices.ts`
+The [invoice client](../../frontend/src/lib/api/invoices.ts) and [inbox client](../../frontend/src/lib/api/inbox.ts) use paths relative to `/api/v1`.
 
-| Function | Method | Endpoint | Change |
+| Function | Method | Endpoint | Behaviour |
 |---|---|---|---|
-| `previewPdfTemplateBlob(content, templateType, signal?)` | POST | `/invoices/invoices/preview-pdf-template/` | Posts `output:"pdf"` in the body with `responseType:"blob"` + `Accept: application/pdf`; the endpoint itself also accepts `output:"html"` (JSON `{html}`) and `?output=pdf` |
-| `fetchInvoicePdfBlob(invoiceId, signal?)` | GET | ``/invoices/invoices/{id}/pdf/`` | Authenticated blob fetch via axios client (auth + 401 refresh); replaces same-origin ``/media/`` fetches that break when ``DEBUG=False`` drops ``static()`` media serving; the signal aborts superseded preview fetches |
-| `generateInvoicePdf(id)` | POST | `/invoices/invoices/{id}/generate-pdf/` | reused by detail page when `pdf_url` is null |
-| `downloadAnnualStatement({year, participant_id?, zev_id?}, signal?)` | GET | `/invoices/invoices/annual-statement/` | Returns the generated PDF blob. The participant Annual Statement tab loads it on entry and reuses it for Download/Open; the function never triggers a browser download itself. |
-| `downloadFinancialSummary({year, zev_id?, participant_id?}, signal?)` | GET | `/invoices/invoices/financial-summary/` | Returns the generated PDF blob. The participant Tax Overview tab loads it on first selection the same way; the manager card saves it via `downloadBlob`. |
+| `previewPdfTemplateBlob(content, templateType, signal?)` | POST | `/invoices/invoices/preview-pdf-template/` | Sends `output: "pdf"`, requests a blob with `Accept: application/pdf` (§6.1). |
+| `fetchInvoicePdfBlob(invoiceId, signal?)` | GET | `/invoices/invoices/{id}/pdf/` | Authenticated blob. The signal cancels superseded requests. |
+| `generateInvoicePdf(invoiceId)` | POST | `/invoices/invoices/{id}/generate-pdf/` | Used when `pdf_url` is null. |
+| `downloadAnnualStatement({year, participant_id?, zev_id?}, signal?)` | GET | `/invoices/invoices/annual-statement/` | Live PDF for callers with ZEV view access. Pass `{year, participant_id, zev_id}`. The client marks both IDs optional, but omitting either returns 400 for management callers. |
+| `downloadFinancialSummary({year, zev_id?, participant_id?}, signal?)` | GET | `/invoices/invoices/financial-summary/` | The management card sends the required `year` and `zev_id` and saves the PDF via `downloadBlob`. Without `participant_id`, the server tries the caller’s participation, then the year-end issuer’s, and returns 400 if neither exists. |
+| `listInboxDocuments(filters = {})` | GET | `/inbox/documents/` | Fetches all pages with `kind=annual_statement,financial_summary` for the participant tabs. |
+| `downloadInboxDocument(id, signal?)` | GET | `/inbox/documents/{id}/file/` | Returns the delivered PDF as a blob. |
 
 ---
 
 ## 8. Shared PDF design language (binding reference)
 
-This is the anchor the UI shares, not a spec to copy verbatim (see §5.1). The PDF tokens and anatomy already shipped in `2026-08-contract-pdf-redesign.md`; this spec makes the UI stay in family with them.
+The [contract PDF spec](2026-08-contract-pdf-redesign.md) describes print
+layout. See [`primitives`](../../design/tokens.json) for the colour values.
+Each screen alias below resolves to `var(--primitive-name)` (§4.1).
+The ten forest shades appear in Mantine order, lightest first. Chart
+colours are defined separately (§4.3).
 
-**Source of tokens:** `design/tokens.json` (SSOT). The PDF side consumes the generated `backend/templates/pdf/_tokens.css` (included by `shared_pdf_base.html`), the chart palette via `backend/invoices/generated_chart_tokens.py`; the UI side via `frontend/src/styles/tokens.css` and `lib/chartTokens.ts` — all five outputs come from `scripts/generate-tokens.mjs`.
+| Primitive | PDF use | Screen alias or use |
+|---|---|---|
+| `--brand-pale` | Status fills | `--sidebar-active`, badges |
+| `--brand-light` | Labels and units on dark amount and KPI cards | Mantine shade 1 |
+| `--brand-glow` | Categories and totals | Notice and badge borders |
+| `--brand-muted` | Grid cost comparison and dark KPI hints | Mantine shade 3 |
+| `--brand-accent` | Labels on dark tiles | `--sidebar-text`, secondary text on accent tiles, hover borders on secondary buttons and interactive tiles |
+| `--brand-step-5` | — | Mantine shade 5 |
+| `--brand-mid` | Header rule and labels | `--interactive`, `--focus-ring`, `--accent-rule`, `--sidebar-line`, `--sidebar-hover` |
+| `--brand` | — | `--interactive-hover`, sidebar gradient bottom |
+| `--brand-deep` | Headings, table headers and dark tiles | `--text-heading`, `--sidebar-bg`, primary buttons |
+| `--brand-ink` | — | Dialog scrim, sidebar gradient top and text on gold |
+| `--gold` | Savings amount and bar | Decorative rules, tinted fills and display text on dark (§5.2) |
+| `--ink` | Primary text | `--text-primary` |
+| `--ink-soft` | Table text, shared captions and running headers and footers | `--text-body` |
+| `--muted` | Fact captions, chart descriptions, units and notes | `--text-muted` |
+| `--line` | Borders | `--border-default` |
+| `--line-subtle` | Fine separators | `--border-subtle` |
+| `--line-strong` | — | `--border-strong` |
+| `--white` | Text on dark backgrounds | `--surface-card` |
+| `--surface` | Figure tiles | Row hover |
+| `--canvas` | — | `--app-bg` |
+| `--zebra` | Alternating rows | `--surface-sunken` |
+| `--chart-surface` | Chart background | — |
+| `--subtotal-color` | Subtotal text | — |
 
-**Primitives (verbatim, the only allowed hex literals; core subset shown — the full committed set, including `--white`, `--brand-ink`, `--neutral-100`, the `--info/--success/--danger/--warning/--violet` badge fills and their text pairs, lives in `design/tokens.json` → `backend/templates/pdf/_tokens.css`):**
+The status palette uses neutral, info, success, danger, warning and violet
+shades. `--status-neutral` maps to `--neutral-100` and `--status-danger`
+to `--danger-100` for public invoice cancellation. See §15.3 for badges.
 
-| Token | Hex | Role (PDF) | UI role |
-|---|---|---|---|
-| `--ink` | `#0f172a` | primary text | `--text-primary` (already matches UI `:root` `color` `index.css:3`) |
-| `--ink-soft` | `#334155` | table text, shared captions and running headers/footers | `--text-body` |
-| `--muted` | `#64748b` | fact captions, chart descriptions, units and notes | `--text-muted` |
-| `--line` | `#e2e8f0` | borders, row seps | `--border-default` |
-| `--line-subtle` | `#f1f5f9` | subtle seps | `--border-subtle` |
-| `--surface` | `#f8faf7` | warm paper | row hover, sunken panels inside sheets |
-| `--canvas` | `#f2f5f0` | screen-only page tone | `--app-bg` (replaces `#f8fafc` + sky radials) |
-| `--brand` | `#143828` | forest mid-dark | `--interactive-hover` |
-| `--brand-deep` | `#0d2b1d` | darkest forest | dark table headers, accent tiles, headings |
-| `--brand-mid` | `#1f5c3a` | interactive green | `--interactive`, `--focus-ring`, selection accent |
-| `--brand-pale` | `#e8f0ec` | pale fill | `--sidebar-active`, pill/selected-row bg |
-| `--brand-glow` | `#d4e0d7` | stronger pale | category panels |
-| `--gold` | `#bfa05a` | single decorative accent | decorative rules, tinted fills and display text on dark (§5.2) |
-| `--brand-accent` | `#9ec3ac` | sage | secondary text on dark, hover borders on secondary buttons and interactive tiles |
-| `--brand-light` | `#d6ead9` | labels on dark amount and KPI cards | chart fills |
-| `--brand-muted` | `#c8dccf` | grid cost comparison and dark KPI hint | chart fills |
-| `--zebra` | `#f3f6f2` | zebra rows | zebra rows (docs keep; UI optional) |
-| `--chart-surface` | `#fbfcfb` | chart card bg | chart card bg |
-| `--subtotal-color` | `#24352c` | subtotal text | totals text |
+### Document layout
 
-**Document anatomy (shared by every document; mirrored on screen where it carries meaning — ADR 0032):**
+The invoice, credit note, contract, tariff overview, annual statement and
+tax overview defaults include [`shared_pdf_base.html`](../../backend/templates/pdf/shared_pdf_base.html).
 
-`pdf/shared_pdf_base.html` is included by every default document template — invoice, contract, tariff overview, and (since §15) the annual statement and the tax overview (financial summary). Its sections:
+- **Base** — `_tokens.css`, 9.5pt `var(--font-print)` body text, `.eyebrow`
+  and `.visually-hidden`.
+- **First page** — `.document-header` has a hairline and a 40mm
+  `--brand-mid` rule. The issuer column uses `flex: 1 1 auto` and a block
+  `.brand-row` so long names wrap only after using the space left by the
+  document label, number and status. The number has a light prefix and
+  bold suffix. `.doc-summary` places `.recipient-block` opposite right-aligned
+  `.facts`. The invoice uses `.invoice-summary` with an `.amount-card`.
+- **Running headers and footers** — Each template positions `.page-meta`
+  in its `@page` margins and supplies its own page numbering.
+- **Components** — `.page-heading`, `.page-intro`, `.kpi-row` and `.kpi-card`
+  with label, figure, unit and hint (§7.5), `.chart-section` with a top
+  rule and forest heading, `.doc-table` with a dark header, zebra rows and
+  right-aligned figures, and `.summary-box` with a grand total and
+  `.summary-note`.
 
-1. Tokens & base — `_tokens.css`, `body { font-family: var(--font-print); font-size: 9.5pt }`.
-2. Utilities — `.eyebrow`, `.visually-hidden`.
-3. Document header (page 1) — `.document-header` flex + hairline + `brand-mid` 40mm rule (`::after`), `.brand-row`/`.company-name`/`.company-address` (the issuer's name stands alone and wraps when long; the `.facts` values wrap too). The issuer column (`.document-header > div:first-child`, `flex: 1 1 auto`) takes all the width the document number leaves, and `.brand-row` is a plain block: sized to its own max-content, WeasyPrint makes a name with negative letter-spacing ~0.1mm too narrow for itself and breaks it with half the header empty, `.document-label`/`.document-number` (light prefix, bold suffix)/`.document-status`. On screen the same rule closes `PageHeader` and dialog headers. Then the summary band: `.doc-summary` (flex), `.recipient-block` (`.eyebrow` in brand-mid, `.recipient-name`, `.recipient-address`, `.recipient-email`) and `.facts` (`.facts .fact dt/dd`, right-aligned; scoped so the contract's own `.facts-grid .fact` keeps its layout). The invoice keeps `.invoice-summary` as its band container (layout tests measure `recipient-block`, `facts`, `amount-card`).
-4. Page furniture — `.page-meta` running header/footer (`position: running(footer-meta)` + `@page @bottom-center {content: element(footer-meta)}`). PDF-only.
-5. Shared document components — `.page-heading`, `.page-intro`; figure tiles `.kpi-row`/`.kpi-card` (`.kpi-label`, `.kpi-value`, `.kpi-unit`, `.kpi-hint`, `--accent`); `.chart-section` (top rule, forest `h3`), `.chart-description`, `.chart`; `.doc-table` (dark header with rounded top corners, zebra rows, `td.numeric` nowrap, headers wrap, `tr.total-row` in the grand-total treatment); `.summary-box` (the invoice's totals box at full width: rows, `.quantity`, `.grand-total`) and `.summary-note`. On screen: `StatCard` (figure tiles), `.section-title` and sheet titles (forest, no decoration), status pills.
-
-Kept document-only: the invoice `amount-card` itself (at most one dark KPI tile per screen view instead — the same flat forest — never a button skin), the contract `section-heading` masked rule, the line-items category panel, `@page` geometry and the QR slip.
+The invoice amount card, line-item category panels and the contract's
+masked section rule are specific to print.
 
 **A4 print labels.** Shared captions, table headings and running metadata
 use 7.5 pt. Fact captions stay muted so dates stand out. Savings labels may
@@ -626,91 +597,27 @@ shows the full name. The QR payment slip keeps its own typography and geometry.
 
 ---
 
-## 9. Phased rollout (every phase = independently mergeable PRs)
+## 9. Phased rollout
 
-- **Phase 0 — Decide, instrument, picture it** (mockup gate waived; regenerated user-guide screenshots served as the acceptance artefacts — see §7.8)
-
-- Merge this spec + ADR 0014 (D1–D9 incl. rejected alternatives).
-- `design/tokens.json` + `scripts/generate-tokens.mjs` (schema-validated, deterministic, raw-literal chart outputs for TS + Python) + committed `frontend/src/styles/tokens.css` with semantics wired but **no visual sweep yet** (import added, values still resolve to current hexes where possible) — no user-visible change. The source policy lands here, before mockups: hex only in `primitives`; stylelint scope = frontend CSS/TSX; JSON + Python enforced by the generator `--check`.
-- Freeze "before" screenshot set: `npm run screenshots` via `screenshots.config.ts` (de-CH, 1440×900) → `docs/user-guide/screenshots/` baseline copy.
-- Code-only mockups `frontend/src/pages/design/Preview*.tsx` → PNG acceptance set (dashboard + invoice detail with embedded PDF + one dense CRUD). Review on PR; one accepted picture gates Phase 1.
-
-### Phase 1 — Tokens + chrome + real preview
-
-- Sweep `index.css` + `main.tsx` from semantics; drop sky radials; `body → var(--app-bg)`; `sidebar → var(--brand-deep)` (+ functional active state: `var(--brand-pale)` pill, 3px `var(--brand-mid)` bar).
-- Buttons / focus rings / inputs / modals / toasts / `.badge-*` remapped; global `:focus-visible`.
-- `PdfTemplatePreviewView` gains `?output=pdf` / `output:"pdf"` path; `AdminPdfTemplatesPage` shows object-URL `<iframe>` (debounced 700 ms, revision guard + `AbortController`, "re-rendering…" retention; HTML debug toggle = escaped source view, never executed). Preview render failures surface as a `400` banner in the editor; unexpected renderer failures return a generic `500` and log the exception class.
-- `InvoiceDetailPage` restructured: operational chrome + embedded `pdf_url` via `PdfPreview` (+ generate-if-missing).
-- Exit: no `#0ea5e9` sky family remains; template preview runs the same pipeline/template/tokens/PDF profile as issued documents and the invoice embed serves the stored artifact itself; `stylelint color-no-hex` is live in `pr-quality.yml` with a migration-aware allowlist (not-yet-swept files temporarily allowed, generated `tokens.css` allowed, JSON never in a CSS lint list).
-
-### Phase 2 — Components for operations, not stationery
-
-- Tables (plain + `DataTable`): sticky header, `tabular-nums`, right-aligned money/quantities, `36–40px` rows, hover/secondaries as §7.4.
-- KPI/Stat cards (≤1 dark-accent per view), status pills (filled desaturated, never gold-on-white), forms/modals/toasts/empty states; `.badge-*` family migration.
-- Delete `src/App.css`; cut over the five MUI `DatePicker` call sites to Mantine and remove `@mui/x-date-pickers` (§7.6).
-- Uppercase eyebrows only as section kickers (CSS `text-transform`); form/filter labels stay `500` sentence-case.
-
-### Phase 3 — Pages by operator frequency
-
-Order: Dashboard → invoices list → participants → metering/imports → tariffs → settings → admin; login as quiet paper showcase. Follows `2026-04-frontend-management-page-design.md` shell `header → toolbar → filters → card/table → modals`. Every chart path (`DashboardPage`, `MeteringChartPage`, `TariffPriceHistoryChart`, `EnergyFlowChart`, `RawMeteringTable` grids) consumes generated chart tokens.
-
-### Phase 4 — QA & rollout
-
-- Regenerate `docs/user-guide/screenshots/*`; diff vs Phase 0.
-- Contrast audit (axe or manual): AA+ everywhere — gold rule, `muted` on `brand-pale`/`zebra`, text on `brand-deep` all checked. Focus-visible pass, keyboard pass, locale check EN/DE/FR/IT (uppercase via CSS only; never in translation strings; long German compounds wrapping).
-- Tighten the Phase 1 stylelint allowlist to the generated token outputs only (the sweep is done by now). Link this spec in `AGENTS.md`.
-- Dead-CSS sweep of `index.css`: delete selectors no longer matched after Phases 1–3 (report before/after bytes + selector count in the PR).
-- File the Phase 5 ADR: MUI Data Grid → TanStack Table and full MUI retirement — executed once Phase 4 acceptance confirms the visual language is stable (D7).
-
-### Phase 5 — Retire MUI (simplification payoff; own ADR, gated on Phase 4 acceptance)
-
-- Replace `DataGrid` on `ImportsPage` + `AdminInvoicesPage` with TanStack Table + the shared table CSS (§7.4). Parity checklist per page before deleting the `DataGrid` import: sorting, filtering, pagination, row selection, density, locale (`dataGridLocale.ts`), loading/empty states.
-- Replace the remaining MUI widgets with Mantine equivalents: `Menu`/`MenuItem` (`ActionMenu`), `Drawer` (`AuditEventDrawer`), `Switch` (`MeteringPointFormModal`), `Tab`/`Tabs`/`Switch` (`AdminSystemSettingsPage`).
-- Remove `@mui/material`, `@mui/x-data-grid`, `@emotion/react`, `@emotion/styled` from `package.json`; delete `lib/dataGridLocale.ts`.
-- Exit: zero `@mui/*`/`@emotion/*` imports in `src/`; one date system (Mantine), one styling system (tokens + hand-rolled contracts); bundle measurably smaller (report before/after).
+The redesign shipped in [#470](https://github.com/splattner/openzev/pull/470)
+as one change. [§14](#14-deviations-from-the-phased-plan) records deviations
+from the six-phase plan. §15 covers the later design update.
 
 ---
 
 ## 10. Change inventory (file-level)
 
-**New:**
+| Area | Implementation |
+|---|---|
+| App shell | `frontend/src/main.tsx` loads [layered stylesheets](../../frontend/src/styles/README.md) through `styles/index.css` and passes `mantineTheme` to `MantineProvider`. |
+| Date pickers | `DateLocaleProvider` uses Mantine. The original conversions were `ZevGeneralSettingsFields`, `AdminVatSettingsPage`, `TariffFormModal`, `MeteringAssignmentFormModal` and `TariffVersionModal` (§7.6). |
+| Tables and overlays | `ImportsPage` and `AdminInvoicesPage` moved to `DataTable` (`@tanstack/react-table`). `ActionMenu` uses Mantine. The audit view now uses `AuditEventPane` inside `DetailPane`. Metering gaps use `FormModal`. ESLint disallows Mantine `Drawer` imports. |
 
-- `design/tokens.json` + `scripts/generate-tokens.mjs` + `design/tokens.test.mjs`
-- `frontend/src/styles/tokens.css` (generated, committed)
-- `frontend/src/styles/generatedTheme.ts` (generated Mantine theme, committed)
-- `backend/invoices/generated_chart_tokens.py` (generated chart constants, committed)
-- `frontend/src/components/DataTable.tsx` (TanStack-backed shared table, `.data-table` CSS contract)
-- `@tanstack/react-table` dependency (Phase 5 only)
-- `frontend/src/components/PdfPreview.tsx`
-- `frontend/src/lib/usePdfObjectUrl.ts`
-- (dropped — see §7.8)
-- `backend/templates/pdf/_tokens.css` (generated primitives include)
-- `docs/specs/2026-08-ui-redesign-pdf-style.md` (this spec) + `docs/adr/0014-*.md`
-- stylelint config (`.stylelintrc.json` or `frontend/.stylelintrc.json`); the hex→semantic grep inventory lives in the spec PR's description, not in the repo
-
-**Backend changed (minimal):**
-
-- `invoices/views_templates.py` — `PdfTemplatePreviewView.post` adds `output` branch, calls `render_pdf()` for `application/pdf` response; no permission or audit change.
-- `backend/invoices/pdf_charts.py` — palette constants imported from `generated_chart_tokens.py` (duplicated literals removed).
-- `backend/templates/pdf/shared_pdf_base.html` — replace the literal `:root` block (lines 23-42, inside the file's single `<style>` partial) with `{% include "pdf/_tokens.css" %}` so `_tokens.css` becomes the hex source. The include belongs inside the `<style>` block (consumers already include the base, e.g. `invoice_pdf.html:11`; the base's lines 1-20 are an inert `{% comment %}` usage note). No change to `PdfTemplate` override resolution (DB HTML stays standalone, keeps working without the include).
-
-**Frontend changed:**
-
-- `frontend/src/main.tsx` — imports generated `styles/tokens.css` + `styles/generatedTheme.ts` (forest ramp replaces sky `#f0f9ff … #0c4a6e`; the entrypoint itself stays hand-written).
-- `frontend/src/index.css` (since split into topic stylesheets under `frontend/src/styles/`, #1016) — full token sweep (§7.2): shell/sidebar/buttons/stat-card/page-stack/badge-*/inputs/modals/toasts/mobile-menu/impersonation-banner/login.
-- `ReportsPage.tsx` and `ParticipantYearDocuments.tsx` — participants see annual document tabs at `/me/statement` and `/reports`; managers get the annual report, the tax overview card, and the annual-statement ZIP card at `/reports`. `AppRoutes.tsx` guards both routes. Report labels live in all four locale files.
-- `AnnualStatementsExportCard.tsx` — admin/owner ZIP preparation, polling, download, and recovery after reload or selection changes, on `/reports` (formerly the `/billing/statements` tab, now a redirect).
-- `frontend/src/components/DateLocaleProvider.tsx` — drop the MUI `LocalizationProvider`/`AdapterDayjs` half; Mantine `DatesProvider` only (Phase 2).
-- The five date-picker call sites (`ZevGeneralSettingsFields`, `AdminVatSettingsPage`, `TariffFormModal`, `MeteringAssignmentFormModal`, `TariffVersionModal`) — MUI `DatePicker` → Mantine `DatePickerInput` (Phase 2).
-- Phase 5: `ImportsPage`/`AdminInvoicesPage` to TanStack Table; `ActionMenu`, `AuditEventDrawer`, `MeteringPointFormModal`, `AdminSystemSettingsPage` MUI widgets → Mantine; delete `lib/dataGridLocale.ts`.
-- `package.json`: remove `@mui/x-date-pickers` (Phase 2); Phase 5 adds `@tanstack/react-table` and removes `@mui/material`, `@mui/x-data-grid`, `@emotion/react`, `@emotion/styled`.
-- Pages: `DashboardPage` (slimmed, role bodies; card order in §7.9 [Dashboard](#dashboard); no downloads; scope-line eyebrow), `ReportsPage` (`/reports`, manager `YearDownloadCard`, tabbed participant annual documents).
-- `frontend/src/features/dashboard/` — `ManagementDashboardBody` / `ParticipantDashboardBody` (the role bodies `DashboardPage` renders), `DashboardViews`, `ResolutionSelect`, `dashboardShared.ts` (body props, bucket label formatters, hourly-profile rows); cards in `frontend/src/components/dashboard/`.
-- `frontend/src/lib/api/invoices.ts` — `previewPdfTemplateBlob(content, templateType, signal?)` (always posts `output:"pdf"`).
-
-**Deleted:** `frontend/src/App.css`; `@mui/x-date-pickers` (Phase 2); `@mui/material` + `@mui/x-data-grid` + `@emotion/*` (Phase 5).
-
-**Regenerated:** `docs/user-guide/screenshots/*` (and `README.md` screenshot references for free).
+`ZevEmailTemplateFields` and the admin email and PDF editors share
+`FieldReference`. The ZEV editor uses the `invoice_email` catalog, including
+`{due_date}`, `{amount_due_chf}` and `{inbox_url}`. The panel accepts keyboard
+focus. Group titles use `<th scope="colgroup">`. Counts and highlighting use
+`tokenMatchKey`. Insertion updates the controlled value before restoring the caret.
 
 ---
 
@@ -718,278 +625,138 @@ Order: Dashboard → invoices list → participants → metering/imports → tar
 
 | Risk | Impact | Mitigation |
 |---|---|---|
-| 43 KB hand-rolled CSS with ≈211 hardcoded hexes | Medium | Phase 0 grep inventory `rg --pcre2 '#[0-9a-f]{3,8}\b'` + hex→semantic map; tokenise per-file; `stylelint color-no-hex` in CI from Phase 1 |
-| `management-page-design` contract drift | Medium | Phase 2–3 PRs update `2026-04-frontend-management-page-design.md:100-112` (`.badge-*`/`.button*`/`.card`) in the same commit; CI checks import of `tokens.css` |
-| Three styling systems drift again | Medium | D4/D7: tokens generated into all three; Mantine is a consumer; one Data Grid `sx` module; no new MUI; `@mui/x-date-pickers` removed in Phase 2 and all MUI retired in Phase 5 — the trajectory ends at one styling system |
-| MUI → Mantine date-picker cutover regressions (locale text, value handling) | Low | Five call sites only; `DatesProvider` already localises Mantine; per-site visual + keyboard check in Phase 2 |
-| Data Grid → TanStack Table feature parity (sorting/filter/pagination/selection/density) | Medium | Phase 5 gated on Phase 4 acceptance; per-page port with the parity checklist before the `DataGrid` import is deleted |
-| WeasyPrint preview latency | Medium | Debounce + keep-last-render; "re-rendering…" state; render only on demand; error banner on `400`; source toggle shows the raw template markup (no server round-trip) |
-| PDF/A-3b in object-URL `<iframe>` | Low | Native viewers handle PDF/A; verify Chrome/Firefox/Safari desktop in Phase 1 exit; fallback link "Open in new tab" |
-| Gold/green contrast in dense tables | Medium | Gold = display-on-dark only (§5.2); tables use desaturated status pills; Phase 4 axe AA+ gate |
-| Customised `PdfTemplate` DB overrides | Low | Untouched; overrides that inlined old hexes are flagged `is_stale` via existing `default_digest` (digest compares generated default) — by design |
-| Long DE/FR/IT uppercase labels overflow | Low | `text-transform` in CSS only; wrap + check all 4 locales in Phase 4 |
-| Scope creep into "luxury stationery" | Medium | §5.1 + §5.2 + §5.3 as review checklist on every PR; one accepted mockup per page |
+| Hard-coded colours return | Medium | Run the colour sweep and Stylelint in CI (§4.1). |
+| Management-page contract drift | Medium | Update the [CSS contracts](2026-04-frontend-management-page-design.md#42-css-contracts) alongside changes to shared classes. |
+| Divergent styling systems | Medium | Keep Mantine and the shared CSS on the generated tokens. Use `DataTable` for grids. |
+| Date-picker locale and value regressions | Low | Check date display, keyboard use and submitted civil dates in the five workflows listed in §10. |
+| Table behaviour changes | Medium | Check sorting, filtering, pagination, selection and density on both migrated grids. |
+| WeasyPrint preview latency | Medium | Debounce refreshes, retain the last frame and display errors. The source toggle shows the draft locally (§6.1). |
+| PDF/A-3b in object-URL `<iframe>` | Low | Check the viewer and Open in new tab in desktop Chrome, Firefox and Safari. |
+| Low contrast in dense tables | Medium | Check gold usage against §5.2 and test status text against each background. |
+| Customised `PdfTemplate` overrides | Low | Inspect standalone styles separately. The default digest covers the top-level template file (§12). |
+| Long DE/FR/IT uppercase labels overflow | Low | Apply uppercase via CSS and check wrapping in all four languages. |
+| Loss of readability in dense views | Medium | Review the working pages against §5 and the guide screenshots. |
 
 ---
 
 ## 12. Test plan
 
-### Backend — `invoices/test_template_admin.py` / `invoices/test_pdf.py` delta
+### Backend — `invoices/test_template_admin.py` / `invoices/test_pdf.py`
 
-Existing suites stay green (contract: 59 tests in `test_contract_context.py`; template admin: 50 in `test_template_admin.py`, 15 of them added or rewritten by this spec's preview/fetch/PDF-download work; invoice: `InvoicePdfRenderingTests` etc.).
+[Template administration tests](../../backend/invoices/test_template_admin.py)
+cover previews, fetch restrictions and invoice downloads.
+`InvoicePdfRenderingTests` in `test_pdf.py` covers the issued invoice.
 
-**`PdfTemplatePreviewTests`** ( `invoices/test_template_admin.py`) — 11 tests:
+**`PdfTemplatePreviewTests`** covers 11 cases in `test_template_admin.py`.
 
 | Test | Asserts |
 |---|---|
-| `test_each_template_type_renders_its_own_sample_context` | each of invoice/contract/annual_statement → `200 {html}` with its own sample context |
+| `test_each_template_type_renders_its_own_sample_context` | Smoke test only. A fixed HTML fragment returns unchanged for `invoice`, `contract` and `annual_statement`. |
 | `test_unknown_template_type_is_rejected` | body `template_type: "nonsense"` → `400 {"error": "Unsupported template type."}` (PATCH save path keeps the invoice fallback) |
 | `test_broken_template_returns_400_not_500` | broken Django syntax without template_type → `400 {error}` |
 | `test_blank_content_is_rejected` | blank/whitespace content → `400` |
 | `test_preview_pdf_output_returns_pdf_bytes` | `output:"pdf"` in body and `?output=pdf` in query → `200`, `Content-Type: application/pdf`, `Content-Disposition: inline`, body starts `%PDF-` |
 | `test_preview_pdf_rejects_broken_template_with_400` | broken syntax → `400 {error}` for both `html` and `pdf` modes; nothing stored |
-| `test_preview_rejects_oversized_content` | content above `MAX_PREVIEW_CHARS` (500 000) → `400` mentioning the preview cap |
+| `test_preview_rejects_oversized_content` | content above `MAX_TEMPLATE_CHARS` (500 000) → `400` mentioning the preview cap |
 | `test_preview_rejects_unknown_output` | `output:"docx"` → `400` |
 | `test_preview_ignores_external_resource_references` | template with `file:///etc/passwd` and `http://…` `<img>` references still renders `200 application/pdf` — the restricted fetcher degrades them like missing resources |
 | `test_preview_denials_are_not_audit_logged` | participant `POST` → `403` with no DENIED audit event (no `denial_audit` override — DENIED events exist only on the mutation views) |
-| `test_accept_pdf_header_does_not_fail_content_negotiation` | `Accept: application/pdf` on the JSON path falls back to the default renderer instead of answering 406 |
+| `test_accept_pdf_header_does_not_fail_content_negotiation` | With `Accept: application/pdf`, a valid PDF request returns 200 and blank content returns 400. |
 
-**`PdfRenderFetchPolicyTests`** (same module) — pins the `render_pdf` protocol boundary at the fetcher itself: `file:`/`http:`/`https:`/`ftp:` URLs raise, `data:` URIs fetch. Non-admin denial on the preview is additionally covered by the `ALL_ENDPOINTS` permission loops at the top of the module.
+**`PdfRenderFetchPolicyTests`** covers two cases. `test_rejects_file_http_and_ftp_urls` checks that the fetcher rejects `file:`, `http:`, `https:` and `ftp:`. `test_allows_data_uris` reads the embedded bytes. `TemplateAdminPermissionTests` includes preview in its `ALL_ENDPOINTS` permission checks.
 
-**`InvoicePdfDownloadTests`** (same module, 6 tests) — authenticated `GET /invoices/{id}/pdf/` endpoint:
+**Credit notes.** `CreditPdfTests.test_the_template_is_editable_and_previewable_by_admins` in `test_credits.py` checks the field catalog, sample credit number and VAT details in the HTML preview, and saving the template.
+
+**`InvoicePdfDownloadTests`** covers six cases for `GET /api/v1/invoices/invoices/{id}/pdf/`.
 
 | Test | Asserts |
 |---|---|
-| `test_pdf_returns_200_pdf_for_owner` | ZEV owner → 200 `application/pdf`, streaming body starts `%PDF-` |
-| `test_pdf_returns_200_for_own_participant` | participant assigned to that invoice, once sent → 200 |
+| `test_pdf_returns_200_pdf_for_owner` | ZEV manager → 200 `application/pdf`, streaming body starts `%PDF` |
+| `test_pdf_returns_404_for_own_participant_after_sending` | A participant with no ZEV grant gets 404 on the live PDF even after the invoice is sent (§6.3). |
 | `test_pdf_returns_404_for_own_participant_before_sending` | participant assigned to a draft invoice with a stored PDF → 404 (#861) |
 | `test_pdf_returns_404_when_no_pdf_file` | invoice with no stored `pdf_file` → 404 |
 | `test_pdf_returns_404_for_out_of_scope` | user not in the invoice's ZEV scope → 404 (not 403) |
 | `test_pdf_returns_401_for_anonymous` | unauthenticated → 401 |
 
-**Staleness after token move** — `test_get_flags_override_saved_against_an_older_default_as_stale` now covers the post-move default (digest over `shared_pdf_base.html` + `_tokens.css`), so a release that changes a token file flags stale overrides.
+**Template staleness.** `test_get_flags_override_saved_against_an_older_default_as_stale` checks that a mismatched digest flags an override. `_default_digest` hashes the UTF-8 content of the default template itself with SHA-256. A change confined to an included file such as `shared_pdf_base.html` or `_tokens.css` leaves that digest unchanged. A missing override or blank digest yields `is_stale: false`.
 
-**Save-path cap** — `test_oversized_override_is_rejected_and_nothing_is_stored` pins that `PATCH` enforces the same `MAX_TEMPLATE_CHARS` cap as the preview (a stored override renders through the same WeasyPrint pipeline, so the "bound renderer work" invariant has one size limit in both places).
+**Save limit.** `test_oversized_override_is_rejected_and_nothing_is_stored` checks that PATCH rejects drafts above `MAX_TEMPLATE_CHARS` without saving them.
 
 ### Frontend
 
-- `npm run test:unit` (if present) + `npm run build` green; `stylelint` step green ( `pr-quality.yml`).
+- Run `npm run test:unit`, `npm run build` and `npm run lint:style` from `frontend/`.
 - `design/tokens.test.mjs` checks generated output with `--check`, rejects
   inverted or tied brand ramps and malformed field, spacing, font-size,
-  radius and shadow entries. It checks that frontend references to those
-  four scales are defined.
-- Playwright `npm run screenshots` captures the guide against seeded demo data with reduced motion, so charts render without animating. The `capture-data` project (`capture.setup.ts`) prepares the data the captures share (the 08b invoice PDF) before any of them runs. Each capture is rewritten in place as a 256-colour palette PNG (`quantizePng` in `screenshots/helpers.ts`, via `sharp`), which keeps the set at about a third of its raw size; the output is deterministic, so an unchanged screen yields an unchanged file.
-- Participant captures impersonate the seeded Anna (`anna@openzev.local`) and fail unless she is a plain user with a live participation in the flagship ZEV and no management access; the dynamic-source capture additionally requires the configured demo tariff described in `capture.spec.ts`.
+  radius and shadow entries. It checks frontend references to the spacing,
+  font-size, radius and shadow scales.
+- Review the [Playwright guide captures](../../frontend/screenshots/README.md)
+  against seeded demo data, including the invoice, template editor and
+  participant statement. Check the rendered pages inside each PDF viewer.
 - `npm run test:pdf-helpers` (`screenshots/pdf-helpers.spec.ts`) covers native PDF loading, sidebar closing, and failure cases without the demo stack. `tests/screenshots-pdf.test.ts` covers transient-frame retries.
-- Preview editor: revision guard ignores out-of-order responses; superseded requests are aborted (`AbortController`).
+- `admin-pdf-template-source.test.ts` checks immediate first render and the revision guard when a stale error finishes decoding.
 - `use-pdf-object-url.test.ts`, `participant-documents.test.ts`, `pdf-preview.test.ts`, `api-reports.test.ts`, and `invoice-pdf-preview.test.ts` cover blob lifecycle, participant tabs, actions, routing, and invoice embeds. Existing report and export tests remain separate.
-- Date-picker cutover matrix: each of the five converted pickers displays and submits the same plain civil-date format as before (no local-time shift, ADR 0007).
+- Verify that the workflows in §10 preserve civil dates without a timezone shift (§7.6).
 
 ### Tooling — `pr-quality.yml`
 
-| Job | Command | Gate |
+The frontend CI job runs these checks from `frontend/`.
+
+| Check | Command | Gate |
 |---|---|---|
-| `lint:style` + color sweep | `npm run lint:style` (stylelint `color-no-hex` on `src/**/*.css`; only the generated `tokens.css` is allowlisted) and `node ../scripts/check-frontend-hex.mjs` (hex **and** `rgb()/rgba()/hsl()/hsla()` sweep across TSX/CSS/backend templates/Python; `@alpha` allowlist entries sanction neutral scrims only) | No new raw color literals in hand-written source |
-| `lint:types` | `npm run build` | No TS regressions |
-| `tokens` | `node scripts/generate-tokens.mjs --check` | No drift between `tokens.json` and generated outputs and no brand-ramp luminance inversion |
+| Styles and colour literals | `npm run lint:style` and `node ../scripts/check-frontend-hex.mjs` | Colour policy in §4.1 |
+| Types and production build | `npm run build` | TypeScript and Vite complete successfully |
+| Generated files and token tests | `node ../scripts/generate-tokens.mjs --check` and `node --test ../design/tokens.test.mjs` | Output parity, schema checks and brand luminance order |
 
 ### Manual verification
 
-- Preview each template type (invoice / contract / annual statement) in de/fr/it/en: rendered PDF paginates as expected (invoice 2–3pp, contract 3–7pp), running footer on every page, QR 106mm `@page` not duplicated (existing `_count_qr_slips` guard still holds), signature block never split.
+- Preview all four template types (§6.1). Check pagination, running footers, the single 106 mm QR payment section on payable invoices and the intact contract signature block.
 - `InvoiceDetailPage` with and without existing `pdf_file`: embed shows shipped bytes, generate-if-missing reuses `generate-pdf/` and then embeds.
-- Contrast: sample each page family with axe — gold on white absent, `muted` on `brand-pale` ≥4.5:1, text on `brand-deep` ≥7:1.
-- Keyboard/focus-visible: tab through `Layout`, `PeriodSelector`, `AdminPdfTemplatesPage` tabs (roving tabindex + arrow keys), modal traps, header/Data Grid pickers show `2px` `--focus-ring`.
+- Check contrast with axe across page families. Keep gold text off light surfaces and use `--ink-soft` for normal text on `--brand-pale`.
+- Check keyboard access to the sidebar, `PeriodSelector`, template tabs and scrollable field references. Verify modal focus traps and the focus ring (§5.3).
 - All 4 locales: long DE compounds wrap without overflow in invoice lists / metering cards / tariff names.
 - Embeds: object-URL iframes render on Chrome, Firefox and Safari. Invoice and annual-document URLs are revoked on replacement or unmount; the template editor keeps its last successful frame during rendering. CSP is deferred until a deployment has a defined policy and reporting destination.
 - PDF accessibility (PDF/UA, tagged PDF, native-viewer a11y) is explicitly out of scope — axe covers the React app only; PDF/UA would be its own requirement.
 
 ### Acceptance criteria
 
-- [x] Template preview uses the same rendering pipeline, template version, token output and PDF profile as issued documents (no HTML facsimile; parity, not byte-equality); invoice detail embeds its stored artifact via authenticated blob fetch; participant annual documents generate on entry/first-selection through the shared `usePdfObjectUrl` lifecycle (contract embed deferred — §§2,6.2).
-- [x] No `#0ea5e9` sky-blue family remains and the sidebar is `--brand-deep`, not slate (`#0f172a` survives only as the `--ink`/`CHART_INK` token *value* — a different role); zero raw hex — and zero raw `rgb()/rgba()/hsl()/hsla()` outside the sanctioned neutral alpha scrims — in hand-written frontend source, backend templates, and `invoices` Python outside `design/tokens.json` and its five generated outputs (lint + color-sweep gates green; the sweep covers color functions and the backend surfaces too, with per-file `@alpha` allowlist entries for scrims/shadows). Hex literals inside `test_pdf.py` assert generated values and are exempt.
-- [x] Token names identical across `tokens.json` and its five generated outputs (`tokens.css`, `generatedTheme.ts`, `chartTokens.ts`, `generated_chart_tokens.py`, `pdf/_tokens.css`) — a design change lands in one file and all five regenerate without hand edits.
-- N/A: "clear, calm, scannable" review against Phase 0 code-only mockups — the mockups were dropped (§7.8); the regenerated user-guide screenshots served as the review artefacts instead.
-- [x] Charts on screen (recharts) and in PDFs (SVG) share the same hexes from `charts` block — verified by token-idempotence test.
-- [x] Screenshots regenerated (`docs/user-guide/screenshots/*`), contrast AA+ (gold rule satisfied, axe green), focus-visible everywhere, spec + ADR 0014 linked in `AGENTS.md`.
-- [x] This spec's file names, token hexes, `@page`/`running()` mechanics, endpoint shapes and query keys verified against code (§5–§7).
-- [x] No new UI library or styling dependency during the redesign (and MUI was retired entirely rather than added to).
-- [x] Dependency reduction: zero `@mui/*`/`@emotion/*` packages remain (retired in one sweep, not phased); sole new runtime dependency is `@tanstack/react-table`. `index.css` did **not** shrink (43.6 KB → 50.1 KB): it absorbed the design-system rules formerly spread across hand-rolled page CSS; `App.css` (-184 lines) was deleted with it.
+- [x] The admin editor previews draft PDFs through the shared renderer. Invoice detail embeds the stored file and participant annual tabs load delivered copies using `usePdfObjectUrl`. Contract embedding remains deferred (§6.2).
+- [x] The forest brand replaced the sky-blue theme. Stylelint and the colour sweep enforce the policy in §4.1.
+- [x] The five generated files match the outputs derived from `design/tokens.json` (§4.2).
+- [x] Regenerated guide screenshots replaced the mockups for design review (§14).
+- [x] Screen and PDF charts use the shared palette and the output-specific entries in §4.3.
+- [x] The original redesign included a keyboard and contrast review in German, French, Italian and English.
+- [x] The preview endpoint and invoice download have regression coverage in `test_template_admin.py`.
+- [x] The redesign removed MUI and Emotion and added `@tanstack/react-table` as its only new runtime dependency.
 
 ---
 
-## 13. Rejected alternatives (see ADR 0014)
+## 13. Rejected alternatives
 
-- Svelte rewrite — wrong problem (design quality orthogonal to framework); large-scale churn, and the same token work still has to be done afterwards.
-- Typst compiler — severs HTML/CSS bridge that makes print↔web parity cheap; revisit only if free-form HTML overrides are dropped for a closed document system.
-- Consolidate fully on Mantine — large-scale churn for a styling change.
-- HTML facsimile of the invoice detail — two sources of truth that drift; superseded by embedding the real PDF (§6.2).
+[ADR 0014](../adr/0014-print-parity-and-ui-tokens.md#alternatives-considered)
+records why the team kept React and WeasyPrint, reused existing components
+and chose to embed PDFs and use one brand across ZEVs.
 
 ---
 
-## 14. Implementation notes (Phases 0–5, this branch)
+## 14. Deviations from the phased plan
 
-- **Phase 0** — `design/tokens.json`, `scripts/generate-tokens.mjs` (+ `--check`),
-  `design/tokens.test.mjs`, five committed generated outputs. The generator holds
-  zero hex literals: the 10-step Mantine ramp derives from primitives plus
-  `charts.prodColors[1]`; `--brand-ink` was added for the darkest step. Chart
-  tokens gained `positiveColor`/`negativeColor` during Phase 3 (`positiveColor` was later dropped: its only consumer was a legend swatch that did not match its bars), plus `divergingPositive` (forest since ADR 0032, §4.3) during review follow-up. The generator also asserts WCAG 2.1 relative-luminance monotonicity (strictly decreasing) across the 10-step ramp (`--brand-pale` → `--brand-ink`) in both generate and `--check` modes, failing on any `--brand-glow` ↔ `--brand-muted` inversion (CI gate via `pr-quality.yml` `--check`).
-- **Phase 1** — full `index.css` token sweep (zero raw hex), sidebar/nav active
-  pill + leading bar, flat `.button`, desaturated badges incl. invoice workflow
-  variants, global `:focus-visible`. `preview-pdf-template` accepts body
-  `output:"pdf"` or query `?output=pdf` — **not** the originally specced
-  `?format=pdf`: DRF's `URL_FORMAT_OVERRIDE` content negotiation intercepts
-  unknown `format` values with a 404 before the view dispatches (see §6.1).
-  Gates live in CI: stylelint `color-no-hex`, hex sweep
-  (`scripts/check-frontend-hex.mjs`), token check + idempotence test.
-- **Phase 2** — `CivilDateInput` wraps Mantine's `DatePickerInput`; Mantine
-  natively emits `YYYY-MM-DD` strings (`toDateString` via local dayjs), so the
-  ADR 0007 contract passes through unchanged with no Date round-trip.
-  `@mui/x-date-pickers` removed; `DateLocaleProvider` reduced to `DatesProvider`.
-  Operational table contract (sticky header, 36px rows, hover, tabular numerals).
-  `src/App.css` deleted.
-- **Phase 3** — all chart paths consume `lib/chartTokens.ts` literals
-  (Recharts/SVG cannot resolve `var()`); remaining inline-style hexes remapped to
-  semantic vars; login register panel flattened to brand-pale paper. The
-  hand-written frontend is hex-free, so the Phase 1 migration allowlist ships
-  empty (Phase 4 tightening done early).
-- **Phase 4 partial** — dead-CSS sweep applied (index.css 46,676 → 44,953 B in
-  the sweep itself; follow-up phases grew it again, and the dead-selector
-  cleanup after MUI retirement (`.factstrip`, the unused `pdf-frame` viewer-bar
-  rules, duplicated `.page-stack`/`.data-table` blocks) brought it back down
-  to ≈49 KB);
-  dead selectors removed incl. unused nav-info/nav-zev-selector blocks,
-  `bullet-list`, card-meta/badges leftovers, and the pre-redesign datepicker
-  overrides whose hashed-class selectors matched nothing — selected-day styling
-  now comes from the generated theme's `primaryColor`). Scripted WCAG AA ratio
-  audit of the shipped semantic pairs passes; the one failure found
-  (muted-on-brand-pale) was fixed by using `--ink-soft` on pale surfaces.
-- **Screenshot authentication** — the `setup` project logs in once per
-  invocation and saves the session to the gitignored
-  `frontend/screenshots/.auth/admin.json`; the `capture` project and the
-  one-off shot reuse it, API helpers reuse the access cookie, and the
-  login-page capture opts out to stay signed out.
-- **Screenshot regeneration** — `docs/user-guide/screenshots/*` re-captured
-  against the redesigned UI (22/22 Playwright captures, de-CH, base viewport
-  1440×900; `screenshots.config.ts` defaults to the full `chromium` channel
-  so embedded PDFs render). The 08b/14/23b captures wait for a nonempty PDF
-  to finish loading, then close its thumbnail sidebar. Missing or invalid
-  viewer controls fail the capture. This verifies loading state, not rendered
-  pixels. Every
-  capture goes through `screenshotFull` (`capture.spec.ts`): the viewport is
-  grown to the content height instead of using `fullPage`, which captures
-  beyond the viewport without re-resolving `100dvh` — the sticky sidebar
-  would stop at 900 px while the main column continues — and in which
-  Chromium's PDF plugin (viewport-only painting) leaves embedded viewers
-  blank. Because the PDF embeds are 70–72 vh, the helper re-measures after
-  resizing and solves the linear content-height model to its fixed point in
-  one step; only the 04b assign modal keeps a plain viewport shot. The helper
-  resets to the 1440×900 base viewport and lifts the `.table-scroll` height
-  cap while measuring and capturing, so its `100dvh`-relative cap cannot feed
-  a ~1:1 slope into the solver (the 17-admin-invoices capture once came out
-  1440×4024, half of it blank). A measured slope above 0.9 fails the run with
-  the measured heights. The
-  data-dependent captures pin the global ZEV selection to the seeded demo
-  ZEV, because the app's fallback otherwise lands on an arbitrary empty
-  tenant of this database. Bare-metal capture must set
-  `VITE_DEV_PROXY_TARGET=http://127.0.0.1:8000` (otherwise `/media` proxies
-  to `backend:8000` and `08b-invoice-detail` shows `pdfError`);
-  `capture.spec.ts` resets hover (`page.mouse.move(0,0)` + 250 ms) before
-  every shot, and the `capture-data` project renders the PDF of the invoice
-  `08b` opens first (reseeds wipe stored artifacts). The `setup` project logs
-  in once and every other test reuses its storage state, so a run stays far
-  below the `auth_login` throttle (40/hour). Screenshots ship unblurred: the demo
-  seed carries fictional data, so the former PII blur CSS and its selector
-  test were removed. **A11y pass completed** (see "Four-locale keyboard/a11y
-  pass" below).
+| Planned | Actual | Reason |
+|---|---|---|
+| Review three mockup routes before changing live pages. | Reviewers used the regenerated guide screenshots of the working pages (§7.8). | The team applied the tokens directly to the existing components. |
+| Merge the phases separately and theme MUI Data Grid during the transition. | [#470](https://github.com/splattner/openzev/pull/470) removed MUI and Emotion in the same branch as the redesign. | Moving both grids to TanStack Table eliminated the need for an interim Data Grid theme ([ADR 0015](../adr/0015-retire-mui-tanstack-table.md)). |
+| Select PDF output with `?format=pdf`. | Send `output: "pdf"` in the body or `?output=pdf` (§6.1). | DRF reserves `format` for renderer selection and can return 404 before the view runs. |
+| Require manual preview above 20,000 characters. | All nonblank drafts can auto-render up to the shared 500,000-character server limit. | The original invoice and contract defaults exceeded the cutoff. Editing and preview are separate views, so typing does not trigger a render. |
+| Check for raw hex in frontend code. | The colour sweep also checks colour functions, backend templates and invoice Python (§4.1). | A legacy `rgba()` colour passed the hex-only check. |
+| Shrink `index.css` by removing unused selectors. | The stylesheet grew from 43,592 to 50,385 bytes in #470. The unused `App.css` was removed. | New shared rules for tables, badges and PDF previews outweighed the deletions. |
 
-- **Phase 5** — MUI fully retired per ADR 0015: `ImportsPage` and
-  `AdminInvoicesPage` moved to a shared TanStack-based `DataTable`
-  (`@tanstack/react-table`, now v9), `ActionMenu` → Mantine `Menu`,
-  `AuditEventDrawer` → Mantine `Drawer`, remaining `Switch`/`Tabs` → Mantine.
-  Removed: `@mui/material`, `@mui/x-data-grid`, `@emotion/react`,
-  `@emotion/styled`, `lib/dataGridLocale.ts`. The bundle's dedicated MUI
-  vendor chunk is gone.
-  (Superseded by UI patterns phase 3: `AuditEventDrawer` is now `AuditEventPane`
-  on the shared `DetailPane`, the metering-gaps drawer is a `FormModal`, and
-  `no-restricted-imports` bans Mantine `Drawer`.)
-
-- **Follow-up fixes (post-Phase-5 review)** — the preview editor's debounced
-  effect depended on its own output state (`rendering`/`previewUrl`), so every
-  successful render re-triggered another fetch and the explicit Render button's
-  request was always aborted; one shared `renderPreview(source)` path now owns
-  revision/abort/object-URL lifecycle. `InvoiceDetailPage` PDF-generation
-  failures surface a translated error instead of rejecting unhandled;
-  `.text-error`/`.app-route-loading` were referenced but undefined since the
-  `App.css` deletion and are now defined. The preview endpoint validates
-  `template_type` (400 on unknown), returns a generic 500 body (detail via
-  `logger.exception`), and its docstring no longer advertises the dead
-  `?format=pdf` spelling. `render_pdf` restricts WeasyPrint fetching to
-  `data:` URIs on all paths (§6.1). The token generator's hex-containment
-  regex lost its stateful `g` flag, stale MUI chunk-split config was removed,
-  and the pre-redesign chart colours in `annual_statement.py`/`pdf_charts.py`
-  were remapped onto the shared chart palette (§4.3) — nothing is in
-  production, so no frozen values remain. The legacy
-  annual-statement/financial-summary templates followed in the same pass:
-  both now include `pdf/_tokens.css` and reference `var(--…)` (dark
-  `--brand-deep` table headers with white text, `--brand-mid` accents,
-  ink/muted/line grey ladder, `--brand-pale` highlight washes), and the
-  invoice/contract white fills became `var(--white)`; the hex sweep was
-  extended to the backend surfaces so the state is enforced, not just
-  reached. The per-ZEV email-template editor (`ZevEmailTemplateFields`) was
-  aligned post-review too: its "Verfügbare Felder" list had drifted from the
-  admin E-Mail-Vorlagen page (missing `{due_date}`, which the backend render
-  context and model help text always supported) and still used pre-redesign
-  table styling. The current editor reads all 7 variables from the backend
-  `invoice_email` field catalog and renders them through the shared
-  `FieldReference` component used by the admin email and PDF editors. The
-  component's panel is explicitly keyboard-focusable, its occurrence matcher
-  follows the same whitespace/filter normalization as highlighting, and its
-  insertion helpers update controlled state before restoring the caret. Each
-  catalog group renders as a sheet table whose title rides in the dark
-  `thead` band (`<th scope="colgroup">`), meeting the card's sides like every
-  other card table. The
-  four-locale keyboard/a11y pass is complete (below).
-
-- **Four-locale keyboard/a11y pass** — executed in two steps. Static WCAG
-  audit computed from `design/tokens.json` found five failing pairs, all
-  fixed token-side: period-selector active preset label (`--muted` on
-  `--brand-pale` 4.10:1 → `--ink-soft` 8.9:1), admin pending-emails KPI and
-  data-quality yellow label (gold on light 2.50/2.33:1 → `--warning-800`,
-  matching the green/red sibling pattern), email-log pending pill (white on
-  gold 2.50:1 → `warning-800` fill ~6.4:1), and the former impersonation banner's
-  gold border (2.33:1 < 3:1 non-text → `--warning-300`). A live axe-core
-  sweep (WCAG 2.0/2.1 A+AA, 11 pages × EN/DE/FR/IT) then found two serious
-  issues: the scrollable field-reference asides on both admin template
-  editors were not keyboard-reachable (`scrollable-region-focusable`; now
-  focusable and labelled via a new `admin.fieldReference` key in all four
-  locales) and the sidebar GitHub footer failed contrast (`--muted` on
-  `--brand-deep` 3.20:1 → `--brand-accent` 7.86:1; version span opacity
-  0.65 → 0.8 = 5.59:1). Re-sweep reports zero violations; keyboard tab-
-  through (sidebar, `PeriodSelector`, template tabs with roving tabindex +
-  Arrow/Home/End, modal traps), DE compound wrapping, uppercase-via-CSS,
-  and object-URL iframe behaviour verified manually across browsers.
-  User-guide screenshots regenerated afterwards.
-
-- **Template-preview auto-render gate removed** — the Phase-5 size gate
-  (>20 000 characters → render button only) sat below the shipped invoice
-  (31k) and contract (34k) defaults, so those two tabs never auto-rendered
-  and landed on a stale or empty preview. Editor and preview are mutually
-  exclusive views (typing never triggers a render), so the gate only decided
-  whether the single render on preview entry fires; it now fires for every
-  template size (debounced 700 ms), bounded server-side by the 500 000-
-  character preview cap, with the explicit Render button kept for manual
-  re-renders. The same pass fixed the browser preview 406ing on its own
-  `Accept: application/pdf` header: `PdfTemplatePreviewView` now falls back
-  to the default renderer instead of raising `NotAcceptable` (regression
-  test `test_accept_pdf_header_does_not_fail_content_negotiation`).
+---
 
 ## 15. One language — screen and documents (2026-10, ADR 0032)
 
-The first redesign shared tokens; this pass shares the language. Screens and
-documents now use one typeface and the same meaning-carrying elements (header
-rule, forest headings, figure tile, sage status pill, kicker labels), and the shell
-was made quieter so the content leads. Behaviour, routes, permissions and API
-contracts are unchanged.
+[ADR 0032](../adr/0032-one-visual-language-for-screen-and-documents.md)
+aligned screen and PDF typography, header rules, headings, figure tiles,
+status pills and labels. That visual update left routes, permissions and
+API contracts unchanged.
 
 ### 15.1 Tokens and type
 
@@ -1235,20 +1002,29 @@ contracts are unchanged.
     actions each take a full line.
 - Metering point list: one-line rows inside one sheet per building that open in
   place to their assignments (§15.4); Assign is `button-outline`.
-- Tariff list (`TariffOverview` → `TariffCategorySections`): a rate card like the tariff overview PDF.
-  - Groups: **Current** (the version in force), **Upcoming** (the nearest version still to start) and a folded **History** (`details`, the most recently ended version), each a sheet (`.table-card.invoice-rows.tariff-list`) with a `.tariff-table` per category inside; the group is named by an `h2`, so rows carry no status of their own. A series has one row, in Current when a version is in force (with a link to its next version under the validity), else in Upcoming, else in History; History unfolds on its own when the linked version is a past one. No tariff, fee, band or version totals.
-  - List contents: the header shows the category. One row per series and group with its name, energy type, note first line, applicability, CHF price, unit, and validity as plain text (`since`/`until` in Current, `from` with the date emphasised in Upcoming, the date range in History), the next version's change under a Current row, and a danger **Hours without a band** badge when the shown version leaves hours uncovered. One line per band.
-  - Pricing and coverage: `buildRateLines` in `rateLines.ts` (tested in `tariff-rate-lines.test.ts`). Stored per-kWh prices (band prices, the dynamic minimum) show three to five decimals, including in the version summary, the saved-band history tooltip, the dynamic minimum note and the scheduled-price preview. The rate card rounds dynamic averages, the percentage base and the approximate share of it to three decimals. The version summary also rounds dynamic averages to three. Both displays show averages that round to zero as `0.000`. Rate-card fees use two. The rate card has separate price and unit columns and gives the next version's prices with the CHF prefix and a trailing unit. Standalone rates use `CHF …/kWh`. See the [Money rule](2026-10-ui-patterns-and-component-catalog.md#104-money). Fetched interval tooltip values and calculated percentage tariff tooltip values show five decimals. Applies names the band, weekdays (`formatWeekdays`), window and season; a dynamic average reads "Dynamic, average" or "Dynamic, incomplete average". A statutory premium average names its premium and quarter ("Market price + premium CHF 0.0179/kWh, average Q1 2027"). A percentage names its share and base with the approximate price; fees name their basis. Applies lines carry their full text as tooltip; the price column carries the pricing explanation; a shown (non-upcoming) validity keeps the full range as tooltip.
-  - Band windows: an unnamed `band` uses its window as its name and prints that window once. Non-flat bands without both time bounds are the catch-all of their months and weekdays and say "all other hours" (`pages.tariffs.rateCard.allOtherHours`), preserving any weekday/season text, for energy and percentage rates alike; an unlabelled `band` catch-all is named "all other hours" once instead of repeating it. Tariffs without a catch-all keep the first-band fallback (§3.2 of the billing-engine spec). The PDFs use the same wording (`tariff_other_hours` in `invoices/contract_translations.py`).
-  - Interaction and permissions: the name button owns the open action (`aria-expanded`, row click stays for the row); the row for the series and version shown in the pane is `.is-selected`. The row has no write actions: Edit and version actions live in the detail pane. Warnings beside the name only (gap count, "Price fetch failed"). History rows read greyed (`.is-ended`).
-  - Responsive: the list measures its own container. Below 56rem a row is a small card with one block per band, each with its own CHF, so wrapping cannot detach a price from its hours; validity last. The shared `.invoice-rows` header hiding is overridden for `.tariff-list`, so the category band stays on cards.
-- Detail pane (`DetailPane` in `components/DetailPane.tsx`, styles in `styles/components/detail-pane.css`; used by `TariffDetailPane` and the audit log's `AuditEventPane`, SPEC-2026-10-tariff-split-view §5, §6): in flow beside the list on a wide page (`.detail-split[data-layout='wide']`, sticky, scrolling on its own), the whole area on a narrow one with the list `hidden`. A `section` named by its `h2`, without `aria-modal`; no scrim, scroll lock or focus trap. The header shows the name, one muted facts line and only the fetch-failure issue text; the body shows the version block (validity window, status badge, Edit, the price of a tariff without bands, notes), the gap warning, the dynamic source (details in a disclosure), the bands (icon-only edit/delete), then the version cards and the history disclosure. Editable cards show a named **Delete this version** trash icon beside the edit pencil.
+- **Tariff list.** `TariffOverview` uses `TariffCategorySections` to group
+  series into Current, Upcoming and collapsed History. A link to an ended
+  version opens History. Each category keeps its heading, even when the
+  container is 56rem wide or narrower and rows become cards. Keep each
+  band's hours, price and unit together. Flag uncovered hours beside
+  current and upcoming banded rates. Open the pane with the name button
+  (`aria-expanded`) or a row click. Editing and version actions belong in the pane.
+- **Prices.** `buildRateLines` formats stored energy prices with three to
+  five decimals, dynamic averages and percentage estimates with three, and
+  fees with two. Show an average rounded to zero as `0.000`. A catch-all
+  band reads “all other hours” once, retaining weekday and season limits
+  on screen and in PDFs. See the [money rule](2026-10-ui-patterns-and-component-catalog.md#104-money)
+  and [tariff split view](2026-10-tariff-split-view.md) for pricing and editing.
+- **Detail pane.** `TariffDetailPane` and `AuditEventPane` use `DetailPane`.
+  On wide screens the pane scrolls beside the list. On narrow screens it
+  replaces the list. Its heading names the section. The pane has no scrim,
+  scroll lock or focus trap.
 - The primary `.button` is flat `--brand-deep` with a small forest
   drop shadow; hover lightens it to `--brand`.
   Secondary, outline, ghost and row-level buttons replace the background and
   draw no shadow of their own except the secondary's `--shadow-sheet`.
 - Delete/Remove icons use `--danger-700` before hover as well as on hover;
-  tariff bands and wizard removal have no neutral-color exception.
+  tariff bands and wizard removal have no neutral-colour exception.
 - Row actions: see §7.4. `.button-secondary.button-destructive` and compact
   danger buttons are the quiet destructive style (imports' "Delete imports",
   admin invoice/ZEV rows); confirm dialogs keep the solid red.
@@ -1408,57 +1184,12 @@ contracts are unchanged.
 
 ### 15.6 Tests and verification
 
-- `tests/layout-nav.test.ts`: account-menu selectors point at
-  `.sidebar-user`; "expands the collapsed sidebar before opening the account
-  panel at its foot", "ends the sidebar with the account, and the account
-  panel with the source link", "marks the account card as the current place
-  on the account page only" and "names no scope in the sidebar" (community
-  and platform routes). The sidebar-switcher cases moved to
-  `tests/community-switcher.test.ts` (10: list and current mark, switching,
-  relation labels, plain text with one or no community and without the
-  provider or the prop, title and description intact, the dirty-draft
-  confirm/cancel flow with the dialog outside the paragraph, no prompt for the
-  current community, and fixed selection).
-- `screenshots/layout-overflow.spec.ts`: "a long community list scrolls
-  inside its menu and stays on screen" (1440×600 to 390×600) replaces the
-  sidebar-eviction case; "the account panel opens on screen, inside the
-  sidebar, at short viewports" (1280×400, 740×390, 390×600 through the
-  drawer) checks the panel starts and ends inside the viewport and the
-  sidebar and its last entry is in view; focus recovery across the
-  breakpoint lands on the collapse button. `page-anatomy` and `shared-page-behavior` switch
-  communities through `main .community-switch` and its menu items.
-- `tests/page-primitives.test.ts`: `StatCard` sets `unit` (`kWh`, `%`) after
-  and `currency` (`CHF`) before the figure, read as one phrase; `null` shows
-  a dash without the unit; only string values without a unit
-  (`05.10.2026 14:32`, `1 von 8`) may wrap, a number does not. The page-anatomy
-  narrow-tile fixture (`screenshots/fixtures/page-layout.tsx`) includes a
-  date-and-time tile, so a tile that spills fails the `.stat-grid` overflow
-  check.
-- `tests/metering-points-list.test.ts`: the sorts (meter ID with numbers by
-  value, unset locations last, stalest reading first, the unknown or removed URL
-  value), and the list itself: "Assign participant" only on
-  a meter nobody holds, a holder with "+1", rows opening from their button and
-  from their blank area but not from a control or the end of a text selection,
-  every building, one or several, getting the same header, which is not a toggle,
-  attention-only named issues in their relevant columns and no building health summary, an upcoming-only
-  holder, the "N earlier" count, no prompt for an inactive meter nobody holds,
-  a viewer's list without Assign, menu or assignment controls, no building
-  named under the rows, no holder column for a role without assignments, and
-  the type legend: once below the sheets, only the types on the page, none for an
-  empty list; named tables, scoped headers, three/four-column detail spans,
-  selectable IDs/names, labelled editing with pencil icons and removal confirmations identifying the
-  selected assignment's point and dates, including repeated historical participants.
-- `tests/metering-draft-scope.test.ts`: unavailable status data, cached refresh
-  failures, independent assignment issues, community switching, removal failure/retry
-  and URL navigation; existing
-  scope/session safeguards remain covered.
-- `screenshots/metering-points.spec.ts`: Chromium smoke tests of table
-  rows/cells, three/four-column views, keyboard editor targets and focus return,
-  attention results and sort preservation. Geometry checks cover desktop,
-  intermediate/sidebar widths and phones with distinct long IDs and unbroken names,
-  including expanded controls. Captured screenshots
-  are artifacts, not baseline comparisons or screen-reader certification.
-- `screenshots/field-geometry.spec.ts`: the field contract is now 16px values,
-  14px/550 labels, 13px helpers, 8px radius, 40px height (the buttons').
-- Backend: the full suite passes against PostgreSQL with Inter installed
-  (PDF layout, PDF/A, template-admin and field-catalog tests included).
+| Area | Coverage |
+|---|---|
+| Navigation | [Layout](../../frontend/tests/layout-nav.test.ts) and [community switcher](../../frontend/tests/community-switcher.test.ts) cover account access, the current community and unsaved changes. [Layout overflow](../../frontend/screenshots/layout-overflow.spec.ts) checks menu scrolling, the account panel on short screens and focus recovery across breakpoints. |
+| Figures and fields | [Page primitives](../../frontend/tests/page-primitives.test.ts) check currency and unit placement, missing values and wrapping. [Field geometry](../../frontend/screenshots/field-geometry.spec.ts) checks 40px controls, 8px radii, 16px values, 14px labels and 13px help text. |
+| Metering points | [List tests](../../frontend/tests/metering-points-list.test.ts) cover sorting, assignment actions by role and accessible table headings. [Draft scope](../../frontend/tests/metering-draft-scope.test.ts) covers community changes and failed requests. [Browser tests](../../frontend/screenshots/metering-points.spec.ts) check keyboard editing, focus return and layout with long names and IDs at desktop and phone widths. |
+
+Run the backend suite against PostgreSQL with Inter installed to verify PDF
+layout, PDF/A output, template administration and the field catalogue.
+Use the manual checks in §12 to review the rendered documents.

@@ -170,6 +170,8 @@ Keep Playwright's sign-in and shared data setup enabled. Run the full
 typography or design tokens, or when shared data or capture tooling affects
 the whole suite. The [energy data captures](docs/specs/2026-10-supplementary-energy-data.md)
 (`24-energy-data-*`) require a separate demo scenario.
+See the [screenshot guide](frontend/screenshots/README.md) for setup,
+other ports and troubleshooting.
 
 Inspect the image diff before staging. Commit only intentional changes and
 exclude unrelated date, demo data or rendering differences. Never retouch
