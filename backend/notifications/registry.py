@@ -1,8 +1,6 @@
-"""The notification event types (SPEC-2026-11-notification-center §4.2).
+"""Declare each notification's audience, payload keys and repeat policy.
 
-Every type a ``notify()`` call may use is declared here, with who it is for,
-what its payload may hold and how repeats are treated. Declaring the payload
-keys is what keeps personal data out: ``notify()`` rejects any other key.
+``notify()`` rejects extra keys to keep personal data out of stored events.
 """
 
 from __future__ import annotations

@@ -92,15 +92,8 @@ async function requireDemoDynamicSource(page: Page): Promise<DynamicTariffSource
   return source
 }
 
-// ---------------------------------------------------------------------------
-// Screenshot tests — one test per page / state
-//
-// Every test starts from the authenticated storage state the `setup` project
-// saved (see screenshots.config.ts), so tests must not log in themselves.
-//
-// No test may change data another capture shows; shared fixtures belong in
+// Captures share the setup login and must leave each other's data intact. Put shared fixtures in
 // capture.setup.ts.
-// ---------------------------------------------------------------------------
 
 // Keep this outside the authenticated suite: its beforeEach pins the demo ZEV.
 test.describe('Unauthenticated Screenshots', () => {
@@ -121,7 +114,6 @@ test.describe('User Guide Screenshots', () => {
     expect(await pinDemoZev(page), MISSING_DEMO_ZEV).toBe(true)
   })
 
-  // 02 — Manager Overview
   test('02-dashboard', async ({ page }) => {
     await navigateTo(page, '/')
     await page.waitForSelector('#billing-periods', { timeout: 15_000 })
@@ -140,7 +132,6 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '02d-dashboard-completed-checks')
   })
 
-  // 02c — Manager Energy balance (the former dashboard statistics surface)
   test('02c-energy-balance', async ({ page }) => {
     await navigateTo(page, '/dashboard')
     await page.waitForSelector('.period-selector', { timeout: 10_000 })
@@ -159,7 +150,6 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '02e-analysis')
   })
 
-  // 02b — Participant Dashboard (via impersonation)
   test('02b-participant-dashboard', async ({ page }) => {
     await impersonateDemoParticipant(page)
     await navigateTo(page, '/')
@@ -172,7 +162,6 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '02b-participant-dashboard')
   })
 
-  // 03 — Participants
   test('03-participants', async ({ page }) => {
     await navigateTo(page, '/participants')
     await page.waitForSelector('table, .card', { timeout: 10_000 })
@@ -227,7 +216,6 @@ test.describe('User Guide Screenshots', () => {
     await screenshotViewport(page, '03c-participant-organisation')
   })
 
-  // 04 — Metering Points
   test('04-metering-points', async ({ page }) => {
     await navigateTo(page, '/metering-points')
     await page.waitForSelector('table, .card', { timeout: 10_000 })
@@ -268,13 +256,11 @@ test.describe('User Guide Screenshots', () => {
     })
     await assignBtn.click()
 
-    // Wait for modal overlay to appear
     await page.waitForSelector('div[style*="z-index: 1000"]', { timeout: 5_000 })
     await page.waitForTimeout(500)
     await screenshotViewport(page, '04b-metering-points-assign')
   })
 
-  // 05 — Metering Data / Charts (with a metering point selected)
   test('05-metering-data', async ({ page }) => {
     await navigateTo(page, '/metering/chart')
     await page.waitForSelector('.card', { timeout: 10_000 })
@@ -316,15 +302,12 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '05-metering-data')
   })
 
-  // 06 — ZEV Settings
   test('06-zev-settings', async ({ page }) => {
     await navigateTo(page, '/zev-settings')
     await page.waitForSelector('form, .card', { timeout: 10_000 })
     await screenshotFull(page, '06-zev-settings')
   })
 
-  // Phase 3 surfaces have their own guide captures so tab placement and
-  // selected-community/platform context stay visible in the documentation.
   for (const [name, route] of [
     ['06b-zev-billing-settings', '/zev-settings/billing'],
     ['06d-zev-people', '/zev-settings/people'],
@@ -346,7 +329,6 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '06c-zev-documents-settings')
   })
 
-  // 07 — Tariffs
   test('07-tariffs', async ({ page }) => {
     await navigateTo(page, '/tariffs')
     await page.waitForSelector('.tariff-table, .empty-state', { timeout: 10_000 })
@@ -417,7 +399,6 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '07f-tariff-create-bands')
   })
 
-  // 07d — Dynamic source and fetched prices.
   test('07d-tariff-dynamic-source', async ({ page }) => {
     await requireDemoDynamicSource(page)
     await navigateTo(page, '/tariffs')
@@ -476,7 +457,6 @@ test.describe('User Guide Screenshots', () => {
   // The fetched-price history modal that once had its own shot is gone: the same
   // content renders inline in the pane 07d already captures.
 
-  // 08 — Invoices (period overview)
   test('08-invoices', async ({ page }) => {
     await navigateTo(page, '/billing/invoices')
     await page.waitForSelector('.period-selector', { timeout: 10_000 })
@@ -485,7 +465,6 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '08-invoices')
   })
 
-  // 08b — Invoice Detail page
   test('08b-invoice-detail', async ({ page }) => {
     const headers = { Authorization: `Bearer ${await getAdminToken(page)}` }
     const invoice = await findDemoInvoice(page.request, headers)
@@ -610,7 +589,6 @@ test.describe('User Guide Screenshots', () => {
     await quantizePng(path.join(SCREENSHOT_DIR, '08j-period-charges.png'))
   })
 
-  // 08k — what the community delivered, for the manager (the inbox's outbox page).
   test('08k-delivered-documents', async ({ page }) => {
     await navigateTo(page, '/documents')
     await page.waitForSelector('tbody tr', { timeout: 10_000 })
@@ -618,7 +596,6 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '08k-delivered-documents')
   })
 
-  // 08l — the participant's document inbox (via impersonation).
   test('08l-my-documents', async ({ page }) => {
     await impersonateDemoParticipant(page, { requireSentInvoice: true })
     await navigateTo(page, '/me/documents')
@@ -627,7 +604,6 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '08l-my-documents')
   })
 
-  // 09 — Imports
   test('09-imports', async ({ page }) => {
     await navigateTo(page, '/metering/imports')
     await expect(page.getByRole('button', { name: /^(Neuer Import|New Import)$/i })).toHaveCount(1)
@@ -654,28 +630,24 @@ test.describe('User Guide Screenshots', () => {
     await screenshotViewport(page, '09b-import-protocol')
   })
 
-  // 10 — Admin Dashboard
   test('10-admin-dashboard', async ({ page }) => {
     await navigateTo(page, '/admin')
     await page.waitForSelector('.card', { timeout: 10_000 })
     await screenshotFull(page, '10-admin-dashboard')
   })
 
-  // 11 — Admin Accounts
   test('11-admin-accounts', async ({ page }) => {
     await navigateTo(page, '/admin/accounts/users')
     await page.waitForSelector('table, .card', { timeout: 10_000 })
     await screenshotFull(page, '11-admin-accounts')
   })
 
-  // 12 — Admin Regional Settings
   test('12-admin-regional-settings', async ({ page }) => {
     await navigateTo(page, '/admin/system-settings?tab=regional')
     await page.waitForSelector('form, .card', { timeout: 10_000 })
     await screenshotFull(page, '12-admin-regional-settings')
   })
 
-  // 13 — Admin VAT Settings (4th tab of System Settings)
   test('13-admin-vat-settings', async ({ page }) => {
     await navigateTo(page, '/admin/system-settings?tab=vat')
     await page.waitForURL('**/admin/system-settings?tab=vat', { timeout: 10_000 })
@@ -683,7 +655,6 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '13-admin-vat-settings')
   })
 
-  // 14 — Admin PDF Templates
   test('14-admin-pdf-templates', async ({ page }) => {
     await navigateTo(page, '/admin/pdf-templates')
     await page.waitForSelector('.card, textarea', { timeout: 10_000 })
@@ -693,7 +664,6 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '14-admin-pdf-templates')
   })
 
-  // 14b — Admin Email Templates
   test('14b-admin-email-templates', async ({ page }) => {
     await navigateTo(page, '/admin/email-templates')
     await page.waitForSelector('.card, textarea', { timeout: 10_000 })
@@ -738,7 +708,6 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '16c-account-api-keys')
   })
 
-  // 17 — Admin Invoices
   test('17-admin-invoices', async ({ page }) => {
     await navigateTo(page, '/admin/invoices')
     await page.waitForSelector('.data-table, .card', { timeout: 10_000 })
@@ -763,7 +732,7 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '17b-admin-dynamic-sources')
   })
 
-  // 23 — Reports (owner view on the demo ZEV)
+  // 23 — Reports for the demo ZEV
   test('23-reports', async ({ page }) => {
     await navigateTo(page, '/reports')
     // Demo readings belong to this year; the product defaults to the previous year.

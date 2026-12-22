@@ -1,15 +1,7 @@
-"""Minting and resolving the bearer token printed on an invoice.
+"""Mint and resolve the bearer token printed on an invoice.
 
-The security argument for serving an invoice without a login is in
-``docs/specs/2026-09-participant-invoice-access.md`` §9, and it rests entirely
-on the token resolving to **one invoice**. Everything here is written to keep
-that true: there is no lookup that returns a participant, a ZEV, or a set.
-
-The secret is stored in clear rather than hashed. The reasoning is on
-``InvoiceAccessToken.secret``; the short version is that hashing would defend
-nothing (the token and the invoice it protects live in the same database) and
-would cost the property the whole feature depends on — that a regenerated PDF
-carries the same QR as the copy already in the post.
+Each token resolves to one invoice. Keep the secret out of logs, including
+request URLs. See ``docs/specs/2026-09-participant-invoice-access.md`` §9.
 """
 import hmac
 import secrets
@@ -75,12 +67,9 @@ def public_url(token: InvoiceAccessToken) -> str:
 def resolve(prefix: str, secret: str) -> InvoiceAccessToken | None:
     """The active token for ``prefix`` whose secret matches, else ``None``.
 
-    Returns ``None`` for every failure — unknown prefix, revoked token, wrong
-    secret, a ZEV that has not opted in, and a disabled ZEV. The caller turns
-    all of them into the same 404: distinguishing "no such invoice" from
-    "wrong secret" tells a scanner which prefixes exist, and a disabled ZEV
-    that answered differently from "not opted in" would tell a bearer of an
-    old link something about the community's current state.
+    Return the same result for invalid credentials, disabled access and
+    anonymised participants. The public views keep those cases indistinguishable
+    within each endpoint (404 for reads, 202 for sign-in link requests).
     """
     if not prefix or not secret:
         return None

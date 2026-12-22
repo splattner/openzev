@@ -1,33 +1,29 @@
 # Invoice Management
 
-This guide covers generating, reviewing, and managing invoices for participants.
-
 ## Billing Work by Period (Overview)
 
-The manager **Overview** groups billing work by period, oldest open period
-first. Each card shows the next action, overdue invoices, failed deliveries
-and other warnings.
+The manager **Overview** lists open billing periods oldest first. Each card
+shows the next action and any warnings.
 
-Gold text highlights items to review: corrected meter data, data gaps, outdated
-drafts, charges without a recipient, overdue payments and participant validity
-notices. Red highlights delivery failures, missing tariff coverage, unassigned
-readings, and generation conflicts. Routine steps such as approval and sending
-stay neutral.
+- **Gold** flags corrected readings, data gaps, outdated drafts, charges
+  without a recipient, overdue payments and participant validity issues.
+- **Red** flags failed deliveries, missing tariffs, unassigned readings and
+  generation conflicts.
 
-Open **Period details** for remaining steps and invoice alerts. Select a
-step title to open its workflow. Steps waiting on earlier work have no link.
-Expand **Checked and complete** to see which checks have passed.
+In **Period details**, select a step to start it. Steps waiting on earlier
+work have no link. Expand **Checked and complete** to review passed checks.
 
 **Current billing period** appears below the cards unless an invoice alert
 puts that period among the open tasks. **Completed periods** lists past
 periods newest first. Choose **Open invoices** beside the relevant dates.
 
-Overview reports data problems as warnings. Invoice generation also checks
-whether every billable reading can be priced. When locked
-invoices from an earlier interval overlap the period (for example, paid monthly invoices under a
-new quarterly rhythm), the card shows a generation conflict with a link to the
-blocking invoices instead of offering generation. A draft that reaches past the
-period also blocks it: regenerate the draft's full period, or delete it.
+Generation stops if a required dynamic price is missing. Check static tariff
+coverage before generating invoices. A static energy tariff with no price bands
+bills zero.
+
+If locked invoices overlap the period, the card links to them. Paid monthly invoices
+can block a new quarterly bill. If a draft extends beyond the period,
+regenerate its full period or delete it.
 
 For [statutory feed-in premiums](07-tariff-configuration.md#feed-in-with-a-statutory-premium),
 the card lists the problems it finds. If readings and prices both need attention,
@@ -624,23 +620,36 @@ For custom templates that omit the second address line, ask an admin to
 
 ## Participant Access Links
 
-Only relevant if you turned on **Participant QR code on the invoice** — see [ZEV Setup → Participant Access from the Invoice](02-zev-setup.md#participant-access-from-the-invoice). It is off by default.
+The optional [participant QR code](02-zev-setup.md#participant-access-from-the-invoice)
+opens one invoice without signing in. The public page includes the
+[operator's privacy notice](14-admin-console.md#privacy) in the invoice
+language when available.
 
-When it is on, every invoice you generate carries a QR code on its insights page that opens that one invoice without an account. The public page includes the [operator's privacy notice](14-admin-console.md#privacy) in the invoice language when available. The invoice detail page then shows a **Participant access link** card with:
+For an invoice with an unrevoked link, managers and admins see a
+**Participant access link** card on the invoice detail page.
 
-- **Printed since** — when the link was first minted, which is when the invoice first got a PDF.
-- **Last opened** — the last time somebody scanned it, or **Never opened**. Recorded at most once per hour, so it answers "has this been read at all?" rather than "how often". This is a useful thing to check before chasing a payment.
-- **Revoke link** — the only way to stop a printed link.
+- **Printed since** shows when OpenZEV created the link.
+- **Last opened** shows the last recorded visit or **Never opened**.
+  OpenZEV records a visit at most once per hour when someone opens the
+  invoice details. Opening a chart or PDF alone does not count.
+- **Revoke link** disables this link even if the community later switches
+  participant access back on.
 
 ### Revoking a link
 
-The link **never expires**, so revoking is the control. Revoke when an invoice was sent to the wrong address, or a participant tells you their copy went astray.
+The link has no automatic expiry. Choose **Revoke link** if the invoice
+went to the wrong address, a copy went missing or the link appeared in a
+shared log. The QR on every copy that uses that link stops working.
+Other invoices keep their links. OpenZEV records the revocation in the
+audit log.
 
-Revoking is per invoice: it kills the QR on that invoice and touches nothing else, including the participant's other invoices.
+After [restoring a community](18-backups.md#what-else-to-know), check for
+links that were active when the backup was taken. Revoke any exposed links
+again.
 
-What it costs: the code on the copy already in the post stops working for good. The next time you generate that invoice's PDF it gets a fresh code, but a reprint will not match the sheet somebody is already holding. If the participant needs access again, send them the regenerated PDF.
-
-Revoking is recorded in the audit log, as is every first open of a link in a given hour.
+If the participant needs a replacement, generate the PDF again with
+participant access enabled. Check that it carries a new code before
+sending the new PDF.
 
 ## Sending Invoices by Email
 

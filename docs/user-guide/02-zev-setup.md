@@ -1,7 +1,5 @@
 # ZEV Setup and Configuration
 
-This guide covers creating and configuring a ZEV energy community in OpenZEV.
-
 ## What is a ZEV?
 
 A ZEV or vZEV is a self-consumption community under Swiss energy law:
@@ -395,22 +393,34 @@ is still a draft) if you want it in the new shape.
 
 ### Participant Access from the Invoice
 
-Off by default, and **no upgrade turns it on for you**.
+Enable **Participant QR code on the invoice** under **Settings → Billing &
+payment** to add a second QR code to newly generated invoices. The setting
+is off by default. Existing PDFs stay unchanged.
 
-Tick **Participant QR code on the invoice** under **Settings → Billing & payment** and every invoice you generate from then on carries a second QR code on its insights page. Scanning it opens that one invoice — the total, whether it is paid, the line items, the consumption figures and the same three charts the insights page prints — with no account and no password.
+**Before issuing real links**, ask the operator to try a dummy invoice link.
+The page, invoice details, charts and PDF carry the secret in the URL.
+The sign-in link request sends it in the request body. Check that proxies,
+application logs and monitoring tools omit or mask the secret, even on
+failed requests. Anyone who finds a valid link in a log can use it.
 
-The setting changes invoices **generated from now on**. Invoices already generated keep whatever they were printed with.
+The access code appears on the insights page, separate from the payment QR
+code. Fee-only invoices without consumption and invoices for anonymized
+participants have no access code.
 
-What the QR deliberately cannot do: reach any other invoice, name any other participant beyond what the energy-flow diagram already prints on the same sheet, or change anything.
+**Anyone with a copy of the code can open that invoice without signing in.**
+They can see the amount, payment status, line items, consumption and charts,
+and download the PDF if available.
+They cannot change the invoice or open other invoices. The link has no
+expiry date. Disabling the community or switching off participant invoice
+access blocks the link while that setting is off. To stop a shared code
+from working again when you re-enable access,
+[revoke the link](09-invoice-management.md#participant-access-links).
 
-Two things to know before turning it on:
-
-- **The link never expires.** It is printed on a document that sits in a folder for years, and a link that dies underneath it is a support ticket rather than a security control. Revoking is the control — see [Invoice Management → Participant access links](09-invoice-management.md#participant-access-links).
-- **Anyone holding the invoice can open it.** That is the design: the page shows nothing the printed page does not already show. But it does mean a photographed or mis-delivered invoice is readable by whoever has it, until you revoke the link.
-
-The QR sits on the insights page and never on a sheet carrying the QR-Rechnung, so the two codes cannot be confused; it is smaller and captioned "this is not a payment code" in all four languages. An invoice with no consumption gets no QR, because there would be nothing to show.
-
-From the page, **Send me a sign-in link** emails a one-time link to the address you have on file for that participant, which opens the ordinary participant portal. The requester never gets to say where it goes — the invoice identifies them — and nobody sets a password at any point.
+**Send me a sign-in link** requests a one-time link for the participant.
+OpenZEV sends it only to the address on file and only if the account can
+use participant links. The page gives the same response either way. If
+two-factor authentication is enabled, the participant must complete it
+before opening the portal.
 
 ### Email Templates
 

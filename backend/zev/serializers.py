@@ -830,8 +830,8 @@ class ZevDetailSerializer(ZevSerializer):
 class ZevOwnerAccountSerializer(serializers.Serializer):
     """The responsible person: a new account, or ``account`` — the id of an existing one.
 
-    With ``account`` the name and email come from that account, which is left
-    as it is; ``username``, ``first_name``, ``last_name`` and ``email`` are then ignored.
+    With ``account``, use the stored name and email. Ignore any submitted
+    ``username``, ``first_name``, ``last_name`` and ``email``.
     """
 
     account = serializers.IntegerField(required=False, min_value=1)
@@ -847,8 +847,7 @@ class ZevOwnerAccountSerializer(serializers.Serializer):
     city = serializers.CharField(required=False, allow_blank=True, max_length=100)
 
     def to_internal_value(self, data):
-        # An existing account is used as it is, so the new-person checks below
-        # (taken email or username) must not reject what is merely ignored.
+        # Drop ignored fields before checking for duplicate usernames or emails.
         if isinstance(data, dict) and data.get('account') not in (None, ''):
             data = {key: value for key, value in data.items() if key not in {'username', 'first_name', 'last_name', 'email'}}
         return super().to_internal_value(data)

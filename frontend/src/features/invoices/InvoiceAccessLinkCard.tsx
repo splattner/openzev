@@ -7,11 +7,7 @@ import { ConfirmDialog, consumeReportedError, useConfirmDialog } from '../../com
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import type { InvoiceAccessLink } from '../../types/api'
 
-/**
- * Shows the invoice access link and allows revocation.
- * Printed links do not expire; revocation stops access through a leaked invoice.
- * Revocation permanently invalidates the QR link printed on the invoice.
- */
+/** Printed QR links never expire. Revocation permanently disables the link. */
 export function InvoiceAccessLinkCard({
     link,
     onRevoke,

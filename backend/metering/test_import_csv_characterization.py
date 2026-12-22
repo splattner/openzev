@@ -1,15 +1,7 @@
-"""Behavioural tests for the CSV/Excel metering import.
+"""Pin CSV and Excel import behavior for daily quarter-hour profiles.
 
-Written as characterization tests to make the pandas removal safe, and kept
-afterwards as the regression suite for the parser. They cover the paths the rest
-of the suite misses: the frontend defaults to ``format_profile=daily_15min`` with
-``timestamp_format='%d.%m.%Y'`` (see ``frontend/src/pages/ImportsPage.tsx``), so
-real traffic goes through ``datetime.strptime`` — and Excel, which is offered in
-the file picker, had no coverage at all.
-
-Several tests pin behaviour that is non-obvious but load-bearing (trailing vs
-mid-file blank rows, row numbering across blank lines, the missing-vs-empty cell
-distinction). Those assertions are deliberate, not incidental.
+Keep separate cases for trailing and internal blank rows, row numbers
+across blanks, and missing versus empty cells.
 """
 
 import io

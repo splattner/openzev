@@ -1,29 +1,8 @@
-"""Cutting off access to the data *underneath* a disabled ZEV — the second
-half of ZEV lifecycle phase 2 (the state and its disable/enable actions
-landed first, without this).
+"""Access to records in a disabled ZEV and after reactivation.
 
-Three layers, each covered by its own class:
-
-- Creating a new row into a disabled ZEV (``assert_within_scope``, the
-  create-time counterpart of the object-permission check below — DRF never
-  consults object permissions on POST).
-- Writing to an existing row under a disabled ZEV (``has_object_permission``
-  on ``BaseZevScopedPermission``): read-only for the owner, blocked entirely
-  for a participant, open for an admin.
-- Reading rows under a disabled ZEV as a participant (``_scope_by_relation`` /
-  ``_not_disabled_q``): invisible, not merely read-only — the same as a
-  ZEV the participant was never part of.
-
-A fourth class covers the follow-up that closed the remaining gap:
-``Tariff``/``TariffPeriod``/``MeterReading`` use ``HasZevAccess``, which
-has no ``has_object_permission``, so they don't get existing-row protection
-the way ``Participant``/``MeteringPoint``/``MeteringPointAssignment`` do.
-Instead, ``ZevScopedQuerySetMixin.assert_target_not_disabled`` — called from
-``perform_update``/``perform_destroy``, which those three viewsets' generic
-PATCH/DELETE do go through — closes it centrally. ``Invoice`` needed a
-separate fix instead (barely uses those two methods at all): see
-``invoices/test_disabled_zev_invoice_generation.py`` and
-``invoices.views._deny_if_zev_disabled``.
+Creates check the destination. Updates and deletes also check the existing
+row through object permissions or the scoping mixin. Custom invoice actions
+have separate tests in the invoices app.
 """
 from datetime import date
 
@@ -215,10 +194,7 @@ class WriteExistingRowInDisabledZevTests(_OwnerAndParticipant):
 
 
 class WriteExistingTariffAndReadingRowTests(_OwnerAndParticipant):
-    """The follow-up fix: assert_target_not_disabled, reached from
-    ZevScopedQuerySetMixin.perform_update/perform_destroy, closes the
-    existing-row gap for Tariff/TariffPeriod/MeterReading — the three models
-    that don't get it from BaseZevScopedPermission."""
+    """Generic tariff and reading writes rely on the mixin's existing-row check."""
 
     def setUp(self):
         super().setUp()
@@ -290,15 +266,6 @@ class ParticipantReadCutoffTests(_OwnerAndParticipant):
     def setUp(self):
         super().setUp()
         self._disable()
-
-    # ParticipantViewSet and MeteringPointAssignmentViewSet are not covered
-    # here: a participant already gets 403 from every method on those two,
-    # in every ZEV state, matching the RBAC matrix in
-    # 2026-03-community-and-access.md §12.1 — there is nothing for a
-    # disabled-ZEV rule to change on an endpoint they never reach. The two
-    # that a participant genuinely does read from (metering points, per
-    # MeteringPointPermission.allow_participant_safe_methods, and invoices)
-    # are what this class covers.
 
     def test_participant_no_longer_sees_their_metering_point(self):
         response = self.participant_client.get(f"{METERING_POINTS}{self.meter.id}/")

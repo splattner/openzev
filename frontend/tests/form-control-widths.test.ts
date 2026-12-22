@@ -3,11 +3,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 /**
- * The global `input, select { width: 100% }` rule is written for text fields.
- * Without an exclusion a checkbox inherits it, stretches across its flex row
- * and shoves its own label to the far right, where the label wraps onto two
- * lines (#490).
- *
+ * A full-width checkbox pushes its label across the row (#490).
  * jsdom resolves the native and base rules. Browser specs also check the
  * rendered controls with vendor and page styles applied.
  */

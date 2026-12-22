@@ -1,18 +1,12 @@
-"""Who may do what with a supplementary source (SPEC §3).
+"""Permissions for supplementary sources (energy data spec §3).
 
-* The **owner** of a source is the participant who connected it. Only they (and an
-  admin) hold or change the credential, test and sync it, and import files.
-* A **manager** of the ZEV sees the status and may switch a source off, disconnect
-  it, purge its readings or delete it. A manager never creates a source and never
-  reads or sets a credential: the account belongs to the participant.
-* A **viewer** only reads.
-* A **ZEV-held** source (``held_by = zev``: a metering point nobody holds personally, or the
-  grid connection point) has no participant. Its ZEV's managers hold the owner rights on it,
-  credential and push token included (SPEC-2026-live-energy-data §3).
+The participant who connected a source controls its credentials, push
+tokens, tests, sync and uploads. Community managers can enable, disable,
+disconnect, purge or delete the source. Viewers have read access only.
+Managers have owner rights on ZEV-held sources. Admins have all capabilities.
 
-"Holds the metering point personally today" is judged on the Swiss civil date
-(ADR 0026). Community-mode holders cannot connect a source: their readings are
-split by weight, so no single household is described.
+A participant needs a personal assignment on the Swiss civil date of
+connection (ADR 0026). Community allocations describe multiple households.
 """
 
 from __future__ import annotations

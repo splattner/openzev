@@ -1,12 +1,4 @@
-"""Tests for the allocation read-model (ADR 0013 follow-up).
-
-``read_model`` composes ``split`` and ``windows`` into the fetch/resolve/split
-iteration every consumer shares. These tests pin that the per-timestamp
-community totals are *physical* (they include a never-assigned meter) and that
-each (metering point, timestamp) group is resolved to the holder active at its
-timestamp — including a mid-period transfer and an assignment gap — and split
-against those totals.
-"""
+"""Allocation across transfers and gaps, including unassigned meters in ZEV totals (ADR 0013)."""
 
 from datetime import date, datetime, timezone as dt_timezone
 from decimal import Decimal

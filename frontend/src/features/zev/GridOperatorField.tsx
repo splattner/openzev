@@ -12,23 +12,14 @@ type GridOperatorFieldProps = {
   elcomId?: number | null
   onChange: (next: { grid_operator: string; grid_operator_elcom_id: number | null }) => void
   label: string
-  /** Disabled-ZEV owner view: value stays visible but cannot change. */
   disabled?: boolean
   error?: string
   errorId?: string
 }
 
 /**
- * Grid operator (VNB) input, suggesting from the official ElCom list.
- *
- * An `Autocomplete` rather than a `Select`: the list is a suggestion source,
- * not a constraint. A utility missing from ElCom's tariff cube — a recent
- * merger, a small municipal works — must still be enterable, so any text is
- * accepted and `grid_operator_elcom_id` is simply null for it.
- *
- * The id is derived from the name on every change rather than tracked
- * separately, so the two can never disagree: editing a picked name by one
- * character drops the id, which is the honest outcome.
+ * Allow free text for utilities missing from the ElCom list. Derive the ID on every change so
+ * editing a suggested name clears a stale match.
  */
 export function GridOperatorField({ value, elcomId, onChange, label, disabled = false, error, errorId }: GridOperatorFieldProps) {
   const { t } = useTranslation()
@@ -36,8 +27,7 @@ export function GridOperatorField({ value, elcomId, onChange, label, disabled = 
   const operatorsQuery = useQuery({
     queryKey: queryKeys.zev.gridOperators(),
     queryFn: fetchGridOperators,
-    // Reference data refreshed once a tariff year and shipped as a fixture —
-    // never worth refetching within a session.
+    // The ElCom fixture changes annually, so cache it for the session.
     staleTime: Infinity,
     gcTime: Infinity,
     retry: false,

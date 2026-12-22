@@ -1,16 +1,14 @@
 # Tariff Configuration
 
-This guide covers setting up tariffs and pricing in OpenZEV.
+Open **Tariff components** to manage individual tariffs or **Price progression**
+to see their combined prices over time.
 
-The **Tariffs** page has two tabs: **Tariff components** to manage
-individual tariffs, and **Price progression** for their combined prices over time.
+Select a column heading to sort within each category. **Price** uses the lowest
+listed CHF rate across bands, with unavailable prices last. **Unit** sorts by kWh,
+month or year. **Applies** can show several schedules and does not sort.
 
-Column headings sort tariffs within their categories. When the list is narrow (a
-small screen, or a tariff open beside it), it shows cards, which cannot be sorted. Price uses the lowest
-listed CHF rate for a multi-band tariff; unavailable prices stay last. Unit sorts
-by kWh, month or year. **Applies** stays a plain heading because it can describe
-several schedules. Import
-previews retain your ticks and billing choices when you change their order.
+Narrow layouts show cards without sorting controls. Sorting an import preview
+preserves your selections and billing choices.
 
 ## What is a Tariff?
 
@@ -461,8 +459,8 @@ tariff the day before the new one starts.
 
 #### Add a fixed supplement for exported electricity
 
-For a separate payment such as guarantees of origin (HKN), create one tariff
-per supplement. It can run alongside the base tariff. Check whether the supplement applies to every interval, including those with negative prices, before using a flat rate.
+Create one add-on per supplement, such as guarantees of origin (HKN).
+Before using a flat rate, check that it applies even when prices are negative.
 
 1. Choose **New Tariff**, give it a distinct name such as **HKN**, and select
    **By energy (kWh)** and **Feed-in**.
@@ -471,20 +469,13 @@ per supplement. It can run alongside the base tariff. Check whether the suppleme
 3. Set the dates the supplement applies. Choose **Add price band** and **Flat**.
    For 2 Rp/kWh, enter **0.02** in CHF/kWh. Choose **Keep price band** and save.
 
-For example, a statutory minimum of 6 Rp/kWh and a quarterly reference price
-of 4 Rp/kWh give a premium of 2 Rp/kWh. In an interval with a market price of
-3 Rp/kWh the producer receives the following credit.
+With a minimum of 6 Rp/kWh and a quarterly reference of 4 Rp/kWh, the premium
+is 2 Rp/kWh. At a market price of 3 Rp/kWh, the producer receives
+**3 + 2 + 2 = 7 Rp/kWh** (market price + premium + HKN add-on).
+The add-on stays at 2 Rp/kWh as the market price changes.
 
-| Component | Rp/kWh |
-|---|---:|
-| Market price | 3 |
-| Statutory premium | 2 |
-| Separate HKN add-on | 2 |
-| **Total per exported kWh** | **7** |
-
-The HKN rate stays at 2 Rp/kWh as the market price changes.
-**Percentage of energy tariffs** uses grid energy prices as its basis.
-It cannot express a percentage of the feed-in payment.
+**Percentage of energy tariffs** applies to grid energy prices. It cannot
+express a percentage of the feed-in payment.
 
 #### Changing and billing a premium tariff
 
@@ -803,7 +794,7 @@ cost belongs to a shared *meter* rather than to the community as a whole.
 
 For a worked example of how a shared fee splits as members join and leave, and
 how rounding works, see
-[How Energy Allocation and Billing Works](08-billing-allocation-explained.md#shared-fees-and-changing-membership).
+[How Energy Allocation and Billing Work](08-billing-allocation-explained.md#shared-fees-and-changing-membership).
 
 **A note on the issuer:** the issuer is counted like anyone else, provided
 they have a participant record in the ZEV. An issuer that is not a participant

@@ -140,8 +140,6 @@ export async function fetchAppSettings(): Promise<AppSettings> {
   return data
 }
 
-/** Admin-only platform health snapshot for the admin Overview hub's
- * System-health tab (phase 3). */
 export async function fetchSystemHealth(): Promise<SystemHealth> {
   const { data } = await api.get<SystemHealth>('/auth/system-health/')
   return data

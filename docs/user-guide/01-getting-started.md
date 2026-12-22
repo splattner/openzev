@@ -1,9 +1,5 @@
 # Getting Started with OpenZEV
 
-This guide covers installing OpenZEV — as a demo, for development, or for
-production with Docker Compose or Kubernetes — creating the first admin
-account, and a first tour of the interface.
-
 ## Choose an Installation
 
 | You want to… | Use | Section |
@@ -32,17 +28,17 @@ installing, [create the first admin account](#creating-the-first-admin-account).
 
 ## Demo and local development
 
-Keep frontend, backend, and worker separated for cleaner scaling and easier operations. To start the stack and seed the full demo dataset in one step:
+From the repository root, start the demo and load the sample data.
+For Podman, prefix the command with `COMPOSE_CMD="podman compose"`.
 
 ```bash
 scripts/start-demo-environment.sh
 ```
 
-The script creates `backend/.env` from `backend/.env.example` (development
-defaults) when it does not exist yet, and refuses to run when `backend/.env`
-disables `DEBUG` (a production configuration) instead of seeding it.
-For day-to-day development with live
-reload, use the dev stack instead:
+The script creates `backend/.env` from the development example if needed.
+It refuses to seed a configuration with `DEBUG=False`.
+
+For development with live reload, use the dev stack.
 
 ```bash
 cd /path/to/openzev
@@ -52,7 +48,7 @@ docker compose -f docker-compose.dev.yml up -d --build
 Wait a few seconds for services to start, then access:
 
 - **Frontend (UI):** http://localhost:8080 (dev stack: http://localhost:5173)
-- **Backend API:** http://localhost:8080/api/v1/ (dev stack: http://localhost:8001)
+- **Backend API:** http://localhost:8080/api/v1/ (dev stack: http://localhost:8001/api/v1/)
 - **Database:** localhost:5432 (PostgreSQL, dev stack only)
 - **Message Broker:** localhost:6379 (Valkey, dev stack only)
 
@@ -118,7 +114,7 @@ Fill in every value. The examples below assume the instance is reached at
 | `WEBAUTHN_RP_ID` | `zev.example.ch` | Bare domain for passkeys; changing it later invalidates every registered passkey |
 | `WEBAUTHN_ORIGIN` | `https://zev.example.ch` | Full origin for passkeys |
 | `MFA_ENCRYPTION_KEYS` | *(generated, see below)* | Encrypts two-factor secrets; without it nobody can enrol an authenticator app |
-| `BACKUP_ENCRYPTION_KEYS` | *(generated, see below)* | Encrypts backup archives; without it backups are written unencrypted — see [Backups](18-backups.md) |
+| `BACKUP_ENCRYPTION_KEYS` | *(generated, see below)* | Encrypts backup archives. In production, OpenZEV refuses to create backups without a key unless you explicitly set `BACKUP_REQUIRE_ENCRYPTION=False` to allow unencrypted backups. See [Backups](18-backups.md). |
 | `INTEGRATION_ENCRYPTION_KEYS` | *(optional, a Fernet key as for `MFA_ENCRYPTION_KEYS`)* | Encrypts the API keys participants enter to connect Solar Manager. Setting it also switches the [own energy data](20-energy-data.md) feature on (an admin can still switch it off); without it only push and file sources work |
 
 **OAuth upgrades:** new accounts need `email_verified: true` unless an admin
@@ -172,8 +168,7 @@ ranges or wildcard domains such as `*.example.org` here.
 
 #### Application logs
 
-The API, worker and scheduler share two optional environment settings.
-Recreate the containers after changing them.
+Recreate the API, worker and scheduler after changing either log setting.
 
 | Setting | Default | Accepted values |
 |---|---|---|
@@ -334,7 +329,9 @@ before changing this topology.
 
 > **Keep media private.** The supplied production configuration does not serve
 > `/media/`. Custom proxies and storage must also prevent direct access to
-> invoice files and export ZIPs. Use the authenticated API for downloads.
+> invoice files and export ZIPs. OpenZEV serves downloads through the API.
+> A valid [participant invoice link](02-zev-setup.md#participant-access-from-the-invoice)
+> also lets its holder download that invoice without signing in.
 
 ### 5. Create the first admin account
 
@@ -574,10 +571,9 @@ Then:
 3. Create the other people's accounts in **Platform → Accounts → Users**, or
    create a community and its first manager with the wizard in **Platform → ZEVs** —
    see [Platform Administration](14-admin-console.md).
-4. Decide whether strangers may sign up. **Self-registration is on by
-   default**: anyone who can reach the login page can register an account
-   and create a community, which makes them its issuer and manager. On a public instance you run only for your
-   own community, turn it off under **Platform → Settings → Functions**,
+4. **Self-registration is on by default.** Anyone who can reach the sign-in page
+   can register, verify their email and create a community as its issuer and manager.
+   To limit sign-up, turn it off under **Platform → Settings → Functions**,
    or set `FEATURE_ZEV_SELF_REGISTRATION_ENABLED=false` in `.env`.
 
 Use `createsuperuser` again whenever you need another admin and cannot sign in
@@ -585,15 +581,10 @@ Use `createsuperuser` again whenever you need another admin and cannot sign in
 
 ## Demo Accounts
 
-A demo dataset is available for testing. It is loaded by starting the stack
-with `scripts/start-demo-environment.sh`, or by running `seed_demo` on an
-already-running stack (see below). It contains two communities with the
-same issuer — the flagship **ZEV STWEG Sonnenhof** and the smaller
-**ZEV Sonnenfirma AG** — so both sides of the community choice have real
-data to show. It also has a viewer of the flagship community and a property
-manager who manages both, to show per-community access.
-
-Seeded demo users:
+Run `scripts/start-demo-environment.sh` or [reload the demo data](#resetting-demo-data)
+to try these accounts. ZEV 1 is **ZEV STWEG Sonnenhof** and ZEV 2 is
+**ZEV Sonnenfirma AG**. Sign in as the issuer or property manager to switch
+between them.
 
 - Admin: `admin@openzev.local` / `admin1234`
 - Issuer and manager: `owner@openzev.local` / `owner1234`
@@ -622,14 +613,15 @@ Seeded demo users:
 - **Landowners:** each house of the second ZEV has its own (Paula, Clara, Lukas). The
   role grants no access.
 
-The seed command creates two communities owned by the same demo owner, so the community switcher can be exercised:
+### Exploring the demo
 
-- **ZEV STWEG Sonnenhof** — the flagship, a single-building condominium (`zev`) with quarterly billing, German invoices and VAT folded into its prices. Carries participants, metering points, tariffs and hourly readings from 1 January of the previous year through the seed window, with 15-minute readings only for its latest 14 days. The previous year is billed quarter by quarter as paid invoices, except when its final quarter overlaps the open prior quarter; that prior quarter has draft, approved and sent invoices.
-- **ZEV Sonnenfirma AG** — a smaller property-company (`vzev`) with monthly billing, English invoices, VAT-registered with a UID, shared grid-connection and per-metering-point fees, and itemized tariff bands. Carries its own participants, metering points, tariffs and readings, plus two invoice periods: the prior complete month in draft/approved/sent and the month before it closed (paid/cancelled).
+- Compare **ZEV STWEG Sonnenhof** (quarterly billing, VAT included) with
+  **ZEV Sonnenfirma AG** (monthly billing, itemised tariff bands and shared fees).
+- Open **Data quality** to find a 12-day gap on a Sonnenhof meter. The demo
+  skips the gap if those days would overlap a billed period.
+- Sign in as Anna and open **My documents** to see her invoices and annual statement.
 
-The standard Swiss VAT ranges (7.7 % from 2018 and 8.1 % from 2024) are added only when no existing rate overlaps each range; existing VAT timelines are preserved. The operational/log pages are seeded too — metering import logs (CSV + SDAT-CH, with CSV provenance on a real meter month), invoice email logs, two issued contract snapshots (Anna and Clara), stored PDFs for Anna's sent and paid invoices, and audit events (including one denied) — and one meter on the flagship carries an intentional ~12-day reading gap in the current quarter so the data-quality page has a real issue to show.
-
-The flagship also carries **Netznutzung dynamisch**, linked to a synthetic price
+Sonnenhof also has **Netznutzung dynamisch**, linked to a synthetic price
 source with quarter-hourly prices from the start of the quarter containing
 `--end-date` through the following day. The tariff starts after all seeded
 invoice periods, so their totals are unchanged. Fetching is disabled and the
@@ -641,7 +633,8 @@ records their before/after values. Affected invoices are flagged for review, so
 replacement invoices can show the recalculated amounts; issued originals keep
 their original totals.
 
-Re-running `seed_demo` refreshes the demo readings, invoices and Anna's PDFs, import/email logs and audit events, while retaining contract snapshots. If the seed transaction rolls back, existing invoice rows and PDFs remain unchanged. PDF generation and cleanup run after commit and are best-effort. Screenshot captures explicitly select ZEV STWEG Sonnenhof so they consistently show the same community.
+If the seed transaction fails, existing invoices and PDFs remain unchanged.
+PDF generation and cleanup run separately after the database commit.
 
 ### Resetting Demo Data
 
@@ -651,8 +644,8 @@ To reload the demo dataset:
 docker compose exec backend python manage.py seed_demo
 ```
 
-This refreshes demo readings, invoices, import/email logs and audit events for
-both communities, and fills the synthetic dynamic-price series through tomorrow.
+This refreshes readings, invoices, Anna’s PDFs, import and email logs and audit events.
+It extends the synthetic price series through the day after `--end-date`.
 Its stored price history and issued contract snapshots are retained.
 
 By default, `--end-date` is today and `--start-date` is the start of the
@@ -694,15 +687,13 @@ your choice of language. Invoice and contract PDFs use the community’s
 
 ![Login page](screenshots/01-login.png)
 
-The community name above the page title shows where you're working. If you
-have access to several communities, select the name to switch. A check mark
-identifies the current community. A viewer sees **Viewer (read only)** beside
-the name. The [notification bell](22-notifications.md) sits on the right
-of this row, or in the top bar on a phone.
+Select the community name above the page title to switch communities.
+A check mark identifies the current community. **Viewer (read only)** indicates limited
+access. The [notification bell](22-notifications.md) appears on the right
+or in the top bar on phones.
 
-If the tabs don’t fit, swipe sideways or use the scrollbar. With a tab
-focused, use **Left** and **Right** to move between tabs. In Reports,
-press **Enter** or **Space** to open the focused document.
+Scroll or swipe to reveal hidden tabs. Use **Left** and **Right** between
+tabs. In Reports, **Enter** or **Space** opens the focused document.
 
 Overview, Energy balance (including Analysis), Reports, Billing, community
 Settings and Metering offer **Retry** if the community list fails to load.
@@ -774,16 +765,18 @@ or cannot load. Use **Retry** if the consumption profile fails.
 
 ### 4. View as Participant
 
-Login as a participant (Anna or Ben):
+Sign in as Anna or Ben.
+
 - **Dashboard** shows your selected community's energy overview
 - [**Dashboard → Analysis**](06-metering-analysis.md#analysis) shows when you used electricity and how much came from the ZEV
-- **My documents** lists everything delivered to you: invoices with their amounts and payment state, credit notes, statements, the contract and notices
+- **My documents** lists delivered documents, including invoices with their amounts and payment status.
 - **Annual statement** shows the yearly statement and financial summary your community issued to you
 
-Anna's demo account includes invoice PDFs and so lists her invoices; Ben's
-invoices were never given a PDF, so nothing was delivered to him and his list is
-empty. The consumption profile loads separately; use **Retry** if it
-fails.
+Both receive a tariff overview and a notice. Anna also receives invoice
+PDFs and an annual statement. Ben’s invoices have no PDFs, so they do
+not appear in **My documents**.
+
+If the consumption profile fails to load, select **Retry**.
 
 ![Participant Dashboard](screenshots/02b-participant-dashboard.png)
 
@@ -833,9 +826,8 @@ invoice line items and the hour/minute readings grid keep their fixed order.
 Wide admin tables scroll horizontally inside their panel, with the scrollbar
 at its bottom edge.
 
-Use the arrows below a table to move one page at a time. Where the page
-number is editable, type a number and press Enter or **Go** to jump there.
-Escape cancels the edit.
+Use the arrows to change pages. To jump to a page, edit its number where
+available and press **Enter** or **Go**. **Escape** cancels.
 
 ## API Access
 
@@ -953,31 +945,26 @@ docker compose logs db
 All three compose files (`docker-compose.yml`, `docker-compose.dev.yml`,
 `docker-compose.fullstack.yml`) share the `postgres_data` volume and mount it at
 `/var/lib/postgresql/data`, with `PGDATA` pinned to the `pgdata` subdirectory —
-so switching between them keeps one database.
+so switching between them keeps one database **within the same Compose project**.
 
-Older revisions mounted that volume at different paths in different files, which
-gave each stack a cluster the others could not see: starting one, then the
-other, looked like the database had been wiped. If you are coming from such a
-setup, the first start after upgrading initialises an empty cluster. Dump
-anything you want to keep from the old volume first, then restore it into the
-new one:
+Older revisions used different mount paths. On first start with a new path,
+PostgreSQL can initialise an empty cluster while the original data still exists.
 
-```bash
-docker compose up -d db
-docker compose exec db pg_dump -U openzev openzev > backup.sql
-docker compose down -v          # discards the old volume
-docker compose up -d --build
-docker compose exec -T db psql -U openzev openzev < backup.sql
-```
+1. Stop writes and return to the original Compose project, mount path and
+   PostgreSQL version. Check that you can see the expected records.
+2. Follow [Move a Compose database and its media to fresh volumes](12-troubleshooting.md#move-a-compose-database-and-its-media-to-fresh-volumes)
+   to save a matching SQL dump and media archive outside the old volumes.
+3. Restore both into a new project before starting the application and workers.
+4. Check community records and open a few invoice PDFs. Keep the original
+   volumes until you have verified the migration.
 
-For demo data, `scripts/start-demo-environment.sh` reseeds from scratch and no
-dump is needed.
+For a disposable demo, run `scripts/start-demo-environment.sh` to reload the sample data.
 
 See [Troubleshooting](12-troubleshooting.md) for more help.
 
 ## Disclaimer
 
-OpenZEV is built for personal use and self-hosting by tinkerers who enjoy running their own stack. **Please double-check your data and billing outputs**—we do not take responsibility for incorrect imports, calculations, invoices, or invoicing workflows.
+OpenZEV is self-hosted and comes without warranty. You are responsible for checking imports, calculations and invoices before sending them to participants.
 
 Before using in production:
 - Test thoroughly with sample data

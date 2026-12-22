@@ -1,7 +1,3 @@
-/* ── Filter bar: the period and the view's filters, on one line ───────────
-   Set directly on the page, like the document's meta row (period, dates)
-   above its line items. */
-
 .filter-bar {
   display: flex;
   flex-wrap: wrap;
@@ -14,10 +10,7 @@
   flex-basis: 100%;
 }
 
-/* The fields move as one group: its basis is room for all of them side by
-   side (13rem each plus the gap), so it either shares the period's line
-   whole or wraps below it whole — never split around the period. Beside
-   the period it sits at the end of the line. */
+/* Reserve 13rem per field plus gaps so the filters wrap together below the period selector. */
 
 .filter-bar-fields {
   display: flex;
@@ -39,8 +32,6 @@
   flex-basis: 41rem;
   max-width: 75rem;
 }
-
-/* Without a period the fields start the line, like a list's filters. */
 
 .filter-bar-fields:only-child {
   margin-left: 0;

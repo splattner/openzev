@@ -1,11 +1,8 @@
-"""Per-type export definitions.
+"""Register each export type in ``EXPORT_DEFINITIONS``.
 
-The generic job lifecycle (:mod:`exports.tasks`) knows nothing about what a
-job produces. Each ``export_type`` registers one :class:`ExportDefinition`
-here — request validator, renderer, audit vocabulary (prefix, category,
-display and summaries) and download file name — and the generic entry points
-(:func:`validate_export`, :func:`render_export`) resolve it by type. New
-types also need an explicit visibility rule in :mod:`exports.scope`.
+Its ``ExportDefinition`` supplies validation, rendering, audit metadata and
+the download name. ``exports.tasks`` handles the shared job lifecycle.
+New types also need an explicit visibility rule in ``exports.scope``.
 """
 
 from collections.abc import Callable

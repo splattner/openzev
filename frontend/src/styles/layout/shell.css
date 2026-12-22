@@ -44,8 +44,8 @@ html:has(.shell):has(.dialog-scrim, .sidebar-overlay.visible) {
   scrollbar-width: thin;
   scrollbar-color: var(--sidebar-line) transparent;
 
-  /* The forest ring would vanish on the forest; the account panel, a white
-     sheet, takes it back. */
+  /* Use a light focus ring on the dark sidebar and restore the dark ring inside the white
+     account panel. */
   --focus-ring: var(--white);
 }
 
@@ -97,8 +97,6 @@ html:has(.shell):has(.dialog-scrim, .sidebar-overlay.visible) {
 .table-scroll::-webkit-scrollbar-track {
   background: transparent;
 }
-
-/* Horizontal lockup: the logo's mark beside its wordmark. */
 
 .sidebar-brand-row {
   display: flex;
@@ -245,8 +243,6 @@ html:has(.shell):has(.dialog-scrim, .sidebar-overlay.visible) {
   margin-top: 0.75rem;
 }
 
-/* Short viewports: tighten sidebar rhythm. */
-
 @media (max-height: 50rem) {
   .sidebar {
     gap: 0.5rem;
@@ -275,10 +271,6 @@ html:has(.shell):has(.dialog-scrim, .sidebar-overlay.visible) {
   opacity: 0.8;
 }
 
-/* ── Account: the signed-in person at the foot ──────────────────────────────
-   A plain row on the sidebar, set off by the footer's hairline: the name
-   and the up/down selector mark. */
-
 .sidebar-footer {
   padding-top: 0.75rem;
   border-top: 1px solid var(--sidebar-line);
@@ -300,9 +292,6 @@ html:has(.shell):has(.dialog-scrim, .sidebar-overlay.visible) {
 .sidebar-user .user-menu-trigger[aria-expanded='true'] {
   background: var(--sidebar-hover);
 }
-
-/* On the account page the account row is the current place, marked like
-   the current navigation row. */
 
 .sidebar-user .user-menu-trigger.is-current {
   background: var(--sidebar-active);
@@ -381,8 +370,6 @@ html:has(.shell):has(.dialog-scrim, .sidebar-overlay.visible) {
   --focus-ring: var(--brand-mid);
 }
 
-/* The panel's first line: which login this is, for people with several. */
-
 .user-menu-email {
   overflow: hidden;
   margin-bottom: 0.25rem;
@@ -393,8 +380,6 @@ html:has(.shell):has(.dialog-scrim, .sidebar-overlay.visible) {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-
-/* The panel's last line: what runs here and where its source lives. */
 
 .user-menu-about {
   display: flex;
@@ -447,8 +432,6 @@ html:has(.shell):has(.dialog-scrim, .sidebar-overlay.visible) {
   display: none;
 }
 
-/* Workspace column: top navigation and page content. */
-
 .content {
   display: flex;
   flex-direction: column;
@@ -498,8 +481,6 @@ html:has(.shell):has(.dialog-scrim, .sidebar-overlay.visible) {
   box-shadow: var(--shadow-overlay);
   transform: none;
 }
-
-/* The phone's app bar and the notification bell. */
 
 .top-nav:not([hidden]) {
   display: grid;

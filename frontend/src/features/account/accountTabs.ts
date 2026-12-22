@@ -3,13 +3,8 @@ export type AccountTab = 'profile' | 'security' | 'tokens'
 export const ACCOUNT_TABS: AccountTab[] = ['profile', 'security', 'tokens']
 
 /**
- * Which tab the account page shows for a URL.
- *
- * An explicit, valid `?tab=` wins. Otherwise the page lands where the visit is
- * about: a forced password change opens Security (the password form lives
- * there), and returning from an OAuth link attempt opens Security too (that is
- * where linked accounts are). Everything else opens Profile. An unknown value
- * falls back the same way rather than showing an empty page.
+ * A valid tab parameter wins. Forced password changes and OAuth callbacks default to Security.
+ * Other visits default to Profile.
  */
 export function resolveAccountTab(
     params: URLSearchParams,

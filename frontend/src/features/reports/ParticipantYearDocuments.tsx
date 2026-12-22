@@ -236,9 +236,8 @@ export function ParticipantYearDocuments({ userId, zevId, year, years, onYearCha
   })
   const ownIds = useMemo(() => ownParticipantIds(user), [user])
 
-  // Only what was issued is on offer: the years that have a document, and the tax overview tab only
-  // for someone who has one at all (it is for producers). Until the list is there, or when nothing
-  // was issued, the page keeps the plain year list and says so in the panel.
+  // Offer only years with issued documents and show the tax overview only if one exists. Keep
+  // the default year list while loading or if the inbox is empty.
   const documents = query.data
   const issued = useMemo(
     () => (documents ? issuedYears(documents, ['annual_statement', 'financial_summary'], ownIds, zevId) : []),

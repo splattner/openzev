@@ -1,16 +1,7 @@
-"""Cross-consumer reconciliation: engine, PDF stats, and dashboards must agree.
+"""Reconcile billing, PDF statistics and dashboard totals per participant (ADR 0013).
 
-Every consumer of the per-timestamp local-pool allocation (ADR 0013) must
-attribute the same kWh to the same participant for the same fixture, including
-a metering point handed over mid-period. The engine is the source of truth —
-``pdf_stats`` feeds the period overview, ``analytics`` feeds the dashboards —
-so all three are compared here on shared scenarios.
-
-Energy values cross the analytics/PDF JSON boundary as floats, so comparisons
-are done at the settlement quantum (``0.0001`` kWh, the invoice precision):
-``Decimal(str(value))`` converted back, then compared exactly. That makes the
-reconciliation claim "equal to the billed amount at billing precision", not
-"approximately equal".
+Include mid-period handovers. Convert JSON floats with ``Decimal(str(value))``
+and compare exactly at invoice precision (0.0001 kWh).
 """
 
 from datetime import date, datetime, timezone as dt_timezone

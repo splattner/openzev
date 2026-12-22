@@ -1,10 +1,4 @@
-"""Failure-path and EmailLog coverage for ``send_invoice_email_task``.
-
-The existing email tests in ``tests.py`` only cover the happy path (an email
-lands in the outbox). These tests cover the branches that matter operationally:
-the no-recipient skip, the missing-invoice guard, the FAILED branch + retry, the
-EmailLog status records, and the APPROVED→SENT transition.
-"""
+"""Email delivery, skipped sends, failure logs, retries and invoice status transitions."""
 
 from datetime import date
 from decimal import Decimal

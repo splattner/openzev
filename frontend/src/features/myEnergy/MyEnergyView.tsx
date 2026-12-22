@@ -33,7 +33,6 @@ import { LiveEnergyView, LivePointsView } from '../live/LiveEnergyView'
 import { ProductionForecastChart } from '../live/ProductionForecastChart'
 import { TodayChart } from './TodayChart'
 
-/** Who the own-system views are about, and whether that is the signed-in user. */
 interface Subject {
     /** Sent to the server; `undefined` means "my own" (participants). */
     participantId: string | undefined
@@ -44,9 +43,8 @@ interface Subject {
 }
 
 /**
- * My energy system (SPEC-2026-live-energy-data §7): what comes from devices, live and the own history of
- * a participant, never billing input (ADR 0030). "Right now" on top, then Today (with the production forecast),
- * Tomorrow (the forecast alone, when there is one), 7 days and Period.
+ * Show live readings, participant history and forecasts. These device readings never feed
+ * billing (ADR 0030).
  */
 export function MyEnergyView({ interval, period, onPeriodChange, periodReady }: DashboardBodyProps) {
     const { t } = useTranslation()
@@ -86,7 +84,7 @@ export function MyEnergyView({ interval, period, onPeriodChange, periodReady }: 
                 .map((participant) => participant.id) ?? [],
         [user?.memberships, selectedZevId],
     )
-    // A manager who is a participant with an own system (history or live) starts on themselves; anybody else picks.
+    // If a manager also has a personal source, select their own data initially.
     const defaultParticipantId = energyData.historyEligible.find(
         (point) => point.zev === selectedZevId && point.source !== null,
     )?.participant ?? ownParticipantIds[0] ?? ''
@@ -239,7 +237,6 @@ export function MyEnergyView({ interval, period, onPeriodChange, periodReady }: 
     )
 }
 
-/** What to say where there is nothing of the own system to show. */
 function NoOwnSystem({ subject, canConnect, hasOwnSource, historyPossible }: {
     subject: Subject
     canConnect: boolean
@@ -260,10 +257,7 @@ function NoOwnSystem({ subject, canConnect, hasOwnSource, historyPossible }: {
     )
 }
 
-/**
- * Today: the live curve (when the live view has data) with the own line merged from history and live,
- * or the history alone through the own-series endpoint when there is no live curve.
- */
+/** Combine live and historical readings for today. If there is no live curve, fetch history alone. */
 function TodayPanel({ zevId, subject, canConnect, hasOwnSource, historyPossible, forecast }: {
     zevId: string | undefined
     subject: Subject
@@ -296,7 +290,7 @@ function TodayPanel({ zevId, subject, canConnect, hasOwnSource, historyPossible,
         [curve, history, forecast, date],
     )
     const hasOwn = history.rows.length > 0
-    // Somebody else's live line is data, so "no own system" must not be said under it; their own system is a story of the history.
+    // Suppress the missing-source notice when another participant's live data is visible.
     const hasPersonLive = !subject.isOwn && rows.some((row) => row.ownLive !== null || row.ownLiveProduction !== null)
 
     if (!curveSettled || seriesQuery.isLoading) return <PageSkeleton variant="kpiRow" />
@@ -311,7 +305,6 @@ function TodayPanel({ zevId, subject, canConnect, hasOwnSource, historyPossible,
     )
 }
 
-/** Seven days or the billing period: the own system's totals and chart, as the dashboards used to show them. */
 function SeriesPanel({ zevId, subject, canConnect, hasOwnSource, historyPossible, range, bucket, ready = true, footer }: {
     zevId: string | undefined
     subject: Subject

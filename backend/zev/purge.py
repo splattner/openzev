@@ -1,46 +1,13 @@
-"""Admin purge: permanently and irreversibly delete a disabled ZEV and
-everything under it.
+"""Permanently delete a disabled ZEV. Only an admin can request a purge.
 
-This is the terminal transition of the ZEV lifecycle
-(``active -> disabled -> gone``, see the ZEV lifecycle issue). Disable is
-retirement and is reversible (``ZevViewSet.disable``/``enable``); purge is
-not, which is why it requires the ZEV to already be disabled — it is never a
-shortcut from active, and the confirmation the view demands (typing the
-ZEV's exact name) is deliberately the same friction a destructive database
-operation would carry if an admin ran it by hand.
+The view requires the exact ZEV name. Purging takes no automatic backup.
+Export the community or run ``openzev_backup`` first if recovery is needed.
 
-Why a single ``zev.delete()`` is (almost) enough
---------------------------------------------------
-Every model that hangs off a ZEV is either ``CASCADE`` from ``Zev`` directly
-or from a row that is itself ``CASCADE`` from ``Zev`` — ``Participant``
-(-> ``MeteringPointAssignment``, ``ParticipantOnboardingToken``),
-``MeteringPoint`` (-> ``MeterReading``, ``MeteringPointAssignment``),
-``Tariff`` (-> ``TariffPeriod``), ``metering.ImportLog``. Django's delete
-collector walks all of that automatically. ``DeliveredDocument.zev``
-is ``CASCADE`` too (nobody is left who could reach a delivered document) and its
-stored files are deleted below with the other media. ``AuditEvent.zev``,
-``ContractIssue.zev`` and ``backups.BackupJob.zev`` are ``SET_NULL`` and
-deliberately survive: ``ContractIssue`` is documented as an immutable
-archive, and the audit trail (including this purge's own event, and
-`BackupJob` — a backup already made from this ZEV — describing an artifact
-that must keep existing) is the record that the purge happened, not
-something the purge should erase.
-
-The exceptions are ``Invoice.zev``, ``Credit.zev`` (and ``Credit.source_invoice``)
-and ``exports.ExportJob.zev``, all ``PROTECT`` — a bare ``zev.delete()`` raises
-``ProtectedError`` while any has rows. They are deleted explicitly first, credits
-before invoices, and the applications that use a credit before the credit; ``Invoice``'s cascade
-(``InvoiceItem``, ``InvoiceDynamicSourceEvidence``, ``InvoiceAccessToken``,
-``EmailLog``, all ``CASCADE`` from ``Invoice``) then follows automatically.
-
-Not done here, deliberately: an automatic pre-purge safety backup. The
-backups feature already takes one before a per-ZEV *restore*
-(``backups.tasks._take_safety_backup``), but that helper is shaped around a
-``RestoreJob`` and a configured ``BackupDestination`` — wiring an equivalent
-into this synchronous request/response flow is its own piece of work,
-tracked on the ZEV lifecycle issue rather than folded in here. An admin who
-wants that safety net today can export a transfer archive or run
-``openzev_backup`` before purging.
+Delete protected relations explicitly before deleting the ZEV. Credit
+applications reference credits, which in turn reference invoices. Export
+jobs also protect their ZEV. Django cascades to dependent rows, including
+delivered documents, but keeps audit events, contract issues and backup
+jobs with their ZEV reference cleared (``SET_NULL``).
 """
 from __future__ import annotations
 
@@ -57,7 +24,7 @@ from .models import Zev
 
 
 class ZevPurgeError(Exception):
-    """Refused: the ZEV is not eligible for purge (yet)."""
+    """The ZEV must be disabled before it can be purged."""
 
 
 @dataclass
@@ -69,21 +36,15 @@ class PurgeResult:
 
 
 def purge_zev(zev: Zev) -> PurgeResult:
-    """Permanently delete ``zev`` and everything under it. Irreversible.
-
-    Raises :class:`ZevPurgeError` if ``zev`` is not currently disabled.
-    """
+    """Delete a disabled ZEV or raise :class:`ZevPurgeError` if it is active."""
     if zev.disabled_at is None:
         raise ZevPurgeError("Only a disabled ZEV can be purged. Disable it first.")
 
     zev_id = str(zev.pk)
     zev_name = zev.name
 
-    # Media files are collected before any row is deleted — a FieldFile with
-    # no row left pointing at it cannot be located afterwards — but deleted
-    # from storage only after the transaction below has committed. A rolled
-    # back transaction must not have already destroyed files it cannot
-    # bring back.
+    # Collect file names while their rows exist. Delay storage cleanup until
+    # the database deletes succeed so a failure leaves the files intact.
     invoice_pdfs = [
         name for name in
         Invoice.objects.filter(zev=zev).exclude(pdf_file="").values_list("pdf_file", flat=True)
@@ -119,11 +80,8 @@ def purge_zev(zev: Zev) -> PurgeResult:
     }
 
     with transaction.atomic():
-        # PROTECT relations first — see the module docstring for why these
-        # two are the only rows that need an explicit pre-delete.
+        # Delete protected rows in dependency order.
         ExportJob.objects.filter(zev=zev).delete()
-        # Applications, then credits: an application's credit and a credit's
-        # source invoice are PROTECT.
         CreditApplication.objects.filter(credit__zev=zev).delete()
         Credit.objects.filter(zev=zev).delete()
         Invoice.objects.filter(zev=zev).delete()

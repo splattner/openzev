@@ -1,12 +1,7 @@
-"""Keep the Helm chart's documented production example deployable.
+"""Run Django's production checks on the settings implied by the Helm example.
 
-`charts/openzev/README.md` presents its "Example values" block as a complete
-production-oriented configuration. The chart defaults `DEBUG` to `False`,
-and the backend image runs `manage.py migrate` before
-gunicorn (`backend/Dockerfile`), so a values file that trips a production
-system check (`accounts.E003`-`E009`) stops the pod at startup. The chart CI
-jobs render the documented example separately; this test maps it onto the
-settings the template would produce and runs `manage.py check`.
+CI separately renders the chart. A system check failure during migration
+would prevent the backend container from starting.
 """
 
 import re

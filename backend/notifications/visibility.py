@@ -1,10 +1,7 @@
-"""What an account may see of its notifications, decided when it reads them.
+"""Check the recipient's access when reading notifications.
 
-A notification never reveals more than the account may see now
-(SPEC-2026-11-notification-center §3): a manager notice needs a current
-managing role on the ZEV, a participant notice a current participation of the
-recipient, and neither is shown for a disabled ZEV. Rows are kept, so a
-restored access shows them again.
+Hide notices for disabled ZEVs and for management or participant access
+the recipient has lost. Restoring access makes retained notices visible again.
 """
 
 from django.db.models import Q

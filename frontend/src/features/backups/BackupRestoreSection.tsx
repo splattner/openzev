@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Switch } from '@mantine/core'
+import { Stack, Switch } from '@mantine/core'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faEye, faRotateLeft } from '@fortawesome/free-solid-svg-icons'
 import { useTranslation } from 'react-i18next'
@@ -38,14 +38,8 @@ import { PageSkeleton } from '../../components/PageSkeleton'
 const POLL_MS = 3000
 
 /**
- * Restore one community from a backup: preview first, then confirm.
- *
- * The preview is a real job (a dry run), so what is shown is exactly what the
- * backend would do, computed against the live database. Applying is a separate
- * step with its own guards — issued invoices or contracts that would be lost
- * need an explicit switch, and the community's name has to be typed — because
- * this is the one action on the page that destroys current data.
- * Restoring the whole instance is not offered here; it is a command on the server.
+ * Preview a single-community restore against live data. To proceed, type the community
+ * name and confirm any losses flagged by the preview. Whole-instance restores use the CLI.
  */
 export function BackupRestoreSection({ status }: { status?: BackupStatus } = {}) {
     const { t } = useTranslation()
@@ -246,11 +240,15 @@ export function BackupRestoreSection({ status }: { status?: BackupStatus } = {})
                             {restoreBlockedByEncryption && (
                                 <Notice tone="error">{t('pages.backups.restore.blockedByEncryption')}</Notice>
                             )}
-                            <div className="warning-banner">
-                                {plan.zev.exists_now
-                                    ? t('pages.backups.restore.warning', { name: plan.zev.current_name })
-                                    : t('pages.backups.restore.warningNew', { name: plan.zev.name })}
-                            </div>
+                            <Stack gap="xs" className="warning-banner">
+                                <div>
+                                    {plan.zev.exists_now
+                                        ? t('pages.backups.restore.warning', { name: plan.zev.current_name })
+                                        : t('pages.backups.restore.warningNew', { name: plan.zev.name })}
+                                </div>
+                                <div>{t('pages.backups.restore.managementWarning')}</div>
+                                <div>{t('pages.backups.restore.linkWarning')}</div>
+                            </Stack>
 
                             {forceableConflicts(plan).length > 0 && (
                                 <Switch

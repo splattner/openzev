@@ -79,13 +79,7 @@ export function destinationToForm(destination: BackupDestination): DestinationFo
 }
 
 /**
- * The request body for a destination form.
- *
- * Fields that belong to the other kind are sent empty, so switching a
- * destination's kind cannot leave stale values behind for the server to reject.
- * The secret follows the API's contract: absent leaves a stored one alone (so an
- * edit that never touches the field cannot wipe a credential), a value replaces
- * it, and `''` clears it.
+ * Omit a stored secret to keep it, send an empty string to clear it or a new value to replace it.
  */
 export function buildDestinationPayload(
     form: DestinationFormState,
@@ -222,7 +216,7 @@ export function hardConflicts(plan: RestorePlan): RestoreConflict[] {
     return plan.conflicts.filter((c) => !c.overridable)
 }
 
-/** Problems that need the administrator to say so: issued invoices or contracts would be lost or rolled back. */
+/** Confirm deletion or status changes for sent or paid invoices, and deletion of issued contracts or delivered documents. */
 export function forceableConflicts(plan: RestorePlan): RestoreConflict[] {
     return plan.conflicts.filter((c) => c.overridable)
 }

@@ -1,15 +1,11 @@
-"""Civil-date validity windows and conversions between dates and instants.
+"""Validity windows and business-calendar dates (ADR 0026).
 
-Model validation can import these helpers without loading the application
-models used by ``allocation.read_model``.
+Keep model imports out of this module so model validation can use the
+predicates during app loading without importing ``allocation.read_model``.
 
-Timestamps are stored as UTC instants; every calendar question — which day,
-hour, weekday or month a reading belongs to, where a billing period starts —
-is answered in the business timezone, ``settings.TIME_ZONE``
-(Europe/Zurich). This module is the one place that converts between the two
-(ADR 0026). A civil day runs from local midnight to the next local midnight,
-so it is 23, 24 or 25 hours long: never add ``timedelta(days=1)`` to an
-instant to reach the next day.
+Stored instants are UTC. Resolve calendar questions in ``settings.TIME_ZONE``
+(Europe/Zurich). Consecutive local midnights can be 23, 24 or 25 hours
+apart, so advance the civil date before converting it to an instant.
 """
 
 from __future__ import annotations

@@ -70,14 +70,11 @@ function firstMessage(body: Record<string, unknown> | null | undefined, key: str
 }
 
 /**
- * Connect energy data to a metering point in one flow: what (history, live or both), how (Solar
- * Manager, a new push source, or the push source the meter already has) and the consent for exactly
- * what was chosen. One source is created with all chosen capabilities in a single request.
+ * Create one source for the selected capabilities. Participants consent to the selected uses.
+ * Managers confirm setup for community meters and the grid connection.
  *
- * The consent text says what is stored, who can see it and what it is not used for. The API key is
- * write-only: it goes to the server once, never comes back, and is cleared from state on success.
- * A new push source ends on a one-time token screen; an existing one on its endpoints. A ZEV-operated
- * meter or the connection point is confirmed by the manager instead of consented to by a participant.
+ * Clear the write-only API key on success. Show a new push token once. Existing push sources
+ * show only their endpoints.
  */
 export function SupplementarySourceModal({ holder = 'participant', point, zevId, available, initial, sources, onClose: close, onConnected, frame }: Props) {
     const { t } = useTranslation()

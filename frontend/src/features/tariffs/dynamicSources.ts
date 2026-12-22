@@ -6,7 +6,7 @@ export const BFE_RMP_URLS: Record<'quarterly' | 'monthly', string> = {
   monthly: 'https://www.bfe-ogd.ch/ogd60_rmp_monatspreise.csv',
 }
 
-/** The technologies with a statutory minimum, so the only ones a premium is paid on (`bfe_rmp.PREMIUM_TECHNOLOGIES`). */
+/** Keep eligible technologies in sync with `bfe_rmp.PREMIUM_TECHNOLOGIES`. */
 export const PREMIUM_TECHNOLOGIES = ['pv', 'wasserkraft'] as const satisfies readonly BfeRmpTechnology[]
 export type PremiumTechnology = typeof PREMIUM_TECHNOLOGIES[number]
 

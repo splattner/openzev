@@ -29,9 +29,6 @@
   flex-wrap: nowrap;
 }
 
-/* The name as billed, flowing as text: an organisation's icon leads it, a
-   household's second name line follows in muted text. */
-
 .invoice-row-name {
   display: block;
   color: var(--ink);
@@ -104,9 +101,6 @@
 .invoice-progress-next {
   display: none;
 }
-
-/* Too narrow for four columns: each row becomes a card — who and how much,
-   then progress beside the actions (below them on phones). */
 
 @container (max-width: 56rem) {
   .invoice-rows table,

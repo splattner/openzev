@@ -24,10 +24,8 @@
   background: var(--accent-rule);
 }
 
-/* Tabbed pages draw one line, not two: the tab strip carries the hairline
-   and its active tab the forest rule, so the header draws neither — also
-   when the tabs sit inside the page body (scope guard, year picker). The
-   templates hub keeps its two tab rows. */
+/* On tabbed pages the tabs supply the accent rule, even when nested inside the body. Keep both
+   tab rows in the templates hub. */
 .page-header:has(~ .app-tabs, ~ * .app-tabs, ~ .template-tabs-rows) {
   padding-bottom: 0;
   border-bottom: 0;
@@ -70,7 +68,6 @@
   color: var(--text-muted);
 }
 
-/* The switch keeps the name as written, including any abbreviations. */
 .community-switch {
   display: inline-flex;
   align-items: center;
@@ -221,7 +218,6 @@
   gap: var(--space-16);
 }
 
-/* A kicker over a hairline, as the documents label their blocks. */
 .form-section-header {
   margin: 0;
   font-size: var(--font-size-11);
@@ -233,7 +229,6 @@
   border-bottom: 1px solid var(--border-default);
 }
 
-/* One sentence under a section's caption: what the section's fields are used for. */
 .form-section-note {
   margin: 0;
   font-size: var(--font-size-14);

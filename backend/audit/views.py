@@ -85,12 +85,7 @@ class AuditEventDetailView(BaseAuditEventView, RetrieveAPIView):
 
 
 class AuditEventFilterOptionsView(BaseAuditEventView, GenericAPIView):
-    """Distinct ZEVs and actors visible in the caller's audit scope.
-
-    Options are derived from the same visibility-scoped queryset as the
-    event list, so owners only ever see their own community and admins
-    everything, without exposing unrelated user accounts.
-    """
+    """Derive filters from visible events to avoid exposing unrelated accounts."""
 
     serializer_class = AuditFilterOptionsSerializer
     pagination_class = None

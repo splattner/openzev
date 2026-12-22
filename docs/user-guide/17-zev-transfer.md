@@ -1,8 +1,7 @@
 # ZEV Export and Import
 
-Export a whole community as a single archive file and import it into the same or
-another OpenZEV instance. This replaces the old tariff-only JSON transfer: an
-export with just the Tariffs section selected does what that used to do.
+Move a community between OpenZEV instances using one archive.
+To transfer only tariffs, select **Tariffs**.
 
 ## What it is for
 
@@ -16,13 +15,9 @@ export with just the Tariffs section selected does what that used to do.
 - **Starting a new community from an existing one** — export the tariffs and the
   metering-point layout, import them, then add participants by hand.
 
-**It is not a backup.** For that, see [Backups](18-backups.md).
-
-**It is not a disaster-recovery restore.** An import always creates a *new* ZEV
-with new internal identifiers, so anything referring to the old ones — audit log
-entries, bookmarked links, references held by other systems — does not follow.
-The archive records the original identifiers so a true in-place restore can be
-added later, but today an import is a copy.
+An import creates a **new ZEV** with new internal identifiers. Bookmarks,
+audit log entries and references in other systems still point to the original.
+To restore data in place, use [Backups](18-backups.md).
 
 ## Exporting
 
@@ -34,18 +29,15 @@ added later, but today an import is a copy.
    file and can take a while to stream.
 4. Click **Download archive**.
 
-The Export panel names the selected community. Tab switches keep any unsaved
-settings draft; Save remains available across the tabs. Viewers can export on
-purpose — a read-only role such as a trustee may keep a copy of the data — and so
-can anyone for a disabled community. Importing an archive is done by an
-administrator in the platform's ZEV list; the card says so, and gives
-administrators a link there.
+Check the community name in the Export panel. Switching tabs preserves
+unsaved settings and leaves **Save** available. Admins, managers and viewers
+can export even when the community is disabled. Only admins can import an
+archive, from the platform’s ZEV list.
 
-Below the archive, the same tab holds **Deactivate** for the community. A
-deactivated community loses participant access and can only be viewed by its
-managers; no data is deleted, and **only an administrator can reactivate it** —
-the card and the confirmation both say so. Download a transfer archive first if
-you may need the data outside this instance.
+**Deactivate** on the same tab keeps the community’s data. Managers and
+viewers retain read access. Participants can still open delivered documents
+in **My documents** but lose access to other community data. Only an admin can
+reactivate the community.
 
 You get a file named `openzev-export-<community>-<date>.zip`.
 
@@ -65,35 +57,30 @@ You get a file named `openzev-export-<community>-<date>.zip`.
 | **Tariffs** | Every tariff, all its versions, and their price bands |
 | **Charges** | The community's [one-off charges](07-tariff-configuration.md#one-off-charges) and who each is billed to — needs Participants |
 | **Meter readings** | Billable and held SDAT-CH readings, with delivery provenance and quality, as CSVs per meter |
-| **Own energy data** | The energy data sources participants connected for a PV system behind their meter, and their quarter-hour values — opt-in, see below |
+| **Own energy data** | Personal and community-operated sources and any recorded 15-minute history — opt-in, see below |
 | **Invoices** | Invoices, line items, and reading-correction review flags with their source evidence |
 | **Invoice PDFs** | The original rendered document for every invoice that has one — needs Invoices |
 | **Participant documents** | Everything in the participants' document inboxes — invoices, contracts, statements and operator documents, with the exact files delivered — needs Participants |
 
 ### Own energy data
 
-[Own energy data](20-energy-data.md) is a participant's household profile — what their own system
-measured, every quarter hour. They connected it for statistics, and you, as manager, see it as
-statistics rather than as raw values. So this section is **never ticked by default**, and a request
-that names no sections (a script calling the export) leaves it out. Tick it deliberately, for
-instance when you move a community to a new instance and want the history to come along.
+Select [Own energy data](20-energy-data.md) explicitly to transfer sources
+and their history. It requires **Participants** and **Metering points &
+assignments**. A request with no section list omits it.
 
-What travels is the data and what describes it (the source type, its Solar Manager ID or name, the
-period covered). **No key and no push token travels**, and neither does anything about the live
-connection. After an import every source is **disconnected**: it keeps its data, but no new data
-arrives until the participant opens **Account → Energy data** and connects again with their own key
-or a new push token. The import tells you so. It needs **Participants** and **Metering points &
-assignments**, because a source belongs to a participant's metering point.
+The archive includes source details such as the Solar Manager ID or name.
+It excludes keys, push tokens and live connections. Imported sources start
+disconnected.
 
-Some sections need others. Assignments point at participants, readings point at
-metering points, invoices point at participants, and invoice PDFs point at
-invoices — so the dialog greys out a section whose prerequisite is unticked and
-tells you what it needs.
+- Participants reconnect their own sources under **My metering points**.
+- Managers reconnect community-operated sources, including the grid connection
+  point, under **Settings → Energy data**.
 
-**Participant invoice access does not travel.** An imported ZEV always arrives
-with **Participant QR code on the invoice** switched off, whatever the exporting
-instance had it set to. Importing an archive must never grant access to
-anything; if you want it on the new instance, turn it on there deliberately.
+The dialog disables sections with unmet prerequisites and explains what to
+select. For example, **Invoice PDFs** requires **Invoices**.
+
+**Participant invoice QR codes start disabled** on an imported community.
+Enable them on the new instance if needed.
 
 Tariffs and invoices are deliberately **independent** of one another: an invoice
 records what was charged rather than pointing at a live tariff, so billing
@@ -147,10 +134,8 @@ see [Participant Management](03-participant-management.md).
 
 ### Invoice numbering
 
-If the archive carries invoices, the new ZEV's invoice counter is set above the
-highest number imported, so the next billing run cannot mint a number the
-community already has. Importing without the invoice section starts numbering at
-1.
+Numbering resumes above the highest imported invoice number. With no invoices
+to import, numbering starts at 1.
 
 Imported invoices keep their payment references and creditor accounts. If
 the destination already has the same reference on that account, the import
@@ -161,10 +146,8 @@ too. To keep the full history, import into a separate instance.
 
 ## When an import is rejected
 
-Nothing is created unless **everything** validates. If any entry fails, the whole
-import is rolled back and the dialog lists every problem it found at once — by
-section, entry and reason — so an archive with several issues takes one pass to
-diagnose rather than one per issue.
+A validation error rolls back the entire import. The dialog groups the problems
+it found by section and entry and explains each error.
 
 ### Overlapping tariff bands
 
@@ -240,7 +223,7 @@ openzev-export-demo-community-2026-08-04.zip
   invoices.json          invoices and line items
   readings/<meter>.csv   one file per meter (name includes a short checksum)
   supplementary_sources.json            energy data sources, if ticked
-  supplementary_readings/<meter>.csv    their quarter-hour values, one file per source
+  supplementary_readings/<meter>.csv    15-minute readings, one file per meter with history
   invoices/pdf/<invoice>.pdf   one file per invoice that has a rendered PDF, if ticked
   delivered_documents.json     the participant documents, if ticked
   delivered_documents/<id>.pdf the delivered files, one per document

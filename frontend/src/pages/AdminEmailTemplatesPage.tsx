@@ -206,10 +206,6 @@ function EmailTemplateEditor({ templateKey }: { templateKey: EmailTemplateKey })
     )
 }
 
-/**
- * `embedded` drops the page header and picker (mounted inside the admin Templates hub
- * since phase 3; /admin/email-templates stays as a deep-link alias).
- */
 export function AdminEmailTemplatesPage({ embedded = false, template }: {
     embedded?: boolean
     template?: EmailTemplateKey

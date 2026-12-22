@@ -104,18 +104,13 @@ export const defaultFeasibilityFormValues: FeasibilityFormValues = {
   discount_rate_pct: '3',
 }
 
-// JS float arithmetic on arbitrary decimals (e.g. 0.35 * 45 / 100) routinely
-// produces results like 0.15749999999999997 that need far more digits to
-// round-trip than the value actually has. Sent through .toString() as-is,
-// that blows past the backend DecimalField's max_digits and 400s. Round to
-// the same decimal_places the target field expects before stringifying.
+// Round floating-point results to the API field's precision. Extra digits from arithmetic can
+// exceed DecimalField.max_digits.
 function toFixedString(value: number, decimalPlaces: number): string {
   return value.toFixed(decimalPlaces)
 }
 
-// Annual PV production can be entered directly (kWh) or derived from an
-// installed capacity (kWp) times an assumed specific yield (kWh/kWp/year).
-// Resolved here only: the API receives annual production in kWh.
+// The API expects annual kWh even when the user enters capacity and specific yield.
 export function resolveAnnualProductionKwh(values: FeasibilityFormValues): number {
   if (values.annual_production_mode === 'from_kwp') {
     return Number(values.pv_kwp) * Number(values.specific_yield_kwh_per_kwp)
@@ -123,9 +118,7 @@ export function resolveAnnualProductionKwh(values: FeasibilityFormValues): numbe
   return Number(values.annual_production_kwh)
 }
 
-// The internal energy price can be set directly (CHF/kWh) or as a percentage
-// of the retail price — e.g. "60% of Netzstrom". Resolves to the CHF/kWh
-// value the backend actually expects, regardless of which mode is active.
+// The API expects CHF/kWh even when the user enters a percentage of retail.
 export function resolveInternalEnergyPriceChf(values: FeasibilityFormValues): number {
   if (values.internal_energy_price_mode === 'percentage_of_retail') {
     return (Number(values.retail_price_chf_per_kwh) * Number(values.internal_energy_price_pct_of_retail)) / 100
@@ -137,12 +130,8 @@ function trimNumber(value: number, decimals: number): string {
   return String(Number(value.toFixed(decimals)))
 }
 
-// When the user flips the internal-energy-price mode, we convert the value so
-// the *effective* CHF/kWh price is preserved, instead of showing whatever
-// stale value the other field happened to hold. Returns the field to set and
-// its converted value, or null when it can't convert (retail isn't a positive
-// number to convert against) — in which case the mode just flips as before.
-// `newMode` is the mode being switched TO.
+// Preserve the effective CHF/kWh price when switching modes. Return null if the current value is
+// invalid or the retail price is missing, invalid or non-positive.
 export function convertedInternalPriceForMode(
   values: FeasibilityFormValues,
   newMode: InternalEnergyPriceMode,
@@ -213,12 +202,8 @@ export function mapFormValuesToPayload(values: FeasibilityFormValues): Feasibili
   }
 }
 
-// Applies a GET /feasibility/prefill/<zevId>/ response onto the current form:
-// switches to participant mode with one row per real participant, and
-// overrides any field the ZEV's real data could actually determine — a value
-// prefill couldn't resolve (returned null) is left exactly as it was, same
-// as any other field a user chooses not to touch. The self-consumption rate
-// arrives as a 0..1 ratio and the form holds it as a 0..100 percent.
+// Switch to participant mode and keep existing values wherever the prefill returns null. Convert
+// the self-consumption ratio to a percentage.
 export function applyPrefillToFormValues(
   prefill: FeasibilityPrefill,
   current: FeasibilityFormValues,
