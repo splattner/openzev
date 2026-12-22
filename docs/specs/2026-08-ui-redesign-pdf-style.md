@@ -105,7 +105,7 @@ Regenerate all five files after a token change.
 |---|---|---|
 | `frontend/src/styles/tokens.css` | `primitives + semantics + fields + spacing + fontSize + radius + shadow` → `:root` map, plus `--font-sans` from `type.fontFamily.screen`. `themes` supplies alternate `[data-theme]` maps when a second theme ships. | Imported by `frontend/src/styles/index.css` in the `tokens` layer. |
 | `frontend/src/styles/generatedTheme.ts` | Ten brand primitives from `--brand-pale` to `--brand-ink`, including `--brand-step-5` at index 5. Mantine uses `primaryColor: 'brand'`, `primaryShade: 6` (`--brand-mid`) and `type.fontFamily.screen`. | `frontend/src/lib/mantineTheme.ts` extends `generatedTheme` for `MantineProvider` in `main.tsx`. |
-| `frontend/src/lib/chartTokens.ts` | Screen colours and series palettes from `charts` as resolved literals | Dashboard and metering charts, tariff history, annual reports, feasibility charts, energy flow, raw metering and building footprints |
+| `frontend/src/lib/chartTokens.ts` | Screen colours and series palettes from `charts` as resolved literals | Dashboard and metering charts, tariff history, annual reports, feasibility charts, energy flow, raw metering and building footprints in `BuildingMapLayer` |
 | `backend/invoices/generated_chart_tokens.py` | PDF chart colours from `charts` and `_CHART_FONT_FAMILY` from `type.fontFamily.print` | `invoices/pdf_charts.py` and `invoices/annual_statement.py` set the font on their SVG roots. |
 | `backend/templates/pdf/_tokens.css` | `primitives` and `--font-print` from `type.fontFamily.print` | `shared_pdf_base.html` includes `pdf/_tokens.css` inside its `<style>` block. Body and page metadata use `var(--font-print)`. |
 

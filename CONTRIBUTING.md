@@ -115,6 +115,24 @@ For user-facing frontend changes, also look at the result in the running dev
 stack, including a narrow (~400 px) viewport. All user-facing text goes through
 `react-i18next`; the language files are in `frontend/src/i18n/locales`.
 
+### Measure page loading
+
+From `frontend/`, set `SITE_URL`, `APP_URL`, or both. Serve the landing page
+with HTML/CSS gzip and the production app through nginx with its same-origin
+API. Use a loopback app seeded with `seed_demo` and Playwright Chromium.
+
+```bash
+SITE_URL=http://127.0.0.1:8081 APP_URL=http://127.0.0.1:8080 npm run measure:loading
+```
+
+Compare medians over the same data, servers and browser (`CHROMIUM_PATH`,
+`RUNS=3`). Each JSON line reports milliseconds and transferred bytes through
+500 ms of network quiet. Use `lcp` for the landing page and `ready` for the
+first loaded app content, timed from navigation or the in-app click. The
+admin journey revisits the overview warm, then opens Participants, Tariffs
+and Energy Balance. Desktop uses 1440×900 at 20/10 Mbps and 30 ms latency.
+Mobile uses 400×844 at 2×, 5/2 Mbps, 80 ms latency and 4× CPU slowdown.
+
 ## Specs and ADRs
 
 Larger or riskier changes are documented before or with the code:
@@ -147,6 +165,16 @@ lists the captures it needs.
 The public landing page in `docs/site/` is generated: edit
 `scripts/site/template.html` and `scripts/site/lang/*.json`, run
 `python scripts/site/build.py`, and commit the output.
+
+The page self-hosts the Latin subsets of [Archivo v25, Inter v21 and IBM Plex Mono v23](https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap)
+with their OFL licences. Check glyph coverage when adding a language.
+Regenerate the logos from `docs/site/assets/` with
+
+```bash
+for size in 132 264 396; do
+  cwebp -z 9 -resize "$size" "$size" logo.png -o "logo-$size.webp"
+done
+```
 
 ### User-guide screenshots
 

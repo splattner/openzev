@@ -2311,6 +2311,8 @@ export const de = {
                 empty: 'Es konnten noch keine Gebäudeadressen lokalisiert werden.',
                 notShown_one: '{{count}} Gebäude nicht angezeigt (Adresse konnte nicht lokalisiert werden).',
                 notShown_other: '{{count}} Gebäude nicht angezeigt (Adressen konnten nicht lokalisiert werden).',
+                loadFailed: 'Die Gebäude konnten nicht geladen werden.',
+                unavailable: 'Die Karte ist nicht verfügbar. Laden Sie die Seite neu, um es erneut zu versuchen.',
                 tilePrivacy: 'Ihr Browser übermittelt Ihre IP-Adresse und den angezeigten Kartenausschnitt an {{host}}.',
                 popupParticipants: 'Teilnehmer:',
                 popupNoParticipants: 'Kein Teilnehmer hat hier Messpunkte',

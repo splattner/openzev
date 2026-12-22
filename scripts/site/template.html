@@ -14,9 +14,6 @@
 <meta property="og:url" content="{{canonical}}">
 <meta property="og:locale" content="{{og_locale}}">
 <meta property="og:image" content="{{base}}assets/site-energy.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="{{root}}assets/site.css">
 </head>
 <body>
@@ -24,7 +21,10 @@
 <header class="hero">
   <div class="wrap hero-inner">
     <nav class="topbar">
-      <img src="{{root}}assets/logo.png" alt="OpenZEV" width="132" height="132">
+      <picture>
+        <source type="image/webp" srcset="{{root}}assets/logo-132.webp 1x, {{root}}assets/logo-264.webp 2x, {{root}}assets/logo-396.webp 3x">
+        <img src="{{root}}assets/logo.png" alt="OpenZEV" width="132" height="132">
+      </picture>
       <div class="toplinks">
         <a href="#features">{{nav_features}}</a>
         <a href="#screens">{{nav_screens}}</a>
@@ -192,7 +192,7 @@
           <p>{{s1_text}}</p>
         </div>
         <figure>
-          <img src="{{root}}assets/site-overview.png" alt="{{s1_alt}}" width="1440" height="900">
+          <img src="{{root}}assets/site-overview.png" alt="{{s1_alt}}" width="1440" height="900" loading="lazy">
         </figure>
       </article>
 

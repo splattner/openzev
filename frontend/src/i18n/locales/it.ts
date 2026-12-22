@@ -2311,6 +2311,8 @@ export const it = {
                 empty: 'Non è ancora stato possibile localizzare alcun indirizzo di edificio.',
                 notShown_one: '{{count}} edificio non mostrato (indirizzo non localizzabile).',
                 notShown_other: '{{count}} edifici non mostrati (indirizzi non localizzabili).',
+                loadFailed: 'Impossibile caricare gli edifici.',
+                unavailable: 'La mappa non è disponibile. Ricaricate la pagina per riprovare.',
                 tilePrivacy: 'Il browser invia il vostro indirizzo IP e l’area visualizzata sulla mappa a {{host}}.',
                 popupParticipants: 'Partecipanti:',
                 popupNoParticipants: 'Nessun partecipante ha contatori qui',

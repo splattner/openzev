@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { api } from '../src/lib/api/client'
 import { fetchBuildingMapTiles } from '../src/lib/api/zev'
 import { renderWithProviders } from './helpers/render'
+import { waitForCondition } from './helpers/waitForCondition'
 import {
   BuildingsMap,
   buildingMapAddress,
@@ -98,6 +99,7 @@ describe('toMapEntries', () => {
     const config = await fetchBuildingMapTiles()
     expect(config).toEqual({ ...tiles, host: 'tiles.example.org:8443' })
     const { container } = await renderWithProviders(createElement(BuildingsMap, { buildings: [building], tiles: config! }), cleanups)
+    await waitForCondition(() => !!container.querySelector('[data-url]'), 'map loaded')
     const layer = container.querySelector<HTMLElement>('[data-url]')!
     expect(layer.dataset.url).toBe(tiles.url)
     expect(layer.dataset.referrer).toBe('origin')
@@ -111,6 +113,8 @@ describe('toMapEntries', () => {
     const tiles = { url: 'https://tiles.example.org/{z}/{x}/{y}.png', host: 'tiles.example.org', attribution: 'Example' }
     const { container } = await renderWithProviders(createElement(BuildingsMap, { buildings: [], tiles }), cleanups)
     expect(container.querySelector('[data-url]')).toBeNull()
+    expect(container.textContent).toContain('pages.participants.map.empty')
+    expect(container.querySelector('.skeleton-block')).toBeNull()
   })
 
   it.each([

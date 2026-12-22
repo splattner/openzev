@@ -18,9 +18,6 @@
 <meta property="og:url" content="https://www.openzev.ch/it/">
 <meta property="og:locale" content="it_CH">
 <meta property="og:image" content="https://www.openzev.ch/assets/site-energy.png">
-<link rel="preconnect" href="https://fonts.googleapis.com">
-<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500;600&display=swap">
 <link rel="stylesheet" href="../assets/site.css">
 </head>
 <body>
@@ -28,7 +25,10 @@
 <header class="hero">
   <div class="wrap hero-inner">
     <nav class="topbar">
-      <img src="../assets/logo.png" alt="OpenZEV" width="132" height="132">
+      <picture>
+        <source type="image/webp" srcset="../assets/logo-132.webp 1x, ../assets/logo-264.webp 2x, ../assets/logo-396.webp 3x">
+        <img src="../assets/logo.png" alt="OpenZEV" width="132" height="132">
+      </picture>
       <div class="toplinks">
         <a href="#features">Funzionalità</a>
         <a href="#screens">Schermate</a>
@@ -199,7 +199,7 @@
           <p>Ogni periodo mostra l’azione richiesta, così inizi dal lavoro da fare invece di cercarlo. Il periodo che sta ancora raccogliendo dati lo dice semplicemente.</p>
         </div>
         <figure>
-          <img src="../assets/site-overview.png" alt="Schermata di panoramica di OpenZEV con i periodi di fatturazione per stato, ciascuno con la prossima azione (interfaccia in inglese)" width="1440" height="900">
+          <img src="../assets/site-overview.png" alt="Schermata di panoramica di OpenZEV con i periodi di fatturazione per stato, ciascuno con la prossima azione (interfaccia in inglese)" width="1440" height="900" loading="lazy">
         </figure>
       </article>
 
