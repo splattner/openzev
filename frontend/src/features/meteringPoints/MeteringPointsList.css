@@ -202,19 +202,6 @@
   min-width: 0;
 }
 
-.metering-point-select {
-  flex: none;
-  width: 1.5rem;
-  height: 1.5rem;
-  margin: 0;
-  accent-color: var(--brand-deep);
-  cursor: pointer;
-}
-
-.metering-point-select:disabled {
-  cursor: not-allowed;
-}
-
 .metering-bulk-failure {
   overflow-wrap: anywhere;
 }

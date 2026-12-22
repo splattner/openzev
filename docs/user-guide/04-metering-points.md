@@ -64,8 +64,10 @@ actions and details remain available:
 Managers and admins can update meters and export the selected community’s
 inventory. In a disabled community only admins can do this.
 
-1. Filter the list. Tick individual rows or choose **Select all visible meters**
-   across buildings. Hiding a row removes it from the selection.
+1. Filter the list. Tick the box beside a meter ID to select it without
+   opening the row. **Select all visible meters** works across buildings.
+   A dash means only some visible meters are selected. Hiding a row removes
+   it from the selection.
 2. Choose **Activate** or **Deactivate**. Check the count and confirm.
    Meters already in the requested state are skipped.
 3. If updates fail, review the reasons beside the meter IDs. Successful changes

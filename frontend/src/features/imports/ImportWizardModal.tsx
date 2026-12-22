@@ -407,7 +407,7 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                                             <span className="muted import-wizard-hint">{t('pages.imports.wizard.timestampTimezoneHint')}</span>
                                         </label>
                                     </div>
-                                    <label className="actions-row">
+                                    <label className="checkbox-row">
                                         <input
                                             type="checkbox"
                                             checked={hasHeader}
@@ -504,13 +504,13 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
 
                                 <div className="form-section">
                                     <p className="form-section-header">{t('pages.imports.wizard.sections.options')}</p>
-                                    <label className="checkbox-row align-start import-overwrite">
+                                    <label className="checkbox-row">
                                         <input
                                             type="checkbox"
                                             checked={overwriteExisting}
                                             onChange={(event) => props.onOverwriteChange(event.target.checked)}
                                         />
-                                        <span>
+                                        <span className="checkbox-row-text">
                                             {t('pages.imports.wizard.overwriteExisting')}
                                             <small className="muted">{t('pages.imports.wizard.overwriteExistingHint')}</small>
                                         </span>

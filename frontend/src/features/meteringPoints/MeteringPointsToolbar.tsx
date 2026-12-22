@@ -182,7 +182,6 @@ export function MeteringPointsToolbar({
             <label className="checkbox-row">
               <input
                 type="checkbox"
-                className="metering-point-select"
                 checked={bulk.allSelected}
                 ref={input => { if (input) input.indeterminate = !bulk.allSelected && bulk.selected.size > 0 }}
                 disabled={bulk.isPending}

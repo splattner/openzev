@@ -854,6 +854,7 @@ API contracts unchanged.
 ### 15.3 Page anatomy
 
 - Form section headings and native checkbox, radio and range accents use `--interactive`.
+- Forms, lists, table rows and select-all controls use the [shared checkbox sizes and label targets](2026-04-frontend-management-page-design.md).
 - Single-item unordered lists in `.content-main` have no marker or indent.
   Component and multi-item spacing is unchanged. Edited response lists retain
   explicit list roles.

@@ -6,7 +6,7 @@
  * creates nothing. Run with `npm run test:browser`.
  */
 import { test, expect, type Locator, type Page } from '@playwright/test'
-import { navigateTo, pinDemoZev } from './helpers'
+import { expectCheckboxGeometry, navigateTo, pinDemoZev } from './helpers'
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -94,13 +94,25 @@ test('settings general tab matches native and Mantine geometry', async ({ page }
   expect(errors, `pageerrors: ${errors.join(' | ')}`).toHaveLength(0)
 })
 
-test('billing tab keeps checkbox intrinsic sizing', async ({ page }) => {
+test('billing settings use the standard checkbox size', async ({ page }) => {
   await navigateTo(page, '/zev-settings/billing')
-  const checkbox = page.locator('.checkbox-row input[type="checkbox"]').first()
-  await expect(checkbox).toBeVisible()
-  const boxW = await checkbox.evaluate(box => Math.round(box.getBoundingClientRect().width))
-  expect(boxW).toBeGreaterThan(0)
-  expect(boxW, 'checkbox stretched to field width').toBeLessThan(40)
+  await expectCheckboxGeometry(page.getByRole('checkbox', { name: /^Itemise price bands/ }))
+})
+
+test('disabled export options retain their checkbox size and cursor', async ({ page }) => {
+  await navigateTo(page, '/zev-settings/export')
+  await page.getByRole('button', { name: 'Export ZEV', exact: true }).click()
+  const pdfs = page.getByRole('dialog').getByRole('checkbox', { name: /Invoice PDFs/ })
+  await expect(pdfs).toBeDisabled()
+  await expect(pdfs).toHaveCSS('cursor', 'not-allowed')
+  await expectCheckboxGeometry(pdfs)
+})
+
+test('scheduled fetches use the standard checkbox size', async ({ page }) => {
+  await navigateTo(page, '/admin/dynamic-sources')
+  await page.getByRole('button', { name: /^Actions: / }).first().click()
+  await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
+  await expectCheckboxGeometry(page.getByRole('dialog').getByRole('checkbox', { name: 'Enable scheduled fetches' }))
 })
 
 test('vat settings rate and date fields match', async ({ page }) => {

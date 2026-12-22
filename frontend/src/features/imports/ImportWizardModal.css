@@ -63,15 +63,3 @@
 .import-wizard-offset {
   margin-top: 0.4rem;
 }
-
-.import-overwrite {
-  gap: var(--space-8);
-}
-
-.import-overwrite > input {
-  margin-top: 0.2rem;
-}
-
-.import-overwrite small {
-  display: block;
-}

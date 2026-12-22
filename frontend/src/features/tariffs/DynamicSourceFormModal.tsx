@@ -240,7 +240,7 @@ export function DynamicSourceForm({ onClose, onCancel = onClose, onSaved, source
               </div>
               <small>{t('pages.dynamicSources.form.identityReplacement')}</small>
             </div>
-            <label className="checkbox-label grid-span-full">
+            <label className="checkbox-row grid-span-full">
               <input
                 type="checkbox"
                 checked={enabled}

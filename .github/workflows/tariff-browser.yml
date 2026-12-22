@@ -50,7 +50,7 @@ jobs:
                   # --no-deps: the login setup project needs a backend; these specs start logged out.
                   npm run test:browser -- --no-deps --trace=retain-on-failure \
                       screenshots/tariff-*.spec.ts screenshots/notification-bell-layout.spec.ts screenshots/shell-sticky-layout.spec.ts \
-                      screenshots/registration-dialog.spec.ts screenshots/admin-form-grid.spec.ts \
+                      screenshots/registration-dialog.spec.ts screenshots/admin-form-grid.spec.ts screenshots/import-language.spec.ts \
                       screenshots/metering-chart.spec.ts screenshots/balance-chart-layout.spec.ts
 
             - name: Upload Playwright results

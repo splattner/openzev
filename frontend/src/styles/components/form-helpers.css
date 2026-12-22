@@ -103,11 +103,7 @@
   justify-content: center;
 }
 
-/* Mantine hides a chip's checkbox by zeroing its width, which the
-   `input[type="checkbox"] { width: auto }` reset near the top of this file
-   overrides on specificity — leaving a 13px inline-block that doubled every
-   chip's height. Taken out of flow entirely here; the label's `for` is what
-   makes the chip clickable, so the input never needs to occupy space. */
+/* Keep the hidden input out of the chip grid. The label is the click target. */
 
 input.recurrence-chip-input {
   position: absolute;
@@ -120,10 +116,16 @@ input.recurrence-chip-input {
   gap: 0.6rem;
 }
 
-/* Label with a hint underneath: keep the box on the first line. */
+/* Centre the box on the first text line. Radio rows keep their alignment. */
 
-.checkbox-row.align-start {
+.checkbox-row:has(> input[type="checkbox"]) {
+  min-height: var(--space-24);
   align-items: flex-start;
+  cursor: pointer;
+}
+
+.checkbox-row > input[type="checkbox"] {
+  margin-top: calc((1lh - var(--native-checkbox-size)) / 2);
 }
 
 .checkbox-row-text {
@@ -131,6 +133,23 @@ input.recurrence-chip-input {
   gap: 0.15rem;
 }
 
+/* Hit area for standalone table selectors. */
+.checkbox-target {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: var(--space-24);
+  height: var(--space-24);
+  cursor: pointer;
+}
+
+:is(.checkbox-row, .checkbox-target):has(> input[type="checkbox"]:disabled) {
+  cursor: not-allowed;
+}
+
+:is(.zev-general-settings-fields, .zev-email-field) .checkbox-row:has(> input[type="checkbox"]:disabled) {
+  cursor: default;
+}
 
 /* Dialog bodies made of a few blocks: a stack, a plain list of rows, a fieldset without its frame. */
 

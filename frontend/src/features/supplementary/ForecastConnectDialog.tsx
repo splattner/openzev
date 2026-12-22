@@ -119,7 +119,7 @@ export function ForecastConnectDialog({ holder, point, sources, onClose, onConne
             {useExisting ? (
                 <>
                     <p className="m-0">{t('supplementary.forecast.confirm.alsoMessage')}</p>
-                    <label className="actions-row">
+                    <label className="checkbox-row">
                         <input type="checkbox" checked={consent} onChange={(event) => setConsent(event.target.checked)} />
                         <span>{t('supplementary.forecast.consentAgree')}</span>
                     </label>
