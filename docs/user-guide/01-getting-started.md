@@ -147,8 +147,9 @@ What each key protects, and what losing it costs:
 The backend checks this configuration every time it starts. If a required
 value is missing or still points at a development host, the database
 migration step stops with an error such as `accounts.E003` (hosts),
-`accounts.E005` (trusted origins) or `accounts.E006` (email backend), and the
-`app` container exits — read it with `docker compose logs app`.
+`accounts.E005` (trusted origins) or `accounts.E006` (email backend). The `app`
+container then keeps restarting and repeats the error — read it with
+`docker compose logs app`, fix `.env` and run `docker compose up -d`.
 
 #### Outbound proxies
 
@@ -255,9 +256,34 @@ docker compose up -d
 docker compose ps
 ```
 
-The first start pulls the images. The application applies database migrations on every start. The `beat` container
-may exit once on the very first start, before those migrations have created
-its tables; it restarts on its own.
+The first start pulls the images. The application applies database migrations
+on every start. On the very first start, `app` may exit while the database is
+still being created, and `beat` until the migrations have created its tables.
+Both restart on their own.
+
+#### Restarts and health
+
+Every service comes back by itself after a crash, a restart of Docker or a
+reboot of the server. A stack you stopped with `docker compose stop` stays
+stopped until you run `docker compose up -d`. For this to work after a reboot,
+Docker itself must start at boot (`sudo systemctl enable docker` on most Linux
+servers). With Podman, enable its `podman-restart` service and check that your
+version supports the `unless-stopped` policy.
+
+`docker compose ps` shows the state of `app`:
+
+| Status | Meaning |
+|---|---|
+| `Up … (healthy)` | OpenZEV answers requests and reaches its database |
+| `Up … (health: starting)` | Still starting. Large migrations can take several minutes |
+| `Up … (unhealthy)` | Running, but requests fail. Check `docker compose logs app db`. Docker does not restart a container for being unhealthy |
+| `Restarting` | The container keeps exiting, usually because of a configuration error. Check `docker compose logs app` |
+
+The check runs once a minute and appears in the access log as
+`oauth-providers-public`.
+
+Stopping or updating the stack can take up to five minutes, because the worker
+first finishes the invoice batch, email or backup it is working on.
 
 ### 4. Put HTTPS in front of it
 
@@ -363,6 +389,18 @@ Both application images now omit the MySQL driver.
   docker compose up -d
   ```
 
+**If you maintain your own copy of the compose file**, `OPENZEV_VERSION` updates
+only the images. Take these settings over from the new release's
+`docker-compose.yml`, then run `docker compose up -d`:
+
+- `restart: unless-stopped` on every service, including `db` and `valkey`.
+- The `healthcheck` block of `app`. If you changed the container port, change it
+  there too.
+- `stop_grace_period: 5m` on `worker`.
+
+The `app` container now stops when its web server or application process stops.
+Without a restart policy it then stays down.
+
 When upgrading from a release that shipped Redis, the message broker and cache
 service is now Valkey, a Redis-compatible server, and the compose service is
 called `valkey` instead of `redis`. Nothing needs to be migrated: the broker
@@ -438,6 +476,9 @@ Things that differ from a plain Linux server:
   step 2, and forward the name and ports from your router. Configure the proxy
   to send `X-Forwarded-Proto: https` for HTTPS requests, as required by
   [step 4](#4-put-https-in-front-of-it).
+- **Restarts.** The project uses the same
+  [restart settings](#restarts-and-health) as on any other server. After a NAS
+  reboot, check it once under **Container Manager → Project**.
 - **Updating.** Follow the [upgrade warning](#6-back-up-and-update) before restarting.
   Replace `docker-compose.yml` with the new release's file (or
   set `OPENZEV_VERSION` in `.env`), then over SSH run `sudo docker compose pull`
@@ -466,8 +507,10 @@ docker compose -f docker-compose.fullstack.yml up -d --build
 as the release file, built locally and reading `backend/.env`. The repository
 also contains `docker-compose.yml`, which builds the frontend (nginx) and the
 backend as two containers. Both use the [HTTPS proxy setup](#4-put-https-in-front-of-it)
-above. Pass `-f docker-compose.fullstack.yml` to every `docker compose` command
-for the fullstack stack. To update, back up the database and media, check out
+and [restart settings](#restarts-and-health) above. In the two-container stack,
+`backend` shows the health status instead of `app`. Pass
+`-f docker-compose.fullstack.yml` to every `docker compose` command for the
+fullstack stack. To update, back up the database and media, check out
 the new tag, then rebuild and restart, subject to the
 [upgrade warning](#6-back-up-and-update).
 

@@ -186,8 +186,9 @@ and ping waits to one second each with retries disabled.
 
 The backend and fullstack images expose only web ports. `docker/start-web.sh`
 migrates before starting web processes. With metrics enabled, it also starts
-the exporter. The foreground web command controls container lifetime in both
-modes. An exporter bind failure or optional worker exit leaves the site up.
+the exporter. An exporter bind failure or exit leaves the site up. The
+[required web processes](2026-09-production-hardening.md#process-lifetime) control
+container lifetime in both modes.
 The wrapper forwards shutdown and reaps children. Both the default `web`
 command and direct invocations of the original web scripts run migrations.
 The bundled Celery worker and Beat commands skip migrations. Other command

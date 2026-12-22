@@ -13,8 +13,9 @@
 ## 1. Outcome
 
 Production deployments use HTTPS, omit query strings and Referer from access
-logs, and run containers as UID/GID 10001. Helm rejects empty values and known
-development defaults unless `debug: true`.
+logs, and run containers as UID/GID 10001. Compose stacks recover on their own
+after a crash, a Docker restart or a host reboot. Helm rejects empty values and
+known development defaults unless `debug: true`.
 
 ## 2. Transport settings and proxy trust
 
@@ -130,6 +131,48 @@ static assets, and nginx configuration stay root-owned. Python images use
 migrations before Gunicorn. Direct-image SQLite development needs `DEBUG=True`
 and a writable database path.
 
+### Process lifetime
+
+`docker/start-web.sh` migrates, then starts the web processes. An explicit
+command, as in the backend image and the Helm chart, controls the container on
+its own. The fullstack image passes none. The script then supervises gunicorn,
+nginx and, with `RUN_CELERY_IN_APP=1`, a Celery worker.
+
+When one of these stops, with any status, the script logs
+`<program> stopped with status <n>. Stopping the container.`, sends SIGTERM to
+the others, kills what remains after 10 seconds and exits with 1. The worker
+counts because requests still succeed without it, so nobody would notice that
+emails and invoice batches stay queued. The metrics exporter does not count.
+On SIGTERM the script forwards the signal, waits for its children and exits with 0.
+
+### Compose recovery
+
+The three production Compose files set:
+
+| Setting | Services | Value and reason |
+|---|---|---|
+| `restart` | all | `unless-stopped`. Docker skips `on-failure` containers after a daemon restart, and `always` would start a stack the operator had stopped. |
+| `healthcheck` | `app` (port 8080, through nginx), `backend` (port 8000) | Every `1m`, timeout `10s`, `2` retries, start period `5m` because migrations run before gunicorn binds. No `start_interval`: it needs Docker Engine 25. |
+| `stop_grace_period` | `worker` | `5m` for a running invoice batch or backup. An idle worker stops at once. |
+
+A service that starts too early exits and is restarted: `app` or `backend` until
+PostgreSQL accepts connections, `beat` until its tables exist. `depends_on` has no
+`service_healthy` conditions. After a failed first start they would leave the
+worker and beat created but never started, which no restart policy repairs.
+
+The probe is inline Python: the Python images have no curl or wget, and
+`OPENZEV_VERSION` can select an image older than the compose file. It requests the
+public `/api/v1/auth/oauth/providers/` with the first `ALLOWED_HOSTS` entry as
+`Host` and `X-Forwarded-Proto: https`. That view always queries the database,
+unlike `registration-enabled/`, which a `FEATURE_` variable can short-circuit. Any
+answer other than 200 fails. Docker only displays the result. Probes appear in the
+access log and the HTTP request metrics.
+
+A restarted backend can get a new address, so nginx in the two-container stack
+looks `backend` up again after at most 10 seconds. The base image's entrypoint
+renders `frontend/nginx.resolver.conf.template` to `/tmp/resolver.conf` with the
+DNS server from `/etc/resolv.conf`. Only `nginx.compose.conf` includes it.
+
 ## 4. Helm chart
 
 - Outside debug, `templates/validation.yaml` rejects empty/whitespace or
@@ -179,6 +222,9 @@ Regression coverage:
   leaving a connection open or starting a thread.
 - `config/test_proxy_trust_boundary.py`: Compose publication, proxy headers,
   CORS precedence, and Helm proxy defaults/schema.
+- `config/test_compose_recovery.py` (4 cases): restart policy of every production
+  service, the worker's grace period, and the health checks against Django with
+  production transport settings.
 - `config/test_net.py`, `tariffs/test_vse_import.py` and `accounts/test_oauth.py`
   exercise destination checks, timed fallback, redirects, private IdP access
   and proxy policy with synthetic DNS and sockets. An in-memory TLS handshake
@@ -195,6 +241,9 @@ Regression coverage:
   a truncated body after a 200 header. Both Python images start worker and beat as UID/GID
   10001. A smoke-only task retries once and queues OAuth-token cleanup.
   A separate cleanup task checks that request context was cleared.
+  The fullstack container exits with 1 when a required process stops, survives a
+  stopped exporter and exits with 0 on `docker stop`. The Compose nginx follows a
+  backend that returns with a new address.
 
 The [private exporter](2026-09-observability-logging-and-metrics.md#72-deployment-and-lifetime)
 requires a choice of ingress NetworkPolicy when enabled. Optional workload
