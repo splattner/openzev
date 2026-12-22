@@ -177,8 +177,8 @@ completion must not select or reopen anything (`useWriteScope`, reference spec Â
   form's Time from / Time to use `CivilTimeInput` (`components/CivilTimeInput.tsx`,
   a Mantine `TimePicker`, always 24-hour, value `HH:mm`) rather than a native
   `<input type="time">`, which follows the browser's 12/24-hour setting; and the
-  pane forms' grid cells start at the top (`.tariff-pane-form .form-grid`) so
-  inputs in a row line up whether or not their neighbour has a hint.
+  pane forms share the [form grid layout](2026-04-frontend-management-page-design.md)
+  so inputs stay aligned when labels wrap or one field has a hint or error.
 - **Save** returns to viewing on the saved tariff or version. **Cancel** returns
   to the original viewing context, asking before discarding changed values.
   Cancelling creation restores the previous selection, or the list if there was

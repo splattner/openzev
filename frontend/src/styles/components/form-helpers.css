@@ -2,10 +2,44 @@
   align-items: end;
 }
 
-/* Keep two-column inputs aligned when descriptions vary in height. */
-
 .inline-form.align-start {
   align-items: start;
+}
+
+.inline-form.align-baseline {
+  align-items: baseline;
+}
+
+/* Buttons beside a field occupy its whole height. */
+.form-grid > label:not(:only-of-type) + .actions-row:not(.grid-span-full) {
+  grid-row: span 3;
+}
+
+/* Share rows for the label, control and optional messages across each set of fields. */
+:where(.form-grid, .form-grid > fieldset, .inline-form:is(.grid-2, .grid-3), .aligned-fields)
+  > label:not(:only-of-type, .grid-span-full, .checkbox-row):has(> span:first-child + :is(input, select, div)) {
+  grid-row: span 3;
+  grid-template-rows: subgrid;
+  align-self: stretch;
+  align-items: start;
+
+  & > span:first-child {
+    align-self: end;
+  }
+
+  /* Avoid a trailing gap when only the control and a picker's hidden input remain. */
+  & > :nth-child(2):nth-last-child(1 of :not([type="hidden"], .field-messages:empty)) {
+    grid-row: 2 / -1;
+  }
+}
+
+.field-messages {
+  display: grid;
+  gap: var(--field-gap);
+}
+
+.field-messages:empty {
+  display: none;
 }
 
 .field-error {

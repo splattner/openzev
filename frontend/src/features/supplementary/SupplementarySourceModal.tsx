@@ -314,14 +314,18 @@ export function SupplementarySourceModal({ holder = 'participant', point, zevId,
                     <label>
                         <span>{t('supplementary.modal.smId')}</span>
                         <input type="text" value={externalId} onChange={(event) => setExternalId(event.target.value)} autoComplete="off" maxLength={24} required />
-                        <small className="muted">{t('supplementary.modal.smIdHint')}</small>
-                        {errors.external_id && <small className="field-error">{errors.external_id}</small>}
+                        <span className="field-messages">
+                            <small className="muted">{t('supplementary.modal.smIdHint')}</small>
+                            {errors.external_id && <small className="field-error">{errors.external_id}</small>}
+                        </span>
                     </label>
                     <label>
                         <span>{t('supplementary.modal.apiKey')}</span>
                         <input type="password" value={apiKey} onChange={(event) => setApiKey(event.target.value)} autoComplete="new-password" spellCheck={false} required />
-                        <small className="muted">{t('supplementary.modal.apiKeyHint')}</small>
-                        {errors.api_key && <small className="field-error">{errors.api_key}</small>}
+                        <span className="field-messages">
+                            <small className="muted">{t('supplementary.modal.apiKeyHint')}</small>
+                            {errors.api_key && <small className="field-error">{errors.api_key}</small>}
+                        </span>
                     </label>
                 </>
             )}

@@ -158,7 +158,7 @@ function FeasibilityCalculator() {
                             </span>
                             {watchedValues.annual_production_mode === 'from_kwp' ? (
                                 <>
-                                    <div className="feasibility-kwp-grid">
+                                    <div className="feasibility-kwp-grid aligned-fields">
                                         <label>
                                             <span className="muted feasibility-hint">{t('pages.feasibility.form.pvKwp')}</span>
                                             <input type="number" step="any" min="0" {...form.register('pv_kwp')} />

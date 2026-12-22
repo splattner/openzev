@@ -114,7 +114,7 @@ export function ZevGeneralSettingsFields({ form, onChange, group, zevId, readOnl
             {(!group || group === 'general') && (
             <div className="form-section">
                 <p className="form-section-header">{t('pages.zevSettings.sections.gridConnection')}</p>
-                <div className="inline-form grid grid-2 align-start">
+                <div className="inline-form grid grid-2 align-baseline">
                     <div data-zev-field="postal_code">
                     <TextInput
                         label={t('pages.zevSettings.fields.postalCode')}
@@ -416,12 +416,14 @@ export function ZevGeneralSettingsFields({ form, onChange, group, zevId, readOnl
                             <option value="registered">{t('pages.zevSettings.fields.vatModeRegistered')}</option>
                             <option value="inclusive">{t('pages.zevSettings.fields.vatModeInclusive')}</option>
                         </select>
-                        {form.vat_mode === 'inclusive' && <small className="muted">{t('pages.zevSettings.fields.vatModeHint')}</small>}
-                        {inlineError('vat_mode')}
-                        {/* A vat_number violation with a hidden number field
-                            (mode other than registered) surfaces here so it
-                            is always visible next to its fix. */}
-                        {form.vat_mode !== 'registered' && inlineError('vat_number')}
+                        <span className="field-messages">
+                            {form.vat_mode === 'inclusive' && <small className="muted">{t('pages.zevSettings.fields.vatModeHint')}</small>}
+                            {inlineError('vat_mode')}
+                            {/* A vat_number violation with a hidden number field
+                                (mode other than registered) surfaces here so it
+                                is always visible next to its fix. */}
+                            {form.vat_mode !== 'registered' && inlineError('vat_number')}
+                        </span>
                     </label>
                     <label data-zev-field="invoice_rounding">
                         <span>{t('pages.zevSettings.fields.invoiceRounding')}</span>
@@ -434,8 +436,10 @@ export function ZevGeneralSettingsFields({ form, onChange, group, zevId, readOnl
                             <option value="none">{t('pages.zevSettings.fields.invoiceRoundingNone')}</option>
                             <option value="five_rappen">{t('pages.zevSettings.fields.invoiceRoundingFiveRappen')}</option>
                         </select>
-                        <small className="muted">{t('pages.zevSettings.fields.invoiceRoundingHint')}</small>
-                        {inlineError('invoice_rounding')}
+                        <span className="field-messages">
+                            <small className="muted">{t('pages.zevSettings.fields.invoiceRoundingHint')}</small>
+                            {inlineError('invoice_rounding')}
+                        </span>
                     </label>
                     {form.vat_mode === 'registered' && (
                         <label data-zev-field="vat_number">

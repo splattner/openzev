@@ -30,7 +30,8 @@ label {
   color: var(--text-body);
 }
 
-label > small.muted {
+label > small.muted,
+.field-messages > small.muted {
   font-size: var(--field-help-size);
   font-weight: 400;
   line-height: var(--field-line-height);

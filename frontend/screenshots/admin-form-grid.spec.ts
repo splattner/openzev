@@ -4,8 +4,8 @@ import { apiErrors, mockApi } from './page-anatomy-fixtures'
 const pageOf = (results: unknown[] = []) => ({ count: results.length, next: null, previous: null, results })
 const horizontalOverflow = (element: Locator) => element.evaluate(el => el.scrollWidth - el.clientWidth)
 const positions = (fields: Locator) => fields.evaluateAll(elements => elements.map(element => {
-    const { x, y } = element.getBoundingClientRect()
-    return { x, y }
+    const { x, y, height } = element.getBoundingClientRect()
+    return { x, y, height }
 }))
 
 test.use({ storageState: { cookies: [], origins: [] }, locale: 'fr-CH' })
@@ -18,6 +18,97 @@ test.beforeEach(async ({ page }) => {
 
 test.afterEach(async ({ page }) => {
     expect(apiErrors.get(page)).toEqual([])
+})
+
+test('map fields align with wrapped labels and stack at 400px', async ({ page }) => {
+    await page.goto('/admin/system-settings?tab=privacy')
+    const grid = page.locator('fieldset:has(> label > input[name="map_tile_url"])')
+    const fields = grid.locator('input[name="map_tile_url"], input[name="map_tile_attribution"]')
+    await expect(fields).toHaveCount(2)
+    await page.evaluate(() => document.fonts.ready)
+
+    for (const width of [510, 390]) {
+        await grid.evaluate((element, width) => { element.style.maxWidth = `${width}px` }, width)
+        const labels = await grid.locator('label > span:first-child').evaluateAll(spans => spans.map(span => {
+            const { top, height } = span.getBoundingClientRect()
+            return { top, lines: Math.round(height / parseFloat(getComputedStyle(span).lineHeight)) }
+        }))
+        expect(labels.map(label => label.lines)).toEqual(width === 510 ? [1, 1] : [1, 2])
+        expect(Math.min(...labels.map(label => label.top))).toBeGreaterThanOrEqual((await positions(grid))[0].y - 1)
+        const [urlHint, creditHint] = await grid.locator('small').evaluateAll(hints => hints.map(hint => hint.getBoundingClientRect().height))
+        expect(urlHint).toBeGreaterThan(creditHint)
+
+        const [url, credit] = await positions(fields)
+        expect(credit.x).toBeGreaterThan(url.x)
+        expect(Math.abs(url.y - credit.y)).toBeLessThanOrEqual(1)
+    }
+
+    await grid.evaluate(element => { element.style.maxWidth = '' })
+    await page.setViewportSize({ width: 400, height: 900 })
+    const [url, credit] = await positions(fields)
+    expect(Math.abs(credit.x - url.x)).toBeLessThanOrEqual(1)
+    expect(credit.y).toBeGreaterThan(url.y)
+    expect(await horizontalOverflow(grid)).toBeLessThanOrEqual(0)
+})
+
+test('a name error leaves the adjacent date picker and select in place', async ({ page }) => {
+    await page.goto('/zev-settings/general')
+    const name = page.locator('[data-zev-field="name"] input')
+    const date = page.locator('[data-zev-field="start_date"] button[data-dates-input]')
+    const type = page.locator('[data-zev-field="zev_type"] select')
+    const fields = name.or(date).or(type)
+    await expect(fields).toHaveCount(3)
+    await page.evaluate(() => document.fonts.ready)
+    const [{ y, height }] = await positions(name)
+    for (const field of await positions(fields)) expect(Math.abs(field.y - y)).toBeLessThanOrEqual(1)
+
+    await name.clear()
+    await page.getByRole('button', { name: 'Enregistrer', exact: true }).click()
+    await expect(name).toHaveAttribute('aria-invalid', 'true')
+    const error = page.locator('[data-zev-field="name"]').getByRole('alert')
+    await expect(error).toBeVisible()
+    expect((await positions(error))[0].y).toBeGreaterThan(y + height)
+    await expect(fields).toHaveCount(3)
+    for (const field of await positions(fields)) expect(Math.abs(field.y - y)).toBeLessThanOrEqual(1)
+})
+
+test('landowner actions stay centred beside the full building field', async ({ page }) => {
+    await page.route('**/zev/zevs/42/access/**', route => route.fulfill({ json: [] }))
+    await page.route('**/zev/buildings/**', route => route.fulfill({ json: pageOf([{ id: 'a', zev: '42', name: 'A' }]) }))
+    await page.goto('/zev-settings/people')
+    await page.getByRole('button', { name: 'Ajouter un propriétaire' }).click()
+    const form = page.locator('.zev-access-form')
+    const building = form.locator('label').filter({ has: page.getByRole('option', { name: 'A', exact: true }) })
+    await expect(building).toBeVisible()
+    await page.evaluate(() => document.fonts.ready)
+    const [field] = await positions(building)
+    const [button] = await positions(form.locator('button[type="submit"]'))
+    expect(button.x).toBeGreaterThan(field.x)
+    const centre = field.y + field.height / 2
+    expect(Math.abs(button.y + button.height / 2 - centre)).toBeLessThanOrEqual(1)
+})
+
+test('ZEV wizard actions fit at 400px from owner details through review', async ({ page }) => {
+    await page.setViewportSize({ width: 400, height: 900 })
+    await page.goto('/admin/zevs')
+    await page.getByRole('button', { name: 'Nouveau RCP' }).click()
+    const dialog = page.getByRole('dialog')
+    const next = dialog.getByRole('button', { name: 'Suivant', exact: true })
+    await dialog.locator('[name="name"]').fill('RCP Test')
+    await next.click()
+    await dialog.locator('[name="first_name"]').fill('Anne')
+    await dialog.locator('[name="last_name"]').fill('Martin')
+    await dialog.locator('[name="email"]').fill('anne@example.test')
+    await page.evaluate(() => document.fonts.ready)
+    expect(await horizontalOverflow(dialog), 'Owner details').toBeLessThanOrEqual(0)
+
+    await next.click()
+    await dialog.locator('[name="meter_id"]').fill('MP-1')
+    expect(await horizontalOverflow(dialog), 'Metering points').toBeLessThanOrEqual(0)
+
+    await next.click()
+    await expect(dialog.getByRole('button', { name: 'Créer le RCP', exact: true })).toBeVisible()
+    expect(await horizontalOverflow(dialog), 'Review').toBeLessThanOrEqual(0)
 })
 
 test('VAT create and edit use the same compact form and guard the draft', async ({ page }) => {

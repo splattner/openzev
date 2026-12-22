@@ -41,7 +41,7 @@ export function ParticipantRowsEditor({ form }: Props) {
                             {t('common.delete')}
                         </button>
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem' }}>
+                    <div className="feasibility-participant-fields aligned-fields">
                         <label className="m-0">
                             <span className="muted" style={{ fontSize: '0.72rem' }}>{t('pages.feasibility.form.participantProduction')}</span>
                             <input type="number" step="any" min="0" {...form.register(`participants.${index}.annual_production_kwh` as const)} />

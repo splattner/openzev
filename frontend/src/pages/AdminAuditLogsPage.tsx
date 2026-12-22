@@ -442,7 +442,7 @@ export function AuditLogsPage({ scope, embedded = false }: AuditLogsPageProps & 
                     >
                         <div className="form-grid">
                             <label>
-                                {t('pages.auditLogs.filters.actionType')}
+                                <span>{t('pages.auditLogs.filters.actionType')}</span>
                                 <input
                                     value={textFilters.actionType}
                                     onChange={(event) => setTextFilters(previous => ({ ...previous, actionType: event.target.value }))}
@@ -452,7 +452,7 @@ export function AuditLogsPage({ scope, embedded = false }: AuditLogsPageProps & 
                                 />
                             </label>
                             <label>
-                                {t('pages.auditLogs.filters.targetType')}
+                                <span>{t('pages.auditLogs.filters.targetType')}</span>
                                 <input
                                     value={textFilters.targetType}
                                     onChange={(event) => setTextFilters(previous => ({ ...previous, targetType: event.target.value }))}
@@ -462,7 +462,7 @@ export function AuditLogsPage({ scope, embedded = false }: AuditLogsPageProps & 
                                 />
                             </label>
                             <label>
-                                {t('pages.auditLogs.filters.targetId')}
+                                <span>{t('pages.auditLogs.filters.targetId')}</span>
                                 <input
                                     value={textFilters.targetId}
                                     onChange={(event) => setTextFilters(previous => ({ ...previous, targetId: event.target.value }))}
