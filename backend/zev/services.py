@@ -293,6 +293,7 @@ def protect_account_login(user, *, credential_field="user"):
     """
     from accounts.models import ApiKey, MagicLinkToken, TotpDevice
     from accounts.session_revocation import revoke_sessions
+    from tariffs.models import PriceFeedToken
     from .onboarding import revoke_active_for_user
 
     locked = User.objects.locked().get(pk=user.pk)
@@ -310,6 +311,7 @@ def protect_account_login(user, *, credential_field="user"):
     TotpDevice.objects.filter(user=locked, from_participant_link=True).delete()
     revoke_sessions(locked)
     ApiKey.objects.filter(user=locked, revoked_at__isnull=True).update(revoked_at=timezone.now())
+    PriceFeedToken.objects.filter(created_by=locked, revoked_at__isnull=True).update(revoked_at=timezone.now())
     revoke_active_for_user(locked)
     MagicLinkToken.objects.filter(user=locked, consumed_at__isnull=True).update(consumed_at=timezone.now())
     if not is_pending_invitation(locked):

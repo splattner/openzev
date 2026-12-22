@@ -43,6 +43,7 @@ from tariffs.pricing import (
     DynamicSeries,
     daily_vat_rate,
     floored,
+    gross_price,
     is_active,
     is_active_during,
     is_statutory_premium,
@@ -380,18 +381,6 @@ def _vat_boundaries(rates: list) -> set[date]:
     return days
 
 
-def _gross(vat_mode: str, tariff, net: Decimal, rate: Decimal) -> Decimal | None:
-    """What ``net`` becomes once VAT is accounted for, by the ZEV's VAT mode."""
-    if vat_mode == VatMode.REGISTERED:
-        # Feed-in is outside participant VAT (§4.8). Fixed fees still bear VAT.
-        if tariff.billing_mode in _ENERGY_MODES and tariff.energy_type == EnergyType.FEED_IN:
-            return net
-        return net * (_ONE + rate)
-    if vat_mode == VatMode.INCLUSIVE:
-        return with_input_vat(tariff, net, rate)
-    return None
-
-
 def _default_range(typed, today: date) -> tuple[date, date]:
     if not typed:
         return today, today
@@ -628,11 +617,11 @@ def _slot(indices, *, cells, shaping, energy, percentage, base, dynamic_energy, 
     components = []
     for tariff in energy:
         net = _d(bands[tariff.pk].price_chf_per_kwh)
-        components.append(_Component(tariff, bands[tariff.pk], net, _gross(vat_mode, tariff, net, rate)))
+        components.append(_Component(tariff, bands[tariff.pk], net, gross_price(vat_mode, tariff, net, rate)))
     for tariff in dynamic_energy:
         mean, coverage = means[tariff.pk]
         if mean is not None:
-            components.append(_Component(tariff, None, mean, _gross(vat_mode, tariff, mean, rate), None, coverage))
+            components.append(_Component(tariff, None, mean, gross_price(vat_mode, tariff, mean, rate), None, coverage))
     for tariff in percentage:
         band = bands[tariff.pk]
         share = _d(band.percentage)
@@ -647,7 +636,7 @@ def _slot(indices, *, cells, shaping, energy, percentage, base, dynamic_energy, 
         if vat_mode == VatMode.INCLUSIVE:
             gross = with_input_vat(tariff, percentage_base(tariff, net_base, gross_base) * fraction, rate)
         else:
-            gross = _gross(vat_mode, tariff, net, rate)
+            gross = gross_price(vat_mode, tariff, net, rate)
         components.append(_Component(tariff, band, net, gross, share))
 
     categories = []
@@ -749,7 +738,7 @@ def _fixed_fees(tariffs, *, vat_mode, rates, date_from, date_to) -> list[dict]:
                 piece_end = cuts[position + 1] - timedelta(days=1) if position + 1 < len(cuts) else tariff.valid_to
                 amount = _d(tariff.fixed_price_chf)
                 rate = daily_vat_rate(rates, cut) if with_vat else None
-                gross = _gross(vat_mode, tariff, amount, rate) if with_vat else None
+                gross = gross_price(vat_mode, tariff, amount, rate) if with_vat else None
                 rows.append({
                     "tariff_id": str(tariff.pk),
                     "valid_from": cut.isoformat(),

@@ -515,7 +515,7 @@ platform-wide scope.
   `Tabs.Panel` per tab; `keepMounted={false}` unmounts inactive panels. Each
   panel is full-width and carries its own title and description.
 - `TAB_ORDER = ['regional', 'features', 'oauth', 'security', 'privacy', 'vat', 'backup']`. `getValidTab()` falls back to `regional`.
-- `system-settings-tabs.test.ts` covers tab switching, invalid-tab fallback, privacy edits, field errors, provider reset, the discard prompt and query invalidation.
+- `system-settings-tabs.test.ts` covers tab switching, invalid-tab fallback, privacy edits, field errors, provider reset, the discard prompt, localized price feed description and query invalidation after toggles.
 - **Regional tab:**
     - Loads current settings from `useAppSettings()`.
     - Form with 3 dropdowns: short date format, long date format, date & time format.
@@ -529,8 +529,9 @@ platform-wide scope.
     - Uses `fetchFeatureFlags` with query key `queryKeys.auth.featureFlags()` (`['auth', 'feature-flags']`).
     - Displays the registered feature flags in a table with toggle switches inside the shared `.table-scroll` wrapper. Load states follow the catalogue (§10.2 of SPEC-2026-ui-patterns-and-component-catalog): a `tableRows` `PageSkeleton`, `Notice tone="error"` (`features.loadError`) with **Retry**, and an `EmptyState` titled `features.emptyTitle` when none is registered.
     - A flag whose row has `follows_default` (a flag with a computed default, such as `supplementary_energy_data_enabled`, until an admin chooses) shows its current effective value and a hint that it follows the instance's default; toggling it stores a choice (`follows_default` becomes `false`). Every flag reads as its effective value, so a flag whose `controlled_by_env` is true (a `FEATURE_<NAME>` variable is set) shows the variable's name and a disabled switch. See [ADR 0033](../adr/0033-energy-data-flag-follows-the-integration-key.md).
-    - Toggling uses `updateFeatureFlag`. After a successful toggle the flag list, system health, energy data (eligibility, sources, metering points) and the nav's Feasibility and Live entries (`queryKeys.feasibility.enabled()`, `queryKeys.live.enabled()`) refresh.
-    - The Accounts hub's second tab is **Tokens & keys** (`/admin/accounts/tokens`; `/admin/accounts/api-keys` and `/admin/api-keys` redirect): API keys, analytics tokens and energy data tokens of every account with owner, type, scope and status, filters for owner, type and status, and revoke through each kind's endpoint (SPEC-2026-tokens-and-keys §7.4). An empty inventory hides filters. A filtered empty result retains the filters and offers **Clear filters**. Counts appear when the result contains credentials.
+    - Toggling uses `updateFeatureFlag`. After a successful toggle the flag list, account and admin credential queries, system health, energy data (eligibility, sources, metering points) and the nav's Feasibility and Live entries (`queryKeys.feasibility.enabled()`, `queryKeys.live.enabled()`) refresh.
+    - The Accounts hub's second tab is **Tokens & keys** (`/admin/accounts/tokens`; `/admin/accounts/api-keys` and `/admin/api-keys` redirect): API keys, analytics tokens, price feed tokens and energy data tokens of every account with owner, type, scope and status, filters for owner, type and status, and revoke through each kind's endpoint (SPEC-2026-tokens-and-keys §7.4). An empty inventory hides filters. A filtered empty result retains the filters and offers **Clear filters**. Counts appear when the result contains credentials.
+    - `price_feed_enabled` (default off) gates [price feed token](2026-12-price-feed.md) creation and authentication. Users can still list and revoke their own tokens, and admins can list and revoke all of them.
     - `analytics_tokens_enabled` (default off) gates creating analytics tokens and authenticating with them ([SPEC-2026-analytics-dataset-api](2026-10-analytics-dataset-api.md) §4.2); its description comes from the backend registry.
 - **OAuth tab:**
     - Uses `fetchOAuthProviderConfigs` with query key `['oauth-provider-configs']`.

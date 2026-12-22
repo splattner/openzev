@@ -16,6 +16,7 @@ from allocation.validity import is_active_during as is_active_during
 from tariffs.dynamic.models import DynamicPricePoint
 from tariffs.models import BillingMode, EnergyType, FeedInPricingMode, Tariff, TariffCategory, TariffPeriod
 from tariffs.periods import resolve_band
+from zev.models import VatMode
 
 _ONE = Decimal("1")
 _UNRESOLVED = object()  # price_at's band was not passed: None means "resolved, no band"
@@ -77,6 +78,18 @@ def bears_input_vat(tariff: Tariff) -> bool:
 def with_input_vat(tariff: Tariff, net: Decimal, rate: Decimal) -> Decimal:
     """``net`` with ``rate`` folded in when the tariff bears input VAT, else ``net``."""
     return net * (_ONE + rate) if bears_input_vat(tariff) else net
+
+
+def gross_price(vat_mode: str, tariff, net: Decimal, rate: Decimal) -> Decimal | None:
+    """What ``net`` becomes once VAT is accounted for, by the ZEV's VAT mode."""
+    if vat_mode == VatMode.REGISTERED:
+        # Feed-in is outside participant VAT (§4.8). Fixed fees still bear VAT.
+        if tariff.billing_mode in (BillingMode.ENERGY, BillingMode.PERCENTAGE_OF_ENERGY) and tariff.energy_type == EnergyType.FEED_IN:
+            return net
+        return net * (_ONE + rate)
+    if vat_mode == VatMode.INCLUSIVE:
+        return with_input_vat(tariff, net, rate)
+    return None
 
 
 # ─── Percentage-of-energy base ────────────────────────────────────────────────

@@ -601,6 +601,7 @@ produced.
 
 **Excluded by design** (`EXCLUDED_MODELS`, each with a reason): the short-lived
 `EmailVerificationToken`, `MagicLinkToken`, `OAuthState`, `OAuthExchangeCode`;
+`tariffs.PriceFeedToken` (a restore must not reactivate a revoked [price feed](2026-12-price-feed.md) credential);
 `exports.ExportJob` (its artifact expires after a day) and the `backups` models
 themselves; `django_celery_beat` scheduler state; and framework tables
 (`admin.LogEntry`, `auth.Permission`, `auth.Group`, `contenttypes.ContentType`,
