@@ -1020,6 +1020,8 @@ API contracts unchanged.
   On wide screens the pane scrolls beside the list. On narrow screens it
   replaces the list. Its heading names the section. The pane has no scrim,
   scroll lock or focus trap.
+- The branded detail pane header uses a white focus ring for **Close**.
+  Action labels wrap within the viewport and have a visible border in forced colours.
 - The primary `.button` is flat `--brand-deep` with a small forest
   drop shadow; hover lightens it to `--brand`.
   Secondary, outline, ghost and row-level buttons replace the background and

@@ -74,6 +74,7 @@
 .tariff-band-name {
   color: var(--text-body);
   font-weight: 500;
+  overflow-wrap: anywhere;
 }
 
 .tariff-version-card-body {

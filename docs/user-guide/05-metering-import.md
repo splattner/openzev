@@ -155,7 +155,9 @@ cannot identify an incorrect interval. The import flags affected invoices for [r
 
 ### Import Protocol
 
-Open **Import Protocol** from the history table to see totals
+Choose **Open protocol** (the eye icon) in the history table. Press **Escape** to close it.
+
+The **Import Protocol** shows totals
 (**Total rows / Imported rows / Skipped rows**), an informational
 **Notes** section (e.g. overwrite counts), and a **Skipped row reasons**
 table (row, meter, reason). Overwrites show a success toast; only true

@@ -49,6 +49,24 @@ const PANE_STATE = { tariffPane: true }
 
 type EditorKind = 'create' | 'edit' | 'period' | 'new-version' | 'duplicate' | 'rename'
 
+// Orca can announce only "collapsed" when focus and pane removal arrive together.
+// Give the list time to update, but let an immediate Tab start from the opener.
+function returnToOpener(target: HTMLElement, list: HTMLElement | null) {
+    const timer = window.setTimeout(restore, 100)
+    document.addEventListener('keydown', restore, true)
+    function cancel() {
+        window.clearTimeout(timer)
+        document.removeEventListener('keydown', restore, true)
+    }
+    function restore() {
+        cancel()
+        if (document.activeElement !== document.body) return
+        const opener = target.isConnected ? target : list
+        opener?.focus()
+    }
+    return cancel
+}
+
 export function TariffsPage() {
     const queryClient = useQueryClient()
     const { pushToast } = useToast()
@@ -354,8 +372,9 @@ export function TariffsPage() {
             const row = list?.querySelector<HTMLElement>(`[data-series-key="${CSS.escape(seriesKey)}"]`)
             const folded = row?.closest('details:not([open])')
             const change = row?.querySelector<HTMLElement>(`[data-change-key="${CSS.escape(versionId)}"]`)
-            const target = folded?.querySelector('summary') ?? change ?? row?.querySelector<HTMLElement>('.tariff-select') ?? list
-            target?.focus()
+            const target = folded?.querySelector('summary') ?? change ?? row?.querySelector<HTMLElement>('.tariff-select')
+            if (target) return returnToOpener(target, list)
+            list?.focus()
             return
         }
         if (editor === null && returnFocusAction.current) {

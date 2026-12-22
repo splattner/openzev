@@ -16,13 +16,40 @@
 | Screen inventory | Initial Chromium review of 60 seeded route and role combinations at 1440 × 900 and 400 × 900, mainly in German. Follow-up captures of changed screens covered owner, viewer, participant and administrator. There were no console errors in the follow-up captures. | The guide captures are separate. Only images illustrating a changed control, label or layout are updated. |
 | Warning keys | At both widths, keys appeared on documents, emails, accounts, communities, people, energy sources, personal connections and metering points. Filtering emails and folding tariff history hid the last warning and its key. Reversing each action restored both. | Browser fixtures supplied warning states absent from the demo. |
 | Import wizard | Writers had one start action and viewers had none, including on empty history. All six CSV columns fit the 1080 px dialog. At 400 px the preview scrolled internally. | Import submission was outside the sizing check. |
-| Tariffs | After a version change, Escape and Back returned focus to the scheduled change. Cancel and Escape returned to Rename. On desktop, closing after folding history focused its summary. Forced-colours emulation preserved selection at 1440 px. At 1024 and 400 px the pane replaced the list. | Native Windows contrast themes and removal of the original row during navigation remain unverified. |
-| Assistive technology | In the initial review, the GNOME Orca screen reader’s speech log distinguished version dates and band names during scripted keyboard input in Chromium. | No human listening session. Investigate repeated tooltip announcements and the first Escape dismissing a tooltip before the pane closes (rule 10). |
+| Tariffs | After a version change, Escape and Back returned focus to the scheduled change. Cancel and Escape returned to Rename. On desktop, closing after folding history focused its summary. Forced-colours emulation preserved selection at 1440 px. At 1024 and 400 px the pane replaced the list. | See §1.1 for removal of the original row and the remaining native contrast check. |
+| Assistive technology | The initial GNOME Orca speech log distinguished version dates and band names but repeated action names. The tooltip also consumed Escape. Both were reproduced and rechecked in §1.1. | Scripted keyboard input and speech logs only. |
 
 The review covered main tasks, relevant empty states, access denials and
 missing links. Valid bearer links, external sign-in, live provider connections,
-email delivery, destructive submissions, restores, other browsers and all
+email delivery, destructive submissions, restores, full cross-browser coverage and all
 role, membership and locale permutations remain outside this evidence.
+
+### 1.1 Action tooltips and Escape (2026-12-19)
+
+Follow-up to [#1448](https://github.com/splattner/openzev/pull/1448) for
+rules 5, 10, 11 and 12. Targeted browser walkthroughs used fixtures at 1440 and 400 px.
+
+- **Chromium with GNOME Orca 46.1 (English speech logs).** Version and band
+  actions went from two announcements to one. On return, Orca initially logged
+  only “collapsed” on desktop and no tariff name at 400 px. Separating focus
+  return from pane removal by 100 ms produced “Grid collapsed push button”
+  after switching versions and closing with either Escape or Back at both widths.
+  When the opener was a scheduled change, focus returned in all 12 trials.
+  Orca named the change in 11 and missed it once after Escape at 400 px.
+- **Chromium, Firefox and WebKit.** Hovering a neighbour temporarily replaced
+  the focused label. Escape returned focus to the tariff name. Closing an import
+  protocol returned focus to the eye button.
+- **Chromium.** Escape closed the calendar, unchanged editor and pane in turn.
+  Removing the open series focused the labelled list. A 60-character band name
+  and its label fit at 400 px. Forced-colours emulation showed the focus ring,
+  label border and desktop selection outline.
+
+**Manual checks**
+
+- Listen across two versions and their bands at both widths. Check that Escape
+  and Back give enough context to resume, including from a scheduled change.
+- Check the selection, Close focus ring and wrapped label in a native Windows
+  contrast theme at both widths.
 
 ## 2. Reading the inventory
 
@@ -37,8 +64,8 @@ an explanation. Aliases share the destination's entry.
 
 | Screen | Audience | Finding or justified exception |
 | --- | --- | --- |
-| Import history and wizard | Manager, viewer | 1, 8, 12. Writers get one **New Import** in the empty state or beside filters. A filtered miss retains the toolbar. Viewers can read protocols. Keep **Delete imports** explicit to distinguish bulk deletion (5). |
-| Tariff components | Manager, viewer | 5, 7, 10, 11. Name each band action, explain visible symbols, outline selection in forced colours and return focus to the opener. History can fold because it contains past prices and a chart (3). **Schedule price change** creates a version (5). See the [pilot](2026-10-tariff-split-view.md). |
+| Import history and wizard | Manager, viewer | 1, 8, 10, 12. Writers get one **New Import** in the empty state or beside filters. A filtered miss retains the toolbar. Viewers can read protocols. Closing a protocol returns focus to its eye button when present. Keep **Delete imports** explicit to distinguish bulk deletion (5). |
+| Tariff components | Manager, viewer | 5, 7, 10, 11, 12. Name each band action once, explain visible symbols, outline selection in forced colours and return focus to the opener. History can fold because it contains past prices and a chart (3). **Schedule price change** creates a version (5). See the [pilot](2026-10-tariff-split-view.md). |
 | Overview | Manager | 9. Pluralize the invoice shortfall by billable population, assignment warnings by readings and conflicts by affected participants. Completed checks can fold to prioritize open work (3). |
 | Energy balance | Manager | 12. Repeat the participant identity beside results so a previous selection remains identifiable while loading. |
 | Participants | Manager, viewer | 5. Distinguish assigning a point from editing a person. Keep readiness explanations available to viewers. |
