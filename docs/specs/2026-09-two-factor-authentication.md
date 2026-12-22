@@ -295,8 +295,8 @@ All paths are under `/api/v1/auth/`.
 
 | Endpoint | Method | Permission | Behaviour |
 |---|---|---|---|
-| `token/` | POST | `AllowAny` | Password step. **Unchanged** when the account has no factor. With one (TOTP or a passkey): returns `200` with `{"mfa_required": true, "mfa_token": "…", "methods": ["totp", "recovery_code"]}` (`["recovery_code"]` for a passkey-only account) and sets **no** auth cookies |
-| `token/mfa/` | POST | `AllowAny` | `{mfa_token, code}` → sets auth cookies, returns `{"detail": "Login successful."}`. `code` accepts a TOTP code or a recovery code |
+| `token/` | POST | Public (empty permission classes) | Password step with [coded credential and rate-limit errors](2026-12-api-error-codes.md). Issues a session directly when the account has no factor. With one (TOTP or a passkey): returns `200` with `{"mfa_required": true, "mfa_token": "…", "methods": ["totp", "recovery_code"]}` (`["recovery_code"]` for a passkey-only account) and sets **no** auth cookies |
+| `token/mfa/` | POST | `AllowAny` | `{mfa_token, code}` → sets auth cookies, returns `{"detail": "Login successful."}`. `code` accepts a TOTP code or a recovery code. Rate-limited requests return 429. |
 | `passkeys/authenticate/begin/` | POST | `AllowAny` | `{email?}` → WebAuthn `PublicKeyCredentialRequestOptions` with `userVerification: "required"`. Challenge cached 5 min |
 | `passkeys/authenticate/complete/` | POST | `AllowAny` | Verifies the assertion, **refusing one whose `uv` flag is false**, → sets auth cookies. **No password involved** (D1, ADR 0020) |
 
@@ -490,6 +490,9 @@ single-use by construction and must not outlive the ceremony.
   `passkeyAuthenticateComplete()`, and **never asks for a password** (D1).
 - The code input uses `inputMode="numeric"`, `autoComplete="one-time-code"`, and
   `maxLength={6}`, so platform OTP autofill works.
+- `LoginPage`, `MagicSignInPage` and `ParticipantOnboardingPage` show a
+  [localized retry message](2026-12-api-error-codes.md) when throttled.
+  Rejected codes retain the authenticator or recovery-code message.
 
 ### 7.2 `AccountProfilePage`
 
@@ -600,11 +603,8 @@ policy applied to it is never actually forced to enrol by this alone — a known
 an oversight; the policy is enforced against the browser/session login path, not against every
 credential an account might hold.
 
-No dedicated frontend handling: the SPA's own gate already prevents normal navigation from ever
-reaching this in practice (every self-service Security-tab action is on the exemption list above),
-so a 403 here only fires for a caller bypassing the SPA — and the existing generic error toast
-(`formatApiError`, which already prefers a string `detail`) shows something reasonable without
-needing a bespoke branch for `mfa_enrolment_required`.
+The SPA gate prevents most users from reaching this response through normal
+navigation. `formatApiError` displays `detail` for this code.
 
 **Tests:** `accounts/test_mfa_enforcement.py` — a write refused once overdue (with the audit event);
 reads never blocked; grace-period writes unaffected; an enrolled account never blocked; a role

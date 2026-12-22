@@ -7,6 +7,7 @@ import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { useAuth } from '../lib/auth'
 import { consumeOnboardingLink } from '../lib/api/public'
 import { submitMfaChallenge } from '../lib/api/auth'
+import { requestFailureMessage } from '../lib/api/errors'
 import { challengeInput } from '../lib/mfaChallenge'
 import { Notice } from '../components/Notice'
 import { PrivacyNotice } from '../components/PrivacyNotice'
@@ -27,7 +28,7 @@ export function ParticipantOnboardingPage() {
     const [mfaToken, setMfaToken] = useState('')
     const [mfaMethods, setMfaMethods] = useState<('totp' | 'recovery_code')[]>(['totp', 'recovery_code'])
     const [code, setCode] = useState('')
-    const [mfaError, setMfaError] = useState<string | null>(null)
+    const [error, setError] = useState<string | null>(null)
     const [mfaLoading, setMfaLoading] = useState(false)
 
     // StrictMode replays the effect, but each visit should consume the link only once.
@@ -60,19 +61,22 @@ export function ParticipantOnboardingPage() {
                 // Give people time to read the notice without leaving the reusable secret in the URL.
                 navigate({ search: '' }, { replace: true, state: { onboardingComplete: true } })
             })
-            .catch(() => setStep('error'))
-    }, [prefix, secret, refreshUser, navigate, state])
+            .catch((err) => {
+                setError(requestFailureMessage(err, t) ?? null)
+                setStep('error')
+            })
+    }, [prefix, secret, refreshUser, navigate, state, t])
 
     async function handleMfaSubmit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
         setMfaLoading(true)
-        setMfaError(null)
+        setError(null)
         try {
             await submitMfaChallenge(mfaToken, code)
             await refreshUser()
             navigate('/', { replace: true })
-        } catch {
-            setMfaError(t('auth.mfa.invalidCode'))
+        } catch (err) {
+            setError(requestFailureMessage(err, t) ?? t(recoveryOnly ? 'auth.mfa.invalidRecoveryCode' : 'auth.mfa.invalidCode'))
         } finally {
             setMfaLoading(false)
         }
@@ -81,12 +85,13 @@ export function ParticipantOnboardingPage() {
     // A passkey-only account can only answer with a recovery code.
     const recoveryOnly = challengeInput(mfaMethods, false).recovery
 
+    const errorTitle = error ? 'auth.pageTitle' : 'pages.onboarding.errorTitle'
     useDocumentTitle(step === 'welcome'
         ? t('pages.onboarding.welcomeTitle', { zevName })
         : t({
             'signing-in': 'pages.onboarding.signingIn',
             'mfa-required': 'auth.mfa.title',
-            error: 'pages.onboarding.errorTitle',
+            error: errorTitle,
         }[step]))
 
     return (
@@ -94,8 +99,11 @@ export function ParticipantOnboardingPage() {
             <div className="card verify-card">
                 {step === 'signing-in' && <p className="muted" role="status">{t('pages.onboarding.signingIn')}</p>}
                 {step === 'error' && <>
-                    <h1 ref={focusOnMount} tabIndex={-1}>{t('pages.onboarding.errorTitle')}</h1>
-                    <p className="muted">{t('pages.onboarding.errorBody')}</p>
+                    <h1 ref={focusOnMount} tabIndex={-1}>{t(errorTitle)}</h1>
+                    {error
+                        ? <Notice tone="error">{error}</Notice>
+                        : <p className="muted">{t('pages.onboarding.errorBody')}</p>}
+                    {error && <Link to="/login" replace className="button button-outline">{t('auth.oauth.backToLogin')}</Link>}
                 </>}
                 {step === 'mfa-required' && <form onSubmit={handleMfaSubmit}>
                     <h1>{t('auth.mfa.title')}</h1>
@@ -113,7 +121,7 @@ export function ParticipantOnboardingPage() {
                             required
                         />
                     </label>
-                    {mfaError && <Notice tone="error">{mfaError}</Notice>}
+                    {error && <Notice tone="error">{error}</Notice>}
                     <button className="button button-primary" type="submit" disabled={mfaLoading}>
                         {mfaLoading ? t('common.loading') : t('auth.submit')}
                     </button>

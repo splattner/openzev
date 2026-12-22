@@ -1,0 +1,79 @@
+# Feature Spec: API error codes and localization
+
+- Spec ID: SPEC-2026-api-error-codes
+- Status: Completed
+- Scope: Minor
+- Type: Change
+- Created: 2026-12-10
+- Related ADR: [ADR 0057](../adr/0057-api-error-codes.md)
+- Impacted Areas: backend | frontend | docs
+
+## Contract
+
+A rate limit can look like a rejected password, second factor or link. Return
+a stable code and keep the English `detail` for existing clients. OpenAPI uses
+`config.api_errors.ApiErrorSerializer`. The corresponding type in
+`frontend/src/types/api.ts` is
+
+```typescript
+export interface ApiErrorResponse {
+    code: string
+    detail: string
+    params?: Record<string, unknown>
+}
+```
+
+These public POSTs under `/api/v1/auth/` declare coded errors in OpenAPI.
+
+| Path and view | Permission | Request | Coded errors |
+|---|---|---|---|
+| `token/` · `CustomTokenObtainPairView` | Empty permission classes | `password` and either `email` or `username` | 401 `invalid_credentials`, 429 `throttled` |
+| `token/mfa/` · `TokenMfaView` | `AllowAny` | `mfa_token`, `code` | 429 `throttled` |
+| `register/` · `register` | `AllowAny`, self-registration enabled | `email` | 429 `throttled`, 503 `registration_unavailable` |
+
+- `CustomTokenObtainPairSerializer` returns the same 401 body and
+  `WWW-Authenticate: Bearer realm="api"` for all rejected credentials.
+  If an email has no unique match, run the password hasher once and reject it.
+  Missing passwords, malformed email addresses and absent identifiers keep 400
+  field lists under `password`, `email` and `non_field_errors` respectively.
+- On any endpoint, `api_exception_handler` delegates status, headers and rollback
+  to DRF. It adds `throttled` to string-detail `Throttled` exceptions. Only a
+  positive delay adds `params.wait_seconds`, matching the rounded-up integer
+  `Retry-After` header. Direct responses, including invalid MFA codes (400), keep their shape.
+- `RegistrationUnavailable` returns 503 before issuance if the registration
+  throttle or mail reservation cache fails. Success responses stay unchanged.
+
+## Client behavior
+
+`frontend/src/lib/api/errors.ts` translates known codes. Only positive safe integer
+delays qualify for a timed message. Show seconds below 60 and round up to whole minutes otherwise.
+`formatApiError` falls back to nonblank JSON `detail`, then `error`, then fields or
+arrays. Preserve punctuation and localize `non_field_errors`. Only a string root
+`code` marks itself and `params` as metadata. For text bodies and transport failures
+use the caller's fallback or the translated request failure.
+
+- `requestFailureMessage` handles coded errors, uncoded 429s, connection failures
+  and 5xx responses. `LoginPage` (`/login`) uses it for password, MFA, passkeys and
+  OAuth initiation. Registration uses `formatApiError` in both dialog and toast.
+- `MagicSignInPage` (`/signin/:token`), `ParticipantOnboardingPage` (`/join/:prefix`),
+  `OAuthCallbackPage` (`/oauth/callback`) and `ConfirmEmailChangePage` (`/confirm-email-change`)
+  show temporary errors with a sign-in link. Never replay a link automatically.
+  Rejections retain the form's credential, link or second-factor explanation.
+- Tariff and import forms prefer translated request errors to domain diagnostics.
+  Archive inspection distinguishes network failures and oversized uploads from invalid files.
+
+To add a code, raise it at its source, document the response with `ApiErrorSerializer`,
+and expose only public JSON parameters. Extend `translateApiError`, translate the
+message in en, de, fr and it, and test the endpoint and displayed message.
+
+## Coverage
+
+| Tests | Contract checked |
+|---|---|
+| `accounts/tests.py` · `PasswordLoginAuditTests` (6) | `test_a_wrong_password_is_audited_without_revealing_which_part_was_wrong` compares the 401, header and audit for wrong passwords and unknown emails. `test_an_unknown_username_is_audited_with_the_attempted_identifier` and `test_an_inactive_account_login_is_audited_as_a_failure` check the same code. `test_missing_password_and_malformed_email_keep_field_errors` checks both 400 field lists. |
+| `accounts/tests.py` · `RegistrationTests` (33) | `test_cache_outages_return_a_controlled_error_before_issuance` checks the 503 for both failures. |
+| `accounts/test_throttling.py` · `AuthEndpointThrottleTests` (7) and `accounts/test_mfa.py` · `MfaThrottleTests` (2) | `test_login_past_its_budget_gets_429` and `test_budget_is_per_account_not_per_ip` check the 429 code and delay against the header. |
+| `accounts/test_api_keys.py` · `ApiKeyThrottleTests` (3) | `test_a_key_past_its_limit_gets_429` verifies the code and retry delay for API clients. |
+| `config/test_api_errors.py` (8 cases) | `test_throttled_wait_matches_rounded_retry_after`, `test_throttled_without_a_wait_omits_retry_parameters`, `test_legacy_validation_errors_keep_their_field_shape`, `test_other_authentication_failures_keep_their_detail`, `test_unhandled_exceptions_still_propagate` and `test_openapi_documents_coded_auth_errors` check the exception boundary and schema. |
+| `api-errors.test.ts` (22 cases), `login-errors.test.ts` (11 cases) | Four locales, retry validation, unknown and legacy errors, JSON and text fallbacks, MFA and sign-in link throttling, generic password rejection, offline and gateway errors. |
+| `tariff-errors.test.ts`, `import-diagnostics.test.ts`, `registration-dialog.spec.ts` | Field lists, retry delays, upload and connection errors, registration toast and reopened dialog. |

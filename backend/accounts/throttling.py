@@ -27,8 +27,11 @@ class AccountRateThrottle(_CountRejections, UserRateThrottle):
 
 class RegistrationUnavailable(APIException):
     status_code = 503
-    default_detail = "Registration is temporarily unavailable. Try again later."
     default_code = "registration_unavailable"
+    default_detail = {
+        "code": default_code,
+        "detail": "Registration is temporarily unavailable. Try again later.",
+    }
 
 
 class ApiKeyRateThrottle(InstrumentedRateThrottle):

@@ -1,3 +1,4 @@
+from drf_spectacular.utils import extend_schema, inline_serializer
 from rest_framework import generics, serializers, status
 from rest_framework.decorators import api_view, authentication_classes, permission_classes, throttle_classes
 from rest_framework.permissions import IsAuthenticated, AllowAny
@@ -26,6 +27,7 @@ from rest_framework_simplejwt.settings import api_settings as jwt_settings
 from rest_framework_simplejwt.tokens import AccessToken, RefreshToken
 from rest_framework_simplejwt.views import TokenViewBase
 from . import email_change, magic_links, mfa, mfa_crypto, notifications
+from config.api_errors import ApiErrorSerializer
 from config.safe_format import render_with_fallback
 from config.cache import delete_if_value
 from .api_keys import default_api_key_expiry, generate_key
@@ -87,6 +89,7 @@ class CustomTokenObtainPairView(TokenViewBase):
     serializer_class = CustomTokenObtainPairSerializer
     throttle_classes = [AuthLoginThrottle]
 
+    @extend_schema(responses={200: dict, 400: dict, 401: ApiErrorSerializer, 429: ApiErrorSerializer})
     def post(self, request, *args, **kwargs):
         # The serializer verifies the password without minting any tokens.
         serializer = self.get_serializer(data=request.data)
@@ -105,11 +108,7 @@ class CustomTokenObtainPairView(TokenViewBase):
         )
 
     def _record_login_failed(self, request):
-        # Wrong password, unknown user, and inactive user all surface as the
-        # same generic failure to the caller (see CustomTokenObtainPairSerializer's
-        # own "no_active_account" fallback) so an attacker cannot distinguish
-        # them — but internally the audit trail keeps the attempted identifier
-        # for anyone reviewing a credential-stuffing pattern.
+        # Keep the attempted identifier for audit.
         identifier = str((request.data or {}).get("email") or (request.data or {}).get("username") or "").strip()
         record_audit_event(
             request=request,
@@ -128,6 +127,12 @@ class TokenMfaView(APIView):
     permission_classes = [AllowAny]
     throttle_classes = [AuthMfaThrottle]
 
+    @extend_schema(
+        request=inline_serializer("MfaChallengeRequest", fields={
+            "mfa_token": serializers.CharField(), "code": serializers.CharField(),
+        }),
+        responses={200: dict, 400: dict, 429: ApiErrorSerializer},
+    )
     @transaction.atomic
     def post(self, request, *args, **kwargs):
         mfa_token = str(request.data.get("mfa_token") or "")
@@ -883,6 +888,10 @@ def _retire_previous_signup_links(user, token, previous_ids) -> None:
             locked.email_verification_tokens.filter(pk__in=previous_ids, consumed_at__isnull=True).delete()
 
 
+@extend_schema(
+    request=inline_serializer("RegisterRequest", fields={"email": serializers.EmailField()}),
+    responses={201: dict, 400: dict, 403: dict, 429: ApiErrorSerializer, 503: ApiErrorSerializer},
+)
 @api_view(["POST"])
 @permission_classes([AllowAny])
 @throttle_classes([AuthRegisterThrottle])

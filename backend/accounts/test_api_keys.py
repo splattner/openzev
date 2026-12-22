@@ -490,7 +490,10 @@ class ApiKeyThrottleTests(TestCase):
         for _ in range(3):
             self.assertEqual(self.client.get("/api/v1/auth/me/").status_code, 200)
 
-        self.assertEqual(self.client.get("/api/v1/auth/me/").status_code, 429)
+        response = self.client.get("/api/v1/auth/me/")
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.json()["code"], "throttled")
+        self.assertEqual(response.json()["params"]["wait_seconds"], int(response["Retry-After"]))
 
     def test_each_key_has_its_own_budget(self):
         _, other_raw = create_api_key(self.user, name="second")

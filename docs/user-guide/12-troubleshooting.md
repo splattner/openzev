@@ -50,7 +50,7 @@ Development stack (`docker-compose.dev.yml`) uses port 8001 instead.
 
 | Symptom | Likely Cause | Solution |
 | --- | --- | --- |
-| "Invalid credentials" | Wrong username/password | Sign in with the email address, not the username. Check the [demo accounts](01-getting-started.md#demo-accounts); on a new production instance, [create the first admin account](01-getting-started.md#creating-the-first-admin-account) |
+| "Login failed. Check your credentials." | Incorrect email address or password | Sign in with the email address, not the username. Check the [demo accounts](01-getting-started.md#demo-accounts); on a new production instance, [create the first admin account](01-getting-started.md#creating-the-first-admin-account) |
 | Participant never set a password | The onboarding link was not used, or has expired | For a participant-only account, a manager of the community sends a new onboarding link from the **⋯** menu on the participant's row. If manager/viewer access was added, use the access invitation instead |
 | Participant forgot a chosen password | The current password is unknown | Sign in through an onboarding or invoice sign-in link, complete any two-factor check, then open **Account → Security → Reset password** within 15 minutes. See [password recovery](03-participant-management.md#a-participant-forgot-their-password) |
 | Password recovery expired | More than 15 minutes since completed link sign-in | Sign in through a participant link again and retry. Accounts with independent access must use their normal login |
@@ -59,7 +59,9 @@ Development stack (`docker-compose.dev.yml`) uses port 8001 instead.
 | Signed out on every device without logging out | Your password or email was changed, your two-factor was reset, or someone chose **Sign out everywhere** for your account | Sign in again; if you did not expect it, change your password and check with your administrator |
 | Email-change link says it "does not work" | The link was already used, is older than 24 hours, or your password or address changed after you asked | Request the change again under **My Account → Profile** |
 | Password-reset link says it "does not work" | The link was already used, is older than one hour, or your password or address changed after you asked | Request a new one with **Forgot your password?** on the sign-in page |
-| "429 Too many requests" | Login/registration attempts exceeded the per-IP rate limit | Wait a while (check the `Retry-After` header) before trying again |
+| "Request failed. Try again." | A connection or server problem interrupted the request | Check your connection. If an email link has already been used, return to sign-in or request a new link |
+| "Too many requests" | Too many attempts in a short time | Wait for the time shown, or try again later. For a sign-in or confirmation link, reopen the email link after the wait |
+| "Registration is temporarily unavailable" | The service that limits registration attempts is temporarily unavailable | Try registering again later |
 
 ### Forgot Password
 
@@ -114,6 +116,12 @@ Quality** shows an **Unassigned readings** warning for such meters. Fix the
 assignment's validity dates — see
 [Metering Points → Assignment Validity](04-metering-points.md#assignment-validity-periods) —
 and regenerate affected draft invoices.
+
+### An archive upload fails
+
+If the file is too large, upload a smaller archive. If the request failed,
+check your connection and try the preview again. If you already started
+the import, check the ZEV list before submitting it again.
 
 ### Import hangs or times out
 

@@ -1,9 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
-import { useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
+import { focusOnMount } from '../lib/useRouteFocus'
 import { useAuth } from '../lib/auth'
 import { oauthTokenExchange } from '../lib/api/auth'
+import { requestFailureMessage } from '../lib/api/errors'
 import { Notice } from '../components/Notice'
 
 /**
@@ -20,7 +22,7 @@ export function OAuthCallbackPage() {
     const navigate = useNavigate()
     const [searchParams] = useSearchParams()
     const { refreshUser } = useAuth()
-    const [error, setError] = useState<string | null>(null)
+    const [error, setError] = useState<{ message: string; temporary?: boolean }>()
     const didRun = useRef(false)
 
     useEffect(() => {
@@ -31,13 +33,13 @@ export function OAuthCallbackPage() {
         if (oauthError) {
             const key = `auth.oauth.errors.${oauthError}`
             const translated = t(key)
-            setError(translated === key ? t('auth.oauth.errors.generic', { code: oauthError }) : translated)
+            setError({ message: translated === key ? t('auth.oauth.errors.generic', { code: oauthError }) : translated })
             return
         }
 
         const code = searchParams.get('code')
         if (!code) {
-            setError(t('auth.oauth.errors.missingCode'))
+            setError({ message: t('auth.oauth.errors.missingCode') })
             return
         }
 
@@ -48,26 +50,24 @@ export function OAuthCallbackPage() {
             .then(() => {
                 navigate('/', { replace: true })
             })
-            .catch(() => {
-                setError(t('auth.oauth.errors.exchangeFailed'))
+            .catch((err) => {
+                const failure = requestFailureMessage(err, t)
+                setError(failure ? { message: failure, temporary: true } : { message: t('auth.oauth.errors.exchangeFailed') })
             })
-    }, []) // eslint-disable-line react-hooks/exhaustive-deps
+    }, [navigate, refreshUser, searchParams, t])
 
-    useDocumentTitle(t(error ? 'auth.oauth.errors.title' : 'auth.oauth.completing'))
+    const errorTitle = error?.temporary ? 'auth.pageTitle' : 'auth.oauth.errors.title'
+    useDocumentTitle(t(error ? errorTitle : 'auth.oauth.completing'))
 
     if (error) {
         return (
             <main className="center-screen">
                 <div className="card verify-card">
-                    <h1>{t('auth.oauth.errors.title')}</h1>
-                    <Notice tone="error">{error}</Notice>
-                    <button
-                        className="button button-primary"
-                        type="button"
-                        onClick={() => navigate('/login', { replace: true })}
-                    >
+                    <h1 ref={focusOnMount} tabIndex={-1}>{t(errorTitle)}</h1>
+                    <Notice tone="error">{error.message}</Notice>
+                    <Link to="/login" replace className="button button-primary">
                         {t('auth.oauth.backToLogin')}
-                    </button>
+                    </Link>
                 </div>
             </main>
         )

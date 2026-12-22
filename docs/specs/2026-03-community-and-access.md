@@ -519,6 +519,8 @@ Two consequences for anything added later:
 
 **Payload:** `{ email, password }` (preferred) or `{ username, password }` (backward-compatible)
 
+Rejected credentials return the same [401 response](2026-12-api-error-codes.md) for email and username sign-in. Missing or malformed input returns 400.
+
 **Two-factor challenge:** if the account has a second factor (a confirmed `TotpDevice` or a registered passkey), the password step returns `200 {"mfa_required": true, "mfa_token": "<signed>", "methods": ["totp", "recovery_code"]}` and sets **no** cookies. `POST /api/v1/auth/token/mfa/` `{mfa_token, code}` then completes the login (TOTP code or one-time recovery code). Magic-link consume and onboarding-link consume return the same challenge shape; the OAuth door honours an IdP `amr` claim instead (`OAuthProvider.require_mfa_claim`, default `False`). `methods` is `["recovery_code"]` for an account whose only factor is a passkey. A passkey (WebAuthn) itself signs in on its own via `POST /auth/passkeys/authenticate/{begin,complete}/` with no password and is never challenged. Accounts without a factor see the pre-2FA behaviour unchanged. Full contract: `2026-09-two-factor-authentication.md` §5.
 
 Helper `accounts.jwt_utils.make_jwt_for_user(user, *, impersonated_by=None, participant_link=False, password_recovery=False) -> dict` and `add_custom_claims(token, user)` set the custom claims used for sign-in, session replacement, and impersonation:
@@ -601,8 +603,8 @@ the same response and audit action to avoid disclosing account existence.
    reserving a mail slot or issuing an account/token.
 2. Reserve `register-mail:<sha256(lowercase email)>` for 15 minutes with an ownership
    nonce. An existing reservation does no work.
-   A cache connection failure in either operation returns `503` before issuance;
-   the throttle is never bypassed.
+   A cache connection failure in either operation returns a
+   [coded 503](2026-12-api-error-codes.md) before issuance. The throttle is never bypassed.
 3. In a short transaction, lock an existing user row before checking eligibility.
    A pending signup is inactive, has an unusable password and at least one `signup`
    token, with no invitation or consumed-token history. Other existing accounts
@@ -801,7 +803,8 @@ and current password. Address and password refusals focus the affected field.
 Users whose email is managed see guidance to contact the administrator.
 `no_password` and `managed_email` refusals show the same guidance in the form. Public route
 `/confirm-email-change` renders `ConfirmEmailChangePage`, which spends the single-use
-link exactly once even under React StrictMode. The mails are fixed system messages
+link once even under React StrictMode. Rate limits and connection failures show
+a retry message under the change-email heading. The mails are fixed system messages
 (`accounts/emails.py`), deliberately not `EMAIL_TEMPLATE_DEFAULTS` entries: a
 security notice an admin can reword can be made to stop saying what happened.
 
@@ -1094,8 +1097,8 @@ cookie sessions stay unthrottled:
 | `POST /api/v1/auth/oauth/token-exchange/` | `AuthOAuthExchangeThrottle` | `auth_oauth_exchange` | `40/hour` (`AUTH_OAUTH_EXCHANGE_THROTTLE_RATE`) |
 
 Rates live in `REST_FRAMEWORK["DEFAULT_THROTTLE_RATES"]`. A request over the
-budget is refused with `429 Too Many Requests` before the view body runs. The
-test settings (`config/settings_test.py`) disable all scopes so the rest of the
+budget is refused with `429 Too Many Requests` before the view body runs.
+The test settings (`config/settings_test.py`) disable all scopes so the rest of the
 suite is not throttled.
 
 Limits are keyed by DRF's `SimpleRateThrottle.get_ident()` through `NUM_PROXIES` retained proxy-added `X-Forwarded-For` addresses. The audit log records the same hop via `config.client_ip.client_ip`, storing invalid or empty values as `NULL` for inet safety instead of DRF's raw-string bucket. The shipped nginx configurations overwrite `X-Forwarded-For`; with `NUM_PROXIES=1`, an outer proxy's address is therefore the attributed identity. Preserving the original client address requires a deliberately sanitized, append-preserving proxy chain and a matching hop count. Production Compose publishes the frontend only on loopback so the forwarded scheme cannot be supplied by a remote direct client. Operator guidance is canonical in `charts/openzev/README.md` ("Reverse proxies and NUM_PROXIES").
@@ -1813,6 +1816,7 @@ reaches every ZEV-scope route and sees its pages read-only
 `LoginPage` and `OAuthCallbackPage` translate `oauth_error=invalid_state` into a
 retry message in all four locales; unknown errors retain the generic message
 (`oauth-callback-page.test.ts`, 11 cases including missing exchange-code handling).
+An exchange rate limit shows the retry delay when available and a link back to sign-in.
 
 `AccountProfilePage` handles OAuth linking feedback once under React StrictMode,
 shows the result on the Security tab, and removes callback query parameters.
@@ -2370,7 +2374,7 @@ lists the test classes per module (test counts are the `test_*` methods).
 | `UserModelTests` | 3 | Role helper properties; superuser creation sets `role=ADMIN`; superuser creation rejects non-admin role |
 | `PasswordChangeFlagTests` | 1 | `must_change_password` cleared on password change |
 | `TokenLoginCredentialTests` | 1 | Email login issues httpOnly cookie JWTs instead of a response body token |
-| `PasswordLoginAuditTests` | 5 | Successful login records `auth.login` with the user as actor and target; wrong password, unknown username, and inactive account each record `auth.login_failed` (status `failed`, no actor) with the attempted identifier in `target_display`; a request with no identifier is still audited |
+| `PasswordLoginAuditTests` | 6 | Successful sign-in records `auth.login`. Rejections record `auth.login_failed` with the attempted identifier and no actor. Covers equivalent credential rejections and missing or malformed input. |
 | `RegistrationTests` | 33 | Email-only signup and validation, including rejection above the model email length limit before issuance and acceptance at the limit; uniform response; pending-registration resend rules (invitation, verified/disabled and active accounts excluded); per-address reservation and release; retry after a mail failure; username-collision retry; explicit inactive-signup cancellation and full admin-form edit preservation; atomic initial issuance, delivery/cleanup failure handling and cache outages; verification payload types/length and active-account refusal; template fallback; disabled registration |
 | `FeatureFlagsApiTests` | 5 | Anonymous 401 and non-admin 403 on list; admin can list and toggle; defaults sync on read |
 | `ImpersonationTests` | 4 | Admin can impersonate participant/owner; non-admin blocked; admin cannot impersonate admin |

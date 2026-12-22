@@ -73,6 +73,15 @@ export const fr = {
         reports: 'Rapports',
         logout: 'Déconnexion',
     },
+    apiErrors: {
+        requestFailed: 'La requête a échoué. Veuillez réessayer.',
+        validation: 'Validation',
+        throttled: 'Trop de requêtes. Réessayez plus tard.',
+        throttledWithWait: 'Trop de requêtes. Réessayez dans {{seconds}}\u00a0s.',
+        throttledMinutes: 'Trop de requêtes. Réessayez dans {{minutes}}\u00a0min.',
+        uploadTooLarge: 'Le fichier est trop volumineux. Essayez avec un fichier plus petit.',
+        registrationUnavailable: 'L’inscription est temporairement indisponible. Réessayez plus tard.',
+    },
     auth: {
         pageTitle: 'Connexion',
         welcome: 'Bienvenue',

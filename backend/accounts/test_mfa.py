@@ -466,6 +466,8 @@ class MfaThrottleTests(TestCase):
         challenge = self.client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"})
         throttled = self.client.post(MFA_URL, {"mfa_token": challenge.data["mfa_token"], "code": "000000"})
         self.assertEqual(throttled.status_code, 429)
+        self.assertEqual(throttled.data["code"], "throttled")
+        self.assertEqual(throttled.data["params"], {"wait_seconds": int(throttled["Retry-After"])})
 
         # A DIFFERENT account, same IP (the same test client), is unaffected —
         # this is the property a per-IP budget would not give us.

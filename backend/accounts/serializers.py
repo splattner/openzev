@@ -7,6 +7,7 @@ from django.conf import settings
 from django.core.exceptions import ObjectDoesNotExist, ValidationError as DjangoValidationError
 from django.utils.text import slugify
 from rest_framework import serializers
+from rest_framework.exceptions import AuthenticationFailed
 from rest_framework_simplejwt.serializers import TokenObtainSerializer
 from urllib.parse import urlparse
 from . import email_change, mfa
@@ -282,6 +283,12 @@ class CustomTokenObtainPairSerializer(TokenObtainSerializer):
         self.fields[self.username_field].required = False
         self.fields[self.username_field].allow_blank = True
 
+    def _invalid_credentials(self):
+        return AuthenticationFailed({
+            "code": "invalid_credentials",
+            "detail": self.error_messages["no_active_account"],
+        })
+
     def validate(self, attrs):
         email = (attrs.get("email") or "").strip()
         username = (attrs.get(self.username_field) or "").strip()
@@ -291,16 +298,22 @@ class CustomTokenObtainPairSerializer(TokenObtainSerializer):
             matches = list(
                 user_model.objects.filter(email__iexact=email).values_list(self.username_field, flat=True)[:2]
             )
-            # Keep login failure generic and avoid ambiguous email authentication.
             if len(matches) != 1:
-                self.fail("no_active_account")
+                # Match Django's password work for an unknown username.
+                user_model().set_password(attrs["password"])
+                raise self._invalid_credentials()
             attrs[self.username_field] = matches[0]
         elif username:
             attrs[self.username_field] = username
         else:
             self.fail("no_active_account")
 
-        return super().validate(attrs)
+        try:
+            return super().validate(attrs)
+        except AuthenticationFailed as exc:
+            if exc.get_codes() != "no_active_account":
+                raise
+            raise self._invalid_credentials() from exc
 
 
 class PublicAppSettingsSerializer(serializers.ModelSerializer):
