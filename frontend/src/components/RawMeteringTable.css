@@ -94,6 +94,7 @@
   cursor: pointer;
 }
 
+.raw-metering-unusual button:focus-visible,
 .raw-metering-day-toggle:focus-visible {
   outline: 2px solid var(--interactive);
   outline-offset: 2px;
@@ -109,6 +110,67 @@
   display: inline-block;
   padding: 0.05rem 0.6rem;
   font-size: 0.7rem;
+}
+
+/* Advisory comparisons are separate from the quality warning badges. */
+.raw-metering-unusual {
+  margin-block: 1rem;
+  padding-left: 0.75rem;
+  border-left: 3px solid var(--brand-accent);
+  font-size: var(--font-size-14);
+}
+
+.raw-metering-unusual h4,
+.raw-metering-unusual p {
+  margin: 0;
+}
+
+.raw-metering-unusual ul {
+  list-style: none;
+  margin-block: 0.25rem;
+  padding: 0;
+}
+
+.raw-metering-unusual button {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+  padding: 0.25rem 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  text-wrap: balance;
+  cursor: pointer;
+}
+
+.raw-metering-unusual time {
+  flex: none;
+  color: var(--interactive);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+
+.raw-metering-unusual button:hover time {
+  color: var(--interactive-hover);
+}
+
+.raw-metering-num:has(.raw-metering-outlier) {
+  font-weight: 600;
+}
+
+/* Keep the label available to screen readers when the bars are visible. */
+@media (width > 30rem) {
+  .raw-metering-outlier {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
 }
 
 .raw-metering-anomaly {
@@ -145,6 +207,12 @@
   gap: 0.25rem 1.25rem;
   margin: 0 0 0.25rem;
   font-size: 0.8rem;
+}
+
+.raw-metering-medians {
+  contain: inline-size;
+  color: var(--interactive);
+  font-weight: 550;
 }
 
 .raw-metering-direction {
@@ -307,6 +375,21 @@
     font-size: 0.8rem;
   }
 
+  /* Without bars, let the dates and the readings header share the space. */
+  .raw-metering-col-num {
+    width: auto;
+  }
+
+  .raw-metering-days thead th:last-child {
+    width: 22%;
+    word-break: break-all;
+  }
+
+  .raw-metering-days .data-table-sort {
+    display: inline;
+    text-wrap: balance;
+  }
+
   .raw-metering-days thead th {
     font-size: 0.62rem; /* Fits day headers on narrow screens. */
     letter-spacing: 0;
@@ -320,12 +403,12 @@
   /* Tight inner edges; the outer edges keep the sheet's inset. */
   .raw-metering-days th:not(:first-child),
   .raw-metering-days .raw-metering-day > td:not(:first-child) {
-    padding-left: 0.3rem;
+    padding-left: 0.15rem;
   }
 
   .raw-metering-days th:not(:last-child),
   .raw-metering-days .raw-metering-day > td:not(:last-child) {
-    padding-right: 0.3rem;
+    padding-right: 0.15rem;
   }
 
   .raw-metering .raw-metering-grid {
@@ -349,6 +432,16 @@
     justify-content: flex-end;
   }
 
+  .raw-metering-outlier {
+    display: block;
+    color: var(--interactive);
+    font-size: var(--font-size-12);
+  }
+
+  .raw-metering-day:has(.raw-metering-outlier) > td {
+    vertical-align: top;
+  }
+
   .raw-metering-detail-cell {
     padding-left: 0.3rem;
   }
@@ -356,5 +449,12 @@
   .raw-metering-detail-body,
   .raw-metering-detail-status {
     padding: 0.6rem 0.5rem;
+  }
+}
+
+@media (max-width: 22rem) {
+  .raw-metering-days th,
+  .raw-metering-days .raw-metering-day > td {
+    padding-inline: 0.2rem;
   }
 }

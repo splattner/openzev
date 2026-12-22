@@ -3,6 +3,47 @@ import { mockApi } from './page-anatomy-fixtures'
 
 test.use({ storageState: { cookies: [], origins: [] }, locale: 'en-CH', hasTouch: true })
 
+test('unusual totals keep desktop row height and show their labels on phones', async ({ page }) => {
+  const errors = await mockApi(page, { role: 'viewer', populated: true, language: 'de' })
+  const days = Array.from({ length: 14 }, (_, i) => ({
+    date: new Date(Date.UTC(2026, 9, i + 1)).toISOString().slice(0, 10),
+    in_kwh: i ? 1234.5678 : 8123.4567, out_kwh: i ? 2345.6789 : 1023.4567, readings_count: 192,
+  }))
+  await page.route('**/metering/readings/chart-data/**', route => route.fulfill({
+    json: days.map(day => ({ ...day, bucket: day.date })),
+  }))
+  await page.route('**/metering/readings/raw-data/**', route => route.fulfill({ json: days }))
+  await page.route('**/metering/held-readings/**', route => route.fulfill({ json: { count: 0, page_size: 50, results: [] } }))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/metering/chart?period_start=2026-10-01&period_end=2026-10-31&metering_point=mp42')
+  const raw = page.locator('.raw-metering')
+  const rows = raw.locator('.raw-metering-day')
+  const flagged = rows.first()
+  const totals = raw.locator('.raw-metering-value')
+  await expect(totals).toHaveCount(28)
+  const jump = raw.getByRole('button', { name: /Hoher Bezug · Tiefe Einspeisung/ })
+  await expect(jump).toBeVisible()
+  await page.evaluate(async () => { await document.fonts.ready })
+  await expect(flagged.getByRole('cell', { name: / Hoch$/ })).toBeVisible()
+  await expect(flagged.getByRole('cell', { name: / Tief$/ })).toBeVisible()
+  const [unusual, ordinary] = await rows.evaluateAll(rows => rows.slice(0, 2).map(row => row.getBoundingClientRect().height))
+  expect(unusual).toBe(ordinary)
+  for (const width of [320, 360, 400]) {
+    await page.setViewportSize({ width, height: 900 })
+    const labels = flagged.locator('.raw-metering-outlier')
+    await expect(labels).toHaveText(['Hoch', 'Tief'])
+    expect(await labels.evaluateAll(nodes => nodes.every(node => node.getBoundingClientRect().height > 1))).toBe(true)
+    expect(await jump.evaluate(button => button.getBoundingClientRect().right)).toBeLessThanOrEqual(width)
+    const split = await totals.evaluateAll(values => values.some(value => {
+      const range = document.createRange()
+      range.selectNodeContents(value)
+      return range.getClientRects().length > 1
+    }))
+    expect(split, `split daily total at ${width}px`).toBe(false)
+  }
+  expect(errors).toEqual([])
+})
+
 test('daily consumption and feed-in stay legible as a quarterly chart narrows', async ({ page }) => {
   const errors = await mockApi(page, { role: 'viewer', populated: true, interval: 'quarterly' })
   const days = Array.from({ length: 73 }, (_, i) => ({

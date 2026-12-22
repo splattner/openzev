@@ -181,6 +181,19 @@ Two flags can appear next to a day's date:
 - **Negative total** — the day's consumption or feed-in total is below zero,
   which should not happen for a normal reading.
 
+Totals far outside the meter's usual range appear in **bold**. On phones,
+**High** or **Low** appears below the total in place of the bar. The list
+above the table covers all pages. If more than three days stand out, expand
+the count to see them. Select a date to jump to its readings and see the
+median for each flagged value.
+
+Consumption and feed-in (or production) are compared separately. The flags
+do not change how readings are billed or what appears in CSV downloads.
+Each comparison needs at least 14 days with positive totals and similar
+reading counts. Zero and negative totals are skipped. Counts cannot reveal
+every gap. Changing the dates can change the flags, especially if the
+period spans seasons with different usage or production.
+
 Click a date to open that day; several days can be open at once. An open day
 shows an intraday chart and a readings table with one row per hour. For
 15-minute data the table has one column per quarter-hour plus the hour's total
@@ -349,13 +362,11 @@ one-day gap on Jan 6.
 
 ### Sudden spikes or drops
 
-OpenZEV does not run general anomaly detection (no statistical outlier
-scoring) — the Raw Readings Table flags a fixed set of known problem
-patterns instead (zero consumption with an assignment holder, negative
-totals or individual readings, duplicate timestamps; see
-[Raw Readings Table](#raw-readings-table)), which won't catch every kind of
-spike or drop. To investigate one that isn't flagged, review the raw
-readings on the chart and confirm the value with the metering source.
+Open the date in the [Raw Readings Table](#raw-readings-table) and compare
+the intervals with nearby days. A flagged total can reflect a
+real change, such as charging a car or a sunny day. A short peak can also
+disappear in a daily total. Check unexpected readings against the metering
+source before making corrections.
 
 ## Billing Impact of Data Quality Issues
 
