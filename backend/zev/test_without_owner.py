@@ -4,16 +4,15 @@ answered by the issuer."""
 
 from datetime import date, timedelta
 
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
 from django.template import Context, Template
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.models import UserRole
 from invoices.contract_pdf import _build_contract_context
 from testing.helpers import authenticate, create_managed_zev, make_user
+from testing.migrations import MigrationTestCase
 
 from . import access
 from .models import Participant, Zev, ZevAccessGrant, ZevAccessRole
@@ -93,25 +92,9 @@ class OwnerAliasTests(TestCase):
         self.assertEqual(rendered, "Ida Issuer|ida@example.com||Alias")
 
 
-class RemoveOwnerMigrationTests(TransactionTestCase):
+class RemoveOwnerMigrationTests(MigrationTestCase):
     BEFORE = [("zev", "0036_party_roles_from_owner")]
     AFTER = [("zev", "0037_remove_zev_owner")]
-
-    def migrate(self, targets):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(targets)
-        return executor.loader.project_state(targets).apps
-
-    def setUp(self):
-        # Start from the latest schema: a plan that moves one app back while
-        # another must move forward is refused, whatever an earlier test left.
-        self.tearDown()
-
-    def tearDown(self):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(executor.loader.graph.leaf_nodes())
 
     def test_going_back_makes_the_current_manager_the_owner(self):
         manager = make_user("wo_mig_manager", UserRole.USER)
@@ -122,14 +105,8 @@ class RemoveOwnerMigrationTests(TransactionTestCase):
         self.assertFalse(any(field.name == "owner" for field in Zev._meta.get_fields()))
 
 
-class EndCoveredGrantsMigrationTests(TransactionTestCase):
+class EndCoveredGrantsMigrationTests(MigrationTestCase):
     """0039 ends a manager grant whose account already manages through a role."""
-
-    def migrate(self, targets):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(targets)
-        return executor.loader.project_state(targets).apps
 
     def test_the_issuers_grant_ends_and_other_grants_stay(self):
         issuer_account = make_user("ecg_issuer", UserRole.USER)
@@ -140,22 +117,20 @@ class EndCoveredGrantsMigrationTests(TransactionTestCase):
         ZevAccessGrant.objects.create(zev=zev, user=other, role=ZevAccessRole.MANAGER, valid_from=date(2026, 1, 1))
         ZevAccessGrant.objects.filter(user=issuer_account).update(valid_from=date(2026, 1, 1))
 
-        try:
-            self.migrate([("zev", "0038_party_user")])
-            apps = self.migrate([("zev", "0039_end_grants_covered_by_roles")])
-            grants = apps.get_model("zev", "ZevAccessGrant").objects.filter(zev_id=zev.pk)
-            ended = grants.get(user_id=issuer_account.pk)
-            self.assertEqual(ended.valid_to, timezone.localdate() - timedelta(days=1))
-            self.assertIsNone(grants.get(user_id=other.pk).valid_to)
-        finally:
-            # Restore the current schema before running today's authorization code.
-            executor = MigrationExecutor(connection)
-            executor.migrate(executor.loader.graph.leaf_nodes())
+        self.migrate([("zev", "0038_party_user")])
+        apps = self.migrate([("zev", "0039_end_grants_covered_by_roles")])
+        grants = apps.get_model("zev", "ZevAccessGrant").objects.filter(zev_id=zev.pk)
+        ended = grants.get(user_id=issuer_account.pk)
+        self.assertEqual(ended.valid_to, timezone.localdate() - timedelta(days=1))
+        self.assertIsNone(grants.get(user_id=other.pk).valid_to)
+
+        # Restore the current schema before running today's authorization code.
+        self.migrate_to_latest()
         access.invalidate(issuer_account)
         self.assertTrue(access.can_manage(issuer_account, zev))
 
 
-class TeamGrantMigrationTests(TransactionTestCase):
+class TeamGrantMigrationTests(MigrationTestCase):
     def test_existing_direct_grants_survive_team_migration(self):
         owner = make_user("direct_manager", UserRole.USER)
         zev = create_managed_zev(name="Upgrade", owner=owner)
@@ -163,11 +138,8 @@ class TeamGrantMigrationTests(TransactionTestCase):
         ZevAccessGrant.objects.create(zev=zev, user=viewer, role="viewer")
         fields = ("pk", "zev_id", "user_id", "role", "valid_from", "valid_to")
         expected = set(ZevAccessGrant.objects.values_list(*fields))
-        try:
-            MigrationExecutor(connection).migrate([("zev", "0051_structured_payment_references")])
-        finally:
-            executor = MigrationExecutor(connection)
-            executor.migrate(executor.loader.graph.leaf_nodes())
+        self.migrate([("zev", "0051_structured_payment_references")])
+        self.migrate_to_latest()
         self.assertEqual(set(ZevAccessGrant.objects.filter(team=None).values_list(*fields)), expected)
         self.assertTrue(access.can_manage(owner, zev))
         self.assertTrue(access.can_view(viewer, zev))

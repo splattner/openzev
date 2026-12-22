@@ -16,6 +16,7 @@ from django.db import connection
 from django.db.migrations.executor import MigrationExecutor
 from django.test import TestCase, TransactionTestCase
 from testing.helpers import clear_vat_rates
+from testing.migrations import MigrationTestCase
 
 MIGRATION = importlib.import_module("accounts.migrations.0015_seed_vat_rates")
 
@@ -26,20 +27,6 @@ CANONICAL = (
     (Decimal("0.0770"), datetime.date(2018, 1, 1), datetime.date(2023, 12, 31)),
     (Decimal("0.0810"), datetime.date(2024, 1, 1), None),
 )
-
-
-def _migrate_to_latest():
-    """Leave the schema fully migrated.
-
-    These tests step ``accounts`` back to a predecessor, which also unapplies
-    everything depending on later ``accounts`` migrations. Cleaning up by
-    migrating only to ``TARGET`` would leave those later columns (and every app
-    that depends on them) missing for whichever test the same worker runs next,
-    which is what made an unrelated PDF test fail intermittently under xdist.
-    """
-    executor = MigrationExecutor(connection)
-    executor.loader.build_graph()
-    executor.migrate(executor.loader.graph.leaf_nodes())
 
 
 def _predecessor_apps():
@@ -62,20 +49,14 @@ def _snapshot(rows):
     ]
 
 
-class SeedVatRatesMigrationTests(TransactionTestCase):
+class SeedVatRatesMigrationTests(MigrationTestCase):
     """Actual forward/reverse execution through the real migration graph."""
 
     def test_forward_migration_seeds_empty_table(self):
-        executor = MigrationExecutor(connection)
-        executor.migrate([PREDECESSOR])
-        self.addCleanup(_migrate_to_latest)
-        apps = executor.loader.project_state([PREDECESSOR]).apps
+        apps = self.migrate([PREDECESSOR])
         apps.get_model("accounts", "VatRate").objects.all().delete()
 
-        executor.loader.build_graph()
-        executor.migrate([TARGET])
-
-        rates = executor.loader.project_state([TARGET]).apps.get_model("accounts", "VatRate")
+        rates = self.migrate([TARGET]).get_model("accounts", "VatRate")
         seeded = list(rates.objects.order_by("valid_from").values_list("rate", "valid_from", "valid_to"))
         self.assertEqual(
             [(str(rate), valid_from, valid_to) for rate, valid_from, valid_to in seeded],
@@ -88,10 +69,7 @@ class SeedVatRatesMigrationTests(TransactionTestCase):
         self.assertEqual(VatRate.active_for_day(datetime.date(2024, 6, 1)).rate, Decimal("0.0810"))
 
     def test_reverse_and_reapply_preserve_rates(self):
-        executor = MigrationExecutor(connection)
-        executor.migrate([PREDECESSOR])
-        self.addCleanup(_migrate_to_latest)
-        apps = executor.loader.project_state([PREDECESSOR]).apps
+        apps = self.migrate([PREDECESSOR])
         vat_rate = apps.get_model("accounts", "VatRate")
         vat_rate.objects.all().delete()
         edited = vat_rate.objects.create(
@@ -99,11 +77,8 @@ class SeedVatRatesMigrationTests(TransactionTestCase):
         )
         before = _snapshot(vat_rate.objects.all())
 
-        executor.loader.build_graph()
-        executor.migrate([TARGET])
-        after_forward = _snapshot(
-            executor.loader.project_state([TARGET]).apps.get_model("accounts", "VatRate").objects.all()
-        )
+        rates = self.migrate([TARGET]).get_model("accounts", "VatRate")
+        after_forward = _snapshot(rates.objects.all())
         # The 2018 default is added; the administrator edit is untouched.
         self.assertEqual(len(after_forward), 2)
         self.assertIn(
@@ -112,17 +87,13 @@ class SeedVatRatesMigrationTests(TransactionTestCase):
         )
 
         # Reverse is a deliberate no-op: rows survive the rollback.
-        executor.loader.build_graph()
-        executor.migrate([PREDECESSOR])
+        apps = self.migrate([PREDECESSOR])
         after_reverse = _snapshot(apps.get_model("accounts", "VatRate").objects.all())
         self.assertEqual(after_reverse, after_forward)
 
         # Reapplying adds no duplicate and preserves the edit.
-        executor.loader.build_graph()
-        executor.migrate([TARGET])
-        after_reapply = _snapshot(
-            executor.loader.project_state([TARGET]).apps.get_model("accounts", "VatRate").objects.all()
-        )
+        rates = self.migrate([TARGET]).get_model("accounts", "VatRate")
+        after_reapply = _snapshot(rates.objects.all())
         self.assertEqual(after_reapply, after_forward)
         self.assertEqual(before[0][:3], (edited.id, "0.0850", datetime.date(2024, 1, 1)))
 
@@ -402,12 +373,7 @@ class SeededVatLookupTests(TestCase):
 
 
 class SchemaLeftFullyMigratedTests(TransactionTestCase):
-    """Runs after the migration tests above (same module, same worker).
-
-    Regression test: their cleanup used to stop at ``TARGET``, leaving later
-    ``accounts`` columns missing, so any test scheduled next on that worker
-    (xdist work-stealing makes that possible) failed to insert a user.
-    """
+    """A migration test must leave the worker able to insert current users."""
 
     def test_a_user_can_still_be_created_afterwards(self):
         from accounts.models import UserRole

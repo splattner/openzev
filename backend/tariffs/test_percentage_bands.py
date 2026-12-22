@@ -12,15 +12,14 @@ from decimal import Decimal
 import pytest
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
-from django.db.migrations.executor import MigrationExecutor
-from django.db import connection
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase
 from rest_framework.test import APIClient
 
 from tariffs.models import BillingMode, EnergyType, PeriodType, Tariff, TariffCategory, TariffPeriod
 from tariffs.periods import average_percentage, resolve_band
 from testing import factories
 from testing.helpers import authenticate as auth
+from testing.migrations import MigrationTestCase
 from testing.openapi import json_request_validator, validate_json_response
 
 pytestmark = pytest.mark.django_db
@@ -451,30 +450,15 @@ PREDECESSOR = ("tariffs", "0017_bfe_reference_price_api_version")
 TARGET = ("tariffs", "0019_percentage_bands_constraint")
 
 
-def _migrate_to_latest():
-    executor = MigrationExecutor(connection)
-    executor.loader.build_graph()
-    executor.migrate(executor.loader.graph.leaf_nodes())
-
-
-class PercentageBandsMigrationTests(TransactionTestCase):
-    """Drives the real migration against historical models, per the pattern in
-    ``accounts/test_vat_rate_seed.py``."""
+class PercentageBandsMigrationTests(MigrationTestCase):
+    """Upgrade percentage tariffs using the models on either side of the migration."""
 
     def test_a_percentage_tariff_becomes_one_flat_band(self):
-        # Only the `tariffs` app steps back; `accounts`/`zev` stay on their
-        # real, currently-migrated schema, so the ZEV and its owner are built
-        # through the live models (unaffected by this migration) and only the
-        # `Tariff` row goes through the historical model, by zev_id rather
-        # than by FK instance (the historical Zev model would otherwise
-        # disagree with the physically-applied accounts/zev schema).
+        # Only tariffs rolls back. Link the historical tariff to the current ZEV by ID.
         owner = factories.OwnerFactory()
         zev = factories.ZevFactory(owner=owner)
 
-        executor = MigrationExecutor(connection)
-        executor.migrate([PREDECESSOR])
-        self.addCleanup(_migrate_to_latest)
-        HistoricalTariff = executor.loader.project_state([PREDECESSOR]).apps.get_model("tariffs", "Tariff")
+        HistoricalTariff = self.migrate([PREDECESSOR]).get_model("tariffs", "Tariff")
 
         tariff = HistoricalTariff.objects.create(
             zev_id=zev.pk, name="Levy", category="levies", billing_mode="percentage_of_energy",
@@ -487,11 +471,9 @@ class PercentageBandsMigrationTests(TransactionTestCase):
             split_key="equal",
         )
 
-        executor.loader.build_graph()
-        executor.migrate([TARGET])
-
-        NewTariff = executor.loader.project_state([TARGET]).apps.get_model("tariffs", "Tariff")
-        NewPeriod = executor.loader.project_state([TARGET]).apps.get_model("tariffs", "TariffPeriod")
+        apps = self.migrate([TARGET])
+        NewTariff = apps.get_model("tariffs", "Tariff")
+        NewPeriod = apps.get_model("tariffs", "TariffPeriod")
 
         self.assertNotIn("percentage", [f.name for f in NewTariff._meta.get_fields()])
         migrated = NewPeriod.objects.get(tariff_id=tariff.pk)

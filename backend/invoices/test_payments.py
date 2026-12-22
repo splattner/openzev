@@ -3,9 +3,7 @@
 from datetime import date, datetime, timedelta, timezone
 from decimal import Decimal
 
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase
 from django.utils import timezone as django_timezone
 from rest_framework.test import APIClient
 
@@ -21,6 +19,7 @@ from invoices.workflow import (
     record_payment,
 )
 from testing.helpers import authenticate as auth
+from testing.migrations import MigrationTestCase
 from zev.models import ZevAccessGrant, ZevAccessRole
 
 INVOICES = "/api/v1/invoices/invoices"
@@ -339,23 +338,9 @@ class BillingRuleTests(TestCase):
         self.assertEqual(set(billed.values_list("pk", flat=True)), expected)
 
 
-class BackfillMigrationTests(TransactionTestCase):
+class BackfillMigrationTests(MigrationTestCase):
     BEFORE = [("invoices", "0022_invoice_payments_and_approved_at")]
     AFTER = [("invoices", "0023_backfill_payments_and_approved_at")]
-
-    def migrate(self, targets):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(targets)
-        return executor.loader.project_state(targets).apps
-
-    def setUp(self):
-        self.tearDown()
-
-    def tearDown(self):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(executor.loader.graph.leaf_nodes())
 
     def test_backfill_payments_and_approved_at(self):
         owner = make_user("bf_pay_owner", UserRole.USER)

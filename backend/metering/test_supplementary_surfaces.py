@@ -32,18 +32,22 @@ class SurfaceTestCase(SupplementaryApiTestCase):
 
     def seed_day(self, day, *, readings=True, supplementary=True, share=1.0, row=None):
         start = period_start_dt(day)
-        slots = int((period_start_dt(day + timedelta(days=1)) - start) / QUARTER)
-        for i in range(int(slots * share)):
-            stamp = start + QUARTER * i
-            if readings:
-                MeterReading.objects.create(metering_point=self.point, timestamp=stamp, energy_kwh=Decimal("0.1"), direction="in")
-                MeterReading.objects.create(metering_point=self.point, timestamp=stamp, energy_kwh=Decimal("0.9"), direction="out")
-            if supplementary:
-                SupplementaryReading.objects.create(source=self.source, metering_point=self.point, timestamp=stamp, **(row or ROW))
+        end = period_start_dt(day + timedelta(days=1))
+        slots = int((end - start) / QUARTER)
+        stamps = [start + QUARTER * i for i in range(int(slots * share))]
+        if readings:
+            MeterReading.objects.bulk_create([
+                MeterReading(metering_point=self.point, timestamp=stamp, energy_kwh=value, direction=direction)
+                for stamp in stamps
+                for direction, value in (("in", Decimal("0.1")), ("out", Decimal("0.9")))
+            ])
         if supplementary:
-            lo, hi = period_start_dt(day), period_start_dt(day + timedelta(days=1))
-            self.source.covers_from = min(filter(None, [self.source.covers_from, lo]))
-            self.source.synced_through = max(filter(None, [self.source.synced_through, hi]))
+            SupplementaryReading.objects.bulk_create([
+                SupplementaryReading(source=self.source, metering_point=self.point, timestamp=stamp, **(row or ROW))
+                for stamp in stamps
+            ])
+            self.source.covers_from = min(filter(None, [self.source.covers_from, start]))
+            self.source.synced_through = max(filter(None, [self.source.synced_through, end]))
             self.source.save()
 
     def seed(self, days=DAYS, **kwargs):

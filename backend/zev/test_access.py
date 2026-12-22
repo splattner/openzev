@@ -5,13 +5,13 @@ from datetime import date, timedelta
 from unittest import mock
 
 from django.db import IntegrityError, connection, transaction
-from django.db.migrations.executor import MigrationExecutor
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 
 from accounts.models import UserRole
 from invoices.models import Credit, Invoice
 from testing.helpers import make_user, create_managed_zev
+from testing.migrations import MigrationTestCase
 from zev import access
 from zev.models import Participant, Party, PartyRole, Zev, ZevAccessGrant, ZevAccessRole
 from zev.parties import assign_role
@@ -269,24 +269,8 @@ class CreatorGrantTests(GrantTestCase):
         self.assertTrue(access.can_manage(importer, result["zev_id"]))
 
 
-class GrantMigrationTests(TransactionTestCase):
+class GrantMigrationTests(MigrationTestCase):
     """0031 gives every existing ZEV's owner a manager grant, starting the day it was created."""
-
-    def setUp(self):
-        # Start from the latest schema: a plan that moves one app back while
-        # another must move forward is refused, whatever an earlier test left.
-        self.tearDown()
-
-    def tearDown(self):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(executor.loader.graph.leaf_nodes())
-
-    def migrate(self, targets):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(targets)
-        return executor.loader.project_state(targets).apps
 
     def test_migration_grants_every_owner(self):
         owner = make_user("mig_owner", UserRole.USER)

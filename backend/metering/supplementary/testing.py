@@ -53,25 +53,26 @@ def reading_payload(ts: datetime, **overrides) -> dict:
 class SupplementaryApiTestCase(TestCase):
     """A ZEV with a manager, a viewer, a participant holding a flagged meter, and a stranger."""
 
-    def setUp(self):
+    @classmethod
+    def setUpTestData(cls):
         enable_feature()
-        self.admin = make_user("sup_admin", UserRole.ADMIN)
-        self.manager = make_user("sup_manager", UserRole.USER)
-        self.viewer = make_user("sup_viewer", UserRole.USER)
-        self.holder_user = make_user("sup_holder", UserRole.USER)
-        self.other_user = make_user("sup_other", UserRole.USER)
-        self.stranger = make_user("sup_stranger", UserRole.USER)
+        cls.admin = make_user("sup_admin", UserRole.ADMIN)
+        cls.manager = make_user("sup_manager", UserRole.USER)
+        cls.viewer = make_user("sup_viewer", UserRole.USER)
+        cls.holder_user = make_user("sup_holder", UserRole.USER)
+        cls.other_user = make_user("sup_other", UserRole.USER)
+        cls.stranger = make_user("sup_stranger", UserRole.USER)
 
-        self.zev = factories.ZevFactory(owner=self.manager)
-        ZevAccessGrant.objects.create(zev=self.zev, user=self.viewer, role=ZevAccessRole.VIEWER)
+        cls.zev = factories.ZevFactory(owner=cls.manager)
+        ZevAccessGrant.objects.create(zev=cls.zev, user=cls.viewer, role=ZevAccessRole.VIEWER)
 
-        self.holder = factories.ParticipantFactory(zev=self.zev, user=self.holder_user, valid_from=date(2025, 1, 1))
-        self.other = factories.ParticipantFactory(zev=self.zev, user=self.other_user, valid_from=date(2025, 1, 1))
-        self.point = factories.MeteringPointFactory(
-            zev=self.zev, meter_type=MeteringPointType.BIDIRECTIONAL, has_behind_meter_generation=True
+        cls.holder = factories.ParticipantFactory(zev=cls.zev, user=cls.holder_user, valid_from=date(2025, 1, 1))
+        cls.other = factories.ParticipantFactory(zev=cls.zev, user=cls.other_user, valid_from=date(2025, 1, 1))
+        cls.point = factories.MeteringPointFactory(
+            zev=cls.zev, meter_type=MeteringPointType.BIDIRECTIONAL, has_behind_meter_generation=True
         )
-        self.assignment = factories.MeteringPointAssignmentFactory(
-            metering_point=self.point, participant=self.holder, valid_from=date(2025, 1, 1)
+        cls.assignment = factories.MeteringPointAssignmentFactory(
+            metering_point=cls.point, participant=cls.holder, valid_from=date(2025, 1, 1)
         )
 
     def create_push_source(self, *, as_user=None, point=None, **extra):
@@ -211,7 +212,7 @@ class StubSolarManager:
                 self._json(200, {"data": rows, "interval": 900})
 
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+        threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         return self
 
     def stop(self):
@@ -260,7 +261,7 @@ class StubForecastSolar:
                 self.wfile.write(body)
 
         self._server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
-        threading.Thread(target=self._server.serve_forever, daemon=True).start()
+        threading.Thread(target=self._server.serve_forever, kwargs={"poll_interval": 0.01}, daemon=True).start()
         return self
 
     def stop(self):

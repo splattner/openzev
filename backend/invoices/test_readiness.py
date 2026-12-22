@@ -55,19 +55,19 @@ ZURICH = ZoneInfo("Europe/Zurich")
 
 
 def _fill_readings(mp, start: date, end: date):
-    day = start
-    while day <= end:
-        # Delete-then-insert keeps the unique constraint (point, timestamp,
-        # direction) intact when a test fills overlapping windows twice.
-        MeterReading.objects.filter(metering_point=mp, timestamp__date=day).delete()  # ADR 0007: fine in tests
-        MeterReading.objects.create(
+    # Replace overlapping days before inserting the new readings.
+    MeterReading.objects.filter(metering_point=mp, timestamp__date__range=(start, end)).delete()  # ADR 0007: tests
+    first = datetime(start.year, start.month, start.day, tzinfo=timezone.utc)
+    MeterReading.objects.bulk_create([
+        MeterReading(
             metering_point=mp,
-            timestamp=datetime(day.year, day.month, day.day, 0, 0, tzinfo=timezone.utc),
+            timestamp=first + timedelta(days=offset),
             energy_kwh=Decimal("1.0000"),
             direction=ReadingDirection.IN,
             resolution=ReadingResolution.FIFTEEN_MIN,
         )
-        day += timedelta(days=1)
+        for offset in range((end - start).days + 1)
+    ])
 
 
 def _energy_tariff(zev, valid_from=date(2026, 1, 1), valid_to=None, price="0.20000"):

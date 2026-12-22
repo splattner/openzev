@@ -901,7 +901,7 @@ Changing date formats does NOT retroactively modify already-generated PDF files 
 | `SeedVatRatesForwardFunctionTests::test_seed_does_not_modify_existing_invoice` | Persisted invoice fields and line items identical before/after seeding |
 | `SeededVatLookupTests::test_lookup_boundaries_against_seeded_table` | `active_for_day` + engine rate for 2017-12-31 / 2018-01-01 / 2023-12-31 / 2024-01-01 / 2026-09-11 |
 | `SeededVatLookupTests::test_missing_rate_falls_back_to_zero` | Empty table → `None` lookup and `Decimal("0")` engine rate |
-| `SchemaLeftFullyMigratedTests::test_a_user_can_still_be_created_afterwards` | Regression: the migration tests' cleanup leaves the schema fully migrated, so a later test on the same worker can still insert a user |
+| `SchemaLeftFullyMigratedTests::test_a_user_can_still_be_created_afterwards` | Migration tests use disposable copies so the worker keeps the current schema and can still insert a user |
 
 **`RbacEndpointMatrixTests`** (6 tests):
 Tests cover dashboard access (`test_invoice_dashboard_is_admin_only`) confirming admin→200, owner/participant/guest→403. Plus list/create/update/delete/unauthenticated endpoint matrices that include settings-adjacent endpoints.

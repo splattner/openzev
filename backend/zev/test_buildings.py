@@ -6,14 +6,14 @@ from unittest import mock
 
 from django.core.exceptions import ValidationError
 from django.db import IntegrityError, connection, transaction
-from django.db.migrations.executor import MigrationExecutor
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase
 from django.utils import timezone
 from rest_framework.test import APIClient
 
 from accounts.models import UserRole
 from audit.models import AuditEvent
 from testing.helpers import authenticate, create_managed_zev, make_user
+from testing.migrations import MigrationTestCase
 
 from .buildings import (
     address_key,
@@ -220,23 +220,9 @@ class ParticipantAddressRuleTests(TestCase):
         self.assertEqual(Building.objects.filter(zev=zev).count(), 1)
 
 
-class BuildingMigrationTests(TransactionTestCase):
+class BuildingMigrationTests(MigrationTestCase):
     BEFORE = [("zev", "0039_end_grants_covered_by_roles")]
     AFTER = [("zev", "0042_meteringpoint_building_required")]
-
-    def migrate(self, targets):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(targets)
-        return executor.loader.project_state(targets).apps
-
-    def setUp(self):
-        self.tearDown()
-
-    def tearDown(self):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(executor.loader.graph.leaf_nodes())
 
     def test_zevs_get_one_building_and_vzevs_one_per_participant_address(self):
         old = self.migrate(self.BEFORE)

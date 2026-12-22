@@ -82,6 +82,11 @@ class PeakWindowTests(TestCase):
         (window,) = forecast_service.peak_windows(hours)
         self.assertEqual(window["from"], utc(2026, 6, 1, 8))
 
+    def test_a_missing_hour_breaks_the_peak_window(self):
+        hours = [hour(h, 500) for h in (8, 9, 11, 12)]
+        (window,) = forecast_service.peak_windows(hours)
+        self.assertEqual((window["from"], window["to"]), (utc(2026, 6, 1, 8), utc(2026, 6, 1, 10)))
+
     def test_one_window_per_swiss_day_and_none_for_a_dark_day(self):
         hours = [hour(10, 500), hour(10, 0, day=(2026, 6, 2)), hour(10, 700, day=(2026, 6, 3))]
         self.assertEqual([w["date"] for w in forecast_service.peak_windows(hours)], ["2026-06-01", "2026-06-03"])
