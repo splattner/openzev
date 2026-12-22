@@ -4538,6 +4538,11 @@ export const de = {
             documentsTitle: 'Jahresdokumente',
             annualReport: {
                 title: 'Jahresbericht {{year}}',
+                downloadCsv: {
+                    trend: 'Monatswerte als CSV herunterladen',
+                    participants: 'Ersparnisse als CSV herunterladen',
+                    uplift: 'Mehrerlös als CSV herunterladen',
+                },
                 error: 'Der Jahresbericht konnte nicht geladen werden.',
                 noData: 'Keine Messdaten für {{year}}',
                 noDataHint: 'Der Jahresbericht entsteht aus den importierten Messwerten.',

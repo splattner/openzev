@@ -4549,6 +4549,11 @@ export const en = {
             documentsTitle: 'Annual documents',
             annualReport: {
                 title: 'Annual report {{year}}',
+                downloadCsv: {
+                    trend: 'Download monthly energy as CSV',
+                    participants: 'Download participant savings as CSV',
+                    uplift: 'Download producer uplift as CSV',
+                },
                 error: 'The annual report could not be loaded.',
                 noData: 'No metering data for {{year}}',
                 noDataHint: 'The annual report is built from the imported readings.',

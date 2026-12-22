@@ -42,7 +42,9 @@ vi.mock('../src/lib/downloadBlob', () => ({
 
 import { ReportsPage } from '../src/pages/ReportsPage'
 import * as invoicesApi from '../src/lib/api/invoices'
-import type { AnnualReport, AnnualReportBalance } from '../src/types/api'
+import { queryKeys } from '../src/lib/api/queryKeys'
+import { downloadBlob } from '../src/lib/downloadBlob'
+import { makeReport } from './fixtures/annual-report'
 
 // jsdom does not enable the React act() environment by default; without this
 // flag every act() call warns and deferred work is not flushed reliably.
@@ -67,6 +69,7 @@ function renderReportsPage(component = ReportsPage) {
     })
     return {
         container,
+        client,
         rerender: (target = component) => act(() => root.render(render(target))),
         unmount: () => {
             act(() => root.unmount())
@@ -97,67 +100,15 @@ function findButton(container: HTMLElement, text: string): HTMLButtonElement | u
     )
 }
 
-const BALANCE: AnnualReportBalance = {
-    produced_kwh: 10,
-    consumed_kwh: 10,
-    imported_kwh: 6,
-    exported_kwh: 6,
-    self_consumed_kwh: 4,
-    self_consumption_rate: 40,
-    self_sufficiency_rate: 40,
+function csvButton(container: HTMLElement, section: string) {
+    return container.querySelector<HTMLButtonElement>(`button[aria-label="pages.reports.annualReport.downloadCsv.${section}"]`)
 }
 
-function makeReport(overrides: Partial<AnnualReport> = {}): AnnualReport {
-    return {
-        zev_id: 'zev-1',
-        year: new Date().getFullYear() - 1,
-        has_data: true,
-        has_behind_meter_generation: false,
-        totals: BALANCE,
-        previous_totals: { ...BALANCE, self_consumption_rate: 50, self_sufficiency_rate: 100 },
-        months: Array.from({ length: 12 }, (_, i) => ({
-            ...BALANCE,
-            month: i + 1,
-            previous_self_consumption_rate: null,
-            previous_self_sufficiency_rate: null,
-        })),
-        participants: [
-            {
-                participant_id: 'p-1',
-                participant_name: 'Pia Muster',
-                consumed_kwh: 10,
-                produced_kwh: 0,
-                from_zev_kwh: 4,
-                from_grid_kwh: 6,
-                self_sufficiency_rate: 40,
-                has_behind_meter_generation: false,
-                savings: {
-                    local_kwh: '4.00',
-                    local_chf: '0.80',
-                    local_rp: '20.00',
-                    grid_rp: '30.00',
-                    hypothetical_chf: '1.20',
-                    saved_chf: '0.40',
-                },
-                uplift: null,
-            },
-            {
-                participant_id: 'p-2',
-                participant_name: 'Paul Produzent',
-                consumed_kwh: 0,
-                produced_kwh: 10,
-                from_zev_kwh: 0,
-                from_grid_kwh: 0,
-                self_sufficiency_rate: null,
-                has_behind_meter_generation: false,
-                savings: null,
-                uplift: null,
-            },
-        ],
-        savings_total_chf: '0.40',
-        uplift_total_chf: null,
-        ...overrides,
-    }
+async function waitForReport(container: HTMLElement, selector = '.kpi-row') {
+    await vi.waitFor(async () => {
+        await flush()
+        expect(container.querySelector(selector)).not.toBeNull()
+    })
 }
 
 describe('ReportsPage role branches', () => {
@@ -175,8 +126,7 @@ describe('ReportsPage role branches', () => {
         })
 
         const { container, unmount } = renderReportsPage()
-        await flush()
-        await flush()
+        await waitForReport(container)
         expect(container.textContent).toContain('Demo') // ZEV scope eyebrow
         expect(container.textContent).toContain('pages.reports.title')
         expect(container.textContent).toContain('pages.reports.financialSummary.ownerDescription')
@@ -289,8 +239,7 @@ describe('ReportsPage annual report', () => {
         vi.mocked(invoicesApi.fetchAnnualReport).mockResolvedValue(makeReport())
 
         const { container, unmount } = renderReportsPage()
-        await flush()
-        await flush()
+        await waitForReport(container)
         const kpis = container.querySelector('.kpi-row')!
         expect(kpis.textContent).toContain('40\u00a0%')
         expect(kpis.textContent).toContain('pages.reports.annualReport.hints.previousYear')
@@ -307,6 +256,68 @@ describe('ReportsPage annual report', () => {
         expect(rows[1].textContent).toContain('—')
         expect(rows[1].textContent).not.toContain('CHF')
         expect(savingsTable.querySelector('tfoot')?.textContent).toContain('0.40')
+        unmount()
+    })
+
+    it('exports the selected year for a viewer without another request', async () => {
+        mockAuth.mockReturnValue({ user: { id: 2, role: 'user' } })
+        mockManagedZev.mockReturnValue({ relation: 'viewer', selectedZevId: 'zev-1', selectedZev: { id: 'zev-1', name: 'Demo' } })
+        const fetchReport = vi.mocked(invoicesApi.fetchAnnualReport)
+        fetchReport.mockImplementation(async ({ year }) => makeReport({ year }))
+        const { container, unmount } = renderReportsPage()
+        await waitForReport(container)
+        const year = new Date().getFullYear()
+        const select = container.querySelector('select')!
+        await act(async () => {
+            select.value = String(year)
+            select.dispatchEvent(new Event('change', { bubbles: true }))
+        })
+        await waitForReport(container)
+        expect(fetchReport).toHaveBeenLastCalledWith({ zev_id: 'zev-1', year })
+        const requests = fetchReport.mock.calls.length
+        const download = csvButton(container, 'trend')!
+        expect(download.textContent).toBe('')
+        await click(download)
+        expect(fetchReport).toHaveBeenCalledTimes(requests)
+        expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), `annual-report-${year}-monthly-energy-zev-1.csv`)
+        unmount()
+    })
+
+    it.each([
+        { section: 'participants', names: ['Anna Solar', 'Paul Produzent', 'Pia Muster'] },
+        { section: 'uplift', names: ['Anna Solar', 'Paul Produzent'] },
+    ])('downloads the $section table in its visible sort order', async ({ section, names }) => {
+        const report = makeReport()
+        report.participants.push({ ...report.participants[1], participant_id: 'p-3', participant_name: 'Anna Solar' })
+        vi.mocked(invoicesApi.fetchAnnualReport).mockResolvedValue(report)
+        const { container, unmount } = renderReportsPage()
+        await waitForReport(container)
+        const card = csvButton(container, section)!.closest('section')!
+        await click(findButton(card, 'pages.reports.annualReport.col.participant')!)
+        expect(Array.from(card.querySelectorAll('tbody td:first-child'), cell => cell.textContent)).toEqual(names)
+        await click(csvButton(container, section)!)
+        const [blob] = vi.mocked(downloadBlob).mock.lastCall!
+        const rows = (await blob.text()).trimEnd().split('\r\n').slice(1)
+        expect(rows.map(row => row.split(',')[2])).toEqual(names)
+        unmount()
+    })
+
+    it('keeps cached figures but hides downloads after a failed refresh until retry succeeds', async () => {
+        vi.mocked(invoicesApi.fetchAnnualReport)
+            .mockResolvedValueOnce(makeReport())
+            .mockRejectedValueOnce(new Error('offline'))
+            .mockResolvedValue(makeReport())
+        const { client, container, unmount } = renderReportsPage()
+        await waitForReport(container)
+        expect(csvButton(container, 'trend')).toBeTruthy()
+        await act(async () => { await client.invalidateQueries({ queryKey: queryKeys.invoices.annualReportsForZev('zev-1') }) })
+        await waitForReport(container, '.warning-banner')
+        expect(container.textContent).toContain('common.refreshError')
+        expect(container.textContent).toContain('Pia Muster')
+        expect(container.querySelector('button[aria-label^="pages.reports.annualReport.downloadCsv"]')).toBeNull()
+        await click(findButton(container, 'common.retry')!)
+        await waitForReport(container, '.card-header button')
+        expect(csvButton(container, 'trend')).toBeTruthy()
         unmount()
     })
 
@@ -334,8 +345,7 @@ describe('ReportsPage annual report', () => {
             vi.mocked(invoicesApi.fetchAnnualReport).mockResolvedValue(withUplift(UPLIFT, '24.00'))
 
             const { container, unmount } = renderReportsPage()
-            await flush()
-            await flush()
+            await waitForReport(container)
 
             expect(container.querySelector('.kpi-row')?.textContent).toContain('pages.reports.annualReport.stats.uplift')
             expect(container.querySelector('.kpi-row')?.textContent).toContain('24.00')
@@ -355,8 +365,7 @@ describe('ReportsPage annual report', () => {
             )
 
             const { container, unmount } = renderReportsPage()
-            await flush()
-            await flush()
+            await waitForReport(container)
 
             expect(upliftTable(container).querySelector('tbody')?.textContent).toMatch(/-\s?4\.00|−\s?4\.00/)
             unmount()
@@ -366,8 +375,7 @@ describe('ReportsPage annual report', () => {
             vi.mocked(invoicesApi.fetchAnnualReport).mockResolvedValue(withUplift(null, null))
 
             const { container, unmount } = renderReportsPage()
-            await flush()
-            await flush()
+            await waitForReport(container)
 
             const row = upliftTable(container).querySelector('tbody tr')!
             expect(row.querySelector('td')?.textContent).toBe('Paul Produzent')
@@ -385,10 +393,10 @@ describe('ReportsPage annual report', () => {
             )
 
             const { container, unmount } = renderReportsPage()
-            await flush()
-            await flush()
+            await waitForReport(container)
 
             expect(container.textContent).not.toContain('pages.reports.annualReport.uplift.title')
+            expect(csvButton(container, 'uplift')).toBeNull()
             unmount()
         })
     })
@@ -407,6 +415,7 @@ describe('ReportsPage annual report', () => {
                         from_grid_kwh: 2,
                         self_sufficiency_rate: null,
                         has_behind_meter_generation: true,
+                        gross_energy: null,
                         savings: null,
                         uplift: null,
                     },
@@ -415,8 +424,7 @@ describe('ReportsPage annual report', () => {
         )
 
         const { container, unmount } = renderReportsPage()
-        await flush()
-        await flush()
+        await waitForReport(container)
 
         expect(container.textContent).toContain('behindMeter.zevNote')
         const row = container.querySelector('.participant-table tbody tr')!
@@ -430,10 +438,10 @@ describe('ReportsPage annual report', () => {
         vi.mocked(invoicesApi.fetchAnnualReport).mockResolvedValue(makeReport({ has_data: false }))
 
         const { container, unmount } = renderReportsPage()
-        await flush()
-        await flush()
+        await waitForReport(container, '.empty-state')
         expect(container.textContent).toContain('pages.reports.annualReport.noData')
         expect(container.textContent).toContain('pages.reports.annualReport.noDataHint')
+        expect(container.querySelector('button[aria-label^="pages.reports.annualReport.downloadCsv"]')).toBeNull()
         expect(container.querySelector('.kpi-row')).toBeNull()
         // Who can write is pointed at the import that fills the report.
         expect(container.querySelector('a[href="/metering/imports"]')?.textContent).toBe('pages.reports.annualReport.importAction')
@@ -456,8 +464,7 @@ describe('ReportsPage annual report', () => {
         })
 
         const { container, unmount } = renderReportsPage()
-        await flush()
-        await flush()
+        await waitForReport(container, '.empty-state')
         expect(container.textContent).toContain('pages.reports.annualReport.noData')
         expect(container.querySelector('a[href="/metering/imports"]')).toBeNull()
         unmount()
@@ -467,15 +474,14 @@ describe('ReportsPage annual report', () => {
         vi.mocked(invoicesApi.fetchAnnualReport).mockRejectedValueOnce(new Error('boom')).mockResolvedValue(makeReport())
 
         const { container, unmount } = renderReportsPage()
-        await flush()
-        await flush()
+        await waitForReport(container, '[role="alert"]')
         const alert = container.querySelector('[role="alert"]')
         expect(alert?.textContent).toContain('pages.reports.annualReport.error')
         const retry = alert?.querySelector('button')
         expect(retry?.textContent).toBe('common.retry')
 
         await act(async () => retry?.click())
-        await flush()
+        await waitForReport(container)
         expect(container.querySelector('[role="alert"]')).toBeNull()
         expect(container.querySelector('.kpi-row')).not.toBeNull()
         unmount()
@@ -485,10 +491,11 @@ describe('ReportsPage annual report', () => {
         vi.mocked(invoicesApi.fetchAnnualReport).mockResolvedValue(makeReport({ participants: [] }))
 
         const { container, unmount } = renderReportsPage()
-        await flush()
-        await flush()
+        await waitForReport(container, '.empty-state')
         const empty = container.querySelector('.empty-state')!
         expect(empty.textContent).toContain('pages.reports.annualReport.participants.emptyTitle')
+        expect(csvButton(container, 'participants')).toBeNull()
+        expect(csvButton(container, 'trend')).toBeTruthy()
         // The import link says what to do; a description would repeat it.
         expect(empty.textContent).not.toContain('pages.reports.annualReport.participants.emptyDescription')
         expect(empty.querySelector('a[href="/metering/imports"]')).not.toBeNull()
@@ -509,8 +516,7 @@ describe('ReportsPage annual report', () => {
         mockAuth.mockReturnValue({ user: { id: 2, role: 'user' } })
 
         const { container, unmount } = renderReportsPage()
-        await flush()
-        await flush()
+        await waitForReport(container, '.empty-state')
         const empty = container.querySelector('.empty-state')!
         expect(empty.textContent).toContain('pages.reports.annualReport.participants.emptyDescription')
         expect(empty.querySelector('a[href="/metering/imports"]')).toBeNull()
