@@ -470,6 +470,7 @@ html:has(.shell):has(.dialog-scrim, .sidebar-overlay.visible) {
   }
 
   .nav-section {
+    grid-template-columns: minmax(0, 1fr);
     overflow: clip;
   }
 
