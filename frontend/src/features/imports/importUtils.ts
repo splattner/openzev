@@ -1,4 +1,5 @@
-import type { CsvDetectResult, ImportPreviewResult, ImportTimestampTimezone } from '../../types/api'
+import type { TFunction } from 'i18next'
+import type { CsvDetectResult, ImportError, ImportPreviewResult, ImportTimestampTimezone } from '../../types/api'
 
 export type CsvColumnMap = {
     meter_id: string
@@ -42,11 +43,26 @@ const dailyHeaderlessColumnMap: CsvColumnMap = {
 
 export type CsvFormatProfile = 'standard' | 'daily_15min'
 
-export const DAILY_PROFILE_INTERVALS = [
+export const READING_INTERVALS = [
     { minutes: 15, resolution: '15min', label: 'pages.imports.wizard.intervalQuarterHour' },
     { minutes: 60, resolution: 'hourly', label: 'pages.imports.wizard.intervalHourly' },
     { minutes: 1440, resolution: 'daily', label: 'pages.imports.wizard.intervalDaily' },
 ] as const
+
+export function intervalsFor(profile: CsvFormatProfile) {
+    return profile === 'standard' ? READING_INTERVALS.filter(({ resolution }) => resolution !== 'daily') : READING_INTERVALS
+}
+
+export function intervalRejection(errors?: ImportError[]) {
+    return errors?.find((error) => error.row === null && error.code?.startsWith('standard_interval_'))
+}
+
+export function importErrorText(error: ImportError, t: TFunction, { showMeter = true } = {}) {
+    if (!error.code?.startsWith('standard_interval_')) return error.error
+    const direction = error.direction && t(error.direction === 'out' ? 'pages.imports.preview.directionOut' : 'pages.imports.preview.directionIn')
+    const message = t(`pages.imports.intervalErrors.${error.code}`, { defaultValue: error.error })
+    return [showMeter && error.meter_id, direction, error.day, message].filter(Boolean).join(' · ')
+}
 
 export type DetectionState =
     | { status: 'idle' }
@@ -80,7 +96,7 @@ export function settingsFromDetection(result: CsvDetectResult): {
         formatProfile: settings.format_profile,
         timestampFormat: settings.timestamp_format,
         timestampTimezone: settings.timestamp_timezone,
-        intervalMinutes: settings.interval_minutes === null ? '' : String(settings.interval_minutes),
+        intervalMinutes: standard || settings.interval_minutes === null ? '' : String(settings.interval_minutes),
         valuesCount: String(settings.values_count),
         columnMap: {
             meter_id: mapped.meter_id ?? fallback.meter_id,
@@ -133,6 +149,17 @@ export type FilePreview = {
     fileName: string
     preview: ImportPreviewResult | null
     error: string | null
+}
+
+export function hasMixedIntervals(previews: FilePreview[]) {
+    return new Set(previews.map(({ preview }) => preview?.interval_minutes).filter((minutes) => minutes != null)).size > 1
+}
+
+export function countPreviewIssues(previews: FilePreview[]) {
+    return previews.reduce(
+        (sum, entry) => sum + (entry.error !== null ? 1 : entry.preview?.errors.length ?? 0),
+        hasMixedIntervals(previews) ? 1 : 0,
+    )
 }
 
 /**

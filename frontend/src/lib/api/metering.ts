@@ -50,47 +50,12 @@ export async function bulkDeleteImportLogs(payload: {
   return data
 }
 
-export type UploadMeteringFilePayload = {
+export type UploadMeteringFilePayload = PreviewCsvImportPayload & {
   source: 'csv' | 'sdatch'
-  zevId: string
-  file: File
-  columnMap?: {
-    meter_id?: string
-    timestamp?: string
-    energy_kwh?: string
-    direction?: string
-    energy_start?: string
-  }
-  hasHeader?: boolean
-  delimiter?: string
-  formatProfile?: 'standard' | 'daily_15min'
-  timestampFormat?: string
-  timestampTimezone?: ImportTimestampTimezone
-  intervalMinutes?: number
-  valuesCount?: number
-  overwriteExisting?: boolean
 }
 
 export async function uploadMeteringFile(payload: UploadMeteringFilePayload): Promise<ImportLog> {
-  const formData = new FormData()
-  formData.append('zev_id', payload.zevId)
-  formData.append('file', payload.file)
-  if (payload.columnMap && payload.source === 'csv') {
-    if (payload.columnMap.meter_id) formData.append('col_meter_id', payload.columnMap.meter_id)
-    if (payload.columnMap.timestamp) formData.append('col_timestamp', payload.columnMap.timestamp)
-    if (payload.columnMap.energy_kwh) formData.append('col_energy_kwh', payload.columnMap.energy_kwh)
-    if (payload.columnMap.direction) formData.append('col_direction', payload.columnMap.direction)
-    if (payload.columnMap.energy_start) formData.append('col_energy_start', payload.columnMap.energy_start)
-    formData.append('has_header', String(payload.hasHeader ?? true))
-    formData.append('delimiter', payload.delimiter ?? ',')
-    formData.append('format_profile', payload.formatProfile ?? 'standard')
-    if (payload.timestampFormat) formData.append('timestamp_format', payload.timestampFormat)
-    if (payload.timestampTimezone) formData.append('timestamp_timezone', payload.timestampTimezone)
-    if (payload.intervalMinutes != null) formData.append('interval_minutes', String(payload.intervalMinutes))
-    if (payload.valuesCount != null) formData.append('values_count', String(payload.valuesCount))
-    formData.append('overwrite_existing', String(payload.overwriteExisting ?? false))
-  }
-
+  const formData = meteringFileForm(payload, payload.source)
   const { data } = await api.post<ImportLog>(
     `/metering/import/${payload.source}/`,
     formData,
@@ -119,10 +84,13 @@ export type PreviewCsvImportPayload = {
   overwriteExisting?: boolean
 }
 
-export async function previewCsvImport(payload: PreviewCsvImportPayload): Promise<ImportPreviewResult> {
+function meteringFileForm(payload: PreviewCsvImportPayload, source: UploadMeteringFilePayload['source']) {
   const formData = new FormData()
   formData.append('file', payload.file)
   formData.append('zev_id', payload.zevId)
+  if (source === 'sdatch') return formData
+
+  const profile = payload.formatProfile ?? 'standard'
   formData.append('overwrite_existing', String(payload.overwriteExisting ?? false))
   if (payload.columnMap) {
     if (payload.columnMap.meter_id) formData.append('col_meter_id', payload.columnMap.meter_id)
@@ -133,12 +101,18 @@ export async function previewCsvImport(payload: PreviewCsvImportPayload): Promis
   }
   formData.append('has_header', String(payload.hasHeader ?? true))
   formData.append('delimiter', payload.delimiter ?? ',')
-  formData.append('format_profile', payload.formatProfile ?? 'standard')
+  formData.append('format_profile', profile)
   if (payload.timestampFormat) formData.append('timestamp_format', payload.timestampFormat)
   if (payload.timestampTimezone) formData.append('timestamp_timezone', payload.timestampTimezone)
-  if (payload.intervalMinutes != null) formData.append('interval_minutes', String(payload.intervalMinutes))
+  if (payload.intervalMinutes != null) {
+    formData.append(profile === 'standard' ? 'standard_interval_minutes' : 'interval_minutes', String(payload.intervalMinutes))
+  }
   if (payload.valuesCount != null) formData.append('values_count', String(payload.valuesCount))
+  return formData
+}
 
+export async function previewCsvImport(payload: PreviewCsvImportPayload): Promise<ImportPreviewResult> {
+  const formData = meteringFileForm(payload, 'csv')
   const { data } = await api.post<ImportPreviewResult>('/metering/import/preview-csv/', formData, {
     headers: { 'Content-Type': 'multipart/form-data' },
   })

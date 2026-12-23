@@ -67,7 +67,7 @@ class ImportTimezoneTests(TestCase):
     # ── Standard profile ────────────────────────────────────────────────────
 
     def test_csv_offsetless_default_is_zurich(self):
-        resp = self._upload("meter_id,timestamp,energy_kwh\nCH-TZ-1,2026-01-15 14:00:00,1.0\n")
+        resp = self._upload("meter_id,timestamp,energy_kwh\nCH-TZ-1,2026-01-15 14:00:00,1.0\n", standard_interval_minutes=15)
 
         self.assertEqual(resp.data["rows_imported"], 1)
         self.assertEqual(self._timestamps(), [_utc(2026, 1, 15, 13)])
@@ -75,7 +75,7 @@ class ImportTimezoneTests(TestCase):
 
     def test_csv_utc_option_keeps_legacy_behaviour(self):
         resp = self._upload(
-            "meter_id,timestamp,energy_kwh\nCH-TZ-1,2026-01-15 14:00:00,1.0\n", timestamp_timezone="UTC",
+            "meter_id,timestamp,energy_kwh\nCH-TZ-1,2026-01-15 14:00:00,1.0\n", timestamp_timezone="UTC", standard_interval_minutes=15,
         )
 
         self.assertEqual(resp.data["rows_imported"], 1)
@@ -86,7 +86,7 @@ class ImportTimezoneTests(TestCase):
         for zone in ("Europe/Zurich", "UTC"):
             MeterReading.objects.all().delete()
             self._upload(
-                "meter_id,timestamp,energy_kwh\nCH-TZ-1,2026-01-15T14:00:00+01:00,1.0\n", timestamp_timezone=zone,
+                "meter_id,timestamp,energy_kwh\nCH-TZ-1,2026-01-15T14:00:00+01:00,1.0\n", timestamp_timezone=zone, standard_interval_minutes=15,
             )
             self.assertEqual(self._timestamps(), [_utc(2026, 1, 15, 13)], zone)
 
@@ -95,7 +95,7 @@ class ImportTimezoneTests(TestCase):
             f"CH-TZ-1,2026-10-25 {hhmm},1.0\n"
             for hhmm in ("01:45", "02:00", "02:15", "02:00", "02:15", "03:00")
         )
-        resp = self._upload("meter_id,timestamp,energy_kwh\n" + rows)
+        resp = self._upload("meter_id,timestamp,energy_kwh\n" + rows, standard_interval_minutes=15)
 
         self.assertEqual(resp.data["errors"], [])
         self.assertEqual(resp.data["rows_imported"], 6)
@@ -107,6 +107,16 @@ class ImportTimezoneTests(TestCase):
             _utc(2026, 10, 25, 1, 15),
             _utc(2026, 10, 25, 2, 0),  # 03:00 CET
         ])
+
+    def test_signed_autumn_hour_can_change_direction_between_occurrences(self):
+        self.meter.meter_type = MeteringPointType.BIDIRECTIONAL
+        self.meter.save(update_fields=["meter_type"])
+        resp = self._upload(
+            "meter_id,timestamp,energy_kwh\nCH-TZ-1,2026-10-25 02:00,1\nCH-TZ-1,2026-10-25 02:00,-1\n"
+        )
+        self.assertEqual(resp.data["errors"], [])
+        self.assertEqual(self._timestamps(), [_utc(2026, 10, 25, 0), _utc(2026, 10, 25, 1)])
+        self.assertEqual(list(MeterReading.objects.order_by("timestamp").values_list("direction", flat=True)), ["in", "out"])
 
     def test_csv_autumn_hour_is_per_direction(self):
         """An in and an out row at the same wall-clock time are one occurrence each."""
@@ -142,6 +152,7 @@ class ImportTimezoneTests(TestCase):
         # Seeding only the winter (CET) instant must flag the second row, not the first.
         MeterReading.objects.create(
             metering_point=self.meter, timestamp=_utc(2026, 10, 25, 1), energy_kwh=Decimal("1.0"), direction="in",
+            resolution=ReadingResolution.HOURLY,
         )
         with_winter = preview_csv(self.client, "autumn-winter.csv", two_rows, zev_id=str(self.zev.id))
 
@@ -156,7 +167,7 @@ class ImportTimezoneTests(TestCase):
             "meter_id,timestamp,energy_kwh\n"
             "CH-TZ-1,2026-03-29 02:00,0\n"
             "CH-TZ-1,2026-03-29 02:15,0\n"
-            "CH-TZ-1,2026-03-29 03:00,1.0\n"
+            "CH-TZ-1,2026-03-29 03:00,1.0\n", standard_interval_minutes=15,
         )
 
         self.assertEqual(resp.data["errors"], [])
@@ -180,7 +191,7 @@ class ImportTimezoneTests(TestCase):
     def test_preview_counts_spring_gap_rows_instead_of_reporting_errors(self):
         resp = preview_csv(
             self.client, "tz.csv",
-            b"meter_id,timestamp,energy_kwh\nCH-TZ-1,2026-03-29 02:00,0\nCH-TZ-1,2026-03-29 03:00,1\n",
+            b"meter_id,timestamp,energy_kwh\nCH-TZ-1,2026-03-29 02:00,0\nCH-TZ-1,2026-03-29 03:00,1\n", standard_interval_minutes=15,
             zev_id=str(self.zev.id),
         )
 

@@ -255,7 +255,8 @@ All timestamp interpretation goes through one class, **`TimestampReader(timestam
 | `day_window(raw_day)` | A `DayWindow(day, start, end)`: the row's civil date and its `[local midnight, next local midnight)` as UTC. ISO dates parse as ISO, other text day-first (`07.01.2026`) — unchanged |
 
 The autumn rule keeps per-file state. Import and preview resolve standard
-rows in file order within each meter and direction.
+rows in file order per meter and direction. A bidirectional meter's
+sign-derived readings form one source series across both signs.
 `_parse_datetime_utc` serves the transfer-archive importer, whose timestamps
 always carry an offset.
 
@@ -268,7 +269,7 @@ shared by prefetch, preview and import; callers pass the meter id as `series_key
    in `timestamp_timezone`. With `UTC` this is the pre-ADR-0026 behaviour
    exactly.
 3. **Autumn DST** (a wall-clock time whose `fold=0` and `fold=1` offsets differ,
-   02:00–02:59 on the last Sunday of October): per `(series_key, direction)` in
+   02:00–02:59 on the last Sunday of October): per source series in
    file order, the first occurrence is `fold=0` (CEST), later ones `fold=1`
    (CET). A third occurrence lands on the second's instant and reports the
    usual intra-file duplicate error. A file that lists the hour once gets

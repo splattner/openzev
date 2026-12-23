@@ -7,13 +7,17 @@ import {
     faUpload,
     faXmark,
 } from '@fortawesome/free-solid-svg-icons'
-import { useEffect, useRef, type RefObject } from 'react'
+import { useEffect, useId, useRef, type RefObject } from 'react'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '../../components/Badge'
+import { ChoiceFilter } from '../../components/ChoiceFilter'
 import { FormModal } from '../../components/FormModal'
 import { FormModalCancelButton } from '../../components/FormModalFooter'
-import { DAILY_PROFILE_INTERVALS, MAX_UPLOAD_BYTES, type CsvColumnMap, type CsvFormatProfile, type DetectionState, type FilePreview } from './importUtils'
+import {
+    MAX_UPLOAD_BYTES, READING_INTERVALS, hasMixedIntervals, importErrorText, intervalRejection, intervalsFor,
+    type CsvColumnMap, type CsvFormatProfile, type DetectionState, type FilePreview,
+} from './importUtils'
 import { SDAT_UPLOAD_ACCEPT } from './sdatOutcome'
 import { formatBytes } from '../../lib/numbers'
 import type { ImportTimestampTimezone } from '../../types/api'
@@ -159,6 +163,7 @@ function DetectionNotice({ detection, onRedetect }: { detection: DetectionState;
 function FilePreviewBlock({ entry, heading }: { entry: FilePreview; heading: boolean }) {
     const { t } = useTranslation()
     const { preview } = entry
+    const interval = READING_INTERVALS.find(({ minutes }) => minutes === preview?.interval_minutes)
     const rows = preview?.preview_rows ?? []
     const sorting = useTableSorting(rows, {
         row: row => row.row,
@@ -177,11 +182,20 @@ function FilePreviewBlock({ entry, heading }: { entry: FilePreview; heading: boo
             {preview && (
                 <>
                     <div className="actions-row actions-row-wrap">
+                        {interval && <strong>{t('pages.imports.wizard.minutesPerInterval')}: {t(interval.label)}</strong>}
                         <CheckBadge label={t('pages.imports.previewFound', { count: preview.summary.existing_metering_points })} ok={preview.summary.existing_metering_points > 0} />
                         <CheckBadge label={t('pages.imports.previewMissing', { count: preview.summary.missing_metering_points })} ok={preview.summary.missing_metering_points === 0} />
                     </div>
 
-                    {preview.summary.rows_skipped_existing > 0 && (
+                    {preview.interval_warning && (
+                        <p className="warning-banner">
+                            {t('pages.imports.preview.intervalChanged', {
+                                meter: preview.interval_warning.meter_id,
+                                direction: formatDirections([preview.interval_warning.direction], t),
+                            })}
+                        </p>
+                    )}
+                    {!intervalRejection(preview.errors) && preview.summary.rows_skipped_existing > 0 && (
                         <p className="warning-banner">
                             {t('pages.imports.preview.existingRowsSkipped', { count: preview.summary.rows_skipped_existing })}
                         </p>
@@ -192,7 +206,7 @@ function FilePreviewBlock({ entry, heading }: { entry: FilePreview; heading: boo
                             <div>
                                 {preview.errors.slice(0, 8).map((error, index) => (
                                     <p className="m-0" key={`${error.row ?? 'general'}-${index}`}>
-                                        {error.row ? <>{t('pages.imports.preview.rowPrefix', { row: error.row })} </> : ''}{error.error}
+                                        {error.row ? <>{t('pages.imports.preview.rowPrefix', { row: error.row })} </> : ''}{importErrorText(error, t)}
                                     </p>
                                 ))}
                             </div>
@@ -239,6 +253,8 @@ function FilePreviewBlock({ entry, heading }: { entry: FilePreview; heading: boo
 
 export function ImportWizardModal(props: ImportWizardModalProps) {
     const { t } = useTranslation()
+    const timezoneHint = useId()
+    const directionHint = useId()
     const fileInputRef = useRef<HTMLInputElement>(null)
     // The native file input keeps its value after removal: clear it so
     // picking the same files again fires a change event.
@@ -267,8 +283,9 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
     return (
         <FormModal isOpen={true} title={t('pages.imports.wizard.title')} onClose={props.onClose} size="xl" dirty={files.length > 0 || undefined} navigationBypassRef={props.navigationBypassRef}>
             <div className="page-stack plain-feedback import-wizard-stack">
-                <div className="muted import-wizard-step">
-                    {t('pages.imports.wizard.step', { step })}
+                <div className="actions-row actions-row-wrap actions-row-between import-wizard-step">
+                    <span className="muted">{t('pages.imports.wizard.step', { step })}</span>
+                    {step === 2 && source === 'csv' && targetZev}
                 </div>
 
                 {step === 1 && (
@@ -355,7 +372,6 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                     <div className="page-stack import-wizard-sections">
                         {source === 'csv' ? (
                             <>
-                                {targetZev}
                                 {!scopedZevId && (
                                     <p className="text-error m-0">{t('pages.imports.messages.selectZevFirst')}</p>
                                 )}
@@ -363,7 +379,7 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
 
                                 <div className="form-section">
                                     <p className="form-section-header">{t('pages.imports.wizard.sections.format')}</p>
-                                    <div className="inline-form grid grid-3 align-start">
+                                    <div className="grid grid-4 aligned-fields import-wizard-format">
                                         <label>
                                             <span>{t('pages.imports.wizard.rowFormat')}</span>
                                             <select
@@ -373,9 +389,6 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                                                 <option value="standard">{t('pages.imports.rowFormat.standard')}</option>
                                                 <option value="daily_15min">{t('pages.imports.rowFormat.daily15min')}</option>
                                             </select>
-                                            {formatProfile === 'standard' && (
-                                                <small className="muted">{t('pages.imports.wizard.standardIntervalHint')}</small>
-                                            )}
                                         </label>
                                         <label>
                                             <span>{t('pages.imports.wizard.delimiter')}</span>
@@ -398,28 +411,31 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                                         <label>
                                             <span>{t('pages.imports.wizard.timestampTimezone')}</span>
                                             <select
+                                                aria-describedby={timezoneHint}
                                                 value={timestampTimezone}
                                                 onChange={(event) => props.onTimestampTimezoneChange(event.target.value as ImportTimestampTimezone)}
                                             >
                                                 <option value="Europe/Zurich">{t('pages.imports.wizard.timestampTimezoneZurich')}</option>
                                                 <option value="UTC">{t('pages.imports.wizard.timestampTimezoneUtc')}</option>
                                             </select>
-                                            <span className="muted import-wizard-hint">{t('pages.imports.wizard.timestampTimezoneHint')}</span>
                                         </label>
                                     </div>
-                                    <label className="checkbox-row">
-                                        <input
-                                            type="checkbox"
-                                            checked={hasHeader}
-                                            onChange={(event) => props.onHasHeaderChange(event.target.checked)}
-                                        />
-                                        <span>{t('pages.imports.wizard.hasHeader')}</span>
-                                    </label>
+                                    <div className="actions-row actions-row-wrap actions-row-between">
+                                        <label className="checkbox-row">
+                                            <input
+                                                type="checkbox"
+                                                checked={hasHeader}
+                                                onChange={(event) => props.onHasHeaderChange(event.target.checked)}
+                                            />
+                                            <span>{t('pages.imports.wizard.hasHeader')}</span>
+                                        </label>
+                                        <span id={timezoneHint} className="muted import-wizard-hint">{t('pages.imports.wizard.timestampTimezoneHint')}</span>
+                                    </div>
                                 </div>
 
                                 <div className="form-section">
                                     <p className="form-section-header">{t('pages.imports.wizard.sections.columns')}</p>
-                                    <div className="inline-form grid grid-3 align-start">
+                                    <div className={formatProfile === 'standard' ? 'grid grid-4 aligned-fields' : 'inline-form grid grid-3 align-start'}>
                                         <label>
                                             <span>{t('pages.imports.wizard.meterIdCol')}</span>
                                             <input
@@ -457,64 +473,63 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                                         )}
 
                                         {formatProfile === 'daily_15min' && (
-                                            <>
-                                                <label>
-                                                    <span>{t('pages.imports.wizard.intervalsPerRow')}</span>
-                                                    <input type="number" min={1} max={1440} value={valuesCount} onChange={(event) => props.onValuesCountChange(event.target.value)} />
-                                                    {valuesCountError && (
-                                                        <span className="field-error">{valuesCountError}</span>
-                                                    )}
-                                                </label>
-                                                <label>
-                                                    <span>{t('pages.imports.wizard.minutesPerInterval')}</span>
-                                                    <select value={intervalMinutes} onChange={(event) => props.onIntervalMinutesChange(event.target.value)}>
-                                                        <option value="" disabled>{t('pages.imports.wizard.selectInterval')}</option>
-                                                        {DAILY_PROFILE_INTERVALS.map(({ minutes, label }) => (
-                                                            <option key={minutes} value={minutes}>{t(label)}</option>
-                                                        ))}
-                                                    </select>
-                                                    {intervalMinutesError && (
-                                                        <span className="field-error">{intervalMinutesError}</span>
-                                                    )}
-                                                </label>
-                                            </>
+                                            <label>
+                                                <span>{t('pages.imports.wizard.intervalsPerRow')}</span>
+                                                <input type="number" min={1} max={1440} value={valuesCount} onChange={(event) => props.onValuesCountChange(event.target.value)} />
+                                                {valuesCountError && <span className="field-error">{valuesCountError}</span>}
+                                            </label>
                                         )}
-                                        {/* Last, so its long hint cannot stretch a row
-                                            that other fields sit in. The standard layout
-                                            has no second field beside it, so it spans two
-                                            columns to keep the hint short. */}
-                                        <label className={formatProfile === 'standard' ? 'grid-span-2' : undefined}>
+                                        {formatProfile === 'daily_15min' && (
+                                            <label>
+                                                <span>{t('pages.imports.wizard.minutesPerInterval')}</span>
+                                                <select value={intervalMinutes} onChange={(event) => props.onIntervalMinutesChange(event.target.value)}>
+                                                    <option value="" disabled>{t('pages.imports.wizard.selectInterval')}</option>
+                                                    {READING_INTERVALS.map(({ minutes, label }) => (
+                                                        <option key={minutes} value={minutes}>{t(label)}</option>
+                                                    ))}
+                                                </select>
+                                                {intervalMinutesError && <span className="field-error">{intervalMinutesError}</span>}
+                                            </label>
+                                        )}
+                                        <label>
                                             <span>{t('pages.imports.wizard.directionCol')}</span>
-                                            {/* No placeholder: the other column
-                                                fields carry real defaults, so a
-                                                greyed-out sample here reads as a
-                                                value that is already set — an
-                                                empty direction column silently
-                                                falls back to meter-type
-                                                inference. The hint below says
-                                                what belongs in the field. */}
                                             <input
+                                                aria-describedby={directionHint}
                                                 value={columnMap.direction}
                                                 onChange={(event) => props.onColumnMapChange({ direction: event.target.value })}
                                             />
-                                            <small className="muted">{t('pages.imports.wizard.directionColHint')}</small>
                                         </label>
                                     </div>
+                                    <small id={directionHint} className="muted import-wizard-hint">{t('pages.imports.wizard.directionColHint')}</small>
                                 </div>
 
                                 <div className="form-section">
                                     <p className="form-section-header">{t('pages.imports.wizard.sections.options')}</p>
-                                    <label className="checkbox-row">
-                                        <input
-                                            type="checkbox"
-                                            checked={overwriteExisting}
-                                            onChange={(event) => props.onOverwriteChange(event.target.checked)}
-                                        />
-                                        <span className="checkbox-row-text">
-                                            {t('pages.imports.wizard.overwriteExisting')}
-                                            <small className="muted">{t('pages.imports.wizard.overwriteExistingHint')}</small>
-                                        </span>
-                                    </label>
+                                    <div className="actions-row actions-row-wrap actions-row-gap-lg import-wizard-options">
+                                        {formatProfile === 'standard' && (
+                                            <ChoiceFilter
+                                                showLabel
+                                                label={t('pages.imports.wizard.minutesPerInterval')}
+                                                value={intervalMinutes}
+                                                onChange={props.onIntervalMinutesChange}
+                                                options={[
+                                                    { value: '', label: t('pages.imports.wizard.standardIntervalAuto') },
+                                                    ...intervalsFor(formatProfile).map(({ minutes, label }) => ({ value: String(minutes), label: t(label) })),
+                                                ]}
+                                            />
+                                        )}
+                                        <label className="checkbox-row">
+                                            <input
+                                                type="checkbox"
+                                                checked={overwriteExisting}
+                                                onChange={(event) => props.onOverwriteChange(event.target.checked)}
+                                            />
+                                            <span className="checkbox-row-text">
+                                                {t('pages.imports.wizard.overwriteExisting')}
+                                                <small className="muted">{t('pages.imports.wizard.overwriteExistingHint')}</small>
+                                            </span>
+                                        </label>
+                                    </div>
                                 </div>
 
                                 <div className="form-section">
@@ -524,7 +539,7 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                                             type="button"
                                             className="button button-primary"
                                             onClick={props.onLoadPreview}
-                                                disabled={previewLoading || detection.status === 'loading' || files.length === 0 || fileErrors.some((entry) => entry !== null) || !scopedZevId || !csvConfigValid}
+                                            disabled={previewLoading || detection.status === 'loading' || files.length === 0 || fileErrors.some((entry) => entry !== null) || !scopedZevId || !csvConfigValid}
                                         >
                                             <FontAwesomeIcon icon={faMagnifyingGlass} fixedWidth />
                                             {previewLoading ? t('pages.imports.loadingPreview') : t('pages.imports.loadPreview')}
@@ -563,6 +578,9 @@ export function ImportWizardModal(props: ImportWizardModalProps) {
                                         </div>
                                     )}
 
+                                    {showPreview && hasMixedIntervals(previews) && (
+                                        <Notice tone="error">{t('pages.imports.preview.mixedIntervals')}</Notice>
+                                    )}
                                     {showPreview && previews.map((entry, index) => (
                                         <FilePreviewBlock key={`${entry.fileName}-${index}`} entry={entry} heading={previews.length > 1} />
                                     ))}

@@ -23,7 +23,7 @@ the ZEV. Administrators may still import into a disabled ZEV.
 The import wizard offers two downloadable samples that match the demo data
 (`CH-DEMO-CONS-0001`, `CH-DEMO-CONS-0002`, `CH-DEMO-PROD-0001`):
 
-- `standard-readings.csv` — one reading per row (`meter_id,timestamp,energy_kwh,direction`)
+- `standard-readings.csv` — 15-minute readings, one per row (`meter_id,timestamp,energy_kwh,direction`)
 - `daily-15min-profile.csv` — one day per row with 96 quarter-hour values; set
   **First interval column** to `00:00` after selecting it
 
@@ -37,9 +37,17 @@ Prepare your data as CSV or Excel. Two row layouts are supported
 
 **Standard — one reading per row**
 
-New standard readings use 15-minute intervals. Overwriting a standard
-reading keeps its interval. For hourly readings, use a daily profile with
-one column per hour.
+Leave **Interval** on **Automatic** under **Options**. Preview checks the whole file
+per meter and direction. Signed readings from a bidirectional meter form one
+series. Rows may be out of order except for the repeated autumn hour.
+
+- If a series has gaps or a single timestamp, check the source and select
+  **15 minutes** or **1 hour**. Missing readings stay missing. Your choice
+  must match the shortest spacing in every series with two or more timestamps.
+  Longer gaps must be whole multiples of that interval.
+- Import different intervals separately. For unsupported spacing such as
+  30 minutes, request a new export. For daily totals, use **Daily profile**
+  with one value per day and **1 day**.
 
 | Column | Required | Format | Example |
 | --- | --- | --- | --- |
@@ -83,7 +91,7 @@ alike. Delimiter may be any single character (for example `,`, `;`, `|`, or tab)
 
 3. **Check the detected settings**
    - OpenZEV reads the first file and fills in the settings for you: delimiter, header row, one value per line or one day per row (with its interval and number of values), the meter ID, date/time and direction columns, and the date format. A note above the settings says what was detected.
-   - Check any settings the wizard could not detect. If **Interval** is blank, select the interval used in the original file.
+   - Check any settings the wizard could not detect. For daily profiles, select the source interval if **Interval** is blank.
    - Change anything that is wrong; your changes are kept when you go back and forth. **Detect again** discards them and re-reads the file.
    - With several files, the settings come from the first file. Import different intervals separately. Preview checks each file for conflicting clock headings and extra interval columns.
 
@@ -111,9 +119,10 @@ alike. Delimiter may be any single character (for example `,`, `;`, `|`, or tab)
 
 4. **Preview (required for CSV)**
    - Click **Load Preview**. Configuration changes, including toggling overwrite, invalidate the preview — reload before importing. Selecting or removing a file also requires a new preview. With several files, each gets its own preview section; one file with errors blocks the whole import, and a meter missing from any file is listed once.
+   - Check **Interval** for each file against the original export. Automatic detection warns if the latest stored reading uses a different interval. A quarter-hour export missing three of every four readings looks hourly. If the interval is wrong, request a complete export.
    - Check **Metering point exists** per row; missing IDs are listed with copy/download actions and block **Start Import** until the meters exist.
    - Check **Direction**: where each row's readings will land — *Consumption (in)*, *Feed-in (out)*, or both when a bidirectional meter's row splits by sign. If a whole file shows the wrong direction, the **Direction column** mapping is wrong.
-   - Check **Existing data**: the database already holds that reading (standard rows), or the day already holds readings for that meter/direction (daily rows). Enabling overwrite shows how many existing readings the preview matched. Overwrite updates changed energy values or a changed daily-profile interval. Readings with the same energy and interval keep their original source and batch.
+   - Check **Existing data**: the database already holds that reading (standard rows), or the day already holds readings for that meter/direction (daily rows). Enabling overwrite shows how many existing readings the preview matched. Overwrite updates changed energy values or intervals in both layouts. Readings with the same energy and interval keep their original source and batch.
    - Review **Errors**: parse failures and empty daily rows. Values above 99999999.9999 kWh are rejected: they cannot be stored. Partially duplicate daily rows show no error — the existing slots are skipped and missing ones are imported (gap-fill).
 
 5. **Review Import Options**
@@ -135,15 +144,19 @@ alike. Delimiter may be any single character (for example `,`, `;`, `|`, or tab)
 
 ### Repairing older hourly imports
 
-Some older hourly CSV/Excel imports were saved as quarter-hour readings.
-Re-import the original hourly profile with the same ZEV, meter and interval
-column mapping, and time zone. Set **Interval** to **1 hour** and
-enable **Overwrite existing readings**. A changed SDAT reading becomes a
-CSV correction that future SDAT imports cannot replace.
+Older imports may have saved hourly readings as quarter-hours. After verifying
+the original export, use the same ZEV, row format, column mapping, direction
+and time zone. Select **1 hour**, enable **Overwrite existing readings** and
+reload the preview. Check the matching readings before confirming.
 
-Only matching readings are corrected. Check the full billing period before
-billing again. Mixed intervals block billing, and the timestamps alone
-cannot identify an incorrect interval. The import flags affected invoices for [review](09-invoice-management.md#metering-corrections-on-issued-invoices).
+Overwrite only corrects matching timestamps. For standard files, an unmatched
+reading at another interval on the same Swiss day, meter and direction blocks
+the import. For example, an hourly file cannot remove a stored 00:15 reading.
+Check the original batch and resolve those readings separately.
+
+Check the full billing period for mixed intervals before billing again.
+The import flags affected invoices for [review](09-invoice-management.md#metering-corrections-on-issued-invoices).
+A changed SDAT reading becomes a CSV correction that future SDAT imports cannot replace.
 
 ### Import Protocol
 
@@ -380,7 +393,7 @@ CH12346-load,2026-01-15 01:00:00,0.630
 
 1. Upload file
 2. Map columns (meter_id, timestamp, energy_kwh)
-3. Check the detected timestamp format and the preview (2 meters, one row per reading)
+3. Select **1 hour** because the solar readings have a gap. Check the timestamp format and preview (2 meters, one row per reading).
 4. Import
 
 ### Scenario 2: Utility SDAT-CH Export
