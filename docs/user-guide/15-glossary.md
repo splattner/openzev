@@ -46,12 +46,12 @@ The marker on an invoice line item showing that the amount is this participant's
 Energy drawn from the grid or ZEV production. Measured by consumption (or bidirectional) meters.
 
 **Coverage**
-Percentage of days in a period with at least one reading for a metering point. Coverage is day-level: 100% means every day has a reading, not that every interval is present. See [Metering Analysis](06-metering-analysis.md).
+Percentage of complete days for a metering point, rounded down. The expected reading count depends on the stored interval and the length of the Swiss calendar day. See [How Gaps Are Detected](06-metering-analysis.md#how-gaps-are-detected).
 
 ## D
 
 **Data Quality**
-Assessment of metering data completeness and health. Green (complete), yellow (partial), red (missing). See [Metering Analysis](06-metering-analysis.md).
+Assessment of metering data completeness and health. Green (complete), yellow (some gaps), red (major gaps). See [Metering Analysis](06-metering-analysis.md).
 
 **Draft Invoice**
 Invoice in initial state, not yet approved. Cannot be edited, but can be regenerated or deleted. See [Invoice Management](09-invoice-management.md).
@@ -81,7 +81,7 @@ Constant price per kWh throughout the day/period. Contrast with HT/NT (time-of-u
 ## G
 
 **Gap**
-A calendar day in a period with no reading at all for a metering point. Identified in [Data Quality](06-metering-analysis.md) analysis.
+One or more consecutive days with no readings (missing) or incomplete readings (partial). [Data Quality](06-metering-analysis.md#how-gaps-are-detected) lists each kind separately.
 
 **Grid Energy**
 Energy consumed from the external grid (not available from ZEV production). Typically more expensive than local energy. See [Billing](08-billing-allocation-explained.md).

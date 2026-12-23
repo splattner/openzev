@@ -12,8 +12,9 @@ shows the next action and any warnings.
 
 Open **Period details** to see what’s missing.
 
-- **Readings** — Up to three metering point IDs with the number of missing
-  days and the first and last missing dates. Days in between can have readings.
+- **Readings** — Up to three metering point IDs with separate counts of missing
+  and partial days. Each entry shows the first and last dates with gaps.
+  Days in between can be complete.
   Choose **Fix metering gaps** to check the exact days.
 - **Tariffs** — Up to four date ranges with missing coverage or incomplete pricing.
 - **Invoices** — Up to three participants who still need an invoice.
@@ -21,6 +22,13 @@ Open **Period details** to see what’s missing.
 Longer lists show how many more entries there are. Use the card’s action or
 warning link. Other available actions are linked in **Period details**.
 Expand **Checked and complete** to review passed checks.
+
+Metering warnings show separate counts for **missing days** (no readings)
+and **partial days** (too few readings or mixed intervals). Open
+[Data Quality](06-metering-analysis.md#how-gaps-are-detected) to check the dates.
+Missing readings alone do not prevent generation. **Mixed intervals block
+billing** until all consumption and production readings used for the period
+have the same interval.
 
 **Current billing period** appears below the cards unless an invoice alert
 puts that period among the open tasks. Meter, tariff and missing invoice
@@ -339,14 +347,15 @@ resolve these drafts.
   invoice was cancelled and the period generated again, the row shows the new
   invoice and **Replaces OZV-00014 (Cancelled)** beneath it, linking to the
   cancelled one.
-- Problems name missing meters and days, an overlapping invoice that blocks
+- Problems list each affected meter with its missing and partial days,
+  an overlapping invoice that blocks
   generation (an issued one, or a draft reaching past the period),
   a failed PDF, a failed email, or an approved invoice whose participant has no
   email address (deliver it yourself, then **Mark as Sent**). The metering step
   shows when a participant has no assigned meters in the period. Only the holder's
-  row lists a shared meter and any days missing from it. If the meter switches
+  row lists a shared meter and its gaps. If the meter switches
   from **Personal** to **Community**, the row counts it once and adds up the
-  missing days from both assignments. After a transfer, each holder's row
+  gaps from both assignments. After a transfer, each holder's row
   checks only their assigned days.
 - **Already billed** means one or more sent/paid invoices cover the period,
   for example monthly invoices collectively covering a quarter. No new invoice

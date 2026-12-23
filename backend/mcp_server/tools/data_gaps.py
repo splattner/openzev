@@ -8,7 +8,7 @@ _MAX_GAPS = 10
 
 def _point(row: dict) -> dict:
     gaps = [
-        {"from": gap.get("start_date"), "to": gap.get("end_date")}
+        {"from": gap.get("start_date"), "to": gap.get("end_date"), "kind": gap["kind"]}
         for gap in (row.get("gaps") or [])[:_MAX_GAPS]
     ]
     point = {
@@ -16,6 +16,7 @@ def _point(row: dict) -> dict:
         "meter_id": row.get("meter_id"),
         "completeness_pct": row.get("data_completeness"),
         "missing_days": row.get("total_days", 0) - row.get("days_with_data", 0),
+        "partial_days": row["partial_days"],
         "gaps": gaps,
     }
     if row.get("participant_name"):
@@ -26,7 +27,7 @@ def _point(row: dict) -> dict:
 class DataGapsTool(Tool):
     name = "data_gaps"
     title = "Data gaps"
-    description = "Which metering points in a ZEV have missing readings, and where."
+    description = "Find missing and partial reading days for each metering point in a ZEV."
     input_schema = {
         "type": "object",
         "properties": {

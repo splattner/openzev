@@ -1475,8 +1475,9 @@ class DataQualityStatusTests(TestCase):
 		mp_status = resp.data["metering_points"][0]
 		self.assertEqual(mp_status["days_with_data"], 1)
 		self.assertEqual(
-			[(g["start_date"], g["end_date"]) for g in mp_status["gaps"]],
-			[("2026-01-01", "2026-01-01"), ("2026-01-03", "2026-01-03")],
+			[(g["start_date"], g["end_date"], g["kind"]) for g in mp_status["gaps"]],
+			[("2026-01-01", "2026-01-01", "missing"), ("2026-01-02", "2026-01-02", "partial"),
+			 ("2026-01-03", "2026-01-03", "missing")],
 		)
 
 	def test_unassigned_readings_count_every_reading_of_a_day(self):

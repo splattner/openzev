@@ -36,7 +36,7 @@ special case where all weights are equal, not a separate mode.
 A community share does not create a personal meter assignment. Only the
 assignment holder's row tracks that meter's expected readings. If the holder
 switches from personal to community allocation during a period, the row counts
-one point and combines missing days from both windows.
+one point and totals missing and partial days separately across both windows.
 
 **Decision note.** Community-meter costs are allocated using a positive,
 unitless participant `allocation_weight`. The system derives each participant's

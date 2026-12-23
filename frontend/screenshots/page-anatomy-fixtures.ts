@@ -188,10 +188,12 @@ export async function mockApi(page: Page, state: ApiState = {}) {
     if (path.endsWith('/data-quality-status/')) return route.fulfill({ json: {
       date_from: dateFrom, date_to: dateTo, metering_points: state.qualityEmpty ? [] : (() => {
         const qualityScope = scope ?? selectedId ?? '42'
+        const days = (Date.parse(dateTo) - Date.parse(dateFrom)) / 86_400_000 + 1
         return [{
           id: `mp${qualityScope}`, meter_id: `MP-${qualityScope}`, participant_name: 'Review',
-          severity: 'red', data_completeness: 0, days_with_data: 0, total_days: 31,
-          gaps: [], unassigned_days: 0, unassigned_readings: 0, assignment_overlap: false,
+          has_period_assignment: true, severity: 'red', data_completeness: 0, days_with_data: 0, partial_days: 0, total_days: days,
+          gaps: [{ kind: 'missing', start_date: dateFrom, end_date: dateTo, duration_days: days }],
+          unassigned_days: 0, unassigned_readings: 0, assignment_overlap: false,
         }]
       })(),
     } })

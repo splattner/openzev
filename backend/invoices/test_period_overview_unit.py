@@ -23,7 +23,7 @@ def _reading(mp, day_date):
         timestamp=datetime(day_date.year, day_date.month, day_date.day, 0, 0, tzinfo=timezone.utc),
         energy_kwh=Decimal("1.0000"),
         direction=ReadingDirection.IN,
-        resolution=ReadingResolution.FIFTEEN_MIN,
+        resolution=ReadingResolution.DAILY,
     )
 
 

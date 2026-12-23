@@ -68,7 +68,7 @@ describe('invoice row filters', () => {
             ] },
             generation_eligibility: { state: 'blocked', invoice_id: 'other', invoice_number: 'BLOCKER' },
             metering_point_labels: ['Garage'],
-            missing_meter_details: [{ meter_id: 'CH-123', missing_days: 1 }],
+            missing_meter_details: [{ meter_id: 'CH-123', missing_days: 1, partial_days: 0 }],
             missing_meter_ids: ['CH-456'],
         }
         expect(search([row], 'FIRST CH-123')).toEqual([row])

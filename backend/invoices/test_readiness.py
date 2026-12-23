@@ -65,7 +65,7 @@ def _fill_readings(mp, start: date, end: date):
             timestamp=datetime(day.year, day.month, day.day, 0, 0, tzinfo=timezone.utc),
             energy_kwh=Decimal("1.0000"),
             direction=ReadingDirection.IN,
-            resolution=ReadingResolution.FIFTEEN_MIN,
+            resolution=ReadingResolution.DAILY,
         )
         day += timedelta(days=1)
 

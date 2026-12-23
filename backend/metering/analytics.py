@@ -6,14 +6,13 @@ dicts that views can hand straight to Response().  No HTTP or permission logic
 lives here, which makes the calculations independently unit-testable.
 """
 import uuid
-from collections import defaultdict
 from datetime import date as date_type, datetime, timedelta, timezone as dt_timezone
 from decimal import Decimal, ROUND_HALF_UP
 from itertools import groupby
 from operator import itemgetter
 
-from django.db.models import CharField, Count, Max, Min, Q, Sum
-from django.db.models.functions import Cast, TruncDate, TruncDay, TruncHour, TruncMonth
+from django.db.models import CharField, Max, Min, Q, Sum
+from django.db.models.functions import Cast, TruncDay, TruncHour, TruncMonth
 from django.utils.timezone import get_current_timezone
 
 from allocation.errors import OverlappingAssignmentWindowsError
@@ -24,10 +23,8 @@ from allocation.read_model import (
 )
 from allocation.validity import (
     active_during,
-    business_tz,
     civil_date,
     period_end_exclusive_dt,
-    period_window,
     wall_clock,
 )
 from allocation.split import split_consumption, split_production
@@ -39,6 +36,7 @@ from zev.models import (
     MeteringPoint,
     MeteringPointAssignment,
 )
+from .coverage import ReadingDays, reading_days
 from .models import MeterReading
 
 
@@ -830,22 +828,7 @@ def compute_data_quality_status(metering_points, date_from, date_to):
         )
     }
 
-    # Group by Swiss civil day in SQL so Python sees one row per meter and day (ADR 0026).
-    window_start, window_end = period_window(date_from, date_to)
-    readings_per_day_by_mp: dict = defaultdict(dict)
-    for mp_id, day, count in (
-        MeterReading.objects.filter(
-            metering_point__in=metering_points,
-            timestamp__gte=window_start,
-            timestamp__lt=window_end,
-        )
-        .annotate(day=TruncDate("timestamp", tzinfo=business_tz()))
-        .values_list("metering_point_id", "day")
-        .annotate(count=Count("id"))
-        .order_by()
-    ):
-        readings_per_day_by_mp[mp_id][day] = count
-
+    readings = reading_days([mp.id for mp in metering_points], date_from, date_to)
     result = []
     for mp in metering_points:
         try:
@@ -853,30 +836,25 @@ def compute_data_quality_status(metering_points, date_from, date_to):
         except OverlappingAssignmentWindowsError:
             windows = None
 
-        readings_per_day = readings_per_day_by_mp.get(mp.id, {})
-        days_with_data = set(readings_per_day)
-
-        missing_days = sorted(all_days - days_with_data)
+        days = readings.get(mp.id, ReadingDays())
         gaps = []
-        if missing_days:
-            gap_start = gap_end = missing_days[0]
-            for day in missing_days[1:]:
-                if day == gap_end + timedelta(days=1):
-                    gap_end = day
-                else:
-                    gaps.append({
-                        "start_date": gap_start.isoformat(),
-                        "end_date": gap_end.isoformat(),
-                        "duration_days": (gap_end - gap_start).days + 1,
-                    })
-                    gap_start = gap_end = day
-            gaps.append({
-                "start_date": gap_start.isoformat(),
-                "end_date": gap_end.isoformat(),
-                "duration_days": (gap_end - gap_start).days + 1,
-            })
+        previous = None
+        for day in sorted((all_days - days.counts.keys()) | days.partial):
+            kind = "partial" if day in days.partial else "missing"
+            if previous and day == previous + timedelta(days=1) and gaps[-1]["kind"] == kind:
+                gaps[-1]["end_date"] = day.isoformat()
+                gaps[-1]["duration_days"] += 1
+            else:
+                gaps.append({
+                    "kind": kind,
+                    "start_date": day.isoformat(),
+                    "end_date": day.isoformat(),
+                    "duration_days": 1,
+                })
+            previous = day
 
-        data_completeness = int(100 * len(days_with_data) / len(all_days)) if all_days else 0
+        complete_days = len(days.counts) - len(days.partial)
+        data_completeness = 100 * complete_days // len(all_days) if all_days else 0
         if data_completeness == 100:
             severity = "green"
         elif data_completeness >= 50:
@@ -887,10 +865,10 @@ def compute_data_quality_status(metering_points, date_from, date_to):
         unassigned_days = set()
         unassigned_readings = 0
         if windows is not None:
-            for day in days_with_data:
+            for day, count in days.counts.items():
                 if windows.participant_on(mp.id, day) is None:
                     unassigned_days.add(day)
-                    unassigned_readings += readings_per_day[day]
+                    unassigned_readings += count
 
         result.append({
             "id": str(mp.id),
@@ -899,7 +877,8 @@ def compute_data_quality_status(metering_points, date_from, date_to):
             "has_period_assignment": mp.id in period_holder_by_mp,
             "severity": severity,
             "data_completeness": data_completeness,
-            "days_with_data": len(days_with_data),
+            "days_with_data": len(days.counts),
+            "partial_days": len(days.partial),
             "total_days": len(all_days),
             "gaps": gaps,
             "unassigned_days": len(unassigned_days),

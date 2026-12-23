@@ -1144,6 +1144,7 @@ export interface MeteringPointAssignmentInput {
 export type DataQualitySeverity = 'green' | 'yellow' | 'red'
 
 export interface MeteringPointGap {
+    kind: 'missing' | 'partial'
     start_date: string
     end_date: string
     duration_days: number
@@ -1156,7 +1157,9 @@ export interface MeteringPointDataQuality {
     has_period_assignment: boolean
     severity: DataQualitySeverity
     data_completeness: number
+    /** Includes partial days. Only complete days count towards data_completeness. */
     days_with_data: number
+    partial_days: number
     total_days: number
     gaps: MeteringPointGap[]
     unassigned_days: number
@@ -1688,6 +1691,7 @@ export interface InvoicePeriodParticipantRow {
     missing_meter_details?: Array<{
         meter_id: string
         missing_days: number
+        partial_days: number
     }>
 }
 
@@ -1758,6 +1762,7 @@ export type ReadinessNextAction =
 export interface ReadinessStepMeterGap {
     meter_id: string
     missing_days: number
+    partial_days: number
     from: string
     to: string
 }
@@ -1771,8 +1776,9 @@ export interface ReadinessStepDetailData {
     more_recipient_addresses?: number
     /** Drafts requiring new payment details. */
     drafts_to_regenerate?: number
-    /** metering warn: days missing across the affected points. */
+    /** Metering warnings sum missing and partial days separately across affected points. */
     missing_days?: number
+    partial_days?: number
     /** metering warn: affected meters (first three). */
     meters?: ReadinessStepMeterGap[]
     /** metering warn: how many further meters were cut off. */
