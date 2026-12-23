@@ -74,6 +74,17 @@ WOFF2 files matching Vite's eight-character fingerprint convention under
 Only static JS and CSS negotiate gzip, keeping authenticated responses out
 of compression. SPA entry HTML and token routes revalidate with `no-cache`.
 
+### API documentation pages
+
+`config/urls.py` registers Swagger UI (`/api/docs/`) and ReDoc (`/api/redoc/`)
+only with `API_DOCS_ENABLED` (env boolean, default `DEBUG`); otherwise both
+return 404. Enabling them in production is potentially unsafe: their
+drf-spectacular templates load scripts from jsDelivr at `@latest` without an
+integrity check, on the origin that holds the auth cookies. The versions are
+deliberately not pinned. The OpenAPI schema at `/api/schema/` does not depend
+on the setting and is public (`AllowAny`): YAML by default, JSON with
+`?format=json`.
+
 ### Outbound HTTP for tariffs and OAuth
 
 Tariff downloads and OAuth token/userinfo calls share `config.net`'s direct
@@ -217,6 +228,10 @@ Regression coverage:
   `config.settings_test` accepts it with debug off. Separate tests cover proxy trust.
 - `config/test_transport_behavior.py`: redirects, HSTS, spoofed headers, and
   real Gunicorn parsing into Django middleware, including legacy conflicts.
+- `config/test_api_docs_routes.py` (5 cases): anonymous requests to both
+  documentation pages return 404 with the setting off and 200 with it on.
+  `/api/schema/` returns 200 in both cases. Settings loaded in fresh processes
+  follow `DEBUG` unless `API_DOCS_ENABLED` is set.
 - `config/test_worker_warmup.py`: Gunicorn preloads the app. With debug off and
   an unused PostgreSQL URL, importing `config.wsgi` loads the views without
   leaving a connection open or starting a thread.

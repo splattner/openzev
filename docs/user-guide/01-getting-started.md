@@ -106,6 +106,7 @@ Fill in every value. The examples below assume the instance is reached at
 |---|---|---|
 | `SECRET_KEY` | *(generated, see below)* | The backend refuses to start without it |
 | `DJANGO_ADMIN_ENABLED` | `False` | Keeps Django's separate `/admin/` login disabled. Use the platform pages for normal administration; enable Django admin only behind a private network or ingress/nginx allowlist. |
+| `API_DOCS_ENABLED` | `False` | Keeps Swagger UI and ReDoc off. Turning them on is **potentially unsafe**: both pages run the latest scripts from a public CDN, which could act as any signed-in user who opens them. |
 | `ALLOWED_HOSTS` | `zev.example.ch` | Bare hostname(s), comma-separated, no scheme or port |
 | `CSRF_TRUSTED_ORIGINS` | `https://zev.example.ch` | Full public origin — set it even though CORS stays empty |
 | `CORS_ALLOWED_ORIGINS` | *(empty)* | Leave empty: nginx serves the UI and the API from the same origin |
@@ -874,15 +875,19 @@ available and press **Enter** or **Go**. **Escape** cancels.
 
 ## API Access
 
-OpenZEV provides a complete REST API for programmatic access:
+OpenZEV provides a complete REST API for programmatic access. The demo stack
+serves it at `http://localhost:8080`, the development stack
+(`docker-compose.dev.yml`) at `http://localhost:8001`, and a production instance
+at your own domain:
 
-- **Swagger UI:** http://localhost:8080/api/docs/
-- **ReDoc:** http://localhost:8080/api/redoc/
-- **API Base URL:** http://localhost:8080/api/v1/
+- **API base path:** `/api/v1/`
+- **OpenAPI schema:** `/api/schema/`, see [Finding endpoints](16-api-keys.md#finding-endpoints)
+- **Swagger UI and ReDoc:** `/api/docs/` and `/api/redoc/`, on in the demo and development
+  stacks. In production they return 404 unless you set `API_DOCS_ENABLED=True`, which is
+  [potentially unsafe](#2-configure-env).
 
-Development stack (`docker-compose.dev.yml`) serves the API directly on port 8001.
-
-The API is protected by JWT authentication. Demo credentials work for API access too.
+Authenticate with your normal sign-in (JWT) or an [API key](16-api-keys.md). Demo
+credentials work for API access too.
 
 ## Prebuilt Container Images
 

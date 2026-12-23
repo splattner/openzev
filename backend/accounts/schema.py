@@ -1,7 +1,7 @@
 """drf-spectacular extensions.
 
 Without these, the schema generator sees a bare ``BaseAuthentication`` subclass
-and emits nothing — so ``/api/docs/`` would document every endpoint while
+and emits nothing — so ``/api/schema/`` would document every endpoint while
 telling a reader nothing about how to authenticate against it.
 """
 

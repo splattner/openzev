@@ -71,10 +71,6 @@ returns unfiltered results. Filter client-side, or narrow by paging.
 Responses are paginated at 50 items (`count`, `next`, `previous`, `results`);
 follow `next` if you expect more.
 
-The full endpoint list, with request and response shapes, is at `/api/docs/` on
-your installation. The **Authorize** button there accepts an API key, so you can
-try calls from the browser.
-
 An API key is also what an AI assistant uses to read your OpenZEV data — see
 [Connecting an AI Assistant](19-ai-assistants.md) if you want to ask Claude,
 Cursor or n8n questions about a ZEV instead of calling the API by hand.
@@ -82,6 +78,28 @@ Cursor or n8n questions about a ZEV instead of calling the API by hand.
 For charts, [Analytics and Grafana](21-analytics-and-grafana.md) describes the read-only
 analytics endpoint and the narrower analytics tokens, which suit a dashboard better than a
 key that carries your whole account.
+
+## Finding endpoints
+
+The OpenAPI schema at `/api/schema/` on your installation lists the endpoints with
+their request and response fields. It is generated from the code and leaves out some
+filters and response bodies. Reading it needs no key. Download it as JSON (without
+`?format=json` you get YAML):
+
+```bash
+curl -fsS -o openzev-schema.json \
+     "https://your-openzev.example.com/api/schema/?format=json"
+
+# List all endpoints
+jq -r '.paths | to_entries[] | .key as $path | .value | keys[]
+       | ascii_upcase + " " + $path' openzev-schema.json
+```
+
+To browse the fields and try calls, import the file into an API client on your computer
+that reads OpenAPI 3.0. Set the client's base URL to your installation, such as
+`https://your-openzev.example.com`: the file does not name a server, and its paths already
+include `/api/v1/`. Do not paste a key into a website that displays schemas, or into
+Swagger UI if your operator has turned it on: third-party scripts there could use it.
 
 ## What a key can and cannot do
 
