@@ -970,18 +970,6 @@ def _next_month(day: date) -> date:
     return date(day.year, day.month + 1, 1)
 
 
-def _count_intersecting_months(start: date, end: date) -> int:
-    """How many calendar months touch ``start``..``end`` (same walk as
-    ``_months_between``, which owns the cursor loop)."""
-    return sum(1 for _ in _months_between(start, end))
-
-
-def _count_billable_months(tariff: Tariff, period_start: date, period_end: date) -> int:
-    overlap_start = max(period_start, tariff.valid_from)
-    overlap_end = min(period_end, tariff.valid_to or period_end)
-    return _count_intersecting_months(overlap_start, overlap_end)
-
-
 def _last_overlapping_window(windows: list[tuple], month_start: date, month_end: date):
     """The window that owns one metering point's fee for a month.
 
@@ -1133,9 +1121,8 @@ def _months_between(overlap_start: date, overlap_end: date):
 def _billable_months(tariff: Tariff, period_start: date, period_end: date):
     """Yield ``(month, billed_from, billed_to)`` for each month the fee covers.
 
-    Clamped to the overlap of the invoice period and the tariff's own validity,
-    so a period opening mid-month — or a tariff version starting mid-month —
-    bills only from that day.
+    Check eligibility only on days covered by both the invoice period and
+    the tariff version. Partial months still count in full.
     """
     yield from _months_between(
         max(period_start, tariff.valid_from),
@@ -1501,6 +1488,11 @@ def _price_fixed_fees(
     Community meters always use allocation weights. Only shared fees use
     the tariff's split key. Cache monthly denominators per tariff.
     """
+    def member_months_for(tariff: Tariff) -> Iterator[date]:
+        for month, billed_from, billed_to in _billable_months(tariff, period_start, period_end):
+            if is_active_during(participant, billed_from, billed_to):
+                yield month
+
     def weight_sums_for(tariff: Tariff) -> dict[date, Decimal]:
         if tariff.pk not in generation_context.weight_sums_by_tariff:
             generation_context.weight_sums_by_tariff[tariff.pk] = (
@@ -1530,8 +1522,7 @@ def _price_fixed_fees(
     for tariff in tariffs:
         if tariff.billing_mode in _ENERGY_BILLING_MODES:
             continue
-        month_count = _count_billable_months(tariff, period_start, period_end)
-        if month_count <= 0:
+        if not is_active_during(tariff, period_start, period_end):
             continue
 
         per_metering_point = tariff.billing_mode in (
@@ -1561,20 +1552,16 @@ def _price_fixed_fees(
                 weight_sums = weight_sums_for(tariff)
                 shared_total = Decimal("0")
                 shared_months = 0
-                for month, billed_from, billed_to in _billable_months(tariff, period_start, period_end):
+                for month in member_months_for(tariff):
                     count = community_counts.get(month)
                     denominator = weight_sums.get(month)
-                    if not count or not denominator or not date_windows_overlap(
-                        participant.valid_from, participant.valid_to, billed_from, billed_to
-                    ):
+                    if not count or not denominator:
                         continue
                     shared_total += unit_price * Decimal(count) * participant.allocation_weight / denominator
                     shared_months += 1
                 if shared_months > 0 and not _is_zero_chf(shared_total):
                     yield FixedFee(tariff.pk, Decimal(shared_months), shared_total, bucket="shared")
             continue
-
-        quantity = Decimal(month_count)
 
         if shared:
             if tariff.split_key == SplitKey.WEIGHT:
@@ -1585,11 +1572,9 @@ def _price_fixed_fees(
                 numerator = Decimal("1")
             total = Decimal("0")
             charged_months = 0
-            for month, billed_from, billed_to in _billable_months(tariff, period_start, period_end):
+            for month in member_months_for(tariff):
                 denominator = shares.get(month)
-                if not denominator or not date_windows_overlap(
-                    participant.valid_from, participant.valid_to, billed_from, billed_to
-                ):
+                if not denominator:
                     continue
                 total += unit_price * numerator / denominator
                 charged_months += 1
@@ -1598,6 +1583,9 @@ def _price_fixed_fees(
                 continue
             quantity = Decimal(charged_months)
         else:
+            quantity = Decimal(sum(1 for _ in member_months_for(tariff)))
+            if not quantity:
+                continue
             total = quantity * unit_price
 
         yield FixedFee(tariff.pk, quantity, total)

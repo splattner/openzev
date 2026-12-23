@@ -574,12 +574,14 @@ status, not the payment rows.
 | Feed-in kWh | Energy fed back into the grid. |
 
 **The invoice document** — the stored PDF itself is embedded below the figure tiles in a full document viewer (the same file the participant receives by email). It contains the line items, grouped by **tariff category** (e.g. Energy, Fee),
-with each line's type, description, quantity (kWh), unit price (CHF), and
+with each line's type, description, quantity, unit price (CHF), and
 total, plus a subtotal per group. If no PDF has been generated yet, the page shows a **Generate PDF** button instead (managers and admins only — a participant sees a plain document-unavailable message, since the API rejects their generation attempt); the viewer appears once the document exists.
 
-> **Note:** Invoices cannot be edited directly. If a correction is needed on a
-> draft, fix the underlying data (metering readings or tariff prices) and
-> regenerate it.
+> **Note:** Invoices cannot be edited directly. Correct any underlying data
+> and regenerate the draft. If a participant joined or left during the period,
+> check older drafts for [monthly or yearly fees](07-tariff-configuration.md#fixed-fee-tariff)
+> covering extra months. Regenerate affected drafts before approval.
+> Issued invoices keep their original amounts.
 
 ## Approving Invoices
 
