@@ -34,6 +34,20 @@ it.each([undefined, '30', 0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1])('uses the ge
         .toBe('Too many requests. Try again later.')
 })
 
+it.each([
+    ['en', 'Shorten the date range'],
+    ['de', 'Verkürzen Sie den Zeitraum'],
+    ['fr', 'Réduisez la période'],
+    ['it', 'Riduca l’intervallo di date'],
+])('translates the audit export limit and narrowing guidance in %s', async (language, guidance) => {
+    await i18n.changeLanguage(language)
+    const error = failed({ code: 'audit_export_limit_exceeded', detail: 'Too many events.', params: { limit: 123 } })
+    const message = requestFailureMessage(error, i18n.t)
+    expect(message).toContain('123')
+    expect(message).toContain(guidance)
+    expect(formatApiError(error)).toBe(message)
+})
+
 it('translates credential and registration failures ahead of the English detail', async () => {
     await i18n.changeLanguage('de')
     expect(formatApiError(failed({ code: 'invalid_credentials', detail: 'No active account.' })))

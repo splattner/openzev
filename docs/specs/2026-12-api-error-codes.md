@@ -43,6 +43,11 @@ These public POSTs under `/api/v1/auth/` declare coded errors in OpenAPI.
 - `RegistrationUnavailable` returns 503 before issuance if the registration
   throttle or mail reservation cache fails. Success responses stay unchanged.
 
+The [audit export](2026-05-audit-log-and-operational-traceability.md#57-filtered-json-export)
+returns HTTP 422 with `audit_export_limit_exceeded` and a positive integer
+`params.limit` for too many matching events. The client translates the limit
+and suggests shortening the date range or adding filters.
+
 ## Client behavior
 
 `frontend/src/lib/api/errors.ts` translates known codes. Only positive safe integer
@@ -75,5 +80,5 @@ message in en, de, fr and it, and test the endpoint and displayed message.
 | `accounts/test_throttling.py` · `AuthEndpointThrottleTests` (7) and `accounts/test_mfa.py` · `MfaThrottleTests` (2) | `test_login_past_its_budget_gets_429` and `test_budget_is_per_account_not_per_ip` check the 429 code and delay against the header. |
 | `accounts/test_api_keys.py` · `ApiKeyThrottleTests` (3) | `test_a_key_past_its_limit_gets_429` verifies the code and retry delay for API clients. |
 | `config/test_api_errors.py` (8 cases) | `test_throttled_wait_matches_rounded_retry_after`, `test_throttled_without_a_wait_omits_retry_parameters`, `test_legacy_validation_errors_keep_their_field_shape`, `test_other_authentication_failures_keep_their_detail`, `test_unhandled_exceptions_still_propagate` and `test_openapi_documents_coded_auth_errors` check the exception boundary and schema. |
-| `api-errors.test.ts` (22 cases), `login-errors.test.ts` (11 cases) | Four locales, retry validation, unknown and legacy errors, JSON and text fallbacks, MFA and sign-in link throttling, generic password rejection, offline and gateway errors. |
+| `api-errors.test.ts` (26 cases), `login-errors.test.ts` (11 cases) | Four locales, audit export limit guidance, retry validation, unknown and legacy errors, JSON and text fallbacks, MFA and sign-in link throttling, generic password rejection, offline and gateway errors. |
 | `tariff-errors.test.ts`, `import-diagnostics.test.ts`, `registration-dialog.spec.ts` | Field lists, retry delays, upload and connection errors, registration toast and reopened dialog. |

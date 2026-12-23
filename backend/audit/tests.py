@@ -1,10 +1,12 @@
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from unittest import mock
 
 from django.core.cache import cache
+from django.db import DatabaseError
 from django.test import TestCase
 from django.utils import timezone
+from drf_spectacular.generators import SchemaGenerator
 from rest_framework.test import APIClient, APIRequestFactory
 from django.urls import resolve
 from accounts.authentication import ApiKeyAuthentication
@@ -33,6 +35,9 @@ from zev.serializers import ParticipantSerializer
 
 
 from testing.helpers import authenticate as auth, make_user, create_managed_zev
+
+
+EXPORT_URL = "/api/v1/audit/events/export/"
 
 
 class AuditEventModelTests(TestCase):
@@ -559,6 +564,193 @@ class AuditEventApiTests(TestCase):
         auth(self.client, self.owner1)
         self.assertEqual(self.client.get("/api/v1/audit/events/", {"q": "invoice"}).status_code, 403)
 
+    def test_export_schema_includes_filters_array_and_coded_errors(self):
+        schema = SchemaGenerator(urlconf="audit.urls").get_schema(public=True)
+        operation = schema["paths"]["/events/export/"]["get"]
+        self.assertEqual({p["name"] for p in operation["parameters"]}, {
+            "zev", "actor_user", "action_type", "action_category", "status",
+            "target_type", "target_id", "q", "date_from", "date_to",
+        })
+
+        def resolve_schema(body):
+            if "$ref" in body:
+                return schema["components"]["schemas"][body["$ref"].split("/")[-1]]
+            return body
+
+        responses = operation["responses"]
+        body = responses["200"]["content"]["application/json"]["schema"]
+        self.assertEqual(body["type"], "array")
+        self.assertEqual(set(resolve_schema(body["items"])["properties"]), {
+            "id", "created_at", "actor_user", "actor_role_snapshot", "zev",
+            "action_category", "action_type", "target_type", "status", "source",
+        })
+        for status in ("422", "429"):
+            error = resolve_schema(responses[status]["content"]["application/json"]["schema"])
+            self.assertEqual(set(error["required"]), {"code", "detail"})
+            self.assertEqual(error["properties"]["params"]["type"], "object")
+
+    def test_export_applies_combined_filters(self):
+        AuditEvent.objects.filter(pk=self.owner1_event.pk).update(actor_user=self.owner1)
+        auth(self.client, self.owner1)
+        filters = {
+            "zev": str(self.zev1.pk), "q": " APPROVED ", "actor_user": self.owner1.pk,
+            "action_type": " invoice.approve ", "target_type": "invoices.Invoice",
+            "target_id": "inv-1", "status": "success", "action_category": "invoice",
+        }
+        rows = self.client.get(EXPORT_URL, filters).json()
+        self.assertEqual([row["id"] for row in rows], [str(self.owner1_event.pk)])
+        for field, mismatch in {
+            "q": "no match", "actor_user": self.owner2.pk, "action_type": "invoice.create",
+            "target_type": "zev.Zev", "target_id": "other", "status": "failed", "action_category": "auth",
+        }.items():
+            with self.subTest(field=field):
+                self.assertEqual(self.client.get(EXPORT_URL, {**filters, field: mismatch}).json(), [])
+
+    def test_export_attachment_contains_only_allowed_fields(self):
+        private = "hidden@example.com"
+        AuditEvent.objects.filter(pk=self.owner1_event.pk).update(
+            actor_user=self.owner1, actor_display=private, actor_role_snapshot="user",
+            summary=private, target_display=private, target_id=private, reason=private,
+            ip_address="192.0.2.1", user_agent=private, request_id=private, correlation_id=private,
+            metadata_json={"secret": private}, changes_json={"iban": {"before": private}},
+        )
+        auth(self.client, self.owner1)
+        response = self.client.get(EXPORT_URL, {"zev": str(self.zev1.pk)})
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/json")
+        self.assertRegex(response["Content-Disposition"], r'^attachment; filename="audit-log-\d{8}T\d{6}Z\.json"$')
+        self.assertEqual(response["Cache-Control"], "private, no-store")
+        self.assertEqual(response.json(), [{
+            "id": str(self.owner1_event.pk),
+            "created_at": timezone.localtime(self.owner1_event.created_at).isoformat(),
+            "actor_user": self.owner1.pk, "actor_role_snapshot": "user", "zev": str(self.zev1.pk),
+            "action_category": "invoice", "action_type": "invoice.approve", "target_type": "invoices.Invoice",
+            "status": "success", "source": "api",
+        }])
+
+    def test_export_logs_scope_and_filters_without_private_values(self):
+        private = "hidden@example.com"
+        AuditEvent.objects.filter(pk=self.owner1_event.pk).update(target_id=private, summary=private)
+        auth(self.client, self.owner1)
+        day = timezone.localdate(self.owner1_event.created_at).isoformat()
+        filters = {"date_from": day, "date_to": day, "status": "success", "action_category": "invoice"}
+        response = self.client.get(EXPORT_URL, {**filters, "zev": str(self.zev1.pk), "q": private, "target_id": private})
+        self.assertEqual(response.status_code, 200)
+        logged = AuditEvent.objects.get(action_type="audit.export")
+        self.assertEqual(logged.zev, self.zev1)
+        self.assertEqual(logged.actor_user, self.owner1)
+        self.assertEqual(logged.metadata_json, {**filters, "event_count": 1, "has_search": True, "has_target_id": True})
+        self.assertNotIn(private, logged.summary)
+
+    def test_export_requires_a_successful_audit_write(self):
+        auth(self.client, self.admin)
+        self.client.raise_request_exception = False
+        with mock.patch.object(AuditEvent.objects, "create", side_effect=DatabaseError) as create:
+            response = self.client.get(EXPORT_URL)
+        self.assertEqual(create.call_args.kwargs["action_type"], "audit.export")
+        self.assertEqual(response.status_code, 500)
+        self.assertNotIn("Content-Disposition", response)
+
+    def test_export_rejects_head_before_selecting_events(self):
+        auth(self.client, self.admin)
+        with mock.patch("audit.views.AuditEventExportView.filtered_queryset") as select:
+            response = self.client.head(EXPORT_URL)
+        self.assertEqual(response.status_code, 405)
+        select.assert_not_called()
+        self.assertFalse(AuditEvent.objects.filter(action_type="audit.export").exists())
+
+    def test_export_requires_one_visible_community_for_non_admins(self):
+        viewer = make_user("audit_export_viewer")
+        for zev in (self.zev1, self.zev2):
+            ZevAccessGrant.objects.create(zev=zev, user=viewer, role=ZevAccessRole.VIEWER, valid_from=timezone.localdate())
+        AuditEvent.objects.all().update(summary="matching")
+        for user in (self.owner1, viewer, self.admin):
+            with self.subTest(user=user.username):
+                auth(self.client, user)
+                response = self.client.get(EXPORT_URL, {"zev": str(self.zev1.pk), "q": "matching"})
+                self.assertEqual([row["id"] for row in response.json()], [str(self.owner1_event.pk)])
+                if not user.is_admin:
+                    self.assertEqual(self.client.get(EXPORT_URL).status_code, 400)
+        auth(self.client, self.owner1)
+        self.assertEqual(self.client.get(EXPORT_URL, {"zev": str(self.zev2.pk), "q": "matching"}).json(), [])
+        self.assertFalse(AuditEvent.objects.filter(action_type="audit.export", zev=self.zev2).exists())
+
+    def test_export_rejects_no_access_and_revoked_access(self):
+        filters = {"zev": str(self.zev1.pk)}
+        self.assertEqual(self.client.get(EXPORT_URL, filters).status_code, 401)
+        Participant.objects.create(
+            zev=self.zev1, user=self.participant_user, last_name="Reader", valid_from=timezone.localdate(),
+        )
+        auth(self.client, self.participant_user)
+        self.assertEqual(self.client.get(EXPORT_URL, filters).status_code, 403)
+        ZevAccessGrant.objects.filter(user=self.owner1).delete()
+        auth(self.client, self.owner1)
+        self.assertEqual(self.client.get(EXPORT_URL, filters).status_code, 403)
+        self.assertFalse(AuditEvent.objects.filter(action_type="audit.export").exists())
+
+    @timezone.override("UTC")
+    def test_export_includes_exact_swiss_calendar_day_across_clock_change(self):
+        auth(self.client, self.admin)
+        # The Swiss day on which clocks go back is 25 hours long.
+        start = datetime(2026, 10, 24, 22, tzinfo=UTC)
+        end = start + timedelta(hours=25)
+        tick = timedelta(microseconds=1)
+        events = [AuditEvent.objects.create(action_type="test", target_type="test", summary="test",
+                                           action_category=AuditActionCategory.SYSTEM) for _ in range(4)]
+        for event, instant in zip(events, [start - tick, start, end - tick, end]):
+            AuditEvent.objects.filter(pk=event.pk).update(created_at=instant)
+        for start_day, end_day, included in (
+            ("2026-10-25", "2026-10-25", [2, 1]),
+            ("2026-10-25", "9999-12-31", [3, 2, 1]),
+            ("0001-01-01", "2026-10-25", [2, 1, 0]),
+        ):
+            with self.subTest(start=start_day, end=end_day):
+                filters = {"date_from": start_day, "date_to": end_day, "action_type": "test"}
+                expected = [str(events[i].pk) for i in included]
+                listed = self.client.get("/api/v1/audit/events/", filters).json()["results"]
+                self.assertEqual([row["id"] for row in listed], expected)
+                self.assertEqual([row["id"] for row in self.client.get(EXPORT_URL, filters).json()], expected)
+
+    def test_export_validation_matches_list(self):
+        auth(self.client, self.admin)
+        for filters in ({"zev": "bad"}, {"date_from": "bad"}, {"date_from": "2026-02-02", "date_to": "2026-01-01"},
+                        {"status": "bad"}, {"actor_user": "bad"}, {"q": "😀" * 51}, {"target_id": "x" * 65}):
+            with self.subTest(filters=filters):
+                response = self.client.get(EXPORT_URL, filters)
+                self.assertEqual(response.status_code, 400)
+                self.assertEqual(response.json(), self.client.get("/api/v1/audit/events/", filters).json())
+        self.assertFalse(AuditEvent.objects.filter(action_type="audit.export").exists())
+
+    @mock.patch("audit.views.AUDIT_EXPORT_LIMIT", 52)
+    def test_export_all_pages_in_stable_order_at_limit_or_no_file(self):
+        auth(self.client, self.admin)
+        AuditEvent.objects.bulk_create([
+            AuditEvent(action_type="test", target_type="test", summary="test", action_category=AuditActionCategory.SYSTEM)
+            for _ in range(50)
+        ])
+        overflow = self.client.get(EXPORT_URL)
+        self.assertEqual(overflow.status_code, 422)
+        self.assertNotIn("Content-Disposition", overflow)
+        self.assertEqual(overflow.json()["code"], "audit_export_limit_exceeded")
+        self.assertEqual(overflow.json()["params"], {"limit": 52})
+        self.assertNotIn("results", overflow.json())
+        self.assertFalse(AuditEvent.objects.filter(action_type="audit.export").exists())
+
+        AuditEvent.objects.all().update(created_at=timezone.now())
+        filters = {"status": "success"}
+        listed = self.client.get("/api/v1/audit/events/", filters).json()
+        self.assertIsNotNone(listed["next"])
+        expected = sorted(str(pk) for pk in AuditEvent.objects.filter(**filters).values_list("id", flat=True))
+        self.assertEqual(len(expected), 52)
+        response = self.client.get(EXPORT_URL, {**filters, "page": 2})
+        self.assertEqual([row["id"] for row in response.json()], expected)
+        self.assertIn(str(self.global_event.pk), expected)
+        logged = AuditEvent.objects.get(action_type="audit.export")
+        self.assertIsNone(logged.zev)
+        self.assertEqual(logged.metadata_json, {"event_count": 52, "status": "success"})
+        # The preceding export now matches, taking the same selection over the limit.
+        self.assertEqual(self.client.get(EXPORT_URL, filters).status_code, 422)
+
     def test_filter_options_admin_sees_all_zevs_and_actors(self):
         AuditEvent.objects.filter(pk=self.owner1_event.pk).update(actor_user=self.owner1)
         AuditEvent.objects.filter(pk=self.owner2_event.pk).update(actor_user=self.owner2)
@@ -648,6 +840,20 @@ class AuditEventThrottleTests(TestCase):
         _, other_key = create_api_key(self.owner, name="other")
         key_client.credentials(HTTP_AUTHORIZATION=f"Api-Key {other_key}")
         self.assertEqual(key_client.get("/api/v1/audit/events/").status_code, 429)
+
+    @mock.patch.object(ApiKeyRateThrottle, "THROTTLE_RATES", {"api_key": "1/minute"})
+    def test_export_shares_list_and_api_key_budgets(self):
+        _, key = create_api_key(self.owner)
+        key_client = APIClient()
+        key_client.credentials(HTTP_AUTHORIZATION=f"Api-Key {key}")
+        filters = {"zev": str(self.zev.pk)}
+        self.assertEqual(key_client.get(EXPORT_URL, filters).status_code, 200)
+        self.assertEqual(key_client.get(EXPORT_URL, filters).status_code, 429)
+        self.assertEqual(self.client.get("/api/v1/audit/events/").status_code, 429)
+        limited = self.client.get(EXPORT_URL, filters)
+        self.assertEqual(limited.status_code, 429)
+        self.assertEqual(limited.json()["code"], "throttled")
+        self.assertIn("Retry-After", limited)
 
     def test_users_have_separate_budgets_and_detail_options_are_unaffected(self):
         for _ in range(2):

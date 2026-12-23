@@ -47,8 +47,8 @@ without introducing a full compliance ledger or low-value read-access logging.
 | Diff capture | Whitelisted before/after field diffs for audited models |
 | Workflow coverage | Auth, governance, participant, metering, tariff, invoice, import, and template write workflows |
 | Async outcomes | Audit records emitted from Celery tasks for email/import results and failures |
-| Audit API | List/detail endpoints with filters for admins and scoped read access for managers and viewers |
-| Frontend audit UI | Admin audit log page with filtering and event detail viewer |
+| Audit API | Filtered list, detail and bounded JSON export for admins and community readers |
+| Frontend audit UI | Admin and community audit logs with filters, event details and JSON download |
 | Redaction policy | Explicit exclusion and masking rules for secrets and sensitive payloads |
 | Rollout phases | Incremental implementation slices starting with backend foundation and invoice/governance coverage |
 
@@ -56,7 +56,7 @@ without introducing a full compliance ledger or low-value read-access logging.
 
 - Read-access auditing for normal page/API views
 - Full immutable compliance ledger semantics for every model save
-- SIEM/webhook/export integrations
+- SIEM, webhooks and continuous export integrations
 - Auditing raw uploaded file contents, rendered PDFs, or full email bodies
 - Historical backfill of pre-feature changes
 
@@ -79,6 +79,7 @@ Audit endpoints are served under a new `audit` app.
 | Endpoint area | Permission |
 |---|---|
 | `GET /api/v1/audit/events/` | `CanViewAuditEvents`: authenticated admin or account with manager/viewer community access; non-admin queryset limited to `viewable_zev_ids` |
+| `GET /api/v1/audit/events/export/` | Same permission and queryset as list. Non-admins must specify one community. |
 | `GET /api/v1/audit/events/{id}/` | Same as list; object-level ZEV scope enforced |
 | Audit creation | Internal only via service layer; no public POST endpoint |
 
@@ -150,7 +151,7 @@ The audit service resolves `zev` in this priority order:
 | `changes_json` | `JSONField` | `{}` | Structured field diff payload; shape defined in §4.3 |
 | `metadata_json` | `JSONField` | `{}` | Small structured metadata; redacted before persistence |
 
-**Ordering:** `['-created_at']`
+**Ordering:** `['-created_at', 'id']`
 
 **Indexes:**
 
@@ -287,6 +288,7 @@ Add a new include in `backend/config/urls.py`:
 | Endpoint | Method | Permission | Behaviour |
 |---|---|---|---|
 | `/api/v1/audit/events/` | GET | Audit reader; community-scoped unless admin | Paginated list with role-scoped filtering |
+| `/api/v1/audit/events/export/` | GET | Audit reader, explicit `zev` required unless admin | JSON attachment of matching events across all pages (§5.7) |
 | `/api/v1/audit/events/{id}/` | GET | Audit reader; community-scoped unless admin | Single event detail if event is visible to actor |
 | `/api/v1/audit/events/filter-options/` | GET | Audit reader; community-scoped unless admin | Unpaginated `{zevs, actors}` distinct options derived from the visible event queryset |
 
@@ -308,9 +310,9 @@ Add a new include in `backend/config/urls.py`:
 Text filters are trimmed. Over-limit nonblank filters return HTTP `400`; `%`,
 `_`, backslashes, quotes and markup remain literal search text. Search OR
 conditions are applied to the visibility-scoped queryset, including pagination
-counts. Default: 60 list requests/minute/account, configured by
-`AUDIT_LIST_THROTTLE_RATE`. All list requests share this budget across communities,
-sessions, API keys and MCP. Existing per-key limits also apply. Exhaustion returns
+counts. List and export share one budget per account across communities, sessions,
+API keys and MCP (60 requests/minute by default, `AUDIT_LIST_THROTTLE_RATE`).
+Existing per-key limits also apply. Exhaustion returns
 HTTP `429` with `Retry-After`; detail and filter-options retain their existing
 throttles.
 
@@ -361,13 +363,12 @@ throttles.
 - `backend/audit/serializers.py`
 - `backend/audit/urls.py`
 
-Proposed classes:
-
 | Class | Responsibility |
 |---|---|
 | `AuditEventListView` | Paginated filtered list |
 | `AuditEventDetailView` | Detail retrieval |
-| `AuditEventFilterSet` or equivalent helper | Parse query params and apply queryset filters |
+| `AuditEventExportView` | Bounded JSON attachment |
+| `FilteredAuditEventView` | Validate list and export filters with `AuditEventFilterSerializer`, apply them to the scoped queryset and share `ApiKeyRateThrottle` and `AuditListThrottle` |
 
 ### 5.6 Queryset rules
 
@@ -375,6 +376,40 @@ Proposed classes:
 2. Managers and viewers: only events in `zev.access.viewable_zev_ids(user)` (active manager/viewer grants or active issuer/representative party roles).
 3. Events with `zev = null` are admin-only in v1.
 4. Non-admin accounts without community audit read access receive HTTP `403` (`CanViewAuditEvents`).
+
+### 5.7 Filtered JSON export
+
+`GET /api/v1/audit/events/export/` uses §5.3 filters without pagination.
+Only GET and OPTIONS are supported. HEAD returns 405 before selecting events.
+List and export use the same inclusive Swiss dates. Compare `created_at` to UTC
+bounds at Zurich midnight and the next midnight after the end date (ADR 0026).
+An omitted bound, `date_from=0001-01-01` or `date_to=9999-12-31` leaves that
+end open. Invalid filters and a missing `zev` for a non-admin return HTTP 400
+field errors. A community outside the reader's scope yields
+an empty array. An admin who omits `zev` includes global and community events.
+
+One ordered query reads at most `AUDIT_EXPORT_LIMIT + 1` rows, newest first
+with ascending event UUID as the tie-breaker. More than 5,000 matches return
+HTTP 422 with `code: "audit_export_limit_exceeded"`, English `detail` and
+`params: {"limit": 5000}`. No partial file or matching row count is returned.
+Success is an `application/json` array (possibly empty), with
+`Cache-Control: private, no-store` and a UTC timestamp in the attachment
+filename, e.g. `audit-log-20261222T112233Z.json`.
+
+`AuditEventExportSerializer` selects only `id`, `created_at`, `actor_user`,
+`actor_role_snapshot`, `zev`, `action_category`, `action_type`, `target_type`,
+`status` and `source` with the same types as the list. The event ID allows
+authorized detail lookup. No display names, free text, request or network
+identifiers, changes, metadata or filter parameters are copied. Even `target_id`
+can contain raw input from a rejected request, so it is omitted.
+
+Before releasing a nonempty result, record `system` / `audit.export` on
+`audit.AuditEvent` with standard request attribution and the selected community
+(global if omitted). Metadata contains `event_count` and any applied `date_from`,
+`date_to`, `action_category` and `status`. For a search or object ID, record only
+`has_search: true` or `has_target_id: true`. An audit write failure blocks the file.
+The new event can enter later exports, so repeating a selection at the limit
+may return 422.
 
 ---
 
@@ -486,6 +521,7 @@ The first implementation slices must instrument these existing modules:
 | `backend/tariffs/price_feed/tokens.py` | `price_feed_token.create` and `price_feed_token.revoke` (category `auth`, target `tariffs.PriceFeedToken`, ZEV, prefix and expiry, no secret or hash). Price reads update last use without an audit event. |
 | `backend/analytics/views.py` | `analytics_token.create` and `analytics_token.revoke` (category `auth`, target `analytics.AnalyticsToken`, `zev` set; metadata never carries the secret); series reads are not audited, see SPEC-2026-analytics-dataset-api §8 |
 | `backend/exports/views.py`, `backend/exports/tasks.py` | `participant_data_export.created`, `.failed`, `.completed`, `.downloaded` target `exports.ExportJob` in category `participant`. Creation and download identify the [membership](2026-12-participant-data-export.md). The download event records the start of streaming. An audit failure blocks the download. |
+| `backend/audit/views.py` | `audit.export` records preparation of a nonempty download (§5.7) |
 | `backend/mcp_server/views.py` | `mcp.tool.call` (category `system`, source `mcp`) once per MCP `tools/call` — success/failed/denied; see SPEC-2026-mcp-server §8 |
 
 ### 6.4 Async event rules
@@ -537,7 +573,7 @@ for the controls, `aria-label`s and an "all …" option on each select):
 1. Search input (the first control), then category, ZEV (admin scope only),
    actor and status selects, then the From/To date range (`CivilDateInput`).
    Toolbar actions are *Clear filters* (while a filter, search draft or URL
-   filter is set) and icon-only Refresh. On narrow screens the controls wrap,
+   filter is set), icon-only Refresh and *Download JSON*. On narrow screens the controls wrap,
    with the date pair together and the actions below the fields.
 2. ZEV select, admin scope only (options from `fetchAuditFilterOptions`/
    `queryKeys.admin.auditFilterOptions`, derived from the audit queryset
@@ -669,6 +705,15 @@ Filters by *actor*, not *target*: "what has this account done", not "what was
 done to it" — the latter is reachable manually via the Target type/Target ID
 filters (`accounts.User` / the account's id) but has no dedicated shortcut.
 
+**Download JSON** covers all matches for the applied filters and selected scope.
+The toolbar explains which identifiers the file includes. Download requires
+access, applied drafts, a successful list with a positive total and no active
+download. An empty page with a positive total retains the pager and download.
+A missing page (404) resets to page 1. Background refresh and pagination
+do not cancel an export. Leaving the view, losing access, switching
+accounts or scope, or applying filters cancels a pending file. Editing a draft
+alone does not. Errors appear inline with translated narrowing guidance on overflow.
+
 ### 7.2 API client functions
 
 **File:** `frontend/src/lib/api/audit.ts`
@@ -676,6 +721,7 @@ filters (`accounts.User` / the account's id) but has no dedicated shortcut.
 | Function | Method | Endpoint |
 |---|---|---|
 | `fetchAuditEvents(params)` | GET | `/audit/events/` |
+| `fetchAuditExport(filters, signal)` | GET | `/audit/events/export/` |
 | `fetchAuditEvent(eventId)` | GET | `/audit/events/{id}/` |
 | `fetchAuditFilterOptions()` | GET | `/audit/events/filter-options/` |
 
@@ -735,7 +781,13 @@ export interface AuditEvent {
   metadata_json: Record<string, unknown>
 }
 
+export type AuditExportEvent = Pick<AuditEvent,
+    'id' | 'created_at' | 'actor_user' | 'actor_role_snapshot' | 'zev'
+    | 'action_category' | 'action_type' | 'target_type' | 'status' | 'source'
+>
+
 export interface AuditEventFilters {
+  page?: number
   actor_user?: number
   zev?: string
   action_category?: AuditActionCategory
@@ -887,7 +939,7 @@ the event rows themselves is still not implemented.
 | `test_audited_update_mixin_tracks_every_writable_serializer_field` | Audit mixin records every writable serializer field |
 | `test_infer_zev_resolves_nested_objects` | ZEV resolution works for invoice/participant/assignment targets |
 
-**`AuditEventApiTests`** (18 tests):
+**`AuditEventApiTests`** (29 tests):
 
 | Test | Asserts |
 |---|---|
@@ -909,14 +961,26 @@ the event rows themselves is still not implemented.
 | `test_search_allows_viewer_and_party_derived_manager` | Existing viewer and managing-party read access permits search |
 | `test_search_denies_missing_expired_future_and_revoked_access` | No access, inactive grant windows and revoked grants deny search |
 | `test_detail_returns_full_diff_and_metadata` | Detail response exposes structured payloads |
+| `test_export_schema_includes_filters_array_and_coded_errors` | Live OpenAPI filters, exact array item fields and coded error shape |
+| `test_export_applies_combined_filters` | Matching and mismatching filters |
+| `test_export_attachment_contains_only_allowed_fields` | Exact fields, timestamped filename and cache policy |
+| `test_export_logs_scope_and_filters_without_private_values` | Actor, scope, count and safe filter metadata |
+| `test_export_requires_a_successful_audit_write` | Failed insert blocks the file |
+| `test_export_rejects_head_before_selecting_events` | HEAD returns 405 without reading the selection |
+| `test_export_requires_one_visible_community_for_non_admins` | Manager, multi-community viewer, scoped admin and foreign-community isolation |
+| `test_export_rejects_no_access_and_revoked_access` | Anonymous, participant-only and revoked access denied |
+| `test_export_includes_exact_swiss_calendar_day_across_clock_change` | List and export agree on a 25-hour Swiss day and extreme date bounds |
+| `test_export_validation_matches_list` | Malformed filters and reversed dates give the same field errors |
+| `test_export_all_pages_in_stable_order_at_limit_or_no_file` | Global admin export, tie-breaking, ignored page, exact limit, overflow refusal and audit timing |
 
-**`AuditEventThrottleTests`** (4 tests):
+**`AuditEventThrottleTests`** (5 tests):
 
 | Test | Asserts |
 |---|---|
 | `test_cookie_search_budget_is_shared_across_filters_and_api_keys` | Cookie and API-key requests share an account budget across filters and keys |
 | `test_users_have_separate_budgets_and_detail_options_are_unaffected` | Other accounts have independent budgets; list exhaustion does not throttle detail/options |
 | `test_existing_api_key_budget_still_applies` | Existing per-key throttling is retained alongside the account limit |
+| `test_export_shares_list_and_api_key_budgets` | Key and account limits shared with list, coded 429 and retry header |
 | `test_budget_recovers_after_retry_after` | HTTP 429 includes Retry-After and requests resume after the window expires |
 
 ### Backend — workflow instrumentation
@@ -984,7 +1048,7 @@ configuration invariants, including the Helm schema constraint on
 **File:** `frontend/src/lib/api/audit.ts` (client), `frontend/src/pages/AdminAuditLogsPage.tsx` (page)
 
 - `frontend/src/lib/api/audit.ts` has no standalone client test; the page tests
-  below stub its `fetchAuditEvents` / `fetchAuditEvent` / `fetchAuditFilterOptions`
+  below stub its `fetchAuditEvents` / `fetchAuditExport` / `fetchAuditEvent` / `fetchAuditFilterOptions`
   and drive the page through the client's contract.
 - `frontend/tests/audit-log-scope.test.ts` for the owner scope binding:
   request carries the selected community, switching rescopes and resets
@@ -1000,6 +1064,11 @@ configuration invariants, including the Helm schema constraint on
   Unicode length limits, participant-only list/options denial, unchanged search
   pagination, pointer Clear without an intermediate request, keyboard blur, HTTP 4xx
   feedback without retries, guarded Refresh/Retry, and escaped markup rendering.
+- Export cases in `audit-log-scope.test.ts` cover all reader roles, explicit
+  community selection, technical filters, drafts, missing pages, refresh,
+  disabled states, empty or malformed responses, duplicate clicks, account
+  and scope switches, late results and inline limit errors.
+  `api-errors.test.ts` checks the narrowing guidance in all four languages.
 - `frontend/tests/audit-event-text.test.ts`: every backend action type has a name in de/en/fr/it, the fallback to the stored sentence, actor and target wording.
   `audit-log-scope.test.ts` additionally checks that no code is in the list, only unsuccessful events carry a badge, the code filters exist in the admin scope only and a paused search applies without Enter.
 - `frontend/tests/zev-settings-tabs.test.ts` checks that a community switch from

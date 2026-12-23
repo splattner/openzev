@@ -80,6 +80,7 @@ export const fr = {
         throttledWithWait: 'Trop de requêtes. Réessayez dans {{seconds}}\u00a0s.',
         throttledMinutes: 'Trop de requêtes. Réessayez dans {{minutes}}\u00a0min.',
         uploadTooLarge: 'Le fichier est trop volumineux. Essayez avec un fichier plus petit.',
+        auditExportLimit: 'Vous pouvez exporter jusqu’à {{limit}} événements. Réduisez la période ou ajoutez des filtres.',
         registrationUnavailable: 'L’inscription est temporairement indisponible. Réessayez plus tard.',
     },
     auth: {
@@ -1450,6 +1451,8 @@ export const fr = {
         auditLogs: {
             platformDescription: 'Activité de toutes les communautés et opérations système.',
             title: 'Journaux d\'audit',
+            exportError: 'Impossible de télécharger le journal d’audit.',
+            exportHint: 'Le fichier JSON contient tous les événements correspondants avec les identifiants de compte et de communauté. Les noms, les identifiants d’objet et le texte libre sont exclus.',
             loadError: 'Impossible de charger les événements d\'audit.',
             empty: 'Aucun événement ne correspond à ces filtres.',
             actorSystem: 'Système',
@@ -1491,6 +1494,8 @@ export const fr = {
             },
             actions: {
                 clearFilters: 'Effacer les filtres',
+                download: 'Télécharger le JSON',
+                downloading: 'Préparation du téléchargement…',
                 refresh: 'Actualiser',
             },
             columns: {
@@ -1511,6 +1516,9 @@ export const fr = {
                 system: 'Système',
             },
             events: {
+                audit: {
+                    export: 'Export du journal d’audit préparé',
+                },
                 price_feed_token: {
                     create: 'Créer un jeton de flux de prix',
                     revoke: 'Révoquer un jeton de flux de prix',

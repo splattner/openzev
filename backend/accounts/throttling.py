@@ -162,7 +162,7 @@ class ImportThrottle(AccountRateThrottle):
 
 
 class AuditListThrottle(AccountRateThrottle):
-    """Per-account budget for audit list and search queries."""
+    """Per-account budget shared by audit lists, searches and exports."""
 
     scope = "audit_list"
 

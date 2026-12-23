@@ -36,16 +36,25 @@ vi.mock('../src/lib/appSettings', () => ({
 }))
 
 const fetchAuditEvents = vi.fn()
+const fetchAuditExport = vi.fn()
+const downloadBlob = vi.fn()
 const fetchAuditEvent = vi.fn()
 const fetchAuditFilterOptions = vi.fn().mockResolvedValue({ zevs: [{ id: 'z1', name: 'Z1' }, { id: 'z2', name: 'Z2' }], actors: [] })
 
 vi.mock('../src/lib/api/audit', () => ({
     fetchAuditEvents: (...args: unknown[]) => fetchAuditEvents(...args),
+    fetchAuditExport: (...args: unknown[]) => fetchAuditExport(...args),
     fetchAuditEvent: (...args: unknown[]) => fetchAuditEvent(...args),
     fetchAuditFilterOptions: () => fetchAuditFilterOptions(),
 }))
 
+vi.mock('../src/lib/downloadBlob', () => ({
+    downloadBlob: (...args: unknown[]) => downloadBlob(...args),
+}))
+
 const emptyPage = { results: [], count: 0, next: null, previous: null }
+
+const exportFile = { events: [{ id: 'e1' }, { id: 'e2' }], filename: 'audit-log-20261222T112233Z.json' }
 
 const sampleEvent = {
     id: 'e1',
@@ -60,6 +69,8 @@ const sampleEvent = {
     actor_display: 'owner',
     status: 'success',
 }
+
+const matchingPage = { ...emptyPage, results: [sampleEvent], count: 1 }
 
 function mockOwner() {
     mockAuth.mockReturnValue({
@@ -224,12 +235,15 @@ async function mountOwnerAudit() {
 }
 
 describe('audit log community scope', () => {
-    it.each(['manager', 'viewer', 'admin'])('enables %s community search', async relation => {
+    it.each(['manager', 'viewer', 'admin'])('enables %s community search and download', async relation => {
+        fetchAuditEvents.mockResolvedValue(matchingPage)
         if (relation === 'admin') mockAdmin()
         else mockOwner()
         mockSelection('z1', relation)
         const page = renderAuditLogs('owner')
         await page.mount()
+        const download = buttonByText(page.container, 'pages.auditLogs.actions.download')
+        await waitForCondition(() => !download.disabled, 'community matches')
         expect(filterInput(page.container, 'search').disabled).toBe(false)
         expect(fetchAuditEvents).toHaveBeenCalled()
         expect(fetchAuditFilterOptions).toHaveBeenCalled()
@@ -338,7 +352,7 @@ describe('audit log community scope', () => {
         }
     })
 
-    it.each(['no selection', 'loading', 'participant', 'stale selection'])('blocks manual refresh with %s', async state => {
+    it.each(['no selection', 'loading', 'participant', 'stale selection'])('blocks refresh and export with %s', async state => {
         mockOwner()
         mockSelection(state === 'no selection' ? null : 'z1', state === 'participant' ? 'participant' : 'manager')
         if (state === 'loading') mockManagedZev.mockReturnValue({ ...mockManagedZev(), isLoading: true })
@@ -348,6 +362,10 @@ describe('audit log community scope', () => {
         const refresh = page.container.querySelector<HTMLButtonElement>('button[aria-label="pages.auditLogs.actions.refresh"]')!
         expect(refresh.disabled).toBe(true)
         await click(refresh)
+        const download = buttonByText(page.container, 'pages.auditLogs.actions.download')
+        expect(download.disabled).toBe(true)
+        await click(download)
+        expect(fetchAuditExport).not.toHaveBeenCalled()
         expect(fetchAuditEvents).not.toHaveBeenCalled()
         expect(fetchAuditFilterOptions).not.toHaveBeenCalled()
         page.unmount()
@@ -447,7 +465,144 @@ describe('audit log community scope', () => {
         document.body.innerHTML = ''
         vi.clearAllMocks()
         fetchAuditEvents.mockResolvedValue(emptyPage)
+        fetchAuditExport.mockResolvedValue(exportFile)
         fetchAuditEvent.mockResolvedValue({ id: 'e1' })
+    })
+
+    it('exports applied search and community without page even if the current page is empty', async () => {
+        fetchAuditEvents.mockResolvedValue({ results: [sampleEvent], count: 51, next: 'next', previous: null })
+        const page = await mountOwnerAudit()
+        const button = buttonByText(page.container, 'pages.auditLogs.actions.download')
+        const input = filterInput(page.container, 'search')
+        await typeValue(input, ' invoice ')
+        expect(button.disabled).toBe(true)
+        await pressEnter(input)
+        await waitForCondition(() => !button.disabled, 'search results')
+        fetchAuditEvents.mockResolvedValueOnce({ ...emptyPage, count: 51, previous: 'previous' })
+        await click(buttonByText(page.container, 'pages.auditLogs.pagination.next'))
+        await waitForCondition(() => !button.disabled && !page.container.querySelector('.audit-event-row'), 'empty page')
+        expect(buttonByText(page.container, 'pages.auditLogs.pagination.previous').disabled).toBe(false)
+        expect(page.container.textContent).not.toContain('pages.auditLogs.emptyTitle')
+        await click(button)
+        expect(fetchAuditExport).toHaveBeenCalledTimes(1)
+        const [filters] = fetchAuditExport.mock.calls[0]
+        expect(filters).toMatchObject({ zev: 'z1', q: 'invoice' })
+        expect(filters).not.toHaveProperty('page')
+        expect(downloadBlob).toHaveBeenCalledWith(expect.any(Blob), exportFile.filename)
+        expect(downloadBlob.mock.calls[0][0].type).toBe('application/json')
+        page.unmount()
+    })
+
+    it('recovers from an out-of-range page and allows download during a background refresh', async () => {
+        fetchAuditEvents.mockResolvedValueOnce({ ...matchingPage, count: 51, next: 'next' })
+            .mockRejectedValueOnce({ isAxiosError: true, response: { status: 404 } })
+            .mockResolvedValue(matchingPage)
+        const page = await mountOwnerAudit()
+        await click(await waitForButton(page.container, 'pages.auditLogs.pagination.next'))
+        await waitForCondition(() => fetchAuditEvents.mock.calls.length === 3, 'reload first page')
+        expect(fetchAuditEvents.mock.calls.map(([filters]) => filters.page)).toEqual([1, 2, 1])
+        const button = buttonByText(page.container, 'pages.auditLogs.actions.download')
+        await waitForCondition(() => !button.disabled && !page.client.isFetching(), 'recovered')
+        const pending = Promise.withResolvers<typeof matchingPage>()
+        fetchAuditEvents.mockReturnValueOnce(pending.promise)
+        await click(page.container.querySelector('button[aria-label="pages.auditLogs.actions.refresh"]')!)
+        expect(page.client.isFetching()).toBe(1)
+        await click(button)
+        expect(downloadBlob).toHaveBeenCalledOnce()
+        await act(async () => pending.resolve(matchingPage))
+        page.unmount()
+    })
+
+    it('exports admin activity using the applied technical, actor and platform community filters', async () => {
+        mockAdmin()
+        mockSelection('z1')
+        fetchAuditEvents.mockResolvedValue(matchingPage)
+        const page = renderAuditLogs('admin', ['/admin/audit?actor=42&target_id=m1&action_category=metering'])
+        await page.mount()
+        const button = buttonByText(page.container, 'pages.auditLogs.actions.download')
+        await waitForCondition(() => !button.disabled, 'admin matches')
+        await click(button)
+        expect(fetchAuditExport.mock.calls[0][0]).toMatchObject({
+            actor_user: 42, target_id: 'm1', action_category: 'metering', zev: undefined,
+        })
+        const zev = page.container.querySelector<HTMLSelectElement>('select[aria-label="pages.auditLogs.filters.zev"]')!
+        await act(async () => {
+            zev.value = 'z2'
+            zev.dispatchEvent(new Event('change', { bubbles: true }))
+        })
+        await waitForCondition(() => !button.disabled, 'selected community matches')
+        await click(button)
+        expect(fetchAuditExport.mock.calls[1][0]).toMatchObject({ zev: 'z2', actor_user: 42, target_id: 'm1' })
+        await typeValue(filterInput(page.container, 'targetId'), 'pending')
+        expect(button.disabled).toBe(true)
+        page.unmount()
+    })
+
+    it('disables the download with no matches', async () => {
+        const page = await mountOwnerAudit()
+        const button = buttonByText(page.container, 'pages.auditLogs.actions.download')
+        expect(button.disabled).toBe(true)
+        await click(button)
+        expect(fetchAuditExport).not.toHaveBeenCalled()
+        page.unmount()
+    })
+
+    async function startCommunityExport() {
+        fetchAuditEvents.mockResolvedValue(matchingPage)
+        const page = await mountOwnerAudit()
+        const button = buttonByText(page.container, 'pages.auditLogs.actions.download')
+        await waitForCondition(() => !button.disabled, 'matches')
+        await click(button)
+        return { page, button }
+    }
+
+    it.each(['account', 'community', 'applied search'])('blocks duplicate and late downloads on a change of %s', async change => {
+        const pending = Promise.withResolvers<typeof exportFile>()
+        fetchAuditExport.mockReturnValueOnce(pending.promise)
+        const { page, button } = await startCommunityExport()
+        expect(button.disabled).toBe(true)
+        await click(button)
+        expect(fetchAuditExport).toHaveBeenCalledTimes(1)
+        const signal = fetchAuditExport.mock.calls[0][1]
+        if (change === 'applied search') {
+            const input = filterInput(page.container, 'search')
+            await typeValue(input, 'invoice')
+            expect(signal.aborted).toBe(false)
+            await pressEnter(input)
+        } else {
+            if (change === 'account') mockAdmin()
+            else mockSelection('z2')
+            await page.rerender()
+        }
+        expect(signal.aborted).toBe(true)
+        await act(async () => pending.resolve(exportFile))
+        expect(downloadBlob).not.toHaveBeenCalled()
+        page.unmount()
+    })
+
+    it.each([
+        { events: [], message: 'empty' },
+        { events: '<html>', message: 'exportError' },
+    ])('skips the file and shows $message if the export response changes', async ({ events, message }) => {
+        fetchAuditExport.mockResolvedValueOnce({ ...exportFile, events })
+        const { page } = await startCommunityExport()
+        expect(downloadBlob).not.toHaveBeenCalled()
+        expect(page.container.querySelector('[role="alert"]')?.textContent).toContain(`pages.auditLogs.${message}`)
+        page.unmount()
+    })
+
+    it('keeps the log visible on a limit error and clears the error with new filters', async () => {
+        fetchAuditExport.mockRejectedValueOnce({
+            isAxiosError: true,
+            response: { status: 422, data: { code: 'audit_export_limit_exceeded', detail: 'Limit', params: { limit: 5000 } } },
+        })
+        const { page } = await startCommunityExport()
+        expect(page.container.querySelector('[role="alert"]')?.textContent).toContain('apiErrors.auditExportLimit')
+        expect(page.container.querySelector('.audit-event-row')).not.toBeNull()
+        expect(downloadBlob).not.toHaveBeenCalled()
+        await typeValue(filterInput(page.container, 'search'), 'invoice')
+        expect(page.container.textContent).not.toContain('apiErrors.auditExportLimit')
+        page.unmount()
     })
 
     it.each([

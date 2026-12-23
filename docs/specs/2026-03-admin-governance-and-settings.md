@@ -440,7 +440,7 @@ The admin console is organized into four hubs with routed sections; legacy URLs 
 | `/admin/zevs` | `AdminOverviewHubPage tab="zevs"` | ZEV list (embedded `ZevListPage`; “Missing or invalid IBAN” issue text (`IssueText`, no capsule) when `bank_iban` is missing or invalid — IBAN status only, not overall setup or period readiness) |
 | `/admin/invoices` | `AdminOverviewHubPage tab="invoices"` | All invoices (embedded `AdminInvoicesContent`) |
 | `/admin/dynamic-sources` | `AdminOverviewHubPage tab="dynamic-sources"` | Global dynamic price-source health and operations (`AdminDynamicSourcesPanel`; see the dynamic-tariff spec §10) |
-| `/admin/audit` | `AdminOverviewHubPage tab="audit"` | Platform audit log (embedded `AuditLogsPage scope="admin"`) |
+| `/admin/audit` | `AdminOverviewHubPage tab="audit"` | Platform audit log with filtered JSON export (embedded `AuditLogsPage scope="admin"`) |
 | `/admin/health` | `AdminOverviewHubPage tab="health"` | System health (`AdminSystemHealthPanel`, see §9.3a) |
 | `/admin/accounts` | `AdminAccountsHubPage` | Accounts hub (default tab `users`) |
 | `/admin/accounts/users` · `/admin/accounts/api-keys` | `AdminAccountsHubPage tab=…` | Embedded `AdminAccountsPage` / `AdminApiKeysPage` |
@@ -677,7 +677,8 @@ Every validated control carries a `data-zev-field` anchor for focus jumps.
   document).
 - **Audit log** (`audit`): embedded `AuditLogsPage scope="owner"`, locked to
   the selected ZEV; no platform-wide log. One filter row (search, category,
-  actor, status, date range); see `2026-05-audit-log-and-operational-traceability.md` §7.1.
+  actor, status, date range) and a filtered JSON download.
+  See `2026-05-audit-log-and-operational-traceability.md` §7.1.
 - **Export / transfer** (`export`): a "Transfer archive" card that opens `ZevExportModal` for the
   selected ZEV, and a card that deactivates the ZEV (quiet destructive action, `ConfirmDialog`; only an
   admin can reactivate, which the card and the confirmation say with one composed sentence).

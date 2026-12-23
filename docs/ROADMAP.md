@@ -177,7 +177,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Audit read-only API (paginated list + detail, global for admins and scoped for ZEV managers and viewers) | `shipped` | — | — |
 | Audit list filters (actor, ZEV, category, action type, target type/id, status, date range, text search) | `shipped` | — | — |
 | Frontend audit log (global and community scope, localized paginated event list, filters, and detail pane with diffs) | `shipped` | — | — |
-| Audit log export (CSV or JSON) for a filtered time range | `idea` | `medium` | Useful for compliance reviews and incident hand-off |
+| Audit log export (JSON) for a filtered time range | `in-progress` | `medium` | [Spec](specs/2026-05-audit-log-and-operational-traceability.md#57-filtered-json-export) · All matching pages, up to 5,000 events |
 | Participant-scoped audit view (show own actions to participant role) | `deferred` | — | Explicitly deferred to v2 in spec |
 | Configurable retention / automated archival job | `idea` | `low` | Retention of the `AuditEvent` rows themselves is not implemented; the IP/user-agent slice is, see the privacy sweep below |
 | Privacy retention sweep — audit IP/user agent, invoice email recipients and spent one-time tokens, daily or via `openzev_privacy_sweep` | `shipped` | — | [spec](specs/2026-10-privacy-retention-sweep.md), #795 |
