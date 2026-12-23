@@ -105,7 +105,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 |---|---|---|---|
 | `MeterReading` model with kWh, direction, resolution, import source, batch UUID | `shipped` | — | [spec](specs/2026-03-metering-import-and-quality.md) |
 | CSV / Excel import with two format profiles and configurable column mapping | `shipped` | — | [spec](specs/2026-03-metering-import-and-quality.md) |
-| Manual SDAT-CH E66 v1.6 import (15-minute active energy, replacement deliveries, and held observations) | `shipped` | — | [spec](specs/2026-03-metering-import-and-quality.md) |
+| Manual SDAT-CH E66 1p6 and 2p0 import (15-minute active energy, replacement deliveries, and held observations) | `shipped` | — | [spec](specs/2026-03-metering-import-and-quality.md) |
 | Preview / dry-run workflow for CSV imports | `shipped` | — | [spec](specs/2026-03-metering-import-and-quality.md) |
 | Skip-existing and overwrite write modes | `shipped` | — | — |
 | Import protocol with row counts, errors, and reading changes | `shipped` | — | Shows old and new kWh per changed interval and localized SDAT diagnostics. [release notes 1.32.0](release-notes/1.32.0.md) |

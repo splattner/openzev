@@ -72,6 +72,8 @@ export const SDAT_ISSUE_PARAM_ORDER = [
     'block_id',
     'other_block_id',
     'element',
+    'sender_role',
+    'business_sector',
     'document_type',
     'status',
     'creation',

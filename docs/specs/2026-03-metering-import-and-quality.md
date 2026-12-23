@@ -415,13 +415,36 @@ the target ZEV; preview uses the same ZEV-scoped lookup. CSV uses canonical prim
 
 ### 4.2 SDAT-CH (ebIX XML) importer
 
-Parses the Swiss SDAT-CH `ValidatedMeteredData` (E66) format delivered by
-VNBs (SDAT-CH 2025: [metering processes V2](https://www.strom.ch/system/files/media/documents/20251204-be-standardisierter-datenaustausch-ch-messdatenaustauschprozesse.pdf),
-[fundamentals](https://www.strom.ch/de/media/13633/download); reference schemas and
-examples in the [official archive](https://www.strom.ch/de/media/13704/download)).
-Reference checked 2026-10-19: *SDAT-CH Messdatenaustauschprozesse*, 2025 V2 (1 November 2025), and *Anhang 3/4*, 4 December 2025.
-The pinned E66 1.6 schema fixes an explicit Resolution at 15/MIN. Annex 4 §10.1 permits omission for volumes between readings. OpenZEV rejects such volumes because they have no declared interval.
-The pinned XSD and Annex 3 use reactive products `8716867000139`/`8716867000146`; the process diagrams also print `8716867000039`/`8716867000046`, which the pinned XSD rejects. Vendor bytes remain unchanged.
+VSE adopted SDAT-CH 2026 on 3 December 2026. The exchange dates come
+from *Grundlagen* §1.5 and *Anhang 4* §4 (pp. 10–12). Both profiles remain
+available for manual imports, including historical readings and corrections.
+
+| Edition | E66 schema | Root in `http://www.strom.ch` | Exchange dates |
+|---|---|---|---|
+| SDAT-CH 2025 | `ValidatedMeteredData_1p6.xsd` | `ValidatedMeteredData_16` | 24 March 2026 through 12 April 2027 |
+| SDAT-CH 2026 | `ValidatedMeteredData_2p0.xsd` | `ValidatedMeteredData` | From 13 April 2027 |
+
+**Checks for both editions**
+
+- Both use `HeaderVersion=1.0`, `VersionID=2007B` and the same reading paths.
+  The namespace prefix is arbitrary. Require an explicit 15/MIN resolution.
+  For reactive quadrants the XSDs accept `8716867000139`/`8716867000146`
+  and reject the process diagrams' `8716867000039`/`8716867000046`.
+- OpenZEV accepts electricity (sector `23`) and the 1p6 sender roles
+  `MDR`, `ASP`, `DEC`. The 2p0 XSD admits additional senders.
+  The customer process still shows `MDR` and retains the sender's EIC
+  through the national platform (2026 processes §§1.2.2, 1.4.4).
+- Require 1–35 characters after trimming each instance and block `DocumentID`,
+  including excluded blocks. Preserve case and underscores as in the examples.
+  This importer limit follows Grundlagen §4.8 and Annex 3 §3.20, even though
+  §3.20 gives the XSD precedence and the 2p0 common ID type has no length facet.
+- Historical 1p6 files with blank IDs, sector `27` (gas) or a DTD now
+  reject the whole delivery. The same XML hardening applies to both (§4.4).
+
+**2p0 differences.** The new common types and code lists require a separate
+schema bundle. UTC timestamps now use a string pattern, so calendar errors
+can reach semantic validation. `Feature` now has empty content. Its presence
+still disqualifies an active observation from billing (§4.2 step 12).
 
 Only E66 is accepted:
 `AggregatedMeteredData` (E31), `ImbalanceData` and any other root are
@@ -433,8 +456,10 @@ roles are deferred):
 
 | Aspect | Supported (writes billing data) | Held / rejected outcome |
 |---|---|---|
-| Message/root | E66 `ValidatedMeteredData_16`, namespace `http://www.strom.ch`, XSD-valid | Other roots → `unsupported_root`; other `ValidatedMeteredData_*` versions → `unsupported_schema_version`; schema-invalid → `schema_invalid` |
+| Message/root | E66 1p6 or 2p0 with the exact root and namespace above, XSD-valid | Other roots → `unsupported_root`; other `ValidatedMeteredData_*` versions → `unsupported_schema_version`; schema-invalid → `schema_invalid` |
 | Header | `DocumentType` E66; `Status` 9 original / 5 replacement; `Creation` with explicit zone; reason `E88`/`C38` | Other types → `unsupported_document_type`; `Status` 1 → `cancellation_rejected`, other `Status` values → `unsupported_status`; missing/invalid `Creation` → `missing_creation`/`invalid_creation`; missing reason → `missing_reason`; other reasons (incl. `C40`, `C23`) → `unsupported_reason`; missing header structure → `invalid_header` |
+| Sender and sector | MDR, ASP or DEC and electricity (`23`) | `invalid_header` with `element` and either `unsupported_sender_role` or `unsupported_sector` as `detail_code` |
+| Instance and block IDs | 1–35 characters after trimming | `invalid_document_id` with `element` and `xml_line` |
 | Product/unit | Active energy `8716867000030` in `KWH` | Other unit → `unsupported_unit` (rejects file); reactive `…047` → `reactive_excluded` skip; LEG `…123/…124` → `leg_excluded` skip; unknown product → `unknown_product` |
 | Direction | `ConsumptionMeteringPoint` → IN, `ProductionMeteringPoint` → OUT | `ExchangeMeteringPoint` → `exchange_excluded` skip |
 | Interval | 15/MIN, UTC-aligned, whole slot count, complete positions `1..n` | Missing/unaligned Interval or Resolution → `missing_interval`/`invalid_interval`/`unaligned_interval`/`missing_resolution`; missing/duplicate/conflicting/out-of-range positions → `missing_position`/`duplicate_position`/`conflicting_position`/`invalid_position` (rejects file) |
@@ -449,7 +474,7 @@ roles are deferred):
 
 **XSD-gate precedence.** Except for the Status-1 pre-check in step 3, the
 schema gate runs before the header and per-block semantic checks, so a value
-the 1.6 XSD already constrains is reported as `schema_invalid` rather than by
+the selected XSD already constrains is reported as `schema_invalid` rather than by
 the specific code named above:
 `Resolution` is fixed at `15`/`MIN` (so `unsupported_resolution` is a
 defensive handler, unreachable for schema-valid input), `Condition` is
@@ -461,12 +486,14 @@ are schema-invalid (so `naive_timestamp` is defensive). Tests pin this
 named codes remain a catalogue and would guard a future schema change.
 `missing_interval` and `missing_resolution` stay reachable because those
 elements are optional in the schema.
+Missing required IDs fail with `schema_invalid` in both editions. The 1p6
+XSD also checks the raw 35-character maximum before trimming, so overlong
+1p6 IDs fail there. The 2p0 importer checks length after trimming.
 Required header structure, reason and Creation and fixed document type/status
 also normally fail at the schema gate (`schema_invalid`), before
 `invalid_header`, `missing_reason`, `missing_creation`,
-`unsupported_document_type` or `unsupported_status`. A malformed Creation
-normally does too; `invalid_creation` still guards schema-valid timestamps
-outside Python's representable range. The deliberate pre-schema cancellation
+`unsupported_document_type` or `unsupported_status`. A malformed Creation can pass the 2p0
+string pattern and still fail with `invalid_creation`. The deliberate pre-schema cancellation
 check remains a named `cancellation_rejected` outcome.
 
 **Cancellation policy (#956).** The manual E66 E88/C38 importer rejects
@@ -480,20 +507,17 @@ unchanged. No billing period is blocked and rejected `Creation` timestamps
 cannot supersede later valid imports. Corrections use `Status=5`, new message
 IDs and a newer `Creation`; originals (`9`) retain skip-existing behavior.
 
-The applicable edition is SDAT-CH 2025, E66 1p6, effective 24 March 2026
-(*Grundlagen* §1.5(1), *Anhang 4* §4; 1p5 expired 23 March).
-The pinned `ValidatedMeteredData_CoreComponents_1p6.xsd`,
-`InstanceDocumentType/Status`, restricts `rsm:DocumentFunctionCodeType` to
-patterns `9` and `5`. *Messdatenaustauschprozesse* §1.2(1)–(2) defines
-corrections as new replacement messages; *Anhang 2* §2(1) directs metering
+Both pinned E66 core schemas restrict `InstanceDocument/Status` to
+`9` and `5` (inline in 1p6, named type `rsm:Status` in 2p0).
+*Messdatenaustauschprozesse* (2025 §1.2, 2026 §1.2.5) specifies
+new replacement messages for corrections. *Anhang 2* §2(1) directs metering
 errors to updates and limits cancellation rules to switching processes.
-Its §4.2 cancellation target, `ReferenceToOriginalDocumentID`, is absent from
-E66; `ReferenceToRequestingDocumentID` is not a cancellation target.
+Its §4.2 cancellation target `ReferenceToOriginalDocumentID` is absent
+from E66. The optional `ReferenceToRequestingDocumentID` refers to a request.
 
-*Anhang 3* §3.1 explains that generic diagrams show maximum type definitions,
-subject to process-specific restrictions. Its generic E66 diagram includes
-`1`; process 1.4.4, Abbildung 7 (p. 19/59), shows `…`, `5`, `9`, not an
-exhaustive code list. The pinned XSD establishes the supported restriction.
+The generic E66 diagram in *Anhang 3* (Abbildung 8) includes `1`.
+Process §1.4.4 (Abbildung 7) illustrates `5` and `9`. The two E66 XSDs
+determine which codes validate.
 
 A future cancellation extension requires a documented partner profile and
 sample, a schema admitting it, defined target/scope and ordering rules, and
@@ -501,29 +525,29 @@ an agreed invoice response. No such profile is currently established;
 [LEG settlement](2026-06-leg-billing-model.md#43-settlement-data-new) remains
 separate, blocked design work.
 
-Sources checked 2026-10-22; hashes identify the editions used:
+Sources checked on 22 October 2026 (2025 edition) and 23 December 2026
+(2026 edition). VSE reuses the media URLs. Match the SHA-256 before use.
 
 | Source / edition | Exact evidence | SHA-256 |
 |---|---|---|
+| [Grundlagen und Definitionen, 2026](https://www.strom.ch/de/media/13633/download) | §1.5, §4.8, §4.10 | `46cc0a1e9633e7c74511d2a5fb5a053929813b62596adf3c5680aa97d6f116b7` |
+| [Messdatenaustauschprozesse, 2026](https://www.strom.ch/de/media/13628/download) | §1.2.4–5, §1.4.4 / Abbildung 7 | `77a305f558f58030f7e0106b15e0605bbac18e4b776f91c12bf20c0fefa90257` |
+| [Anhang 3, 2026](https://www.strom.ch/de/media/13636/download) | §3.9, §3.20 | `013a9755d05abb9b7b9909f0a5d197a8f39fb54d6684de28e2b42ee20d9fa211` |
+| [Anhang 4, 2026](https://www.strom.ch/de/media/13631/download) | §3.1, §4, §5 | `a81c6f66714da536e17c383e9eb42898d413b77f54b099901548901d5cbbe93f` |
+| [Beispieldateien, SDAT-CH 2026 archive](https://www.strom.ch/de/media/13704/download) | E66 2p0 and §1.4.4 | `e85527f6fbb22767ec424d4c3ea330d9a5bcbf2f789a18c16c25668c9f3c29b0` |
 | [Grundlagen und Definitionen, 2025 / 4 December 2025](https://www.strom.ch/system/files/media/documents/20251204-be-standardisierter-datenaustausch-ch-grundlagen-und-definitionen.pdf) | §1.5(1), §4.4(1) | `88beaac3f5174c0d01d53ee8fa283f3db035f876712f0115d21e917a706e8f7e` |
 | [Messdatenaustauschprozesse, 2025 V2 / 1 November 2025](https://www.strom.ch/system/files/media/documents/20251204-be-standardisierter-datenaustausch-ch-messdatenaustauschprozesse.pdf) | §1.2(1)–(2), §1.4.4 / Abbildung 7 | `8e25fdda790610ab0131a3dad232413f11800a71469df204380fb2ec98d06035` |
 | [Anhang 2, July 2010 edition](https://www.strom.ch/sites/default/files/media/documents/20181024-be-standardisierter-datenaustausch-ch-anhang2-annullierung-prozessabbruch.pdf) | §2(1), §4.1–§4.2 | `ecf7a61bc583e5758de1d763147aa41ddcd5b52ad6f334ac5425cb082c0f477a` |
 | [Anhang 3, 2025 / 4 December 2025](https://www.strom.ch/system/files/media/documents/20251204-be-standardisierter-datenaustausch-ch-anhang3-core-components.pdf) | §3.1, Abbildung 8, §5.10 (generic definitions) | `c6aa6ce970b4cc9150340069fd673a6f812413c240aab17659a467df969782ea` |
 | [Anhang 4, 2025 / 4 December 2025](https://www.strom.ch/system/files/media/documents/20251204-be-standardisierter-datenaustausch-ch-anhang4-xml-schemas.pdf) | §4, validity of E66 1p6 | `14e9f8a395d14ed5b533c050c959de15d1bc24b206bdef220c610946d26d8179` |
-| [Beispieldateien, SDAT-CH 2025 archive](https://www.strom.ch/de/media/13704/download) | `ValidatedMeteredData_1p6.xsd` and its core type above | `7d715163f1ab7cb2f0e0e5d9d3b8ddb9dc6a4a7786edda459b70eb4492019a3f` |
+| Beispieldateien, SDAT-CH 2025 (historical archive, download replaced) | `ValidatedMeteredData_1p6.xsd` and its core type above | `7d715163f1ab7cb2f0e0e5d9d3b8ddb9dc6a4a7786edda459b70eb4492019a3f` |
 
-The self-authored schema example is executable in
-[`StrictHeaderTests.test_derived_e66_schema_permits_original_and_replace_but_not_cancellation`](../../backend/metering/test_import_sdatch_strict.py):
-the same synthetic delivery validates with `9`/`5` and fails with `1`.
-
-Conformance corpus: `backend/metering/test_fixtures/sdatch/e66_1_4_4_customer.xml`
-is an unmodified copy of the official VSE 1_4_4 customer/producer example
-(source archive `https://www.strom.ch/de/media/13704/download`,
-SHA-256 `02db4e971439d04ec9165162d2aa73202e0088ac8fb29da76fa8e91eb166558a`):
-190 billable active readings, 2 held active readings, 192 intentionally
-skipped reactive observations, with billable sums 14,060.102 kWh IN and
-33,060.302 kWh OUT over canonical interval-start timestamps
-2025-06-02 22:00Z–2025-06-03 21:45Z.
+**Customer examples (§1.4.4).** Import into separate equivalent ZEVs because
+the IDs and Creation match. Only the root and schema hint differ. Both yield
+384 observations, 190 billable (188 measured, 2 estimated), 2 temporary held
+(400 kWh), 192 reactive excluded and zero overwrites. Billable totals are
+14,060.102 kWh IN and 33,060.302 kWh OUT. The [acceptance tests](../../backend/metering/test_import_sdatch_strict.py)
+pin both example hashes and reconstruct 2p0 in memory from the 1p6 fixture.
 
 **Required parameter:** `zev_id` (explicit ZEV selection in request body).
 
@@ -539,19 +563,18 @@ is a named rejection before any observation write:
 
 1. Parse XML via `lxml.etree` (hardened parser: no entities/DTD/network).
    Malformed XML → rejected log, `malformed_xml`.
-2. Root gate: the root must be exactly `ValidatedMeteredData_16` in namespace
-   `http://www.strom.ch`. `AggregatedMeteredData` (E31), `ImbalanceData` and
-   any other root are loud `unsupported_root` rejections with zero rows;
-   other `ValidatedMeteredData_*` versions are `unsupported_schema_version`
-   rejections — there is no structural fallback. Grid sums never land on a
-   metering point.
-3. Load the schema, then reject `Status=1` as `cancellation_rejected` before
-   validation. Every accepted file validates against the vendored
-   `backend/metering/importers/sdat_xsd/` bundle (54 files, offline);
-   schema-invalid files are rejected up front (`schema_invalid`). A local XML
-   resolver normalizes the incompatible prohibited attribute in the core schema
-   in memory; all vendored files stay pristine. A thread lock protects cached
-   compilation; there are no temporary schema copies.
+2. Match the exact root QName from the edition table. Wrong namespace,
+   E31 aggregates, imbalance data and unrelated roots → `unsupported_root`.
+   Unknown `ValidatedMeteredData_*` versions → `unsupported_schema_version`.
+   Ignore the filename, `xsi:schemaLocation`, header version and dates for
+   selection. The filename suffix only selects gzip decompression.
+3. Reject `Status=1` as `cancellation_rejected` before validation. Compile
+   only the selected [offline bundle](../../backend/metering/importers/sdat_xsd/README.md).
+   Decode local file URIs for lookup within that edition and map the three exact
+   eCH URLs locally for 2p0. Never fetch or try another schema. Cache only
+   successful compilations and isolate validation diagnostics per delivery.
+   Return `validation_unavailable` on infrastructure failures and
+   `schema_invalid` for invalid instances.
 4. Header: `DocumentType` must be exactly E66 (`unsupported_document_type`
    otherwise); `Status` `5` means replace (upsert), `9` means original
    (skip-existing), anything else is rejected. `Creation` is mandatory and
@@ -562,17 +585,17 @@ is a named rejection before any observation write:
    unsupported profile (`unsupported_reason`): `C40` LEG settlement, `C23`
    queries, `E44`/`E89`/`E0D`/`C12`/`C37`/`C87`/`C89` — E66 root alone never
    implies support.
-5. Classify Exchange points and reactive/LEG products first: these are reported
-   exclusions, even when they omit optional billing interval/resolution fields.
+5. Check each block ID before classifying exchange points and reactive/LEG
+   products. Report these as exclusions even if they omit optional billing
+   interval/resolution fields.
    Supported blocks must lie entirely within the header's non-empty UTC
    `ReportPeriod` (`invalid_report_period` / `outside_report_period`).
    Per supported `MeteringData` block: `Interval` (`StartDateTime`/`EndDateTime`, UTC
    `…Z`) must exist, be aligned to the 15-minute grid and span a whole
    number of 15-minute slots (`missing_interval`/`invalid_interval`/
    `unaligned_interval` otherwise). `Resolution` must be exactly `15`/`MIN`
-   (`missing_resolution`/`unsupported_resolution`); the 1.6 XSD already fixes
-   this, so hourly data cannot enter through a fallback and is not normative
-   1.6.
+   (`missing_resolution`/`unsupported_resolution`). Both schemas fix the
+   value and unit when present.
 6. Metering point: `ConsumptionMeteringPoint` → `in`,
    `ProductionMeteringPoint` → `out` (direction lives in the element name,
    never in a tag). The observed `VSENationalID` resolves through the
@@ -628,8 +651,8 @@ is a named rejection before any observation write:
     `READING_UPDATE_FIELDS`, preserving stored identity and `created_at`.
     Every batch stays inside the same file transaction and billing lock;
     a later failure rolls back all earlier batches and invoice impacts.
-    Freshness compares only `Creation` — arrival order
-    never wins. Originals (`Status=9`) never overwrite: they create or skip.
+    Freshness compares only `Creation` across both editions.
+    The schema version never changes slot identity or precedence. Originals (`Status=9`) never overwrite: they create or skip.
     A newer original on an occupied slot counts as `original_existing`, with
     `original_exists` guidance on both mixed accepted and unchanged outcomes, rather than pretending the
     quantity matched a replay. Unexpected integrity failures are infrastructure errors, not protected-source overlaps.
@@ -651,7 +674,9 @@ is a named rejection before any observation write:
     billing data. Originals skip existing held rows as well as existing billable rows. Only newer replacements update held rows; updates count as `held`
     and additionally as `quarantine_overwritten` (replacement protection
     evidence for deletion/archives).
-Tariff-band `Observation/Feature` values E10/E11/E12 reject the whole file with `unsupported_feature`; they are not interval totals.
+    Any `Observation/Feature` in a supported block rejects the file with
+    `unsupported_feature`. Include `feature` for a 1p6 tariff band
+    (E10/E11/E12) and omit it for an empty 2p0 element.
 13. Result contract: `result_status` is `accepted` (billable writes),
     `held` (only quarantine writes), `unchanged` (valid file, no writes) or
     `rejected`. `result_counts` carries the typed accounting, `issues` the
@@ -852,9 +877,16 @@ All import paths enforce app-level and nginx-level limits; the parser is pinned 
 
 **SDAT-CH XML parser (pinned):**
 ```python
-parser = etree.XMLParser(resolve_entities=False, load_dtd=False, no_network=True, huge_tree=False)
-tree = etree.parse(file, parser)
+parser = etree.XMLParser(
+    resolve_entities=False, load_dtd=False, no_network=True, huge_tree=False,
+    remove_comments=True, remove_pis=True,
+)
+root = etree.fromstring(raw, parser)
 ```
+Reject any document type declaration as `malformed_xml`. Strip comments and
+processing instructions and join adjacent text before reading values
+(e.g. `2<!-- note -->.25` means `2.25`).
+
 On lxml 6.1.1 the default is `resolve_entities='internal'` with a libxml2 amplification ceiling (~100x, `huge_tree=False`), so Billion Laughs does not reach GB-scale — explicit flags pin behaviour against future `huge_tree=True` drift. See `backend/metering/importers/sdatch_importer.py`. An oversized SDAT file is reported as an ImportLog error (HTTP 201) — the SDAT importer always reports through its log — unlike CSV, whose oversize files return HTTP 400.
 
 **CSV / Excel streaming and caps (`backend/metering/importers/csv_importer.py`):**
@@ -1751,9 +1783,8 @@ window one day early and drop the assignment holding it.
 - Timezone-aware timestamps → converted to UTC.
 - Naive CSV/Excel timestamps → wall-clock time in the import's
   `timestamp_timezone` (default Europe/Zurich), §4.1.1.
-- Current SDAT-CH E66 timestamps must use `Z`, as required by the vendored
-  XSD. The timestamp helper also supports offsets and Zurich wall-clock
-  values, but the schema gate rejects those in uploaded E66 documents.
+- Both SDAT-CH E66 schemas require UTC with a trailing `Z`. The standalone
+  timestamp helper also accepts explicit offsets and rejects naive values.
 
 **Legacy data:** readings imported from offset-less files before ADR 0026 are
 stored as "Swiss wall clock labelled UTC". `python manage.py reanchor_readings`
@@ -1919,18 +1950,19 @@ for its stable code (`pages.imports.issues.<code>`) plus structured params
 (meter/block/position/document/delivery/counts). Optional `detail_code` selects
 a more specific translation (`pages.imports.issueDetails.<detail_code>`);
 unknown subtypes fall back to the general code translation. Translations include the
-supported status, reason, unit and resolution requirements. Unknown codes use
+supported E66 editions, document ID length, status, reason, unit and resolution requirements. Unknown codes use
 a translated fallback naming the code. Original `issue.message` diagnostics
 remain in the API log and are neither rendered nor parsed into state. Older
 logs without structured details show the general translated finding.
 Logs without `result_status`
 (CSV/legacy) keep the row-totals/notes/skipped-reasons rendering.
 
-New diagnostics retain values previously present only in prose as optional
-JSON fields (no model migration; existing codes and original messages remain unchanged):
+The protocol shows optional structured diagnostics from the log JSON.
 
 - Header/root: `element`, `document_type`, `status`, `creation`, `root_element`, `namespace`.
-- XML/parser/schema: `xml_line`, `xml_column`, `xml_path`, `xml_error_type`, copied from lxml's last error when available; the last field is a machine code, not prose.
+  The role and sector details include the supplied `sender_role` or
+  `business_sector` with a translated label in all four languages.
+- XML/parser/schema: `xml_line`, `xml_column`, `xml_path`, `xml_error_type`, from lxml’s last error when available. The document ID check uses the element’s source line.
 - Interval/resolution/positions: `interval_start`, `interval_end`, `resolution`, `resolution_unit`, `expected_positions`, `missing_count`. The `missing` array remains capped at 50; `missing_count` retains the total.
 - Energy/limits/conflicts: `volume`, `volume_limit`, `condition`, `meter_type`, `other_block_id`, `size_bytes`, `limit_bytes`, alongside existing block/source identifiers. Volume strings preserve the supplied decimal representation; incoming conflict `creation` is an ISO timestamp.
 
@@ -2020,7 +2052,7 @@ preview or quarantine dashboard.
   must be explicitly opted into.
 - **Error isolation:** malformed rows in CSV generate per-row errors without
   aborting the remaining rows.  Malformed XML in SDAT-CH generates a
-  top-level error and returns an empty import log.
+  rejected import log with `malformed_xml` and zero writes.
 
 ---
 
@@ -2028,6 +2060,9 @@ preview or quarantine dashboard.
 
 - New import parsing rules should be backward-compatible with existing file
   formats or gated behind a new `format_profile` value.
+- Reverting 2p0 support stops new 2p0 imports. Existing billable and held
+  rows, provenance, import logs and invoice impacts remain. Both editions
+  use the same storage and correction ordering, with no migration.
 - Removing an unprotected import deletes its currently linked readings through the import-log endpoints. Protected overwrite imports cannot be deleted; previous values have no stored version and cannot be rolled back.
 - Import logs are never automatically deleted; they serve as permanent audit
   records.
@@ -2118,7 +2153,7 @@ day/hour/month chart buckets:
 | `test_managers_can_read_assignment_gaps` | 10 | Admin/owner access does not depend on assignments |
 | `test_owner_cannot_read_another_zevs_meter` | 5 | Owner tenant isolation remains enforced |
 
-### Backend (`metering/test_import_limits.py`, `metering/test_import_sdatch.py`)
+### Backend (`metering/test_import_limits.py`, `metering/test_import_sdatch.py`, `metering/test_import_sdatch_strict.py`)
 
 `metering/test_import_sdatch_strict.py::BatchedPersistenceTests` covers billable
 and held updates, promotion deletions across batches, distinct stored values,
@@ -2135,7 +2170,10 @@ rollback after promotion deletions and invoice-impact creation.
 | `SdatchLimitTests` | §4.4: SDAT-CH file over the size cap produces an ImportLog error without parsing; the per-row error list is capped at 50 with a truncation sentinel during the parse loop |
 | `SdatchImportTests` (ZEV validation) | §4.2/5.6: SDAT-CH import rejects missing `zev_id` (400), malformed UUID (400), and unknown ZEV (404); foreign-owned ZEV → 403; disabled ZEV for its owner → 400; admins can import into disabled ZEVs |
 | `SdatchImportTests.test_cancellation_is_rejected` | §4.2: older/equal/newer cancellations with listed data or header-only scope preserve all billable and held row fields; a replacement newer than the seed but older than the rejected cancellation still imports |
-| `StrictHeaderTests.test_derived_e66_schema_permits_original_and_replace_but_not_cancellation` | §4.2: the same self-authored message validates directly against E66 1p6 with Status 9/5 and fails with Status 1, independently of the importer's pre-check |
+| `StrictHeaderTests.test_derived_e66_schema_permits_original_and_replace_but_not_cancellation` | §4.2: the same self-authored message validates directly against both E66 schemas with Status 9/5 and fails with Status 1, independently of the importer's pre-check |
+| `OfficialCustomerAcceptanceTests` and `OfficialCustomer2p0AcceptanceTests` | §4.2: independent uploads, quality, timestamps, energy totals and provenance for both §1.4.4 examples |
+| `OfflineSchemaTests` (`metering/test_sdat_schema.py`) | §4.2: concurrent first use, diagnostics, isolated dependencies and directory names with URI special characters |
+| `E66EditionTests` | §4.2: both editions’ ID limits, XML hardening, sender and sector checks, 2p0 XML/gzip, misleading or absent schema hints, quality and position mapping, 92/100 slots, cross-edition replay, conflict, replacement and promotion, invoice impact, schema unavailability and atomic rejection |
 
 ### Backend (`metering/test_generate_metering_data.py`)
 

@@ -80,6 +80,21 @@ describe.each(Object.keys(locales) as Array<keyof typeof locales>)('SDAT protoco
         expect(await render(language, issues.map(issue => ({ ...issue, message: 'Completely reworded backend prose.' })))).toBe(text)
     })
 
+    it('explains rejected E66 headers and shows the supplied role and sector', async () => {
+        const text = await render(language, [
+            { code: 'invalid_header', detail_code: 'unsupported_sender_role', severity: 'error', message: raw, sender_role: 'DHO' },
+            { code: 'invalid_header', detail_code: 'unsupported_sector', severity: 'error', message: raw, business_sector: '27' },
+        ])
+        const { issueDetails, protocol } = locales[language].pages.imports
+        expect(text).toContain(issueDetails.unsupported_sender_role)
+        expect(text).toContain(protocol.issueParam.sender_role)
+        expect(text).toContain('DHO')
+        expect(text).toContain(issueDetails.unsupported_sector)
+        expect(text).toContain(protocol.issueParam.business_sector)
+        expect(text).toContain('27')
+        expect(text).not.toContain(raw)
+    })
+
     it('keeps diagnostic values and locations with translated detail and fallback messages', async () => {
         const text = await render(language, [
             { code: 'invalid_volume', detail_code: 'negative_volume', severity: 'error', message: 'Negative volume -1.2345.', volume: '-1.2345', position: 19 },

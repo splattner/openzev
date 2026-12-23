@@ -199,8 +199,8 @@ acknowledgements/error responses, LEG settlement and other market roles
 1. Go to **Metering → Import history** and click **New Import**
 2. Choose the **SDAT-CH (ebIX XML)** format
 3. Upload your SDAT-CH file, or several at once (one import per file)
-4. OpenZEV automatically parses metering point IDs, timestamps (with the
-   offset the file carries) and values (kWh)
+4. OpenZEV reads the metering point IDs, UTC timestamps
+   (ending in `Z`) and values (kWh)
 5. There is no preview: the import runs immediately, and the import protocol
    opens automatically if any rows were skipped or failed. With several files
    they are imported one after another; if some fail, the others stay
@@ -208,15 +208,27 @@ acknowledgements/error responses, LEG settlement and other market roles
 
 ### Supported profile
 
+OpenZEV recognises both E66 editions. The
+[VSE exchange dates](https://www.strom.ch/de/media/13631/download) are
+24 March 2026 through 12 April 2027 for **SDAT-CH 2025 (1p6)** and
+from 13 April 2027 for **SDAT-CH 2026 (2p0)**. You can still import
+historical readings and corrections in either format after the changeover.
+
 | Aspect | Supported | Excluded / deferred |
 | --- | --- | --- |
-| Message | E66 `ValidatedMeteredData`, schema `ValidatedMeteredData_16` | E31 aggregates, acknowledgements, error reports, other roots |
+| Message | E66 original (`9`) or replacement (`5`) | Cancellations (`1`), E31 aggregates, acknowledgements, error reports, other roots |
+| Sender and sector | MDR, ASP or DEC sending electricity data (`23`) | Other sender roles or sectors |
 | Business reason | `E88` billing, `C38` information | `C40` community management, queries, switching, master data |
 | Product / unit | Active energy (`8716867000030`) in kWh | Reactive energy, LEG products, other units |
 | Direction | Customer/producer consumption (`IN`) and production (`OUT`) | Grid-interconnection (exchange) points |
 | Resolution | 15-minute intervals | Hourly and other resolutions |
-| Quality | Unflagged and estimated (`56`) values bill; temporary (`21`) values are held | — |
+| Quality | Unflagged and estimated (`56`) E88 values are billable | Temporary (`21`) and all C38 values are held |
 | Transport | Manual file upload (XML, gzip) | Automated exchange, ACK/error messages |
+
+Both editions require a document ID of 1 to 35 characters for the delivery
+and each block. Files with a document type declaration (`DOCTYPE`) are rejected.
+If the protocol reports an invalid ID, sender or sector, ask the grid
+operator for a corrected export.
 
 Unsupported message types, reasons, products and units reject the file;
 reactive-energy, LEG and exchange blocks are reported skips. Automated exchange,
@@ -238,6 +250,8 @@ are intentional skips, reported as notes rather than failures. Separate files
 in a multi-file upload keep independent outcomes.
 
 ### Corrections
+
+Changing the schema version alone has no effect on existing readings.
 
 A replacement delivery (`Status 5`) with a newer `Creation` overwrites the
 billable values it names; an identical repeat is idempotent and changes
