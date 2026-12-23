@@ -27,6 +27,7 @@ from django.utils.text import slugify
 
 from audit.models import AuditActionCategory, AuditEventSource, AuditEventStatus
 from audit.services import record_audit_event
+from config.job_alerts import mark_job_failed
 from config.logging import Event
 
 from . import archive, crypto, retention
@@ -481,23 +482,27 @@ ACTION_VERIFY_FAILED = "backup.verify_failed"
 _VERIFY_GENERIC = "The check could not be completed."
 
 
-def enqueue_backup(job) -> None:
+def enqueue_backup(job) -> bool:
     """Send a queued job to the worker; a broker outage fails the row instead of leaving it queued."""
     try:
         run_backup_job.delay(str(job.pk))
     except Exception:  # noqa: BLE001
         logger.exception(Event.BACKUP_QUEUE_FAILED, extra={"job_id": job.pk})
-        BackupJob.objects.filter(pk=job.pk, status=BackupJobStatus.QUEUED).update(
+        failed = BackupJob.objects.filter(pk=job.pk, status=BackupJobStatus.QUEUED).update(
             status=BackupJobStatus.FAILED, completed_at=timezone.now(),
             error_message="The backup could not be queued. The message broker did not accept it.",
         )
+        if failed:
+            mark_job_failed()
+            return False
+    return True
 
 
 def run_scheduled_backup() -> dict:
     """One whole-instance backup per enabled destination, skipping any that is already busy."""
     from .models import BackupDestination
 
-    queued, skipped = [], []
+    queued, skipped, failed = [], [], []
     for destination in BackupDestination.objects.filter(enabled=True).order_by("name"):
         busy = BackupJob.objects.filter(
             destination=destination, scope=BackupJobScope.INSTANCE,
@@ -509,9 +514,11 @@ def run_scheduled_backup() -> dict:
         job = BackupJob.objects.create(
             scope=BackupJobScope.INSTANCE, trigger=BackupJobTrigger.SCHEDULED, destination=destination,
         )
-        queued.append(destination.name)
-        enqueue_backup(job)
-    return {"queued": queued, "skipped": skipped}
+        if enqueue_backup(job):
+            queued.append(destination.name)
+        else:
+            failed.append(destination.name)
+    return {"queued": queued, "skipped": skipped, "failed": failed}
 
 
 @shared_task
@@ -583,6 +590,8 @@ def execute_verify(job_id, *, source: str = AuditEventSource.CELERY) -> dict | N
     )
     if not published:
         return None
+    if not ok:
+        mark_job_failed()
     try:
         record_audit_event(
             action_category=AuditActionCategory.SYSTEM,

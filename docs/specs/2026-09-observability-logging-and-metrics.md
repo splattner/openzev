@@ -112,6 +112,49 @@ Keep HTTP identity separate. Eager tasks inherit from the caller when
 publication is bypassed. Workers start from the message alone.
 `task_postrun` restores the prior context on success, failure or retry.
 
+### 6.1 Critical job alerts
+
+Only deployment operators set `JOB_FAILURE_ALERT_EMAIL` on every worker to one
+mailbox. Empty disables alerts by default. Workers warn at startup about invalid syntax
+without logging the address or blocking jobs.
+
+For these tasks, `task_postrun` observes terminal exceptions and explicitly
+marked failures on normal return. Ignore retries and ordinary skips. A surviving
+prefork parent also reports child loss and hard timeouts via `task_failure`.
+
+| App | Tasks | Handled failures that also count on normal return |
+|---|---|---|
+| `backups` | `run_backup_job`, `run_restore_job`, `scheduled_backup`, `run_verify_job`, `sweep_backup_artifacts` | Failed scheduling, negative verification, stalled jobs or verification claims, or failed file deletion during expiry or retention |
+| `invoices` | `generate_zev_invoices_task`, `generate_zev_pdfs_task`, `generate_invoice_pdf_task`, `generate_credit_pdf_task`, `send_invoice_email_task` | Unexpected shared or participant calculation errors, isolated PDF failures or bookkeeping failure after successful SMTP |
+| `inbox`, `accounts` | `send_document_email_task`, `send_security_notification` respectively | Document notification gave up after its final attempt |
+| `exports` | `run_export_job`, `sweep_export_jobs` | Stalled export or failed deletion of an expired file |
+| `privacy` | `sweep_personal_data` | None |
+| `tariffs` | `fetch_dynamic_prices`, `refresh_dynamic_tariff_sources` | None |
+| `metering` | `sync_supplementary_source`, `refresh_supplementary_sources` | None |
+
+Exclude restore and export refusals and invoice input errors involving
+allocation, dynamic tariffs, replacement, participants or payment details.
+Tariff refreshes stay quiet if every failure protects already billed prices.
+Malformed intervals and mixed failures alert.
+Alert if shared calculation or all annual statement PDFs fail.
+Skip partial ZIPs and exports with no eligible participants.
+A job's own unexpected failure takes precedence over incidental recovery.
+Otherwise report cleanup failures under the sweep name with the executing task ID,
+even if the new job ends in an expected refusal.
+
+Use a shared cache across workers. Reserve each task name across all communities
+for one minute before publishing. On success extend suppression to 15 minutes
+(24 hours for the four tariff and metering source tasks). Queued alerts do not
+expire with this window. Reserve each task name and log reference for 24 hours
+before one mail attempt, including uncertain SMTP outcomes. Eviction resets limits.
+
+Recheck the address, allowed name and opaque log reference at delivery. Use the
+configured mail backend and only fixed guidance, task name, reference and UTC
+time. Log failures without error text. Delivery failures count as failed alert
+attempts and never retry, alert recursively or change the original job.
+API and CLI errors and whole-worker outages have no direct coverage. Monitor
+workers, cache, broker and mail independently.
+
 ## 7. Private Prometheus exporter (phase 2a)
 
 Run `python manage.py run_metrics_server` in a separate process. Require
@@ -248,6 +291,9 @@ local files directly. Only the instance exporter spawns a collection process.
   See [ADR 0054](../adr/0054-workload-metrics.md).
 
 ## 8. Regression coverage
+
+Alert tests use the local outbox and a prefork worker with isolated Valkey
+keys and file-only mail when `TEST_VALKEY_URL` is set.
 
 `config/test_logging.py` covers projection, error handling and process
 configuration (7 cases), request context, publication and cleanup (6 cases).

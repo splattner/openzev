@@ -2,9 +2,13 @@ import logging
 from logging.config import dictConfig
 import os
 
+from billiard.exceptions import TimeLimitExceeded, WorkerLostError
 from celery import Celery, signals
 from django.conf import settings
+from django.core.exceptions import ValidationError
+from django.core.validators import validate_email
 
+from .job_alerts import queue_job_alert
 from .log_context import LogContext, account_id, code_name, correlation_key, current_context
 from .logging import Event
 from .workload_metrics import record_attempt
@@ -26,6 +30,11 @@ def configure_logging(**kwargs):
 @signals.worker_ready.connect
 def worker_ready(**kwargs):
     logger.info(Event.WORKER_READY)
+    if settings.JOB_FAILURE_ALERT_EMAIL:
+        try:
+            validate_email(settings.JOB_FAILURE_ALERT_EMAIL)
+        except ValidationError:
+            logger.warning(Event.ALERT_RECIPIENT_INVALID)
 
 
 @signals.beat_init.connect
@@ -80,6 +89,25 @@ def bind_task_context(task, task_id, kwargs, **options):
 def count_task_attempt(task, state=None, **kwargs):
     # Failure and retry signals describe the same attempt as task_postrun.
     record_attempt(task, state)
+
+
+@signals.task_postrun.connect
+def alert_failed_job(task, task_id, state=None, retval=None, **kwargs):
+    # Postrun keeps the original exception type (task_failure may replace
+    # non-pickleable exceptions like RestoreRefused with their parent class).
+    # Some tasks retain a failed business outcome and return normally.
+    job = vars(task.request).pop("_failed_job", None)
+    if state == "FAILURE":
+        queue_job_alert(task.name, task_id, retval, handled=job)
+    elif state == "SUCCESS" and job:
+        queue_job_alert(task.name, task_id, handled=job)
+
+
+@signals.task_failure.connect
+def alert_lost_worker(sender, task_id, exception, **kwargs):
+    # A surviving prefork parent can report a child that never reached postrun.
+    if isinstance(exception, (WorkerLostError, TimeLimitExceeded)):
+        queue_job_alert(sender.name, task_id)
 
 
 @signals.task_postrun.connect

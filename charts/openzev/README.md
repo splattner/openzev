@@ -481,6 +481,15 @@ email:
     key: EMAIL_HOST_PASSWORD
 ```
 
+For [operator alerts](../../docs/user-guide/10-email-configuration.md#operator-alerts),
+roll out the address to all workers sharing the same `valkey.cacheUrl`.
+
+```yaml
+worker:
+  extraEnv:
+    JOB_FAILURE_ALERT_EMAIL: operations@example.org
+```
+
 ## Valkey
 
 Valkey is external to this chart (see [Not included](#not-included)). Any

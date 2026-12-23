@@ -593,7 +593,8 @@ replacement rolls back the source invoice cancellation.
 The batch queues `generate_zev_invoices_task`. Its `participant_count`
 counts batch members (§5.5). The worker isolates failures
 per participant and records generated and failed counts and errors in its
-audit event.
+audit event. Unexpected calculation and PDF failures can trigger one
+[operator alert](2026-09-observability-logging-and-metrics.md#61-critical-job-alerts) per batch.
 
 The single-invoice endpoint accepts a named participant outside their current
 membership dates, including for historical corrections. The usual ZEV permissions
@@ -1217,6 +1218,7 @@ Total rendered output is not capped; repeated fields can amplify it.
 
 The task does not check the invoice status; `send-email`, `retry-email` and
 `send-all` check it when they queue (§5.4).
+A failure recording successful delivery can alert operators without resending the invoice.
 
 1. Load invoice + participant + ZEV from database.
 2. If invoice has no `pdf_file` → generate and save PDF first. A publication conflict retries the task after 60s before any email is sent. Once all three retries are exhausted, record a `FAILED` `invoice.email_task` audit event (source `celery`) before re-raising the conflict; no `EmailLog` is created. Deletion skips delivery.

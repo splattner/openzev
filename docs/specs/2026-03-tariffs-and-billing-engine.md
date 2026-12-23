@@ -842,6 +842,7 @@ participant in scope (all carrying the same error), and returns normally so
 the Celery task writes its FAILED audit event (ADR 0011). The build is not
 retried per participant. `SoftTimeLimitExceeded` is never swallowed. An
 empty participant list returns an empty result without building the context.
+Unexpected batch failures can trigger an [operator alert](2026-09-observability-logging-and-metrics.md#61-critical-job-alerts).
 
 Community production follows the same membership and weighting rules.
 Local sales use `shared_producer_credit` to keep credits separate from

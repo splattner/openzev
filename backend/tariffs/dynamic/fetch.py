@@ -170,7 +170,10 @@ def refresh_source(source: DynamicTariffSource, *, backfill: bool = False, now: 
         )
         if refused:
             # Surface deterministic conflicts before transport failures.
-            raise PriceSeriesConflict("; ".join(str(exc) for exc in refused[:3]))
+            # Preserve a billing safeguard only when it explains every failed window.
+            billed_only = not failed and all(isinstance(exc, BilledPriceChanged) for exc in refused)
+            kind = BilledPriceChanged if billed_only else PriceSeriesConflict
+            raise kind("; ".join(str(exc) for exc in refused[:3]))
         if failed and result.requests == 0:
             raise TariffFetchError("; ".join(str(exc) for exc in failed[:3]))
         if failed:

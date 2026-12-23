@@ -718,6 +718,9 @@ directly by `manage.py openzev_backup`, which must work with no broker.
 Audit is best-effort (`_audit_best_effort`): a failed audit write neither fails a
 completed backup nor masks the exception a failed one is about to raise.
 
+[Operator alerts](2026-09-observability-logging-and-metrics.md#61-critical-job-alerts)
+exclude restore conflicts, lost claims and direct CLI runs.
+
 **CLI.** `openzev_backup (--destination NAME | --path DIR) [--zev ID|NAME]`
 checks the same creation policy after resolving destination/scope but before
 creating a job (a crypto refusal becomes `CommandError` with no job row), then
@@ -734,10 +737,10 @@ to that command without changing web or worker settings. `openzev_backup_verify 
   → `backups.tasks.scheduled_backup`, created on first save (deviation 24).
   `run_scheduled_backup` creates one whole-instance `BackupJob` per **enabled
   destination** with `trigger="scheduled"`, skips a destination that already has a
-  `queued`/`running` instance job, and enqueues each; a broker outage fails that
-  row with a safe message instead of leaving it queued. The scheduler queues as
-  today; the guarded runner records a safe failure and audit event when policy
-  refuses one. A missing worker remains a queued/stalled-job problem handled by
+  `queued`/`running` instance job, and returns destination names grouped under
+  `queued`, `skipped` and `failed`. A broker rejection that fails the queued row
+  counts as `failed`. The runner records a safe failure and audit event when policy
+  refuses a queued job. A missing worker remains a queued/stalled-job problem handled by
   the existing recovery mechanism.
 - **Sweep** (`backups.retention.sweep(steps, dry_run)`), as the beat task
   `sweep_backup_artifacts` every hour (`CELERY_BEAT_SCHEDULE`), at the start of
@@ -755,7 +758,8 @@ to that command without changing web or worker settings. `openzev_backup_verify 
   stays), audit `backup.artifact_deleted` (`SYSTEM`, with the reason and location).
   It skips anything a queued or running restore or a verification is reading. A file
   already gone still marks the row deleted. Failures are per row and counted, never
-  raised; the report is `{expired, retention, stalled, errors, dry_run}`.
+  raised. A worker can alert once for the sweep and retry deletion on a later run.
+  The report is `{expired, retention, stalled, errors, dry_run}`.
 - **Verification** (`tasks.claim_verification`, `execute_verify`, `run_verify_job`):
   claim with a guarded update, copy the artifact to `BACKUP_WORK_DIR`, compare its
   SHA-256 with `archive_sha256`, then `verify_archive`; publish only if the claim is

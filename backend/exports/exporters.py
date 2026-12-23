@@ -30,6 +30,10 @@ class ExportNotPossibleError(ExportError):
     """The export could not be produced; ``message`` is safe to show to users."""
 
 
+class ExportRenderError(ExportNotPossibleError):
+    """An operational failure with the same user-safe export error contract."""
+
+
 @dataclass
 class ExportResult:
     payload: bytes | BinaryIO  # The runner closes file-backed results.
@@ -103,12 +107,15 @@ def render_annual_statements(job) -> ExportResult:
     """
     from invoices.annual_statement_export import (
         AnnualStatementExportError,
+        AnnualStatementRenderError,
         build_annual_statements_zip,
     )
 
     year = job.params["year"]
     try:
         zip_bytes, generated_ids, omitted_ids = build_annual_statements_zip(job.zev, year)
+    except AnnualStatementRenderError as exc:
+        raise ExportRenderError(str(exc)) from None
     except AnnualStatementExportError as exc:
         raise ExportNotPossibleError(str(exc)) from None
     return ExportResult(

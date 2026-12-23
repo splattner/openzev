@@ -385,6 +385,30 @@ best-effort — a failing probe never breaks the page.
 
 ![System health](screenshots/10b-admin-health.png)
 
+### Critical job alerts
+
+[Enable operator email](10-email-configuration.md#operator-alerts) for terminal
+failures in backups, restores, billing, mail, exports, privacy cleanup and data
+source updates. [Job coverage](https://github.com/splattner/openzev/blob/main/docs/specs/2026-09-observability-logging-and-metrics.md#61-critical-job-alerts)
+includes failed backup and export file cleanup and malformed price feeds.
+Skips and refusals to overwrite billed prices stay quiet.
+
+Each email gives the UTC time, job type, task ID for the worker logs and a
+suggested check. It omits arguments, error text, customer details and files.
+Before rerunning billing, check the [audit log](#audit-logs), saved drafts,
+PDFs and delivery history. A recipient may already have received the invoice.
+
+Workers sharing a cache publish at most one alert per job type every 15 minutes
+(24 hours for tariff and energy source jobs). A failed publish holds the slot
+for one minute. Delivery is attempted once per task ID and job type in 24 hours.
+Cache eviction can reset these limits. Mail may arrive late. There is no replay.
+
+**If no email arrives**, check the recipient, shared cache, broker and SMTP.
+Search worker logs for `Could not queue job failure alert` or
+`Could not deliver job failure alert`. A surviving worker parent can report a
+lost child. If the whole worker stops, only later recovery of stalled jobs can
+alert. Monitor these services independently.
+
 ## API Keys
 
 Automated integrations (imports, monitoring scripts) authenticate with per-user
