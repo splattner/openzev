@@ -825,6 +825,10 @@ class TariffResolver:
             return False
         return bool(self.energy(EnergyType.FEED_IN, day) or self.percentage(EnergyType.FEED_IN, day))
 
+    def has_energy_price(self, energy_type: str, ts: datetime, day: date) -> bool:
+        """A dynamic tariff or an applicable band, including a zero price."""
+        return any(t.dynamic_source_id or self._band(t, ts) is not None for t in self.energy(energy_type, day))
+
     def percentage_bands(self, energy_type: str, ts: datetime, day: date) -> list[tuple[Tariff, TariffPeriod]]:
         """Resolve non-zero bands for billing and preflight. A priced zero is a valid grid base."""
         bands = []
@@ -832,9 +836,7 @@ class TariffResolver:
             band = self._band(tariff, ts)
             if band is not None and band.percentage:
                 bands.append((tariff, band))
-        if bands and energy_type == EnergyType.FEED_IN and not any(
-            t.dynamic_source_id or self._band(t, ts) is not None for t in self.energy(EnergyType.GRID, day)
-        ):
+        if bands and energy_type == EnergyType.FEED_IN and not self.has_energy_price(EnergyType.GRID, ts, day):
             raise MissingFeedInGridBaseError(tariff=bands[0][0], missing_at=ts)
         return bands
 
@@ -1046,7 +1048,7 @@ def _count_billable_metering_points_by_month(participant: Participant, tariff: T
         windows_by_mp.setdefault(mp_id, []).append((vf, vt, mode, pid))
 
     total_metering_points = 0
-    for _month, month_start, month_end in _months_between(overlap_start, overlap_end):
+    for _month, month_start, month_end in months_between(overlap_start, overlap_end):
         for mp_id in own_mp_ids:
             owner = _last_overlapping_window(windows_by_mp.get(mp_id, []), month_start, month_end)
             if owner is not None and owner[1] == AllocationMode.PERSONAL and owner[2] == participant.id:
@@ -1083,7 +1085,7 @@ def _count_community_metering_points_by_month(zev: Zev, tariff: Tariff, period_s
         windows_by_mp.setdefault(mp_id, []).append((vf, vt, mode, pid))
 
     counts: dict[date, int] = {}
-    for month, month_start, month_end in _months_between(overlap_start, overlap_end):
+    for month, month_start, month_end in months_between(overlap_start, overlap_end):
         count = sum(
             1
             for _mp_id, windows in windows_by_mp.items()
@@ -1096,7 +1098,7 @@ def _count_community_metering_points_by_month(zev: Zev, tariff: Tariff, period_s
     return counts
 
 
-def _months_between(overlap_start: date, overlap_end: date):
+def months_between(overlap_start: date, overlap_end: date):
     """Yield ``(month, billed_from, billed_to)`` across ``overlap_start``..``overlap_end``.
 
     ``month`` is the first of the month and identifies it; the other two are
@@ -1108,14 +1110,11 @@ def _months_between(overlap_start: date, overlap_end: date):
 
     cursor = _month_start(overlap_start)
     last_month = _month_start(overlap_end)
-    while cursor <= last_month:
+    while cursor < last_month:
         next_month = _next_month(cursor)
-        yield (
-            cursor,
-            max(cursor, overlap_start),
-            min(next_month - timedelta(days=1), overlap_end),
-        )
+        yield cursor, max(cursor, overlap_start), next_month - timedelta(days=1)
         cursor = next_month
+    yield cursor, max(cursor, overlap_start), overlap_end
 
 
 def _billable_months(tariff: Tariff, period_start: date, period_end: date):
@@ -1124,7 +1123,7 @@ def _billable_months(tariff: Tariff, period_start: date, period_end: date):
     Check eligibility only on days covered by both the invoice period and
     the tariff version. Partial months still count in full.
     """
-    yield from _months_between(
+    yield from months_between(
         max(period_start, tariff.valid_from),
         min(period_end, tariff.valid_to or period_end),
     )
@@ -1218,7 +1217,7 @@ def _allocation_weight_sum_by_month(
     months = (
         _billable_months(tariff, period_start, period_end)
         if tariff is not None
-        else _months_between(period_start, period_end)
+        else months_between(period_start, period_end)
     )
 
     sums: dict[date, Decimal] = {}
@@ -1596,6 +1595,23 @@ def _is_zero_chf(total: Decimal) -> bool:
     return total.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP) == 0
 
 
+def pricing_inputs(zev, period_end, tariffs_list, generation_context, *, resolver=TariffResolver):
+    """Apply one period-end VAT policy and tariff treatment to generation and replay."""
+    gross_rate = invoice_vat_rate(period_end) if zev.vat_mode == VatMode.INCLUSIVE else None
+    vat_rate = invoice_vat_rate(period_end) if zev.vat_mode == VatMode.REGISTERED else None
+    rates = resolver(tariffs_list, generation_context, input_vat_rate=gross_rate or Decimal("0"))
+    treatments = {
+        tariff.pk: TariffTreatment(
+            bears_input_vat=bears_input_vat(tariff),
+            is_feed_in=_get_item_type(tariff) == InvoiceItem.ItemType.FEED_IN,
+            is_percentage=tariff.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY,
+            itemize_bands=zev.itemize_tariff_bands and len(tariff.periods.all()) > 1,
+        )
+        for tariff in tariffs_list
+    }
+    return rates, treatments, gross_rate, vat_rate
+
+
 def lock_invoice_generation(zev_id: UUID, participant_id: UUID) -> None:
     """Take the same locks for generation and replacement before touching invoices (ADR 0038)."""
     # Link changes must wait before locking the ZEV row needed for numbering.
@@ -1666,18 +1682,7 @@ def generate_invoice(
     # A previous participant may have rolled back, or maintenance may have run
     # between invoices. Never reuse prices after releasing their source locks.
     generation_context._dynamic_series_cache.clear()
-    gross_rate = invoice_vat_rate(period_end) if zev.vat_mode == VatMode.INCLUSIVE else None
-    vat_rate = invoice_vat_rate(period_end) if zev.vat_mode == VatMode.REGISTERED else None
-    rates = TariffResolver(tariffs_list, generation_context, input_vat_rate=gross_rate or Decimal("0"))
-    treatments = {
-        tariff.pk: TariffTreatment(
-            bears_input_vat=bears_input_vat(tariff),
-            is_feed_in=_get_item_type(tariff) == InvoiceItem.ItemType.FEED_IN,
-            is_percentage=tariff.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY,
-            itemize_bands=zev.itemize_tariff_bands and len(tariff.periods.all()) > 1,
-        )
-        for tariff in tariffs_list
-    }
+    rates, treatments, gross_rate, vat_rate = pricing_inputs(zev, period_end, tariffs_list, generation_context)
     gaps = _ReadingGaps()
     # A failed price lookup must close open PostgreSQL cursors before the
     # surrounding atomic block rolls back their savepoint.

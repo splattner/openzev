@@ -70,6 +70,82 @@ Open **Compare hourly profiles** for matched hours or **Last 12 complete
 months** for the longer trend. Check how many days had readings before
 interpreting low totals.
 
+## Estimate your savings
+
+Open **Dashboard → Savings** or, if you also manage the community,
+**Energy balance → Savings**. The previous billing period opens by default.
+You can also choose last year, the last 12 complete months or a custom
+period of up to 366 days. If you pay separately for a flat and a parking
+space, for example, choose which **Consumption site** to compare. The
+estimate includes all its personal meters and its share of common meters.
+
+1. Choose the **Price without the ZEV**. Check the suggested price and
+   year, or choose **My own price**. If no reference matches the location
+   and period, enter the price directly. Include variable grid charges,
+   levies and VAT. Leave out fixed fees. For 32 cents per kWh, enter **0.32**.
+2. Choose how many percentage points to add to your local share. The default
+   of **20** raises a 25% share to 45% and caps a 95% share at 100%.
+   This assumes extra local energy is available even at night.
+3. Select **Estimate savings**. After changing the dates or a field,
+   select **Estimate savings** again.
+
+![Savings estimate at CHF 0.32 per kWh comparing the recorded ZEV mix, grid purchases and 20 extra percentage points of local energy](screenshots/02f-participant-savings.png)
+
+Each row shows one month. For longer periods, the last row shows the total.
+In this example the estimated cost with the ZEV is CHF 230.93. Buying the same electricity
+at the grid rate would have cost CHF 292.20, so you saved **CHF 61.27**.
+With more local energy the estimated cost falls to CHF 213.50, an additional
+saving of **CHF 17.43**. A negative saving means higher costs.
+
+On a phone, open **With more local energy** to see the monthly comparison.
+Enter **0** extra percentage points to compare only the costs with and
+without the ZEV. Open **Electricity purchases in kWh** to see how much
+electricity came from the grid and how much came from the ZEV.
+
+If readings are missing, the estimate lists the affected months. It only
+counts recorded purchases. Fixed fees, capacity charges, one-off costs and
+export credits can make your invoice differ.
+
+### Choosing a reference price
+
+Open **Price without the ZEV** to see each year's rate in CHF/kWh.
+The Swiss electricity regulator [ElCom](https://energy.ld.admin.ch/elcom/electricityprice)
+compares prices for example households (H1–H8) and businesses (C1–C7).
+For example, **C1** is a microbusiness using 8,000 kWh a year.
+
+Look for a similar annual consumption and check the description. **H3**
+and **H4** both use 4,500 kWh per year. H3 assumes electric water heating
+and H4 assumes a tumble dryer without electric water heating. The estimate
+uses your recorded purchases even if the example uses more or less.
+
+OpenZEV suggests **H4** when available. Choose **My own price** for your
+actual rate. Only profiles covering the entire period appear. Each month
+uses its year's rate, including VAT and excluding fixed, metering and
+capacity fees. The rates shown are rounded for readability.
+
+### Comparing costs for a participant
+
+Admins and managers can open **Energy balance → Savings** and select a
+participant by name and consumption site. The estimate uses official meter
+readings only. If you also participate in the ZEV, select your own entry
+marked **You** to see your solar data.
+
+![Admin comparing Ben's flat with the ElCom H4 profile](screenshots/02g-managed-savings.png)
+
+### If you have your own solar panels
+
+**Without ZEV** keeps your solar self-use unchanged. It prices the electricity
+you still bought at your grid rate. With [your own energy data](20-energy-data.md),
+you can also estimate the grid purchases avoided by using solar power directly.
+For longer periods, open **Solar self-use** to check each month's dates and
+coverage when solar data is available. Your solar readings may cover different
+intervals from the official meter, so the two estimates are shown separately.
+
+The default minimum coverage is 95% of the expected intervals in each
+source window. Missing or insufficient data replaces the monthly solar
+value and the solar total with a dash.
+You can still compare purchases and check other months.
+
 ## Data Visualization
 
 Open **Metering** to chart consumption and production for each metering point.

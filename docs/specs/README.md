@@ -148,6 +148,7 @@ when the capability changes; do not treat them as baselines.
 | Combined tariff progression | `2026-11-tariff-progression.md` |
 | Notification center | `2026-11-notification-center.md` |
 | Participant document inbox | `2026-11-participant-document-inbox.md` |
+| Participant savings estimates | [2026-12-participant-savings.md](2026-12-participant-savings.md) |
 | Participant data ZIP | [2026-12-participant-data-export.md](2026-12-participant-data-export.md) |
 | Feasibility participant allocation | `2026-12-feasibility-participant-allocation.md` |
 | Feasibility operating break-even | `2026-12-feasibility-operating-break-even.md` |

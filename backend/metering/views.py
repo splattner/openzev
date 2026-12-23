@@ -23,6 +23,10 @@ from zev.models import Zev, Participant, MeteringPoint, MeteringPointAssignment
 from notifications import producers as notification_producers
 
 from .models import MeterReading, ImportLog, QuarantinedReading
+from .savings import (
+    SavingsEstimateSerializer, SavingsOptionsSerializer, SavingsParams, SavingsRange,
+    savings_options, simulate_savings,
+)
 from .readings_csv import ReadingsCsvNegotiation, ReadingsCsvParams, readings_csv_response
 from .deletion import (
     OVERWRITE_PROTECTED,
@@ -378,6 +382,32 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
     def raw_data_csv(self, request):
         """Download one meter's readings for up to 3,660 Swiss calendar days, both dates inclusive."""
         return readings_csv_response(self.get_queryset(), request.query_params)
+
+    @extend_schema(parameters=[SavingsRange], responses=SavingsOptionsSerializer)
+    @action(detail=False, methods=["get"], url_path="savings-options", permission_classes=[IsAuthenticated])
+    def savings_options(self, request):
+        """Reference prices and the caller's selectable participations with consumption meter labels."""
+        params = SavingsRange(data=request.query_params)
+        params.is_valid(raise_exception=True)
+        return Response(savings_options(request.user, **params.validated_data), headers={"Cache-Control": "no-store"})
+
+    @extend_schema(parameters=[SavingsParams], responses=SavingsEstimateSerializer)
+    @action(detail=False, methods=["get"], url_path="managed-savings", permission_classes=[IsAuthenticated])
+    def managed_savings(self, request):
+        """Compare official purchases without consulting personal energy data."""
+        return self._estimate(request, managed=True)
+
+    @extend_schema(parameters=[SavingsParams], responses=SavingsEstimateSerializer)
+    @action(detail=False, methods=["get"], url_path="savings", permission_classes=[IsAuthenticated])
+    def savings(self, request):
+        """Estimate energy purchases for one current participation."""
+        return self._estimate(request, managed=False)
+
+    def _estimate(self, request, *, managed):
+        params = SavingsParams(data=request.query_params)
+        params.is_valid(raise_exception=True)
+        result = simulate_savings(request.user, managed=managed, **params.validated_data)
+        return Response(result, headers={"Cache-Control": "no-store"})
 
     @action(detail=False, methods=["get"], url_path="dashboard-summary", permission_classes=[IsAuthenticated])
     def dashboard_summary(self, request):

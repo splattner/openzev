@@ -150,9 +150,15 @@ test.describe('User Guide Screenshots', () => {
     await screenshotFull(page, '02e-analysis')
   })
 
-  test('02b-participant-dashboard', async ({ page }) => {
+  async function openParticipantDashboard(page: Page, route: string) {
     await impersonateDemoParticipant(page)
-    await navigateTo(page, '/')
+    await navigateTo(page, route)
+    // Chromium hides the scrollbar but leaves its gutter beside the impersonation banner.
+    await page.addStyleTag({ content: 'html { scrollbar-width: none; }' })
+  }
+
+  test('02b-participant-dashboard', async ({ page }) => {
+    await openParticipantDashboard(page, '/')
     await page.waitForSelector('.card, .stat-card', { timeout: 10_000 })
     await Promise.all([
       page.waitForResponse(response => response.url().includes('/dashboard-summary/') && response.ok()),
@@ -160,6 +166,51 @@ test.describe('User Guide Screenshots', () => {
     ])
     await page.waitForSelector('.sankey-participant-label', { timeout: 15_000 })
     await screenshotFull(page, '02b-participant-dashboard')
+  })
+
+  async function chooseSavingsPrice(page: Page, preferH4 = false) {
+    await page.locator('[name=extra_local_pct]').waitFor()
+    const picker = page.getByRole('combobox', { name: 'Preis ohne ZEV', exact: true })
+    if (await picker.count()) {
+      await picker.click()
+      const h4 = page.getByRole('option', { name: /H4 ·/ })
+      if (preferH4 && await h4.count()) {
+        await h4.click()
+        return
+      }
+      await page.getByRole('option', { name: 'Eigener Preis' }).click()
+    }
+    await page.getByRole('spinbutton', { name: /Netzpreis ohne ZEV/ }).fill('0.32')
+  }
+
+  test('02f-participant-savings', async ({ page }) => {
+    const errors = collectBrowserErrors(page)
+    await openParticipantDashboard(page, '/dashboard?tab=savings')
+    await chooseSavingsPrice(page)
+    await page.getByRole('button', { name: 'Ersparnis schätzen' }).click()
+    const costs = page.getByRole('table', { name: 'Geschätzte Stromkosten in CHF' })
+    await expect(costs.locator('tbody tr')).toHaveCount(3)
+    await expect(costs.getByRole('columnheader', { name: 'Zusätzlich gespart' })).toBeVisible()
+    await expect(page.getByText('Mit 20 Prozentpunkten mehr lokalem Strom', { exact: true })).toBeVisible()
+    await screenshotFull(page, '02f-participant-savings')
+    expect(errors).toEqual([])
+  })
+
+  test('02g-managed-savings', async ({ page }) => {
+    const errors = collectBrowserErrors(page)
+    await navigateTo(page, '/dashboard?tab=savings')
+    const participant = page.locator('select[name=participant_id]')
+    const ben = participant.locator('option').filter({ hasText: /Ben Consumer/ })
+    await expect(ben).toHaveCount(2)
+    const flat = ben.filter({ hasText: /Wohnung 2|Apartment 2/ })
+    await participant.selectOption({ label: await flat.innerText() })
+    await chooseSavingsPrice(page, true)
+    await page.getByRole('button', { name: 'Ersparnis schätzen' }).click()
+    await expect(page.getByRole('table', { name: 'Geschätzte Stromkosten in CHF' })).toBeVisible()
+    await expect(page.getByText('Wert des PV-Eigenverbrauchs')).toHaveCount(0)
+    await page.addStyleTag({ content: 'html { scrollbar-width: none; }' })
+    await screenshotFull(page, '02g-managed-savings')
+    expect(errors).toEqual([])
   })
 
   test('03-participants', async ({ page }) => {

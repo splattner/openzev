@@ -1,0 +1,240 @@
+/* Keep the native select and its keyboard controls. Let long site names wrap. */
+.savings-site {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.savings-site select {
+  grid-area: 1 / 1;
+  min-height: var(--field-height);
+  height: 100%;
+  appearance: none;
+  cursor: pointer;
+}
+
+.savings-site > span {
+  grid-area: 1 / 1;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-8);
+  margin: 1px;
+  padding: 0.375rem var(--field-padding-inline);
+  border-radius: var(--field-radius);
+  color: var(--text-primary);
+  background: var(--white);
+  font-size: var(--field-font-size);
+  font-weight: 400;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+
+.savings-prices {
+  max-height: min(25rem, 44dvh);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.savings-prices [role='option'] {
+  cursor: pointer;
+  padding-block: var(--space-8);
+}
+
+.savings-prices [aria-selected='true']:not([data-combobox-selected]) {
+  background: var(--brand-pale);
+  color: var(--brand-deep);
+}
+
+.savings-price {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.125rem var(--space-12);
+  line-height: 1.4;
+  font-weight: 500;
+}
+
+.savings-price > span:first-child {
+  flex: 1 1 11rem;
+}
+
+.savings-price small {
+  display: block;
+  font-size: var(--field-help-size);
+  font-weight: 400;
+  color: var(--text-body);
+}
+
+.savings-prices [data-combobox-selected] small {
+  color: inherit;
+}
+
+.savings-price > span:last-child > span {
+  display: block;
+  font-weight: 400;
+  font-variant-numeric: tabular-nums;
+}
+
+.savings-comparison {
+  container-type: inline-size;
+  gap: var(--space-16);
+}
+
+.savings-comparison .card-header {
+  margin: 0;
+  font-size: var(--font-size-13);
+}
+
+.savings-comparison .stat-grid {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 16rem), 1fr));
+}
+
+.savings-comparison .stat-card + .stat-card {
+  background: var(--brand-pale);
+}
+
+.savings-comparison .stat-card + .stat-card :is(.stat-label, .muted) {
+  color: var(--text-body);
+}
+
+.savings-comparison .table-card {
+  overflow: hidden;
+}
+
+.savings-comparison .disclosure.card {
+  --sheet-pad-block: var(--space-12);
+}
+
+.savings-energy-hint {
+  margin-left: auto;
+  font-weight: 400;
+  font-size: var(--font-size-13);
+}
+
+.savings-energy[open] .savings-energy-hint {
+  display: none;
+}
+
+.savings-solar {
+  gap: var(--space-8);
+}
+
+.savings-solar .table-scroll {
+  margin-inline: calc(-1 * var(--sheet-pad-inline));
+}
+
+.savings-window {
+  display: block;
+  color: var(--text-body);
+  font-size: var(--font-size-12);
+  font-weight: 400;
+}
+
+.savings-comparison :is(th, td) {
+  vertical-align: middle;
+}
+
+.savings-comparison thead {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+
+.savings-comparison thead th {
+  position: relative;
+  text-align: right;
+  border-radius: 0;
+}
+
+.savings-comparison thead tr:first-child th:first-child {
+  text-align: left;
+}
+
+.savings-comparison th[scope='colgroup'] {
+  text-align: center;
+  color: var(--brand-glow);
+  padding-block: var(--space-8);
+}
+
+.savings-comparison thead tr + tr th {
+  padding-block: var(--space-8);
+}
+
+.savings-comparison thead tr + tr th::before {
+  border-top: 1px solid var(--brand-mid);
+}
+
+.savings-comparison :is(th[scope='colgroup'], th.savings-group)::before {
+  border-left: 1px solid var(--brand-mid);
+}
+
+.savings-comparison td.savings-group {
+  border-left: 1px solid var(--border-default);
+}
+
+.savings-comparison tbody th {
+  font-weight: 500;
+}
+
+.savings-comparison tfoot :is(th, td) {
+  font-weight: 700;
+  background: var(--brand-pale);
+  border-bottom: 0;
+}
+
+.savings-comparison .savings-amount {
+  font-weight: 650;
+  color: var(--brand-mid);
+  background: var(--surface);
+}
+
+.savings-comparison td[data-loss='true'] {
+  color: var(--danger-700);
+}
+
+.savings-comparison tfoot .savings-amount {
+  background: var(--brand-light);
+}
+
+@container (min-width: 56rem) {
+  .savings-values tbody td.numeric:last-child {
+    width: 20%;
+  }
+}
+
+@container (max-width: 56rem) {
+  .savings-comparison :is(th, td) {
+    padding-inline: 0.375rem;
+  }
+
+  .savings-comparison table {
+    font-size: var(--font-size-13);
+  }
+}
+
+@container (max-width: 42rem) {
+  .savings-comparison .savings-energy-hint {
+    display: none;
+  }
+
+  .savings-comparison .stat-grid {
+    gap: var(--space-8);
+  }
+
+  .savings-comparison .stat-card {
+    grid-template-columns: 1fr minmax(7rem, 40%);
+    grid-template-rows: auto auto;
+    grid-row: auto;
+    align-items: center;
+  }
+
+  .savings-comparison .stat-value {
+    text-align: right;
+    margin: 0;
+  }
+
+  .savings-comparison .stat-card p {
+    grid-column: 1 / -1;
+  }
+}

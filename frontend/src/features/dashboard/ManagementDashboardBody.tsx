@@ -24,7 +24,7 @@ import { type DashboardBodyProps, type DashboardBucket, useBucketLabelFormatters
 import { ResolutionSelect } from './ResolutionSelect'
 
 export function ManagementDashboardBody(props: DashboardBodyProps) {
-    const { period, periodReady, analysis } = props
+    const { period, periodReady, tab = 'balance' } = props
     const { t } = useTranslation()
     const { user } = useAuth()
     const { selectedZevId, selectedZev } = useManagedZev()
@@ -56,7 +56,9 @@ export function ManagementDashboardBody(props: DashboardBodyProps) {
                 zevId: selectedZevId,
                 participantId: selectedParticipantId || undefined,
             }),
-        enabled: periodReady && !!selectedZevId && (!analysis || daysInPeriod(period.from, period.to) <= MAX_DAYS),
+        enabled: periodReady && !!selectedZevId && (
+            tab === 'balance' || (tab === 'analysis' && daysInPeriod(period.from, period.to) <= MAX_DAYS)
+        ),
     })
     const hourlyProfileQuery = useQuery({
         queryKey: queryKeys.metering.hourlyProfile(period.from, period.to, selectedZevId || undefined, selectedParticipantId || undefined),
@@ -67,7 +69,7 @@ export function ManagementDashboardBody(props: DashboardBodyProps) {
                 zevId: selectedZevId,
                 participantId: selectedParticipantId || undefined,
             }),
-        enabled: periodReady && !analysis && !!selectedParticipantId,
+        enabled: periodReady && tab === 'balance' && !!selectedParticipantId,
     })
 
     const summary = summaryQuery.data

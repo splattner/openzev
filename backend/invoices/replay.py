@@ -1,0 +1,91 @@
+"""Read-only replay of metered purchases. Never enter the generation workflow."""
+
+from collections import defaultdict
+from dataclasses import dataclass
+from datetime import date, datetime
+from decimal import Decimal
+from uuid import UUID
+
+from tariffs.models import BillingMode, EnergyType, Tariff
+from tariffs.pricing import is_active_during
+from zev.models import Participant
+
+from . import engine
+from .pricing import BillableReading, PricedInvoice, TariffTreatment, price_invoice
+
+
+class MissingRate(ValueError):
+    """A hypothetical purchase would be unpriced."""
+
+
+class _ConsumptionRates(engine.TariffResolver):
+    def rates(self, energy_type, ts, day, *, reading_resolution):
+        energy, percentage = super().rates(energy_type, ts, day, reading_resolution=reading_resolution)
+        if percentage:
+            if not self.has_energy_price(EnergyType.GRID, ts, day):
+                raise MissingRate
+        elif not self.has_energy_price(energy_type, ts, day):
+            # The resolver omits 0% lines from its result. They still set a price.
+            if not any(self._band(t, ts) for t in self.percentage(energy_type, day)):
+                raise MissingRate
+        return energy, percentage
+
+
+@dataclass
+class ConsumptionReplay:
+    readings: list[BillableReading]
+    consumption: dict[datetime, Decimal]
+    production: dict[datetime, Decimal]
+    rates: engine.TariffResolver
+    treatments: dict[UUID, TariffTreatment]
+    gross_rate: Decimal | None
+    vat_rate: Decimal | None
+
+    def price(self, extra_local_pct: int = 0) -> PricedInvoice:
+        production = self.production
+        if extra_local_pct:
+            # Pricing only consults the timestamps being replayed. The shared
+            # split caps physical production plus the extra share at demand.
+            fraction = Decimal(extra_local_pct) / 100
+            production = {
+                row.timestamp: self.production.get(row.timestamp, Decimal(0))
+                + self.consumption.get(row.timestamp, Decimal(0)) * fraction
+                for row in self.readings
+            }
+        return price_invoice(
+            self.readings, consumption_by_ts=self.consumption, production_by_ts=production,
+            rates=self.rates, tariffs=self.treatments, gross_rate=self.gross_rate, vat_rate=self.vat_rate,
+        )
+
+
+def consumption_replay(participant: Participant, start: date, end: date) -> dict[date, ConsumptionReplay]:
+    """Share readings and dynamic series across monthly purchase comparisons."""
+    zev = participant.zev
+    tariffs = [
+        tariff for tariff in Tariff.objects.filter(
+            zev=zev, billing_mode__in=[BillingMode.ENERGY, BillingMode.PERCENTAGE_OF_ENERGY],
+            energy_type__in=[EnergyType.LOCAL, EnergyType.GRID],
+        ).select_related("dynamic_source", "rmp_source").prefetch_related("periods")
+        if is_active_during(tariff, start, end)
+    ]
+    engine._validate_billing_readings(zev, start, end, [t for t in tariffs if t.dynamic_source_id], tariffs)
+    context = engine.InvoiceGenerationContext.build(zev, start, end)
+    period = engine._gather_period_readings(participant, start, end, context)
+    purchases = period._replace(
+        participant_production=period.participant_production.none(),
+        community_production=period.community_production.none(),
+    )
+    months = defaultdict(list)
+    for row in engine._billable_readings(participant, purchases, engine._ReadingGaps()):
+        months[row.day.replace(day=1)].append(row)
+
+    replay = {}
+    for month, _, last in engine.months_between(start, end):
+        if month not in months:
+            continue
+        rates, treatments, gross, vat = engine.pricing_inputs(zev, last, tariffs, context, resolver=_ConsumptionRates)
+        replay[month] = ConsumptionReplay(
+            readings=months[month], consumption=period.zev_consumption_by_ts, production=period.zev_production_by_ts,
+            rates=rates, treatments=treatments, gross_rate=gross, vat_rate=vat,
+        )
+    return replay
