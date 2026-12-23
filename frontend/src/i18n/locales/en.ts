@@ -89,6 +89,7 @@ export const en = {
         throttledWithWait: 'Too many requests. Try again in {{seconds}}\u00a0s.',
         throttledMinutes: 'Too many requests. Try again in {{minutes}}\u00a0min.',
         uploadTooLarge: 'The file is too large to upload. Try a smaller file.',
+        auditExportLimit: 'Export up to {{limit}} events. Shorten the date range or add filters.',
         registrationUnavailable: 'Registration is temporarily unavailable. Try again later.',
     },
     auth: {
@@ -1459,6 +1460,8 @@ export const en = {
         auditLogs: {
             platformDescription: 'Activity across all communities and system operations.',
             title: 'Audit Logs',
+            exportError: 'Could not download the audit log.',
+            exportHint: 'JSON includes all matching events with account and community IDs. Names, object IDs and free text are omitted.',
             loadError: 'Failed to load audit events.',
             empty: 'No events match these filters.',
             actorSystem: 'System',
@@ -1500,6 +1503,8 @@ export const en = {
             },
             actions: {
                 clearFilters: 'Clear filters',
+                download: 'Download JSON',
+                downloading: 'Preparing download…',
                 refresh: 'Refresh',
             },
             columns: {
@@ -1520,6 +1525,9 @@ export const en = {
                 system: 'System',
             },
             events: {
+                audit: {
+                    export: 'Audit log export prepared',
+                },
                 price_feed_token: {
                     create: 'Create price feed token',
                     revoke: 'Revoke price feed token',

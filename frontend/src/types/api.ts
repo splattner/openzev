@@ -1966,6 +1966,11 @@ export interface AuditEvent {
     metadata_json: Record<string, unknown>
 }
 
+export type AuditExportEvent = Pick<AuditEvent,
+    'id' | 'created_at' | 'actor_user' | 'actor_role_snapshot' | 'zev'
+    | 'action_category' | 'action_type' | 'target_type' | 'status' | 'source'
+>
+
 export interface AuditEventFilters {
     page?: number
     actor_user?: number

@@ -80,6 +80,7 @@ export const de = {
         throttledWithWait: 'Zu viele Anfragen. Versuchen Sie es in {{seconds}}\u00a0s erneut.',
         throttledMinutes: 'Zu viele Anfragen. Versuchen Sie es in {{minutes}}\u00a0Min. erneut.',
         uploadTooLarge: 'Die Datei ist zu gross. Versuchen Sie es mit einer kleineren Datei.',
+        auditExportLimit: 'Sie können höchstens {{limit}} Ereignisse exportieren. Verkürzen Sie den Zeitraum oder setzen Sie weitere Filter.',
         registrationUnavailable: 'Die Registrierung ist vorübergehend nicht verfügbar. Versuchen Sie es später erneut.',
     },
     auth: {
@@ -1450,6 +1451,8 @@ export const de = {
         auditLogs: {
             platformDescription: 'Aktivitäten aller Gemeinschaften und Systemvorgänge.',
             title: 'Audit-Logs',
+            exportError: 'Das Audit-Log konnte nicht heruntergeladen werden.',
+            exportHint: 'Die JSON-Datei enthält alle passenden Ereignisse mit Konto- und Gemeinschafts-IDs. Namen, Objekt-IDs und Freitext werden ausgelassen.',
             loadError: 'Audit-Ereignisse konnten nicht geladen werden.',
             empty: 'Zu diesen Filtern gibt es keine Ereignisse.',
             actorSystem: 'System',
@@ -1491,6 +1494,8 @@ export const de = {
             },
             actions: {
                 clearFilters: 'Filter zurücksetzen',
+                download: 'JSON herunterladen',
+                downloading: 'Download wird vorbereitet…',
                 refresh: 'Aktualisieren',
             },
             columns: {
@@ -1511,6 +1516,9 @@ export const de = {
                 system: 'System',
             },
             events: {
+                audit: {
+                    export: 'Audit-Log für den Export vorbereitet',
+                },
                 price_feed_token: {
                     create: 'Preisfeed-Token erstellen',
                     revoke: 'Preisfeed-Token widerrufen',

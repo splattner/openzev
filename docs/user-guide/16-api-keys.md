@@ -145,7 +145,7 @@ Key-authenticated requests are limited to **600 requests per hour per key**
 (configurable by your administrator via `API_KEY_THROTTLE_RATE`). Exceeding it
 returns HTTP 429 with `"code": "throttled"` and a readable `detail` message.
 
-This general limit is per key. The audit list also has a separate limit of
+This general limit is per key. The audit list and JSON export share a separate limit of
 60 requests per minute per account by default, shared across all that account's
 keys and browser sessions (`AUDIT_LIST_THROTTLE_RATE`).
 Browser sessions are exempt from the general per-key limit; the login, registration,

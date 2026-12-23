@@ -474,8 +474,8 @@ Which metering points have missing readings.
 ### 6.8 `audit_query`
 
 Audit-list subrequests also consume the account's `audit_list` throttle budget
-(60/minute by default, `AUDIT_LIST_THROTTLE_RATE`), shared with REST audit-list
-requests. The existing per-key MCP budget remains separate.
+(60/minute by default, `AUDIT_LIST_THROTTLE_RATE`), shared with REST audit lists
+and JSON exports. The existing per-key MCP budget remains separate.
 
 Filtered audit events within the caller's scope.
 

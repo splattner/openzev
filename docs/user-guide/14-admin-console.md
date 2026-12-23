@@ -314,7 +314,24 @@ should monitor these events and the registration issuance/send/cleanup error
 logs, since public confirmation responses deliberately do not report mail failure.
 Alert on registration cache-unavailable `503` responses as well.
 
-The API is `GET /api/v1/audit/events/` (list) and
+### Download a filtered audit log
+
+Set **From** and **To** for whole Swiss calendar days, including both dates.
+Leave either end open if needed. Apply your filters and choose **Download JSON**.
+The file contains all matching events, newest first. The community view exports
+only the selected community. In the platform view, select a ZEV to do the same.
+
+If more than **5,000 events** match, shorten the date range or add filters.
+You won't receive a partial file. Download is disabled while filters are
+pending or when nothing matches.
+
+The file includes event, account and community IDs, timestamps, roles and codes.
+It omits names, object IDs, free text, network details, changes and metadata.
+Treat the identifiers as confidential. OpenZEV records each nonempty export
+when it prepares the file.
+
+The API provides `GET /api/v1/audit/events/` (list),
+`GET /api/v1/audit/events/export/` (JSON download) and
 `GET /api/v1/audit/events/{id}/` (detail). See the access spec
 [2026-05-audit-log-and-operational-traceability.md](../specs/2026-05-audit-log-and-operational-traceability.md)
 for the data model and redaction rules.

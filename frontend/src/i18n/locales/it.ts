@@ -80,6 +80,7 @@ export const it = {
         throttledWithWait: 'Troppe richieste. Riprovi tra {{seconds}}\u00a0s.',
         throttledMinutes: 'Troppe richieste. Riprovi tra {{minutes}}\u00a0min.',
         uploadTooLarge: 'Il file è troppo grande. Provi con un file più piccolo.',
+        auditExportLimit: 'Può esportare fino a {{limit}} eventi. Riduca l’intervallo di date o aggiunga filtri.',
         registrationUnavailable: 'La registrazione è temporaneamente indisponibile. Riprovi più tardi.',
     },
     auth: {
@@ -1450,6 +1451,8 @@ export const it = {
         auditLogs: {
             platformDescription: 'Attività di tutte le comunità e operazioni di sistema.',
             title: 'Log di audit',
+            exportError: 'Impossibile scaricare il log di audit.',
+            exportHint: 'Il file JSON contiene tutti gli eventi corrispondenti con gli ID degli account e delle comunità. Nomi, ID degli oggetti e testo libero sono esclusi.',
             loadError: 'Impossibile caricare gli eventi di audit.',
             empty: 'Nessun evento corrisponde a questi filtri.',
             actorSystem: 'Sistema',
@@ -1491,6 +1494,8 @@ export const it = {
             },
             actions: {
                 clearFilters: 'Cancella filtri',
+                download: 'Scarica JSON',
+                downloading: 'Preparazione del download…',
                 refresh: 'Aggiorna',
             },
             columns: {
@@ -1511,6 +1516,9 @@ export const it = {
                 system: 'Sistema',
             },
             events: {
+                audit: {
+                    export: 'Esportazione del log di audit preparata',
+                },
                 price_feed_token: {
                     create: 'Creare un token del flusso prezzi',
                     revoke: 'Revocare un token del flusso prezzi',

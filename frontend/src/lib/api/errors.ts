@@ -29,6 +29,13 @@ export function translateApiError(data: unknown, t: Translate): string | undefin
       return t('auth.invalid')
     case 'registration_unavailable':
       return t('apiErrors.registrationUnavailable')
+    case 'audit_export_limit_exceeded': {
+      const limit = data.params?.limit
+      if (typeof limit === 'number' && Number.isSafeInteger(limit) && limit > 0) {
+        return t('apiErrors.auditExportLimit', { limit })
+      }
+      return
+    }
     case 'throttled': {
       const seconds = data.params?.wait_seconds
       if (typeof seconds !== 'number' || !Number.isSafeInteger(seconds) || seconds <= 0) return t('apiErrors.throttled')
