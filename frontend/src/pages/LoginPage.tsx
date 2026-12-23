@@ -7,7 +7,7 @@ import { SolarVillage } from '../components/SolarVillage'
 import { FormModal } from '../components/FormModal'
 import { FormModalFooter } from '../components/FormModalFooter'
 import { Notice } from '../components/Notice'
-import { Link, useNavigate, useSearchParams } from 'react-router-dom'
+import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { useAuth } from '../lib/auth'
@@ -15,12 +15,15 @@ import { useToast } from '../lib/toast'
 import { fetchRegistrationEnabled, fetchOAuthProviders, oauthLoginInitiate, register as apiRegister } from '../lib/api/auth'
 import { formatApiError, requestFailureMessage } from '../lib/api/errors'
 import { queryKeys } from '../lib/api/queryKeys'
+import { meteringAlertDestination, rememberOAuthAlert } from '../lib/meteringAlertLogin'
 import { challengeInput } from '../lib/mfaChallenge'
 import { isPasskeySupported, PasskeyCancelledError } from '../lib/webauthn'
 
 export function LoginPage() {
     const { t } = useTranslation()
     const navigate = useNavigate()
+    const alertSearch = useLocation().state?.meteringAlert
+    const destination = meteringAlertDestination(alertSearch)
     const { login, completeMfaChallenge, loginWithPasskey } = useAuth()
     const { pushToast } = useToast()
     const featureFlagsQuery = useQuery({
@@ -118,7 +121,7 @@ export function LoginPage() {
                 setPendingMfa({ mfaToken: outcome.mfaToken, methods: outcome.methods })
                 return
             }
-            navigate(outcome.user.must_change_password ? '/account' : '/')
+            navigate(outcome.user.must_change_password ? '/account' : destination)
         } catch (err) {
             setError(requestFailureMessage(err, t) ?? t('auth.invalid'))
         } finally {
@@ -133,7 +136,7 @@ export function LoginPage() {
         setError(null)
         try {
             const user = await completeMfaChallenge(pendingMfa.mfaToken, mfaCode)
-            navigate(user.must_change_password ? '/account' : '/')
+            navigate(user.must_change_password ? '/account' : destination)
         } catch (err) {
             setError(requestFailureMessage(err, t) ?? t(useRecoveryCode ? 'auth.mfa.invalidRecoveryCode' : 'auth.mfa.invalidCode'))
         } finally {
@@ -156,7 +159,7 @@ export function LoginPage() {
         setError(null)
         try {
             const user = await loginWithPasskey(email.trim() || undefined)
-            navigate(user.must_change_password ? '/account' : '/')
+            navigate(user.must_change_password ? '/account' : destination)
         } catch (err) {
             // Dismissing the browser prompt is a choice, not an error.
             if (!(err instanceof PasskeyCancelledError)) setError(requestFailureMessage(err, t) ?? t('auth.passkey.failed'))
@@ -170,6 +173,7 @@ export function LoginPage() {
         setError(null)
         try {
             const { redirect_url } = await oauthLoginInitiate(providerSlug)
+            rememberOAuthAlert(alertSearch)
             window.location.assign(redirect_url)
         } catch (err) {
             setError(requestFailureMessage(err, t) ?? t('auth.oauth.errors.initFailed'))

@@ -171,3 +171,33 @@ test('a refetch that drops the selected point closes the dialog for good', async
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(errors).toEqual([])
 })
+
+for (const width of [1280, 400]) {
+  test(`a manager opts in to gap emails below the table at ${width}px`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 })
+    const errors = await qualityApi(page, { role: 'manager', populated: true, meterCount: 2 })
+    let enabled = false
+    let load!: () => void
+    const loading = new Promise<void>(resolve => { load = resolve })
+    await page.route('**/api/v1/notifications/metering-email/42/', async route => {
+      if (route.request().method() === 'PUT') enabled = route.request().postDataJSON().enabled
+      else await loading
+      return route.fulfill({ json: { enabled } })
+    })
+    await page.goto('/metering/quality?period_start=2026-10-01&period_end=2026-10-31')
+    const checkbox = page.getByRole('checkbox', { name: /^Email me about new gaps in this community/ })
+    const meter = page.getByText('CH-GAPS-42', { exact: true }).first()
+    await expect(meter).toBeVisible()
+    await expect(checkbox).toBeDisabled()
+    const table = (await page.locator('main .table-card').boundingBox())!
+    expect((await checkbox.boundingBox())!.y).toBeGreaterThan(table.y + table.height)
+    load()
+    await expect(checkbox).toBeEnabled()
+    await checkbox.click()
+    await expect(checkbox).toBeChecked()
+    expect(enabled).toBe(true)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
+    await page.screenshot({ path: testInfo.outputPath(`gap-email-${width}.png`) })
+    expect(errors).toEqual([])
+  })
+}
