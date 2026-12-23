@@ -611,8 +611,8 @@ require the original write scope.
 Create/update failures also notify only in their submitting scope. All participant
 write mutations recheck current scope immediately before API dispatch; retained
 submit callbacks are inert after a scope change. Send/copy/revoke onboarding
-operations carry the submitting scope, invalidate its participant query after
-success, and show notices/toasts only while that scope remains current. Existing
+operations refresh only the submitting scope's participant list on success,
+leaving open histories untouched. Notices appear only in that scope. Existing
 onboarding notices clear on account, community or effective write-access changes.
 Participants uses ScopeGuard beneath its header; its main query waits for a
 matching selected community record, and its management filter never treats a
@@ -639,8 +639,12 @@ Archived memberships retain that history but cannot be exported individually.
 order across fields. `normalizeSearch` folds case and accents, trims and
 collapses whitespace. An empty normalized query applies no search filter.
 
-- **Participants** search display name, email and formatted address. Counts
-  use the selected tab as the total. When only other tabs have matches,
+- **Participants** search display name, email, formatted address and any
+  meter label shown below the name. As in Billing, identify repeated parties
+  before filtering, across the selected community. Show the trimmed location
+  (fallback meter ID) only for a repeated party's entry with exactly one
+  distinct meter across all assignment dates. Counts use the selected tab
+  as the total. When only other tabs have matches,
   the shortcut keeps the query and prefers **Current & upcoming** over
   **Ended** if both have matches. Reset clears the query and selects
   **Current & upcoming**, or **Ended** if all participations have ended.
@@ -660,6 +664,25 @@ writers. The empty participant list links to metering points. Unfiltered
 meter lists keep empty building headers. Without groups, writers can create
 a meter, add a building or open Participants. A filtered bookmark with no
 meters offers only **Clear filters** and focuses the main content on reset.
+
+### 8.9 Participant history
+
+Each row, including an archived participation, expands independently to load
+[assignments and issued contracts](2026-03-community-and-access.md#83-participant-actions).
+Participants and Metering Points share `RowExpansionButton` (`aria-expanded`
+and `aria-controls` for the open cell). Clicking the row also toggles it,
+except on controls, menu actions or text selection. The open row is tinted.
+Switching account, community or write access closes all rows.
+
+**Meter assignments** uses the same `MeterAssignmentDetails` as Metering
+Points, with upcoming, ended and community badges beside the meter or
+holder and dates below. Ended windows explain that meter details are current. Each ID
+opens `/metering/points?search=<encoded meter ID>`. **Issued contracts** lets
+the user download or retry a specific version.
+
+Successful issuance cancels any pending history read before refreshing that
+participation. An initial load failure offers Retry. A failed refresh keeps
+the previous result with a warning unless a 401, 403 or 404 clears it.
 
 ## 9. Observability, auditability, and security
 
@@ -731,6 +754,10 @@ python -m pytest -q
 
 - Inventory actions (#626) are covered by `metering-point-inventory.test.ts`,
   `metering-point-csv.test.ts`, `api-zev.test.ts` and `screenshots/metering-points.spec.ts`.
+- `frontend/tests/participant-history.test.ts` covers disclosure, meter links,
+  exact downloads, retry and access loss. `participant-write-scope.test.ts`
+  covers issuance during a pending read and onboarding. The browser check in
+  `frontend/screenshots/layout-overflow.spec.ts` covers keyboard focus and long labels.
 - Form validation and error rendering for metering-point create/edit
 - Secondary meter ID editing in the existing form (`MeteringPointFormModal`):
   blank clears the alias (payload normalizes to `null`, mirroring

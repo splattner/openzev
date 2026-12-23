@@ -21,6 +21,7 @@ import type {
   MeteringPointInput,
   Participant,
   ParticipantAnonymization,
+  ParticipantHistory,
   ParticipantInput,
   ParticipantOnboardingLinkResult,
   SelfSetupZevInput,
@@ -81,6 +82,11 @@ export async function purgeZev(id: string, confirmName: string): Promise<ZevPurg
 
 export async function fetchParticipants(): Promise<Participant[]> {
   return fetchAllPages<Participant>('/zev/participants/')
+}
+
+export async function fetchParticipantHistory(zevId: string, id: string, signal: AbortSignal): Promise<ParticipantHistory> {
+  const { data } = await api.get<ParticipantHistory>(`/zev/participants/${id}/history/`, { params: { zev_id: zevId }, signal })
+  return data
 }
 
 export async function createParticipant(payload: ParticipantInput): Promise<Participant> {
@@ -148,6 +154,13 @@ export async function downloadParticipantContractPdf(participantId: string, file
 export async function downloadIssuedParticipantContractPdf(participantId: string, filename: string): Promise<void> {
   const response = await api.get(`/zev/participants/${participantId}/contract-pdf/`, { responseType: 'blob' })
   downloadBlob(response.data as Blob, filename)
+}
+
+export async function fetchContractVersion(zevId: string, id: string, version: number): Promise<Blob> {
+  const { data } = await api.get<Blob>(`/zev/participants/${id}/contract-versions/${version}/`, {
+    params: { zev_id: zevId }, responseType: 'blob',
+  })
+  return data
 }
 
 export type BuildingMapTiles = MapTiles & { host: string }

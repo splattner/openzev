@@ -973,7 +973,8 @@ API contracts unchanged.
 - Participant list (`ParticipantCardsSection`): the billing period's row
   table, reusing its classes (`.table-card.invoice-rows.participant-rows`);
   the legend sits below the sheet, so the sheet's bottom padding is 0.5rem.
-  - Columns: Participant (organisation icon and name, name addition; a muted
+  - Columns: Participant (organisation icon and name, name addition, optional
+    [meter label for repeated parties](2026-03-metering-point-management.md#88-search-and-empty-lists), a muted
     line with role tags, an Upcoming/Ended pill, email and phone; the missing
     details in the red issues line), Address (street, then postcode and
     place), Validity (from, then "– to" or "– Open"), Status, Allocation
@@ -984,8 +985,8 @@ API contracts unchanged.
     onboarding links, account linking, remove contact details for ended
     memberships, delete). Archived rows have no menu or export action.
     They show the archive date and allow reading an existing issued contract.
-  - A writer opens the edit dialog from the name (`.participant-name-button`)
-    on unarchived rows.
+  - The row or its arrow opens [assignment and contract history](2026-03-metering-point-management.md#89-participant-history).
+    A writer opens the edit dialog from the name (`.participant-name-button`) on unarchived rows.
   - Status: four `ProgressIcon`s (`frontend/src/components/ProgressIcon.tsx`,
     shared with the invoice progress column; it takes a rendered icon).
     Email, address and metering point (the sidebar's `PlugIcon`,

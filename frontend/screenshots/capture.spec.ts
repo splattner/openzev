@@ -164,7 +164,9 @@ test.describe('User Guide Screenshots', () => {
 
   test('03-participants', async ({ page }) => {
     await navigateTo(page, '/participants')
-    await page.waitForSelector('table, .card', { timeout: 10_000 })
+    await page.getByRole('button', { name: /Anna Consumer.*Zuweisungen und Verträge anzeigen/ }).click()
+    await expect(page.getByRole('heading', { name: 'Ausgestellte Verträge' })).toBeVisible()
+    await page.getByRole('heading', { name: 'Teilnehmer', exact: true }).click()
     await screenshotFull(page, '03-participants')
   })
 

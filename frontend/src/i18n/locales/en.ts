@@ -2307,6 +2307,18 @@ export const en = {
             downloadContract: 'Contract PDF',
             moreActions: 'More',
             contractDownloadError: 'Could not download the contract.',
+            history: {
+                show: 'Show assignments and contracts for {{name}}',
+                hide: 'Hide assignments and contracts for {{name}}',
+                assignments: 'Meter assignments',
+                noAssignments: 'No assignments recorded.',
+                currentDetails: 'Meter IDs and locations reflect current records.',
+                contracts: 'Issued contracts',
+                noContracts: 'No contract issued yet.',
+                version: 'Version {{version}}',
+                download: 'Download {{number}}, version {{version}} (PDF)',
+                loadFailed: 'Could not load history.',
+            },
             openEnded: 'Open-ended',
             summaryLabel: 'Participant summary',
             summary: {

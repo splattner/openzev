@@ -776,6 +776,19 @@ export interface Participant {
     allocation_weight: string
 }
 
+export interface ParticipantHistory {
+    assignments: Array<Pick<MeteringPointAssignment, 'id' | 'valid_from' | 'allocation_mode'> & {
+        meter_id: string
+        location_description: string
+        valid_to: string | null
+    }>
+    contracts: Array<{
+        version: number
+        document_number: string
+        rendered_on: string
+    }>
+}
+
 export interface ParticipantOnboardingLinkResult {
     onboarding_url: string
     /** ISO datetime when the link in onboarding_url expires (always a live link). */
