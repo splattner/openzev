@@ -45,7 +45,8 @@ describe('Overview period cards', () => {
         const readiness = period()
         readiness.steps = [{
             key: 'tariffs', status: 'warn', count: 1, total: 30, link: '/metering/imports',
-            detail_data: { price_issues: ['premium_reading_resolution', 'quarterly_rmp_missing'], missing_feed_in_bands: 'Export' },
+            detail_data: { price_issues: ['premium_reading_resolution', 'quarterly_rmp_missing'], missing_feed_in_bands: 'Export',
+                ranges: [{ from: '2026-06-18', to: '2026-06-18' }] },
         }]
         readiness.next_action = 'fix_tariffs'
         const card = render({ period: readiness.period, readiness, alerts: [] })
@@ -53,19 +54,106 @@ describe('Overview period cards', () => {
         expect(card.textContent).toContain('priceIssues.premium_reading_resolution')
         expect(card.textContent).toContain('priceIssues.quarterly_rmp_missing')
         expect(card.textContent).toContain('missingFeedInBands')
+        const details = card.querySelector('details')!
+        expect(details.querySelector('strong')?.textContent).toBe('pages.dashboard.cockpit.stepLabels.tariffs')
+        expect(details.textContent).toContain('2026-06-18')
     })
 
     it.each<[NonNullable<ReadinessStep['detail_data']>, string]>([
+        [{ price_issues: ['quarterly_rmp_missing'] }, 'pages.dashboard.cockpit.stepDetails.priceIssues.quarterly_rmp_missing'],
         [{ premium_overlap: { tariff_name: 'Premium', other_name: 'Export', overlap_from: '2026-06-01' } },
             'pages.invoices.messages.premiumBaseOverlap'],
         [{ missing_feed_in_bands: 'Export' }, 'pages.dashboard.cockpit.stepDetails.missingFeedInBands'],
-    ])('shows the feed-in configuration problem for %o', (detail_data, message) => {
+    ])('keeps the specific tariff reason without a total or ranges for %o', (detail_data, message) => {
         const readiness = period()
         readiness.next_action = 'fix_tariffs'
         readiness.steps = [{ key: 'tariffs', status: 'warn', count: 1, detail_data, link: '/tariffs' }]
         const card = render({ period: readiness.period, readiness, alerts: [] })
         expect(card.querySelector('.overview-period-lead')?.textContent).toBe(message)
         expect(card.querySelector('a[href="/tariffs"]')).not.toBeNull()
+    })
+
+    it('keeps summary actions above their details and links the remaining step once', () => {
+        const readiness = period()
+        const quality = '/metering/quality?period_start=2026-06-01&period_end=2026-06-30'
+        const invoices = '/billing/invoices?period_start=2026-06-01&period_end=2026-06-30'
+        readiness.next_action = 'fix_metering'
+        readiness.steps = [
+            { key: 'metering', status: 'warn', count: 1, link: quality, detail: 'DO NOT RENDER', detail_data: {
+                missing_days: 2, meters: [{ meter_id: 'CH-1', missing_days: 2, from: '2026-06-02', to: '2026-06-28' }],
+            } },
+            { key: 'tariffs', status: 'warn', count: 3, total: 30, link: '/tariffs',
+                detail_data: { ranges: [{ from: '2026-06-04', to: '2026-06-06' }] } },
+            { key: 'generated', status: 'todo', count: 2, total: 3, link: invoices,
+                detail_data: { missing: 1, missing_participants: ['Robin Meier'] } },
+        ]
+        const card = render(groupPeriodCards([readiness], []).open[0])
+        const details = card.querySelector('details')!
+        expect(details.open).toBe(false)
+        expect(card.querySelector('.overview-period-work')?.textContent).not.toMatch(/CH-1|2026-06-04|Robin|DO NOT RENDER/)
+        expect(card.querySelector('.overview-period-card > a')?.getAttribute('href')).toBe(quality)
+        expect(card.querySelector('.overview-period-warning a')?.getAttribute('href')).toBe('/tariffs')
+        act(() => details.querySelector('summary')!.click())
+        const rows = [...details.querySelectorAll('.overview-step-breakdown li')].map(row => row.textContent)
+        expect(rows).toEqual([expect.stringContaining('CH-1'), '2026-06-04 – 2026-06-06', 'Robin Meier'])
+        expect([...details.querySelectorAll('a')].map(link => link.getAttribute('href'))).toEqual([invoices])
+        expect(details.querySelector('a')?.getAttribute('aria-describedby')).toBe(card.querySelector('.overview-period-range')?.id)
+    })
+
+    it('shows a single missing day once and keeps the overflow for each list', () => {
+        const readiness = period()
+        readiness.next_action = 'fix_metering'
+        readiness.steps = [
+            { key: 'metering', status: 'warn', count: 3, detail_data: { missing_days: 7, more_meters: 2,
+                meters: [{ meter_id: 'CH-2', missing_days: 1, from: '2026-06-17', to: '2026-06-17' }] } },
+            { key: 'tariffs', status: 'warn', count: 2, total: 30, detail_data: { price_issues: ['dynamic_price_gap'],
+                ranges: [{ from: '2026-06-20', to: '2026-06-20' }], more_ranges: 1 } },
+            { key: 'generated', status: 'todo', count: 0, total: 5, detail_data: {
+                missing: 5, missing_participants: ['Robin Meier', 'Robin Meier'], more_missing: 3,
+            } },
+        ]
+        const card = render(groupPeriodCards([readiness], []).open[0])
+        const [meters, tariffs, generated] = card.querySelectorAll('.overview-period-pending > li')
+        expect(meters.textContent).toContain('missingDays:1')
+        expect(meters.textContent?.match(/2026-06-17/g)).toHaveLength(1)
+        expect(meters.textContent).toContain('moreMeters:2')
+        expect(tariffs.querySelector('li')?.textContent).toBe('2026-06-20')
+        expect(tariffs.textContent).toContain('moreRanges:1')
+        expect([...generated.querySelectorAll('li')].map(row => row.textContent)).toEqual(['Robin Meier', 'Robin Meier'])
+        expect(generated.textContent).toContain('moreParticipants:3')
+    })
+
+    it('shows names for the primary action and omits empty or resolved details', () => {
+        const readiness = period()
+        readiness.next_action = 'generate'
+        readiness.steps = [
+            { key: 'generated', status: 'todo', count: 0, link: '/billing/invoices',
+                detail_data: { missing_participants: ['Mia Meier'] } },
+            { key: 'tariffs', status: 'ok', count: 0, detail_data: { ranges: [{ from: '2026-06-10', to: '2026-06-12' }] } },
+        ]
+        const entry = groupPeriodCards([readiness], []).open[0]
+        const card = render(entry)
+        expect(card.querySelector('.overview-period-lead')?.textContent).toBe('pages.overview.cards.missingInvoices')
+        expect(card.querySelector('.overview-period-pending')?.textContent).toContain('Mia Meier')
+        expect(card.querySelectorAll('a')).toHaveLength(1)
+        expect(card.textContent).not.toContain('2026-06-10')
+        readiness.steps[0].detail_data = { missing_participants: ['  '], more_missing: 0 }
+        expect(render(entry).querySelector('.overview-period-pending')).toBeNull()
+    })
+
+    it('keeps supplied overflow without inventing totals or empty lists', () => {
+        const readiness = period()
+        readiness.next_action = 'fix_metering'
+        readiness.steps = [
+            { key: 'metering', status: 'warn', count: 2, detail_data: { more_meters: 2 } },
+            { key: 'tariffs', status: 'warn', count: 1, detail_data: { ranges: [], more_ranges: 0 } },
+        ]
+        const card = render(groupPeriodCards([readiness], []).open[0])
+        expect(card.querySelector('.overview-period-lead')?.textContent).toBe('pages.dashboard.cockpit.stepDetails.meteringWarn:2')
+        expect(card.querySelector('.overview-period-warning')?.textContent).toBe('pages.dashboard.cockpit.stepLabels.tariffs')
+        expect(card.querySelector('.overview-period-pending')?.textContent).toContain('moreMeters:2')
+        expect(card.querySelector('.overview-step-breakdown')).toBeNull()
+        expect(card.textContent).not.toContain('moreRanges')
     })
 
     it.each<[ReadinessStep['key'], ReadinessStep['status'], string, ReadinessPeriod['next_action']]>([
@@ -173,12 +261,16 @@ describe('Overview period cards', () => {
     it('keeps real invoice alerts visible on a running period without exposing readiness actions', () => {
         const current = period()
         current.period.ended = false
-        current.steps = [{ key: 'metering', status: 'warn', count: 2, link: '/metering/quality' }]
+        current.steps = [
+            { key: 'metering', status: 'warn', count: 2, link: '/metering/quality', detail_data: { more_meters: 2 } },
+            { key: 'generated', status: 'todo', count: 0, total: 1, detail_data: { missing_participants: ['Mia Meier'] } },
+        ]
         current.next_action = 'fix_metering'
         const result = groupPeriodCards([current], [alert('email_failed')])
         const container = render(result.open[0])
         expect(result.current).toHaveLength(0)
         expect(container.querySelector('a[href="/metering/quality"]')).toBeNull()
+        expect(container.textContent).not.toMatch(/moreMeters|Mia Meier/)
         expect(container.textContent).toContain('pages.overview.cards.failed:1')
     })
 

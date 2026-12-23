@@ -869,8 +869,11 @@ soft-gated). `count`/`total` are real: `generated` compares invoices present
 against the batch members (§5.5). The Overview text for missing invoices uses
 the number of batch members (`step.total`) for plural selection and
 `detail_data.missing` for the shortfall, falling back to the nonnegative
-difference between total and generated. Assignment warnings use the number of
-unassigned readings, and conflict warnings use the number of affected participants
+difference between total and generated. The `generated` to-do lists up to three
+full names in `detail_data.missing_participants`, ordered by last name, first
+name and participant ID. `more_missing` counts the rest.
+Assignment warnings use the number of unassigned readings, and conflict
+warnings use the number of affected participants
 for plural selection. Approval, delivery and payment counts use each participant’s newest
 exact-period invoice and exclude cancellations. Approval checks payable drafts against the live
 recipient and the period-end issuer in one bulk lookup. The following fields appear in `approved.detail_data`.
@@ -884,9 +887,11 @@ recipient and the period-end issuer in one bulk lookup. The following fields app
 
 The `charges` step (#924, between `generated` and `approved`, `next_action: generate`) is `todo` while a draft was created before a charge dated in the period was last changed or no longer holds the charge lines that apply to it (a charge deleted, re-dated or taken off the participant), `warn` for a charge nobody bears, and otherwise `ok`/hidden when the period has no charges; `detail_data` carries `stale_drafts`, `unbilled_charges`, `more_unbilled`. The `generation_conflicts` step is `warn` for uncovered billable participants with an overlapping invoice `replacement_blocker` refuses (§4.4); they leave the `generated` step's missing set, and `detail_data` carries `conflict_count`, `conflicts` (first three, by name: `participant_id`, `participant_name`, `invoices: [{id, number, status, start, end}]`) and `more_conflicts`.
 
-The `tariffs` step counts each day with missing coverage once. It returns
-`ranges` (up to four) and `more_ranges` in `detail_data`. Dynamic pricing
-warnings also return a sorted `price_issues` array. A premium tariff needs
+The `tariffs` warning counts each day with missing coverage or incomplete
+pricing once. In `detail_data`, `ranges` lists the first four runs of consecutive
+affected days in date order (inclusive `from` and `to`). `more_ranges` counts
+additional runs. Dynamic pricing warnings also return a sorted
+`price_issues` array. A premium tariff needs
 a confirmed settlement, quarter-hourly community readings, gap-free market
 prices and the exact reference point for the Zurich quarter. Readiness
 distinguishes an open quarter missing both prices from a gap in either
@@ -895,7 +900,7 @@ Percentage tariffs need applicable bands and a priced grid tariff.
 The step also counts days with a statutory premium overlap. It reports the
 first `premium_overlap` (`tariff_name`, `other_name`, `overlap_from`) and
 `missing_feed_in_bands` (tariff name) in `detail_data`.
-The Overview card displays the reasons alongside the day count. For
+Overview shows the specific reasons when available. For
 `premium_reading_resolution` its action opens reading imports. Other pricing
 issues open tariffs. The step retains `next_action = fix_tariffs` when primary.
 
@@ -912,8 +917,8 @@ counts assigned points and is omitted when there are none. `count` counts
 points with gaps. For a warning, `detail_data.missing_days` sums missing
 days across points. `meters` lists up to three affected points in UUID order
 with `meter_id`, `missing_days` and the first and last missing dates (`from`
-and `to`). `more_meters` counts the rest. The separate `assignments` step
-flags readings on dates with no holder.
+and `to`). Days in between can have readings. `more_meters` counts the rest.
+The separate `assignments` step flags readings on dates with no holder.
 
 The invoice serializers expose `last_email_status` (newest
 `EmailLog` status per invoice). On list pages it arrives as a `Subquery`
@@ -1625,20 +1630,29 @@ Expanded details group alerts by invoice ID, so one invoice with two issues
 has one detail row.
 
 Readiness steps use consistent severity colours in every position:
-red for missing tariff coverage (including `todo`), unassigned readings
+red for tariff and pricing issues (including `todo`), unassigned readings
 and generation conflicts; dark gold (`--warning-800`) for correction review,
 metering gaps, unassigned charges and stale drafts (`charges: todo`).
 Overdue and participant-validity notices use dark gold; delivery-failure notices
 use red. Period summaries use the same colours; invoice-level alert descriptions
 in the disclosure remain muted. Routine and resolved readiness steps stay neutral.
 Warning links and links in **Period details** are underlined at rest.
-Each actionable pending step has one link on its title, even when another
-step shares its destination. Steps without a link have plain titles. OK/done steps
-appear in a separate, initially collapsed **Checked and complete** disclosure as a
-compact vertical checklist, without repeated status or detail sentences. The two
-disclosures open independently; pending details are omitted when there are no
-pending detail steps or invoice alerts. Completed checks omit charges when their
-count is zero; actionable charge steps remain visible even with a zero count.
+
+**Period details** lists the affected metering points, tariff dates and
+participants from §5.6a for open steps. It labels the first and last missing
+days per point, shows consecutive tariff dates as ranges and uses the
+configured short date format. A single day appears once. Positive overflow
+counts appear even without rows. Empty lists and unknown totals are omitted.
+Switching community closes the details. Changing language keeps them open.
+
+Steps in the summary keep their action there and show only the additional
+facts in the disclosure. Other actionable steps link their title once each,
+even when their destinations match. Steps without a link have plain titles.
+OK/done steps appear in a separate, initially collapsed **Checked and complete**
+disclosure as a compact checklist without repeated status or detail sentences. The two
+disclosures open independently. Pending details are omitted when there are no
+additional facts, pending steps or invoice alerts. Completed checks omit
+zero-count charges. Actionable charges remain visible even at zero.
 Cards retained only for invoice alerts still expose completed checks when no
 readiness steps remain open. No backend English `detail` or `label` is rendered.
 
@@ -1656,10 +1670,10 @@ open work or community notices and both queries successful, the page shows
 See [UI design §15.4](2026-08-ui-redesign-pdf-style.md#154-pages) for layout.
 
 `overview-period-cards.test.ts` covers grouping, actions, severity, delivery
-counts and independent disclosures. `billing-hubs.test.ts` covers setup,
-errors, notices and date references. `date-language-switch.test.ts` checks
-in-place relabelling. `billing-presentation.spec.ts` checks layout, accessible
-names and descriptions, warning colours and underlines.
+counts and both disclosures. `billing-hubs.test.ts` covers setup, errors,
+notices, date references and community switches. `date-language-switch.test.ts`
+checks in-place relabelling. `billing-presentation.spec.ts` checks layout,
+accessible names and descriptions, warning colours and underlines.
 
 The former `/billing/periods` route still redirects to Overview.
 

@@ -74,6 +74,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Combined tariff progression (Preisverlauf) across every tariff category of a ZEV | `shipped` | — | [spec](specs/2026-11-tariff-progression.md), #1117 |
 | Period overview with strict daily completeness checking | `shipped` | — | [spec](specs/2026-03-invoice-lifecycle-and-communication.md) |
 | Invoice readiness + attention cockpit | `shipped` | — | [spec](specs/2026-03-invoice-lifecycle-and-communication.md) §5.6a |
+| Billing readiness details | `in-progress` | `medium` | Show missing readings by metering point, dates with tariff or pricing issues and participants without invoices in manager Overview period details. [spec](specs/2026-03-invoice-lifecycle-and-communication.md#94-manager-overview-and-billing-email-delivery), [guide](user-guide/09-invoice-management.md) |
 | Tariff overview PDF | `shipped` | — | [spec](specs/2026-09-tariff-overview-pdf.md), #566 |
 | Audience-specific invoice status labels | `shipped` | — | [spec](specs/2026-10-audience-specific-invoice-labels.md) |
 | Invoice and credit-note actions based on server workflow rules | `shipped` | — | The UI uses the actions offered for the current user and document. [PR #1336](https://github.com/splattner/openzev/pull/1336) |
@@ -256,7 +257,6 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Participant invoice dispute / comment channel | `idea` | `low` | Would require a messaging/comment thread model |
 | Participant notification preferences (email opt-in/out per event type) | `idea` | `low` | Currently no per-participant notification settings |
 | CO₂ savings display in participant dashboard | `idea` | `low` | Show estimated CO₂ avoided from local solar consumption; engagement feature seen in German EaaS platforms |
-| Broader community diagnostics | `idea` | `medium` | Build on the manager Overview, which already shows setup guidance, period readiness for metering and tariffs, and pending billing actions. [guide](user-guide/09-invoice-management.md) |
 
 ---
 
