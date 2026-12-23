@@ -112,6 +112,9 @@ The date range picker offers:
 - **This year** / **Last year**
 - A calendar to pick a custom start/end date
 
+Scroll inside the picker to reach the calendar. Press **Escape** to close
+the picker without changing the dates.
+
 Selecting a period updates the page's URL, so a link to a specific
 metering point and period can be shared or bookmarked.
 

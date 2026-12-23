@@ -123,7 +123,12 @@
 .period-selector-dropdown {
   display: flex;
   gap: 1rem;
-  padding: 0.75rem;
+  padding: var(--space-12);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scroll-padding-block: var(--space-8);
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
 }
 
 .period-selector-presets {
