@@ -1,10 +1,11 @@
 import { SortableHeader, useTableSorting } from './tableSorting'
 import { Badge } from './Badge'
+import { Disclosure } from './Disclosure'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { CHART_CONSUMPTION, CHART_LOCAL } from '../lib/chartTokens'
 import { CHART_AXIS_TICK } from '../lib/chartTheme'
 import { formatNumber } from '../lib/numbers'
-import { Fragment, useEffect, useId, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faChevronDown, faDownload, faSpinner } from '@fortawesome/free-solid-svg-icons'
 import { useTranslation } from 'react-i18next'
@@ -13,6 +14,7 @@ import { fetchRawMeteringData, fetchRawMeteringDay, fetchRawReadingsCsv } from '
 import { fetchMeteringPointAssignments } from '../lib/api/zev'
 import { queryKeys } from '../lib/api/queryKeys'
 import { formatShortDate, useAppSettings } from '../lib/appSettings'
+import { dailyOutliers, MIN_COMPARABLE_DAYS, type DailyOutlier } from '../lib/dailyOutliers'
 import { daysInPeriod, zonedParts } from '../lib/dates'
 import { downloadBlob } from '../lib/downloadBlob'
 import { conditionLabel, formatMeteringTimestamp, outReadingLabelKey } from '../lib/meteringLabels'
@@ -423,17 +425,25 @@ function DaySparkline({
 
 // ── Expanded day detail (lazy-loaded) ──────────────────────────────────────────
 
+function medianValue({ median }: DailyOutlier) {
+    return formatNumber(median, { maxDecimals: median < 1 ? 4 : 2 })
+}
+
 function RawDayDetail({
     id,
     meteringPointId,
     date,
     colSpan,
     meterType,
+    inFlag,
+    outFlag,
 }: {
     id: string
     meteringPointId: string
     date: string
     colSpan: number
+    inFlag?: DailyOutlier
+    outFlag?: DailyOutlier
     meterType: MeteringPoint['meter_type'] | undefined
 }) {
     const { t } = useTranslation()
@@ -447,6 +457,15 @@ function RawDayDetail({
     return (
         <tr id={id}>
             <td colSpan={colSpan} className="raw-metering-detail-cell">
+                {(inFlag || outFlag) && (
+                    <p className="raw-metering-detail-totals raw-metering-medians">
+                        {inFlag && <span>{t('pages.meteringData.rawTable.consumptionMedian', { value: medianValue(inFlag) })}</span>}
+                        {outFlag && <span>{t(outReadingLabelKey(meterType,
+                            'pages.meteringData.rawTable.productionMedian',
+                            'pages.meteringData.rawTable.feedInMedian',
+                        ), { value: medianValue(outFlag) })}</span>}
+                    </p>
+                )}
                 {query.isError && query.data && (
                     <Notice tone="warning" onRetry={() => void query.refetch()} isRetrying={query.isFetching}>
                         {t('common.refreshError')}
@@ -537,7 +556,57 @@ function RawDayBody({
 
 // ── Raw-data section ────────────────────────────────────────────────────────────
 
-function BarCell({ value, percent }: { value: number; percent: number }) {
+function UnusualDays({ inFlags, outFlags, meterType, onOpen }: {
+    inFlags: ReadonlyMap<string, DailyOutlier>
+    outFlags?: ReadonlyMap<string, DailyOutlier>
+    meterType?: MeteringPoint['meter_type']
+    onOpen: (date: string) => void
+}) {
+    const { t } = useTranslation()
+    const { settings } = useAppSettings()
+    const dates = [...new Set([...inFlags.keys(), ...(outFlags?.keys() ?? [])])].sort()
+    if (!dates.length) return null
+
+    const title = t('pages.meteringData.rawTable.unusualDays', { count: dates.length })
+    const consumption = {
+        high: t('pages.meteringData.rawTable.highConsumption'),
+        low: t('pages.meteringData.rawTable.lowConsumption'),
+    }
+    const output = {
+        high: t(outReadingLabelKey(meterType, 'pages.meteringData.rawTable.highProduction', 'pages.meteringData.rawTable.highFeedIn')),
+        low: t(outReadingLabelKey(meterType, 'pages.meteringData.rawTable.lowProduction', 'pages.meteringData.rawTable.lowFeedIn')),
+    }
+    const content = (
+        <>
+            <ul>
+                {dates.map(date => {
+                    const incoming = inFlags.get(date)
+                    const outgoing = outFlags?.get(date)
+                    const labels = [incoming && consumption[incoming.kind], outgoing && output[outgoing.kind]]
+                    return (
+                        <li key={date}>
+                            <button type="button" onClick={() => onOpen(date)}>
+                                <time dateTime={date}>{formatShortDate(date, settings)}</time>
+                                <span>{labels.filter(Boolean).join(' · ')}</span>
+                            </button>
+                        </li>
+                    )
+                })}
+            </ul>
+            <p className="muted">{t('pages.meteringData.rawTable.outlierHint', { days: MIN_COMPARABLE_DAYS })}</p>
+        </>
+    )
+    return dates.length > 3 ? (
+        <Disclosure className="raw-metering-unusual" summary={title} lazy>{content}</Disclosure>
+    ) : (
+        <section className="raw-metering-unusual">
+            <h4>{title}</h4>
+            {content}
+        </section>
+    )
+}
+
+function BarCell({ value, percent, flag }: { value: number; percent: number; flag?: string }) {
     return (
         <td className="raw-metering-num">
             <div className="raw-metering-bar-cell">
@@ -546,6 +615,7 @@ function BarCell({ value, percent }: { value: number; percent: number }) {
                 </span>
                 <span className="raw-metering-value">{kwh(value)}</span>
             </div>
+            {flag && <span className="raw-metering-outlier">{flag}</span>}
         </td>
     )
 }
@@ -694,6 +764,11 @@ export function RawMeteringTable({
     }
 
     const days = summaryQuery.data ?? []
+    const { inFlags, outFlags } = useMemo(() => dailyOutliers(summaryQuery.data ?? []), [summaryQuery.data])
+    const flagLabels = {
+        high: t('pages.meteringData.rawTable.highFlag'),
+        low: t('pages.meteringData.rawTable.lowFlag'),
+    }
     // Date + In + Reading count, plus Feed-in when the meter exports.
     const colSpan = hasOut ? 4 : 3
     const sorting = useTableSorting(days, {
@@ -702,6 +777,25 @@ export function RawMeteringTable({
         outTotal: row => row.out_kwh,
         rawReadings: row => row.readings_count,
     })
+    const header = (key: Parameters<typeof sorting.header>[0]) => {
+        const { direction, onSort } = sorting.header(key)
+        return {
+            direction,
+            onSort: onSort && ((event: unknown) => {
+                setPage(0)
+                onSort(event)
+            }),
+        }
+    }
+    // Let the target button take focus after its page has rendered.
+    const focusDate = useRef<string | null>(null)
+    const openDay = (date: string) => {
+        const index = sorting.rows.findIndex(day => day.date === date)
+        if (index < 0) return
+        focusDate.current = date
+        setPage(Math.floor(index / DAYS_PER_PAGE))
+        setExpanded(previous => new Set(previous).add(date))
+    }
     const visibleDays = sorting.rows.slice(page * DAYS_PER_PAGE, (page + 1) * DAYS_PER_PAGE)
     // Bar scale spans the whole period, not just the visible page, so a
     // day's bar stays comparable after paging (#641).
@@ -718,6 +812,13 @@ export function RawMeteringTable({
                 meterId={meterId ?? meteringPointId}
                 dateFrom={dateFrom}
                 dateTo={dateTo}
+            />
+            <UnusualDays
+                key={`unusual-${selection}`}
+                inFlags={inFlags}
+                outFlags={hasOut ? outFlags : undefined}
+                meterType={meterType}
+                onOpen={openDay}
             />
 
             {summaryQuery.isError && summaryQuery.data && (
@@ -743,10 +844,10 @@ export function RawMeteringTable({
                     </colgroup>
                     <thead>
                         <tr>
-                            <SortableHeader {...sorting.header('day')}>{t('pages.meteringData.rawTable.day')}</SortableHeader>
-                            <SortableHeader {...sorting.header('inTotal')} className="raw-metering-num">{t('pages.meteringData.rawTable.inTotal')}</SortableHeader>
-                            {hasOut && <SortableHeader {...sorting.header('outTotal')} className="raw-metering-num">{t(outReadingLabelKey(meterType, 'pages.meteringData.rawTable.productionTotal', 'pages.meteringData.rawTable.outTotal'))}</SortableHeader>}
-                            <SortableHeader {...sorting.header('rawReadings')} className="raw-metering-num">{t('pages.meteringData.rawTable.rawReadings')}</SortableHeader>
+                            <SortableHeader {...header('day')}>{t('pages.meteringData.rawTable.day')}</SortableHeader>
+                            <SortableHeader {...header('inTotal')} className="raw-metering-num">{t('pages.meteringData.rawTable.inTotal')}</SortableHeader>
+                            {hasOut && <SortableHeader {...header('outTotal')} className="raw-metering-num">{t(outReadingLabelKey(meterType, 'pages.meteringData.rawTable.productionTotal', 'pages.meteringData.rawTable.outTotal'))}</SortableHeader>}
+                            <SortableHeader {...header('rawReadings')} className="raw-metering-num">{t('pages.meteringData.rawTable.rawReadings')}</SortableHeader>
                         </tr>
                     </thead>
                     <tbody>
@@ -754,6 +855,8 @@ export function RawMeteringTable({
                             const isOpen = expanded.has(day.date)
                             const detailId = `raw-metering-detail-${meteringPointId}-${day.date}`
                             const flags = dayAnomalyFlags(day, assignments)
+                            const inFlag = inFlags.get(day.date)
+                            const outFlag = hasOut ? outFlags.get(day.date) : undefined
                             return (
                                 <Fragment key={day.date}>
                                     <tr className={`raw-metering-day${isOpen ? ' is-open' : ''}`}>
@@ -762,6 +865,12 @@ export function RawMeteringTable({
                                                 <button
                                                     type="button"
                                                     className="raw-metering-day-toggle disclosure-toggle"
+                                                    ref={button => {
+                                                        if (!button || focusDate.current !== day.date) return
+                                                        focusDate.current = null
+                                                        button.focus({ preventScroll: true })
+                                                        button.scrollIntoView?.({ block: 'center' })
+                                                    }}
                                                     aria-expanded={isOpen}
                                                     aria-controls={isOpen ? detailId : undefined}
                                                     onClick={() => toggleDay(day.date)}
@@ -784,8 +893,18 @@ export function RawMeteringTable({
                                         </td>
                                         {/* A slim bar scaled to the period's max makes an outlier
                                             day visible without reading every row (#641). */}
-                                        <BarCell value={day.in_kwh} percent={dataBarPercent(day.in_kwh, maxIn)} />
-                                        {hasOut && <BarCell value={day.out_kwh} percent={dataBarPercent(day.out_kwh, maxOut)} />}
+                                        <BarCell
+                                            value={day.in_kwh}
+                                            percent={dataBarPercent(day.in_kwh, maxIn)}
+                                            flag={inFlag && flagLabels[inFlag.kind]}
+                                        />
+                                        {hasOut && (
+                                            <BarCell
+                                                value={day.out_kwh}
+                                                percent={dataBarPercent(day.out_kwh, maxOut)}
+                                                flag={outFlag && flagLabels[outFlag.kind]}
+                                            />
+                                        )}
                                         <td className="raw-metering-num">{day.readings_count}</td>
                                     </tr>
                                     {isOpen && (
@@ -794,6 +913,8 @@ export function RawMeteringTable({
                                             meteringPointId={meteringPointId}
                                             date={day.date}
                                             colSpan={colSpan}
+                                            inFlag={inFlag}
+                                            outFlag={outFlag}
                                             meterType={meterType}
                                         />
                                     )}

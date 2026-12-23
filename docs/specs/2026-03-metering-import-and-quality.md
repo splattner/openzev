@@ -939,6 +939,36 @@ total pairs a slim bar, scaled per direction to the period's largest magnitude
 (`dataBarPercent`), with the right-aligned value; bars are hidden on phones.
 The zero-consumption day flag is not shown for `meter_type === 'production'`.
 
+**Unusual daily totals.** `RawMeteringTable` runs `dailyOutliers` on the loaded
+summary for one meter and the viewer's full visible period before sorting or
+paging. Participants need no assignment lookup. The flags are advisory and
+leave imports, stored readings, existing warnings, severity, CSVs and billing unchanged.
+
+- Group counts of 1 and 2 separately. For interval data, group by
+  `readings_count` per Swiss civil hour (1, 2, 4 or 8 over 23, 24 or 25 hours).
+  Skip other counts and invalid dates. The combined count cannot prove coverage
+  per direction. For example, 48 readings can be two hourly streams or half
+  a quarter-hourly day. Compare daily energy without scaling for day length.
+- Each group needs 14 distinct days with positive, finite totals per direction
+  (`in_kwh` and `out_kwh` independently), including the candidate. Zero can mean
+  an absent direction. Compare at 0.0001 kWh precision and skip unsafe values.
+- Compute median M and the medians Q1 and Q3 of the sorted halves, excluding
+  the middle value for odd samples. Average each even sample's middle pair.
+  **High** requires a value above Q3 + 3 × (Q3 − Q1). **Low** requires
+  a value below Q1 × (Q1 / Q3)³ rounded to 0.0001 kWh. This proportional lower
+  fence stays meaningful when subtracting three interquartile ranges would
+  give zero or less. Both require a deviation from M exceeding 50% of M
+  and 1 kWh. All comparisons are strict.
+- Bold unusual totals. Keep **High** or **Low** in the cell for screen readers
+  at every width and display it below the total only when the bars are hidden.
+  Above the table, list flagged dates once in chronological order with their
+  affected directions and a brief explanation. Omit hidden directions and
+  empty lists. More than three dates start collapsed under the count.
+- Selecting a date opens and focuses its row on the correct page in the current
+  sort order. Other days stay open. Changing the sort returns to page one.
+  Show each flagged direction's median in the expanded day, with up to two
+  decimal places or four below 1 kWh. Only opening a day loads its readings.
+
 After a successful, nonempty summary, `RawTableHeader` shows two downloads
 beside the description (below it on narrow screens). Both cover all pages
 for the selected meter and period (§6.1).
@@ -2092,6 +2122,10 @@ both streams stay locked until the transaction commits.
   non-default server page size, the direction switch (production first, column
   change, open interval closed), and several open days closing on a meter
   change even when that meter's days are cached.
+  It also checks unusual-day navigation, lazy loading and period changes.
+  `daily-outliers.test.ts` covers grouping, clock changes, exclusions and strict
+  thresholds. `metering-chart.spec.ts` checks accessible labels, desktop row
+  heights and the fit of dates and totals on narrow screens.
   `raw-metering-table-anomalies.test.ts` also covers `buildHourTable` (hourly
   day one column; 15-minute day four, with a quarter missing all day; off-hour
   readings; direction filter; spring's missing and autumn's repeated
