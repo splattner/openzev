@@ -409,6 +409,11 @@ MFA input unless an alert announces the error.
 
 `CivilDateInput` wraps Mantine's `DatePickerInput` and passes plain `YYYY-MM-DD` dates without a JavaScript `Date` round trip. `DateLocaleProvider` passes the active language to Mantine's `DatesProvider`. The five original conversions are listed in §10. See [ADR 0026](../adr/0026-swiss-civil-time-for-billing.md) for civil dates.
 
+`PeriodSelector` stays in the viewport and scrolls internally without moving
+the page. On narrow screens, presets stack above the calendar. Keyboard focus
+stays visible on opening and resizing. Escape closes the picker and returns
+focus to the trigger. Covered by `frontend/screenshots/period-layout.spec.ts`.
+
 ### 7.7 PdfPreview component and object-URL lifecycle
 
 **Files:** `frontend/src/components/PdfPreview.tsx` (presentational iframe/link + opt-in action row) and `frontend/src/lib/usePdfObjectUrl.ts` (authenticated blob lifecycle used by invoice detail and the participant annual documents).

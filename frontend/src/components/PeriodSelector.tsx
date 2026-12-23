@@ -58,6 +58,28 @@ const QUICK_PRESETS: Array<{ preset: Exclude<QuickRangePreset, 'custom'>; labelK
 /** How many past billing periods to offer when the calendar is disabled. */
 const PAST_BILLING_PERIODS = 5
 
+// Mantine focuses the range start with preventScroll. Keep keyboard focus
+// visible on entry and resize without scrolling the page.
+function keepPickerFocusVisible(picker: HTMLDivElement | null) {
+    if (!picker) return
+    const reveal = () => {
+        const control = picker.querySelector(':focus-visible')
+        if (!control) return
+        const top = picker.getBoundingClientRect().top + picker.clientTop
+        const rect = control.getBoundingClientRect()
+        if (rect.top < top || rect.bottom > top + picker.clientHeight) {
+            picker.scrollTop += rect.top - top - (picker.clientHeight - rect.height) / 2
+        }
+    }
+    picker.addEventListener('focusin', reveal)
+    const resize = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(reveal)
+    resize?.observe(picker)
+    return () => {
+        picker.removeEventListener('focusin', reveal)
+        resize?.disconnect()
+    }
+}
+
 export function PeriodSelector({
     interval,
     from,
@@ -197,6 +219,8 @@ export function PeriodSelector({
                 opened={opened}
                 onChange={setOpened}
                 position="bottom"
+                preventPositionChangeWhenVisible={false}
+                middlewares={{ flip: { padding: 5 }, size: { padding: 5 } }}
                 withinPortal
                 trapFocus
                 returnFocus
@@ -219,7 +243,7 @@ export function PeriodSelector({
                     </button>
                 </Popover.Target>
 
-                <Popover.Dropdown className="period-selector-dropdown">
+                <Popover.Dropdown className="period-selector-dropdown" ref={keepPickerFocusVisible}>
                     <div className="period-selector-presets">
                         {presets.map((preset) => {
                             const active = preset.range.from === from && preset.range.to === to

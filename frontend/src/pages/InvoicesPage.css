@@ -33,8 +33,13 @@
 
 .period-charges {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0.75rem;
   margin-top: 0.5rem;
+}
+
+.period-charges thead th {
+  white-space: normal;
 }
 
 .period-charges-header {

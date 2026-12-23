@@ -363,6 +363,8 @@ period overview has loaded (also when the period has no invoice rows). Props: `z
   the UI language. Missing names fall back to participant IDs. Display-only
   location/validity labels do not affect ordering; participant-name or language
   changes update the ordering. Covered by `frontend/tests/period-charges-sorting.test.ts`.
+- Column headings wrap. Wide tables scroll horizontally without widening the
+  page. Covered by `frontend/screenshots/period-layout.spec.ts`.
 - Locked period: no *Add charge* button, no row actions, and a warning `Notice` ("An invoice of this
   period has been approved, so its charges can no longer change"). The table is rendered even when
   the period has no charges; its single row says so (`pages.charges.emptyPeriod`). The first load
