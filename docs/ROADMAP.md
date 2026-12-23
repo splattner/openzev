@@ -282,5 +282,5 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Broad end-to-end CI coverage against the real stack | `idea` | `medium` | Would exercise integrated frontend and backend workflows. |
 | Frontend component-level unit tests | `shipped` | — | `npm run test:unit` (Vitest) covers API helpers, reducers and page-level logic |
 | Rate limiting on sensitive API endpoints | `shipped` | — | Auth per IP, imports + transfer-import per user, invoice links per IP/link, API keys budgeted — `DEFAULT_THROTTLE_RATES` in `backend/config/settings.py` |
-| Automated security dependency scanning (Dependabot / Snyk) | `idea` | `low` | Renovate is configured for updates; no security-focused CVE scanning |
+| Automated security dependency scanning (Dependabot / Snyk) | `idea` | `low` | Renovate opens fixes for direct npm and Python dependencies with known vulnerabilities ([OSV](https://osv.dev)). Indirect dependencies and container images are not scanned |
 | Multi-region and independent-instance deployment guidance | `deferred` | — | The [Helm chart](../charts/openzev/README.md) documents shared cache across backend replicas and one Celery Beat scheduler. |

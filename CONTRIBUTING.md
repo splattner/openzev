@@ -262,6 +262,28 @@ Releases are automated through GitHub Actions (see `.github/workflows/`):
   and pushes the versioned images to GHCR and attaches the deployment files.
 - Renovate keeps npm, pip and GitHub Action dependencies up to date.
 
+## Dependency updates and urgent patches
+
+Renovate holds routine npm and Python updates until a release is three days old,
+then merges minor and patch updates once CI passes. `frontend/.npmrc` applies the
+same wait to every `npm install` and lockfile refresh; `npm ci` installs the
+lockfile as it is.
+
+Renovate opens security fixes for direct dependencies without waiting, and a person
+merges them. If no such pull request appears, patch by hand:
+
+- **npm:** in `frontend/`, run
+  `npm install <package>@<version> --min-release-age-exclude=<package>` (npm 11.17
+  or newer). Repeat the flag for a dependency of the fix that is just as new. Add
+  `--save-exact` or `--save-prefix='~'` to keep a pinned or `~` version. For an
+  indirect dependency, update its parent or add an `overrides` entry instead.
+- **Python:** change the pin in the requirements file, along with any pins that
+  have to move with it.
+
+Run the npm command on a Renovate security pull request too if the fix is less than
+three days old. It raises the minimum in `package.json`. Without that, a lockfile
+refresh in those three days can go back to the vulnerable version.
+
 ## Licence
 
 By contributing you agree that your contribution is licensed under the
