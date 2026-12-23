@@ -37,6 +37,14 @@ without introducing a full compliance ledger or low-value read-access logging.
 
 ## 2. Scope
 
+[SDAT reception](2026-12-sdat-reception.md) records `sdat.*` events. Operator provisioning
+uses the metering category and management-command source. Intake, mapping, transport and
+consumption use the import category. Central receipt and route events are platform-only.
+Tenant events identify the scoped web session or delivery. No filenames, XML, global hashes,
+credentials, external meter identifiers or foreign block positions are included. Mapping
+confirmation records the local proposal and point UUIDs. A central retry records the
+management-command source on the new queued event.
+
 ### In scope
 
 | Area | Details |

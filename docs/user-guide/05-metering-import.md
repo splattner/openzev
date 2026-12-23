@@ -3,7 +3,7 @@
 ## Import Overview
 
 - **CSV or Excel** — Upload the file and check the column mapping and preview. openZEV writes readings only after you confirm.
-- **SDAT-CH** — openZEV imports the ebIX XML file immediately. If it skips any data or encounters an error, the import protocol opens automatically.
+- **SDAT-CH via New Import** — openZEV imports the ebIX XML file immediately. If it skips any data or encounters an error, the import protocol opens automatically.
 
 Every import has a protocol in the import history. Switching communities or losing write
 access resets the wizard and closes delete and overwrite confirmations. An import or
@@ -188,14 +188,60 @@ with existing days and newly appended days can be imported together.
 Re-importing without overwrite skips existing slots and imports missing
 ones; fully duplicate rows are skipped with a `Duplicate reading` error.
 
+## SDAT inbox
+
+Open **Metering → Import history → SDAT inbox** to check deliveries for the selected
+community. The inbox appears when you have receipts or an available upload route.
+Viewers can check delivery status. Managers and administrators can submit files for
+an enabled community with a configured route.
+
+1. Choose the sender and profile and select the first and last delivery dates, both
+   inclusive. For a late upload, use the receipt reference provided by the operator
+   if an earlier receipt was verified.
+2. Select one XML file for this community only, up to 500 MB before compression and
+   50 MB if compressed with gzip. Choose **Upload for review**.
+3. After an interruption, select the identical file on the incomplete submission and
+   choose **Continue upload**. If all bytes arrived, choose **Submit for review**.
+   To cancel, check the short reference before confirming **Cancel submission**.
+   This deletes the uploaded data and mappings for that submission. Use **Retry review**
+   for a failed check or **Retry processing** for a failed readings job when offered.
+4. If a metering point needs confirmation, verify the source and direction before
+   choosing an existing local point. Choose **Review mapping**, check both full
+   identifiers, then **Confirm mapping**. The choice applies to this delivery only.
+
+The inbox tracks pending readings and refreshes import history when processing finishes.
+Use **Refresh status** to check for new deliveries. **Processed** means that the import
+finished. Choose **Open protocol** to see its result.
+**Rejected — nothing written** means that no readings were
+imported. The protocol explains why. LEG settlement is separate.
+
+If a delivery is rejected or cannot continue, the inbox shows the reason:
+
+- **Waiting for approval** means that the approval of this community for the route is
+  missing or has expired. On an active route, processing retries within an hour of
+  renewal. If the route itself has expired or been revoked, ask the operator to
+  arrange a new delivery for the outstanding readings.
+- **On hold** has one of two causes. If the person who uploaded the file can no longer
+  manage the community, choose **Cancel submission** and upload the file again. If a metering
+  point ID or direction has changed since receipt, check the metering points and choose
+  **Retry processing**. The inbox then asks for any metering point it cannot find.
+- An original deleted after 30 days without a result can be uploaded again.
+- If the inbox is full, complete or cancel open submissions. A community can have
+  four incomplete uploads and 1 GB of stored files at a time.
+- A delivery is too large if it holds more than 100 MB of readings for this community,
+  about 370 metering points for one month of quarter-hours. Ask the sender for shorter periods.
+- Files with exchange metering points need **New Import**.
+
+openZEV deletes the original file once all its readings are imported, and otherwise
+after 30 days.
+
 ## SDAT-CH Format
 
 openZEV imports **E66 `ValidatedMeteredData` files for ZEV/vZEV billing**:
 validated active-energy customer/producer deliveries uploaded manually as
-XML (`.xml`) or gzipped XML (`.xml.gz`, `.gz`). That is the supported
-release profile — not all-role SDAT-CH exchange. Automated receipt,
-acknowledgements/error responses, LEG settlement and other market roles
-(supplier, balance-group, grid operator, switching) are deferred.
+XML (`.xml`) or gzipped XML (`.xml.gz`, `.gz`). This section describes the immediate **New Import** workflow. The SDAT inbox
+handles receipt separately. Market acknowledgements and LEG settlement remain
+outside the import wizard.
 
 1. Go to **Metering → Import history** and click **New Import**
 2. Choose the **SDAT-CH (ebIX XML)** format

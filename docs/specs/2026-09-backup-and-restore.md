@@ -27,6 +27,26 @@ differs from the design first written here, this document has been corrected to
 match the code**; the differences and their reasons are listed in
 [Deviations from the first design](#deviations-from-the-first-design).
 
+### SDAT reception exclusion
+
+The [private SDAT inbox](2026-12-sdat-reception.md) excludes `SdatRoute`, `SdatMandate`,
+`SdatReceiptProof`, `SdatIntake`, `SdatChunk` and `SdatDelivery` from all application archives.
+Whole-instance restore clears existing intake and route records. A live community restore
+deletes this community's web receipts, deliveries and receipt proofs and revokes its
+mandates in the replacement transaction. It leaves routes and other communities'
+deliveries alone. A document received for this community alone can then be accepted again.
+Reconcile previously accepted messages before provisioning new mandates. A stored reading or ordinary import log follows the
+usual backup policy.
+
+Both modes require the database to have applied `metering` migration
+`0014_sdat_reception`. It creates only excluded tables, so it may be absent from the archive.
+The archive must include its prerequisites in every backed-up app. The restore
+checks the migration graph, including `metering.0013_production_forecast` and
+its dependency on `zev.0048_production_forecast`. Rolling back either would also
+drop the inbox. For such archives the command directs the operator to restore
+in a separate installation of the original release and then upgrade it.
+Other schema mismatches still receive the usual migration instructions.
+
 ### Deviations from the first design
 
 Made while implementing phases 1 to 4; each is reflected in the sections below.
@@ -73,8 +93,8 @@ Made while implementing phases 1 to 4; each is reflected in the sections below.
     schema would silently drop or default columns the archive does not have. The
     restore instead compares the applied migrations of the apps that own backed-up
     tables (`accounts`, `audit`, `invoices`, `metering`, `tariffs`, `zev`) with the
-    manifest and refuses on any difference, in words that say which way it differs and
-    the `migrate <app> <migration>` steps that fix it. Other apps (a library
+    manifest, allowing the [SDAT reception exclusion](#sdat-reception-exclusion).
+    It reports any other mismatch and gives recovery instructions. Other apps (a library
     upgrading its own tables) do not block a restore. Restoring across a schema
     change is therefore "restore into the old schema, then `migrate`".
 11. **`RestoreJob` is phase 3.** Instance restore is a CLI action with no row; it
@@ -788,11 +808,12 @@ write is one transaction.
      `format_version` supported.
    - `scope` must be `instance`; a single-community backup is refused.
    - **Migrations** (`restore.check_migrations`): for the apps that own backed-up
-     tables, the applied set must equal the archive's. A migration the code does not
+     tables, the applied set must equal the archive's after accounting for the
+     [SDAT reception exclusion](#sdat-reception-exclusion). A migration the code does not
      know → *newer version of openZEV* (unsafe direction, refused). One the archive
      has but the database has not applied → *run `migrate`*. One the database has and
-     the archive lacks → *schema is newer than the backup*, naming the
-     `migrate <app> <migration>` steps back. See deviation 10.
+     the archive lacks → *schema is newer than the backup*, naming the steps
+     back. See deviation 10.
 3. **Empty-instance guard.** Refuse when any `Zev` or any non-superuser `User` exists,
    unless `--force`. A bootstrap superuser does not count and is replaced with the
    backup's accounts.
@@ -1248,7 +1269,7 @@ only for weekly), `scheduleChanged`, `scheduleToForm`, `parseRetention`,
 
 ## 9. Test plan
 
-### Backend — `backend/backups/` (574 tests in the modules listed below)
+### Backend — `backend/backups/` (578 tests in the modules listed below)
 
 | Module | Tests | Covers |
 |---|---|---|
@@ -1258,8 +1279,8 @@ only for weekly), `scheduleChanged`, `scheduleToForm`, `parseRetention`,
 | `test_runner.py` | 35 | Completed job records location/size/checksum/manifest; stored archive verifies; encryption on/off; a rejected key fails the job with the reason; **required policy refuses a directly created job and one queued while valid without building or storing an archive** (failed status, timestamp, safe message, `backup.failed` audit, zero build/store calls); a valid key still succeeds when required; failures (missing destination, unwritable, **unexpected errors give a generic job message and logs preserve only the class and identifiers**, soft time limit); **a job runs once if delivered twice; a late completion does not resurrect a failed job**; audit events; **a broken audit write does not fail a completed backup**; S3 runner; the builder is handed a file, not a buffer; the work directory is empty afterwards |
 | `test_api.py` | 53 | (phase 4: **a destination that still holds a backup file, or a running backup, cannot be deleted**; failed backups do not hold one; a safety or community backup does not make the instance look backed up.) **Every endpoint refuses anonymous, owner and participant callers**; destination CRUD; **the secret is never returned, never in the audit log**; absent/empty/new secret semantics; 202 with enqueue after commit; **broker outage → 503 and a failed job**; validation matrix; **creation refused by policy → 409** (`backup_encryption_required` for a missing required key, `backup_encryption_invalid` for a rejected key, both with useful detail and no job, enqueue or `backup.created`; valid key + required → 202; explicit optional plaintext → 202); list filters and limit; download streams, 409/410 cases, **a location outside the destination is never served**; status (including `encryption_required`) |
 | `test_commands.py` | 25 | `openzev_backup` (path, destination, zev by id or name, ambiguous name, refusal cases, warning on stderr when unencrypted, non-zero exit with a safe message on failure, needs no broker, audited as a management command; **a missing required key refuses both destination modes before a job exists; valid keys encrypt with the flag true; the unencrypted, encrypted and rejected-key cases pin the policy flag explicitly**) and `openzev_backup_verify` (good, encrypted, wrong key, corrupted, missing file) |
-| `test_restore_instance.py` | 60 | Restore rows, documents and audit history, verify OZBK1 and restore both versions after key rotation. Verify plaintext under required encryption. Reject unknown envelopes, incompatible schemas and corrupt archives before writes. Cover dry runs, `--force`, atomicity and post-restore inserts. Warn about unreadable authenticator secrets after a worker backup, a partial key rotation or with an unset or malformed key, and read them again once the original key is back. |
-| `test_restore_zev.py` | 50 | Scoped planning, conflicts, rollback, account mapping and media. Keep current grants, block live team links and discard archived links. |
+| `test_restore_instance.py` | 63 | Restore rows, documents and audit history, verify OZBK1 and restore both versions after key rotation. Verify plaintext under required encryption. Restore archives predating SDAT reception, require the current custody tables and refuse incompatible archives without recommending a downgrade that drops them. Reject unknown envelopes, incompatible schemas and corrupt archives before writes. Cover dry runs, `--force`, atomicity and post-restore inserts. Warn about unreadable authenticator secrets after a worker backup, a partial key rotation or with an unset or malformed key, and read them again once the original key is back. |
+| `test_restore_zev.py` | 51 | Scoped planning, conflicts, rollback, account mapping and media. Restore a pre-reception archive and revoke the current SDAT mandate. Keep current grants, block live team links and discard archived links. |
 | `test_restore_runner.py` | 31 | The job lifecycle. A restore records its plan; **a safety backup of the damaged state is taken first, linked, and can undo the restore**; a dry run writes and backs up nothing; audited started/completed with what it did; **every earlier audit event unchanged**; a broken audit write does not undo a restore. A refused restore fails with its plan and takes no safety backup; `force` recorded and lets an overridable conflict through. A failing or missing safety destination stops before any write; **a safety backup refused by encryption policy stops the restore before any write** (safety job failed with no archive, community/database/media unchanged, bookkeeping kept); **a dry run needs no safety backup and gains no new key requirement, and neither does a real restore of a deleted community**; an explicit destination is used; **an unexpected error is generic on the row**; soft time limit; a missing file or deleted source row; **damaged-archive failures stored in the plan**; delivered twice runs once; **a late completion does not resurrect a failed job**. Sources: encrypted with and without its key, **S3 round trip through a fake client**, a local file standing in for the job. `fetch_from_destination`: **a location outside its destination is never followed** (local, traversal, other bucket or prefix), a provider error is a safe message |
 | `test_restore_api.py` | 24 | **Every endpoint refuses anonymous, owner and participant callers**; dry run by default; the safety destination defaults to the backup's; audited on the community; **naming the whole instance is a 400, not a downgrade**; validation matrix; another community's backup cannot restore this one; a missing safety destination is a 400 for a real restore only; **409 while a restore of that community is active or safety backup encryption is blocked**, with code and detail but no job, enqueue or audit event; previews and recreations still accepted without a key; broker outage → 503 and a failed job; list order, filter, limit; detail carries the plan; an API-created job runs end to end |
 | `test_restore_zev_command.py` | 22 | `--mode zev`: restore by id and by name with a safety backup written where told; recorded as a job and audited as a management command; a saved destination; **refused up front without a place for the safety backup or with a blocked encryption setting**, before creating a job; a deleted community named by id and a dry run need no safety backup key; unknown and ambiguous names; a safety path inside `MEDIA_ROOT` refused; S3 source; dry run prints the plan and changes nothing; **a dry run that would be refused exits non-zero**; each problem listed with whether `force` helps, and `--force` says it overrode; missing accounts warned; argument checks |

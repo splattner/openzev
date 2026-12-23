@@ -252,7 +252,25 @@ def check_workload_pods(documents):
             assert writer["args"] == ["celery", "-A", "config", "--quiet", component]
 
 
+def check_sdat_mounts():
+    documents = render(*value_args({
+        **PRODUCTION, "worker.sdat.credentialsSecret": "pickup-keys", "worker.sdat.gatewayClaim": "incoming",
+    }))
+    for component in ("backend", "beat", "worker", "frontend"):
+        pod = resource(documents, "Deployment", component)["spec"]["template"]["spec"]
+        mounts = [m for c in pod["containers"] for m in c.get("volumeMounts", []) if m["name"].startswith("sdat-")]
+        if component != "worker":
+            assert not mounts
+            continue
+        assert {m["mountPath"] for m in mounts} == {"/run/sdat/credentials", "/run/sdat/gateway"}
+        assert all(m["readOnly"] for m in mounts)
+        volumes = {v["name"]: v for v in pod["volumes"]}
+        assert volumes["sdat-credentials"]["secret"] == {"secretName": "pickup-keys", "defaultMode": 0o440}
+        assert volumes["sdat-gateway"]["persistentVolumeClaim"] == {"claimName": "incoming", "readOnly": True}
+
+
 def main():
+    check_sdat_mounts()
     check_metrics()
     check_workload_metrics()
     for key in INLINE_PRODUCTION:

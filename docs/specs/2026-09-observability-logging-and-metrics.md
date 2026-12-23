@@ -131,6 +131,7 @@ prefork parent also reports child loss and hard timeouts via `task_failure`.
 | `privacy` | `sweep_personal_data` | None |
 | `tariffs` | `fetch_dynamic_prices`, `refresh_dynamic_tariff_sources` | None |
 | `metering` | `sync_supplementary_source`, `refresh_supplementary_sources` | None |
+| `metering` | `poll_sdat_route`, `process_sdat_intake`, `consume_sdat_readings` | Second failed [SDAT pickup](2026-12-sdat-reception.md#capacity-and-recovery) in a row, quarantined or failed receipt, or readings that failed for a reason other than missing authority or size |
 
 Exclude restore and export refusals and invoice input errors involving
 allocation, dynamic tariffs, replacement, participants or payment details.
@@ -144,7 +145,7 @@ even if the new job ends in an expected refusal.
 
 Use a shared cache across workers. Reserve each task name across all communities
 for one minute before publishing. On success extend suppression to 15 minutes
-(24 hours for the four tariff and metering source tasks). Queued alerts do not
+(24 hours for the four tariff and metering source tasks and SDAT pickup). Queued alerts do not
 expire with this window. Reserve each task name and log reference for 24 hours
 before one mail attempt, including uncertain SMTP outcomes. Eviction resets limits.
 

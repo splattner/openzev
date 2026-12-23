@@ -1,5 +1,6 @@
 from django.urls import path
-from rest_framework.routers import DefaultRouter
+from rest_framework.routers import DefaultRouter, SimpleRouter
+from .reception.views import IntakeViewSet
 from .views import MeterReadingViewSet, QuarantinedReadingViewSet, ImportLogViewSet, ImportView
 from .live.views import LiveCurveView, LiveForecastView, LiveIngestView, LiveMeView, LiveSnapshotView, live_enabled
 from .supplementary.views import OwnSeriesView, SupplementaryIngestView, SupplementarySourceViewSet
@@ -11,7 +12,11 @@ router.register("import-logs", ImportLogViewSet, basename="importlog")
 router.register("import", ImportView, basename="import")
 router.register("supplementary/sources", SupplementarySourceViewSet, basename="supplementary-source")
 
+intake_router = SimpleRouter(use_regex_path=False)
+intake_router.register("sdat-intakes", IntakeViewSet, basename="sdat-intake")
+
 urlpatterns = [
+    *intake_router.urls,
     path("supplementary/ingest/", SupplementaryIngestView.as_view(), name="supplementary-ingest"),
     path("supplementary/zevs/<uuid:zev_id>/own-series/", OwnSeriesView.as_view(), name="supplementary-own-series"),
     path("live/ingest/", LiveIngestView.as_view(), name="live-ingest"),

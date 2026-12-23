@@ -401,3 +401,31 @@ def disable_orphaned_supplementary_sources() -> dict:
             )
         disabled += 1
     return {"disabled": disabled}
+
+
+@shared_task(ignore_result=True, soft_time_limit=780, time_limit=840)
+def process_sdat_intake(intake_id, revision):
+    from .reception.jobs import process
+
+    process(intake_id, revision)
+
+
+@shared_task(ignore_result=True, soft_time_limit=780, time_limit=840)
+def poll_sdat_route(route_id):
+    from .reception.jobs import collect
+
+    collect(route_id)
+
+
+@shared_task(ignore_result=True, soft_time_limit=780, time_limit=840)
+def consume_sdat_readings(delivery_id):
+    from .reception.jobs import consume
+
+    consume(delivery_id)
+
+
+@shared_task(ignore_result=True)
+def sweep_sdat_intakes():
+    from .reception.jobs import sweep
+
+    sweep()

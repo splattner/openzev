@@ -118,6 +118,16 @@ spec:
               value: {{ $value | quote }}
             {{- end }}
           volumeMounts:
+            {{- if .Values.worker.sdat.credentialsSecret }}
+            - name: sdat-credentials
+              mountPath: /run/sdat/credentials
+              readOnly: true
+            {{- end }}
+            {{- if .Values.worker.sdat.gatewayClaim }}
+            - name: sdat-gateway
+              mountPath: /run/sdat/gateway
+              readOnly: true
+            {{- end }}
             {{- if .Values.metrics.workloads.enabled }}
             {{- include "openzev.metricsMount" . | nindent 12 }}
             {{- end }}
@@ -135,6 +145,18 @@ spec:
         {{- include "openzev.metricsReader" . | nindent 8 }}
         {{- end }}
       volumes:
+        {{- with .Values.worker.sdat.credentialsSecret }}
+        - name: sdat-credentials
+          secret:
+            secretName: {{ . | quote }}
+            defaultMode: 0440
+        {{- end }}
+        {{- with .Values.worker.sdat.gatewayClaim }}
+        - name: sdat-gateway
+          persistentVolumeClaim:
+            claimName: {{ . | quote }}
+            readOnly: true
+        {{- end }}
         {{- if .Values.metrics.workloads.enabled }}
         {{- include "openzev.metricsVolume" . | nindent 8 }}
         {{- end }}

@@ -221,6 +221,7 @@ export async function mockApi(page: Page, state: ApiState = {}) {
     } })
     if (path.endsWith('/notifications/unread-count/')) return route.fulfill({ json: { count: 0 } })
     if (path.endsWith('/metering/live/enabled/')) return route.fulfill({ json: { enabled: false } })
+    if (path.endsWith('/metering/sdat-intakes/')) return route.fulfill({ json: { routes: [], items: [] } })
     if (path.endsWith('/annual-report/')) return route.fulfill({ json: { has_data: false, year: Number(params.get('year')) } })
     if (path.endsWith('/invoices/invoices/email-template/invoice_email/')) return route.fulfill({ json: {
       template_key: 'invoice_email', subject: 'Invoice {{ invoice_number }}', body: 'Dear participant', is_customized: false, fields: [],

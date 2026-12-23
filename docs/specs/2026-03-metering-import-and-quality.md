@@ -32,7 +32,7 @@ import and quality features from scratch.
 |---|---|
 | Data model | `MeterReading`, `ImportLog`, reading directions, resolutions, import sources |
 | CSV/Excel import | Standard (one row per reading) and daily 15-min profile formats |
-| SDAT-CH import | Swiss ebIX XML metering data format |
+| SDAT-CH import | Swiss ebIX XML metering data format, including authorised projections from [automatic reception](2026-12-sdat-reception.md) |
 | Preview workflow | Dry-run import that validates mapping and reports meter accessibility |
 | Write modes | Skip-existing (default), overwrite-existing (explicit opt-in) |
 | Import audit log | Per-import log with counts, errors, batch tracking |
@@ -46,7 +46,7 @@ import and quality features from scratch.
 - Real-time streaming metering ingestion
 - Utility-specific protocols beyond CSV/Excel and SDAT-CH
 - SDAT-CH roles beyond the qualified E66 receiver profile: E31/`ImbalanceData`
-  messages, ACK/error exchange, LEG/community settlement, automated exchange,
+  messages as reading inputs, ACK/error exchange, LEG/community settlement,
   and non-15-minute or non-kWh billing data (see §4.2)
 - Metering point and assignment management — see `SPEC-2026-metering-point-management`
 
@@ -67,8 +67,8 @@ import and quality features from scratch.
 | `import_source` | `ImportSource` | `csv`, `sdatch`, or `manual` |
 | `import_batch` | `UUIDField` (nullable) | Groups readings from the same import |
 | `source_creation` | `DateTimeField` (nullable) | SDAT-CH `InstanceDocument/Creation` of the delivery that wrote the row; `NULL` for CSV/manual/legacy rows (replacement provenance) |
-| `source_document_id` | `CharField(40)` | SDAT-CH `MeteringData/DocumentID` of the delivery that wrote the row |
-| `source_delivery_id` | `CharField(64)` | SDAT-CH outer `InstanceDocument/DocumentID` (delivery identity, distinct from the block identity) |
+| `source_document_id` | `CharField(40)` | SDAT-CH `MeteringData/DocumentID` for a manual import or a delivery-scoped UUID5 in hex for automatic reception |
+| `source_delivery_id` | `CharField(64)` | SDAT-CH outer `InstanceDocument/DocumentID` for a manual import or the scoped delivery UUID for automatic reception |
 | `business_reason` | `CharField(10)` | SDAT-CH `BusinessReasonType` of the delivery (`E88` billing) |
 | `condition` | `CharField(5)` | SDAT-CH observation `Condition` (`""` unflagged, `56` estimated) — estimated billable rows keep their quality for audit and quality reporting; returned as stored by the raw-data detail response and shown/filterable in `MeterReadingAdmin` (§5.3, §8.4) |
 | `source_product` | `CharField(32)` | SDAT-CH `Product/ID` code (ebIX/VSE, e.g. `8716867000030` active energy) |
@@ -146,7 +146,7 @@ Ordering: `["metering_point", "timestamp", "id"]`.
 | `result_counts` | `JSONField` (default `{}`) | Typed SDAT-CH observation accounting: `created`, `overwritten`, `held`, `promoted`, `duplicate`, `original_existing`, `stale`, `excluded`, `rejected`, `quarantine_overwritten` (existing quarantine rows updated — replacement protection evidence), `reading_changes_truncated`. Identity: `rows_total == created+overwritten+held+duplicate+original_existing+stale+excluded` on committed files (`rejected` only on rejected files); `promoted` is informational overlap, never added on top of `created`/`overwritten` |
 | `issues` | `JSONField` (default `[]`) | Structured SDAT-CH issues: `{code, severity: error|info, message, detail_code?, meter_id?, block_id?, position?, ...}` with stable codes (e.g. `unsupported_unit`, `missing_position`, `equal_creation_conflict`, `source_conflict`, `reactive_excluded`); the machine-readable source behind `errors`/`warnings` prose. Optional diagnostic details are specified in §8.4 |
 | `reading_changes` | `JSONField` (default `[]`) | Committed billable-slot changes for invoice-impact consumers (written by SDAT-CH and CSV imports): `{metering_point, meter_id, timestamp, direction, kind: availability|value|metadata, old_energy, new_energy, old_resolution?, new_resolution?, promoted, source_document_id}` (CSV sets `promoted: false` and an empty `source_document_id`). Written in the same transaction as the readings — rolled-back imports record none |
-| `source_delivery` | `JSONField` (default `{}`) | SDAT-CH delivery identity: `{delivery_id, creation, status, reason, sender_id, sender_role, receiver_id, receiver_role}` |
+| `source_delivery` | `JSONField` (default `{}`) | SDAT-CH delivery identity: `{delivery_id, creation, status, reason, sender_id, sender_role, receiver_id, receiver_role}`. The inbox omits the four party fields |
 | `timestamp_timezone` | `CharField(40, blank)` (default `""`) | Zone offset-less timestamps were read in: `"Europe/Zurich"` or `"UTC"` for CSV (the import setting), `"Europe/Zurich"` for SDAT-CH. `""` marks imports from before ADR 0026, which read them as UTC — the batches `reanchor_readings` operates on (spec `2026-09-swiss-civil-time.md` §6.3). Migration `0006_importlog_timestamp_timezone` |
 | `created_at` | `DateTimeField` (auto) | Import timestamp |
 
@@ -462,9 +462,15 @@ Only E66 is accepted:
 `AggregatedMeteredData` (E31), `ImbalanceData` and any other root are
 rejected with a named error, never silently imported.
 
-**Supported release profile** (qualified claim — ZEV/vZEV receiver, manual
-E66 import; automated exchange, ACK/error, LEG settlement and other market
-roles are deferred):
+The following profile governs both the manual importer and the readings consumer of
+[automatic reception](2026-12-sdat-reception.md). `prepare_sdatch` validates and plans
+without writing. Its commit runs under the existing billing locks. The reception consumer
+also checks the sealed manifest, authority and current local point mappings. Its protocol
+uses the local delivery UUID, derived block IDs and a generated filename. The manual
+endpoint keeps the sender's original identifiers. The identity row below describes
+manual import. The inbox can also use a manager-confirmed mapping for that delivery alone.
+
+**Supported readings profile**
 
 | Aspect | Supported (writes billing data) | Held / rejected outcome |
 |---|---|---|
@@ -1628,6 +1634,10 @@ legacy `/imports` alias still redirects with its query preserved.
 
 ### 5.6 Import endpoints
 
+The [SDAT inbox API](2026-12-sdat-reception.md#3-api-and-delivery) uses its own
+`/sdat-intakes/` sessions, status and asynchronous completion. The endpoints below
+retain their existing synchronous responses.
+
 | Method | URL | Permission | Description |
 |---|---|---|---|
 | `POST` | `/import/csv/` | `IsAuthenticated, HasZevAccess` | CSV/Excel import (multipart form data) |
@@ -1979,6 +1989,10 @@ type MeteringDashboardSummary =
 
 ### 8.4 Import protocol and deletion UI
 
+`ImportsContent` also mounts the optional [SDAT inbox](2026-12-sdat-reception.md#frontend-reception-on-the-import-history-page).
+Completed readings deliveries can open their protocol from the selected community’s history.
+A rejected import shows the protocol outcome in the inbox. C40 never creates a readings protocol.
+
 `ImportHistoryTable` has one **New Import** entry for a writer. It is the
 empty-state action when there are no logs. Once there are logs, a single
 toolbar holds filename and source filters, **New Import** and the quieter
@@ -2139,6 +2153,9 @@ preview or quarantine dashboard.
 ---
 
 ## 12. Test plan
+
+The [reception test plan](2026-12-sdat-reception.md#4-acceptance) covers automatic
+handoff, locked commit, replay and isolation from the ordinary importer.
 
 ### Backend (`metering/tests.py`)
 
