@@ -1,0 +1,163 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+Schema agency:      VSE
+Schema version:     2.0.0
+Schema date:        02.07.2026
+
+Common Data Types — Basis-Typen für alle CoreComponents
+
+Copyright (C) VSE (2021). All Rights Reserved.
+
+This document and translations of it may be copied and furnished to others,
+and derivative works that comment on or otherwise explain it or assist
+in its implementation may be prepared, copied, published and distributed,
+in whole or in part, without restriction of any kind, provided that the
+above copyright notice and this paragraph are included on all such copies
+and derivative works. However, this document itself may not be modified in
+any way, such as by removing the copyright notice or the references to
+VSE, except as needed for the purpose of developing specifications
+for VSE, or as required to translate it into languages other than English.
+
+ -->
+<xsd:schema xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:clmVSE00014="urn:un:unece:uncefact:data:draft:VSE:CommonTypes:1" xmlns:udt="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:4" xmlns:idsebIX00012="urn:un:unece:uncefact:identifierlist:draft:ebIX:VersionIdentifier:1" xmlns:clm6Recommendation20="urn:un:unece:uncefact:codelist:standard:6:Recommendation20:5" xmlns:clm63055="urn:un:unece:uncefact:codelist:standard:6:3055:D06B" xmlns:clmebIX00021="urn:un:unece:uncefact:codelist:draft:ebIX:MeterReadingOriginCode:1" xmlns:clmETSO000x1="urn:un:unece:uncefact:codelist:draft:ETSO:ProcessTypeCode:1" targetNamespace="urn:un:unece:uncefact:data:draft:VSE:CommonTypes:1" elementFormDefault="qualified" version="2.0.0">
+
+  <xsd:import namespace="urn:un:unece:uncefact:data:standard:UnqualifiedDataType:4" schemaLocation="UNECE_UnqualifiedDataType_4p0.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:ETSO:ProcessTypeCode:1" schemaLocation="ETSO_ProcessTypeCode_00.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:draft:ebIX:MeterReadingOriginCode:1" schemaLocation="ebIX_MeterReadingOriginCode_10.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:standard:6:3055:D06B" schemaLocation="UNECE_AgencyIdentificationCode_D06B.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:identifierlist:draft:ebIX:VersionIdentifier:1" schemaLocation="ebIX_VersionIdentifier_10.xsd"/>
+  <xsd:import namespace="urn:un:unece:uncefact:codelist:standard:6:Recommendation20:5" schemaLocation="UNECE_MeasurementUnitCommonCode_5_ExtVSE.xsd"/>
+
+  <!-- ======================================================== -->
+  <!-- Common Date/Time Types                                  -->
+  <!-- ======================================================== -->
+
+  <xsd:simpleType name="EnergyDateType">
+    <xsd:restriction base="xsd:string">
+      <xsd:pattern value=".{4}-.{2}-.{2}"/>
+    </xsd:restriction>
+  </xsd:simpleType>
+
+  <xsd:simpleType name="EnergyDateTimeType">
+    <xsd:restriction base="xsd:string">
+      <xsd:pattern value=".{4}-.{2}-.{2}T.{2}:.{2}:.{2}Z"/>
+    </xsd:restriction>
+  </xsd:simpleType>
+
+  <!-- ======================================================== -->
+  <!-- UNECE Base Type Wrappers                                -->
+  <!-- ======================================================== -->
+
+  <xsd:simpleType name="DateType">
+    <xsd:restriction base="udt:DateType"/>
+  </xsd:simpleType>
+
+  <xsd:simpleType name="TimeType">
+    <xsd:restriction base="udt:TimeType"/>
+  </xsd:simpleType>
+
+  <xsd:complexType name="IDType">
+    <xsd:simpleContent>
+      <xsd:extension base="udt:IDType"/>
+    </xsd:simpleContent>
+  </xsd:complexType>
+
+  <xsd:complexType name="TextType">
+    <xsd:simpleContent>
+      <xsd:extension base="udt:TextType"/>
+    </xsd:simpleContent>
+  </xsd:complexType>
+
+  <xsd:complexType name="CodeType">
+    <xsd:simpleContent>
+      <xsd:extension base="udt:CodeType"/>
+    </xsd:simpleContent>
+  </xsd:complexType>
+
+  <xsd:complexType name="QuantityType">
+    <xsd:simpleContent>
+      <xsd:extension base="udt:QuantityType"/>
+    </xsd:simpleContent>
+  </xsd:complexType>
+
+  <xsd:complexType name="AmountType">
+    <xsd:simpleContent>
+      <xsd:extension base="udt:AmountType"/>
+    </xsd:simpleContent>
+  </xsd:complexType>
+
+  <xsd:complexType name="DocumentIdentifierType">
+    <xsd:simpleContent>
+      <xsd:extension base="udt:IDType"/>
+    </xsd:simpleContent>
+  </xsd:complexType>
+
+  <xsd:complexType name="ProductIDType">
+    <xsd:simpleContent>
+      <xsd:extension base="udt:IDType"/>
+    </xsd:simpleContent>
+  </xsd:complexType>
+
+
+
+  <!-- ======================================================== -->
+  <!-- Additional VSE-Specific Types (used in CoreComponents)   -->
+  <!-- ======================================================== -->
+
+  <xsd:complexType name="BusinessProcessCodeType">
+    <xsd:simpleContent>
+      <xsd:extension base="clmETSO000x1:ProcessTypeCodeContentType">
+        <xsd:attribute name="listAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="305"/>
+      </xsd:extension>
+    </xsd:simpleContent>
+  </xsd:complexType>
+
+  <xsd:complexType name="SimpleTextType">
+    <xsd:simpleContent>
+      <xsd:restriction base="udt:TextType">
+        <xsd:maxLength value="70"/>
+        <xsd:attribute name="languageCode" use="prohibited"/>
+      </xsd:restriction>
+    </xsd:simpleContent>
+  </xsd:complexType>
+
+  <xsd:complexType name="VersionIdentifierType">
+    <xsd:simpleContent>
+      <xsd:extension base="idsebIX00012:VersionIdentifierContentType">
+        <xsd:attribute name="listAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="260"/>
+      </xsd:extension>
+    </xsd:simpleContent>
+  </xsd:complexType>
+
+  <xsd:complexType name="EnergyVolumeType">
+    <xsd:simpleContent>
+      <xsd:restriction base="udt:QuantityType">
+        <xsd:fractionDigits value="3" fixed="true"/>
+        <xsd:attribute name="unitCode" type="clm6Recommendation20:MeasurementUnitCommonCodeContentType" use="prohibited"/>
+      </xsd:restriction>
+    </xsd:simpleContent>
+  </xsd:complexType>
+
+  <xsd:complexType name="MeterReadingOriginCodeType">
+    <xsd:simpleContent>
+      <xsd:extension base="clmebIX00021:MeterReadingOriginCodeContentType">
+        <xsd:attribute name="listAgencyID" type="clm63055:AgencyIdentificationCodeContentType" use="required" fixed="260"/>
+        <xsd:attribute name="listID" use="prohibited"/>
+      </xsd:extension>
+    </xsd:simpleContent>
+  </xsd:complexType>
+
+  <xsd:simpleType name="EnergyPriceTypeCodeContentType">
+    <xsd:restriction base="xsd:string"/>
+  </xsd:simpleType>
+
+  <xsd:simpleType name="IndicatorType">
+    <xsd:restriction base="xsd:boolean"/>
+  </xsd:simpleType>
+
+  <xsd:simpleType name="Condition">
+    <xsd:restriction base="xsd:string"/>
+  </xsd:simpleType>
+
+</xsd:schema>

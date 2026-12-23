@@ -1,3 +1,5 @@
 frontend/src/types/generated/openapi/** linguist-generated=true
 backend/tariffs/reference/elcom_h4.csv linguist-generated=true
 backend/tariffs/reference/elcom_profiles.csv linguist-generated=true
+backend/metering/importers/sdat_xsd/**/*.xsd -text linguist-generated=true
+backend/metering/test_fixtures/sdatch/e66_1_4_4_customer.xml -text

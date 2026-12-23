@@ -1,32 +1,43 @@
 # Vendored SDAT-CH XML schemas (read-only)
 
-Dependency bundle for offline E66 validation. Vendoring these files does not change importer behavior.
+Keep the two E66 bundles separate and offline. Preserve every file's
+original bytes, including author, copyright and permission notices.
 
-- `ValidatedMeteredData_1p6.xsd` is the entry schema (SDAT-CH 2025,
-  mandatory in Switzerland since 24.03.2026).
-- The other 53 files are its transitive `xs:import`/`xs:include` closure
-  (ebIX / UNECE / VSE code lists, eCH types), copied unchanged from the
-  official VSE `Beispieldateien` archive so validation works offline
-  (`no_network=True`); relative `schemaLocation` imports resolve from
-  this directory.
+| VSE edition | E66 entry point | XSD files including dependencies |
+| --- | --- | ---: |
+| 2025 | `ValidatedMeteredData_1p6.xsd` | 54 |
+| 2026 | `2p0/ValidatedMeteredData_2p0.xsd` | 51 |
 
-© VSE/AES, ebIX, UNECE. Do not edit vendored files; replace the whole
-directory when a new SDAT-CH edition ships.
+Only 1p6 needs a libxml2 workaround. Remove the inline type on a prohibited
+attribute in `ValidatedMeteredData_CoreComponents_1p6.xsd` in memory only.
 
-Source: [VSE SDAT-CH 2025 example archive](https://www.strom.ch/de/media/13704/download),
-SHA-256 `7d715163f1ab7cb2f0e0e5d9d3b8ddb9dc6a4a7786edda459b70eb4492019a3f`.
-Keep the notices/permission paragraphs embedded in each schema; the eCH
-schemas have their own provenance. All 54 files are reachable dependencies.
+## Sources and notices
 
-libxml2 rejects one prohibited attribute's inline type in
-`ValidatedMeteredData_CoreComponents_1p6.xsd`. Consumers should resolve that file
-through an in-memory normalization while compiling once under a thread lock,
-without rewriting vendor files or creating a temporary schema directory.
+The [VSE download](https://www.strom.ch/de/media/13704/download) served
+the 2025 archive previously and the 2026 archive on 23 December 2026.
+Identify each download by SHA-256.
 
-Dependency attribution: the three eCH schemas are `eCH-0010-7-0.xsd`
-(postal addresses, 7.0), `eCH-0044-4-1.xsd` (person identification, 4.1)
-and `eCH-0046-5-0.xsd` (contact data, 5.0), supplied in the same pinned VSE
-archive. Their publisher is [Verein eCH](https://www.ech.ch/de/standard-uebersicht).
-The other 51 schemas contain copying/distribution permission paragraphs;
-retain those paragraphs and all author notices. These dependencies retain
-their own terms rather than being relicensed under the application license.
+- SDAT-CH 2025, all 54 XSDs from the archive, including local eCH variants
+  with relative namespaces. SHA-256 `7d715163f1ab7cb2f0e0e5d9d3b8ddb9dc6a4a7786edda459b70eb4492019a3f`.
+- SDAT-CH 2026, 48 XSDs from the archive including `VSE_CommonType_20.xsd`
+  and the edition's UNECE and code-list dependencies. SHA-256
+  `e85527f6fbb22767ec424d4c3ea330d9a5bcbf2f789a18c16c25668c9f3c29b0`.
+  The archive references eCH by absolute HTTP URI. The three files below
+  were obtained directly over HTTPS on 23 December 2026.
+
+| eCH standard | 2p0 dependency | SHA-256 |
+| --- | --- | --- |
+| [Postal addresses 7.0](https://www.ech.ch/de/ech/ech-0010/7.0) | [eCH-0010-7-0.xsd](https://www.ech.ch/xmlns/eCH-0010/7/eCH-0010-7-0.xsd) | `c8d3c5b36b8af9ff8a3d491af0d3e84e87549a61e62cd29dda7956e563d20872` |
+| [Person identification 4.1](https://www.ech.ch/de/ech/ech-0044/4.1) | [eCH-0044-4-1.xsd](https://www.ech.ch/xmlns/eCH-0044/4/eCH-0044-4-1.xsd) | `5ea60e34d2c6f519e493cb0285beccdda7a5b6324b7297354b3ebb27559009a0` |
+| [Contact data 5.0](https://www.ech.ch/de/ech/ech-0046/5.0) | [eCH-0046-5-0.xsd](https://www.ech.ch/xmlns/eCH-0046/5/eCH-0046-5-0.xsd) | `c46de4fcf2bdeaed3b3c600e3e472e652603c9986c5ecc04a9a59562d9b83bb1` |
+
+Verein eCH, Fachgruppe Meldewesen. The three eCH standards credit Thomas
+Steimer (Bundesamt für Justiz) and Martin Stingelin (Stingelin Informatik).
+Their intellectual property provisions permit redistribution with author
+attribution. Keep the editor credits in the XSDs as supplied.
+
+The other XSDs carry individual copying and distribution terms. Retain the
+VSE/AES, ebIX, ETSO, UN/CEFACT and underlying code-list notices, including
+ISO and IANA credits and the VSE measurement-unit extension by Sacha Perret.
+All dependencies retain their own terms. The XSD permissions do not establish
+permission to redistribute example XML or the accompanying PDFs.
