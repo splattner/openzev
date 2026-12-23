@@ -2005,6 +2005,15 @@ export interface PaginatedResponse<T> {
 /** Zone offset-less import timestamps are read in (ADR 0026). */
 export type ImportTimestampTimezone = 'Europe/Zurich' | 'UTC'
 
+export interface ImportError {
+    row: number | null
+    error: string
+    code?: string
+    meter_id?: string | null
+    direction?: 'in' | 'out'
+    day?: string
+}
+
 export interface ImportLog {
     id: string
     batch_id?: string
@@ -2018,7 +2027,7 @@ export interface ImportLog {
     rows_overwritten: number
     rows_skipped: number
     source: string
-    errors?: Array<{ row: number | null; error: string; meter_id?: string | null }>
+    errors?: ImportError[]
     warnings?: Array<{ row?: number | null; warning: string }>
     /** '' for batches imported before ADR 0026 (offset-less values read as UTC). */
     timestamp_timezone?: ImportTimestampTimezone | ''
@@ -2147,6 +2156,8 @@ export interface CsvDetectResult {
 }
 
 export interface ImportPreviewResult {
+    interval_warning?: { meter_id: string; direction: 'in' | 'out' }
+    interval_minutes: number | null
     rows_total: number
     preview_rows: ImportPreviewRow[]
     summary: {
@@ -2157,7 +2168,7 @@ export interface ImportPreviewResult {
         readings_existing: number
     }
     missing_meter_ids: string[]
-    errors: Array<{ row: number | null; error: string }>
+    errors: ImportError[]
     timestamp_timezone: ImportTimestampTimezone
     /** Zero-energy rows at a time that does not exist in Swiss time (DST start); skipped, not errors. */
     rows_skipped_dst_gap: number

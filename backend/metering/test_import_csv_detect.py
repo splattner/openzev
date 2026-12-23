@@ -44,7 +44,7 @@ class DetectCsvSettingsTests(TestCase):
             "zev_id": str(self.zev.id),
             **{key: settings[key] for key in (
                 "has_header", "delimiter", "format_profile", "timestamp_format", "interval_minutes", "values_count",
-            )},
+            ) if settings[key] is not None},
             **{f"col_{key}": value for key, value in columns.items() if value},
         }
 
@@ -59,14 +59,15 @@ class DetectCsvSettingsTests(TestCase):
     def test_standard_headed_file_with_direction(self):
         content = (
             "meter_id,timestamp,energy_kwh,direction\n"
-            "M1,01.02.2026,1.25,in\n"
-            "M1,02.02.2026,0.875,out\n"
+            "M1,01.02.2026 00:00,1.25,in\n"
+            "M1,01.02.2026 00:15,0.875,in\n"
         )
         settings = self.detect(content)["settings"]
         self.assertEqual(settings["format_profile"], "standard")
+        self.assertIsNone(settings["interval_minutes"])
         self.assertTrue(settings["has_header"])
         self.assertEqual(settings["delimiter"], ",")
-        self.assertEqual(settings["timestamp_format"], "%d.%m.%Y")
+        self.assertEqual(settings["timestamp_format"], "%d.%m.%Y %H:%M")
         self.assertEqual(
             settings["column_map"],
             {"meter_id": "meter_id", "timestamp": "timestamp", "energy_kwh": "energy_kwh",
@@ -86,6 +87,9 @@ class DetectCsvSettingsTests(TestCase):
         self.assertEqual(settings["column_map"]["timestamp"], "1")
         self.assertEqual(settings["column_map"]["energy_kwh"], "2")
         self.assert_preview_is_clean(content, settings)
+        result = upload_csv(self.client, "quarters.csv", content.encode(), **self.import_fields(settings))
+        self.assertEqual(result.data["rows_imported"], 2)
+        self.assertEqual(set(MeterReading.objects.values_list("resolution", flat=True)), {"15min"})
 
     def test_mixed_headerless_daily_file_requires_confirmation_for_the_fall_back_day(self):
         # A headerless export: 96 values a day, 100 on the 25-hour autumn day.
@@ -125,6 +129,8 @@ class DetectCsvSettingsTests(TestCase):
             "mp;ts;obis;kwh\n"
             "M1;2026-01-01T00:00:00Z;1-1:1.29.0*255;1.2\n"
             "M1;2026-01-01T00:15:00Z;1-1:2.29.0*255;0.3\n"
+            "M1;2026-01-01T01:00:00Z;1-1:1.29.0*255;1.5\n"
+            "M1;2026-01-01T01:15:00Z;1-1:2.29.0*255;0.4\n"
         )
         settings = self.detect(content)["settings"]
         self.assertEqual(settings["timestamp_format"], "")
@@ -340,15 +346,23 @@ class DetectCsvSettingsTests(TestCase):
         sheet = workbook.active
         sheet.append(["meter_id", "timestamp", "energy_kwh"])
         sheet.append(["M1", datetime(2026, 2, 1, 0, 15), 1.5])
-        sheet.append(["M1", datetime(2026, 2, 1, 0, 30), 2.5])
+        sheet.append(["M1", datetime(2026, 2, 1, 1, 15), 2.5])
         buffer = io.BytesIO()
         workbook.save(buffer)
         result = self.detect(buffer.getvalue(), name="data.xlsx")
         settings = result["settings"]
         self.assertTrue(result["detected"])
         self.assertEqual(settings["format_profile"], "standard")
+        self.assertIsNone(settings["interval_minutes"])
         self.assertEqual(settings["timestamp_format"], "")
         self.assertEqual(settings["column_map"]["energy_kwh"], "energy_kwh")
+
+        fields = self.import_fields(settings)
+        preview = preview_csv(self.client, "data.xlsx", buffer.getvalue(), **fields)
+        upload = upload_csv(self.client, "data.xlsx", buffer.getvalue(), **fields)
+        self.assertEqual(preview.data["interval_minutes"], 60)
+        self.assertEqual(upload.data["rows_imported"], 2)
+        self.assertEqual(set(MeterReading.objects.values_list("resolution", flat=True)), {"hourly"})
 
     def test_only_a_bounded_sample_is_read(self):
         upload = SimpleUploadedFile("big.csv", ("a,b\n" + "1,2\n" * 500).encode())

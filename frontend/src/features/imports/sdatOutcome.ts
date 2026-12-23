@@ -1,5 +1,6 @@
 import type { BatchFileOutcome } from '../../lib/api/metering'
 import type { ImportLog, SdatIssue } from '../../types/api'
+import { intervalRejection } from './importUtils'
 
 /** File picker filter for SDAT-CH deliveries: plain XML or gzipped XML. */
 export const SDAT_UPLOAD_ACCEPT = '.xml,.xml.gz,.gz'
@@ -45,7 +46,7 @@ export function sdatOutcomeKind(
 /** Rejected files return HTTP 201 with a log, but must remain selected for retry. */
 export function isFailedBatchOutcome(outcome: BatchFileOutcome<ImportLog>): boolean {
     if (outcome.value === null) return true
-    return outcome.value.result_status === 'rejected'
+    return outcome.value.result_status === 'rejected' || !!intervalRejection(outcome.value.errors)
 }
 
 /** Ordered observation accounting for the protocol: promotion is a subset of

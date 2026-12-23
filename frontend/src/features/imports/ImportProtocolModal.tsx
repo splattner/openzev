@@ -5,6 +5,7 @@ import { FormModal } from '../../components/FormModal'
 import { HeldReadingsPanel } from '../../components/HeldReadingsPanel'
 import { formatDateTime, useAppSettings } from '../../lib/appSettings'
 import type { ImportLog, SdatIssue } from '../../types/api'
+import { importErrorText } from './importUtils'
 import { CorrectionHistory } from './CorrectionHistory'
 import {
     SDAT_COUNT_ORDER,
@@ -97,6 +98,7 @@ export function ImportProtocolModal({ log, onClose, focusCorrections, correction
             {
                 accessorKey: 'error',
                 header: t('pages.imports.protocol.reason'),
+                cell: (ctx) => importErrorText(ctx.row.original, t, { showMeter: false }),
             },
         ],
         [t],

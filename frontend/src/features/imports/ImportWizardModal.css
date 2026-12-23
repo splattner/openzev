@@ -54,6 +54,29 @@
   gap: 0.6rem;
 }
 
+@media (min-width: 1101px) {
+  .import-wizard-format {
+    grid-template-columns: 1.25fr 0.5fr 1fr 1.25fr;
+  }
+}
+
+.actions-row.import-wizard-options {
+  container-type: inline-size;
+  align-items: flex-start;
+}
+
+.import-wizard-options > .checkbox-row {
+  flex: 1 1 100%;
+}
+
+@container (min-width: 43rem) {
+  .import-wizard-options > .choice-group + .checkbox-row {
+    flex-basis: 0;
+    /* Centre the first line on the interval buttons below the legend. */
+    margin-block-start: calc(var(--field-gap) + (1lh + var(--field-height)) / 2);
+  }
+}
+
 .import-wizard-actions {
   display: flex;
   justify-content: space-between;

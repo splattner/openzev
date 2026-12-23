@@ -421,7 +421,10 @@ describe('ImportsPage wizard gating', () => {
     it('blocks Start Import while the preview has errors', () => {
         goToStep2()
         loadPreview()
-        succeedPreview({ ...cleanPreview(), errors: [{ row: 2, error: 'Invalid numeric value' }] })
+        const preview = cleanPreview()
+        preview.summary.rows_skipped_existing = 1
+        succeedPreview({ ...preview, errors: [{ row: 2, error: 'Invalid numeric value' }] })
+        expect(container.textContent).toContain('pages.imports.preview.existingRowsSkipped')
         expect(startButton().disabled).toBe(true)
         expect(mutateCalls).toHaveLength(1)
     })
@@ -1027,6 +1030,35 @@ describe('ImportsPage multi-file import', () => {
         expect(container.textContent).not.toContain('pages.imports.wizard.title')
     })
 
+    it('blocks a mixed batch before the first upload', () => {
+        goToStep2WithFiles('quarters.csv', 'hours.csv')
+        selectRowFormat('standard')
+        loadPreview()
+        const { files } = mutateCalls[0].vars as { files: File[] }
+        act(() => mutateCalls[0].opts?.onSuccess?.(files.map((file, index) => ({
+            file, error: null, value: { ...cleanPreview(), interval_minutes: index ? 60 : 15 },
+        }))))
+        expect(container.textContent).toContain('pages.imports.preview.mixedIntervals')
+        expect(startButton().disabled).toBe(true)
+        expect(mutateCalls).toHaveLength(1)
+    })
+
+    it('keeps a file rejected after preview for a fresh preview and retry', () => {
+        goToStep2WithFiles('first.csv', 'second.csv')
+        selectRowFormat('standard')
+        loadPreview()
+        succeedPreview({ ...cleanPreview(), interval_minutes: 60 })
+        act(() => startButton().click())
+        succeedUpload(
+            logRow({ source: 'csv', rows_imported: 1 }),
+            logRow({ source: 'csv', rows_imported: 0, rows_skipped: 1, filename: 'second.csv',
+                errors: [{ row: null, code: 'standard_interval_unmatched', error: 'conflict' }] }),
+        )
+        expect(translate).toHaveBeenCalledWith('pages.imports.messages.importBatchPartial',
+            expect.objectContaining({ done: 1, failed: 1, names: 'second.csv' }))
+        expect(startButton().disabled).toBe(true)
+    })
+
     it('blocks the import while any file has preview errors', () => {
         goToStep2WithFiles('a.csv', 'b.csv')
         loadPreview()
@@ -1124,7 +1156,7 @@ describe('ImportsPage settings detection', () => {
         expect(detectCalls).toHaveLength(1)
         expect((detectCalls[0].vars as File).name).toBe('readings.csv')
         expect(container.textContent).toContain('pages.imports.detection.done')
-        expect(container.textContent).toContain('pages.imports.wizard.standardIntervalHint')
+        expect(container.textContent).toContain('pages.imports.wizard.standardIntervalAuto')
         expect((container.querySelector('input[type=checkbox]') as HTMLInputElement).checked).toBe(false)
         expect(input(',').value).toBe(';')
         loadPreview()
@@ -1132,10 +1164,40 @@ describe('ImportsPage settings detection', () => {
             hasHeader: false,
             delimiter: ';',
             formatProfile: 'standard',
+            intervalMinutes: undefined,
             timestampFormat: '%d.%m.%Y %H:%M',
             timestampTimezone: 'Europe/Zurich',
             columnMap: { meter_id: '0', timestamp: '1', energy_kwh: '2', direction: '', energy_start: '' },
         })
+    })
+
+    it('shows the standard interval from preview and requires a fresh preview after an explicit choice', () => {
+        detectResult = detected({ interval_minutes: null })
+        pickAndNext('hourly.csv')
+        const intervals = Array.from(container.querySelectorAll<HTMLInputElement>('input[type=radio]'))
+        expect(intervals.map((input) => input.value)).toEqual(['', '15', '60'])
+        const [auto, quarters, hourly] = intervals
+        expect(auto.checked).toBe(true)
+        expect(container.querySelector('option[value="60"]')).toBeNull()
+        loadPreview()
+        succeedPreview({ ...cleanPreview(), interval_minutes: 60, interval_warning: { meter_id: 'M1', direction: 'in' } })
+        expect(container.textContent).toContain('pages.imports.preview.intervalChanged')
+        expect(startButton().disabled).toBe(false)
+        expect(container.querySelector('.import-file-preview')?.textContent).toContain('pages.imports.wizard.intervalHourly')
+        act(() => quarters.click())
+        expect(quarters.checked).toBe(true)
+        expect(startButton().disabled).toBe(true)
+        loadPreview()
+        expect(mutateCalls[1].vars.intervalMinutes).toBe(15)
+        succeedPreview({ ...cleanPreview(), errors: [{ row: null, code: 'standard_interval_conflict', error: 'conflict' }] })
+        expect(container.textContent).toContain('pages.imports.intervalErrors.standard_interval_conflict')
+        expect(startButton().disabled).toBe(true)
+        act(() => hourly.click())
+        expect(hourly.checked).toBe(true)
+        loadPreview()
+        succeedPreview({ ...cleanPreview(), interval_minutes: 60 })
+        act(() => startButton().click())
+        expect(mutateCalls[3].vars.intervalMinutes).toBe(60)
     })
 
     it('sends the chosen zone for offset-less timestamps with the preview (ADR 0026)', () => {
@@ -1189,12 +1251,17 @@ describe('ImportsPage settings detection', () => {
         pickAndNext('spring.csv')
         expect(buttons('pages.imports.loadPreview')[0].disabled).toBe(true)
         expect(container.textContent).not.toContain('pages.imports.detection.unsupportedInterval')
+        selectRowFormat('standard')
+        selectRowFormat('daily_15min')
+        expect(buttons('pages.imports.loadPreview')[0].disabled).toBe(true)
         const select = container.querySelector('option[value="1440"]')!.closest('select')!
         expect(select.value).toBe('')
         act(() => {
             select.value = '60'
             select.dispatchEvent(new Event('change', { bubbles: true }))
         })
+        selectRowFormat('standard')
+        selectRowFormat('daily_15min')
         loadPreview()
         expect(mutateCalls[0].vars).toMatchObject({ intervalMinutes: 60, valuesCount: 23 })
     })
@@ -1213,7 +1280,7 @@ describe('ImportsPage settings detection', () => {
         expect(container.querySelector('.warning-banner')?.textContent).toContain('pages.imports.detection.unsupportedInterval')
         expect(translate).toHaveBeenCalledWith('pages.imports.detection.undetected', { fields: 'pages.imports.wizard.meterIdCol' })
         expect(buttons('pages.imports.loadPreview')[0].disabled).toBe(true)
-        expect(container.textContent).not.toContain('pages.imports.wizard.standardIntervalHint')
+        expect(container.textContent).not.toContain('pages.imports.wizard.standardIntervalAuto')
     })
 
     it('requires an explicit supported interval after detecting a half-hour profile', () => {

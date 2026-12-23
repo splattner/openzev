@@ -45,6 +45,9 @@ class CsvImportCharacterizationTests(TestCase):
 
     # ── helpers ──────────────────────────────────────────────────────────────
 
+    def _upload_quarters(self, name, data, **fields):
+        return upload_csv(self.client, name, data, zev_id=str(self.zev.id), standard_interval_minutes=15, **fields)
+
     @staticmethod
     def _xlsx_bytes(rows, *, extra_sheet_rows=None, active_index=0):
         """Build a workbook in memory. Data goes on the FIRST sheet."""
@@ -96,7 +99,7 @@ class CsvImportCharacterizationTests(TestCase):
                 ["CH-IMPORT-1", "2026-02-01T00:00:00Z", "1.5"],
             ],
             extra_sheet_rows=[["meter_id", "timestamp", "energy_kwh"], ["CH-IMPORT-1", "bogus", "9"]],
-            active_index=1,
+            active_index=1, standard_interval_minutes=15,
         )
 
         self.assertEqual(resp.status_code, 201)
@@ -112,6 +115,7 @@ class CsvImportCharacterizationTests(TestCase):
                 ["meter_id", "timestamp", "energy_kwh"],
                 ["CH-IMPORT-1", datetime(2026, 2, 2, 5, 30), "2.5"],
             ],
+            standard_interval_minutes=15,
         )
 
         self.assertEqual(resp.status_code, 201)
@@ -142,7 +146,7 @@ class CsvImportCharacterizationTests(TestCase):
                 ["meter_id", "timestamp", "energy_kwh"],
                 ["CH-IMPORT-1", "2026-02-04T00:00:00Z", "1.0"],
                 [None, None, None],
-                ["CH-IMPORT-1", "2026-02-05T00:00:00Z", "2.0"],
+                ["CH-IMPORT-1", "2026-02-04T00:15:00Z", "2.0"],
             ],
         )
 
@@ -271,8 +275,7 @@ class CsvImportCharacterizationTests(TestCase):
             b"CH-IMPORT-1,08.03.2026 13:45,1.5000\n"
         )
 
-        resp = upload_csv(self.client,
-            "fmt.csv", csv_bytes, timestamp_format="%d.%m.%Y %H:%M", zev_id=str(self.zev.id))
+        resp = self._upload_quarters("fmt.csv", csv_bytes, timestamp_format="%d.%m.%Y %H:%M")
 
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(resp.data["rows_imported"], 1)
@@ -334,9 +337,9 @@ class CsvImportCharacterizationTests(TestCase):
     # ── D. Standard timestamps ───────────────────────────────────────────────
 
     def test_naive_timestamp_is_read_as_swiss_time(self):
-        resp = upload_csv(self.client,
+        resp = self._upload_quarters(
             "naive.csv",
-            b"meter_id,timestamp,energy_kwh\nCH-IMPORT-1,2026-05-01 05:00:00,1.0000\n", zev_id=str(self.zev.id))
+            b"meter_id,timestamp,energy_kwh\nCH-IMPORT-1,2026-05-01 05:00:00,1.0000\n")
 
         self.assertEqual(resp.data["rows_imported"], 1)
         self.assertEqual(
@@ -344,9 +347,9 @@ class CsvImportCharacterizationTests(TestCase):
         )
 
     def test_date_only_timestamp_becomes_swiss_midnight(self):
-        resp = upload_csv(self.client,
+        resp = self._upload_quarters(
             "dateonly.csv",
-            b"meter_id,timestamp,energy_kwh\nCH-IMPORT-1,2026-05-02,1.0000\n", zev_id=str(self.zev.id))
+            b"meter_id,timestamp,energy_kwh\nCH-IMPORT-1,2026-05-02,1.0000\n")
 
         self.assertEqual(resp.data["rows_imported"], 1)
         self.assertEqual(
@@ -376,7 +379,7 @@ class CsvImportCharacterizationTests(TestCase):
             b"CH-UNKNOWN,2026-06-02T00:00:00Z,2.0000\n"
         )
 
-        resp = upload_csv(self.client, "blankline.csv", csv_bytes, zev_id=str(self.zev.id))
+        resp = self._upload_quarters("blankline.csv", csv_bytes)
 
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(resp.data["rows_total"], 2)
@@ -403,7 +406,7 @@ class CsvImportCharacterizationTests(TestCase):
             b"CH-IMPORT-1,2026-06-04T00:00:00Z,1.0000\n"
         )
 
-        resp = upload_csv(self.client, "bom.csv", csv_bytes, zev_id=str(self.zev.id))
+        resp = self._upload_quarters("bom.csv", csv_bytes)
 
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(resp.data["rows_imported"], 1)
@@ -414,7 +417,7 @@ class CsvImportCharacterizationTests(TestCase):
             b'CH-IMPORT-1,2026-06-05T00:00:00Z,1.0000,"a,b"\n'
         )
 
-        resp = upload_csv(self.client, "quoted.csv", csv_bytes, zev_id=str(self.zev.id))
+        resp = self._upload_quarters("quoted.csv", csv_bytes)
 
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(resp.data["rows_imported"], 1)
@@ -603,6 +606,7 @@ class CsvImportCharacterizationTests(TestCase):
                 ["meter_id", "timestamp", "energy_kwh"],
                 ["CH-IMPORT-1", datetime(2026, 2, 2, 5, 30), "2.5"],
             ],
+            standard_interval_minutes=15,
             timestamp_format="%d.%m.%Y",
         )
 
@@ -655,7 +659,7 @@ class CsvImportCharacterizationTests(TestCase):
 
     def test_overwrite_repeated_slots_compare_against_current_values(self):
         cases = (
-            ("timestamp,energy_kwh", "2026-02-07T00:00:00Z", datetime(2026, 2, 7, tzinfo=timezone.utc), {}),
+            ("timestamp,energy_kwh", "2026-02-07T00:00:00Z", datetime(2026, 2, 7, tzinfo=timezone.utc), {"standard_interval_minutes": 15}),
             ("date,v1", "2026-02-08", datetime(2026, 2, 8, tzinfo=timezone.utc), {
                 "format_profile": "daily_15min", "col_timestamp": "date",
                 "col_energy_start": "v1", "values_count": "1",
@@ -714,7 +718,7 @@ class CsvImportCharacterizationTests(TestCase):
         """An all-numeric column infers int64, whose str() is '1234'."""
         csv_bytes = b"meter_id,timestamp,energy_kwh\n1234,2026-07-01T00:00:00Z,1.0000\n"
 
-        resp = upload_csv(self.client, "numeric.csv", csv_bytes, zev_id=str(self.zev.id))
+        resp = self._upload_quarters("numeric.csv", csv_bytes)
 
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(resp.data["rows_imported"], 1)
@@ -736,7 +740,7 @@ class CsvImportCharacterizationTests(TestCase):
             b",2026-07-02T00:15:00Z,2.0000\n"
         )
 
-        resp = upload_csv(self.client, "numeric-blank.csv", csv_bytes, zev_id=str(self.zev.id))
+        resp = self._upload_quarters("numeric-blank.csv", csv_bytes)
 
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(resp.data["rows_imported"], 1)
@@ -769,7 +773,7 @@ class CsvImportCharacterizationTests(TestCase):
     def test_four_decimal_energy_is_preserved_exactly(self):
         csv_bytes = b"meter_id,timestamp,energy_kwh\nCH-IMPORT-1,2026-07-05T00:00:00Z,1.2345\n"
 
-        resp = upload_csv(self.client, "decimals.csv", csv_bytes, zev_id=str(self.zev.id))
+        resp = self._upload_quarters("decimals.csv", csv_bytes)
 
         self.assertEqual(resp.data["rows_imported"], 1)
         reading = MeterReading.objects.get(metering_point=self.metering_point)
@@ -781,7 +785,7 @@ class CsvImportCharacterizationTests(TestCase):
             b"CH-IMPORT-1;2026-07-06T00:00:00Z;6,2500\n"
         )
 
-        resp = upload_csv(self.client, "commadec.csv", csv_bytes, delimiter=";", zev_id=str(self.zev.id))
+        resp = self._upload_quarters("commadec.csv", csv_bytes, delimiter=";")
 
         self.assertEqual(resp.data["rows_imported"], 1)
         reading = MeterReading.objects.get(metering_point=self.metering_point)
@@ -851,7 +855,7 @@ class CsvImportCharacterizationTests(TestCase):
             b"CH-IMPORT-1,2026-07-10T00:00:00Z,1.0000\n"
         )
 
-        resp = upload_csv(self.client, "defaultdirection.csv", csv_bytes, zev_id=str(self.zev.id))
+        resp = self._upload_quarters("defaultdirection.csv", csv_bytes)
 
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(resp.data["rows_imported"], 1)
@@ -939,10 +943,10 @@ class CsvImportCharacterizationTests(TestCase):
         self.assertIn("single character", resp.data["error"])
 
     def test_tab_delimiter_can_be_requested_as_a_backslash_escape(self):
-        resp = upload_csv(self.client,
+        resp = self._upload_quarters(
             "tabs.csv",
             b"meter_id\ttimestamp\tenergy_kwh\nCH-IMPORT-1\t2026-09-02T00:00:00Z\t1.0000\n",
-            delimiter="\\t", zev_id=str(self.zev.id))
+            delimiter="\\t")
 
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(resp.data["rows_imported"], 1)
@@ -978,7 +982,7 @@ class CsvImportCharacterizationTests(TestCase):
             b"CH-IMPORT-1,2026-09-04T00:00:00Z,1.5000,EXTRA\n"
         )
 
-        resp = upload_csv(self.client, "extrafield.csv", csv_bytes, zev_id=str(self.zev.id))
+        resp = self._upload_quarters("extrafield.csv", csv_bytes)
 
         self.assertEqual(resp.status_code, 201)
         self.assertEqual(resp.data["rows_imported"], 1)
@@ -990,7 +994,7 @@ class CsvImportCharacterizationTests(TestCase):
         csv_bytes = (
             b"meter_id,timestamp,energy_kwh\n"
             b"CH-IMPORT-1,2026-09-05T00:00:00Z,1.0000\n"
-            b"CH-IMPORT-1,2026-09-06T00:00:00Z,2.0000,EXTRA\n"
+            b"CH-IMPORT-1,2026-09-05T00:15:00Z,2.0000,EXTRA\n"
             b"CH-IMPORT-1,2026-09-07T00:00:00Z\n"
         )
 

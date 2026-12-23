@@ -140,7 +140,7 @@ Ordering: `["metering_point", "timestamp", "id"]`.
 | `rows_imported` | `IntegerField` | Successfully imported count |
 | `rows_overwritten` | `PositiveIntegerField` (default `0`) | CSV writes that replaced an existing reading (also included in `rows_imported`); nonzero protects the import from deletion |
 | `rows_skipped` | `IntegerField` | Skipped/duplicate count |
-| `errors` | `JSONField` (default `[]`) | Array of error objects: CSV uses `{row, meter_id?, error}` (`meter_id` attached whenever the row names a meter), SDAT-CH uses `{meter_id?, error}` or `{error}` |
+| `errors` | `JSONField` (default `[]`) | Array of error objects: CSV uses `{row, meter_id?, error, code?, direction?, day?}` (`meter_id` attached whenever the row names a meter), SDAT-CH uses `{meter_id?, error}` or `{error}` |
 | `warnings` | `JSONField` (default `[]`) | Informational notes, never failures: CSV overwrite reports `{row: null, warning: "Overwrote N existing readings."}` and zero-energy rows in the spring DST gap report `{row: null, warning: "Skipped N rows at <date> 02:00–02:59: that hour does not exist in Swiss time (DST start)."}` here so success toasts stay success |
 | `result_status` | `CharField(16)` | Machine-readable SDAT-CH outcome: `accepted` (billable writes committed), `held` (only quarantine writes), `unchanged` (valid file, no writes), `rejected` (no observation writes, failure log preserved); blank for CSV/manual imports |
 | `result_counts` | `JSONField` (default `{}`) | Typed SDAT-CH observation accounting: `created`, `overwritten`, `held`, `promoted`, `duplicate`, `original_existing`, `stale`, `excluded`, `rejected`, `quarantine_overwritten` (existing quarantine rows updated — replacement protection evidence), `reading_changes_truncated`. Identity: `rows_total == created+overwritten+held+duplicate+original_existing+stale+excluded` on committed files (`rejected` only on rejected files); `promoted` is informational overlap, never added on top of `created`/`overwritten` |
@@ -203,6 +203,7 @@ is rejected with an explicit error asking for `.xlsx` or CSV.
 | `timestamp_format` | auto-detect | Python `strftime` format string |
 | `timestamp_timezone` | `Europe/Zurich` | Zone for offset-less timestamps and daily-profile dates: `Europe/Zurich` or `UTC`; anything else is a 400 |
 | `interval_minutes` | `15` | For `daily_15min`, intervals of `15`, `60`, and `1440` minutes store `15min`, `hourly`, and `daily` respectively |
+| `standard_interval_minutes` | omitted | For `standard`, check an explicit `15` or `60` against the file instead of requiring automatic detection |
 | `values_count` | `96` | Number of interval columns per row in `daily_15min` profile |
 | `overwrite_existing` | `false` | Replace existing readings vs skip duplicates |
 
@@ -247,7 +248,7 @@ positional `daily_15min` interval slots are read the same way.
 | Timestamps | `timestamp_format` (a `strptime` string) wins if supplied; otherwise ISO-8601 is parsed first, falling back to a lenient parser. A parsed offset is converted to UTC (`astimezone`), never discarded. An offset-less value — text or a native Excel datetime cell — is a wall-clock time in `timestamp_timezone` (default Europe/Zurich), with the DST rules of §4.1.1. For `daily_15min`, non-ISO dates are parsed day-first to suit European exports |
 | Daily row interpretation | Daily rows are interpreted by the shared `_interpret_daily_row` helper, which returns a `DailyRow` (fitted slots, source directions, error), so preview and import use the same UTC timestamp, direction and absolute kWh for each fitted slot. Blanks keep their interval positions. After validating the date, check the column count, numeric cells from left to right, presence of at least one value, civil-day length and direction. A slot timestamp past the supported range reports the same out-of-range date error. A rejected row yields no slots and counts as one skip on import |
 | Daily duplicates / gap-fill | Skip mode fills missing slots and reports one duplicate error on upload when every slot exists. Preview flags existing slots and uses same-day hints (§4.3). Overwrite writes new or changed slots. An unchanged row is skipped while `existing_data` remains set |
-| Standard duplicates | Preview and import use `_interpret_standard_row` to validate timestamps, energy and direction. Preview caches timestamps, directions and errors for known meters while collecting exact-timestamp query keys. A matching row sets `existing_data`, and in skip mode it increments `summary.rows_skipped_existing` without blocking import (§4.3) |
+| Standard duplicates | Preview and import use `_interpret_standard_row` to validate timestamps, energy and direction. Both cache the interpreted rows for known meters in file order before determining the interval. A matching row sets `existing_data`, and in skip mode it increments `summary.rows_skipped_existing` without blocking import when the interval agrees (§4.3) |
 
 Unreadable files (wrong format, bad encoding, invalid delimiter) return **400**
 before any `ImportLog` row is created, so a failed read leaves no orphan log.
@@ -323,7 +324,7 @@ end)` from local midnight to local midnight in UTC. The transfer-archive
 importer uses `_parse_datetime_utc` for timestamps carrying offsets.
 
 - **Autumn hour** (02:00–02:59 on the last Sunday of October occurs twice):
-  per meter and direction, in file order, the first occurrence is summer time
+  per source series (§4.1.2), in file order, the first occurrence is summer time
   and the second winter time.
 - **Spring hour** (02:00–02:59 on the last Sunday of March does not exist): a
   standard row with energy `0` is skipped — counted in `rows_skipped`, one
@@ -342,19 +343,58 @@ importer uses `_parse_datetime_utc` for timestamps carrying offsets.
 
 See §6.1 of the [Swiss civil time spec](2026-09-swiss-civil-time.md) for import details.
 
+#### 4.1.2 Standard reading intervals
+
+Preview and upload check the full file, including stored duplicates. Upload
+rechecks under the import locks. Resolve timestamps in file order (§4.1.1).
+Group valid, accessible readings by meter and direction. A bidirectional
+meter's readings without an explicit direction form **one signed series**,
+even when the sign changes during the repeated hour. Exclude spring-gap
+skips and row errors. Sort distinct UTC instants within each series for
+the spacing check only.
+
+| Evidence | Decision |
+|---|---|
+| No valid series | No interval or writes. Report row errors, missing meters and DST skips as applicable. |
+| Shortest step other than 15 or 60 minutes, or longer steps that are not whole multiples | Reject with `standard_interval_unsupported`. Daily totals use the daily layout. |
+| Series disagree or contradict a selection | Reject with `standard_interval_mixed` in automatic mode or `standard_interval_conflict` for a selection. |
+| Any series has just one distinct instant or a gap (a step longer than its shortest) | Require a selection (`standard_interval_required`). Leave missing readings absent. |
+| Regular series agree | Use their common interval. |
+
+For standard files, omitted or blank `standard_interval_minutes` selects
+automatic detection. Accept 15 or 60 after trimming whitespace, otherwise
+return HTTP 400 before creating a log. Ignore the legacy daily setting
+`interval_minutes` for this decision. Older clients send 15 even for hourly
+files. Daily imports ignore `standard_interval_minutes`.
+
+Check stored intervals by **destination** meter and direction, after splitting
+signed readings. Query only affected Swiss days in batches of up to 100
+contiguous ranges. Reject unrepresentable days (`standard_interval_date`).
+A different interval on an affected day requires an exact incoming key for
+each conflicting reading (`standard_interval_unmatched`), explicit selection
+and overwrite (`standard_interval_overlap`). Never delete unmatched slots.
+In automatic mode, preview warns if a destination's latest stored reading uses
+another interval. This comparison does not block a change between days.
+
+Interval refusals are file errors with `row: null`, `code`, English `error`,
+`meter_id`, direction when known and the Swiss day for storage conflicts.
+A direct upload returns HTTP 201 with the log, all rows skipped, the file and
+row errors, and no reading changes or invoice impacts.
+
 **Write modes:**
 
 | Mode | Behavior | DB operation |
 |---|---|---|
 | Default (skip) | Skip if `(metering_point, timestamp, direction)` already exists | Standard: `get_or_create`; daily: per-day `create` inside `transaction.atomic()` |
-| Overwrite | Update energy and the daily profile's declared resolution in place. Standard rows preserve an existing reading's resolution. | `select_for_update().get_or_create()` and `save(update_fields=...)` |
+| Overwrite | Update energy and the validated resolution in place, including resolution-only corrections. | `select_for_update().get_or_create()` and `save(update_fields=...)` |
 
-Standard rows have no declared interval and create `15min` readings. Daily
-profiles supply the resolution for both new slots and overwrites. To repair
-historical hourly profiles stored as `15min`, re-import the original profile
-with the original slot mapping and time zone, `interval_minutes=60`, and
-overwrite enabled. This updates matching slots and flags affected invoices.
-Timestamp spacing alone cannot establish the original measurement interval.
+Standard readings use the validated interval for both creation and overwrite.
+Daily profiles use the declared interval. To repair historical hourly data
+stored as `15min`, verify the original measurement interval and re-import
+the original file with the same mapping and time zone, overwrite enabled
+and `standard_interval_minutes=60` (standard) or `interval_minutes=60` (daily).
+This updates matching slots and flags affected invoices. No backfill runs.
+An export missing three out of every four quarter-hours can look hourly.
 
 Daily preview and skip-mode import fetch existing reading keys in one range
 query per contiguous block of file days. Both track slots earlier in the
@@ -721,6 +761,7 @@ again using the current meter configuration.
 ```json
 {
   "rows_total": 100,
+  "interval_minutes": 15,
   "preview_rows": [
     {
       "row": 2,
@@ -736,7 +777,8 @@ again using the current meter configuration.
     "existing_metering_points": 8,
     "missing_metering_points": 2,
     "rows_previewed": 30,
-    "rows_skipped_existing": 0
+    "rows_skipped_existing": 0,
+    "readings_existing": 0
   },
   "missing_meter_ids": ["CH-MISSING-1", "CH-MISSING-2"],
   "errors": [],
@@ -745,6 +787,7 @@ again using the current meter configuration.
 }
 ```
 
+- Top-level `interval_minutes` and the preview audit report the validated file interval or `null` when unresolved. Each file preview shows this interval next to the meter counts. Optional `interval_warning` identifies one destination with a different latest interval (§4.1.2).
 - `missing_meter_ids` is the sorted distinct missing set, capped at 50
   (truncated with +N). A meter appearing 30× counts as 1.
 
@@ -779,7 +822,7 @@ Response:
   "undetected": [],
   "settings": {
     "has_header": true, "delimiter": ",", "format_profile": "standard",
-    "timestamp_format": "%d.%m.%Y", "timestamp_timezone": "Europe/Zurich", "interval_minutes": 15, "values_count": 96,
+    "timestamp_format": "%d.%m.%Y %H:%M", "timestamp_timezone": "Europe/Zurich", "interval_minutes": null, "values_count": 96,
     "column_map": {"meter_id": "meter_id", "timestamp": "timestamp", "energy_kwh": "energy_kwh", "direction": null, "energy_start": null}
   }
 }
@@ -792,9 +835,10 @@ Response:
 - **Cell kinds** (a column's kind is the one covering ≥ 80 % of its non-empty sampled cells): `date` (`YYYY-MM-DD…`/`DD.MM.YYYY…` text or a native datetime), `time` (`HH:MM`), `direction` (`in`/`out` or an OBIS code), `number` (parseable by the importer's own `_parse_decimal`, so decimal commas count), else `text`.
 - **Columns:** timestamp = a `date` column (header hint `date|datum|time|zeit|stamp|tag|day` wins among several); direction = the first `direction` column; meter id = a `text` column (all-digit `number` columns only as a fallback), header hint `meter|zähl|messpunkt|metering|mp|pod|ean` wins; energy = a `number` column (hint `kwh|energy|energie|wert|value|verbrauch|menge|consum|reading` wins, else the first). Hints only rank candidates whose contents already fit.
 - **Row layout.** With at least 12 clock headings, `daily_15min` uses the full span from the first to the last heading. Without enough clock headings, it uses the longest run of at least 12 consecutive numeric columns. A numeric run with a recognized fall-back width (with or without a possible trailing total) is detected as the ordinary-day count. Other runs one longer than a recognized day width drop the possible trailing total. Files without either kind of interval block use `standard`. A single headerless data row is sufficient.
-- **Interval.** For a clock-labelled block, use the most common positive difference in minutes between adjacent clock headings (first observed wins ties). This tolerates a single daylight-saving jump. For a numeric block, use `1440 / values_count` only if integral. Otherwise leave the interval unknown. In particular, 23, 46 or 92 unlabelled values on a Swiss spring day require confirmation.
+- **Standard interval.** Detection returns `settings.interval_minutes: null` without adding it to `undetected`. The wizard resets to automatic detection for the full preview (§4.1.2).
+- **Daily interval.** For a clock-labelled block, use the most common positive difference in minutes between adjacent clock headings (first observed wins ties). This tolerates a single daylight-saving jump. For a numeric block, use `1440 / values_count` only if integral. Otherwise leave the interval unknown. In particular, 23, 46 or 92 unlabelled values on a Swiss spring day require confirmation.
 - **Per-file validation.** Preview and upload check each clock heading against consecutive interval starts or ends in the declared zone (§4.1.1). A trailing asterisk on a time is allowed. Beyond the selected block, any populated clock column or numeric value, including zero, rejects the row. A recognized total heading or mapped metadata column ends the scan. Remove unlabelled totals or give them a total heading.
-- **Interval requiring input.** For an unknown or unsupported interval the response sets `settings.interval_minutes` to `null` and adds `interval_minutes` to `undetected`. Only a known unsupported interval includes `unsupported_interval_minutes`. The wizard applies the detected column mapping, shows a localized warning and requires an explicit supported interval before preview.
+- **Daily interval requiring input.** For an unknown or unsupported interval the response sets `settings.interval_minutes` to `null` and adds `interval_minutes` to `undetected`. Only a known unsupported interval includes `unsupported_interval_minutes`. The wizard applies the detected column mapping, shows a localized warning and requires an explicit supported interval before preview.
 - **Timestamp format:** `""` (auto-detect) for native datetimes and ISO-8601 text; else the first of a fixed list of `strptime` formats (`%d.%m.%Y[ %H:%M[:%S]]`, `%d.%m.%y…`, `%d/%m/%Y…`, `%d-%m-%Y…`, `%Y/%m/%d…`, `%m/%d/%Y…`, day-first before month-first) that parses every sampled cell and passes `_check_timestamp_format`; if none does, `""` plus `timestamp_format` in `undetected`.
 
 ### 4.4 Hardening and limits (C+ — 2026-08)
@@ -1486,6 +1530,7 @@ All import endpoints use `MultiPartParser` and `FormParser`.
 | `timestamp_format` | No | Python strftime string |
 | `timestamp_timezone` | No | `Europe/Zurich` (default) or `UTC`; any other value → 400 `timestamp_timezone must be one of Europe/Zurich, UTC.` |
 | `interval_minutes` | No | Daily-profile interval in minutes (§4.1) |
+| `standard_interval_minutes` | No | Explicit standard interval, 15 or 60 minutes (§4.1.2). Omit or leave blank for automatic detection |
 | `values_count` | No | Interval columns per row (default `96`) |
 | `overwrite_existing` | No | `true`/`false` (default `false`) |
 
@@ -1696,6 +1741,15 @@ fields cost no extra queries.
 ### 8.3 Frontend types
 
 ```typescript
+interface ImportError {
+  row: number | null
+  error: string
+  code?: string
+  meter_id?: string | null
+  direction?: 'in' | 'out'
+  day?: string
+}
+
 interface ImportLog {
   id: string
   batch_id?: string
@@ -1709,7 +1763,7 @@ interface ImportLog {
   rows_overwritten: number
   rows_skipped: number
   source: string
-  errors?: Array<{ row: number | null; error: string; meter_id?: string | null }>
+  errors?: ImportError[]
   warnings?: Array<{ row?: number | null; warning: string }>  // SDAT-CH warnings carry no row
   timestamp_timezone?: 'Europe/Zurich' | 'UTC' | ''  // '' = imported before ADR 0026
   created_at: string
@@ -1737,6 +1791,8 @@ interface ImportPreviewRow {
 }
 
 interface ImportPreviewResult {
+  interval_warning?: { meter_id: string; direction: 'in' | 'out' }
+  interval_minutes: number | null
   rows_total: number
   preview_rows: ImportPreviewRow[]
   summary: {
@@ -1747,7 +1803,7 @@ interface ImportPreviewResult {
     readings_existing: number         // exact matches in validated rows (§4.3)
   }
   missing_meter_ids: string[]         // sorted distinct missing IDs over the whole file, capped at 50
-  errors: Array<{ row: number | null; error: string }>
+  errors: ImportError[]
   timestamp_timezone: 'Europe/Zurich' | 'UTC'
   rows_skipped_dst_gap: number        // zero-energy rows in the spring DST gap, skipped (not errors)
 }
@@ -1987,11 +2043,12 @@ and participant versus grant-based quality visibility.
 | Test module / class | Validates |
 |---|---|
 | `metering/test_import_csv.py::CsvImportTests` | §4.1/4.3/5.6/8.3. CSV configuration, parsing, preview, upload and ZEV scoping |
+| ↳ Standard intervals | §4.1.2: unsorted, interleaved meters and directions, late conflicts, sparse and signed data, unsupported steps, daily totals, Swiss clock changes, conflicting history and unmatched slots. `test_import_csv_detect.py` covers quarter-hour CSV and hourly native Excel cells. `invoices/test_dynamic_reading_coverage.py::test_standard_hourly_import_cannot_bill_only_the_first_quarter` checks the 96 kWh case against changing prices |
 | ↳ Configuration and parsing | `test_invalid_format_profile_is_rejected_by_preview_and_upload` covers unknown, blank and control-character profiles, safe preview audit metadata, and zero readings on upload. `test_whitespace_only_required_column_mapping_is_rejected` covers file-level errors at both endpoints. Further cases cover malformed CSV, headerless positions, blank and missing values, numeric errors, timestamp offsets and `%z`, invalid and year-less formats, `daily_15min` interval settings, OBIS direction overrides, unsupported reactive codes and invalid direction cells |
 | ↳ ZEV scoping | Both endpoints require a ZEV. Missing or malformed ID returns 400, unknown returns 404 and foreign returns 403 with an audit event. Owners can preview disabled ZEVs. Upload to a disabled ZEV returns 400 for owners and succeeds for admins. Mixed-ZEV files stay in the selected ZEV, including meters from another ZEV managed by the same user |
 | ↳ Preview | Read-only preview validates unknown-meter rows, reports unique whole-file meter counts and caps displayed rows and missing IDs. `test_preview_stops_validating_past_the_error_cap` covers whole-file meter counts and excludes later duplicates. Cases also cover exactly 50 missing IDs, row-specific meter IDs in errors, direction-aware same-day hints without an exact match, and skip/overwrite parity through upload |
 | ↳ Upload | Direct upload, duplicate skips and idempotent replay, overwrite warnings and overwrite in place, atomic rejection of empty or truncated daily rows, daily rollback on a write failure, and bounded queries for contiguous file days |
-| `metering/test_import_csv.py::CsvOverwriteImpactTests` | §4.1: billed-slot CSV overwrite flags invoices with `csv-import` filename evidence and change counts/warnings; an hourly re-import repairs the resolution with unchanged kWh; standard overwrites preserve cadence; past holders and Swiss civil days match correctly; CSV clears SDAT provenance; unchanged prefixes consume no evidence capacity, and capped changes still flag later-period invoices; daily rollback and late collisions leave only committed evidence; identical standard/daily replays and skips flag nothing; failure after flag creation restores the previous quantity and batch with no surviving flag |
+| `metering/test_import_csv.py::CsvOverwriteImpactTests` | §4.1: billed-slot CSV overwrite flags invoices with `csv-import` filename evidence and change counts/warnings; an hourly re-import repairs the resolution with unchanged kWh; standard interval repairs require explicit selection and overwrite; past holders and Swiss civil days match correctly; CSV clears SDAT provenance; unchanged prefixes consume no evidence capacity, and capped changes still flag later-period invoices; daily rollback and late collisions leave only committed evidence; identical standard/daily replays and skips flag nothing; failure after flag creation restores the previous quantity and batch with no surviving flag |
 | `metering/test_import_csv_characterization.py` | §4.1/4.3 parsing semantics (BOM, blank lines, ragged rows, Excel first-sheet and blank rows, empty-vs-missing, comma decimals, etc.), plus ZEV-required calls (every `upload_csv`/`preview_csv` passes `zev_id`; helper injects it by default), the unique preview summary (`"existing_metering_points" == 1` not 30), atomic daily validation (truncated/invalid rows write nothing: one error, one skip, zero readings) with per-slot gap-fill for partial duplicates, overwrite of repeated slots (standard and daily) compared against the current value with only real changes recorded, native Excel datetimes bypassing `timestamp_format` (standard and daily), `meter_id` on CSV errors, and `direction` column resolution (an explicitly mapped but unresolvable reference is a column error; the default reference stays lenient and falls back to meter-type inference) |
 | `metering/test_import_limits.py::CsvLimitTests` / `XlsxZipLimitTests` / `BackendUploadCapTests` | §4.4/§8.3: size/row/col caps, `values_count`/`interval_minutes` bounds on both import and preview (with `zev_id`), error truncation with sentinel; overwrite note lives in `warnings`, XLSX ZIP limits; characterization also exercises preview with `zev_id` |
 | `metering/test_import_csv.py::CsvImportTests::test_preview_standard_parses_each_row_once` | §4.3. Standard preview interprets each fixture row once and preserves duplicate and validation counts |
@@ -1999,7 +2056,7 @@ and participant versus grant-based quality visibility.
 | `metering/test_import_csv_detect.py` | §4.3.1 detection and preview round-trips across CSV/Excel layouts, hourly fall-back totals, ambiguous spring-day widths, clock sequences in both zones, spring gaps and sparse numeric suffixes, bounded sampling, undetected settings and role gating |
 | `invoices/test_dynamic_reading_coverage.py` | Hourly CSV and Excel uploads retain their interval through [dynamic grid pricing](2026-09-dynamic-tariffs.md#121-backend). |
 | `metering/test_import_logs.py::ImportLogDeletionTests` | §3.3/§5.7/§8.2: deletion/rollback plus list-payload identity (`zev_name`, `imported_by_display`, `batch_id` alongside the raw IDs); bulk delete without `zev_id` covers all visible ZEVs but never foreign ones; delete/bulk-delete audit events are ZEV-scoped (one per ZEV for bulk), hidden from other owners, and never scoped from an unowned `zev_id` |
-| `metering/test_import_timezone.py::ImportTimezoneTests` (31) / `SdatTimestampTests` (2) | §4.1.1/§5.6 covers Swiss defaults, UTC, explicit offsets, repeated autumn readings per meter and direction, spring gaps, invalid zones, civil-day existing checks, 92/96/100-slot days, and daily totals at the declared midnight. Fall-back cases exercise ordered headings, ambiguous widths, missing fields and Excel blanks. SDAT cases cover rejected offset-less timestamps and retained explicit offsets. |
+| `metering/test_import_timezone.py::ImportTimezoneTests` (32) / `SdatTimestampTests` (2) | §4.1.1/§5.6 covers Swiss defaults, UTC, explicit offsets, repeated autumn readings by source series including changes of sign, spring gaps, invalid zones, civil-day existing checks, 92/96/100-slot days, and daily totals at the declared midnight. Fall-back cases exercise ordered headings, ambiguous widths, missing fields and Excel blanks. SDAT cases cover rejected offset-less timestamps and retained explicit offsets. |
 | `metering/test_reanchor_readings.py` (12) | §7 legacy data: `reanchor_readings` list, dry run, apply, idempotency, refusals (SDAT, collisions outside the selection, spring-gap readings with energy, invoiced periods without `--allow-invoiced`), adjacent batches planned together, audit event |
 
 ### Backend (`metering/test_reading_visibility.py`)
@@ -2076,7 +2133,10 @@ both streams stay locked until the transaction commits.
   Single/bulk deletion completions also invalidate metering data, but only the
   submitting scope may close dialogs/protocols, reset fields or receive success
   or error toasts.
-- Import wizard: ZEV taken from the global header selector for both CSV and SDAT-CH (step 2 shows it as a disabled read-only display, not a picker; the wizard cannot advance past step 1 or load a preview without one — `selectZevFirst` hint names the header selector), file summary card with size/extension feedback (legacy `.xls` rejected with the backend guidance, 50 MB cap; Remove clears the native file input so the same file can be re-picked; switching source clears file/preview and resets to step 1), string-kept numeric config with inline range validation (`valuesCount` 1–1440, `intervalMinutes` selected from the supported daily intervals (§4.1), tab-aware delimiter (`\t` escape accepted, mirroring the backend), full-date timestamp preflight incl. `%Y-%j` and week formats with a weekday plus matching calendar/ISO year (the backend round-trip probe remains authoritative); preview and import stay disabled until fixed), fingerprint-guarded preview (the stamp includes overwrite mode; every file selection clears the preview even for identical metadata, and closing the wizard or replacing a file invalidates in-flight preview callbacks; stale preview table, banners, and error list are suppressed while `previewOutdated`; the stamp normalizes numeric strings so "096" equals "96" but strictly rejects non-numeric input like "96foo"), bounded `missing_meter_ids` list with a pluralized +N overflow (`andMore_one`/`andMore_other`, hidden when the count is exact) plus copy/download and a Metering Points CTA, profile-aware defaults factory `csvConfigFor(hasHeader, profile)` (headed daily resolves `meter_id/date/00:00` against the daily sample; headed standard resolves `meter_id/timestamp/energy_kwh`; switching profile or header re-derives mappings and clears the preview), error- and missing-gated Start Import, overwrite confirmation dialog (stacked above the wizard: Escape/Tab belong only to the top-most dialog; confirmation has its own dialog semantics and focus trap, and cancellation restores focus to its opener), full wizard reset on success, protocol auto-open on errors or warnings (warnings alone stay success with a success toast), single-state bulk-delete modal with an armed confirmation step, shared `CivilDateInput` selectors with explicit UTC day labels plus a UTC note, and a backend-scoped count (0 until both period dates parse; table search never narrows deletion; count uses the half-open UTC range; copy names the selected ZEV or "all visible ZEVs" when none is selected), and metering + import-log query invalidation on success and after deletion — `frontend/src/pages/ImportsPage.tsx`, covered by `frontend/tests/imports-wizard.test.ts`.
+- Import wizard: ZEV taken from the global header selector for both CSV and SDAT-CH (step 2 shows it as a read-only line; the wizard cannot advance past step 1 or load a preview without one — `selectZevFirst` hint names the header selector), file summary card with size/extension feedback (legacy `.xls` rejected with the backend guidance, 50 MB cap; Remove clears the native file input so the same file can be re-picked; switching source clears file/preview and resets to step 1).
+- Inline validation blocks preview and import until fixed. Numeric fields use strings (`valuesCount` 1–1440, `intervalMinutes` selected from the supported intervals for the layout or left blank for automatic standard detection). Validate the tab-aware delimiter (`\t` escape accepted, mirroring the backend) and full-date timestamp formats including `%Y-%j` and week formats with a weekday plus matching calendar/ISO year. The backend round-trip probe remains authoritative.
+- The preview stamp includes overwrite mode; every file selection clears the preview even for identical metadata, and closing the wizard or replacing a file invalidates in-flight preview callbacks; stale preview table, banners, and error list are suppressed while `previewOutdated`; the stamp normalizes numeric strings so "096" equals "96" but strictly rejects non-numeric input like "96foo".
+- A bounded `missing_meter_ids` list with a pluralized +N overflow (`andMore_one`/`andMore_other`, hidden when the count is exact) plus copy/download and a Metering Points CTA, profile-aware defaults factory `csvConfigFor(hasHeader, profile)` (headed daily resolves `meter_id/date/00:00` against the daily sample; headed standard resolves `meter_id/timestamp/energy_kwh`; switching profile or header re-derives mappings and clears the preview), error- and missing-gated Start Import, overwrite confirmation dialog (stacked above the wizard: Escape/Tab belong only to the top-most dialog; confirmation has its own dialog semantics and focus trap, and cancellation restores focus to its opener), full wizard reset on success, protocol auto-open on errors or warnings (warnings alone stay success with a success toast), single-state bulk-delete modal with an armed confirmation step, shared `CivilDateInput` selectors with explicit UTC day labels plus a UTC note, and a backend-scoped count (0 until both period dates parse; table search never narrows deletion; count uses the half-open UTC range; copy names the selected ZEV or "all visible ZEVs" when none is selected), and metering + import-log query invalidation on success and after deletion — `frontend/src/pages/ImportsPage.tsx`, covered by `frontend/tests/imports-wizard.test.ts`.
 - Import history shows localized source labels plus serializer `zev_name`/`imported_by_display`; the protocol shows ZEV, imported-by, batch ID, and per-error meter IDs. Sample files live in `frontend/public/samples/` and are linked from wizard step 1. History offers filename search and source filtering using the API values `csv` and `sdatch` with raw-value sorting (`created_at`, `filename`, `rows_total` accessors + display cells, `created_at` desc default); row actions use a compact Protocol button plus an `ActionMenu` delete. The protocol renders errors in a `DataTable` (row/meter/reason). Upload and preview show `importTooLarge` for HTTP 413 and a localized retry delay for coded 429 responses. Uncoded 429s retain `importThrottled`. `previewLoadedWithIssues` and `deleteSuccess` use `_one`/`_other` plural pairs (the latter keyed on the log count).
 - SDAT-CH protocol and deletion UI (§8.4): outcome badge, nonzero counters, delivery identity and per-issue rows from the structured contract; deletion gating on both protection codes with protocol explanations and all-or-nothing bulk gating; delete toasts name held values when `deleted_quarantined_readings > 0` (`deleteSuccessWithHeld_one`/`_other`). Covered by `frontend/tests/import-protocol-sdat.test.ts` (mixed/held-only/correction-only/replay/rejected/unsupported-profile/legacy rendering), `frontend/tests/sdat-outcome.test.ts` (protection, outcome kinds, retry partition, issue params) and `frontend/tests/imports-sdat-batch.test.ts` (gzip picker, mixed batch retry, quarantine bulk gating).
   SDAT batches also open the first structured protocol when no file reports
@@ -2112,9 +2172,13 @@ both streams stay locked until the transaction commits.
   It captures screenshots for manual inspection and checks console errors; it
   runs via `test:browser`, outside CI.
 - Types: `frontend/src/types/api.ts:ImportPreviewResult.missing_meter_ids: string[]` and preview `zevId` required payload in `frontend/src/lib/api/metering.ts:previewCsvImport`.
-- Wizard step 2 (CSV) is grouped into `form-section` blocks with the shared `form-section-header` style: **File format** (row format, delimiter, date/time format, header-row checkbox), **Column mapping** (meter ID, date/timestamp, energy column or first-interval column, then intervals per row and interval for daily profiles, and the optional direction column last so its long hint cannot stretch a row; it spans two columns in the standard layout via `.grid-span-2`, which only applies above 640 px), **Options** (overwrite changed energy or intervals) and **Preview**. Standard rows show the 15-minute default. The overwrite confirmation warns about irreversible changes and SDAT ownership. The target ZEV is a read-only line, not a disabled input. Locale keys: `pages.imports.wizard.targetZev`, `sections.*`, `overwriteExistingHint`.
-- Settings detection (frontend side of §4.3.1): entering step 2 of a CSV import calls `detectCsvSettings` (`frontend/src/lib/api/metering.ts`) for the first selected file — once per selection, tracked by a signature of the selection, so moving back and forth never overwrites manual edits; SDAT-CH skips it. A detected result or one requiring an explicit interval is applied through `settingsFromDetection` (`importUtils.ts`): header, delimiter (a tab shown as the `\t` escape the field accepts), profile, timestamp format, interval, values count and the column map, with defaults for unmapped required columns and empty values for direction and the unused energy field when unmapped. A null interval clears the selection and blocks preview even if another required mapping is missing. Applying settings clears previews. `DetectionState` drives a notice above the settings: loading (Load Preview disabled), done (info; warning naming `undetected` fields via the existing field labels), or failed (defaults kept, preview not blocked), each with a **Detect again** button that re-runs and overwrites edits; with several files the notice says the settings apply to all of them. Locale keys: `pages.imports.detection.*`. Covered by `imports-wizard.test.ts` (`ImportsPage settings detection`) and `api-metering.test.ts`.
-- Multi-file import (frontend only; the backend contract is unchanged — one file per request, one `ImportLog` per file): the wizard's file input is `multiple` and a pick replaces the selection (`files: File[]` in `ImportsPage`; per-file cards with their own Remove button and per-file `fileErrors` for `.xls`/50 MB, any of which blocks Next). All files share one configuration. `frontend/src/lib/api/metering.ts` adds `previewCsvImports` / `uploadMeteringFiles`, which call the single-file endpoints sequentially (not in parallel: one transaction per file, and each call counts against the per-user `import` throttle, preview and import alike) and return `BatchFileOutcome<T>[]` (`{ file, value, error }`) so one failing file never stops the rest. The preview stamp carries `files: StampFile[]` (name/size/lastModified per file) instead of a single file; previews are `FilePreview[]` (one per file, `preview` or a per-file request `error`) and the wizard renders one `FilePreviewBlock` per file (with a filename heading when there are several). Start Import needs every file previewed under the current stamp, no per-file request error or preview error, and no missing meters; missing meters are unioned across files by `aggregateMissingMeters` (a meter missing from several files counts once; each file's truncated remainder is added), feeding one banner with copy/download. Overwrite confirmation combines `overwriteConfirmMessage[Multi][WithCount]` (the preview's matching readings, summed over files, so a reading in two files counts twice) with the shared `overwriteConfirmConsequences`; its confirm button is `overwriteConfirmAction` ("Import and Overwrite"). Result handling: all files imported → wizard resets, one summary toast (`importBatchSuccess`, or `importBatchSuccessWithIssues` when any file had row errors); the protocol modal opens on the first log with errors (else warnings); some files failed → wizard stays open with only the failed files selected and their previews kept (`importBatchPartial` names them), so a retry does not re-import the rest; all failed → `importBatchAllFailed` plus the first error, wizard open. A single-file import keeps its previous toasts. A rejected SDAT-CH file arrives as HTTP 201 with a persisted log (`result_status: rejected`), not as a thrown error: `isFailedBatchOutcome` (`sdatOutcome.ts`) treats it as failed for the same retry selection, toast (`importSdatRejected` for a single file) and protocol auto-open. Covered by `frontend/tests/imports-wizard.test.ts` (`ImportsPage multi-file import`), `frontend/tests/imports-sdat-batch.test.ts` (SDAT-CH batch outcomes) and `frontend/tests/api-metering.test.ts` (batch upload).
+- Wizard step 2 (CSV) shows the target ZEV beside the step number. Use four sections in this order.
+  1. **File format** groups row format, delimiter, date/time format and time zone above the header checkbox.
+  2. **Column mapping** groups meter ID, date/timestamp, energy or first interval and optional direction. Daily profiles also show intervals per row and an interval selector before direction. On wide screens the four standard mappings share a row.
+  3. **Options** offers one-click standard interval choices (Automatic by default, 15 minutes, 1 hour) using the shared `ChoiceFilter` next to overwrite. Changing layout preserves the daily interval, including a blank choice, and resets standard to automatic. The overwrite confirmation warns about irreversible changes and SDAT ownership.
+  4. **Preview** shows each validated interval. Changing the interval invalidates the preview. The wizard and protocol translate `pages.imports.intervalErrors.*` by code.
+- Settings detection (frontend side of §4.3.1): entering step 2 of a CSV import calls `detectCsvSettings` (`frontend/src/lib/api/metering.ts`) for the first selected file — once per selection, tracked by a signature of the selection, so moving back and forth never overwrites manual edits; SDAT-CH skips it. A detected result or one requiring an explicit interval is applied through `settingsFromDetection` (`importUtils.ts`): header, delimiter (a tab shown as the `\t` escape the field accepts), profile, timestamp format, interval, values count and the column map, with defaults for unmapped required columns and empty values for direction and the unused energy field when unmapped. For daily profiles, a null interval clears the selection and blocks preview even if another required mapping is missing. For standard files, a null interval enables automatic detection in preview. Applying settings clears previews. `DetectionState` drives a notice above the settings: loading (Load Preview disabled), done (info; warning naming `undetected` fields via the existing field labels), or failed (defaults kept, preview not blocked), each with a **Detect again** button that re-runs and overwrites edits; with several files the notice says the settings apply to all of them. Locale keys: `pages.imports.detection.*`. Covered by `imports-wizard.test.ts` (`ImportsPage settings detection`) and `api-metering.test.ts`.
+- Multi-file import (frontend only; the backend contract is unchanged — one file per request, one `ImportLog` per file): the wizard's file input is `multiple` and a pick replaces the selection (`files: File[]` in `ImportsPage`; per-file cards with their own Remove button and per-file `fileErrors` for `.xls`/50 MB, any of which blocks Next). All files share one configuration. `frontend/src/lib/api/metering.ts` adds `previewCsvImports` / `uploadMeteringFiles`, which call the single-file endpoints sequentially (not in parallel: one transaction per file, and each call counts against the per-user `import` throttle, preview and import alike) and return `BatchFileOutcome<T>[]` (`{ file, value, error }`) so one failing file never stops the rest. The preview stamp carries `files: StampFile[]` (name/size/lastModified per file) instead of a single file; previews are `FilePreview[]` (one per file, `preview` or a per-file request `error`) and the wizard renders one `FilePreviewBlock` per file (with a filename heading when there are several). Start Import needs every file previewed under the current stamp, a common interval across files, no per-file request error or preview error, and no missing meters; missing meters are unioned across files by `aggregateMissingMeters` (a meter missing from several files counts once; each file's truncated remainder is added), feeding one banner with copy/download. Overwrite confirmation combines `overwriteConfirmMessage[Multi][WithCount]` (the preview's matching readings, summed over files, so a reading in two files counts twice) with the shared `overwriteConfirmConsequences`; its confirm button is `overwriteConfirmAction` ("Import and Overwrite"). Result handling: all files imported → wizard resets, one summary toast (`importBatchSuccess`, or `importBatchSuccessWithIssues` when any file had row errors); the protocol modal opens on the first log with errors (else warnings); some files failed → wizard stays open with only the failed files selected and their previews kept for transport errors (`importBatchPartial` names them), so a retry does not re-import the rest; all failed → `importBatchAllFailed` plus the first error, wizard open. A single-file import keeps its previous toasts. A file-level standard interval error in an HTTP 201 log counts as failed, opens the protocol and requires a fresh preview. A rejected SDAT-CH file arrives as HTTP 201 with a persisted log (`result_status: rejected`), not as a thrown error: `isFailedBatchOutcome` (`sdatOutcome.ts`) treats it as failed for the same retry selection, toast (`importSdatRejected` for a single file) and protocol auto-open. Covered by `frontend/tests/imports-wizard.test.ts` (`ImportsPage multi-file import`), `frontend/tests/imports-sdat-batch.test.ts` (SDAT-CH batch outcomes) and `frontend/tests/api-metering.test.ts` (batch upload).
 - Chart display and zoom. Verify a full year of hourly readings, line breaks
   at gaps, both zoom methods without refetching, and readable tooltips on
   narrow screens and across the repeated autumn hour.

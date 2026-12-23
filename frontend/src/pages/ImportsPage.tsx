@@ -47,10 +47,13 @@ import {
     sdatOutcomeKind,
 } from '../features/imports/sdatOutcome'
 import {
-    DAILY_PROFILE_INTERVALS,
     MAX_UPLOAD_BYTES,
     aggregateMissingMeters,
+    countPreviewIssues,
     csvConfigFor,
+    importErrorText,
+    intervalRejection,
+    intervalsFor,
     isLegacyExcel,
     isValidDelimiter,
     isValidTimestampFormat,
@@ -130,7 +133,9 @@ export function ImportsContent() {
     const [formatProfile, setFormatProfile] = useState<CsvFormatProfile>('daily_15min')
     const [timestampFormat, setTimestampFormat] = useState('%d.%m.%Y')
     const [timestampTimezone, setTimestampTimezone] = useState<ImportTimestampTimezone>('Europe/Zurich')
-    const [intervalMinutes, setIntervalMinutes] = useState('15')
+    const [dailyInterval, setDailyInterval] = useState('15')
+    const [standardInterval, setStandardInterval] = useState('')
+    const intervalMinutes = formatProfile === 'standard' ? standardInterval : dailyInterval
     const [valuesCount, setValuesCount] = useState('96')
     const [overwriteExisting, setOverwriteExisting] = useState(false)
     const [columnMap, setColumnMap] = useState<CsvColumnMap>(() => csvConfigFor(true, 'daily_15min').columnMap)
@@ -220,10 +225,10 @@ export function ImportsContent() {
     )
     const hasFileError = fileErrors.some((entry) => entry !== null)
 
-    const parsedIntervalMinutes = formatProfile === 'standard' ? 15 : parsePositiveInt(intervalMinutes)
+    const parsedIntervalMinutes = formatProfile === 'standard' && !intervalMinutes ? undefined : parsePositiveInt(intervalMinutes)
     const parsedValuesCount = parsePositiveInt(valuesCount)
     // Bounds mirror the backend coercion in csv_importer.py.
-    const intervalMinutesError = !DAILY_PROFILE_INTERVALS.some(({ minutes }) => minutes === parsedIntervalMinutes)
+    const intervalMinutesError = parsedIntervalMinutes !== undefined && !intervalsFor(formatProfile).some(({ minutes }) => minutes === parsedIntervalMinutes)
         ? t('pages.imports.wizard.intervalMinutesInvalid')
         : null
     const valuesCountError = parsedValuesCount === null || parsedValuesCount < 1 || parsedValuesCount > 1440
@@ -255,21 +260,24 @@ export function ImportsContent() {
     }
 
     function handleUploadOutcomes(outcomes: BatchFileOutcome<ImportLog>[], variables: Parameters<typeof uploadMeteringFiles>[0] & { scope: typeof scope; generation: number }) {
-        // A rejected SDAT-CH file arrives as HTTP 201 with a persisted log
-        // (`result_status: rejected`), not as a thrown error — but for retry
-        // selection and toasts it failed like a 413/429.
+        // Both SDAT rejections and standard interval failures persist an HTTP 201 log.
         const imported = outcomes.filter((outcome) => !isFailedBatchOutcome(outcome))
         const failed = outcomes.filter((outcome) => isFailedBatchOutcome(outcome))
-        const firstRejected = failed.find((outcome) => outcome.value?.result_status === 'rejected')?.value
+        const firstRejected = failed.find((outcome) => outcome.value)?.value
+        const intervalError = intervalRejection(firstRejected?.errors)
         invalidateReadingQueries(queryClient)
         if (!isCurrent(variables.scope) || wizardGeneration.current !== variables.generation) return
 
+        if (intervalError) {
+            setPreviews([])
+            setPreviewStamp(null)
+        }
         if (imported.length === 0) {
             // Nothing landed: keep the wizard open so the user can retry.
             if (firstRejected) openProtocol(firstRejected)
-            const detail = firstRejected
-                ? t('pages.imports.messages.importSdatRejected')
-                : describeUploadError(failed[0]?.error)
+            const detail = intervalError
+                ? importErrorText(intervalError, t)
+                : firstRejected ? t('pages.imports.messages.importSdatRejected') : describeUploadError(failed[0]?.error)
             pushToast(
                 outcomes.length > 1
                     ? `${t('pages.imports.messages.importBatchAllFailed', { count: outcomes.length })} ${detail}`
@@ -300,7 +308,7 @@ export function ImportsContent() {
 
         if (failed.length > 0) {
             // Keep only the files that did not go through, so a retry does not
-            // import the others a second time. Their previews stay valid.
+            // import the others a second time.
             const failedFiles = failed.map((outcome) => outcome.file)
             // Outcomes and previews both follow the order of the selection.
             const failedPositions = new Set(outcomes.flatMap((outcome, position) => (isFailedBatchOutcome(outcome) ? [position] : [])))
@@ -441,11 +449,8 @@ export function ImportsContent() {
     const missingMeters = useMemo(() => aggregateMissingMeters(previews), [previews])
     const missingMeteringPoints = missingMeters.count
     const previewOutdated = hasPreview && !previewStampMatches
-    const hasPreviewErrors = previews.some((entry) => entry.error !== null || (entry.preview?.errors?.length ?? 0) > 0)
-    const previewIssueCount = previews.reduce(
-        (sum, entry) => sum + (entry.error !== null ? 1 : entry.preview?.errors.length ?? 0),
-        0,
-    )
+    const previewIssueCount = countPreviewIssues(previews)
+    const hasPreviewErrors = previewIssueCount > 0
     const canStartImport = source === 'csv'
         ? hasFiles && !hasFileError && hasPreview && previewStampMatches && csvConfigValid && !hasPreviewErrors && missingMeteringPoints === 0 && !!scopedZevId
         : hasFiles && !hasFileError && !!scopedZevId
@@ -565,6 +570,8 @@ export function ImportsContent() {
         detectReqId.current += 1
         detectedFor.current = null
         setDetection({ status: 'idle' })
+        setStandardInterval('')
+        setDailyInterval('15')
     }
 
     function runDetection(force: boolean) {
@@ -578,14 +585,15 @@ export function ImportsContent() {
         detectMutation.mutate(files[0], {
             onSuccess: (result) => {
                 if (reqId !== detectReqId.current) return
-                if (result.detected || result.settings.interval_minutes === null) {
+                if (result.detected || (result.settings.format_profile === 'daily_15min' && result.settings.interval_minutes === null)) {
                     const next = settingsFromDetection(result)
                     setHasHeader(next.hasHeader)
                     setDelimiter(next.delimiter)
                     setFormatProfile(next.formatProfile)
                     setTimestampFormat(next.timestampFormat)
                     setTimestampTimezone(next.timestampTimezone)
-                    setIntervalMinutes(next.intervalMinutes)
+                    if (next.formatProfile === 'daily_15min') setDailyInterval(next.intervalMinutes)
+                    setStandardInterval('')
                     setValuesCount(next.valuesCount)
                     setColumnMap(next.columnMap)
                     setPreviews([])
@@ -617,7 +625,6 @@ export function ImportsContent() {
         setFormatProfile('daily_15min')
         setTimestampFormat('%d.%m.%Y')
         setTimestampTimezone('Europe/Zurich')
-        setIntervalMinutes('15')
         setValuesCount('96')
         setOverwriteExisting(false)
         setColumnMap(cfg.columnMap)
@@ -656,6 +663,7 @@ export function ImportsContent() {
 
     function handleFormatProfileChange(nextProfile: CsvFormatProfile) {
         setFormatProfile(nextProfile)
+        setStandardInterval('')
         const cfg = csvConfigFor(hasHeader, nextProfile)
         setDelimiter(cfg.delimiter)
         setColumnMap(cfg.columnMap)
@@ -767,10 +775,7 @@ export function ImportsContent() {
                     }))
                     setPreviews(loaded)
                     setPreviewStamp(stamp)
-                    const issues = loaded.reduce(
-                        (sum, entry) => sum + (entry.error !== null ? 1 : entry.preview?.errors.length ?? 0),
-                        0,
-                    )
+                    const issues = countPreviewIssues(loaded)
                     if (issues > 0) {
                         pushToast(t('pages.imports.messages.previewLoadedWithIssues', { count: issues }), 'error')
                     } else {
@@ -979,7 +984,7 @@ export function ImportsContent() {
                 onFormatProfileChange={handleFormatProfileChange}
                 onTimestampFormatChange={setTimestampFormat}
                 onTimestampTimezoneChange={setTimestampTimezone}
-                onIntervalMinutesChange={setIntervalMinutes}
+                onIntervalMinutesChange={formatProfile === 'standard' ? setStandardInterval : setDailyInterval}
                 onValuesCountChange={setValuesCount}
                 onColumnMapChange={(patch) => setColumnMap((prev) => ({ ...prev, ...patch }))}
                 onOverwriteChange={setOverwriteExisting}

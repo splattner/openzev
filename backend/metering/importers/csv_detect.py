@@ -16,7 +16,7 @@ from decimal import InvalidOperation
 from itertools import pairwise
 
 from .csv_importer import (
-    DAILY_PROFILE_RESOLUTIONS,
+    INTERVAL_RESOLUTIONS,
     DEFAULT_TIMESTAMP_TIMEZONE,
     _OBIS_RE,
     _TIME_LABEL_RE,
@@ -269,7 +269,7 @@ def detect_csv_settings(file):
     ]
 
     profile, energy_position, energy_start_position = "standard", None, None
-    values_count, interval_minutes = 96, 15
+    values_count, interval_minutes = 96, None
     daily_block = None
     if len(time_labels) >= MIN_DAILY_VALUES:
         # An unfamiliar heading inside a clock-labelled profile must not
@@ -304,7 +304,8 @@ def detect_csv_settings(file):
 
     undetected = []
     unsupported_interval = None
-    if interval_minutes not in DAILY_PROFILE_RESOLUTIONS:
+    # Standard intervals require the full, mapped file and resolved directions.
+    if daily_block and interval_minutes not in INTERVAL_RESOLUTIONS:
         unsupported_interval, interval_minutes = interval_minutes, None
         undetected.append("interval_minutes")
     if meter_position is None:
@@ -338,7 +339,7 @@ def detect_csv_settings(file):
 
 
 def _result(delimiter, *, has_header=True, format_profile="standard", timestamp_format="",
-            interval_minutes=15, values_count=96, column_map=None, undetected=(), detected=True,
+            interval_minutes=None, values_count=96, column_map=None, undetected=(), detected=True,
             unsupported_interval_minutes=None):
     return {
         "detected": detected,

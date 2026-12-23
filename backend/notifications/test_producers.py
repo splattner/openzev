@@ -222,7 +222,7 @@ class ImportUploadWiringTests(TestCase):
         upload = SimpleUploadedFile("data.csv", csv.encode(), content_type="text/csv")
         with self.captureOnCommitCallbacks(execute=True):
             response = self.client.post(
-                "/api/v1/metering/import/csv/", {"file": upload, "zev_id": str(self.c.zev.pk)}, format="multipart"
+                "/api/v1/metering/import/csv/", {"file": upload, "zev_id": str(self.c.zev.pk), "standard_interval_minutes": 15}, format="multipart"
             )
         self.assertEqual(response.status_code, 201, response.content)
         self.assertEqual(
