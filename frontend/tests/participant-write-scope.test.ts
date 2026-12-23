@@ -563,3 +563,21 @@ it('localises a server refusal when an invoice appeared after the list was loade
     await waitForCondition(() => state.toast.mock.calls.length > 0, 'retention toast')
     expect(state.toast).toHaveBeenCalledWith('pages.participants.blockers.accounting_history', 'error')
 })
+
+it('offers CSV from either entry point only to writers and drops a preview on scope changes', async () => {
+    expect(state.cards!.onOpenImport).toBe(state.toolbar!.onOpenImport)
+    act(() => state.cards!.onOpenImport!())
+    expect(container.querySelector('input[type=file]')).toBeTruthy()
+    state.zevId = 'B'
+    await render()
+    expect(container.querySelector('input[type=file]')).toBeNull()
+    state.zevId = 'A'
+    await render()
+    expect(container.querySelector('input[type=file]')).toBeNull()
+    act(() => state.toolbar!.onOpenImport!())
+    state.relation = 'viewer'
+    await render()
+    expect(state.cards!.onOpenImport).toBeUndefined()
+    expect(state.toolbar!.onOpenImport).toBeUndefined()
+    expect(container.querySelector('input[type=file]')).toBeNull()
+})

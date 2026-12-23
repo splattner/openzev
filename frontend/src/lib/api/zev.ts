@@ -21,6 +21,8 @@ import type {
   MeteringPointInput,
   Participant,
   ParticipantAnonymization,
+  ParticipantCsvPreview,
+  ParticipantCsvResult,
   ParticipantHistory,
   ParticipantInput,
   ParticipantOnboardingLinkResult,
@@ -82,6 +84,25 @@ export async function purgeZev(id: string, confirmName: string): Promise<ZevPurg
 
 export async function fetchParticipants(): Promise<Participant[]> {
   return fetchAllPages<Participant>('/zev/participants/')
+}
+
+export async function previewParticipantCsv(zevId: string, file: File): Promise<ParticipantCsvPreview> {
+  const body = new FormData()
+  body.append('file', file)
+  const { data } = await api.post<ParticipantCsvPreview>('/zev/participants/import-preview/', body, {
+    params: { zev_id: zevId },
+  })
+  return data
+}
+
+export async function confirmParticipantCsv(zevId: string, file: File, token: string): Promise<ParticipantCsvResult> {
+  const body = new FormData()
+  body.append('file', file)
+  body.append('token', token)
+  const { data } = await api.post<ParticipantCsvResult>('/zev/participants/import-confirm/', body, {
+    params: { zev_id: zevId }, skipAuthReplay: true,
+  })
+  return data
 }
 
 export async function fetchParticipantHistory(zevId: string, id: string, signal: AbortSignal): Promise<ParticipantHistory> {

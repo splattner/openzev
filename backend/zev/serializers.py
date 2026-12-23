@@ -394,7 +394,7 @@ class ParticipantSerializer(serializers.ModelSerializer):
                 attrs.get("valid_to", getattr(self.instance, "valid_to", None)),
             )
             if errors:
-                raise serializers.ValidationError(errors)
+                raise serializers.ValidationError(errors, code="date_range")
 
         party = attrs.get("party")
         if party is not None:
@@ -442,7 +442,9 @@ class ParticipantSerializer(serializers.ModelSerializer):
     def create(self, validated_data):
         try:
             participant = super().create(validated_data)
-            ensure_participant_account(participant)
+            account = ensure_participant_account(participant)
+            # A protected account can win a concurrent create after validate().
+            self._require_admin_for_protected_account(account)
         except DjangoValidationError as exc:
             raise django_validation_error(exc) from exc
         return participant

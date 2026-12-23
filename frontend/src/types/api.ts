@@ -855,6 +855,19 @@ export interface SendOnboardingLinkResult {
     onboarding_expires_at: string
 }
 
+export interface ParticipantCsvPreview {
+    rows: Array<{
+        line: number
+        values: Record<string, string>
+        issues: Array<{ field: string; code: string; limit?: number; other_line?: number }>
+    }>
+    token: string | null
+}
+
+export interface ParticipantCsvResult {
+    created: number
+}
+
 export interface ParticipantInput {
     zev: string
     /** On create: attach to this existing party (a second participation); its name and address are then kept. */

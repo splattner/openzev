@@ -156,7 +156,7 @@ class AuthMfaThrottle(InstrumentedRateThrottle):
 
 
 class ImportThrottle(AccountRateThrottle):
-    """Per-user budget for metering imports."""
+    """Per-user budget for metering and participant imports."""
 
     scope = "import"
 

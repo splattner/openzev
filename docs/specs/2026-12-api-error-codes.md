@@ -55,6 +55,14 @@ returns HTTP 422 with `audit_export_limit_exceeded` and a positive integer
 `params.limit` for too many matching events. The client translates the limit
 and suggests shortening the date range or adding filters.
 
+The [participant CSV actions](2026-03-community-and-access.md#821-participant-csv-import)
+return 400 `participant_csv_invalid` for a file-level error, or 403 with reason
+`community` for a community the user cannot import into. The client translates
+`params.reason` (community, file, size, rows, encoding, empty, column, missing,
+syntax) with optional field and line. Confirmation uses
+409 `participant_csv_stale` to require another preview. Row issues are part
+of a successful preview and are translated next to the submitted values.
+
 ## Client behavior
 
 `frontend/src/lib/api/errors.ts` translates known codes. Only positive safe integer

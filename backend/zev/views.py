@@ -9,6 +9,7 @@ from django.db.models import Count, Exists, OuterRef, Prefetch, ProtectedError, 
 from django.db.models.functions import Coalesce
 from django.shortcuts import get_object_or_404
 from django.http import FileResponse, Http404, HttpResponse
+from config.api_errors import ApiErrorSerializer
 from config.http import content_disposition, sanitize_filename
 from config.query_params import parse_optional_uuid
 from django.utils import timezone as dj_timezone
@@ -22,11 +23,11 @@ from drf_spectacular.types import OpenApiTypes
 from drf_spectacular.utils import OpenApiParameter, extend_schema, inline_serializer
 from config.ui_notices import UiNotice, notice_data
 from accounts.permissions import IsAdmin
-from accounts.throttling import ApiKeyRateThrottle, TransferArchiveThrottle
+from accounts.throttling import ApiKeyRateThrottle, ImportThrottle, TransferArchiveThrottle
 from accounts.models import AppSettings, FeatureFlag, User
 from allocation.validity import period_window
 from metering.models import MeterReading, QuarantinedReading, SupplementaryReading, SupplementarySource
-from . import access, onboarding
+from . import access, onboarding, participant_import
 from .locks import lock_billing_inputs, lock_meter_identities, lock_participant_links, lock_zev_key_share
 from .models import MANAGING_ROLES, Building, PvPlane, Zev, Participant, Party, PartyRole, MeteringPoint, MeteringPointAssignment, ZevPartyRole
 from .buildings import ensure_initial_building
@@ -573,6 +574,35 @@ class ParticipantViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScope
 
     def get_audit_destroy_metadata(self, instance):
         return {"zev_id": str(instance.zev_id)}
+
+    @extend_schema(
+        parameters=[OpenApiParameter("zev_id", type={"type": "string", "format": "uuid"}, required=True)],
+        request=participant_import.ParticipantCsvUpload,
+        responses={200: participant_import.ParticipantCsvPreview, 400: ApiErrorSerializer, 403: ApiErrorSerializer},
+    )
+    @action(
+        detail=False, methods=["post"], url_path="import-preview", parser_classes=[MultiPartParser],
+        throttle_classes=[ApiKeyRateThrottle, ImportThrottle],
+    )
+    def import_preview(self, request):
+        """Check a participant CSV without creating parties or accounts."""
+        return Response(participant_import.preview(request))
+
+    @extend_schema(
+        parameters=[OpenApiParameter("zev_id", type={"type": "string", "format": "uuid"}, required=True)],
+        request=participant_import.ParticipantCsvConfirmation,
+        responses={
+            201: participant_import.ParticipantCsvResult, 400: ApiErrorSerializer, 403: ApiErrorSerializer,
+            409: ApiErrorSerializer,
+        },
+    )
+    @action(
+        detail=False, methods=["post"], url_path="import-confirm", parser_classes=[MultiPartParser],
+        throttle_classes=[ApiKeyRateThrottle, ImportThrottle],
+    )
+    def import_confirm(self, request):
+        """Create every participant from the verified preview in one transaction."""
+        return Response(participant_import.confirm(request, self.perform_create), status=status.HTTP_201_CREATED)
 
     def destroy(self, request, *args, **kwargs):
         return self._remove(request, anonymize=False)
