@@ -42,7 +42,7 @@ participant paid moves onto their next invoice:
 
 | Issue text | This spec |
 |---|---|
-| Retention marker `sent_at` | `approved_at`. A PDF can be downloaded once the invoice is approved (`download_pdf` checks no status), and the LEG spec §4.5.2 bases its rule on approval. One field serves both. |
+| Retention marker `sent_at` | `approved_at`. A PDF can be downloaded once the invoice is approved (`download_pdf` checks no status), and the [LEG draft](2026-12-leg-invoices-and-settlements.md#4-changes-and-correction) also bases retention on approval. |
 | "Never let an invoice go negative" | Invoices *are* already negative: a producer whose feed-in credit is larger than their consumption gets a negative `total_chf` (`test_engine_vat_producer_credit.py`, `test_engine_edge_cases.py`), and the QR bill then fails to build and is left off. v1 corrects only invoices with `total_chf > 0` (§2, out of scope). |
 | Credit copies `vat_rate` | Copies `vat_rate` **and** the source invoice's VAT mode (worked out from its fields, §4.4), because there are now three modes (`not_registered`, `inclusive`, `registered`, ADR 0016) and the invoice has `vat_base_chf` and `embedded_vat_chf` (#957). §4.4 gives the VAT split. |
 | `Credit.remaining_chf` stored | Derived from the applications and refunds (§4.4). A stored balance drifts when a draft that consumed credit is deleted by cascade. |
@@ -85,8 +85,12 @@ participant paid moves onto their next invoice:
 - Bank-statement import, QRR/SCOR reference on the QR bill, batch mark-paid (#382 follow-ups).
 - Filing VAT corrections automatically with the ESTV.
 - [Participant retention](2026-12-participant-retention.md) covers deletion and anonymisation.
-- LEG documents. The LEG spec reuses `approved_at` and, later, `Credit` instead of
-  `LegExternalSettlement`.
+- LEG documents. The [direct supply proposal](2026-12-leg-supply-decision.md#1-working-answers-for-the-first-offer)
+  keeps each producer's claim. Extend consumer `Credit` with frozen seller and tax
+  allocations before joint issue. [Receipt reversal](2026-12-leg-invoices-and-settlements.md#consumer-receipts)
+  compensates confirmed cash. [Document correction](2026-12-leg-invoices-and-settlements.md#4-changes-and-correction)
+  retains `approved_at`. Producer adjustments and `LegExternalSettlement` track
+  producer obligations and transfers separately. `correct_invoice` excludes payouts.
 
 ## 3. Actors, permissions, and ZEV scope
 

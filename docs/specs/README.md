@@ -159,8 +159,12 @@ when the capability changes; do not treat them as baselines.
 
 ## Drafts
 
-- `2026-06-leg-billing-model.md` (Draft) — LEG billing model; design review pending (see the spec for
-  the open gates).
+- [LEG billing model](2026-06-leg-billing-model.md) (Draft) — [changes since October](2026-06-leg-billing-model.md#what-changed-since-the-october-draft), open decisions and sources
+  - Phase 0 · [Supply, representation and tax](2026-12-leg-supply-decision.md) (Draft)
+  - Phase 1 · [Monthly quantity pilot](2026-12-leg-settlement-import.md) and [independent extensions](2026-12-leg-settlement-import.md#8-independent-extensions) (Draft)
+  - Phase 2 · [Pricing and preview](2026-12-leg-pricing-preview.md) (Draft)
+  - Phase 3 · [Invoices and producer settlements](2026-12-leg-invoices-and-settlements.md) (Draft)
+  - Phase 4 · [Delivery, recovery and production release](2026-12-leg-delivery-and-recovery.md) (Draft)
 - `2026-11-feed-in-spot-premium.md` (Draft) — statutory 2027 feed-in remuneration: spot price plus Minimalvergütungsprämie per interval, billed from BFE's quarterly CHF market prices and reference market price, with BKW's live feed as a DSO example and a worked example. See [#804](https://github.com/splattner/openzev/issues/804). ADRs 0018, 0019.
 
 ## Archived
