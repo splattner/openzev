@@ -25,7 +25,9 @@ export function ProtectedRoute({
     }
 
     if (!isAuthenticated) {
-        return <Navigate to="/login" replace />
+        const state = location.pathname === '/metering/quality' && new URLSearchParams(location.search).has('zev')
+            ? { meteringAlert: location.search } : undefined
+        return <Navigate to="/login" replace state={state} />
     }
 
     const isAccountPath = matchPath('/account', location.pathname) != null

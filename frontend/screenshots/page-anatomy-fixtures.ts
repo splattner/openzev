@@ -220,6 +220,7 @@ export async function mockApi(page: Page, state: ApiState = {}) {
       count: 0, page_size: 50, next: null, previous: null, results: [],
     } })
     if (path.endsWith('/notifications/unread-count/')) return route.fulfill({ json: { count: 0 } })
+    if (path.includes('/notifications/metering-email/')) return route.fulfill({ json: { enabled: false } })
     if (path.endsWith('/metering/live/enabled/')) return route.fulfill({ json: { enabled: false } })
     if (path.endsWith('/annual-report/')) return route.fulfill({ json: { has_data: false, year: Number(params.get('year')) } })
     if (path.endsWith('/invoices/invoices/email-template/invoice_email/')) return route.fulfill({ json: {

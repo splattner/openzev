@@ -426,6 +426,33 @@ days (24 of 96 on a normal day). Select the meter, choose
 column with the source file. If the interval is wrong, see
 [Repairing older hourly imports](05-metering-import.md#repairing-older-hourly-imports).
 
+### Alerts for managers
+
+Every day at 08:00 Swiss time, openZEV looks for whole days without readings
+and reports new gaps in the [bell](22-notifications.md#missing-metering-days).
+You can import daily, weekly or monthly:
+
+- **One meter is missing.** If other meters in the community have readings for
+  a day or a later one, a meter without any is reported, at the earliest after
+  two full days for uploads.
+- **Nothing has arrived.** While the whole community has no new readings,
+  openZEV assumes that the import is still to come. It reports the delivery as
+  overdue after 45 days.
+
+The check covers about two months. It counts only days when the point was
+assigned to a billable participant. The table above can therefore show more
+gaps. It also shows partial days, which raise no alert because one reading
+covers a day. Check **Data Quality** for partial days before billing.
+
+All affected points appear in one notice per community. A continuing gap is
+not reported again. The check never changes readings or invoices.
+
+To also receive email, select **Email me about new gaps in this community**
+below the table on **Data Quality**. The choice applies only to your account in this
+community and starts with the next new gap. Opt in again after changing your
+account address. Email uses the community’s invoice language and requires
+[working email delivery](10-email-configuration.md#metering-alerts).
+
 ## Data Quality Troubleshooting
 
 ### Many meters with major gaps

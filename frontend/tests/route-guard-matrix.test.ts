@@ -321,3 +321,79 @@ describe('route guard by relation to the selected community', () => {
         }
     })
 })
+
+describe('metering alert links', () => {
+    const dates = 'period_start=2026-03-22&period_end=2026-04-04'
+    const link = `/metering/quality?zev=target&${dates}`
+
+    it('selects the managed target before rendering quality from participant scope', async () => {
+        mockPersona('participant')
+        mockAuth().user.memberships = [{ zev: 'target', access: 'manager' }]
+        const switchScope = vi.fn()
+        mockManaged.mockReturnValue({
+            relation: 'participant', selectedZevId: 'another', managedZevs: [{ id: 'target' }],
+            setSelectedZevId: switchScope,
+        })
+        renderPage.mockClear()
+        const switching = await renderPath(link)
+        try {
+            expect(switchScope).toHaveBeenCalledWith('target', { persist: false })
+            expect(renderPage).not.toHaveBeenCalledWith('metering-chart')
+        } finally {
+            switching.unmount()
+        }
+
+        mockManaged.mockReturnValue({ relation: 'manager', selectedZevId: 'target', managedZevs: [{ id: 'target' }] })
+        const page = await renderPath(link)
+        try {
+            expect(page.shows('metering-chart')).toBe(true)
+            expect(page.location()).toBe(`/metering/quality?${dates}`)
+        } finally {
+            page.unmount()
+        }
+    })
+
+    it.each(['revoked', 'disabled', 'viewer'])('never falls back to the current community for a %s target', async reason => {
+        mockPersona('manager')
+        mockAuth().user.memberships = [{ zev: 'target', access: reason === 'viewer' ? 'viewer' : 'manager' }]
+        mockManaged.mockReturnValue({
+            relation: 'manager', selectedZevId: 'another',
+            managedZevs: reason === 'revoked' ? [] : [{ id: 'target', disabled_at: reason === 'disabled' ? '2026-01-01' : null }],
+        })
+        renderPage.mockClear()
+        const page = await renderPath(link)
+        try {
+            expect(page.shows('home')).toBe(true)
+            expect(renderPage).not.toHaveBeenCalledWith('metering-chart')
+        } finally {
+            page.unmount()
+        }
+    })
+
+    it('offers a retry instead of dropping the alert when the communities cannot be loaded', async () => {
+        mockPersona('manager')
+        mockAuth().user.memberships = [{ zev: 'target', access: 'manager' }]
+        const refetch = vi.fn()
+        mockManaged.mockReturnValue({ relation: 'manager', selectedZevId: 'target', managedZevs: [], isError: true, refetch })
+        const page = await renderPath(link)
+        try {
+            expect(page.shows('home')).toBe(false)
+            act(() => document.querySelector<HTMLButtonElement>('[role="alert"] button')!.click())
+            expect(refetch).toHaveBeenCalled()
+        } finally {
+            page.unmount()
+        }
+    })
+
+    it('carries only the alert query across sign-in', async () => {
+        mockPersona('none')
+        mockAuth.mockReturnValue({ ...mockAuth(), isAuthenticated: false, user: null })
+        const page = await renderPath(link)
+        try {
+            expect(page.location()).toBe('/login')
+            expect(page.state()).toEqual({ meteringAlert: `?zev=target&${dates}` })
+        } finally {
+            page.unmount()
+        }
+    })
+})

@@ -31,7 +31,7 @@ interface ManagedZevContextValue {
     /** The ZEV list request failed — distinct from "this account has none". */
     isError: boolean
     refetch: () => void
-    setSelectedZevId: (zevId: string) => void
+    setSelectedZevId: (zevId: string, options?: { persist?: boolean }) => void
 }
 
 interface ManagedSelection {
@@ -159,12 +159,12 @@ export function ManagedZevProvider({ children }: { children: ReactNode }) {
             refetch: () => {
                 void refetchZevs()
             },
-            setSelectedZevId: (zevId: string) => {
+            setSelectedZevId: (zevId, { persist = true } = {}) => {
                 if (!resolution.isAllowedId(zevId)) return
                 // Optimistic switch; the serialized account save follows. A
                 // failed save keeps the local selection for this session.
                 setExplicitPick(zevId)
-                updatePreferredZev(zevId).catch(() => undefined)
+                if (persist) updatePreferredZev(zevId).catch(() => undefined)
             },
         }),
         [managedZevs, entries, selectedZevId, selectedZev, relation, resolution, zevsLoading, zevsFetching, zevsError, refetchZevs, updatePreferredZev],

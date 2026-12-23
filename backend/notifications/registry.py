@@ -56,6 +56,10 @@ EVENTS: dict[str, EventType] = {
             "metering.data", _PARTICIPANT, "metering_point", ("meter_id", "first_day", "last_day"),
             coalesce=True, merge=_merge_day_range,
         ),
+        _event(
+            "metering.gap", _MANAGER, "data_quality",
+            ("period_start", "period_end", "missing_days", "affected_points"), coalesce=True,
+        ),
         _event("import.finished", _MANAGER, "import_log", ("import_log_id", "source", "rows_imported", "rows_skipped", "issues")),
         _event("import.failed", _MANAGER, "import_log", ("import_log_id", "source", "rows_skipped", "issues")),
         _event("invoices.generated", _MANAGER, "period", ("period_start", "period_end", "created", "failed")),

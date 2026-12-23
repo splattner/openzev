@@ -1364,6 +1364,15 @@ for validation, monthly results and withheld comparisons.
 
 ### 5.5 Data quality status
 
+Below the table, Data Quality offers active managers a personal, per-community
+email checkbox. A one-line hint shows only while email is off. The [scheduled gap check](2026-11-notification-center.md#61-missing-metering-days)
+uses assigned, billable Swiss days, a two-day upload grace period and a longer
+wait while the whole community has no new readings.
+The interactive table continues to count all days in the selected range,
+including unassigned days, and also reports partial days, which raise no alert.
+The alert link supplies `zev`, `period_start`
+and `period_end` and selects no individual meter.
+
 | Method | URL | Permission | Query params |
 |---|---|---|---|
 | `GET` | `/readings/data-quality-status/` | `IsAuthenticated` | `date_from` (default: 30 days ago), `date_to` (default: yesterday, or `date_from` if that is later — today's readings arrive with the next import), `zev_id`, `metering_point` (both optional) |

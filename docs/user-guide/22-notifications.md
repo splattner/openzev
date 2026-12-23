@@ -12,12 +12,22 @@ check the **Billing** overview and the data quality page.
 | You are | You are told when |
 |---|---|
 | Participant | an invoice is sent to you, a document is delivered to you (an annual statement, a notice, your contract…), an invoice of yours is paid, new data arrived for one of your metering points |
-| Manager | an import finished or failed (not the one you started yourself), invoices were generated for a period or the generation failed |
+| Manager | an import finished or failed (not the one you started yourself), invoices were generated for a period or the generation failed, or the daily check found a new gap in assigned metering days |
 
 Participant notifications appear as soon as the membership is linked to your
 account, even before its start date. Invoice and document notifications open
 **My documents**. Unread notifications for imports on the same meter and day
 combine the dates covered.
+
+## Missing metering days
+
+Select a gap alert to open **Data Quality** for the community and the dates
+with missing readings. Two points without readings on the same day count as two
+missing days. The alert records what the check found. A later import may
+already have fixed it.
+
+See [Alerts for managers](06-metering-analysis.md#alerts-for-managers) for what
+is checked and how to turn on email.
 
 ## Using the bell
 

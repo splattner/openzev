@@ -47,6 +47,7 @@ _ACTIONS = {
     "accounts.tasks.send_security_notification": "Check security notice delivery and mail transport.",
     "exports.tasks.run_export_job": "Check export history and storage availability.",
     "exports.tasks.sweep_export_jobs": "Check stalled exports and storage access for expired files.",
+    "notifications.tasks.check_metering_coverage": "Check worker logs and the database. The next daily check tries every community again.",
     "privacy.tasks.sweep_personal_data": "Check the retention schedule and the last completed privacy sweep.",
 }
 

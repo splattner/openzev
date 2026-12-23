@@ -136,7 +136,7 @@ export function NotificationBell({ target = null }: { target?: HTMLElement | nul
                                             {notificationText(t, notification)}
                                         </span>
                                         <span className="notification-item-meta">
-                                            {showCommunity && <span>{notification.zev_name} · </span>}
+                                            {(showCommunity || notification.type === 'metering.gap') && <span>{notification.zev_name} · </span>}
                                             {formatDateTime(notification.created_at, settings)}
                                         </span>
                                     </button>

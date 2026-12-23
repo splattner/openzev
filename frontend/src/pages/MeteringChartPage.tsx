@@ -8,6 +8,7 @@ import { StatCard } from '../components/StatCard'
 import { ImportsContent } from './ImportsPage'
 import { useTranslation } from 'react-i18next'
 import { Badge } from '../components/Badge'
+import { MeteringAlertPreference } from '../features/meteringPoints/MeteringAlertPreference'
 import { MeteringChart } from '../features/meteringPoints/MeteringChart'
 import { fetchZevs, fetchMeteringPoints } from '../lib/api/zev'
 import { fetchChartData, fetchMeteringDataQualityStatus } from '../lib/api/metering'
@@ -178,7 +179,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
     const { searchParams, updateParams } = usePageNavigation()
     const { t } = useTranslation()
     const scopeNote = useScopeNote()
-    const { user } = useAuth()
+    const { user, isImpersonating } = useAuth()
     const { settings } = useAppSettings()
     const { selectedZevId, selectedZev, entries, isLoading: scopeLoading, isError: scopeError } = useManagedZev()
     const { isZevScope: isManagedScope } = useCommunityAccess()
@@ -752,6 +753,10 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                             </>
                         )}
                         </>
+                        )}
+                        {tab === 'quality' && selectedZev && !selectedZev.disabled_at && !isImpersonating &&
+                            user?.memberships?.some(m => m.zev === selectedZevId && m.access === 'manager') && (
+                            <MeteringAlertPreference key={`${user.id}:${selectedZevId}`} userId={user.id} zev={selectedZevId} />
                         )}
                     </div>
                 </AppTabs.Panel>

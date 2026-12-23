@@ -3,6 +3,7 @@ import { Route, Routes, createRoutesFromChildren, matchRoutes } from 'react-rout
 import { useTranslation } from 'react-i18next'
 import { Layout } from './Layout'
 import { MfaEnrolmentGate } from './MfaEnrolmentGate'
+import { MeteringAlertScope } from './MeteringAlertScope'
 import { ProtectedRoute } from './ProtectedRoute'
 import { AliasNavigate, InvoiceDetailAlias, MeteringDataAlias } from './RouteAliases'
 import { PageSkeleton } from './PageSkeleton'
@@ -79,9 +80,11 @@ const appRoutes = (
               <MfaEnrolmentGate>
                 <ManagedZevProvider>
                   <Suspense fallback={<PageSkeleton variant="page" />}>
-                    <ProtectedRoute>
-                      <Layout />
-                    </ProtectedRoute>
+                    <MeteringAlertScope>
+                      <ProtectedRoute>
+                        <Layout />
+                      </ProtectedRoute>
+                    </MeteringAlertScope>
                   </Suspense>
                 </ManagedZevProvider>
               </MfaEnrolmentGate>

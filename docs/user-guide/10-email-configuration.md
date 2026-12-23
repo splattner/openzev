@@ -145,6 +145,14 @@ most four digits and have a value no greater than 1,000; larger values also fall
 back to the default. Subject and body fall back independently. These limits do
 not cap total rendered output; repeating a variable can amplify it.
 
+## Metering alerts
+
+Run the scheduler and worker, configure SMTP and set `FRONTEND_URL` to
+the public app address so links open Data Quality. Each active manager
+[opts in separately](06-metering-analysis.md#alerts-for-managers).
+Messages use fixed text and go only to the manager’s account address.
+Delivery is attempted once. If email fails, the bell still shows the event.
+
 ## Sending Invoices
 
 When you [send an approved invoice](09-invoice-management.md#sending-invoices-by-email),

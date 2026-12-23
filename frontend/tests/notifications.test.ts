@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { isKnownNotificationType, notificationLink, notificationText } from '../src/lib/notifications'
+import { consumeOAuthAlert, meteringAlertDestination, rememberOAuthAlert } from '../src/lib/meteringAlertLogin'
 import type { Notification } from '../src/types/api'
 
 function make(overrides: Partial<Notification> = {}): Notification {
@@ -35,6 +36,17 @@ describe('notificationLink', () => {
         expect(isKnownNotificationType('document.delivered')).toBe(true)
     })
 
+    it('links gap snapshots to the affected community and civil dates only', () => {
+        const note = make({
+            type: 'metering.gap', audience: 'manager', target_type: 'data_quality',
+            payload: { period_start: '2026-03-22', period_end: '2026-04-04', missing_days: 9, affected_points: 2 },
+        })
+        expect(notificationLink(note)).toBe('/metering/quality?zev=z1&period_start=2026-03-22&period_end=2026-04-04')
+        expect(notificationLink({ ...note, audience: 'participant' })).toBeNull()
+        expect(notificationLink({ ...note, payload: {} })).toBeNull()
+        expect(notificationLink({ ...note, payload: { ...note.payload, period_end: '2026-03-01' } })).toBeNull()
+    })
+
     it('maps the other targets', () => {
         expect(notificationLink(make({ type: 'metering.data', target_type: 'metering_point' }))).toBe('/me/metering-points')
         expect(notificationLink(make({ type: 'import.failed', audience: 'manager', target_type: 'import_log' }))).toBe('/metering/imports')
@@ -60,4 +72,13 @@ describe('notificationText', () => {
         expect(notificationText(t, make({ type: 'future.event' }))).toBe('notifications.types.unknown')
         expect(isKnownNotificationType('future.event')).toBe(false)
     })
+})
+
+it('keeps a Data Quality link through one OAuth redirect and rejects unrelated destinations', () => {
+    const search = '?zev=z1&period_start=2026-01-01&period_end=2026-01-02'
+    expect(meteringAlertDestination('https://other.example/')).toBe('/')
+    expect(meteringAlertDestination('https://other.example/?zev=z1')).toBe('/')
+    rememberOAuthAlert(search)
+    expect(consumeOAuthAlert()).toBe(`/metering/quality${search}`)
+    expect(consumeOAuthAlert()).toBe('/')
 })

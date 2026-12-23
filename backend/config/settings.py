@@ -4,6 +4,7 @@ All sensitive values are read from environment variables (or a .env file).
 """
 from pathlib import Path
 import environ
+from celery.schedules import crontab
 from django.core.exceptions import ImproperlyConfigured
 from config.logging import logging_config
 
@@ -430,6 +431,10 @@ CELERY_RESULT_BACKEND = CELERY_BROKER_URL
 CELERY_TIMEZONE = TIME_ZONE
 CELERY_BEAT_SCHEDULER = "config.scheduler:MonitoredDatabaseScheduler"
 CELERY_BEAT_SCHEDULE = {
+    "check-metering-coverage": {
+        "task": "notifications.tasks.check_metering_coverage",
+        "schedule": crontab(hour=8, minute=0),
+    },
     "cleanup-expired-oauth-tokens": {
         "task": "accounts.tasks.cleanup_expired_oauth_tokens",
         "schedule": 300.0,
