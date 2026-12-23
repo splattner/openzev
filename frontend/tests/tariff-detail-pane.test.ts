@@ -238,6 +238,29 @@ describe('TariffDetailPane', () => {
         expect(onClose).toHaveBeenCalledOnce()
     })
 
+    it('dates each gap for everyone and lets writers edit the version preceding that gap', async () => {
+        const first = { ...past, valid_to: '2000-12-30' }
+        const second = { ...current, valid_to: '2998-12-28' }
+        const withGap = {
+            ...series, versions: [next, second, first],
+            gaps: [{ start: '2000-12-31', end: '2000-12-31' }, { start: '2998-12-29', end: '2998-12-31' }],
+        }
+        const viewer = await pane({ series: withGap, readOnly: true })
+        expect(viewer.textContent).toContain('pages.tariffs.versions.gapWarningBody')
+        expect(viewer.textContent).not.toContain('pages.tariffs.versions.gapRemedy')
+        expect(viewer.querySelector('.tariff-gap-warning button')).toBeNull()
+        expect([...viewer.querySelectorAll('.tariff-gap-warning li')].map(item => item.textContent))
+            .toEqual(['31.12.2000', '29.12.2998 – 31.12.2998'])
+        const onEditTariff = vi.fn()
+        const writer = await pane({ series: withGap, onEditTariff })
+        expect(writer.textContent).toContain('pages.tariffs.versions.gapRemedy')
+        const edits = writer.querySelectorAll<HTMLButtonElement>('.tariff-gap-warning button')
+        act(() => edits.forEach(button => button.click()))
+        expect(onEditTariff.mock.calls).toEqual([
+            [first, 'edit-before-gap-2000-12-31'], [second, 'edit-before-gap-2998-12-29'],
+        ])
+    })
+
     it('offers a viewer the same facts and warnings with no write controls', async () => {
         const container = await pane({ readOnly: true, shownVersionId: 'past' })
         expect(container.querySelector('.tariff-pane-actions')).toBeNull()

@@ -340,6 +340,212 @@ test('a folded tariff returns focus to the history summary', async ({ page }) =>
   await expect(summary).toBeFocused()
 })
 
+const networkCharge: TariffSeries = {
+  ...grid, name: 'Network charge', version_count: 2, active_version_id: 'first',
+  versions: [
+    { ...next, name: 'Network charge', id: 'second', valid_from: '2026-10-17',
+      periods: [band('second-flat', '0.315', { tariff: 'second' })] },
+    { ...current, name: 'Network charge', id: 'first', valid_to: '2026-10-15',
+      periods: [band('first-flat', '0.295', { tariff: 'first' })] },
+  ],
+  gaps: [{ start: '2026-10-16', end: '2026-10-16' }],
+}
+
+test('the timeline is visible below the list and steps through whole periods', async ({ page }, testInfo) => {
+  await tariffs(page, [grid, networkCharge])
+  await page.goto('/tariffs')
+  const timeline = page.locator('.tariff-timeline')
+  await expect(timeline.getByRole('heading', { name: 'Validity by billing period' })).toBeVisible()
+  await expect(timeline.getByRole('region', { name: 'Validity by billing period' })).toBeVisible()
+  const list = page.locator('.tariff-overview')
+  const listBottom = () => list.evaluate(el => el.getBoundingClientRect().bottom)
+  const chartTop = () => timeline.evaluate(el => el.getBoundingClientRect().top)
+  expect(await chartTop()).toBeGreaterThanOrEqual(await listBottom())
+  await expect(timeline.locator('.tariff-timeline-row')).toHaveCount(2)
+  await expect(timeline.locator('.issue-text')).toHaveText('Gap 16.10.2026')
+  await timeline.getByRole('button', { name: 'Next period' }).click()
+  await expect(timeline.locator('.issue-text')).toHaveCount(0)
+  await timeline.getByRole('button', { name: 'Previous period' }).click()
+  await expect(timeline.locator('.issue-text')).toHaveText('Gap 16.10.2026')
+  await page.setViewportSize({ width: 400, height: 900 })
+  await expect(timeline.getByRole('button', { name: /Grid/ })).toBeVisible()
+  expect(await chartTop()).toBeGreaterThanOrEqual(await listBottom())
+  await page.screenshot({ path: testInfo.outputPath('tariff-timeline-400.png'), fullPage: true })
+})
+
+test('dated controls open the exact version and restore focus on desktop and phone', async ({ page }, testInfo) => {
+  await tariffs(page, [grid, networkCharge])
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await page.goto('/tariffs')
+  const timeline = page.locator('.tariff-timeline')
+  const first = timeline.getByRole('button', { name: '01.10.2026 – 15.10.2026 · Network charge' })
+  const version = timeline.getByRole('button', { name: '17.10.2026 – 31.10.2026 · Network charge' })
+  const close = page.locator('.detail-pane header').getByRole('button', { name: 'Close', exact: true })
+  await first.press('Enter')
+  await expect(page).toHaveURL(/version=first/)
+  await expect(page.locator('.tariff-version-card.is-shown')).toContainText('0.295')
+  await expect(page.locator('.detail-pane h2')).toBeFocused()
+  await expect(page.locator('.tariff-gap-warning')).toContainText('16.10.2026')
+  await page.screenshot({ path: testInfo.outputPath('tariff-timeline-1440.png'), fullPage: true })
+  await version.press('Enter')
+  await expect(page).toHaveURL(/version=second/)
+  await expect(page.locator('.tariff-version-card.is-shown')).toContainText('0.315')
+  await expect(page.locator('.detail-pane h2')).toBeFocused()
+  // Reopening the version already in view must still take focus into the pane.
+  await version.press('Enter')
+  await expect(page.locator('.detail-pane h2')).toBeFocused()
+  await close.click()
+  await expect(version).toBeFocused()
+  await page.setViewportSize({ width: 400, height: 900 })
+  await version.scrollIntoViewIfNeeded()
+  await version.press('Enter')
+  await expect(page).toHaveURL(/version=second/)
+  await expect(page.locator('.tariff-version-card.is-shown')).toContainText('0.315')
+  await expect(timeline).toBeHidden()
+  await close.click()
+  await expect(version).toBeFocused()
+  await expect(version).toBeInViewport()
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
+})
+
+test('a full-period name restores focus to itself or the heading if the period changed', async ({ page }) => {
+  await tariffs(page, [networkCharge])
+  await page.goto('/tariffs')
+  const timeline = page.locator('.tariff-timeline')
+  await timeline.getByRole('button', { name: 'Next period' }).click()
+  const name = timeline.getByRole('button', { name: 'Network charge · 01.11.2026 – 30.11.2026', exact: true })
+  const close = page.locator('.detail-pane header').getByRole('button', { name: 'Close', exact: true })
+  await name.press('Enter')
+  await expect(page).toHaveURL(/version=second/)
+  await expect(page.locator('.tariff-version-card.is-shown')).toContainText('0.315')
+  await close.click()
+  await expect(name).toBeFocused()
+  await name.press('Enter')
+  await expect(page.locator('.detail-pane h2')).toBeFocused()
+  await timeline.getByRole('button', { name: 'Previous period' }).click()
+  await expect(name).toHaveCount(0)
+  await close.click()
+  await expect(timeline.getByRole('heading', { name: 'Validity by billing period' })).toBeFocused()
+  await expect(timeline.locator('.issue-text')).toHaveText('Gap 16.10.2026')
+})
+
+test('cancelling a timeline switch keeps the draft, selection and original opener', async ({ page }) => {
+  await tariffs(page, [grid, networkCharge])
+  await page.goto('/tariffs')
+  const timeline = page.locator('.tariff-timeline')
+  const opener = timeline.getByRole('button', { name: /^Grid ·/ })
+  await opener.click()
+  const pane = page.locator('.detail-pane')
+  await pane.getByRole('button', { name: 'Rename', exact: true }).click()
+  const name = pane.getByRole('textbox').first()
+  await name.fill('Unsaved draft')
+  await timeline.getByRole('button', { name: '17.10.2026 – 31.10.2026 · Network charge' }).press('Enter')
+  await page.getByRole('button', { name: 'Keep editing', exact: true }).click()
+  await expect(page).toHaveURL(/version=current/)
+  await expect(name).toHaveValue('Unsaved draft')
+  await name.fill('Grid')
+  await pane.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await pane.locator('header').getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(opener).toBeFocused()
+})
+
+test.describe('outside the business timezone', () => {
+  test.use({ timezoneId: 'America/New_York' })
+
+  test('the initial month and the current preset both follow Zurich', async ({ page }) => {
+    await tariffs(page, [grid])
+    await page.clock.setFixedTime(new Date('2026-09-30T22:30:00Z'))
+    await page.goto('/tariffs')
+    await page.locator('.tariff-timeline .period-selector-trigger').click()
+    const selected = page.locator('.period-selector-preset.active')
+    await expect(selected).toContainText('01.10.2026')
+    await expect(selected).toContainText('Current period')
+  })
+})
+
+test('a leap-year track separates a one-day gap and adjacent versions at phone width', async ({ page }, testInfo) => {
+  await mockApi(page, { interval: 'annual' })
+  await page.clock.setFixedTime(new Date('2028-10-02T12:00:00Z'))
+  const annual: TariffSeries = {
+    ...grid, active_version_id: 'later',
+    versions: [
+      { ...later, valid_from: '2028-01-11' },
+      { ...next, valid_from: '2028-01-10', valid_to: '2028-01-10' },
+      { ...current, valid_from: '2028-01-01', valid_to: '2028-01-08' },
+    ],
+    gaps: [{ start: '2028-01-09', end: '2028-01-09' }],
+  }
+  await page.route('**/api/v1/tariffs/tariffs/series/**', route => route.fulfill({ json: [annual] }))
+  await page.setViewportSize({ width: 400, height: 900 })
+  await page.goto('/tariffs')
+  const timeline = page.locator('.tariff-timeline')
+  const track = timeline.locator('.tariff-timeline-track')
+  await expect(timeline.locator('.issue-text')).toHaveText('Gap 09.01.2028')
+  await expect(timeline.getByRole('button', { name: '10.01.2028 · Grid' })).toBeVisible()
+  for (const forcedColors of ['none', 'active'] as const) {
+    await page.emulateMedia({ forcedColors })
+    const [first, gap, short, last] = await track.locator('span').evaluateAll(segments => segments.map(segment => {
+      const { left, right, width } = segment.getBoundingClientRect()
+      return { left, right, width }
+    }))
+    const day = (last.right - first.left) / 366
+    expect(first.right).toBeCloseTo(gap.left, 1)
+    expect(gap.left - first.left).toBeCloseTo(8 * day, 1)
+    expect(gap.width).toBeCloseTo(day, 1)
+    expect(short.left).toBeCloseTo(gap.right, 1)
+    expect(short.width).toBeCloseTo(day, 1)
+    expect(short.width).toBeGreaterThanOrEqual(3)
+    expect(last.left - short.right).toBeGreaterThanOrEqual(1)
+    expect(last.left - first.left).toBeCloseTo(10 * day + 1, 1)
+    if (forcedColors === 'active') {
+      await expect(track.locator('.is-gap')).toHaveCSS('border-top-style', 'dashed')
+      await expect(track.locator('.is-version').nth(1)).toHaveCSS('border-top-style', 'solid')
+    } else {
+      await expect(track.locator('.is-gap')).toHaveCSS('background-image', /repeating-linear-gradient/)
+    }
+    await timeline.screenshot({ path: testInfo.outputPath(`annual-${forcedColors}.png`) })
+  }
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true)
+})
+
+const gappedGrid: TariffSeries = {
+  ...grid, active_version_id: null,
+  versions: [next, { ...current, valid_to: '2026-09-30' },
+    { ...current, id: 'past', valid_from: '2025-01-01', valid_to: '2025-12-31' }],
+  gaps: [{ start: '2026-10-01', end: '2026-12-31' }],
+}
+
+test('the warning edits the preceding version and scheduling shows the gap that would remain', async ({ page }) => {
+  await tariffs(page, [gappedGrid])
+  await page.goto('/tariffs?tariff=42%3AGrid&version=next')
+  const pane = page.locator('.detail-pane')
+  const edit = pane.getByRole('button', { name: /^Edit previous version/ })
+  await edit.click()
+  await expect(pane.locator('.detail-pane-meta')).toContainText('01.01.2026 – 30.09.2026')
+  await pane.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(edit).toBeFocused()
+  await pane.getByRole('button', { name: 'Schedule price change' }).click()
+  // The copied prices come from January, but the proposed change starts on 2 October.
+  await expect(pane).toContainText('A gap will remain for 01.10.2026.')
+})
+
+test('a viewer can inspect the version preceding a whole period without a tariff', async ({ page }) => {
+  await mockApi(page, { role: 'viewer' })
+  await page.route('**/api/v1/tariffs/tariffs/series/**', route => route.fulfill({ json: [gappedGrid] }))
+  await page.goto('/tariffs')
+  const timeline = page.locator('.tariff-timeline')
+  await expect(timeline.locator('.issue-text')).toHaveText('Gap 01.10.2026 – 31.10.2026')
+  const previous = timeline.getByRole('button', { name: /View previous version/ })
+  await previous.click()
+  await expect(page).toHaveURL(/version=current/)
+  await expect(page.locator('.tariff-version-row.is-shown')).toContainText('30.09.2026')
+  await expect(page.locator('.detail-pane').getByRole('button', { name: /^Edit/ })).toHaveCount(0)
+  await page.getByRole('button', { name: /01.01.2025 – 31.12.2025/ }).press('Enter')
+  await expect(page).toHaveURL(/version=past/)
+  await page.locator('.detail-pane header').getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(previous).toBeFocused()
+})
+
 test('active clicks and a bare link use the current version despite a stale active ID', async ({ page }) => {
   await tariffs(page, [{ ...grid, active_version_id: 'later' }])
   await page.goto('/tariffs?tariff=42%3AGrid')

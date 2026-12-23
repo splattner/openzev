@@ -9,6 +9,7 @@ import { Notice } from '../../components/Notice'
 import { useFocusFirstField } from './useFocusFirstField'
 import { CivilDateInput } from '../../components/CivilDateInput'
 import { formatShortDate } from '../../lib/appSettings'
+import { todayBusinessIso } from '../../lib/dates'
 import { formatChf } from '../../lib/numbers'
 import type { AppSettings, DynamicTariffSource, FeedInRole, TariffPeriodType, TariffVersion, TariffVersionInput } from '../../types/api'
 import { feedInChoices, isMarketPriceSource, isQuarterlyReferenceSource } from './dynamicSources'
@@ -17,6 +18,8 @@ import {
   MarketSource, MinimumCalculator, MinimumPrice, PricingMode, QuarterlyReference, RemunerationRole, SettlementConfirmation, SourceStatus,
 } from './FeedInFields'
 import { formatBandPrices } from './rateLines'
+import { validityRange } from './datePresentation'
+import { versionBefore } from './validity'
 import type { VersionDialog } from './useTariffVersions'
 
 type PeriodDraft = {
@@ -62,18 +65,12 @@ function draftsFrom(source: TariffVersion): PeriodDraft[] {
   }))
 }
 
-/** The day the source version will be closed on, if this date is adopted. */
-function closesPreviousOn(source: TariffVersion, validFrom: string): string | null {
-  if (!validFrom || validFrom <= source.valid_from) return null
-  return dayjs(validFrom).subtract(1, 'day').format('YYYY-MM-DD')
-}
-
 function seedFor(dialog: NonNullable<VersionDialog>) {
   const { source, series, kind } = dialog
   const pricingMode: NonNullable<TariffVersion['feed_in_pricing_mode']> = source.feed_in_pricing_mode ?? 'floor'
   const role: FeedInRole = source.feed_in_role ?? 'base'
   return {
-    validFrom: kind === 'rename' ? '' : dayjs().format('YYYY-MM-DD'),
+    validFrom: kind === 'rename' ? '' : todayBusinessIso(),
     name: kind === 'duplicate' ? '' : series.name,
     fixedPrice: source.fixed_price_chf ? String(source.fixed_price_chf) : '',
     minimumPrice: source.minimum_price_chf_per_kwh ? String(source.minimum_price_chf_per_kwh) : '',
@@ -233,12 +230,28 @@ export function TariffVersionForm({
     onSubmitNewVersion(source.id, buildPayload())
   }
 
-  // What will apply from the chosen date, said before it is saved.
+  // The source supplies the prices. The chosen date determines which version, if any, ends.
+  function scheduleHint() {
+    if (kind !== 'new-version' || !validFrom) return null
+    if (series.versions.some(version => version.valid_from === validFrom)) {
+      return t('pages.tariffs.versions.startTaken', { date: formatShortDate(validFrom, settings) })
+    }
+    const previous = versionBefore(series.versions, validFrom)
+    if (!previous) return null
+    const dayBefore = dayjs(validFrom).subtract(1, 'day').format('YYYY-MM-DD')
+    if (!previous.valid_to || previous.valid_to >= validFrom) {
+      return t('pages.tariffs.versions.closesPrevious', { date: formatShortDate(dayBefore, settings) })
+    }
+    if (previous.valid_to === dayBefore) return null
+    const gapStart = dayjs(previous.valid_to).add(1, 'day').format('YYYY-MM-DD')
+    return t('pages.tariffs.versions.gapRemains', { range: validityRange(gapStart, dayBefore, settings) })
+  }
+
+  const hint = scheduleHint()
   const fixedAmount = Number(fixedPrice)
   const resultingPrices = isPercentage
     ? `${periods.map(period => period.percentage || '—').join(' / ')} %`
     : usesPeriods ? formatBandPrices(periods, t) : (fixedPrice.trim() && Number.isFinite(fixedAmount) ? formatChf(fixedAmount) : '—')
-  const closingDate = kind === 'new-version' ? closesPreviousOn(source, validFrom) : null
   const submitDisabled = isPending
     || (kind === 'rename' && (!name.trim() || name.trim() === series.name))
     || (kind === 'duplicate' && (!name.trim() || !validFrom))
@@ -286,17 +299,7 @@ export function TariffVersionForm({
           </label>
         )}
 
-        {kind === 'new-version' && (
-          <p className="muted grid-span-full m-0">
-            {closingDate
-              ? t('pages.tariffs.versions.closesPrevious', {
-                date: formatShortDate(closingDate, settings),
-              })
-              : t('pages.tariffs.versions.pickLaterDate', {
-                date: formatShortDate(source.valid_from, settings),
-              })}
-          </p>
-        )}
+        {hint && <p className="muted grid-span-full m-0">{hint}</p>}
 
         {kind === 'new-version' && validFrom && !isDynamic && (
           <p className="muted grid-span-full m-0">

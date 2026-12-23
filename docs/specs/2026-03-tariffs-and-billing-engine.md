@@ -98,23 +98,14 @@ nothing.
 
 #### Gaps are a billing hazard
 
-A day covered by **no** version of a series is not an error anywhere today, and
-its consequences are silent: §4.4.1 prices energy only against tariffs active on
-that day, so the allocated kWh still appear on the invoice while no line item is
-produced.
+A missing version can omit a charge or credit. For example, a per-kWh levy
+with no version in July contributes nothing for July consumption, even if
+another levy still applies. Readiness checks coverage by energy type and
+does not guarantee continuity of every series. Fixed fees count intersecting
+calendar months, so a gap within a month need not remove the monthly fee.
 
-Measured on a 3-month invoice with a one-month gap and 500 kWh consumed inside
-it:
-
-```
-grid kWh on the invoice: 500.0000
-line items:              0
-subtotal CHF:            0.00
-```
-
-`find_gaps()` reports interior gaps so callers can surface them.  Only interior
-gaps count: the stretch before a series begins, and the stretch after an
-end-dated last version, are simply periods the series does not cover.
+`find_gaps()` reports only interior gaps between versions. Time before the
+first version or after the last version ends is outside the series.
 
 #### Version window arithmetic
 
@@ -1522,15 +1513,20 @@ behavior are specified in `2026-11-tariff-progression.md` §8.1.
 The components tab is an overview beside an in-flow detail pane
 (SPEC-2026-10-tariff-split-view; it replaced the Valid / Upcoming / All tabs and
 the overlay detail drawer). The overview lists a series once, under **Current**
-(a version is in force), **Upcoming** (only scheduled versions) or a collapsed
-**Ended tariffs**, with a button for the next version's price change on current rows. A tariff opens
+(a version is in force), **Upcoming** (scheduled with none in force) or a collapsed
+**Ended tariffs** (no current or scheduled version). Current rows link to
+the next scheduled price change, if any. A tariff opens
 beside the list when the content area is at least 62rem wide, otherwise the pane
 replaces the list (the list is `hidden`, so it leaves the tab order and the
 accessibility tree). Below a 56rem list width, the card header shows the
 category only. Sortable headings return in table mode. Forced colours add
 a 3px inset `Highlight` outline to the selected row. Closing the pane
-restores focus to the original name or scheduled-change button when
+restores focus to the original name, scheduled-change or validity button when
 present, even after switching versions. See the split-view spec for the layout contract.
+
+[Validity by billing period](2026-10-tariff-split-view.md#41-validity-by-billing-period)
+compares each tariff's versions and gaps below the list.
+
 Tariff create, edit, rename, duplicate, schedule price
 change, price-band create/edit and the dynamic source form are forms inside the
 pane. Version and band rows offer pencil and trash controls to writers.

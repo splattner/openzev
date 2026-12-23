@@ -957,10 +957,10 @@ API contracts unchanged.
   All); the type keeps `type`. Filters derive from the URL on every render, including
   same-page and back/forward navigation. **Clear filters** is available when
   a filtered list is empty, including in a community with no metering points.
-  Tariffs have no tabs: the list is
-  grouped Current · Upcoming · History, without counts (§15.3 below,
-  SPEC-2026-10-tariff-split-view §4); the tariff overview PDF's scope (valid or
-  all) is chosen at its download (SPEC-2026-09-tariff-overview-pdf §11).
+  The Tariff components tab groups the list into Current, Upcoming and
+  Ended tariffs without counts (SPEC-2026-10-tariff-split-view §4).
+  Choose the tariff overview PDF's scope (valid or all) at download
+  (SPEC-2026-09-tariff-overview-pdf §11).
 - Participant list (`ParticipantCardsSection`): the billing period's row
   table, reusing its classes (`.table-card.invoice-rows.participant-rows`);
   the legend sits below the sheet, so the sheet's bottom padding is 0.5rem.
@@ -1003,13 +1003,18 @@ API contracts unchanged.
     actions each take a full line.
 - Metering point list: one-line rows inside one sheet per building that open in
   place to their assignments (§15.4); Assign is `button-outline`.
-- **Tariff list.** `TariffOverview` uses `TariffCategorySections` to group
-  series into Current, Upcoming and collapsed History. A link to an ended
-  version opens History. Each category keeps its heading, even when the
-  container is 56rem wide or narrower and rows become cards. Keep each
-  band's hours, price and unit together. Flag uncovered hours beside
+- **Tariff list.** `TariffOverview` uses `TariffCategorySections` to show
+  each series once. Current rows link to the next scheduled change.
+  If no version is in force, show the nearest upcoming version or, if none
+  is scheduled, the most recently ended version. The Ended tariffs group
+  is collapsed by default and opens when a link selects a version shown there.
+  Each category keeps its heading, even when the container is 56rem wide
+  or narrower and rows become cards. Keep each band's hours, price and
+  unit together. Flag uncovered hours beside
   current and upcoming banded rates. Open the pane with the name button
   (`aria-expanded`) or a row click. Editing and version actions belong in the pane.
+  [Validity by billing period](2026-10-tariff-split-view.md#41-validity-by-billing-period)
+  appears directly below the list and its legend.
 - **Prices.** `buildRateLines` formats stored energy prices with three to
   five decimals, dynamic averages and percentage estimates with three, and
   fees with two. Show an average rounded to zero as `0.000`. A catch-all

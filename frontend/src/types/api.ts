@@ -271,7 +271,7 @@ export interface Zev {
     grid_operator_elcom_id?: number | null
     tariff_source_url?: string
     grid_connection_point?: string
-    billing_interval: string
+    billing_interval: ZevInput['billing_interval']
     invoice_prefix?: string
     credit_note_prefix?: string
     invoice_language?: 'de' | 'fr' | 'it' | 'en'
