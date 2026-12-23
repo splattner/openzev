@@ -491,8 +491,15 @@ class InvoiceItem(models.Model):
     unit_price_chf = models.DecimalField(max_digits=13, decimal_places=5, default=0)
     total_chf = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     sort_order = models.PositiveSmallIntegerField(default=0)
+    # Physical direction survives negative and zero rates. NULL for older and non-local lines.
+    is_local_sale = models.BooleanField(null=True, blank=True, editable=False)
     # Immutable billing evidence. Draft charges can change or disappear independently.
     charge_revision = models.UUIDField(null=True, blank=True, editable=False)
+
+    @property
+    def sold(self) -> bool:
+        """Whether a local line is a producer's sale. Older lines have no direction, so a negative total decides."""
+        return self.total_chf < 0 if self.is_local_sale is None else self.is_local_sale
 
     class Meta:
         ordering = ["sort_order", "item_type", "description", "id"]

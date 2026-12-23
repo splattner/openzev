@@ -382,7 +382,9 @@ def _build_template_context(
     if invoice.vat_base_chf is not None:
         producer_credit_chf = (invoice.subtotal_chf - invoice.vat_base_chf - invoice.pass_through_chf) or None
         # Keep the original label for local-only settlements on older invoices.
-        if producer_credit_chf and producer_credit_chf > 0 and producer_credit_chf != -invoice.local_sale_chf:
+        if producer_credit_chf and producer_credit_chf > 0 and (
+            producer_credit_chf != -invoice.local_sale_chf or any(item.is_local_sale for item in items)
+        ):
             tr["producer_credit"] = PRODUCER_SETTLEMENT.get(lang, PRODUCER_SETTLEMENT["de"])
 
     return {

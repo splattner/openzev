@@ -17,10 +17,11 @@ from .contract_translations import CONTRACT_TRANSLATIONS
 from .dates import format_date_value
 from .document_parties import issuer_context
 from .pdf_render import render_pdf
-from .tariff_pricing import percentage_band_rows
+from .tariff_pricing import fixed_share_row, percentage_band_rows
 
-from tariffs.display_pricing import display_grid_base_summary
-from tariffs.models import BillingMode, EnergyType, PeriodType
+from tariffs.display_pricing import build_tariff_display_summaries, display_grid_base_summary
+from tariffs.pricing import is_active
+from tariffs.models import ENERGY_BILLING_MODES, BillingMode, EnergyType, PeriodType
 from zev.access import lock_zevs
 from zev.models import MeteringPointType, Participant
 
@@ -46,24 +47,13 @@ def _build_local_tariff_display(zev, tr: dict, date_pattern: str, as_of: date) -
     # Fetch all tariffs once and partition in Python. The grid base price for
     # percentage tariffs is shared by every local tariff, so it is computed a
     # single time instead of once per percentage row.
-    tariffs = list(zev.tariffs.prefetch_related("periods").all())
+    tariffs = list(zev.tariffs.select_related("dynamic_source", "rmp_source").prefetch_related("periods"))
 
-    def _active(t, *, local):
-        if t.valid_from > as_of or (t.valid_to is not None and t.valid_to < as_of):
-            return False
-        return t.energy_type == (EnergyType.LOCAL if local else EnergyType.GRID)
-
-    local_tariffs = [
-        t for t in tariffs
-        if _active(t, local=True)
-        and t.billing_mode in (BillingMode.ENERGY, BillingMode.PERCENTAGE_OF_ENERGY)
-    ]
-    grid_tariffs = [
-        t for t in tariffs
-        if _active(t, local=False) and t.billing_mode == BillingMode.ENERGY
-    ]
-
-    grid_base = display_grid_base_summary(grid_tariffs, as_of=as_of)
+    active = [t for t in tariffs if is_active(t, as_of)]
+    local_tariffs = [t for t in active if t.energy_type == EnergyType.LOCAL and t.billing_mode in ENERGY_BILLING_MODES]
+    grid_tariffs = [t for t in active if t.is_grid_component()]
+    summaries = build_tariff_display_summaries(active, as_of=as_of)
+    grid_base = display_grid_base_summary(grid_tariffs, as_of=as_of, dynamic_summaries=summaries.dynamic_prices)
     grid_sum_chf = grid_base.price_chf_per_kwh
 
     rp_unit = tr.get("tariff_rp_unit", "Rp./kWh")
@@ -86,6 +76,13 @@ def _build_local_tariff_display(zev, tr: dict, date_pattern: str, as_of: date) -
             "notes": tariff.notes,
         }
 
+        if tariff.billing_mode == BillingMode.FIXED_SHARE:
+            label, note, amount = fixed_share_row(tariff, summaries.fixed_shares[tariff.pk], date_pattern)
+            rows.append({
+                **base_row, "rate_rp": amount or tr["tariff_none"], "rate_description": label,
+                "pct": None, "unit": rp_unit if amount else "", "rate_note": note, "fixed_share": True,
+            })
+            continue
         if tariff.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY:
             note_key = {
                 "complete": "tariff_dynamic_average_note",
@@ -238,7 +235,11 @@ def _build_contract_context(participant, document_id: str | None = None,
     tariff_pct_line = None
     tariff_reference_product = None
     if first_tariff_row:
-        if first_tariff_row["pct"]:
+        if first_tariff_row.get("fixed_share"):
+            tariff_rule = f'{first_tariff_row["rate_description"]}. {tr["fixed_share_vat"][zev.vat_mode]}'
+            tr["info_tariff_text"] = tr["fixed_share_info"]
+            tariff_pct_line = first_tariff_row["rate_note"]
+        elif first_tariff_row["pct"]:
             pct = first_tariff_row["pct"]
             tariff_rule = tr["clause_tariff_rule_pct"].format(pct=pct)
             tariff_pct_line = tr["tariff_pct_of"].format(pct=pct)

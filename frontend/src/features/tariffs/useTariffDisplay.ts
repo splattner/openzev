@@ -73,6 +73,10 @@ export function useTariffDisplay(settings: AppSettings, today: string) {
                 : t('pages.tariffs.dynamicPriced')
             return `${sourceLabel} · ${dynamicPriceLabel(version, t)}`
         }
+        if (series.billing_mode === 'fixed_share') {
+            const [line] = rateLines(series, version)
+            return line.price === '—' ? line.applies : `${line.applies} ≈ ${formatChf(line.price)} ${line.unit}`
+        }
         if (series.billing_mode === 'energy') return formatBandPrices(version.periods, t)
         if (series.billing_mode === 'percentage_of_energy') {
             return percentageRangeLabel(percentageValues(version)) ?? t('pages.tariffs.noPeriods')
@@ -97,6 +101,7 @@ export function useTariffDisplay(settings: AppSettings, today: string) {
             }
             return t(premium ? 'pages.tariffs.premiumUnavailableTooltip' : 'pages.tariffs.dynamicPriceUnavailableTooltip')
         }
+        if (series.billing_mode === 'fixed_share') return t('pages.tariffs.form.shareHint')
         if (series.billing_mode !== 'percentage_of_energy') return undefined
         const values = percentageValues(version)
         if (!values.length) return undefined

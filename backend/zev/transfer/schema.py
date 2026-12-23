@@ -37,8 +37,9 @@ break every archive already sitting on someone's disk.
 # provenance. Version 1 remains readable for static exports and legacy
 # adapter-based dynamic descriptors. An archive naming a version that is not
 # listed here is rejected outright rather than imported half-understood.
-FORMAT_VERSION = 16
-SUPPORTED_FORMAT_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16})
+# Format 17 carries the fixed-share local pricing parameters.
+FORMAT_VERSION = 17
+SUPPORTED_FORMAT_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17})
 
 MANIFEST_NAME = "manifest.json"
 READINGS_DIR = "readings"
@@ -357,6 +358,9 @@ TARIFF_FIELDS = (
     "fixed_price_chf",
     "feed_in_pricing_mode",
     "feed_in_role",
+    "producer_share_percent",
+    "include_feed_in_add_ons",
+    "local_zero_floor",
     "feed_in_settlement_confirmed",
     "minimum_price_chf_per_kwh",
     "split_key",
@@ -493,6 +497,7 @@ CREDIT_APPLICATION_FIELDS = (
 )
 
 INVOICE_ITEM_FIELDS = (
+    "is_local_sale",
     "charge_revision",
     "item_type",
     "tariff_category",

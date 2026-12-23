@@ -136,8 +136,8 @@ def generate_financial_summary_pdf(zev, participant, year: int) -> bytes:
     """Generate a financial summary PDF for a specific producer participant.
 
     Looks at the participant's own invoices and computes:
-    - local_sold:  abs(negative LOCAL_ENERGY items) — producer credits received
-    - local_consumed: positive LOCAL_ENERGY items — energy bought from ZEV
+    - local_sold:  signed proceeds of local production
+    - local_consumed: signed cost of local consumption
     - net_local:  local_sold - local_consumed
     - feed_in:   abs(FEED_IN items) — grid export compensation
     """
@@ -188,27 +188,34 @@ def generate_financial_summary_pdf(zev, participant, year: int) -> bytes:
         covered_months = list(range(start_month, end_month + 1))
         n_months = len(covered_months)
 
-        for item in invoice.items.all():
+        items = list(invoice.items.all())
+        # Older lines have no direction. Newer invoices count each kWh once, even with a local levy.
+        directed = any(item.is_local_sale is not None for item in items)
+        if directed:
+            total_local_sold_kwh += invoice.total_local_sold_kwh
+            total_local_consumed_kwh += invoice.total_local_kwh
+
+        for item in items:
             if item.item_type == InvoiceItem.ItemType.LOCAL_ENERGY:
-                if item.total_chf < 0:
-                    # Negative LOCAL_ENERGY = producer credit (energy sold to ZEV)
-                    amount = abs(item.total_chf)
+                if not directed and not item.total_chf:
+                    continue
+                amount = -item.total_chf if item.sold else item.total_chf
+                if item.sold:
                     total_local_sold += amount
-                    total_local_sold_kwh += item.quantity_kwh
+                    if not directed:
+                        total_local_sold_kwh += item.quantity_kwh
                     per_month = amount / n_months
                     for m in covered_months:
                         monthly_local_sold[m] += per_month
                     category = "local_sold"
-                elif item.total_chf > 0:
-                    # Positive LOCAL_ENERGY = energy consumed from ZEV
-                    total_local_consumed += item.total_chf
-                    total_local_consumed_kwh += item.quantity_kwh
-                    per_month = item.total_chf / n_months
+                else:
+                    total_local_consumed += amount
+                    if not directed:
+                        total_local_consumed_kwh += item.quantity_kwh
+                    per_month = amount / n_months
                     for m in covered_months:
                         monthly_local_consumed[m] += per_month
                     category = "local_consumed"
-                else:
-                    continue
             elif item.item_type == InvoiceItem.ItemType.FEED_IN:
                 # Feed-in items are negative on invoices (credits);
                 # abs() gives the revenue received from the grid.
@@ -234,7 +241,7 @@ def generate_financial_summary_pdf(zev, participant, year: int) -> bytes:
                     "total_chf": Decimal("0"),
                 }
             tariff_details[key]["quantity_kwh"] += item.quantity_kwh
-            tariff_details[key]["total_chf"] += abs(item.total_chf)
+            tariff_details[key]["total_chf"] += amount
 
     net_local = total_local_sold - total_local_consumed
     total_taxable = net_local + total_feed_in
@@ -293,6 +300,7 @@ def generate_financial_summary_pdf(zev, participant, year: int) -> bytes:
         "totals": {
             "local_sold": _fmt_money(total_local_sold),
             "local_consumed": _fmt_money(total_local_consumed),
+            "consumption_effect": _fmt_money(Decimal(0) - total_local_consumed),
             "net_local": _fmt_money(net_local),
             "feed_in": _fmt_money(total_feed_in),
             "total_taxable": _fmt_money(total_taxable),
@@ -302,7 +310,7 @@ def generate_financial_summary_pdf(zev, participant, year: int) -> bytes:
         },
         "monthly_rows": monthly_rows,
         "tariff_rows": tariff_rows,
-        "has_data": total_local_sold != Decimal("0") or total_feed_in != Decimal("0") or total_local_consumed != Decimal("0"),
+        "has_data": bool(tariff_rows),
     }
 
     html_string = _render_template(FINANCIAL_SUMMARY_TEMPLATE, context)

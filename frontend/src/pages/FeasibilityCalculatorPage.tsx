@@ -16,6 +16,7 @@ import {
     convertedInternalPriceForMode,
     defaultFeasibilityFormValues,
     feasibilityFormSchema,
+    hasNegativePrice,
     mapFormValuesToPayload,
     resolveAnnualProductionKwh,
     resolveInternalEnergyPriceChf,
@@ -97,7 +98,9 @@ function FeasibilityCalculator() {
         return () => window.clearTimeout(timer)
     }, [watchedValues, form, mutate])
 
-    const result = mutation.data
+    // A signed prefill is valid tariff data, but outside the planning model.
+    const negativePrice = hasNegativePrice(watchedValues)
+    const result = negativePrice ? undefined : mutation.data
     const currentRatePct = Number(watchedValues.self_consumption_rate_pct) || 0
     const participantTotals = resolveParticipantTotals(watchedValues)
 
@@ -110,7 +113,10 @@ function FeasibilityCalculator() {
             />
 
             <PrefillFromZevCard
-                onPrefillLoaded={(prefill) => form.reset(applyPrefillToFormValues(prefill, form.getValues()))}
+                onPrefillLoaded={(prefill) => {
+                    mutation.reset()
+                    form.reset(applyPrefillToFormValues(prefill, form.getValues()))
+                }}
             />
 
             <div
@@ -256,11 +262,12 @@ function FeasibilityCalculator() {
                 </form>
 
                 <div className="page-stack">
-                    {mutation.isError && (
+                    {negativePrice && <Notice tone="error">{t('pages.feasibility.form.negativePrice')}</Notice>}
+                    {!negativePrice && mutation.isError && (
                         <Notice tone="error">{formatApiError(mutation.error, t('pages.feasibility.results.error'))}</Notice>
                     )}
 
-                    {!result && !mutation.isError && (
+                    {!negativePrice && !result && !mutation.isError && (
                         <p className="muted">{t('pages.feasibility.results.calculating')}</p>
                     )}
 

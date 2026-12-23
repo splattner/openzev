@@ -946,6 +946,9 @@ producers' net local-energy revenue and feed-in compensation. The statement and 
 tax overview count the same invoices as the annual report: those that have been
 approved and not cancelled, whether or not they are paid yet.
 
+New invoices keep local sales and purchases apart in the tax overview even at a
+zero or negative rate. At a negative rate the producer pays the buyer.
+
 ![Participant annual documents with embedded statement](screenshots/23b-participant-annual-statement.png)
 
 These documents use your consumption, invoices, and savings. They are issued by

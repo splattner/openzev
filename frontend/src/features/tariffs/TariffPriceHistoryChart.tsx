@@ -45,7 +45,7 @@ type Props = {
 }
 
 function decimalsFor(unit: PriceUnit): number {
-    return unit === 'chf' ? 2 : 5
+    return unit === 'chf_per_kwh' ? 5 : 2
 }
 
 export function TariffPriceHistoryChart({ series, allSeries, settings, titled = true }: Props) {
@@ -80,7 +80,7 @@ export function TariffPriceHistoryChart({ series, allSeries, settings, titled = 
         <div className="tariff-price-history">
             <div className="tariff-price-history-header">
                 {titled && <h4>{t('pages.tariffs.priceHistory.title')}</h4>}
-                <span className="muted">{unitLabel}</span>
+                <span className="muted">{history.unit === 'percent' ? t('pages.tariffs.form.producerShare') : unitLabel}</span>
             </div>
 
             {history.derived && (

@@ -155,8 +155,18 @@ invoice PDF uses, so both documents print identical date formats.
 
 ### 4.2 Local tariff display rows
 
+[Fixed share](2026-12-fixed-share-local.md) produces one row with
+`fixed_share=True`, `pct=None`, the localized formula, add-on inclusion when selected and optional floor
+in `rate_description`, and a dated daily mean in Rp/kWh (three decimals).
+An incomplete day gets a dash and an unavailable note. Rows are ordered by
+category, so the fixed share comes before other local charges and supplies
+clause 5 and the card hint through `rate_description` and `rate_note`.
+Clause 5 adds `fixed_share_vat` for the ZEV’s VAT mode. The appendix uses
+`fixed_share_info`: the local price can exceed the grid price and no cap is
+applied. The separate cap clause stays in the document.
+
 `_build_local_tariff_display(zev, tr, date_pattern, as_of)` returns display rows for
-active local tariff (`billing_mode` `ENERGY` or `PERCENTAGE_OF_ENERGY`,
+active local tariff (`billing_mode` `ENERGY`, `FIXED_SHARE` or `PERCENTAGE_OF_ENERGY`,
 `energy_type` `LOCAL`, active on the document's `as_of` date). A percentage
 tariff yields **one row per band** (`invoices.tariff_pricing.percentage_band_rows`,
 SPEC-2026-percentage-tariff-bands §5.4) exactly as a multi-band energy tariff

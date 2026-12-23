@@ -1248,6 +1248,7 @@ components:
       enum:
       - energy
       - percentage_of_energy
+      - fixed_share
       - monthly_fee
       - yearly_fee
       - per_metering_point_monthly_fee
@@ -1258,6 +1259,7 @@ components:
       description: |-
         * `energy` - By energy
         * `percentage_of_energy` - Percentage of energy tariffs
+        * `fixed_share` - Fixed producer share
         * `monthly_fee` - Monthly fee
         * `yearly_fee` - Yearly fee
         * `per_metering_point_monthly_fee` - Per metering point monthly fee
@@ -1626,6 +1628,19 @@ components:
       description: |-
         * `base` - Base remuneration
         * `add_on` - Add-on
+    FixedShareSummary:
+      type: object
+      properties:
+        price_chf_per_kwh:
+          type:
+          - string
+          - 'null'
+        reference_date:
+          type: string
+          format: date
+      required:
+      - price_chf_per_kwh
+      - reference_date
     InitialTariffPeriod:
       type: object
       description: 'A band sent along with a new tariff: same fields, no tariff or
@@ -2084,6 +2099,17 @@ components:
           - 'null'
           format: decimal
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        producer_share_percent:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          description: Producer share of the grid minus feed-in price gap, in percent.
+        include_feed_in_add_ons:
+          type: boolean
+        local_zero_floor:
+          type: boolean
         split_key:
           $ref: '#/components/schemas/SplitKeyEnum'
         valid_from:
@@ -2210,6 +2236,11 @@ components:
           - $ref: '#/components/schemas/PercentageBaseSummary'
           - type: 'null'
           readOnly: true
+        fixed_share_summary:
+          oneOf:
+          - $ref: '#/components/schemas/FixedShareSummary'
+          - type: 'null'
+          readOnly: true
         name:
           type: string
           maxLength: 200
@@ -2228,6 +2259,17 @@ components:
           - 'null'
           format: decimal
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        producer_share_percent:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          description: Producer share of the grid minus feed-in price gap, in percent.
+        include_feed_in_add_ons:
+          type: boolean
+        local_zero_floor:
+          type: boolean
         split_key:
           $ref: '#/components/schemas/SplitKeyEnum'
         valid_from:
@@ -2296,11 +2338,15 @@ components:
       - periods
       - dynamic_price_summary
       - percentage_base_summary
+      - fixed_share_summary
       - name
       - category
       - billing_mode
       - energy_type
       - fixed_price_chf
+      - producer_share_percent
+      - include_feed_in_add_ons
+      - local_zero_floor
       - split_key
       - valid_from
       - valid_to
@@ -2529,6 +2575,17 @@ components:
           - 'null'
           format: decimal
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        producer_share_percent:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          description: Producer share of the grid minus feed-in price gap, in percent.
+        include_feed_in_add_ons:
+          type: boolean
+        local_zero_floor:
+          type: boolean
         split_key:
           $ref: '#/components/schemas/SplitKeyEnum'
         valid_from:
@@ -2644,6 +2701,17 @@ components:
           - 'null'
           format: decimal
           pattern: ^-?\d{0,8}(?:\.\d{0,2})?$
+        producer_share_percent:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          description: Producer share of the grid minus feed-in price gap, in percent.
+        include_feed_in_add_ons:
+          type: boolean
+        local_zero_floor:
+          type: boolean
         split_key:
           $ref: '#/components/schemas/SplitKeyEnum'
         valid_from:

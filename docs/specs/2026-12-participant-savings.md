@@ -107,6 +107,9 @@ A similar imported rate cannot establish which standard product applies.
    bases, stored dynamic prices and the ZEV VAT mode. Resolve VAT at the last selected
    day of each month, as for separate monthly invoices.
    Require applicable prices, including a grid base for nonzero percentages.
+   For [fixed share](2026-12-fixed-share-local.md) also load the feed-in base
+   and, if the version includes them, the add-ons. Other feed-in tariffs stay
+   outside replay. Missing required prices make the comparison unavailable.
    Explicit zero prices count. Mark a month `incomplete` if any selected
    day lacks an assigned consumption meter or has fewer readings than
    expected across personal and shared meters. Count daily, hourly or

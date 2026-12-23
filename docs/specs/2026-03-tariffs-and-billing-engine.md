@@ -60,12 +60,15 @@ re-implement the engine from scratch.
 | `name` | `CharField(200)` | Human-readable label, used in invoice line descriptions |
 | `category` | `TariffCategory` | One of: `energy`, `grid_fees`, `levies`, `metering` |
 | `billing_mode` | `BillingMode` | Determines how quantity and price are computed (see §5) |
-| `energy_type` | `EnergyType` (nullable) | `local`, `grid`, or `feed_in`; required when `billing_mode ∈ {energy, percentage_of_energy}` |
+| `energy_type` | `EnergyType` (nullable) | `local`, `grid`, or `feed_in`; required when `billing_mode ∈ {energy, percentage_of_energy, fixed_share}` |
+| `producer_share_percent` | nullable decimal(5,2) | Required for `fixed_share` only, 0–100 |
+| `include_feed_in_add_ons` | Boolean | Defaults to false. Include all active feed-in add-ons in the local reference only for `fixed_share` |
+| `local_zero_floor` | Boolean | Defaults to false, true allowed for `fixed_share` only |
 | `fixed_price_chf` | `Decimal(10,2)` (nullable) | Unit price for fixed-fee modes; may be negative for credits |
 | `valid_from` | `DateField` | First day this tariff is active (inclusive) |
 | `valid_to` | `DateField` (nullable) | Last day this tariff is active (inclusive); `NULL` = open-ended |
 | `notes` | `TextField` | Free text |
-| `split_key` | `SplitKey` (`equal` \| `weight`) | Default `equal`. Read only by the two `SHARED_*` billing modes (§3.4): `equal` divides the fee by headcount (today's behaviour, byte-identical); `weight` divides it by `Participant.allocation_weight` — the same key a `COMMUNITY`-mode metering point always uses (`SPEC-2026-08-shared-metering-points` §7.2). Inert on the other six billing modes |
+| `split_key` | `SplitKey` (`equal` \| `weight`) | Default `equal`. Read only by the two `SHARED_*` billing modes (§3.4): `equal` divides the fee by headcount (today's behaviour, byte-identical); `weight` divides it by `Participant.allocation_weight` — the same key a `COMMUNITY`-mode metering point always uses (`SPEC-2026-08-shared-metering-points` §7.2). Inert on the other seven billing modes |
 
 A tariff is **active on day `d`** iff `valid_from ≤ d` and (`valid_to IS NULL` or `valid_to ≥ d`).
 
@@ -145,6 +148,11 @@ simultaneous per-kWh components inside one category — grid fees are
 **and** a cantonal charge — and §4.4.1 accumulates them into separate invoice
 lines by design (see also the risk table in §12).  Keying the check on the
 category tuple made that ordinary structure unrepresentable.
+
+The [fixed-share rule](2026-12-fixed-share-local.md) additionally rejects
+overlapping local energy-category per-kWh tariffs and ambiguous feed-in
+bases for the days this mode applies. The same ZEV write lock covers
+creation, edits, versioning, duplicates and archive import.
 
 What the check does catch is the case that is almost always a mistake:
 a new seasonal version of a tariff created without closing the previous one,
@@ -614,6 +622,7 @@ exists only for these lines: `Tariff.clean` rejects it for a tariff.
 | Mode | Quantity source | Unit price source | Unit |
 |---|---|---|---|
 | `energy` | kWh from timestamp allocation | `TariffPeriod.price_chf_per_kwh` (HT/NT aware) | `kWh` |
+| `fixed_share` | Local kWh from timestamp allocation | Feed-in + producer share × (grid − feed-in), optional zero floor last | `kWh` |
 | `percentage_of_energy` | kWh from timestamp allocation | `sum(grid ENERGY tariff prices at ts) × (TariffPeriod.percentage / 100)` (band resolved per timestamp, HT/NT aware like `energy`) | `kWh` |
 | `monthly_fee` | Months with a billed day of membership (§4.6.1) | `fixed_price_chf` | `month` |
 | `yearly_fee` | Months with a billed day of membership (§4.6.1) | `fixed_price_chf / 12` | `month` |
@@ -910,6 +919,13 @@ documents, transfer archive, frontend).
    - Accumulate: `quantity` kWh at `quantity × effective_price` CHF, keyed by the resolved band so §4.7a can itemise it like an energy band.
    - Also track `base_total = quantity × grid_base_price_sum` (used for description rendering and `effective_percentage`, the blended rate an unitemised multi-band line actually billed at).
 
+**Fixed producer share.** The price follows the
+[feature spec](2026-12-fixed-share-local.md#settlement): the grid base above, one
+feed-in base and any included add-ons. `TariffResolver.rates` returns an unbanded
+`EnergyRate`. The rate cache key includes every input tariff, and dynamic inputs
+must price the whole reading. Preflight calls the same resolver for each billable
+reading, so it also finds missing feed-in prices when nothing is exported.
+
 #### 4.4.3 Dynamic tariffs (`Tariff.dynamic_source` set)
 
 A dynamic tariff still bills `billing_mode = energy`, so §4.4.1's loop reaches
@@ -990,7 +1006,9 @@ Same assignment matching (civil date), fail-fast contracts, and gap logging as �
 
 #### 4.5.1 Local energy credit
 
-For `local_sold_kwh > 0`: apply all `energy`-mode tariffs with `energy_type = local` **as negative amounts** (credits).  Also apply matching `percentage_of_energy` tariffs as negative.
+For `local_sold_kwh > 0`, multiply matching local `energy`,
+`percentage_of_energy` and `fixed_share` rates by the negated sold quantity.
+A negative rate reverses the transfer. The stored kWh remain positive.
 
 These are accumulated in a separate **`producer_credit`** bucket so the line item is distinct from the consumer's local-energy charge.
 
@@ -1018,7 +1036,7 @@ its fetched series price — including negative values, which pay the exporter
 
 ### 4.6 Fixed-fee tariffs
 
-Fixed fees are computed **after** all timestamp-level processing.  They apply to every tariff whose `billing_mode ∉ {energy, percentage_of_energy}`.
+Fixed fees are computed **after** all timestamp-level processing.  They apply to every tariff whose `billing_mode ∉ {energy, percentage_of_energy, fixed_share}`.
 
 #### 4.6.1 Billable months and membership
 
@@ -1682,10 +1700,18 @@ are left untouched.
 |---|---|
 | `billing_mode ∈ {energy, percentage_of_energy}` and `energy_type = feed_in` | `feed_in` |
 | `billing_mode ∈ {energy, percentage_of_energy}` and `energy_type = grid` | `grid_energy` |
-| `billing_mode ∈ {energy, percentage_of_energy}` and `energy_type = local` | `local_energy` |
+| `billing_mode ∈ {energy, percentage_of_energy, fixed_share}` and `energy_type = local` | `local_energy` |
 | Fixed-fee mode with `fixed_price_chf < 0` | `credit` |
 | Fixed-fee mode with `fixed_price_chf ≥ 0` | `fee` |
 | A `Charge` share (no tariff) | `fee`, `tariff_category = other`, `unit = flat` |
+
+A `fixed_share` line is `local_energy` for both charges and credits. The
+stored description identifies a purchase or sale and includes the formula, floor if enabled, and the
+quantity-weighted average label. Its unit price uses the signed line total
+before monetary rounding divided by the line quantity.
+Carry the pricing bucket into the internal `InvoiceItem.is_local_sale`
+flag for all new local lines, including zero-rate lines. The flag preserves
+physical direction independently of the sign of the amount.
 
 ### 7.2 Description generation
 
@@ -1964,6 +1990,14 @@ The description renders as: `"Surcharge 50% (50% von CHF 0.32/kWh)"` (German).
 
 ## 13. Test plan
 
+### Fixed share (25 billing and display tests with 44 cases, 6 tariff API tests with 22 cases)
+
+`invoices/test_fixed_share.py` covers the formula, VAT, add-ons, missing and
+ambiguous inputs, version and clock changes, replay, corrections and the price feed.
+`invoices/test_fixed_share_displays.py` covers daily means, documents, charts,
+savings and the tax overview. `tariffs/test_fixed_share_api.py` covers field rules,
+scope, versioning and the overlap checks.
+
 ### Backend (`invoices/test_pricing.py`) — invoice arithmetic (17 tests, 24 cases)
 
 These tests use plain readings and a stub rate lookup.
@@ -2226,7 +2260,7 @@ Tariff overview rows sort within categories by name, actual unit (`kWh`, `month`
 
 - [x] Timestamp-level allocation matches the formulas in §4.3
 - [x] Mid-period assignment transfers attribute every reading to the holder active at its timestamp (§4.1), and gap readings appear on no bill
-- [x] All eight billing modes produce correct quantities and totals per §4.4–4.6
+- [x] All nine billing modes produce correct quantities and totals per §4.4–4.6
 - [x] Producer credits are symmetric with consumer charges for local energy
 - [x] Plain monthly and yearly fees count only months with at least one billed day of membership, without proration (§4.6.1)
 - [x] Shared fees divide by the participant count of each billed month, and charge only the months the participant was a member (§4.6.3)

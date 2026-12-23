@@ -141,6 +141,7 @@ start time, then id), which is what makes a multi-band tariff read down the day.
 
 | `billing_mode` | Rows produced | Unit | Precision |
 |---|---|---|---|
+| `fixed_share` | One [formula](2026-12-fixed-share-local.md) with optional add-ons and zero floor, and complete daily mean on the reference date, or a dash and unavailable note | `Rp./kWh` | 3 dp |
 | `energy` | One per `TariffPeriod` | `Rp./kWh` | 2 dp (`price × 100`) |
 | `percentage_of_energy` | One per `TariffPeriod` band (SPEC-2026-percentage-tariff-bands §5.4; a single flat band prints exactly the pre-band single row) | `Rp./kWh`, or `%` when no grid base exists | 2 dp |
 | `monthly_fee` | One | `CHF/Mt.` | 2 dp |
@@ -244,15 +245,16 @@ and prints the corresponding dynamic coverage note.
 ## 7. VAT
 
 `Zev.vat_mode` (`backend/zev/models.py:114`) decides
-what the printed prices mean, and the document must say so. Under `inclusive`
-the stored prices are **net** and the invoice grosses them per line at render
-time, so the tariff table's number is deliberately not the number on the bill.
+what the printed prices mean, and the document must say so. Under `inclusive` the stored grid prices are net. For fixed share the
+daily mean already uses the grid price including applicable input VAT.
+The document batches dynamic prices and fixed-share days across its
+versions and uses the supplied versions to render both formulas and prices.
 
 | `vat_mode` | Meta band | Note beside it |
 |---|---|---|
 | `not_registered` | "Nicht MWST-pflichtig" | none |
 | `registered` | "MWST-pflichtig" + `vat_number` | "Alle Preise exkl. MWST." |
-| `inclusive` | "MWST inklusive" | "Preise netto. Auf der Rechnung wird die MWST aufgeschlagen." |
+| `inclusive` | "MWST inklusive" | `fixed_share_vat` explains the daily mean and net grid components when fixed share is present. Otherwise use `vat_note_inclusive`. |
 
 The note sits **beside the mode in the meta band**, not in a callout below the
 table. It qualifies what every price on the page means, and a reader who meets

@@ -131,7 +131,7 @@ def build_populated_zev(owner, *, name="Transfer ZEV", meter_prefix="TR"):
     )
     InvoiceItem.objects.create(
         invoice=invoice, item_type=InvoiceItem.ItemType.LOCAL_ENERGY,
-        description="Solar energy", quantity_kwh=Decimal("100.0000"),
+        description="Solar energy", quantity_kwh=Decimal("100.0000"), is_local_sale=False,
         unit_price_chf=Decimal("0.42000"), total_chf=Decimal("42.00"),
     )
     Invoice.objects.filter(pk=invoice.pk).update(approved_at=datetime(2026, 2, 2, 8, 0, tzinfo=timezone.utc))
@@ -545,6 +545,7 @@ class RoundTripTests(TestCase):
         self.assertEqual(invoice.invoice_number, "TRF-00002")
         self.assertEqual(invoice.total_chf, Decimal("45.36"))
         self.assertEqual(invoice.items.count(), 1)
+        self.assertIs(invoice.items.get().is_local_sale, False)
         self.assertFalse(invoice.pdf_file)
 
     def test_the_local_sale_figures_behind_the_producer_uplift_round_trip(self):
@@ -1207,6 +1208,19 @@ class DynamicTariffTransferTests(TestCase):
     def setUpTestData(cls):
         cls.owner = make_user("dyn_owner", UserRole.USER)
         cls.importer = make_user("dyn_importer", UserRole.ADMIN)
+
+    def test_fixed_share_settings_survive_transfer(self):
+        zev = create_managed_zev(name="Fixed share", owner=self.owner)
+        Tariff.objects.create(
+            zev=zev, name="Solar", billing_mode=BillingMode.FIXED_SHARE,
+            energy_type=EnergyType.LOCAL, valid_from=date(2026, 1, 1),
+            producer_share_percent=Decimal("12.34"), include_feed_in_add_ons=True, local_zero_floor=True,
+        )
+        result = import_archive(io.BytesIO(export_and_clear(zev)), owner=self.importer)
+        restored = Tariff.objects.get(zev_id=result["zev_id"])
+        self.assertEqual(restored.producer_share_percent, Decimal("12.34"))
+        self.assertTrue(restored.include_feed_in_add_ons)
+        self.assertTrue(restored.local_zero_floor)
 
     def _zev_with_dynamic_tariff(self):
         from tariffs.dynamic.models import DynamicTariffSource

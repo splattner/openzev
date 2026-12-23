@@ -9,6 +9,11 @@ const actions = {
 } as const
 
 const problems = {
+    fixed_share_grid_missing: { key: 'fixedShareProblem', issue: 'fixed_share_grid_missing', timestamp: 'missing_at', action: 'tariffs' },
+    fixed_share_add_on_missing: { key: 'fixedShareProblem', issue: 'fixed_share_add_on_missing', timestamp: 'missing_at', action: 'tariffs' },
+    fixed_share_feed_in_missing: { key: 'fixedShareProblem', issue: 'fixed_share_feed_in_missing', timestamp: 'missing_at', action: 'tariffs' },
+    fixed_share_feed_in_overlap: { key: 'fixedShareProblem', issue: 'fixed_share_feed_in_overlap', timestamp: 'missing_at', action: 'tariffs' },
+    fixed_share_local_overlap: { key: 'fixedShareProblem', issue: 'fixed_share_local_overlap', timestamp: 'missing_at', action: 'tariffs' },
     dynamic_price_gap: { key: 'dynamicPriceGap', timestamp: 'missing_at', action: 'tariffs' },
     premium_reading_resolution: { key: 'premiumReadingResolution', action: 'imports' },
     premium_settlement_required: { key: 'premiumSettlementRequired', action: 'tariffs' },
@@ -25,6 +30,8 @@ const problems = {
 
 export type InvoiceTariffProblem = {
     key: (typeof problems)[keyof typeof problems]['key']
+    /** Shares its wording with the readiness step. */
+    issue?: string
     tariff: string
     other?: string
     timestamp?: string
@@ -47,6 +54,7 @@ export function invoiceTariffProblem(error: unknown): InvoiceTariffProblem | nul
     if ('changedAt' in problem && typeof changedAt !== 'string') return null
     return {
         key: problem.key,
+        issue: 'issue' in problem ? problem.issue : undefined,
         tariff: payload.tariff_name,
         other: typeof payload.other_name === 'string' ? payload.other_name : undefined,
         timestamp: typeof timestamp === 'string' ? timestamp : undefined,
@@ -59,6 +67,7 @@ export function formatInvoiceTariffProblem(problem: InvoiceTariffProblem, t: TFu
     return {
         message: t(`pages.invoices.messages.${problem.key}`, {
             tariff: problem.tariff,
+            problem: problem.issue ? t(`pages.dashboard.cockpit.stepDetails.priceIssues.${problem.issue}`) : undefined,
             other: problem.other,
             timestamp: problem.timestamp ? formatDateTime(problem.timestamp, settings) : undefined,
             changed: problem.changedAt ? formatDateTime(problem.changedAt, settings) : undefined,

@@ -10,7 +10,7 @@ export type RateLine = { applies: string, price: string, unit: string, approxima
 export type RateLineTranslate = Translate
 
 export function tariffRateUnit(series: Pick<TariffSeries, 'billing_mode'>, version: Pick<TariffVersion, 'dynamic_source' | 'periods'>): 'kWh' | 'month' | 'year' | undefined {
-    if (version.dynamic_source) return 'kWh'
+    if (version.dynamic_source || series.billing_mode === 'fixed_share') return 'kWh'
     if (series.billing_mode === 'energy' || series.billing_mode === 'percentage_of_energy') {
         return version.periods.length ? 'kWh' : undefined
     }
@@ -127,6 +127,11 @@ export function formatBandSchedule(
     ].filter(Boolean).join(' · ')
 }
 
+export function fixedShareText(t: RateLineTranslate, share: number | string, floor: boolean, addOns: boolean): string {
+    const label = t(floor ? 'pages.tariffs.shareFloored' : 'pages.tariffs.share', { share })
+    return addOns ? `${label} · ${t('pages.tariffs.shareAddOns')}` : label
+}
+
 /** Display rows for tariff bands, dynamic averages, or fixed fees. */
 export function buildRateLines(
     series: TariffSeries,
@@ -137,6 +142,20 @@ export function buildRateLines(
     formatDate: (isoDate: string) => string,
 ): RateLine[] {
     const perKwh = t('pages.tariffs.rateCard.perKwh')
+    if (series.billing_mode === 'fixed_share') {
+        const summary = version.fixed_share_summary
+        const price = summary?.price_chf_per_kwh
+        const share = fixedShareText(
+            t, Number(version.producer_share_percent), version.local_zero_floor, version.include_feed_in_add_ons,
+        )
+        const day = price != null && summary
+            ? t('pages.tariffs.shareMean', { date: formatDate(summary.reference_date) })
+            : t('pages.tariffs.shareUnavailable')
+        return [{
+            applies: `${share} · ${day}`, approximate: price != null,
+            price: price != null ? formatChfAmount(Number(price), kwhPricePrecision) : '—', unit: perKwh,
+        }]
+    }
     if (version.dynamic_source) {
         const summary = version.dynamic_price_summary
         if (!summary?.average_chf_per_kwh) return [{ applies: t('pages.tariffs.dynamicPriced'), price: '—', unit: perKwh }]
@@ -227,11 +246,15 @@ export function nextChange(current: RateLine[], planned: RateLine[]): NextChange
 
 type RatePeriod = Pick<TariffPeriod, 'price_chf_per_kwh'> & Partial<Pick<TariffPeriod, 'percentage'>>
 type TariffRateInput = Pick<TariffVersion, 'fixed_price_chf'>
-    & Partial<Pick<TariffVersion, 'dynamic_source' | 'dynamic_price_summary' | 'percentage_base_summary'>>
+    & Partial<Pick<TariffVersion, 'dynamic_source' | 'dynamic_price_summary' | 'percentage_base_summary' | 'fixed_share_summary'>>
     & { periods: readonly RatePeriod[] }
 
 /** A multi-band row sorts by its lowest CHF rate; unknown prices stay last. */
 export function lowestTariffRate(tariff: TariffRateInput): number | null {
+    if (tariff.fixed_share_summary) {
+        const value = tariff.fixed_share_summary.price_chf_per_kwh
+        return value == null ? null : Number(value)
+    }
     if (tariff.dynamic_source) {
         const average = tariff.dynamic_price_summary?.average_chf_per_kwh
         return average == null ? null : Number(average)

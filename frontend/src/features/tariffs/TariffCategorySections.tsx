@@ -104,7 +104,9 @@ export function TariffCategorySections({
                             const hasUncoveredHours = kind !== 'history' && !shown.dynamic_source
                                 && (series.billing_mode === 'energy' || series.billing_mode === 'percentage_of_energy')
                                 && shown.periods.length > 0 && bandCoverage(shown.periods, shown).uncovered
-                            const change = upcomingVersion ? nextChange(lines, rateLines(series, upcomingVersion)) : null
+                            const change = upcomingVersion && series.billing_mode === 'fixed_share'
+                                ? { kind: 'version' as const }
+                                : upcomingVersion ? nextChange(lines, rateLines(series, upcomingVersion)) : null
                             const changeSummary = upcomingVersion && change?.kind === 'prices'
                                 ? deltaSummary(series, shown, upcomingVersion, (diff) => t('pages.tariffs.change.points', { diff }))
                                 : null

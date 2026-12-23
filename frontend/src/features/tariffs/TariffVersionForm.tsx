@@ -17,7 +17,9 @@ import { useSourceEditor } from './useSourceEditor'
 import {
   MarketSource, MinimumCalculator, MinimumPrice, PricingMode, QuarterlyReference, RemunerationRole, SettlementConfirmation, SourceStatus,
 } from './FeedInFields'
-import { formatBandApplies, formatBandPrices } from './rateLines'
+import { FixedShareFields } from './FixedShareFields'
+import { validProducerShare } from './useTariffForms'
+import { fixedShareText, formatBandApplies, formatBandPrices } from './rateLines'
 import { MONTH_KEYS, WEEKDAY_KEYS, bandsForDisplay } from './recurrence'
 import { validityRange } from './datePresentation'
 import { versionBefore } from './validity'
@@ -73,6 +75,9 @@ function seedFor(dialog: NonNullable<VersionDialog>) {
   return {
     validFrom: kind === 'rename' ? '' : todayBusinessIso(),
     name: kind === 'duplicate' ? '' : series.name,
+    producerShare: source.producer_share_percent ?? '50',
+    includeAddOns: source.include_feed_in_add_ons ?? false,
+    localFloor: source.local_zero_floor ?? false,
     fixedPrice: source.fixed_price_chf ? String(source.fixed_price_chf) : '',
     minimumPrice: source.minimum_price_chf_per_kwh ? String(source.minimum_price_chf_per_kwh) : '',
     pricingMode,
@@ -107,6 +112,10 @@ export function TariffVersionForm({
   const seed = useMemo(() => seedFor(dialog), [dialog])
   const [validFrom, setValidFrom] = useState(seed.validFrom)
   const [name, setName] = useState(seed.name)
+  const [producerShare, setProducerShare] = useState(seed.producerShare)
+  const [includeAddOns, setIncludeAddOns] = useState(seed.includeAddOns)
+  const [localFloor, setLocalFloor] = useState(seed.localFloor)
+  const [checkShare, setCheckShare] = useState(false)
   const [fixedPrice, setFixedPrice] = useState(seed.fixedPrice)
   const [minimumPrice, setMinimumPrice] = useState(seed.minimumPrice)
   const [pricingMode, setPricingMode] = useState(seed.pricingMode)
@@ -128,13 +137,14 @@ export function TariffVersionForm({
   // (§5.7) — it is never dynamic, so no `!isDynamic` guard is needed for it.
   const isPercentage = series.billing_mode === 'percentage_of_energy'
   const usesPeriods = (series.billing_mode === 'energy' && !isDynamic) || isPercentage
-  const usesFixedPrice = !usesPeriods && !isDynamic
+  const isFixedShare = series.billing_mode === 'fixed_share'
+  const usesFixedPrice = !usesPeriods && !isDynamic && !isFixedShare
   const usesMinimumPrice = isDynamic && isFeedInEnergy
 
   const needsSources = isFeedInEnergy && kind !== 'rename'
   const sourcesQuery = useTariffSources(needsSources)
   const sources = sourcesQuery.data ?? []
-  const choices = feedInChoices(sources, isPremium, role, source)
+  const choices = feedInChoices(sources, isPremium, source)
   const { marketSources } = choices
   const offersPremium = isFeedInEnergy && choices.offersPremium
   const offersRole = isFeedInEnergy && choices.offersRole
@@ -159,6 +169,7 @@ export function TariffVersionForm({
 
   const isDirty = validFrom !== seed.validFrom
     || name !== seed.name
+    || producerShare !== seed.producerShare || includeAddOns !== seed.includeAddOns || localFloor !== seed.localFloor
     || fixedPrice !== seed.fixedPrice
     || minimumPrice !== seed.minimumPrice
     || pricingMode !== seed.pricingMode
@@ -192,6 +203,11 @@ export function TariffVersionForm({
 
   function buildPayload(): TariffVersionInput {
     const payload: TariffVersionInput = { valid_from: validFrom }
+    if (isFixedShare) {
+      if (producerShare !== seed.producerShare) payload.producer_share_percent = producerShare
+      if (includeAddOns !== seed.includeAddOns) payload.include_feed_in_add_ons = includeAddOns
+      if (localFloor !== seed.localFloor) payload.local_zero_floor = localFloor
+    }
     if (usesFixedPrice) payload.fixed_price_chf = fixedPrice || null
     if (usesMinimumPrice) payload.minimum_price_chf_per_kwh = minimumPrice || null
     // Omitted values are copied from the source version.
@@ -222,6 +238,10 @@ export function TariffVersionForm({
 
   function submit(event: React.FormEvent) {
     event.preventDefault()
+    if (kind !== 'rename' && isFixedShare && !validProducerShare(producerShare)) {
+      setCheckShare(true)
+      return
+    }
     if (blocked || (kind !== 'rename' && isPremium && (!marketSource || !rmpSource || !confirmed))) return
     if (kind === 'rename') {
       onSubmitRename(source.id, name.trim())
@@ -253,7 +273,9 @@ export function TariffVersionForm({
 
   const hint = scheduleHint()
   const fixedAmount = Number(fixedPrice)
-  const resultingPrices = isPercentage
+  const resultingPrices = isFixedShare
+    ? fixedShareText(t, producerShare || '—', localFloor, includeAddOns)
+    : isPercentage
     ? `${periods.map(period => period.percentage || '—').join(' / ')} %`
     : usesPeriods ? formatBandPrices(periods, t) : (fixedPrice.trim() && Number.isFinite(fixedAmount) ? formatChf(fixedAmount) : '—')
   const submitDisabled = isPending
@@ -312,6 +334,14 @@ export function TariffVersionForm({
               prices: resultingPrices,
             })}
           </p>
+        )}
+
+        {kind !== 'rename' && isFixedShare && (
+          <FixedShareFields
+            share={{ value: producerShare, onChange: event => setProducerShare(event.target.value), onInvalid: event => { event.preventDefault(); setCheckShare(true) } }}
+            addOns={{ checked: includeAddOns, onChange: event => setIncludeAddOns(event.target.checked) }}
+            floor={{ checked: localFloor, onChange: event => setLocalFloor(event.target.checked) }}
+            invalid={checkShare && !validProducerShare(producerShare)} />
         )}
 
         {kind !== 'rename' && usesFixedPrice && (

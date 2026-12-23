@@ -145,6 +145,7 @@ when the capability changes; do not treat them as baselines.
 | Tokens and keys | `2026-10-tokens-and-keys.md` |
 | Tariff split view (detail-pane pilot) | `2026-10-tariff-split-view.md` |
 | Phase 9 usability audit, findings by screen and verification limits | [Usability audit](2026-12-usability-audit.md) |
+| Fixed producer share for local energy | [2026-12-fixed-share-local.md](2026-12-fixed-share-local.md) |
 | Read-only electricity price feed | [2026-12-price-feed.md](2026-12-price-feed.md) |
 | Combined tariff progression | `2026-11-tariff-progression.md` |
 | Notification center | `2026-11-notification-center.md` |

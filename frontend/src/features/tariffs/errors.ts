@@ -26,6 +26,12 @@ export const tariffErrorKeys: Record<string, string> = {
   premium_settlement_required: 'premiumSettlementRequired',
   premium_quarterly_source: 'premiumQuarterlySource',
   rmp_source_mode: 'rmpSourceMode',
+  fixed_share_local_only: 'fixedShareLocalOnly',
+  fixed_share_price: 'fixedSharePrice',
+  fixed_share_only: 'fixedShareOnly',
+  producer_share_required: 'producerShareRequired',
+  fixed_share_local_overlap: 'fixedShareLocalOverlap',
+  fixed_share_feed_in_overlap: 'fixedShareFeedInOverlap',
   premium_base_overlap: 'premiumBaseOverlap',
   premium_add_on: 'premiumAddOn',
   add_on_feed_in_only: 'addOnFeedInOnly',
@@ -111,6 +117,8 @@ const fieldKeys: Record<string, string> = {
   energy_type: 'pages.tariffs.form.energyType', dynamic_source: 'pages.tariffs.form.dynamicSource',
   minimum_price_chf_per_kwh: 'pages.tariffs.form.minimumPrice',
   feed_in_pricing_mode: 'pages.tariffs.form.feedInPricingMode', rmp_source: 'pages.tariffs.form.rmpSource',
+  include_feed_in_add_ons: 'pages.tariffs.form.includeAddOns',
+  producer_share_percent: 'pages.tariffs.form.producerShare', local_zero_floor: 'pages.tariffs.form.localFloor',
   feed_in_role: 'pages.tariffs.form.feedInRole',
   feed_in_settlement_confirmed: 'pages.tariffs.form.settlementConfirmation',
   price_chf_per_kwh: 'pages.tariffs.form.pricePerKwh', percentage: 'pages.tariffs.form.percentage',
@@ -126,6 +134,7 @@ const fieldKeys: Record<string, string> = {
 }
 
 const parameterKeys: Record<string, string[]> = {
+  fixed_share_local_overlap: ['name', 'date'], fixed_share_feed_in_overlap: ['name', 'other', 'date'],
   duplicate_date: ['name', 'date'], premium_base_overlap: ['name', 'date'], name_exists: ['name'], overlap: ['name'], series_identity: ['name'],
   source_in_use: ['tariff_count', 'community_count'],
   confirmation_mismatch: ['name'], host_unresolved: ['host'], http_status: ['status'], document_size: ['size'],

@@ -109,6 +109,32 @@ def percentage_base(tariff: Tariff, net_base: Decimal, gross_base: Decimal) -> D
 # ─── Per-kWh price ────────────────────────────────────────────────────────────
 
 
+def fixed_share_inputs(
+    local: Tariff, active: list[Tariff], banded: set[UUID],
+) -> tuple[tuple[Tariff, ...], str | None]:
+    """Check the complete set of active inputs, including zero-price bands."""
+    if sum(t.is_local_energy_base() for t in active) != 1:
+        return (), "fixed_share_local_overlap"
+    bases = [t for t in active if t.is_feed_in_base()]
+    if len(bases) > 1:
+        return (), "fixed_share_feed_in_overlap"
+    if not bases or not (bases[0].dynamic_source_id or bases[0].pk in banded):
+        return (), "fixed_share_feed_in_missing"
+    grid = [t for t in active if t.is_grid_component()]
+    if not grid or any(not t.dynamic_source_id and t.pk not in banded for t in grid):
+        return (), "fixed_share_grid_missing"
+    inputs = tuple(t for t in active if t.is_feed_in_reference_for(local))
+    if any(not t.dynamic_source_id and t.pk not in banded for t in inputs):
+        return (), "fixed_share_add_on_missing"
+    return inputs, None
+
+
+def fixed_share_price(tariff: Tariff, grid: Decimal, feed_in: Decimal) -> Decimal:
+    """Keep the signed spread and apply the optional floor only after interpolation."""
+    price = feed_in + tariff.producer_share_percent / 100 * (grid - feed_in)
+    return max(Decimal(0), price) if tariff.local_zero_floor else price
+
+
 class QuarterlyRmpMissing(ValueError):
     """The reference series has no point for exactly the reading’s quarter."""
 
@@ -252,6 +278,8 @@ def price_at(
     A static tariff is priced by its band at ``ts`` (``band``, if the caller
     resolved it already) and bills ``Decimal("0")`` without one.
     """
+    if tariff.billing_mode == BillingMode.FIXED_SHARE:
+        raise ValueError("Fixed share requires both resolved grid and feed-in prices.")
     if tariff.dynamic_source_id:
         if series is None:
             raise ValueError("A dynamic tariff is priced from its series.")

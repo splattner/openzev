@@ -117,7 +117,14 @@ commit — a failed audit must not cause a duplicate import on client retry).
 
 ## 6. Archive format (`backend/zev/transfer/schema.py`)
 
-`FORMAT_VERSION = 16`, `SUPPORTED_FORMAT_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16}`.
+`FORMAT_VERSION = 17`, `SUPPORTED_FORMAT_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17}`.
+
+Version 17 adds `producer_share_percent`, `include_feed_in_add_ons` and
+`local_zero_floor` to `TARIFF_FIELDS`.
+Older tariffs default to null and false. Import applies the tariff model’s
+[fixed-share rules](2026-12-fixed-share-local.md). Version 17 also carries the
+nullable `is_local_sale` flag in `INVOICE_ITEM_FIELDS`. It stays null for
+older invoice items.
 
 Version 16 carries the ZEV’s `qr_creditor_number` and `scor_enabled`. It requires
 `reference_type`, `payment_reference` and `payment_iban` on every invoice record.
@@ -790,8 +797,8 @@ bad row rolls everything back). `SchemaParityTests` gains `SUPPLEMENTARY_SOURCE_
 
 ### Backend — `backend/zev/test_transfer_invoice_pdfs.py`
 
-`FormatVersionTests` checks that exports use version 16, that imports support
-versions 1 through 16, and that `invoice_pdfs` is a known section depending on `invoices`.
+`FormatVersionTests` checks that exports use version 17, that imports support
+versions 1 through 17, and that `invoice_pdfs` is a known section depending on `invoices`.
 `MemberNamingTests`: `pdf_member_name` is deterministic and collision-safe
 (same construction as reading member names), stays under `invoices/pdf/`.
 `RoundTripTests`: a PDF travels when `invoice_pdfs` is selected and does not

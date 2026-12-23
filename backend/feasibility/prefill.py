@@ -21,6 +21,7 @@ from allocation.read_model import CONSUMPTION_METER_TYPES, METER_DIRECTION_Q, PR
 from allocation.validity import active_on
 from allocation.split import local_pool_kwh
 from metering.models import MeterReading, ReadingDirection
+from tariffs.display_pricing import fixed_share_summary
 from tariffs.models import BillingMode, EnergyType, Tariff, TariffCategory
 from tariffs.periods import average_percentage
 from tariffs.pricing import invoice_vat_rate, with_input_vat
@@ -154,6 +155,11 @@ def _internal_energy_price(zev: Zev, today: dt.date) -> Decimal | None:
     """
     total = Decimal("0")
     found = False
+
+    fixed = active_on(zev.tariffs.filter(billing_mode=BillingMode.FIXED_SHARE), today).first()
+    if fixed:
+        price = fixed_share_summary(fixed, today)["price_chf_per_kwh"]
+        return Decimal(price) if price is not None else None
 
     flat = _flat_energy_price_sum(
         zev, energy_type=EnergyType.LOCAL, today=today, categories=[TariffCategory.ENERGY]

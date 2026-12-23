@@ -87,7 +87,8 @@ def summary_participant_ids(zev, year: int) -> set:
     invoices = billed_invoices(zev, date(year, 1, 1), date(year, 12, 31))
     produced = InvoiceItem.objects.filter(invoice__in=invoices).filter(
         Q(item_type=InvoiceItem.ItemType.FEED_IN)
-        | Q(item_type=InvoiceItem.ItemType.LOCAL_ENERGY, total_chf__lt=0)
+        | Q(item_type=InvoiceItem.ItemType.LOCAL_ENERGY, is_local_sale=True)
+        | Q(item_type=InvoiceItem.ItemType.LOCAL_ENERGY, is_local_sale=None, total_chf__lt=0)
     )
     return set(produced.values_list("invoice__participant_id", flat=True))
 

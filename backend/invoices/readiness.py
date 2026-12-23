@@ -23,8 +23,8 @@ from metering.coverage import ReadingDays, reading_days
 from metering.models import ReadingResolution
 from tariffs.dynamic.fetch import coverage_gaps
 from tariffs.dynamic.models import DynamicTariffSource
-from tariffs.models import BillingMode, EnergyType, Tariff, TariffCategory
-from tariffs.pricing import DynamicSeries, is_active, is_statutory_premium, quarter_bounds, quarterly_reference_price
+from tariffs.models import ENERGY_BILLING_MODES, BillingMode, EnergyType, Tariff, TariffCategory
+from tariffs.pricing import DynamicSeries, fixed_share_inputs, is_active, is_statutory_premium, quarter_bounds, quarterly_reference_price
 from zev.models import PARTY_NAME_FIELDS, MeteringPoint, MeteringPointAssignment, Participant
 from zev.iban import is_valid_iban
 from zev.parties import issuers_on
@@ -193,7 +193,7 @@ def _load_energy_tariffs(zev) -> list[Tariff]:
     return list(
         Tariff.objects.filter(
             zev=zev,
-            billing_mode__in=[BillingMode.ENERGY, BillingMode.PERCENTAGE_OF_ENERGY],
+            billing_mode__in=ENERGY_BILLING_MODES,
         ).prefetch_related("periods")
     )
 
@@ -319,6 +319,13 @@ def _uncovered_tariff_days(
         invalid = False
         for t in energy_tariffs:
             if not is_active(t, day):
+                continue
+            if t.billing_mode == BillingMode.FIXED_SHARE:
+                _, problem = fixed_share_inputs(t, [a for a in tariffs if is_active(a, day)], banded)
+                if problem:
+                    issues.add(problem)
+                    invalid = True
+                covered.add(EnergyType.LOCAL)
                 continue
             if is_statutory_premium(t):
                 other = next((b for b in bases if b.pk != t.pk and is_active(b, day)), None)
@@ -564,7 +571,7 @@ def _load_bulk(zev, span_start: date, span_end: date) -> BulkData:
             }
     start_dt, end_dt = period_window(span_start, span_end)
     tariffs = _load_energy_tariffs(zev)
-    energy = [t for t in tariffs if t.billing_mode == BillingMode.ENERGY]
+    energy = [t for t in tariffs if t.billing_mode != BillingMode.PERCENTAGE_OF_ENERGY]
     pct = [t for t in tariffs if t.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY]
     dynamic_source_ids = {t.dynamic_source_id for t in tariffs if t.dynamic_source_id}
     dynamic_uncovered = _dynamic_uncovered_days_by_source(dynamic_source_ids, span_start, span_end)

@@ -38,7 +38,7 @@ from .dynamic.services import (
 )
 from .importers.remote import TariffFetchError
 from .dynamic.vse_v1 import DynamicTariffResponseError
-from .models import BillingMode, EnergyType, FeedInPricingMode, Tariff, TariffPeriod, lock_tariff_writes
+from .models import BillingMode, FeedInPricingMode, Tariff, TariffPeriod, lock_tariff_writes
 from zev.scoping import ZevScopedQuerySetMixin
 from .serializers import (
     DynamicPriceHistoryQuerySerializer,
@@ -130,9 +130,16 @@ def _save_or_400(tariff) -> None:
 
 def _apply_price_overrides(tariff, data: dict) -> None:
     """Apply explicit prices to a copy. Omitted fields keep their source values."""
+    if tariff.billing_mode == BillingMode.FIXED_SHARE and (
+        data.get("periods") or "initial_percentage" in data or "initial_periods" in data
+    ):
+        raise DRFValidationError({"periods": error_detail("Fixed share has no bands.", "bands_energy_only")})
     changes = {key: data[key] for key in ('fixed_price_chf', 'minimum_price_chf_per_kwh') if key in data}
     fields = TariffSerializer().fields
-    overrides = ['feed_in_pricing_mode', 'rmp_source', 'feed_in_role', 'feed_in_settlement_confirmed', 'dynamic_source']
+    overrides = [
+        'feed_in_pricing_mode', 'rmp_source', 'feed_in_role', 'feed_in_settlement_confirmed', 'dynamic_source',
+        'producer_share_percent', 'include_feed_in_add_ons', 'local_zero_floor',
+    ]
     for field in overrides:
         if field in data:
             try:
@@ -148,13 +155,16 @@ def _apply_price_overrides(tariff, data: dict) -> None:
     apply_tariff_changes(tariff, changes)
 
 
-def _copied_feed_in_pricing(source) -> dict:
-    """The feed-in pricing and role a new version or duplicate inherits from ``source``."""
+def _copied_pricing(source) -> dict:
+    """The version-specific pricing and role a new version or duplicate inherits from ``source``."""
     return {
         "feed_in_pricing_mode": source.feed_in_pricing_mode,
         "rmp_source_id": source.rmp_source_id,
         "minimum_price_chf_per_kwh": source.minimum_price_chf_per_kwh,
         "feed_in_role": source.feed_in_role,
+        "producer_share_percent": source.producer_share_percent,
+        "include_feed_in_add_ons": source.include_feed_in_add_ons,
+        "local_zero_floor": source.local_zero_floor,
     }
 
 
@@ -276,23 +286,17 @@ class TariffViewSet(_TariffWriteViewSet):
     def get_queryset(self):
         return self.scope_queryset(Tariff.objects.all())
 
-    def _display_context(self, tariffs, *, as_of):
+    def _display_context(self, tariffs, *, as_of, partial=False):
         return {
             **self.get_serializer_context(),
-            "display_summaries": build_tariff_display_summaries(tariffs, as_of=as_of),
+            "display_summaries": build_tariff_display_summaries(tariffs, as_of=as_of, partial=partial),
         }
 
     def list(self, request, *args, **kwargs):
-        queryset = self.filter_queryset(self.get_queryset()).prefetch_related("periods")
+        queryset = self.filter_queryset(self.get_queryset()).select_related("dynamic_source", "rmp_source").prefetch_related("periods")
         page = self.paginate_queryset(queryset)
         tariffs = list(page if page is not None else queryset)
-        # Percentage bases may refer to grid versions outside this page.
-        grids = list(self.get_queryset().filter(
-            zev_id__in={tariff.zev_id for tariff in tariffs
-                        if tariff.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY},
-            billing_mode=BillingMode.ENERGY, energy_type=EnergyType.GRID,
-        ).exclude(pk__in=[tariff.pk for tariff in tariffs]).prefetch_related("periods"))
-        context = self._display_context([*tariffs, *grids], as_of=timezone.localdate())
+        context = self._display_context(tariffs, as_of=timezone.localdate(), partial=page is not None)
         data = self.get_serializer(tariffs, many=True, context=context).data
         return self.get_paginated_response(data) if page is not None else Response(data)
 
@@ -364,7 +368,7 @@ class TariffViewSet(_TariffWriteViewSet):
         today = timezone.localdate()
         # ``?zev_id=`` is applied by ``scope_queryset`` for every ZEV-scoped
         # viewset, so this action no longer filters it a second time.
-        tariffs = list(self.get_queryset().prefetch_related('periods'))
+        tariffs = list(self.get_queryset().select_related('dynamic_source', 'rmp_source').prefetch_related('periods'))
 
         grouped: dict[tuple, list] = {}
         for tariff in tariffs:
@@ -428,7 +432,7 @@ class TariffViewSet(_TariffWriteViewSet):
         if zev is None or not access.can_view(request.user, zev):
             raise NotFound()
 
-        tariffs = self.get_queryset().filter(zev=zev).prefetch_related('periods')
+        tariffs = self.get_queryset().filter(zev=zev).select_related('dynamic_source', 'rmp_source').prefetch_related('periods')
         try:
             payload = build_progression(
                 zev, tariffs, data['energy_type'],
@@ -496,7 +500,7 @@ class TariffViewSet(_TariffWriteViewSet):
             valid_from=valid_from,
             valid_to=window.valid_to,
             dynamic_source=source.dynamic_source,
-            **_copied_feed_in_pricing(source),
+            **_copied_pricing(source),
         )
         _apply_price_overrides(new_version, request.data)
         _save_or_400(new_version)
@@ -577,7 +581,7 @@ class TariffViewSet(_TariffWriteViewSet):
                 else None
             ),
             dynamic_source=source.dynamic_source,
-            **_copied_feed_in_pricing(source),
+            **_copied_pricing(source),
         )
         _apply_price_overrides(copy, request.data)
         _save_or_400(copy)
