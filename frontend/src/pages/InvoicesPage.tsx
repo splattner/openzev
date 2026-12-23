@@ -1,9 +1,10 @@
-import { useQuery } from '@tanstack/react-query'
+import { useIsFetching, useQuery } from '@tanstack/react-query'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useLocation } from 'react-router-dom'
 import { InvoicePeriodRowsTable } from '../features/invoices/InvoicePeriodRowsTable'
 import { InvoiceBatchActions } from '../features/invoices/InvoiceBatchActions'
+import { downloadInvoiceLines, invoiceLinesForExport } from '../features/invoices/invoiceLinesCsv'
 import { InvoiceRowToolbar } from '../features/invoices/InvoiceRowToolbar'
 import { InvoiceDeleteModal } from '../features/invoices/InvoiceDeleteModal'
 import { RecordPaymentModal, type RecordPaymentValues } from '../features/invoices/RecordPaymentModal'
@@ -90,7 +91,7 @@ export function InvoicesContent() {
     const enclosingPeriod = wholePeriod ? null : alignedPeriodEndingWith(range, interval)
 
     // The watch controls the overview refetch interval.
-    const { pdfWatch, pdfWatchExpired, startPdfWatch, stopPdfWatch, expirePdfWatch } = usePdfWatch()
+    const { pdfWatch, watchTimeout, startPdfWatch, stopPdfWatch, expirePdfWatch, dismissTimeout } = usePdfWatch()
     useEffect(() => {
         stopPdfWatch()
     }, [user?.id, selectedZevId, period.period_start, period.period_end, stopPdfWatch])
@@ -114,8 +115,9 @@ export function InvoicesContent() {
         setSearchTerm('')
     }, [user?.id, selectedZevId, period.period_start, period.period_end])
 
+    const overviewKey = queryKeys.invoices.periodOverview(selectedZevId, period.period_start, period.period_end)
     const periodOverviewQuery = useQuery({
-        queryKey: queryKeys.invoices.periodOverview(selectedZevId, period.period_start, period.period_end),
+        queryKey: overviewKey,
         queryFn: () =>
             fetchInvoicePeriodOverview({
                 zev_id: selectedZevId,
@@ -134,25 +136,27 @@ export function InvoicesContent() {
         (row) => row.invoice !== null && row.invoice.status !== 'draft' && row.invoice.status !== 'cancelled',
     )
     const { pendingGeneration, count: pendingWorkCount } = pendingInvoiceWork(rows, pdfWatch)
+    const generationPending = pendingGeneration.size > 0
     const isWaitingForPdfs = pdfWatch !== null && pendingWorkCount > 0
-
-    const pendingWorkRef = useRef(pendingWorkCount)
-    useEffect(() => {
-        pendingWorkRef.current = pendingWorkCount
-    }, [pendingWorkCount])
 
     // End the watch when every invoice has its document. A deadline that
     // passes first is reported: the work may still finish, or never will.
     useEffect(() => {
         if (!pdfWatch) return
-        if (pdfWatchIsFinished(pdfWatch, pendingWorkCount, Date.now())) {
-            if (pendingWorkCount > 0) expirePdfWatch()
+        const finish = () => {
+            if (pendingWorkCount > 0) expirePdfWatch(generationPending)
             else stopPdfWatch()
-            return
         }
-        const timer = window.setTimeout(() => (pendingWorkRef.current > 0 ? expirePdfWatch() : stopPdfWatch()), pdfWatch.until - Date.now())
+        if (pdfWatchIsFinished(pdfWatch, pendingWorkCount, Date.now())) return finish()
+        const timer = window.setTimeout(finish, pdfWatch.until - Date.now())
         return () => window.clearTimeout(timer)
-    }, [pdfWatch, pendingWorkCount, stopPdfWatch, expirePdfWatch])
+    }, [pdfWatch, pendingWorkCount, generationPending, stopPdfWatch, expirePdfWatch])
+
+    const retryOverview = () => {
+        void periodOverviewQuery.refetch().then(result => {
+            if (result.isSuccess) dismissTimeout()
+        })
+    }
 
     const {
         deleteMutation,
@@ -160,6 +164,7 @@ export function InvoicesContent() {
         recordPayment,
         downloadAllPdfsMutation,
         anyBatchPending,
+        invoiceChangesPending,
         rowCounts,
         recommendedBatchAction,
         batchMenuItems,
@@ -203,7 +208,18 @@ export function InvoicesContent() {
     const rowMenuItems = (row: Parameters<typeof getRowMenuItems>[0]) => getRowMenuItems(row).filter(offered)
     const batchAction = recommendedBatchAction && offered(recommendedBatchAction) ? recommendedBatchAction : null
     const batchItems = batchMenuItems.filter(offered)
-    const showBatchActions = isManagedScope && rows.length > 0 && Boolean(batchAction || batchItems.length || rowCounts.pdfs)
+    const lines = isManagedScope && periodReady && periodOverviewQuery.isSuccess
+        ? invoiceLinesForExport(periodOverviewQuery.data, { zev_id: selectedZevId, ...period })
+        : null
+    // PDF polling can reuse the displayed lines. An invalidation still requires fresh data.
+    const refreshingOverview = useIsFetching({
+        queryKey: overviewKey,
+        predicate: query => !isWaitingForPdfs || query.state.isInvalidated,
+    }) > 0
+    const linesDisabled = invoiceChangesPending || generationPending || watchTimeout?.generationPending
+        || periodOverviewQuery.isPaused || refreshingOverview
+    const showBatchActions = isManagedScope && rows.length > 0
+        && Boolean(batchAction || batchItems.length || rowCounts.pdfs || lines?.state === 'ready')
 
     // Search and status affect visible rows only. Batch actions use the full period.
     const repeatedPartyIds = repeatedParties(rows.map(row => row.party_id))
@@ -250,9 +266,19 @@ export function InvoicesContent() {
                         pdfCount={rowCounts.pdfs}
                         anyBatchPending={anyBatchPending}
                         onDownloadAll={() => downloadAllPdfsMutation.mutate()}
+                        lineDownload={lines?.state === 'ready' ? {
+                            onClick: () => downloadInvoiceLines(lines),
+                            disabled: linesDisabled,
+                        } : undefined}
                     />
                 )}
             </div>
+
+            {lines?.state === 'incomplete' && (
+                <Notice tone="warning" onRetry={retryOverview} isRetrying={periodOverviewQuery.isFetching}>
+                    {t('pages.invoices.batch.linesIncomplete')}
+                </Notice>
+            )}
 
             {enclosingPeriod && (
                 <Notice tone="warning">
@@ -301,15 +327,21 @@ export function InvoicesContent() {
                 </div>
             )}
 
-            {pdfWatchExpired && <Notice tone="warning" onRetry={() => void periodOverviewQuery.refetch()} isRetrying={periodOverviewQuery.isFetching}>{t('pages.invoices.workUnresolved')}</Notice>}
+            {watchTimeout && periodOverviewQuery.isSuccess && lines?.state !== 'incomplete' && (
+                <Notice tone="warning" onRetry={retryOverview} isRetrying={periodOverviewQuery.isFetching}>
+                    {watchTimeout.generationPending && lines?.state === 'ready'
+                        ? t('pages.invoices.batch.linesRefresh')
+                        : t('pages.invoices.workUnresolved')}
+                </Notice>
+            )}
 
             {periodOverviewQuery.isError && periodOverviewQuery.data && (
-                <Notice tone="warning" onRetry={() => void periodOverviewQuery.refetch()} isRetrying={periodOverviewQuery.isFetching}>{t('pages.invoices.failed')}</Notice>
+                <Notice tone="warning" onRetry={retryOverview} isRetrying={periodOverviewQuery.isFetching}>{t('pages.invoices.failed')}</Notice>
             )}
             {!period.period_start || !period.period_end || periodOverviewQuery.isLoading ? (
                 <PageSkeleton variant="table" />
             ) : periodOverviewQuery.isError && !periodOverviewQuery.data ? (
-                <Notice tone="error" onRetry={() => void periodOverviewQuery.refetch()} isRetrying={periodOverviewQuery.isFetching}>{t('pages.invoices.failed')}</Notice>
+                <Notice tone="error" onRetry={retryOverview} isRetrying={periodOverviewQuery.isFetching}>{t('pages.invoices.failed')}</Notice>
             ) : rows.length === 0 && !filtered ? (
                 <InvoicesEmptyState canManage={canWriteSelectedCommunity && !!selectedZevId} />
             ) : (

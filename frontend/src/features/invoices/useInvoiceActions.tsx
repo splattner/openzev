@@ -313,7 +313,8 @@ export function useInvoiceActions({
         onError: (error) => pushToast(formatApiError(error, t('pages.invoices.batch.downloadFailed')), 'error'),
     })
 
-    const anyBatchPending = generateAllMutation.isPending || approveAllMutation.isPending || sendAllMutation.isPending || generateAllPdfsMutation.isPending || downloadAllPdfsMutation.isPending
+    const batchChangesPending = generateAllMutation.isPending || approveAllMutation.isPending || sendAllMutation.isPending
+    const anyBatchPending = batchChangesPending || generateAllPdfsMutation.isPending || downloadAllPdfsMutation.isPending
 
     // Row and batch sends share one lock: either path would queue the same
     // approved invoice again while the other's request or delivery is open.
@@ -613,6 +614,10 @@ export function useInvoiceActions({
         generateAllPdfsMutation,
         downloadAllPdfsMutation,
         anyBatchPending,
+        // These operations can change the exported lines or status. PDF work cannot.
+        invoiceChangesPending: batchChangesPending || generateMutation.isPending || deleteMutation.isPending
+            || approveMutation.isPending || paymentPending || markSentMutation.isPending
+            || emailMutation.isPending || delivery.anyTracking,
         rowCounts,
         recommendedBatchAction,
         batchMenuItems,

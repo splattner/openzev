@@ -835,6 +835,43 @@ Managers can delete the draft if permitted. Detail and API permissions are uncha
 3. `metering_points_total` counts distinct assigned points. `metering_points_with_data` counts those with readings on every required date. `metering_data_complete` is true only when the total is positive and both counts match.
 4. Each incomplete point appears once in `missing_meter_ids` and once in `missing_meter_details` with its `meter_id` and total `missing_days`, in order of first appearance in the assignments. A row with no assignments has zero counts, empty meter labels and empty gap lists.
 
+#### Invoice lines CSV
+
+Admins, managers and viewers can download **Invoice lines (CSV)** from the
+loaded period overview without PDFs or another request. Use the latest
+exact-period invoice per participant, including drafts and signed credit
+lines, in overview and item order. Ignore filters and table sorting. Skip
+missing and cancelled invoices, predecessors and separate credit notes.
+
+Hide the action for an empty period or a failed refresh. A zero invoice
+with no items adds no rows. Offer **Retry** instead of a partial file for
+missing item arrays, nonzero invoices without lines, or inconsistent ZEV,
+dates or participant IDs. Block downloads during invoice changes, paused
+fetches and refreshes. While awaiting PDFs, background refreshes may reuse
+the displayed lines unless invalidated. If invoice generation times out,
+block export until **Retry** successfully refreshes the overview. The refreshed
+snapshot is eligible even if no invoice IDs changed. A PDF-only timeout
+does not block export.
+
+This snapshot omits payments, credits applied, invoice totals, rounding
+and separate VAT amounts. Registered VAT is added at invoice level.
+Inclusive VAT is already in the affected lines.
+
+Save `invoice-lines-{period_start}-{period_end}-{zev_id}.csv` with these
+stable columns in order, one record per item.
+
+| Columns | Source |
+|---|---|
+| `zev_id`, `period_start`, `period_end` | Overview ID and inclusive ISO dates |
+| `invoice_id`, `invoice_number`, `status`, `participant_id`, `participant_name` | Invoice `id`, number, status code, `participant` and current display name |
+| `item_id`, `item_type`, `tariff_category`, `description` | Item ID, API codes and serialized description |
+| `quantity`, `unit`, `unit_price_chf`, `amount_chf` | Item `quantity_kwh`, `unit`, `unit_price_chf`, `total_chf` |
+
+Use the [annual report CSV helpers](2026-09-annual-zev-report.md#section-csv-downloads)
+for UTF-8 with BOM, comma separation, quoting and CRLF. Apply `csvText` to
+invoice numbers, participant names, descriptions and units. Preserve signed
+decimal strings verbatim, including trailing zeros and the decimal point.
+
 ### 5.6 Dashboard
 
 | Method | URL | Permission | Description |
@@ -1067,7 +1104,7 @@ emptiness renders only after a successful list result.
 | Action | `admin` | manager | viewer | `participant` |
 |---|---|---|---|---|
 | List / read | Yes | Yes (the ZEV) | Yes (the ZEV) | Yes (own invoices, once sent — §6.1) |
-| Period overview, readiness, download PDFs (ZIP) | Yes | Yes | Yes | No |
+| Period overview, invoice lines CSV, readiness, download PDFs (ZIP) | Yes | Yes | Yes | No |
 | Generate | Yes | Yes | No | No |
 | Approve / mark-sent / mark-paid / cancel | Yes | Yes | No (HTTP 403/404) | No (HTTP 403) |
 | List payments | Yes | Yes | Yes | No (HTTP 403; the invoice shows `paid_chf`/`outstanding_chf` only) |
@@ -1862,6 +1899,8 @@ visibility, restored access, and strict selection with a second membership.
 ### Frontend
 
 - Invoice action button visibility by role and status
+- `invoice-lines-csv.test.ts` and `invoices-page-filters.test.ts` cover the
+  [CSV format, scope and availability](#invoice-lines-csv).
 - `invoices-page-writes.test.ts` covers single approval from period and detail across navigation and session changes.
 - `InvoicePeriodRowsTable` has participant, progress, amount and actions columns.
   Participant names, completed progress-step counts and numeric live invoice totals
@@ -1903,8 +1942,9 @@ visibility, restored access, and strict selection with a second membership.
 - The compact period selector and batch actions share the command bar.
   Period names have a stable width, with exact dates in the tooltip/menu;
   longer translated controls wrap below the selector. The first allowed
-  workflow action (generate, approve, send) is promoted. Download is visible
-  when documents exist. Rows and the batch toolbar show a labelled button
+  workflow action (generate, approve, send) is promoted. The PDF download
+  requires stored documents. The CSV download depends on invoice lines.
+  Rows and the batch toolbar show a labelled button
   for a single remaining action or a named ellipsis for multiple actions.
   Controls with no targets are omitted. In-flight operations disable their controls.
 - `InvoiceRowToolbar` combines **All**, **Drafts**, **Approved**, **Sent** (sent status)
@@ -1922,8 +1962,9 @@ visibility, restored access, and strict selection with a second membership.
 - Accepted generation tracks each eligible participant and their previous invoice
   ID. A new live ID finishes generation for that row. The watch then follows
   PDF status, polling every 2.5 seconds for up to 90 seconds in total. New
-  watches retain outstanding targets. Pending generation disables batch generation
-  and approval, plus generation, approval and deletion on pending rows.
+  watches retain targets only from an active watch. Pending generation disables
+  batch generation and approval, plus generation, approval and deletion on
+  pending rows. Expiry releases these controls.
   Single generation and PDF-batch acceptance check the originating account,
   community, period and write-access lifetime before starting local feedback.
   Scope changes stop watching. Tariff generation errors remain inline with
@@ -1932,7 +1973,8 @@ visibility, restored access, and strict selection with a second membership.
   errors. The feedback scrolls into view after a row action unless a field is
   being edited; it does not move keyboard focus. One hidden status region
   announces invoice/PDF preparation. If the deadline passes with work still
-  outstanding, a warning offers a local status refresh; completion and scope changes clear it.
+  outstanding, a warning offers a status refresh. A successful retry, a new
+  watch or a scope change clears the warning.
 - `useEmailDelivery` tracks queued email for row sends and Send all alike.
   Each target is an invoice and its prior latest-email-log ID (Send all counts
   and snapshots approved invoices with a recipient). The overview polls every

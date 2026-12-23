@@ -33,31 +33,36 @@ export function pendingInvoiceWork(rows: InvoicePeriodParticipantRow[], watch: P
 
 export function usePdfWatch() {
     const [pdfWatch, setPdfWatch] = useState<PdfWatch>(null)
-    // Set when the deadline ended a watch with work still outstanding.
-    const [pdfWatchExpired, setPdfWatchExpired] = useState(false)
+    const [watchTimeout, setWatchTimeout] = useState<{ generationPending: boolean } | null>(null)
 
     const startPdfWatch = useCallback((targets?: GenerationTargets) => {
         const now = Date.now()
-        setPdfWatchExpired(false)
-        setPdfWatch(current => ({
-            startedAt: now, until: now + PDF_WATCH_MS,
-            targets: new Map([...(current?.targets ?? []), ...(targets ?? [])]),
-        }))
+        setWatchTimeout(null)
+        setPdfWatch(current => {
+            const active = current && current.until > now ? current.targets : undefined
+            return {
+                startedAt: now, until: now + PDF_WATCH_MS,
+                targets: new Map([...(active ?? []), ...(targets ?? [])]),
+            }
+        })
     }, [])
 
     /** Completion or a scope change: nothing left to report. */
     const stopPdfWatch = useCallback(() => {
         setPdfWatch(null)
-        setPdfWatchExpired(false)
+        setWatchTimeout(null)
     }, [])
 
-    /** The deadline passed before the work was seen to finish. */
-    const expirePdfWatch = useCallback(() => {
+    /** Release the rows. Only unfinished generation requires a fresh snapshot for CSV. */
+    const expirePdfWatch = useCallback((generationPending: boolean) => {
         setPdfWatch(null)
-        setPdfWatchExpired(true)
+        setWatchTimeout({ generationPending })
     }, [])
 
-    return { pdfWatch, pdfWatchExpired, startPdfWatch, stopPdfWatch, expirePdfWatch }
+    // A late refresh must not dismiss a newer timeout.
+    const dismissTimeout = () => setWatchTimeout(current => current === watchTimeout ? null : current)
+
+    return { pdfWatch, watchTimeout, startPdfWatch, stopPdfWatch, expirePdfWatch, dismissTimeout }
 }
 
 /** Allow an initial refresh before treating a zero pending count as settled. */

@@ -128,8 +128,18 @@ class InvoiceListPayloadTests(TestCase):
         self.assertEqual(len(body["items"]), 1)
         self.assertEqual(len(body["email_logs"]), 1)
 
-    def test_period_overview_returns_logs_and_annotates_the_latest_attempt(self):
+    def test_period_overview_returns_invoice_lines_logs_and_latest_attempt(self):
         latest = self._add_tied_retry()
+        self.invoice.total_chf = Decimal("0.00")
+        self.invoice.save(update_fields=["total_chf"])
+        InvoiceItem.objects.create(
+            invoice=self.invoice, item_type=InvoiceItem.ItemType.CREDIT, description="Solar credit",
+            quantity_kwh=Decimal("4.0000"), unit_price_chf=Decimal("-0.05000"),
+            total_chf=Decimal("-0.20"), sort_order=1,
+        )
+        self.no_log_invoice.total_chf = Decimal("0.00")
+        self.no_log_invoice.save(update_fields=["total_chf"])
+
         with CaptureQueriesContext(connection) as queries:
             response = self._client().get(
                 "/api/v1/invoices/invoices/period-overview/",
@@ -138,13 +148,26 @@ class InvoiceListPayloadTests(TestCase):
 
         self.assertEqual(response.status_code, 200)
         self._assert_latest_email_annotations(queries)
-        invoices = {row["invoice"]["id"]: row["invoice"] for row in response.json()["rows"]}
+        overview = response.json()
+        for row in overview["rows"]:
+            invoice = row["invoice"]
+            self.assertEqual(invoice["participant"], row["participant_id"])
+            for field in ("period_start", "period_end"):
+                self.assertEqual(invoice[field], overview[field])
+            self.assertEqual(invoice["zev"], overview["zev_id"])
+
+        invoices = {row["invoice"]["id"]: row["invoice"] for row in overview["rows"]}
         logged = invoices[str(self.invoice.pk)]
-        self.assertEqual(len(logged["items"]), 1)
+        items = logged["items"]
+        self.assertEqual([item["total_chf"] for item in items], ["0.20", "-0.20"])
+        self.assertEqual(items[1]["quantity_kwh"], "4.0000")
+        self.assertEqual(items[1]["unit_price_chf"], "-0.05000")
         self.assertCountEqual([log["status"] for log in logged["email_logs"]], ["sent", "failed"])
         self.assertEqual(logged["last_email_status"], latest.status)
         self.assertEqual(logged["last_email_log_id"], str(latest.pk))
         unlogged = invoices[str(self.no_log_invoice.pk)]
+        self.assertEqual(unlogged["items"], [])
+        self.assertEqual(unlogged["total_chf"], "0.00")
         self.assertIsNone(unlogged["last_email_status"])
         self.assertIsNone(unlogged["last_email_log_id"])
 

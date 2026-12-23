@@ -1,3 +1,4 @@
+import { useId } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faDownload, faEllipsis } from '@fortawesome/free-solid-svg-icons'
 import { useTranslation } from 'react-i18next'
@@ -11,21 +12,24 @@ type InvoiceBatchActionsProps = {
   pdfCount: number
   anyBatchPending: boolean
   onDownloadAll: () => void
+  lineDownload?: { onClick: () => void; disabled: boolean }
 }
 
-/** Period-wide actions: next step, PDF download and overflow. */
+/** Period-wide actions: next step, downloads and overflow. */
 export function InvoiceBatchActions({
   recommendedAction,
   menuItems,
   pdfCount,
   anyBatchPending,
   onDownloadAll,
+  lineDownload,
 }: InvoiceBatchActionsProps) {
   const { t } = useTranslation()
+  const scopeId = useId()
 
   const menuActions = menuItems.filter((item) => item.key !== recommendedAction?.key)
   const hasMenu = menuActions.length > 0 && (anyBatchPending || menuActions.some((item) => !item.disabled))
-  if (!recommendedAction && pdfCount === 0 && !hasMenu) return null
+  if (!recommendedAction && pdfCount === 0 && !lineDownload && !hasMenu) return null
 
   return (
     <div className="invoice-batch-actions" role="group" aria-label={t('pages.invoices.batch.title')}>
@@ -52,6 +56,18 @@ export function InvoiceBatchActions({
           {t('pages.invoices.batch.downloadAll')} ({pdfCount})
         </button>
       )}
+      {lineDownload && (
+        <button
+          className="button button-secondary"
+          type="button"
+          aria-describedby={scopeId}
+          disabled={lineDownload.disabled}
+          onClick={lineDownload.onClick}
+        >
+          <FontAwesomeIcon icon={faDownload} fixedWidth />
+          {t('pages.invoices.batch.downloadLines')}
+        </button>
+      )}
       {hasMenu && (
         <ActionMenu
           label={t('pages.invoices.moreBatchActions')}
@@ -59,6 +75,9 @@ export function InvoiceBatchActions({
           icon={<FontAwesomeIcon icon={faEllipsis} fixedWidth />}
           items={menuActions}
         />
+      )}
+      {lineDownload && (
+        <small id={scopeId} className="muted invoice-lines-scope">{t('pages.invoices.batch.linesScope')}</small>
       )}
     </div>
   )
