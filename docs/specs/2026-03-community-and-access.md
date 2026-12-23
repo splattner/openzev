@@ -1564,7 +1564,10 @@ On create:
      name are untouched. Participant rows with one address, in one ZEV or several, share one account.
      A non-admin cannot attach a row to such an account when it has its own login
      (`requires_independent_login`): 400 on `user`.
-   - Otherwise generates a unique username from participant name/email and creates `User` with
+   - Otherwise `build_unique_username` uses the email local part, falling back to the
+     name or `participant`. It shortens the base to fit the 150-character username
+     field, leaving room for a numeric suffix starting at 2 on collision. The
+     email stays intact. The service creates `User` with
      `role=user`, an unusable password and `must_change_password=False`. A concurrent request that
      creates the same address first is resolved by linking to its account.
    - Links user to participant, unless its managing party requires an access invitation first.
@@ -1589,6 +1592,51 @@ geocode cache warm-up is dispatched (`transaction.on_commit()`, so a rolled-back
 enqueue a task that reads uncommitted data) when a building with `address_line1` and `city`
 is saved (SPEC-2026-10-buildings-and-sites §7.7). `ParticipantSerializer` no longer carries
 `building_footprint`.
+
+### 8.2.1 Participant CSV import
+
+Two multipart POST actions under `/api/v1/zev/participants/` take one `zev_id`
+query parameter and one upload named `file`. They need management access or
+platform admin and an enabled ZEV, even for admins. A refused destination
+returns 403 before any row is read, with `params.reason` `community`. Both
+count against the shared `import` throttle.
+
+- `import-preview/` stores nothing and returns `{rows: [{line, values, issues}],
+  token}`. `line` is the physical line including the header. `values` are the
+  trimmed cells, with valid dates as ISO, `kind` filled in and both `kind` and
+  `title` lowercased. A missing name for the selected kind and a missing or
+  invalid email are reported together. An issue has `field`
+  (empty for surplus cells), `code` and optionally `limit` or `other_line`.
+  `token` is null if any row has an issue. Otherwise it signs the actor, ZEV,
+  SHA-256 of the file and a batch UUID.
+- `import-confirm/` takes the same file and `token` within 15 minutes and
+  returns 201 `{created}`. In one transaction it locks the ZEV, refreshes write
+  access, refuses a batch UUID already audited, repeats the checks and creates
+  the rows in email order through `perform_create`. Each row gets its own party.
+  Any failure rolls everything back. An unusable token or changed data yields
+  409 `participant_csv_stale`. File errors are 400
+  ([API errors](2026-12-api-error-codes.md)).
+
+| CSV rule | Value |
+|---|---|
+| File | UTF-8, optional BOM, at most 256 KiB and 100 nonblank rows. Comma, semicolon or tab with strict quoting. |
+| Required headers | `email`, `valid_from` |
+| Optional headers | `kind` (default `person`), `title`, `first_name`, `last_name`, `organisation_name`, `name_addition`, `phone`, `address_line1`, `address_line2`, `postal_code`, `city`, `valid_to`, `notes`. Unknown and repeated names are refused. A blank heading is ignored only if every cell in that column is blank or omitted. |
+| Cells | A row may omit trailing cells but not exceed the header. Blanks count as omitted. |
+| Dates | YYYY-MM-DD or D.M.YYYY |
+| Lengths | `email` 254, `notes` 2,000. Other fields follow §8.2. |
+| Duplicates | The same email (ignoring case) and start date may not repeat in the file or ZEV. Single creation still allows it. |
+
+Both create paths check again for an account with its own login after locking or
+creating the account. The import sends no invitation and creates no role, meter
+or assignment. Each row is audited as `participant.create`, the batch as
+[`participant.import`](2026-05-audit-log-and-operational-traceability.md).
+
+`ParticipantImportModal` lists rows with errors first. Summaries and expanded
+rows use the configured short date format, preserving invalid dates and
+unvalidated cells in rows with surplus columns. The dialog asks before discarding
+a chosen file. After a confirmation it refreshes participants, accounts and
+audit events even if the response was lost.
 
 ### 8.3 Participant actions
 
@@ -2048,6 +2096,7 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 | POST | `/zevs/{id}/purge/` | IsAuthenticated, IsAdmin | Purge a disabled ZEV after name confirmation (§7.1b) |
 | GET | `/grid-operators/` | IsAuthenticated | The official ElCom grid-operator list for the ZEV form picker — static reference data, **unpaginated** (see §3.4a) |
 | GET / POST | `/participants/` | IsAuthenticated, BaseZevScopedPermission | List/create participants |
+| POST | `/participants/import-preview/`, `/participants/import-confirm/` | IsAuthenticated, BaseZevScopedPermission | Preview or create a batch in an enabled ZEV (§8.2.1) |
 | GET | `/participants/geocoding-enabled/` | IsAuthenticated | `{enabled}` plus `tiles: {url, attribution}` only for admins and accounts with a viewable ZEV when enabled and valid ([buildings §7.7](2026-10-buildings-and-sites.md#77-map-participants-page-adr-0012-amended)). |
 | GET / PATCH / PUT / DELETE | `/participants/{id}/` | IsAuthenticated, BaseZevScopedPermission | Participant detail and guarded deletion (§8.3) |
 | POST | `/participants/{id}/anonymize/` | IsAuthenticated, BaseZevScopedPermission | Anonymise an ended membership (§8.3) |
@@ -2447,6 +2496,7 @@ prior readings for that community, including rows outside the new seed window.
 | `test_purge.py` | 2 | 10 | Purge eligibility, name confirmation, audit, protected rows, retained history and shared document files (§7.1b) |
 | `test_zev_id_filter.py` | 5 | 19 | ZEV narrowing and metering UUID filters on lists and detail routes |
 | `test_participant_history.py` | 1 | 6 | Assignment windows and ordering, exact PDF and audit event, empty history, missing versions, community permissions and disabled ZEV reads |
+| `test_participant_import.py` | 1 | 16 | CSV preview and confirmation, including read-only preview, empty columns, mixed case, multiple errors per row, long email addresses, file errors, duplicates, replay, token binding, roles, protected accounts, rollback, audit events and concurrent confirmations on PostgreSQL |
 | `test_transfer.py` | 15 | 131 | Whole-ZEV archive shape, round-trip, rejected archives, schema parity, transfer endpoints, percentage-band/dynamic-source/party/building sections and exclusion of team links |
 | `test_without_owner.py` | 5 | 8 | Issuer access and migrations, including preservation of direct grants when teams are added |
 | `test_geocoding.py` | 5 | 30 | Building footprint cache, warm tasks for buildings, dispatch after commit, feature flag, address-free lookup and cache failure logs including Celery |
