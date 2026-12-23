@@ -292,6 +292,8 @@ for (const scope of ['viewer', 'disabled-manager'] as const) {
     await expect(page).toHaveURL(/\/billing\/invoices\/1$/)
     await page.getByRole('link', { name: 'Back to Invoices', exact: true }).click()
     await expect(page).toHaveURL(/period_start=2026-09-01&period_end=2026-09-30/)
+    await expect(page.locator('.invoice-rows tbody tr')).toHaveCount(3)
+    await expect(page.locator('.period-charges .table-card')).toBeVisible()
   })
 }
 
@@ -429,5 +431,7 @@ test('queued generation that never arrives says so at the deadline', async ({ pa
   // Changing period clears it: it belongs to the period that queued the work.
   state.invoicePeriod = ['2026-10-01', '2026-10-31']
   await page.getByRole('button', { name: 'Next period', exact: true }).click()
+  await expect(page).toHaveURL(/period_start=2026-10-01&period_end=2026-10-31/)
+  await expect(generate).toBeEnabled()
   await expect(notice).toHaveCount(0)
 })

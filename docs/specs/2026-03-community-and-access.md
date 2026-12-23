@@ -1921,9 +1921,9 @@ open. Closed, `#app-sidebar` is `inert`, so its off-screen links are not in the 
 order. Open, focus moves to the drawer's close button (`.mobile-sidebar-close`, shown on
 phones only, label `common.close`), the aside gets `role="dialog"`, `aria-modal` and
 `aria-label` `nav.menu`, and `.content` is `inert`, which keeps Tab and screen-reader
-browsing out of the page behind the scrim. The close button, Escape, the scrim and a
-route change close it; focus returns to the hamburger unless a route change has already
-moved it to the page.
+browsing out of the page behind the scrim. The close button, Escape and the scrim
+return focus to the menu button. A pathname change closes the drawer before
+`useRouteFocus` moves focus to the new page heading or, if absent, `main`.
 The Manage action on `/admin/zevs` (`setSelectedZevId` + jump to `/`) is
 how an admin enters a ZEV's working scope from platform scope.
 

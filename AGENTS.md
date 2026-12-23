@@ -124,7 +124,8 @@ After relevant changes, run what CI runs for the side you touched:
 
 - Backend: `ruff check .`, `python manage.py check`, `python -m pytest -q`
 - Frontend: `npm run lint`, `npm run lint:style`, `node ../scripts/check-frontend-hex.mjs`, `npm run test:unit`, `npm run build`
-- The tariff browser specs mock the API and run in CI ("Tariff browser tests"). Locally, against the Vite dev server: `SCREENSHOT_BASE_URL=http://localhost:5173 npm run test:browser -- --no-deps screenshots/tariff-*.spec.ts`.
+- CI discovers `frontend/screenshots/*.spec.ts` by default. Mock the API. List seeded exceptions and source-module tests in `frontend/browser-ci.config.ts`. Run `npm run build`, then `npm run test:browser:ci`.
+  For one spec against your own Vite server, use `SCREENSHOT_BASE_URL=http://localhost:5173 npm run test:browser -- --no-deps --workers=2 screenshots/tariff-tabs.spec.ts`.
 - For user-facing frontend changes, check the running dev stack at desktop and ~400px widths, capture screenshots and check the console. Keep review captures out of Git. For `npm run shot`, set `SHOT_DIR` to a temporary directory to avoid writing into the release notes.
 - For a UI/UX review of a feature (spec conformance plus whether each role can see and do what it needs, from screenshots), use the [ui-review skill](.claude/skills/ui-review/SKILL.md).
 - Before handing off a change, check the final diff against the relevant questions in [REVIEW.md](REVIEW.md). Report the evidence and any gaps. A routine change needs only a short self-check.

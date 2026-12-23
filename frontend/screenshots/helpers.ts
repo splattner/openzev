@@ -63,7 +63,7 @@ export async function expectCheckboxGeometry(checkbox: Locator) {
 
 /** Navigate, then wait for network idle, webfonts and no visible loading placeholder. */
 export async function navigateTo(page: Page, urlPath: string) {
-  await page.goto(`${BASE}${urlPath}`, { waitUntil: 'networkidle' })
+  await page.goto(urlPath, { waitUntil: 'networkidle' })
   await page.evaluate(() => document.fonts.ready)
   await expect(page.locator('.skeleton-block:visible')).toHaveCount(0, { timeout: 30_000 })
 }

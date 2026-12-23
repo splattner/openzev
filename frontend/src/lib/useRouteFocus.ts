@@ -10,7 +10,7 @@ export function focusOnMount(element: HTMLElement | null) {
  * On a pathname change, focus the heading or main. Preserve focus inside the page or a dialog
  * and ignore redirects before the first interaction or navigation (SPEC-2026-04 §7.1).
  */
-export function useRouteFocus(mainRef: RefObject<HTMLElement | null>) {
+export function useRouteFocus(mainRef: RefObject<HTMLElement | null>, drawerOpen: boolean) {
     const { pathname } = useLocation()
     const navigationType = useNavigationType()
     const lastPathname = useRef(pathname)
@@ -28,7 +28,8 @@ export function useRouteFocus(mainRef: RefObject<HTMLElement | null>) {
     }, [])
 
     useEffect(() => {
-        if (lastPathname.current === pathname) return
+        // Navigation closes the drawer in a separate render. Keep the change pending while main is inert.
+        if (drawerOpen || lastPathname.current === pathname) return
         lastPathname.current = pathname
         if (navigationType === 'REPLACE' && !hasUserInput.current && !hasNavigated.current) return
         hasNavigated.current = true
@@ -39,5 +40,5 @@ export function useRouteFocus(mainRef: RefObject<HTMLElement | null>) {
         if (active?.closest('dialog, [role="dialog"], [role="alertdialog"], [aria-modal="true"]')) return
         const heading = main.querySelector<HTMLElement>('h1')
         ;(heading ?? main).focus()
-    }, [pathname, navigationType, mainRef])
+    }, [pathname, navigationType, mainRef, drawerOpen])
 }

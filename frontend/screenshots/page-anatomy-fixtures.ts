@@ -51,6 +51,16 @@ export type ApiState = {
 const meterIds = (zevId: string, count = 1) =>
   Array.from({ length: count }, (_, index) => `mp${zevId}${index === 0 ? '' : `-${index + 1}`}`)
 
+// Restore the native visibility state so closing the page doesn't trigger another refetch.
+export async function refetchOnFocus(page: Page) {
+  await page.evaluate(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, value: 'hidden' })
+    window.dispatchEvent(new Event('visibilitychange'))
+    Reflect.deleteProperty(document, 'visibilityState')
+    window.dispatchEvent(new Event('visibilitychange'))
+  })
+}
+
 export async function mockApi(page: Page, state: ApiState = {}) {
   const errors: string[] = []
   apiErrors.set(page, errors)
@@ -206,6 +216,9 @@ export async function mockApi(page: Page, state: ApiState = {}) {
     if (path.endsWith('/hourly-profile/')) return route.fulfill({ json: { hourly_profile: null } })
     if (path.endsWith('/chart-data/')) return route.fulfill({ json: [] })
     if (path.endsWith('/raw-data/')) return route.fulfill({ json: [] })
+    if (path.endsWith('/metering/held-readings/')) return route.fulfill({ json: {
+      count: 0, page_size: 50, next: null, previous: null, results: [],
+    } })
     if (path.endsWith('/notifications/unread-count/')) return route.fulfill({ json: { count: 0 } })
     if (path.endsWith('/metering/live/enabled/')) return route.fulfill({ json: { enabled: false } })
     if (path.endsWith('/annual-report/')) return route.fulfill({ json: { has_data: false, year: Number(params.get('year')) } })
@@ -227,6 +240,7 @@ export async function mockApi(page: Page, state: ApiState = {}) {
     }
     if (path.endsWith('/invoices/invoices/1/')) return route.fulfill({ json: invoice })
     if (path.endsWith('/invoices/invoices/period-overview/')) return route.fulfill({ json: {
+      zev_id: scope, period_start: params.get('period_start'), period_end: params.get('period_end'),
       rows: state.periodRows ?? (state.populated ? [{ participant_id: invoice.participant, participant_name: invoice.participant_name,
         invoice, generation_eligibility: null, metering_data_complete: true,
         metering_points_total: 1, metering_points_with_data: 1, missing_meter_ids: [],

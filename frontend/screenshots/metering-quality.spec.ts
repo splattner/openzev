@@ -135,7 +135,8 @@ const twoDirectionDay = (date: string) => Array.from({ length: 96 }, (_, index) 
 }).flat()
 
 // 360 and 500 sit either side of the phone breakpoint; at 900 the sidebar leaves a narrow sheet.
-for (const width of [360, 500, 600, 900, 1440]) {
+// 353px is the first width above the 22rem compact table layout.
+for (const width of [320, 353, 360, 500, 600, 900, 1440]) {
   test(`opening two-direction days does not widen the sheet at ${width}px`, async ({ page }, testInfo) => {
     const errors = await mockApi(page, { role: 'viewer', populated: true })
     await page.setViewportSize({ width, height: 900 })
@@ -156,6 +157,8 @@ for (const width of [360, 500, 600, 900, 1440]) {
     await expect(toggles).toHaveCount(2)
     for (const toggle of await toggles.all()) await toggle.click()
     await expect(raw.locator('.raw-metering-direction')).toHaveCount(2)
+    await expect(raw.locator('.raw-metering-day > td:last-child')).toHaveText(['192', '200'])
+    await page.evaluate(() => document.fonts.ready)
     const layout = await page.evaluate(() => {
       const card = document.querySelector<HTMLElement>('.raw-metering')!
       const cardBox = card.getBoundingClientRect()
@@ -167,6 +170,8 @@ for (const width of [360, 500, 600, 900, 1440]) {
       return {
         page: document.documentElement.scrollWidth <= innerWidth,
         card: card.scrollWidth <= card.clientWidth,
+        rows: Array.from(card.querySelectorAll('.raw-metering-day > td'))
+          .every(cell => cell.scrollWidth <= cell.clientWidth && inside(cell, cardBox)),
         cells: Array.from(card.querySelectorAll('.raw-metering-day-toggle, .raw-metering-value'))
           .every(element => inside(element, element.closest('td')!.getBoundingClientRect())),
         controls: Array.from(card.querySelectorAll('.raw-metering-direction button'))
@@ -174,7 +179,7 @@ for (const width of [360, 500, 600, 900, 1440]) {
         uniqueIds: new Set(ids).size === ids.length,
       }
     })
-    expect(layout).toEqual({ page: true, card: true, cells: true, controls: true, uniqueIds: true })
+    expect(layout).toEqual({ page: true, card: true, rows: true, cells: true, controls: true, uniqueIds: true })
     await page.screenshot({ path: testInfo.outputPath(`two-direction-${width}.png`), fullPage: true })
     expect(errors).toEqual([])
   })

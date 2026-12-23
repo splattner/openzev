@@ -344,9 +344,7 @@ browser; `tariff-presentation.spec.ts` asserts, against mocked data:
   keeps the draft, Discard returns to viewing, and a further Escape closes the
   pane.
 
-CI (`.github/workflows/tariff-browser.yml`) runs every
-`screenshots/tariff-*.spec.ts` against a production preview with the API
-mocked, so a new tariff spec must mock it too.
+Browser CI runs the tariff specs against the production preview with the API mocked.
 
 The category-header regression in `tariff-presentation.spec.ts` checks English,
 German and French at a narrow card width and immediately either side of the

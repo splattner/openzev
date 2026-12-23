@@ -10,6 +10,11 @@ import { defineConfig } from '@playwright/test'
 import os from 'node:os'
 import { AUTH_STATE_PATH } from './screenshots/helpers'
 
+export const browserSpecs = {
+  testMatch: /\.spec\.ts$/,
+  testIgnore: ['**/screenshots/capture.spec.ts', '**/screenshots/shot.spec.ts'],
+}
+
 export default defineConfig({
   testDir: './screenshots',
   timeout: 60_000,
@@ -57,8 +62,7 @@ export default defineConfig({
     {
       name: 'browser',
       dependencies: ['setup'],
-      testMatch: /\.spec\.ts$/,
-      testIgnore: /(capture|shot)\.spec\.ts$/,
+      ...browserSpecs,
       use: { storageState: AUTH_STATE_PATH },
     },
   ],

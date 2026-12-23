@@ -452,7 +452,18 @@
   }
 }
 
+/* Leave room for the date, both four-digit totals and the reading count on narrow phones. */
+@media (max-width: 24rem) {
+  .table-card.raw-metering {
+    --compact-sheet-pad-inline: var(--space-8);
+  }
+}
+
 @media (max-width: 22rem) {
+  .raw-metering-days {
+    font-size: var(--font-size-12);
+  }
+
   .raw-metering-days th,
   .raw-metering-days .raw-metering-day > td {
     padding-inline: 0.2rem;

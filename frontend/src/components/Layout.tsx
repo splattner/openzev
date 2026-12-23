@@ -109,7 +109,7 @@ export function Layout() {
     const lastNavigationFocusRef = useRef<HTMLElement | null>(null)
     const mainRef = useRef<HTMLElement | null>(null)
 
-    useRouteFocus(mainRef)
+    useRouteFocus(mainRef, isMobile && isMobileMenuOpen)
 
     // While the mobile drawer is open, keep focus inside it and the rest of the shell inert.
     useLayoutEffect(() => {
@@ -117,7 +117,7 @@ export function Layout() {
         if (open && !wasMobileMenuOpenRef.current) {
             sidebarCloseButtonRef.current?.focus()
         } else if (!open && wasMobileMenuOpenRef.current && isMobile) {
-            // Inerting the drawer drops focus on <body>; a route change has already moved it to the page.
+            // Inerting the drawer can drop focus on <body>. Route focus runs after this effect.
             if (document.activeElement === document.body || sidebarRef.current?.contains(document.activeElement)) {
                 mobileMenuButtonRef.current?.focus()
             }
