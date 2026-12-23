@@ -809,8 +809,12 @@ API contracts unchanged.
   hover `--sidebar-hover` with white text. Current page: pale
   `--sidebar-active` row, `--brand-deep` semibold text. The
   collapse button is sage, white on a `--sidebar-hover` fill when hovered. The
-  whole platform group fits a 1440×900 viewport. Sidebar transitions respect
-  reduced motion.
+  whole platform group fits a 1440×900 viewport. On desktop the sidebar
+  transitions between 4.5rem and 14rem in 200ms. The mark stays fixed as
+  the toggle slides. The wordmark keeps its proportions and labels retain
+  their expanded wrapping. Grouped links fit their section at every width
+  so the highlight and focus ring stay visible. With reduced motion the
+  switch is immediate.
 - The sidebar names no scope: no community switcher, no platform chip. The
   community is named and chosen in the page's scope line (§15.3).
 - Account: the trigger (`.sidebar-footer .sidebar-user .user-menu-trigger`)
@@ -1195,6 +1199,7 @@ API contracts unchanged.
 | Area | Coverage |
 |---|---|
 | Navigation | [Layout](../../frontend/tests/layout-nav.test.ts) and [community switcher](../../frontend/tests/community-switcher.test.ts) cover account access, the current community and unsaved changes. [Layout overflow](../../frontend/screenshots/layout-overflow.spec.ts) checks menu scrolling, the account panel on short screens and focus recovery across breakpoints. |
+| Desktop sidebar | [Sidebar transition](../../frontend/screenshots/sidebar-transition.spec.ts) samples expansion and collapse at 769×620 with a mocked admin in CI. It checks the mark position, wordmark width, single and wrapped rows, grouped links for clipping, keyboard focus, a scoped link name and reduced motion. |
 | Figures and fields | [Page primitives](../../frontend/tests/page-primitives.test.ts) check currency and unit placement, missing values and wrapping. [Field geometry](../../frontend/screenshots/field-geometry.spec.ts) checks 40px controls, 8px radii, 16px values, 14px labels and 13px help text. [Form grids](../../frontend/screenshots/admin-form-grid.spec.ts) check wrapped labels, unequal hints, validation errors and stacking at 400px. |
 | Metering points | [List tests](../../frontend/tests/metering-points-list.test.ts) cover sorting, assignment actions by role and accessible table headings. [Draft scope](../../frontend/tests/metering-draft-scope.test.ts) covers community changes and failed requests. [Browser tests](../../frontend/screenshots/metering-points.spec.ts) check keyboard editing, focus return and layout with long names and IDs at desktop and phone widths. |
 

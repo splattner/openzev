@@ -97,8 +97,7 @@
     --shell-mobile-bar-height: calc(3.5rem + 1px);
   }
 
-  .sidebar,
-  .sidebar.collapsed {
+  .sidebar {
     position: fixed;
     top: var(--shell-banner-height);
     left: 0;
@@ -111,8 +110,7 @@
   }
 
   @media (prefers-reduced-motion: no-preference) {
-    .sidebar,
-    .sidebar.collapsed {
+    .sidebar {
       transition: transform 0.25s ease;
     }
   }

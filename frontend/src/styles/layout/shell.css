@@ -12,11 +12,13 @@ html:has(.shell):has(.dialog-scrim, .sidebar-overlay.visible) {
 }
 
 .shell {
+  --sidebar-width: 14rem;
+  --rail-width: 4.5rem;
   --shell-banner-height: 0px;
   --shell-mobile-bar-height: 0px;
   --shell-sticky-clearance: calc(var(--shell-banner-height) + var(--shell-mobile-bar-height));
   display: grid;
-  grid-template-columns: 14rem minmax(0, 1fr);
+  grid-template-columns: var(--sidebar-width) minmax(0, 1fr);
   min-height: 100dvh;
 }
 
@@ -25,7 +27,7 @@ html:has(.shell):has(.dialog-scrim, .sidebar-overlay.visible) {
 }
 
 .shell.shell-collapsed {
-  grid-template-columns: 4.5rem minmax(0, 1fr);
+  grid-template-columns: var(--rail-width) minmax(0, 1fr);
 }
 
 .sidebar {
@@ -47,10 +49,6 @@ html:has(.shell):has(.dialog-scrim, .sidebar-overlay.visible) {
   /* Use a light focus ring on the dark sidebar and restore the dark ring inside the white
      account panel. */
   --focus-ring: var(--white);
-}
-
-.sidebar.collapsed {
-  padding-inline: 0.625rem;
 }
 
 .sidebar-top {
@@ -180,7 +178,8 @@ html:has(.shell):has(.dialog-scrim, .sidebar-overlay.visible) {
   color: var(--sidebar-text);
   font-size: var(--font-size-14);
   font-weight: 500;
-  transition: background-color 0.15s ease, color 0.15s ease;
+  --nav-hover: background-color 0.15s ease, color 0.15s ease;
+  transition: var(--nav-hover);
 }
 
 .nav-link:hover {
@@ -407,29 +406,127 @@ html:has(.shell):has(.dialog-scrim, .sidebar-overlay.visible) {
   font-variant-numeric: tabular-nums;
 }
 
-.shell-collapsed .sidebar-brand-row {
-  flex-direction: column;
-  gap: 0.625rem;
-  padding-left: 0;
-}
+/* Match the desktop side of Layout's MOBILE_MEDIA_QUERY. */
+@media (width > 768px) {
+  .sidebar {
+    container-type: inline-size;
+    --nav-width: calc(var(--sidebar-width) - 1.5rem);
+  }
 
-.shell-collapsed .sidebar-brand {
-  flex: none;
-  justify-content: center;
-}
+  /* Let the scrollbar use the right inset without narrowing the links. */
+  .sidebar-top {
+    margin-right: -0.75rem;
+  }
 
-.shell-collapsed .sidebar-brand-wordmark {
-  display: none;
-}
+  .nav-list {
+    width: min(100%, 100cqi);
+  }
 
-.shell-collapsed .nav-link {
-  justify-content: center;
-  padding: 0.55rem;
-}
+  /* Let the track shrink past the wordmark's intrinsic width. */
+  .sidebar-fixed {
+    grid-template-columns: minmax(0, 1fr);
+  }
 
-.shell-collapsed .nav-label,
-.shell-collapsed .nav-group-label {
-  display: none;
+  /* Centre the mark, toggle and icons in the rail's 3rem content area. */
+  .sidebar-brand-row {
+    position: relative;
+    align-items: flex-start;
+    height: 2.5rem;
+    padding: 0.1875rem 2.5rem 0 0.4375rem;
+  }
+
+  .sidebar-brand {
+    min-width: 2.125rem;
+    overflow: clip;
+  }
+
+  .sidebar-brand-wordmark {
+    flex-shrink: 0;
+  }
+
+  .sidebar-collapse-button {
+    position: absolute;
+    right: 0;
+    bottom: 0.25rem;
+    outline-offset: -2px;
+  }
+
+  .shell-collapsed .sidebar-brand-row {
+    height: 5rem;
+  }
+
+  .shell-collapsed .sidebar-collapse-button {
+    right: 0.5rem;
+  }
+
+  /* Keep the expanded label width after padding, icon and gap. The row
+     folds wrapped text down to the icon height as the rail closes. */
+  .nav-link {
+    display: grid;
+    align-content: center;
+    grid-template-columns: 1.125rem calc(var(--nav-width) - 1.25rem - 1.125rem - 0.75rem);
+    grid-template-rows: 1fr;
+    overflow: clip;
+  }
+
+  .nav-section {
+    grid-template-columns: minmax(0, 1fr);
+    overflow: clip;
+  }
+
+  .nav-group-label {
+    width: var(--nav-width);
+  }
+
+  .nav-label {
+    min-height: 0;
+  }
+
+  .shell-collapsed .nav-link {
+    grid-template-rows: 0fr;
+    padding-left: 0.9375rem;
+  }
+
+  .shell-collapsed .nav-group-label {
+    padding-block: 0;
+    line-height: 0;
+  }
+
+  .shell-collapsed .sidebar-brand-wordmark,
+  .shell-collapsed .nav-label,
+  .shell-collapsed .nav-group-label {
+    visibility: hidden;
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    .shell {
+      --sidebar-motion: 0.2s ease;
+      transition: grid-template-columns var(--sidebar-motion);
+    }
+
+    .sidebar-brand-row {
+      transition: height var(--sidebar-motion);
+    }
+
+    .sidebar-collapse-button {
+      transition: right var(--sidebar-motion);
+    }
+
+    .sidebar-brand-wordmark,
+    .nav-label {
+      transition: opacity var(--sidebar-motion), visibility var(--sidebar-motion);
+    }
+
+    .nav-link {
+      transition: var(--nav-hover), grid-template-rows var(--sidebar-motion), padding-left var(--sidebar-motion);
+    }
+
+    .nav-group-label {
+      transition: padding-block var(--sidebar-motion),
+        line-height var(--sidebar-motion), opacity var(--sidebar-motion), visibility var(--sidebar-motion);
+    }
+  }
 }
 
 .content {
@@ -613,15 +710,5 @@ html:has(.shell):has(.dialog-scrim, .sidebar-overlay.visible) {
     forced-color-adjust: none;
     background: var(--sidebar-bg);
     border-radius: var(--radius-sm);
-  }
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .shell {
-    transition: grid-template-columns 0.2s ease;
-  }
-
-  .sidebar {
-    transition: padding 0.2s ease;
   }
 }
