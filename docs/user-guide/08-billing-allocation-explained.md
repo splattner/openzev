@@ -99,7 +99,9 @@ amount Alice pays. Her VAT base covers the energy she consumed and the fee.
 
 ## Fixed-Fee Behavior
 
-OpenZEV applies fixed fees for each month that overlaps the billing period.
+For per-participant and shared [fees](07-tariff-configuration.md#fixed-fee-tariff),
+one day of overlap between membership, the billing period and the tariff version
+counts as a full month. Shared fees are split among eligible members.
 For yearly fees, the monthly amount is one twelfth of the annual price.
 Negative prices appear as credits.
 
@@ -125,9 +127,8 @@ community however many members it has.
 
 ### Shared Fees and Changing Membership
 
-A shared fee is divided **per month**, so the split follows membership as it
-changes. Each participant is charged only for the months they were a member,
-and each month's amount is collected exactly once.
+OpenZEV recalculates the split **each month** for each tariff version.
+If nobody is eligible, nobody pays that month's fee.
 
 **Example — CHF 60/month shared, billed January to March:**
 

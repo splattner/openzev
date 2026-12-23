@@ -614,8 +614,8 @@ exists only for these lines: `Tariff.clean` rejects it for a tariff.
 |---|---|---|---|
 | `energy` | kWh from timestamp allocation | `TariffPeriod.price_chf_per_kwh` (HT/NT aware) | `kWh` |
 | `percentage_of_energy` | kWh from timestamp allocation | `sum(grid ENERGY tariff prices at ts) × (TariffPeriod.percentage / 100)` (band resolved per timestamp, HT/NT aware like `energy`) | `kWh` |
-| `monthly_fee` | Number of billable months | `fixed_price_chf` | `month` |
-| `yearly_fee` | Number of billable months | `fixed_price_chf / 12` | `month` |
+| `monthly_fee` | Months with a billed day of membership (§4.6.1) | `fixed_price_chf` | `month` |
+| `yearly_fee` | Months with a billed day of membership (§4.6.1) | `fixed_price_chf / 12` | `month` |
 | `per_metering_point_monthly_fee` | Sum of metering-point-months | `fixed_price_chf` | `month` |
 | `per_metering_point_yearly_fee` | Sum of metering-point-months | `fixed_price_chf / 12` | `month` |
 | `shared_monthly_fee` | Number of charged months (see §4.6.3) | Derived: `fixed_price_chf` divided per month by that month's participant count (`split_key = equal`) or weight sum (`split_key = weight`) | `month` |
@@ -1010,30 +1010,31 @@ its fetched series price — including negative values, which pay the exporter
 
 Fixed fees are computed **after** all timestamp-level processing.  They apply to every tariff whose `billing_mode ∉ {energy, percentage_of_energy}`.
 
-#### 4.6.1 Billable months
+#### 4.6.1 Billable months and membership
 
-A **billable month** is any calendar month whose first-to-last day range intersects the overlap of `[period_start, period_end]` and `[tariff.valid_from, tariff.valid_to]`.
+For each tariff version, **billed days** are days covered by both the invoice
+period and that version. A **billable month** contains at least one billed day.
+All dates are inclusive. A missing `valid_to` leaves the end open.
 
-```
-overlap_start = max(period_start, tariff.valid_from)
-overlap_end   = min(period_end, tariff.valid_to or period_end)
-billable_months = count of calendar months touched by [overlap_start, overlap_end]
-```
+For plain monthly and yearly fees, `member_months` counts calendar months
+with at least one billed day of membership, regardless of readings or meter
+assignments. Each version counts separately, without daily proration.
 
-Example: `period_start = Jan 15`, `period_end = Feb 14`, `tariff valid_from = Jan 1` → touches January and February → `billable_months = 2`.
-
-Months are **not prorated**: touching any day in a month counts the full month.
+If billing starts on Jan 15, a participant who left on Jan 14 owes nothing
+for January. A participant whose last day was Jan 15 owes the full month.
 
 #### 4.6.2 Per-mode computation
 
 | Mode | quantity | unit_price |
 |---|---|---|
-| `monthly_fee` | `billable_months` | `fixed_price_chf` |
-| `yearly_fee` | `billable_months` | `fixed_price_chf / 12` |
+| `monthly_fee` | `member_months` | `fixed_price_chf` |
+| `yearly_fee` | `member_months` | `fixed_price_chf / 12` |
 | `per_metering_point_monthly_fee` | `metering_point_months` (see below) | `fixed_price_chf` |
 | `per_metering_point_yearly_fee` | `metering_point_months` (see below) | `fixed_price_chf / 12` |
 | `shared_monthly_fee` | `charged_months` (see §4.6.3) | derived — see §4.6.3 |
 | `shared_yearly_fee` | `charged_months` (see §4.6.3) | derived — see §4.6.3 |
+
+Omit a plain fee line when `member_months = 0`. Otherwise keep it even at CHF 0.00.
 
 **Metering-point-months:** for each billable calendar month in the tariff overlap, count the number of **distinct metering points** assigned to the participant during that month. A metering point counts for a month if:
 - It has an assignment to the participant overlapping that month.
@@ -1065,9 +1066,7 @@ line item at all — the same rule as the per-metering-point gate in §4.6.4.
 This covers a zero-weight member under `split_key = weight`, who previously
 received a bogus "`N Monate / CHF 0.00`" line, and equally a `SHARED_*` fee
 configured at `fixed_price_chf = 0` under *either* split key — both shapes
-bill nothing. The rule is scoped to the shared paths: a plain, non-shared fee
-with `fixed_price_chf = 0` still renders its CHF 0.00 line, because there the
-line's point is to show that the fee exists.
+bill nothing. Plain fees follow §4.6.2.
 
 **Both denominators are clamped to the same months as the numerator** — the
 overlap of the invoice period *and this tariff's own validity*, not the period
@@ -1090,9 +1089,9 @@ ELSE:
 total = 0
 charged_months = 0
 for each billable month M in the tariff overlap:
-    billed_from, billed_to = M clamped to [overlap_start, overlap_end]
+    billed_from, billed_to = first and last billed days of M (§4.6.1)
     N = participants of the ZEV whose validity overlaps [billed_from, billed_to]
-    if N == 0:                       # nobody to share it with
+    if denominator_for(M) is absent or zero:
         continue
     if this participant's validity does not overlap [billed_from, billed_to]:
         continue                     # not a member that month
@@ -1126,9 +1125,9 @@ from which invoices happen to exist.  Generating a single participant's invoice
 in isolation therefore yields the same share as a full ZEV run.
 
 **Reconciliation property.**  Across a full
-`generate_invoices_for_zev(zev, period_start, period_end)` run, each billed
-month's `monthly_amount` is recovered exactly once, regardless of how membership
-changed during the period — subject to the rounding shortfall below.
+`generate_invoices_for_zev(zev, period_start, period_end)` run, each version's
+`monthly_amount` is recovered once per month with a positive denominator,
+subject to the rounding below.
 
 **Rounding.**  Line totals are rounded half-up to the centime independently
 (§6), so a fee that does not divide evenly can miss the monthly amount by up to
@@ -1817,12 +1816,13 @@ exported       = 5 × 0.4 = 2.0 kWh  → credit = −2.0 × 0.08 = −0.16
 
 **Setup:**
 - Period: Jan 15 – Feb 14, 2026
+- Participant is a member throughout the period
 - Monthly service fee: 12.00 CHF/month (valid from Jan 1)
 - Annual platform fee: 120.00 CHF/year (valid from Jan 1)
 
 **Computation:**
 ```
-Billable months = 2 (touches January and February)
+member_months = 2 (January and February)
 
 Monthly fee:  2 × 12.00 = 24.00 CHF
 Annual fee:   2 × (120.00 / 12) = 2 × 10.00 = 20.00 CHF
@@ -2045,6 +2045,11 @@ One-off charges: bearers on the charge date, equal and weight split, per-share r
 treatments in each mode, survival across regeneration, the issued-invoice lock, the readiness step,
 and the charge API. Listed in [2026-10-variable-charges.md](2026-10-variable-charges.md#9-test-plan).
 
+### Backend (`invoices/test_fixed_fee_membership.py`)
+
+Monthly and yearly fees agree across preview, single and batch generation.
+Separate cases cover partial membership, zero prices, no overlap and version changes.
+
 ### Backend (`invoices/test_shared_fee.py`)
 
 | Test case | Validates |
@@ -2208,9 +2213,9 @@ Tariff overview rows sort within categories by name, actual unit (`kWh`, `month`
 - [x] Mid-period assignment transfers attribute every reading to the holder active at its timestamp (§4.1), and gap readings appear on no bill
 - [x] All eight billing modes produce correct quantities and totals per §4.4–4.6
 - [x] Producer credits are symmetric with consumer charges for local energy
-- [x] Fixed fees count billable months without proration (§4.6.1)
+- [x] Plain monthly and yearly fees count only months with at least one billed day of membership, without proration (§4.6.1)
 - [x] Shared fees divide by the participant count of each billed month, and charge only the months the participant was a member (§4.6.3)
-- [x] A full ZEV run recovers each shared-fee month exactly once, up to the documented rounding shortfall (§4.6.3)
+- [x] A full ZEV run recovers each version's shared fee once per month with a positive denominator, subject to rounding (§4.6.3)
 - [x] Rounding matches §5 for all output fields
 - [x] VAT treatment follows `zev.vat_mode` (§4.8). `not_registered` bills tariff prices verbatim with no VAT line, `registered` applies the active `VatRate` to the ZEV's supplies to the participant, and `inclusive` grosses the VAT-bearing lines by the active rate. The calculation uses the mode independently of `zev.vat_number`.
 - [x] Worked examples (§8) pass as automated tests

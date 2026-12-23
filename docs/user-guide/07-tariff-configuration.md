@@ -230,9 +230,8 @@ Re-importing is the normal yearly workflow, and it is safe to run twice:
 
 - Rows you have already imported come back as **Already imported** and are left
   alone. Nothing is rewritten.
-- A newer price arrives as **New version**. Your existing version is closed the
-  day before the new one starts, so the two never overlap and no period is
-  billed twice.
+- A newer price arrives as **New version**. If the existing version would
+  overlap, it ends the day before the new one starts.
 - **If you renamed a tariff after importing it**, the new version still lands in
   it. OpenZEV records which published price each tariff came from, so it
   recognises your renamed tariff as the same one; the row says *Will be added
@@ -725,11 +724,18 @@ This is useful when you want to set local energy prices as a fraction of the gri
 
 ### Fixed Fee Tariff
 
-Flat monthly or yearly charges (not energy-dependent).
+Fixed fees are independent of energy use. For **Monthly fee** and **Yearly fee**,
+OpenZEV charges a full month if the participant was a member on at least one
+day covered by both the invoice period and the tariff version. If no days
+overlap, the fee does not appear.
+
+At CHF 12 per month for January to March, a member who leaves on 15 January
+pays CHF 12. If the tariff starts on 16 January, they pay nothing.
 
 **Charge types:**
-- **Monthly fee** — CHF X per month, charged to *each* participant
-- **Yearly fee** — CHF X per year, charged to each participant (paid monthly as CHF X/12)
+
+- **Monthly fee** — CHF X per month per member
+- **Yearly fee** — CHF X per year per member, billed monthly at CHF X/12
 - **Per-metering-point fee** — CHF Y per active meter per month. A
   [community metering point](04-metering-points.md#shared-common-area-metering-points)
   is charged once and split across the community by allocation weight, instead
@@ -1030,10 +1036,13 @@ the original untouched. (Use **Schedule price change** instead when the prices o
 
 ### Which Version Gets Billed
 
-OpenZEV picks the version that was valid **on each individual reading's
-timestamp** — not the one valid at the end of the invoice period. So an invoice
-covering a price change is priced correctly on both sides of it: a January–March
-invoice uses the old price for January and the new one from February.
+For energy, OpenZEV picks the version in force **at the time of each reading**.
+If the price changes on 1 February, a January–March invoice uses the old price
+for January and the new one from February.
+
+For all fixed fees, OpenZEV counts months separately for each version.
+A mid-month price change can charge the same month twice, once at each price.
+Schedule fee changes for the first of a month to avoid this.
 
 ## Tariff Validation
 
@@ -1156,9 +1165,8 @@ When OpenZEV generates an invoice:
    - Multiply energy × price
 
 2. **Fixed fees:**
-   - Sum all applicable monthly fees by calendar month in period
-   - Apply yearly fees as monthly installments (price ÷ 12)
-   - Group by metering point type if per-point fees
+   - Count [months of membership](#fixed-fee-tariff) for per-participant fees
+   - Count assigned metering points and split shared costs for each billed month
 
 3. **Final invoice:**
    - Sum all line items
