@@ -58,18 +58,9 @@ else
   reader=(python manage.py run_metrics_server)
 fi
 
-if (( $# == 0 )); then
-  gunicorn config.wsgi:application --config /app/gunicorn.conf.py --bind 127.0.0.1:8000 &
-  if [[ ${RUN_CELERY_IN_APP:-0} == 1 ]]; then
-    celery -A config --quiet worker &
-  fi
-  set -- nginx -g 'daemon off;'
-fi
+(( $# == 0 )) || enabled "$METRICS_ENABLED" || exec "$@"
 
-enabled "$METRICS_ENABLED" || exec "$@"
-
-# Keep the same foreground service as the disabled case. A failed exporter
-# must not bring down the site. Forward shutdown to all remaining children.
+# Forward shutdown to all remaining children.
 shutdown() {
   trap '' TERM INT
   local pid
@@ -84,6 +75,37 @@ shutdown() {
 }
 trap shutdown EXIT
 trap 'exit 0' TERM INT
-"${reader[@]}" &
-"$@" &
-wait "$!"
+
+# Nothing waits for the exporter: its failure must not bring down the site.
+if enabled "$METRICS_ENABLED"; then
+  "${reader[@]}" &
+fi
+
+if (( $# )); then
+  "$@" &
+  wait "$!"
+  exit
+fi
+
+# The fullstack container needs every process below. When one stops, exit so
+# that the restart policy starts them all again. This includes the optional
+# worker: without it, emails and invoice batches would silently stay queued.
+declare -A needed
+start() {
+  "$@" &
+  needed[$!]=$1
+}
+start gunicorn config.wsgi:application --config /app/gunicorn.conf.py --bind 127.0.0.1:8000
+if [[ ${RUN_CELERY_IN_APP:-0} == 1 ]]; then
+  start celery -A config --quiet worker
+fi
+start nginx -g 'daemon off;'
+
+status=0
+wait -n -p stopped "${!needed[@]}" || status=$?
+echo "${needed[$stopped]} stopped with status $status. Stopping the container." >&2
+# The site is down. Do not let a long request or task delay the restart.
+remaining=$(jobs -p)
+{ sleep 10; kill -KILL $remaining; } 2>/dev/null &
+disown
+exit 1

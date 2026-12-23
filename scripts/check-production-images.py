@@ -117,6 +117,19 @@ def check_frontend_assets(name):
         assert status == expected and "immutable" not in headers.get("Cache-Control", ""), (name, path, status, dict(headers))
 
 
+def wait_for(container, path, status, timeout=60):
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            actual = request(container, path, referer=True)[0]
+        except (URLError, TimeoutError, ConnectionError):
+            actual = None
+        if actual == status:
+            return
+        assert time.monotonic() < deadline, f"{container} answered {actual}, not {status}:\n{logs(container)}"
+        time.sleep(0.5)
+
+
 def check_worker_logs(worker, key, parent, child, unrelated):
     rows = ecs_records(worker, [key])
     for task_id, expected in (
@@ -141,7 +154,7 @@ def check_worker_logs(worker, key, parent, child, unrelated):
 
 
 def check_truncated_response(proxy):
-    # Replace the stopped Gunicorn with a one-shot upstream. Send more than
+    # Stand in for the missing Gunicorn with a one-shot upstream. Send more than
     # nginx's buffer before closing short of the advertised Content-Length.
     docker("exec", "-d", proxy, "python", "-c", """
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -185,8 +198,7 @@ def stop_cleanly(name):
     assert docker("inspect", "-f", "{{.State.ExitCode}}", name) == "0", logs(name)
 
 
-def stop_child(name, argument):
-    docker("exec", name, "python", "-c", """
+STOP_CHILD = """
 import os, signal, sys, time
 from pathlib import Path
 
@@ -197,8 +209,26 @@ deadline = time.monotonic() + 30
 while Path(f"/proc/{pid}").exists():
     assert time.monotonic() < deadline, "Child did not stop"
     time.sleep(0.1)
-""", argument)
+"""
+
+
+def stop_exporter(name):
+    docker("exec", name, "python", "-c", STOP_CHILD, "run_metrics_server")
     assert request(name, "/api/v1/auth/token/")[0] == 405, logs(name)
+
+
+def check_required_process(name, argument, program):
+    # Even a clean exit must fail the container, or nothing would restart it.
+    # Detached, because the container can stop before the command returns.
+    docker("exec", "-d", name, "python", "-c", STOP_CHILD, argument)
+    assert docker("wait", name) == "1", logs(name)
+    assert f"{program} stopped with status 0. Stopping the container." in logs(name), logs(name)
+    docker("start", name)
+    wait_for(name, "/api/v1/auth/token/", 405)
+
+
+def address(name):
+    return docker("inspect", "-f", "{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}", name)
 
 
 def check_writer_startup():
@@ -307,7 +337,6 @@ def main():
                     "NUM_PROXIES": "1", "SECURE_SSL_REDIRECT": "True", "SECURE_HSTS_SECONDS": "31536000",
                     "LOG_FORMAT": "json", "SECRET_KEY": CANARY,
                     "GUNICORN_WORKERS": "1", "ALLOWED_HOSTS": "localhost,127.0.0.1",
-                    "GUNICORN_CMD_ARGS": "--pid=/tmp/smoke-gunicorn.pid",
                     "CACHE_URL": "redis://valkey:6379/1",
                     "CELERY_BROKER_URL": "redis://valkey:6379/0",
                 }
@@ -338,17 +367,10 @@ def main():
             docker("run", "-d", "--name", name, *options, image)
             cleanup.callback(docker, "rm", "-f", name)
             containers.append(name)
-            deadline = time.monotonic() + 90
-            while True:
-                try:
-                    status, _, _ = request(name, "/" if component == "frontend" else "/api/v1/auth/token/")
-                    if status in (200, 405):
-                        break
-                except (URLError, TimeoutError, ConnectionError):
-                    pass
-                if time.monotonic() >= deadline:
-                    raise AssertionError(f"{name} did not start:\n{logs(name)}")
-                time.sleep(0.2)
+            if component == "frontend":
+                wait_for(name, "/", 200, timeout=90)
+            else:
+                wait_for(name, "/api/v1/auth/token/", 405, timeout=90)
             assert docker("exec", name, "id", "-u") == "10001"
             assert docker("exec", name, "id", "-g") == "10001"
             immutable = "/app/config/settings.py" if component in ("backend", "fullstack") else "/usr/share/nginx/html/index.html"
@@ -452,23 +474,20 @@ def main():
             check_worker_logs(worker, key, *json.loads(ids.splitlines()[-1]))
 
         # Keep nginx running while its upstream fails; ordinary errors must remain visible.
-        backend = containers[0]
+        # The fullstack container stops with its Gunicorn, so run its nginx alone.
+        backend, fullstack, _, compose = containers
+        backend_address = address(backend)
         stop_cleanly(backend)
-        fullstack = containers[1]
-        docker("exec", fullstack, "sh", "-c", 'kill -TERM "$(cat /tmp/smoke-gunicorn.pid)"')
-        for proxy in (fullstack, containers[-1]):
-            deadline = time.monotonic() + 60
-            while True:
-                try:
-                    status = request(proxy, f"/api/v1/public/invoices/prefix/?s={CANARY}", referer=True)[0]
-                except (URLError, TimeoutError, ConnectionError):
-                    status = None
-                if status == 502:
-                    break
-                assert time.monotonic() < deadline, "Upstream did not stop."
-                time.sleep(0.5)
-            assert request(proxy, f"/api/v1/auth/token/?s={CANARY}", referer=True)[0] == 502
-        check_truncated_response(fullstack)
+        proxy = f"{prefix}-fullstack-proxy"
+        docker("run", "-d", "--name", proxy, "--network", network, "-p", "127.0.0.1::8080",
+               "openzev-smoke-fullstack", "nginx", "-g", "daemon off;")
+        cleanup.callback(docker, "rm", "-f", proxy)
+        containers.append(proxy)
+        wait_for(proxy, "/", 200)
+        for name in (proxy, compose):
+            wait_for(name, f"/api/v1/public/invoices/prefix/?s={CANARY}", 502)
+            assert request(name, f"/api/v1/auth/token/?s={CANARY}", referer=True)[0] == 502
+        check_truncated_response(proxy)
         for name in containers:
             access = [row for row in ecs_records(name, access_ids) if row["event"].get("action") == "access"]
             for key, target in access_ids.items():
@@ -482,18 +501,25 @@ def main():
                 assert any(row["http"]["response"]["status_code"] == 200
                            and row["openzev"]["completed"] and type(row["event"]["duration"]) is int
                            for row in nginx)
-            if name == fullstack:
+            if name == proxy:
                 incomplete = [row for row in nginx if not row["openzev"]["completed"]]
                 assert any(row["http"]["response"]["status_code"] == 200
                            and row["http"]["response"]["body"]["bytes"] == 131072
                            and row["log"]["level"] == "WARNING" for row in incomplete), incomplete
-            if name in (fullstack, containers[-1]):
+            if name in (proxy, compose):
                 assert any(row["http"]["response"]["status_code"] == 502
                            and row["log"]["level"] == "ERROR" for row in nginx)
                 assert not any(row["http"]["response"]["status_code"] == 405 for row in nginx)
 
+        # The backend returns with another address. The running nginx must follow it.
+        docker("start", backend)
+        wait_for(backend, "/api/v1/auth/token/", 405)
+        assert address(backend) != backend_address
+        wait_for(compose, "/api/v1/auth/token/", 405)
+
         # Reuse the fullstack SQLite database for the opt-in and bind checks.
-        docker("stop", fullstack)
+        check_required_process(fullstack, "config.wsgi:application", "gunicorn")
+        stop_cleanly(fullstack)
         name = f"{prefix}-metrics-fullstack"
         docker("run", "-d", "--name", name, *fullstack_options, "-e", "METRICS_ENABLED=1",
                "-e", "METRICS_PORT=9123", "-e", "METRICS_PATH=/ops/scrape", "-e", "RUN_CELERY_IN_APP=1",
@@ -501,8 +527,9 @@ def main():
         cleanup.callback(docker, "rm", "-f", name)
         check_metrics(network, name, 9123, "/ops/scrape")
         assert b"# HELP" not in request(name, "/ops/scrape")[2]
-        stop_child(name, "worker")
-        stop_child(name, "run_metrics_server")
+        stop_exporter(name)
+        check_required_process(name, "worker", "celery")
+        check_required_process(name, "config.wsgi:application", "gunicorn")
         stop_cleanly(name)
 
         # Occupy the configured port before starting the real web entry point.
@@ -514,9 +541,7 @@ def main():
         while "Cannot bind the metrics listener" not in logs(name):
             assert time.monotonic() < deadline, logs(name)
             time.sleep(0.25)
-        while request(name, "/api/v1/auth/token/")[0] != 405:
-            assert time.monotonic() < deadline, logs(name)
-            time.sleep(0.25)
+        wait_for(name, "/api/v1/auth/token/", 405)
         stop_cleanly(name)
 
         # The standalone exporter uses the production backend's PostgreSQL settings.

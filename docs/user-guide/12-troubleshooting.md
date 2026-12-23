@@ -16,7 +16,7 @@ docker compose logs
 | Symptom | Cause | Fix |
 | --- | --- | --- |
 | Port already in use | Another app on 8080 (dev stack: 5173, 8001, 5432, 6379) | `lsof -i :8080` and stop the conflicting process, or change the port mapping in the compose file |
-| App exits right after starting, log names `accounts.E0xx` or `SECRET_KEY` | A required production setting in `.env` (`backend/.env` when built from source) is missing or wrong | Fix the named setting — see [Production with Docker Compose](01-getting-started.md#2-configure-env) |
+| App keeps restarting, log names `accounts.E0xx` or `SECRET_KEY` | A required production setting in `.env` (`backend/.env` when built from source) is missing or wrong | Fix the named setting — see [Production with Docker Compose](01-getting-started.md#2-configure-env) |
 | Database connection error | PostgreSQL not running | `docker compose ps` to check db service |
 | "permission denied" | File permissions issue | `docker compose down && docker compose up -d` |
 
@@ -25,7 +25,8 @@ docker compose logs
 **Problem:** http://localhost:8080 doesn't load.
 
 **Checks:**
-1. Is the application container running? `docker compose ps`
+1. Is the application container running and `healthy`? `docker compose ps` — see
+   [Restarts and health](01-getting-started.md#restarts-and-health)
 2. Try restarting: `docker compose restart app`
 3. Check logs: `docker compose logs app`
 4. Port conflict? Is port 8080 in use? `lsof -i :8080`

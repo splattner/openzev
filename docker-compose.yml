@@ -1,7 +1,12 @@
 # Requires backend/.env (copied from backend/.env.production.example) — see docs/user-guide/01-getting-started.md ("Building from source").
 # For local development use docker-compose.dev.yml instead.
+# Every service restarts after a crash, a Docker restart or a host reboot, until
+# you stop it with `docker compose stop`. Backend and beat rely on this at startup:
+# they exit while the database is not ready or not yet migrated. A configuration
+# error repeats in `docker compose logs backend` until it is fixed.
 services:
   backend:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -18,8 +23,27 @@ services:
     depends_on:
       - db
       - valkey
+    # Ask Django for a public endpoint that reads the database.
+    # This only informs `docker compose ps`. Docker ignores it otherwise.
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import http.client, os
+          headers = {"Host": os.environ.get("ALLOWED_HOSTS", "localhost").split(",")[0], "X-Forwarded-Proto": "https"}
+          connection = http.client.HTTPConnection("127.0.0.1", 8000, timeout=8)
+          connection.request("GET", "/api/v1/auth/oauth/providers/", headers=headers)
+          raise SystemExit(connection.getresponse().status != 200)
+      interval: 1m
+      timeout: 10s
+      retries: 2
+      # Migrations run before the first answer.
+      start_period: 5m
 
   worker:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -35,8 +59,11 @@ services:
     depends_on:
       - backend
       - valkey
+    # Let a running invoice batch or backup finish. An idle worker stops at once.
+    stop_grace_period: 5m
 
   beat:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -50,10 +77,9 @@ services:
     depends_on:
       - backend
       - valkey
-    # Restart Beat if it starts before migrations create its scheduler tables.
-    restart: on-failure
 
   frontend:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: frontend/Dockerfile
@@ -67,6 +93,7 @@ services:
       - backend
 
   db:
+    restart: unless-stopped
     image: postgres:19-alpine
     environment:
       POSTGRES_DB: openzev
@@ -86,6 +113,7 @@ services:
       - postgres_data:/var/lib/postgresql/data
 
   valkey:
+    restart: unless-stopped
     image: valkey/valkey:9-alpine
 
 volumes:

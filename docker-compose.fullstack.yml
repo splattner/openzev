@@ -1,7 +1,12 @@
 # Single-container self-hosting stack. Requires backend/.env — see docs/user-guide/01-getting-started.md ("Building from source").
 # Publish nginx on loopback for a trusted local TLS proxy.
+# Every service restarts after a crash, a Docker restart or a host reboot, until
+# you stop it with `docker compose stop`. App and beat rely on this at startup:
+# they exit while the database is not ready or not yet migrated. A configuration
+# error repeats in `docker compose logs app` until it is fixed.
 services:
   app:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: Dockerfile.fullstack
@@ -23,8 +28,27 @@ services:
       - "127.0.0.1:8080:8080"
     volumes:
       - backend_media:/app/media
+    # Ask Django through nginx for a public endpoint that reads the database.
+    # This only informs `docker compose ps`. Docker ignores it otherwise.
+    healthcheck:
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import http.client, os
+          headers = {"Host": os.environ.get("ALLOWED_HOSTS", "localhost").split(",")[0], "X-Forwarded-Proto": "https"}
+          connection = http.client.HTTPConnection("127.0.0.1", 8080, timeout=8)
+          connection.request("GET", "/api/v1/auth/oauth/providers/", headers=headers)
+          raise SystemExit(connection.getresponse().status != 200)
+      interval: 1m
+      timeout: 10s
+      retries: 2
+      # Migrations run before the first answer.
+      start_period: 5m
 
   worker:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -40,8 +64,11 @@ services:
     depends_on:
       - app
       - valkey
+    # Let a running invoice batch or backup finish. An idle worker stops at once.
+    stop_grace_period: 5m
 
   beat:
+    restart: unless-stopped
     build:
       context: .
       dockerfile: backend/Dockerfile
@@ -55,10 +82,9 @@ services:
     depends_on:
       - app
       - valkey
-    # Restart Beat if it starts before migrations create its scheduler tables.
-    restart: on-failure
 
   db:
+    restart: unless-stopped
     image: postgres:19-alpine
     environment:
       POSTGRES_DB: openzev
@@ -73,6 +99,7 @@ services:
       - postgres_data:/var/lib/postgresql/data
 
   valkey:
+    restart: unless-stopped
     image: valkey/valkey:9-alpine
 
 volumes:

@@ -35,6 +35,10 @@ ARG NGINX_CONF=nginx.conf
 COPY docker/nginx-logging.conf /etc/nginx/openzev-logging.conf
 COPY docker/nginx-assets.conf /etc/nginx/openzev-assets.conf
 COPY frontend/$NGINX_CONF /etc/nginx/conf.d/default.conf
+# The base image's entrypoint fills in the DNS server from /etc/resolv.conf.
+# Only nginx.compose.conf includes the result.
+ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 NGINX_ENVSUBST_OUTPUT_DIR=/tmp
+COPY frontend/nginx.resolver.conf.template /etc/nginx/templates/resolver.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 # Run unprivileged: use a /tmp PID and writable nginx runtime directories.
 RUN sed -i '/^user[[:space:]]/d' /etc/nginx/nginx.conf \
