@@ -1,6 +1,7 @@
 import type { TariffPeriod, TariffSeries, TariffVersion } from '../../types/api'
 import { formatChfAmount } from '../../lib/numbers'
 import { kwhPricePrecision } from './rateLines'
+import { bandsForDisplay } from './recurrence'
 
 /** How a price moves from one version to the next. */
 export type PriceDelta = {
@@ -78,7 +79,7 @@ export function deltaSummary(
 ): string | null {
     const deltas = versionDeltas(series, from, to)
     const banded = series.billing_mode === 'energy' || series.billing_mode === 'percentage_of_energy'
-    const parts = banded ? to.periods.map((period) => deltas.bands.get(period.id) ?? null) : [deltas.version]
+    const parts = banded ? bandsForDisplay(to.periods).map((period) => deltas.bands.get(period.id) ?? null) : [deltas.version]
     if (parts.every((part) => part === null)) return null
     return parts.map((part) => (part ? formatDelta(part, points, true) : '\u00b10')).join(' / ')
 }

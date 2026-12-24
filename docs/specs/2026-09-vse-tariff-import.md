@@ -571,6 +571,7 @@ Three steps in one `FormModal` (`size="xl"`):
    imported. The filter resets to "All years" on every new preview. Column sorting
    stays within categories and retains candidate keys, ticks and edited billing modes.
    Price uses the lowest raw numeric band/fixed rate; unavailable prices stay last.
+   Bands follow the [tariff page's order](2026-03-tariffs-and-billing-engine.md#32-tariffperiod-price-bands-within-a-tariff).
 3. **Result** — created, skipped and failed, then Close. Created tariffs
    retain their apply-time dynamic-source warnings under the corresponding row.
 

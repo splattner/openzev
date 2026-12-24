@@ -8,6 +8,10 @@ import { act } from 'react'
 import type { TariffSeries, TariffVersion } from '../src/types/api'
 
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
+vi.mock('../src/lib/appSettings', async (importOriginal) => ({
+    ...await importOriginal<typeof import('../src/lib/appSettings')>(),
+    useAppSettings: () => ({ settings }),
+}))
 vi.mock('../src/lib/api/tariffs', () => ({ fetchDynamicTariffSources: vi.fn().mockResolvedValue([]) }))
 
 // The overview is Current, Upcoming and a folded History, with no totals (SPEC-2026-10-tariff-split-view §4).
@@ -154,6 +158,26 @@ describe('TariffVersionForm', () => {
         expect(onDirtyChange).toHaveBeenLastCalledWith(true)
         await act(async () => setInputValue(name, 'Grid'))
         expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+    })
+
+    it('lists the prices to change by season, says when each applies and submits them in that order', async () => {
+        const band = (months: string, price_chf_per_kwh: string) => ({ id: months, tariff: 'v', period_type: 'high' as const, price_chf_per_kwh, months, weekdays: '' })
+        const source: TariffVersion = { ...current, category: 'energy', billing_mode: 'energy', energy_type: 'grid', periods: [band('10,11,12', '0.3'), band('4,5,6', '0.2')] }
+        const onSubmitNewVersion = vi.fn()
+        const { container } = await renderWithProviders(createElement(TariffVersionForm, {
+            dialog: { kind: 'new-version', series: { ...series, category: 'energy', billing_mode: 'energy', energy_type: 'grid', versions: [source] }, source },
+            settings, isPending: false, onCancel: vi.fn(), onDirtyChange: vi.fn(),
+            onSubmitNewVersion, onSubmitDuplicate: vi.fn(), onSubmitRename: vi.fn(),
+        }), cleanups)
+        const rows = [...container.querySelectorAll('.tariff-version-price-row')]
+        expect(rows.map((row) => row.querySelector('.tariff-band-name')?.textContent)).toEqual([
+            expect.stringContaining('monthsShort.apr'), expect.stringContaining('monthsShort.oct'),
+        ])
+        await act(async () => setInputValue(rows[0].querySelector('input')!, '0.21'))
+        await act(async () => container.querySelector('form')!.requestSubmit())
+        expect(onSubmitNewVersion.mock.lastCall![1].periods).toMatchObject([
+            { months: '4,5,6', price_chf_per_kwh: '0.21' }, { months: '10,11,12', price_chf_per_kwh: '0.3' },
+        ])
     })
 
     it('puts the cursor in the first field and locks the fields while saving', async () => {

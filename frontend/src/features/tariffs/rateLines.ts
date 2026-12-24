@@ -1,6 +1,6 @@
 import type { TariffPeriod, TariffSeries, TariffVersion } from '../../types/api'
 import { bandName, bandWindow } from './bands'
-import { formatSeason, formatWeekdays } from './recurrence'
+import { bandsForDisplay, formatSeason, formatWeekdays, type BandSchedule } from './recurrence'
 import type { Translate } from '../../lib/translate'
 import { formatChf, formatChfAmount } from '../../lib/numbers'
 
@@ -64,11 +64,13 @@ export function kwhPriceLabel(price: string | null | undefined, t: RateLineTrans
     return price ? t('pages.tariffs.pricePerKwh', { price: formatChf(Number(price), kwhPricePrecision) }) : '—'
 }
 
-export function bandPriceFigures(periods: readonly Pick<TariffPeriod, 'price_chf_per_kwh'>[]): string[] {
-    return periods.map(({ price_chf_per_kwh: price }) => price ? formatChfAmount(Number(price), kwhPricePrecision) : '—')
+type PricedBand = BandSchedule & Pick<TariffPeriod, 'price_chf_per_kwh'>
+
+export function bandPriceFigures(periods: readonly PricedBand[]): string[] {
+    return bandsForDisplay(periods).map(({ price_chf_per_kwh: price }) => price ? formatChfAmount(Number(price), kwhPricePrecision) : '—')
 }
 
-export function formatBandPrices(periods: readonly Pick<TariffPeriod, 'price_chf_per_kwh'>[], t: RateLineTranslate): string {
+export function formatBandPrices(periods: readonly PricedBand[], t: RateLineTranslate): string {
     if (!periods.length) return t('pages.tariffs.noPeriods')
     const prices = bandPriceFigures(periods)
     const firstPricedBand = prices.findIndex(price => price !== '—')
@@ -82,7 +84,7 @@ export function formatBandPrices(periods: readonly Pick<TariffPeriod, 'price_chf
  * every hour the others leave open, so it reads `Low (NT) all other hours`;
  * an unnamed time band is called "all other hours" outright. */
 export function formatBandApplies(
-    period: TariffVersion['periods'][number],
+    period: BandSchedule & Pick<TariffPeriod, 'label'>,
     t: RateLineTranslate,
     dayNames: string[],
     monthNames: string[],
@@ -110,7 +112,7 @@ export function formatBandApplies(
  * use the same helpers as the list, so they read alike and never as raw
  * `07:00:00` / `0,1,2,3,4`. */
 export function formatBandSchedule(
-    period: Pick<TariffVersion['periods'][number], 'period_type' | 'time_from' | 'time_to' | 'weekdays' | 'months'>,
+    period: BandSchedule,
     t: RateLineTranslate,
     dayNames: string[],
     monthNames: string[],
@@ -163,7 +165,7 @@ export function buildRateLines(
     if (series.billing_mode === 'energy' || series.billing_mode === 'percentage_of_energy') {
         if (!version.periods.length) return [{ applies: t('pages.tariffs.noPeriods'), price: '', unit: '' }]
         const base = version.percentage_base_summary?.price_chf_per_kwh
-        return version.periods.map((period) => {
+        return bandsForDisplay(version.periods).map((period) => {
             const applies = formatBandApplies(period, t, dayNames, monthNames)
             if (series.billing_mode === 'energy') {
                 return {

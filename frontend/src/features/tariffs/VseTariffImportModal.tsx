@@ -16,7 +16,7 @@ import { useToast } from '../../lib/toast'
 import { invalidateTariffQueries } from './invalidate'
 import { VseComparison } from './VseComparison'
 import { bandName } from './bands'
-import { MONTH_KEYS, formatSeason } from './recurrence'
+import { MONTH_KEYS, bandsForDisplay, formatSeason } from './recurrence'
 import {
     candidateYears,
     defaultBillingModes,
@@ -536,7 +536,7 @@ function CandidatePrice({ candidate }: { candidate: VseTariffCandidate }) {
     }
     return (
         <span>
-            {candidate.periods.map((period, index) => {
+            {bandsForDisplay(candidate.periods).map((period, index) => {
                 const season = formatSeason(period.months, monthNames)
                 return (
                     <span key={`${period.period_type}-${period.time_from}-${index}`} className="vse-import-rate">

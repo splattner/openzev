@@ -258,8 +258,13 @@ the same row on every database. `id` keeps the order total, which
 `testing/test_pagination_ordering.py` enforces for every model (its helper
 reads through `OrderBy` expressions to the column they sort on).
 
-The frontend sorts again for display, by season first
-(`features/tariffs/recurrence.ts`, `seasonSortKey`).
+`bandsForDisplay` (`features/tariffs/recurrence.ts`) sorts a copy for every
+band list on the tariff page, its forms and the import preview: year-round
+first, then by the season's first month (`seasonSortKey`, so Apr–Sep precedes
+Oct–Mar), `months`, type (`flat`, `high`, `low`, `band`), `time_from`, `time_to`
+(missing times first) and `weekdays`. Price history and coverage use the API
+order. The price-change and duplicate forms submit the sorted order, which their
+"Band N" errors count in; the create form keeps each draft's submitted index.
 
 **Period matching rules** (evaluated per-timestamp, `tariffs.periods.resolve_band`, which `tariffs.pricing.price_at` prices a static tariff with; `TariffResolver` memoises the result per tariff and per wall-clock month, weekday and time of day, the only inputs the rule reads; `TariffResolver.rates` likewise keeps every rate an energy type is priced at — per set of tariffs in force and that band key, or per instant once a dynamic tariff takes part).
 Months, weekdays and hours describe the **Swiss wall clock**: `resolve_band`
@@ -497,7 +502,7 @@ field, two catch-alls sharing month and weekday rejected, disjoint seasons or
 weekdays accepted, the catch-all editable, clearing a window into a second
 catch-all rejected); and the "all other hours" label/recurrence in de and en,
 all languages carrying `tariff_other_hours`, and an unlabelled `band` named once.
-Frontend: `frontend/tests/tariff-band-coverage.test.ts` (16) covers catch-all
+Frontend: `frontend/tests/tariff-band-coverage.test.ts` (20) covers catch-all
 coverage, weekday-restricted catch-alls and catch-all overlaps;
 `frontend/tests/tariff-rate-lines.test.ts` covers "all other hours" in the
 rate lines.
@@ -540,9 +545,14 @@ month; the unpriced-hour fallback staying inside its own season; weekday and mon
 restrictions applying together; and the write-time validation of both masks.
 `backend/tariffs/test_versioning.py` covers a new version keeping each band in its
 own season. `backend/invoices/test_contract_context.py::ContractPdfSeasonalTariffTests`
-(3) covers the contract rows. Frontend: `frontend/tests/tariff-recurrence.test.ts` (19)
+(4) covers the contract rows. Frontend: `frontend/tests/tariff-recurrence.test.ts` (22)
 covers parsing, naming, display ordering, the toggle group's blank-means-all and
 refuse-empty rules, and the chart stepping between seasons.
+Display order: `frontend/tests/tariff-rate-lines.test.ts` (prices, changes and
+ties), `tariff-draft-bands.test.ts` (errors and actions follow their draft),
+`tariff-overview-list.test.ts` (price-change form) and
+`import-warning-modals.test.ts` (import preview).
+`tariff-price-history.test.ts` checks that the grid reference keeps the API order.
 
 ### 3.2a Importing bands from a grid operator's publication
 

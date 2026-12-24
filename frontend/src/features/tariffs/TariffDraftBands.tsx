@@ -7,7 +7,7 @@ import { useTranslation } from 'react-i18next'
 import { IconActionButton } from '../../components/IconActionButton'
 import type { ItemFieldErrors } from '../../lib/api/errors'
 import { bandName } from './bands'
-import { MONTH_KEYS, WEEKDAY_KEYS } from './recurrence'
+import { MONTH_KEYS, WEEKDAY_KEYS, bandsForDisplay } from './recurrence'
 import { formatBandSchedule, kwhPriceLabel } from './rateLines'
 import type { BandSeed } from './bandCoverage'
 import { TariffBandCoverage } from './TariffBandCoverage'
@@ -69,6 +69,8 @@ export function TariffDraftBands({
 
   const monthNames = MONTH_KEYS.map((key) => t(`pages.tariffs.monthsShort.${key}` as Parameters<typeof t>[0]))
   const dayNames = WEEKDAY_KEYS.map((key) => t(`pages.tariffs.weekdaysShort.${key}` as Parameters<typeof t>[0]))
+  // Keep the submitted index for edits, removals and server errors.
+  const rows = bandsForDisplay(bands.map((band, index) => ({ ...band, index })))
 
   function open(next: number | 'new' | null, from?: BandSeed) {
     setEditing(next)
@@ -121,7 +123,7 @@ export function TariffDraftBands({
       <fieldset className="tariff-pane-fieldset" disabled={disabled}>
         {bands.length > 0 && (
           <div className="tariff-period-list">
-            {bands.map((band, index) => {
+            {rows.map(({ index, ...band }) => {
               if (editing === index) return editor(band, index)
               const messages = rowErrors(index)
               const name = bandName(band, t(`pages.tariffs.periodTypes.${band.period_type}` as Parameters<typeof t>[0]))
