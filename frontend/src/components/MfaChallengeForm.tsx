@@ -1,5 +1,5 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { Link, useNavigate } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { submitMfaChallenge } from '../lib/api/auth'
 import { requestFailureMessage } from '../lib/api/errors'
@@ -60,6 +60,7 @@ export function MfaChallengeForm({ challenge, prompt, className, children }: {
             <button className="button button-primary" type="submit" disabled={loading}>
                 {loading ? t('common.loading') : t('auth.submit')}
             </button>
+            <Link to="/login" replace className="button button-ghost">{t('auth.oauth.backToLogin')}</Link>
         </form>
     )
 }

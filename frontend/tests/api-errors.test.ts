@@ -48,6 +48,20 @@ it.each([
     expect(formatApiError(error)).toBe(message)
 })
 
+it.each([
+    ['en', 'can’t be checked', 'recovery code', 'start the setup again'],
+    ['de', 'nicht geprüft werden', 'Wiederherstellungscode', 'beginnen Sie die Einrichtung neu'],
+    ['fr', 'ne peuvent pas être vérifiés', 'code de récupération', 'recommencez la configuration'],
+    ['it', 'non è possibile verificare', 'codice di recupero', 'ricomincia la configurazione'],
+])('explains an authenticator the server cannot check in %s', async (language, problem, signIn, setup) => {
+    await i18n.changeLanguage(language)
+    for (const [code, guidance] of [['totp_unavailable', signIn], ['totp_setup_unavailable', setup]]) {
+        const message = requestFailureMessage(failed({ code, detail: 'Cannot be checked.' }), i18n.t)
+        expect(message).toContain(problem)
+        expect(message).toContain(guidance)
+    }
+})
+
 it('translates credential and registration failures ahead of the English detail', async () => {
     await i18n.changeLanguage('de')
     expect(formatApiError(failed({ code: 'invalid_credentials', detail: 'No active account.' })))
