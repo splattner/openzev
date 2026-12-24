@@ -46,3 +46,59 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end -}}
 {{- end -}}
 {{- end -}}
+
+{{- /* One secret variable, from a Kubernetes Secret when one is named and otherwise inline.
+Takes a dict: name, secret (the existingSecret values) and value. */}}
+{{- define "openzev.secretEnv" -}}
+- name: {{ .name }}
+  {{- if .secret.name }}
+  valueFrom:
+    secretKeyRef:
+      name: {{ .secret.name }}
+      key: {{ .secret.key }}
+  {{- else }}
+  value: {{ .value | quote }}
+  {{- end }}
+{{- end -}}
+
+{{- /* What every Django process needs to start: backend, worker, beat and the metrics exporter. */}}
+{{- define "openzev.connectionEnv" -}}
+{{ include "openzev.secretEnv" (dict "name" "SECRET_KEY" "secret" .Values.secretKey.existingSecret "value" .Values.secretKey.value) }}
+{{ include "openzev.secretEnv" (dict "name" "DATABASE_URL" "secret" .Values.database.existingSecret "value" .Values.database.url) }}
+- name: CELERY_BROKER_URL
+  value: {{ .Values.redis.url | default .Values.valkey.url | quote }}
+- name: DEBUG
+  value: {{ .Values.debug | quote }}
+{{- end -}}
+
+{{- /* What the backend and the worker share. MFA_ENCRYPTION_KEYS stays with the backend. */}}
+{{- define "openzev.applicationEnv" -}}
+{{ include "openzev.connectionEnv" . }}
+- name: CACHE_URL
+  value: {{ .Values.redis.cacheUrl | default .Values.valkey.cacheUrl | quote }}
+{{- if or .Values.backupEncryptionKeys.existingSecret.name .Values.backupEncryptionKeys.value }}
+{{ include "openzev.secretEnv" (dict "name" "BACKUP_ENCRYPTION_KEYS" "secret" .Values.backupEncryptionKeys.existingSecret "value" .Values.backupEncryptionKeys.value) }}
+{{- end }}
+{{- if or .Values.integrationEncryptionKeys.existingSecret.name .Values.integrationEncryptionKeys.value }}
+{{ include "openzev.secretEnv" (dict "name" "INTEGRATION_ENCRYPTION_KEYS" "secret" .Values.integrationEncryptionKeys.existingSecret "value" .Values.integrationEncryptionKeys.value) }}
+{{- end }}
+- name: EMAIL_BACKEND
+  value: {{ .Values.email.backend | quote }}
+- name: EMAIL_HOST
+  value: {{ .Values.email.host | quote }}
+- name: EMAIL_PORT
+  value: {{ .Values.email.port | quote }}
+- name: EMAIL_USE_TLS
+  value: {{ .Values.email.useTls | quote }}
+- name: EMAIL_HOST_USER
+  value: {{ .Values.email.hostUser | quote }}
+- name: DEFAULT_FROM_EMAIL
+  value: {{ .Values.email.defaultFromEmail | quote }}
+{{ include "openzev.secretEnv" (dict "name" "EMAIL_HOST_PASSWORD" "secret" .Values.email.existingSecret "value" "") }}
+- name: FRONTEND_URL
+  value: {{ .Values.frontendUrl | quote }}
+{{- if .Values.backend.allowedHosts }}
+- name: ALLOWED_HOSTS
+  value: {{ .Values.backend.allowedHosts | quote }}
+{{- end }}
+{{- end -}}
