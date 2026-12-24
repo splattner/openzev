@@ -1339,7 +1339,7 @@ for validation, monthly results and withheld comparisons.
 
 | Method | URL | Permission | Query params |
 |---|---|---|---|
-| `GET` | `/readings/data-quality-status/` | `IsAuthenticated` | `date_from` (default: 30 days ago), `date_to` (default: yesterday, or `date_from` if that is later — today's readings arrive with the next import), `zev_id` (optional) |
+| `GET` | `/readings/data-quality-status/` | `IsAuthenticated` | `date_from` (default: 30 days ago), `date_to` (default: yesterday, or `date_from` if that is later — today's readings arrive with the next import), `zev_id`, `metering_point` (both optional) |
 
 **Response:**
 
@@ -1354,14 +1354,22 @@ for validation, monthly results and withheld comparisons.
       "participant_name": "Alice Muster",
       "has_period_assignment": true,
       "severity": "yellow",
-      "data_completeness": 85,
-      "days_with_data": 26,
+      "data_completeness": 83,
+      "days_with_data": 28,
+      "partial_days": 2,
       "total_days": 31,
       "gaps": [
         {
+          "kind": "missing",
           "start_date": "2026-01-15",
           "end_date": "2026-01-17",
           "duration_days": 3
+        },
+        {
+          "kind": "partial",
+          "start_date": "2026-01-18",
+          "end_date": "2026-01-19",
+          "duration_days": 2
         }
       ],
       "unassigned_days": 0,
@@ -1378,12 +1386,24 @@ managers/viewers and admins retain quality reads there.
 
 **Gap detection algorithm:**
 
-1. Enumerate all calendar days in `[date_from, date_to]`.
-2. Query readings for each metering point; extract unique days with data.
-3. Compute `missing_days = all_days - days_with_data`.
-4. Group consecutive missing days into gap spans with `start_date`, `end_date`,
-   `duration_days`.
-5. Compute `data_completeness = floor(100 × days_with_data / total_days)`.
+1. Check every Swiss civil date in `[date_from, date_to]` regardless of assignment.
+   Only accepted `MeterReading` rows count, including zero energy. A day with no
+   rows is `missing`.
+2. `metering.coverage.reading_days` checks the stored resolution. Expect
+   `day_length(day)` divided by 15 minutes or one hour (92/96/100 or 23/24/25
+   on Swiss clock changes and normal days), or one reading for `daily`.
+   A mixed or unknown resolution makes the day `partial`. Never infer the
+   interval from timestamps, including 24 hourly values labelled `15min`.
+3. Count distinct instants. A single series can alternate directions with the
+   sign of the CSV value. If any instant has both directions, check IN and OUT
+   separately for the day, using the smaller row count (the key is unique by
+   point, instant and direction). A shortfall makes the day `partial`. A wholly
+   absent direction alone causes no warning.
+   The check measures counts, without validating alignment to a time grid.
+4. Combine consecutive dates of the same gap `kind` into ascending ranges
+   with inclusive `start_date`, `end_date` and `duration_days`.
+5. `days_with_data` includes partial days. `partial_days` counts those days once
+   per meter. `data_completeness = floor(100 × (days_with_data − partial_days) / total_days)`.
 
 **Severity thresholds:**
 
@@ -1398,15 +1418,18 @@ overlapping assignment windows are surfaced by the amber row warnings below,
 not by the severity cell: a fully-complete meter with no holder is still
 `green` on completeness while its warning says its readings are unbilled.
 
+The filter cards show the percentage thresholds beneath the meter counts.
 Severity labels use `badge-success` for `green`, `badge-warning badge-quiet` for
-`yellow` and `badge-danger` for `red` ("Missing" / "Fehlend"); see SPEC-2026-08 §15.
+`yellow` ("Some gaps") and `badge-danger` for `red` ("Major gaps" / "Grosse Lücken"); see SPEC-2026-08 §15.
 
-**Reading aggregation:** the readings of all requested metering points are
-read in one grouped query — `(metering_point_id, Swiss civil day) -> count`,
-days bucketed in the database with `TruncDate(tzinfo=business_tz())` (ADR
-0026) — so the query count does not grow with the number of meters or the
-length of the period. Tests: `test_readings_are_read_in_one_query_regardless_of_meter_count`,
-`test_readings_are_bucketed_by_swiss_civil_day`.
+**Reading aggregation:** one query per nonempty set of scoped meters for
+the entire span, also used by invoice readiness and the period overview.
+PostgreSQL uses a lateral aggregate over each point’s indexed half-open time
+range between consecutive Swiss midnights. Other databases group using
+`TruncDate(tzinfo=business_tz())` (ADR 0026). Each populated meter-day yields
+row, distinct timestamp and IN counts plus minimum and maximum resolution.
+Tests: `test_readings_are_read_in_one_query_regardless_of_meter_count`,
+`test_readings_are_bucketed_by_swiss_civil_day` and `ReadingDaysTests`.
 
 **Participant resolution:** the displayed holder is the assignment with the
 latest `valid_from` among those overlapping the reviewed period — the most
@@ -1455,11 +1478,11 @@ resolution, with a selected management community and `zev_id`.
 `ScopeGuard` handles community loading, failures and empty scope before the
 tab controls and content. An empty filtered result links permitted readers
 to `/metering/points`; only admins and managers can add points. Points without
-readings appear as Missing.
+readings appear under Major gaps.
 
 The Status header sorts worst severity first (red, yellow, green) on its first click.
 
-The Missing Days header sorts by the sum of `gaps[].duration_days` (zero for
+The Data gaps header sorts by the sum of `gaps[].duration_days` (zero for
 no gaps), descending on the first click. `frontend/tests/metering-default-selection.test.ts`
 covers total days versus gap count and points without gaps.
 
@@ -1467,19 +1490,19 @@ Import previews and skipped-row details provide raw-value header sorting. Retain
 
 Frontend raw daily totals support header sorting over the complete loaded period before pagination (date, numeric import/export and reading count); expanded day identity is retained. The fixed hour/minute grid and server-paginated held-reading stream keep their chronological layout. Raw days, held readings and correction history use the shared paging controls. Sorting and paging are specified in [management-page design §7.2](2026-04-frontend-management-page-design.md#72-information-architecture-rules).
 
-**Gap details:** the Missing Days column shows **Complete** for points without
+**Gap details:** the Data gaps column shows **Complete** for points without
 gaps and, for every point with gaps (including a single range), a button whose
-text is the pluralized total of `duration_days` (`gapDays`, e.g. "7 days") and
-whose accessible name adds the meter (`showGapsFor`, e.g. "7 days, show gaps
-for CH-…"). `frontend/src/features/meteringPoints/MeteringGapsModal.tsx` opens a
-`FormModal` (size `xs`) titled **Missing Days**, with the dialog's focus trap,
+text lists nonzero missing and partial day counts separately
+(`meteringGapDays`). Its accessible name adds the meter (`showGapsFor`).
+**Complete days** displays `data_completeness` as a percentage. `frontend/src/features/meteringPoints/MeteringGapsModal.tsx` opens a
+`FormModal` (size `xs`) titled **Data gaps**, with the dialog's focus trap,
 Escape handling, labelled close button and focus return to the button that
 opened it. It has no list beside it, so SPEC-2026-10-ui-patterns §5 rule C
 makes it a dialog (not a pane or an inline section), which keeps the modal
 interaction the former Mantine `Drawer` had. It displays the meter
 ID, the period's holder (`participant_name`), the selected period, and the first three
 `mp.gaps` ranges with localized dates (`formatShortDate`) and pluralized
-`duration_days`. A pluralized **And N more gaps** toggle reveals all remaining
+`duration_days` labelled by kind. The **N more gaps** toggle reveals all remaining
 ranges and can collapse them again. The dialog reads the existing quality
 payload; it makes no API request. Selection is resolved by ID against the
 current payload and cleared as soon as it no longer resolves: on tab,
@@ -1490,9 +1513,8 @@ it resets on a different point and on close and reopen.
 **Go to imports** clears selection and navigates to `/metering/imports` via
 `updateParams`, removing legacy `tab` while retaining period, meter, severity,
 other query parameters and hash. It links to the shared import history; upload permissions
-remain in `ImportsContent`. The guidance (`importGapsHint`, or
-`importGapsHintViewer` without `canWriteSelectedCommunity`) explains that files
-may cover multiple meters; no per-meter import or manual-entry action is offered.
+remain in `ImportsContent`. Writers see `importGapsHint`. Viewers see
+`importGapsHintViewer` asking them to contact a manager.
 
 **URL period state:** `MeteringChartPage` uses `useBillingPeriodParams` for its period
 from canonical `?period_start` + `?period_end` parameters. Legacy metering
@@ -1914,8 +1936,9 @@ interface MeteringPointDataQuality {
   severity: DataQualitySeverity
   data_completeness: number
   days_with_data: number
+  partial_days: number
   total_days: number
-  gaps: Array<{ start_date: string; end_date: string; duration_days: number }>
+  gaps: Array<{ kind: 'missing' | 'partial'; start_date: string; end_date: string; duration_days: number }>
   unassigned_days: number
   unassigned_readings: number
   assignment_overlap: boolean
@@ -2107,6 +2130,7 @@ preview or quarantine dashboard.
 | `DashboardAggregationRegressionTests` | §5.4: one row per timestamp combines both directions; explicit zero readings still create buckets; production-only timestamps do not create participant timeline buckets |
 | `QualityVisibilityTests` (`metering/test_quality_visibility.py`) | §5.3/§5.3.1: detail rows carry the stored `condition` while the summary shape and totals stay unchanged; held observations list with provenance, accepted/held coexistence and zero-vs-missing accepted values; filters including Swiss midnight/DST boundaries, invalid-filter 400s, deterministic 50-row pagination, read-only methods (405), participant 403, positive admin/manager/viewer reads, viewer/participant relationship isolation including direct retrieval, and effective page-size metadata under a changed pagination setting |
 | `OutOfOrderPositionTests` (`metering/test_import_sdatch_strict.py`) | §4.2: the self-authored `test_fixtures/sdatch/e66_out_of_order_positions.xml` lists `Position 2` before `Position 1`; each value and condition stays on its own interval (00:15 and 00:00) |
+| `metering/test_coverage.py` | `ReadingCoverageTests` (5) cover Swiss clock changes, mixed and legacy intervals, extra readings, signed series and separate streams. |
 | `DataQualityStatusTests` | §5.5: owner sees gaps and severity; participant sees own meters; default range is the 30 days ending yesterday, and a lone `date_from` of today still yields a one-day window; fully assigned readings report no unassigned; holder-less meter flags every reading; assignment-gap readings flagged unassigned; overlapping windows flag only the corrupt meter (others still report) |
 
 ### Backend (`metering/test_disabled_zev.py`)
@@ -2272,7 +2296,7 @@ both streams stay locked until the transaction commits.
   headings use the membership’s community name when no community record is loaded.
 - Data quality severity indicators and gap display. Unit coverage in
   `frontend/tests/metering-default-selection.test.ts` exercises the real page's
-  selection reconciliation: updated payloads refresh the open dialog; removing
+  partial day labels and selection reconciliation: updated payloads refresh the open dialog; removing
   the point or filling its gaps closes it permanently until selected again;
   tab, community, period, meter and severity changes close it without reopening
   when the previous context returns. These tests run in CI via `test:unit`.

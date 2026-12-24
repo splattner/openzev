@@ -823,6 +823,14 @@ class TestDataGaps:
         assert point["completeness_pct"] == 0
         assert point["missing_days"] == 5
 
+        MeterReading.objects.create(metering_point=mp, timestamp=datetime(2026, 1, 5, 12, tzinfo=timezone.utc),
+                                     energy_kwh=1, resolution=ReadingResolution.HOURLY)
+        point, = _structured(call_tool(owner_mcp_client, "data_gaps", {
+            "zev_id": str(zev.id), "date_from": "2026-01-01", "date_to": "2026-01-05",
+        }))["metering_points"]
+        assert (point["missing_days"], point["partial_days"]) == (4, 1)
+        assert [gap["kind"] for gap in point["gaps"]] == ["missing", "partial"]
+
     def test_only_incomplete_false_still_lists_a_complete_point(self, owner_mcp_client, owner_user):
         zev = ZevFactory(owner=owner_user)
         MeteringPointFactory(zev=zev)

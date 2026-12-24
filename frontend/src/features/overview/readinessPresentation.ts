@@ -1,4 +1,5 @@
 import type { TFunction } from 'i18next'
+import { meteringGapDays } from '../../lib/meteringLabels'
 import type { AttentionItem, ReadinessStep } from '../../types/api'
 
 /** Maps a next_action back to the steps that can own it, in step order (for their open link). */
@@ -20,8 +21,8 @@ export function stepDetailText(step: ReadinessStep, t: TFunction, format = (date
         case 'metering': {
             if (step.status !== 'warn') return null
             const points = d('meteringWarn', { count: step.count })
-            const days = step.detail_data?.missing_days
-            return days == null ? points : `${points} · ${t('pages.invoices.metering.missingDays', { count: days })}`
+            const days = meteringGapDays(t, step.detail_data?.missing_days, step.detail_data?.partial_days)
+            return days ? `${points} · ${days}` : points
         }
         case 'assignments':
             if (step.status !== 'warn') return null
@@ -135,13 +136,13 @@ export function stepBreakdown(step: ReadinessStep, t: TFunction, format: (date: 
     }
     switch (step.key) {
         case 'metering': {
-            const rows = (data.meters ?? []).filter(meter => meter.meter_id?.trim()).map(({ meter_id, missing_days, from, to }) => {
-                // Readings can exist between the first and last missing days.
+            const rows = (data.meters ?? []).filter(meter => meter.meter_id?.trim()).map(({ meter_id, missing_days, partial_days, from, to }) => {
+                // Days between the first and last gaps can be complete.
                 const dates = !from || !to ? [] : from === to ? [format(from)] : [
-                    t('pages.overview.cards.firstMissingDay', { date: format(from) }),
-                    t('pages.overview.cards.lastMissingDay', { date: format(to) }),
+                    t('pages.overview.cards.firstGapDay', { date: format(from) }),
+                    t('pages.overview.cards.lastGapDay', { date: format(to) }),
                 ]
-                const days = missing_days > 0 ? t('pages.invoices.metering.missingDays', { count: missing_days }) : undefined
+                const days = meteringGapDays(t, missing_days, partial_days) || undefined
                 return { label: meter_id, days, dates }
             })
             return preview(t('pages.overview.cards.missingReadings'), rows, 'pages.overview.cards.moreMeters', data.more_meters)

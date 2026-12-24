@@ -9,18 +9,19 @@ async function qualityApi(page: Page, state: ApiState, gapCount = 5) {
     const params = new URL(route.request().url()).searchParams
     const scope = params.get('zev_id') ?? '42'
     const points = [{
-      id: `mp${scope}`, meter_id: `CH-GAPS-${scope}`, participant_name: 'Historical Holder',
-      severity: 'yellow', data_completeness: 77.4, days_with_data: 24, total_days: 31,
+      id: `mp${scope}`, meter_id: `CH-GAPS-${scope}`, participant_name: 'Historical Holder', has_period_assignment: true,
+      severity: 'yellow', data_completeness: gapCount === 1 ? 96 : 77,
+      days_with_data: gapCount === 1 ? 30 : 26, partial_days: gapCount === 1 ? 0 : 2, total_days: 31,
       gaps: [
-        { start_date: '2026-10-02', end_date: '2026-10-02', duration_days: 1 },
-        { start_date: '2026-10-04', end_date: '2026-10-05', duration_days: 2 },
-        { start_date: '2026-10-07', end_date: '2026-10-07', duration_days: 1 },
-        { start_date: '2026-10-09', end_date: '2026-10-09', duration_days: 1 },
-        { start_date: '2026-10-11', end_date: '2026-10-12', duration_days: 2 },
+        { start_date: '2026-10-02', end_date: '2026-10-02', duration_days: 1, kind: 'missing' },
+        { start_date: '2026-10-04', end_date: '2026-10-05', duration_days: 2, kind: 'partial' },
+        { start_date: '2026-10-07', end_date: '2026-10-07', duration_days: 1, kind: 'missing' },
+        { start_date: '2026-10-09', end_date: '2026-10-09', duration_days: 1, kind: 'missing' },
+        { start_date: '2026-10-11', end_date: '2026-10-12', duration_days: 2, kind: 'missing' },
       ].slice(0, gapCount), unassigned_days: 0, unassigned_readings: 0, assignment_overlap: false,
     }, {
-      id: `mp${scope}-2`, meter_id: `CH-COMPLETE-${scope}`, participant_name: 'Current Holder',
-      severity: 'green', data_completeness: 100, days_with_data: 31, total_days: 31,
+      id: `mp${scope}-2`, meter_id: `CH-COMPLETE-${scope}`, participant_name: 'Current Holder', has_period_assignment: true,
+      severity: 'green', data_completeness: 100, days_with_data: 31, partial_days: 0, total_days: 31,
       gaps: [], unassigned_days: 0, unassigned_readings: 0, assignment_overlap: false,
     }]
     return route.fulfill({ json: {
@@ -38,8 +39,8 @@ for (const role of ['admin', 'manager', 'viewer'] as const) {
     const dates = role === 'manager' ? 'from=2026-10-01&to=2026-10-31' : 'period_start=2026-10-01&period_end=2026-10-31'
     const query = `${dates}&metering_point=mp42&quality_severity=yellow&extra=keep&tab=quality`
     await page.goto(`/metering/quality?${query}#details`)
-    const trigger = page.getByRole('button', { name: '7 days, show gaps for CH-GAPS-42', exact: true })
-    await expect(trigger).toHaveText('7 days')
+    const trigger = page.getByRole('button', { name: '5 missing days, 2 partial days, show gaps for CH-GAPS-42', exact: true })
+    await expect(trigger).toHaveText('5 missing days, 2 partial days')
     // Rows stay compact: the dates are only rendered in the dialog.
     await expect(page.locator('tbody')).not.toContainText('02.10.2026')
 
@@ -47,16 +48,16 @@ for (const role of ['admin', 'manager', 'viewer'] as const) {
       await page.setViewportSize({ width, height: 900 })
       await trigger.focus()
       await page.keyboard.press('Enter')
-      const dialog = page.getByRole('dialog', { name: 'Missing Days' })
+      const dialog = page.getByRole('dialog', { name: 'Data gaps' })
       await expect(dialog).toBeVisible()
       await expect(dialog).toContainText('CH-GAPS-42')
       await expect(dialog).toContainText('Historical Holder')
       await expect(dialog).toContainText('01.10.2026 – 31.10.2026')
       await expect(dialog.locator('li')).toHaveCount(3)
-      await expect(dialog).toContainText(role === 'viewer' ? 'Ask a manager to import' : 'Import a metering file')
-      await expect(dialog.locator('li').first()).toHaveText('02.10.2026 1 day')
-      await expect(dialog.locator('li').nth(1)).toHaveText('04.10.2026 – 05.10.2026 2 days')
-      const more = dialog.getByRole('button', { name: 'And 2 more gaps' })
+      await expect(dialog).toContainText(role === 'viewer' ? 'Ask a manager to import' : 'Import readings for these dates.')
+      await expect(dialog.locator('li').first()).toHaveText('02.10.2026 1 missing day')
+      await expect(dialog.locator('li').nth(1)).toHaveText('04.10.2026 – 05.10.2026 2 partial days')
+      const more = dialog.getByRole('button', { name: '2 more gaps' })
       await expect(more).toHaveAttribute('aria-expanded', 'false')
       await more.click()
       await expect(dialog.locator('li')).toHaveCount(5)
@@ -73,7 +74,7 @@ for (const role of ['admin', 'manager', 'viewer'] as const) {
     }
 
     await trigger.click()
-    const dialog = page.getByRole('dialog', { name: 'Missing Days' })
+    const dialog = page.getByRole('dialog', { name: 'Data gaps' })
     await expect(dialog.locator('li')).toHaveCount(3) // Reopening resets expansion.
     await dialog.getByRole('button', { name: 'Go to imports' }).click()
     const expectedParams = new URLSearchParams(query)
@@ -115,7 +116,7 @@ test('a single gap still opens a dialog and Tab stays inside it', async ({ page 
   await page.goto('/metering/quality?period_start=2026-10-01&period_end=2026-10-31')
   const trigger = page.getByRole('button', { name: /show gaps/ })
   await trigger.click()
-  const dialog = page.getByRole('dialog', { name: 'Missing Days' })
+  const dialog = page.getByRole('dialog', { name: 'Data gaps' })
   await expect(dialog.locator('li')).toHaveCount(1)
   await expect(dialog.getByRole('button', { name: /more gap/ })).toHaveCount(0)
   const close = dialog.getByRole('button', { name: 'Close' })

@@ -168,8 +168,8 @@ afterEach(() => {
 describe('metering gap selection', () => {
     const point: MeteringPointDataQuality = {
         id: 'mp1', meter_id: 'CH-mp1', participant_name: 'Period holder',
-        severity: 'yellow', data_completeness: 96.8, days_with_data: 30, total_days: 31,
-        gaps: [{ start_date: '2026-10-02', end_date: '2026-10-02', duration_days: 1 }],
+        severity: 'yellow', data_completeness: 96, days_with_data: 31, partial_days: 1, total_days: 31,
+        gaps: [{ kind: 'partial', start_date: '2026-10-02', end_date: '2026-10-02', duration_days: 1 }],
         unassigned_days: 0, unassigned_readings: 0, assignment_overlap: false, has_period_assignment: true,
     }
     const drawer = () => document.querySelector('[role="dialog"]')
@@ -187,13 +187,15 @@ describe('metering gap selection', () => {
             .toEqual(['CH-red', 'CH-yellow', 'CH-green'])
     })
 
-    it('sorts Missing Days by total duration, including points without gaps', async () => {
+    it('sorts data gaps by total duration, including points without gaps', async () => {
         state.meters = [meter('long'), meter('short'), meter('complete')]
-        const gap = (duration_days: number) => ({ start_date: '2026-10-02', end_date: '2026-10-04', duration_days })
+        const missing = (duration_days: number) => ({
+            kind: 'missing' as const, start_date: '2026-10-03', end_date: '2026-10-0' + (2 + duration_days), duration_days,
+        })
         state.qualityPoints = [
-            { ...point, id: 'short', meter_id: 'CH-short', gaps: [gap(1), gap(1)] },
-            { ...point, id: 'complete', meter_id: 'CH-complete', severity: 'green', gaps: [] },
-            { ...point, id: 'long', meter_id: 'CH-long', severity: 'red', gaps: [gap(3)] },
+            { ...point, id: 'short', meter_id: 'CH-short', days_with_data: 30, gaps: [...point.gaps, missing(1)] },
+            { ...point, id: 'complete', meter_id: 'CH-complete', severity: 'green', partial_days: 0, gaps: [] },
+            { ...point, id: 'long', meter_id: 'CH-long', severity: 'red', days_with_data: 28, partial_days: 0, gaps: [missing(3)] },
         ]
         const view = await renderChart('/metering/quality', 'quality')
         const button = Array.from(view.container.querySelectorAll<HTMLButtonElement>('th button'))
@@ -225,6 +227,14 @@ describe('metering gap selection', () => {
         expect(drawer()?.textContent).toContain('CH-mp1')
         return view
     }
+
+    it('identifies partial days on the row and in the date range', async () => {
+        const { container } = await openGaps()
+        expect(container.textContent).toContain('meteringDataQuality.severityYellowHint')
+        expect(container.querySelector('tbody')?.textContent).toContain('meteringDataQuality.partialDays')
+        expect(drawer()?.textContent).toContain('meteringDataQuality.partialDays')
+        expect(drawer()?.textContent).not.toContain('meteringDataQuality.missingDays')
+    })
 
     it.each(['removed point', 'filled gaps'])('stays closed after a refetch restores a %s', async (change) => {
         const view = await openGaps()

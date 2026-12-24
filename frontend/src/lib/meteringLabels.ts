@@ -144,3 +144,10 @@ export function meteringPointOptionLabel(
     }
     return parts.join(' · ')
 }
+
+export function meteringGapDays(t: Translate, missing = 0, partial = 0): string {
+    return [
+        missing > 0 && t('meteringDataQuality.missingDays', { count: missing }),
+        partial > 0 && t('meteringDataQuality.partialDays', { count: partial }),
+    ].filter(Boolean).join(', ')
+}

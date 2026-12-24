@@ -6,6 +6,7 @@ import type { ActionMenuItem } from '../../components/ActionMenu'
 import { InvoiceAmount, InvoiceLink, InvoiceRowActions, InvoiceTotal } from '../../components/InvoicePresentation'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { InvoiceProgressLegend, InvoiceRowProgress } from './InvoiceRowProgress'
+import { meteringGapDays } from '../../lib/meteringLabels'
 import { invoiceStepReasonText } from './invoiceRowText'
 import { invoiceRowIssues, invoiceRowProgress, liveInvoice, type InvoiceRowWork } from './invoiceRowState'
 import type { InvoicePeriodParticipantRow } from '../../types/api'
@@ -61,7 +62,7 @@ export function InvoicePeriodRowsTable({
               const missingMeters = row.missing_meter_details?.length
                 ? row.missing_meter_details.map((item) => ({
                     id: item.meter_id,
-                    text: `${item.meter_id} (${t('pages.invoices.metering.missingDays', { count: item.missing_days })})`,
+                    text: `${item.meter_id} (${meteringGapDays(t, item.missing_days, item.partial_days)})`,
                   }))
                 : row.missing_meter_ids.map((meterId) => ({ id: meterId, text: meterId }))
               // A move in or out inside the period explains a short bill.

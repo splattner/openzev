@@ -12,10 +12,11 @@ from uuid import UUID
 from django.db.models import Count, OuterRef, Prefetch, Subquery
 
 from allocation.validity import active_during, is_active_during
+from metering.coverage import reading_days
 from zev.models import MeteringPointAssignment
 from .models import Credit, EmailLog, Invoice, InvoiceReadingImpact, InvoiceStatus
 from .overlap import InvoiceOverlap, covering_invoice, first_replacement_blocker, load_overlaps
-from .readiness import meter_coverage, reading_days
+from .readiness import meter_coverage
 from .serializers import InvoiceSerializer
 
 READING_IMPACT_PREVIEW_LIMIT = 20
@@ -126,7 +127,7 @@ def compute_period_overview(*, zev, period_start: date_type, period_end: date_ty
             readings_by_metering_point, period_start, period_end,
         )
         missing_meter_details = [
-            {"meter_id": meter_id_by_mp[mp_id], "missing_days": gap.missing_days}
+            {"meter_id": meter_id_by_mp[mp_id], "missing_days": gap.missing_days, "partial_days": gap.partial_days}
             for mp_id, gap in coverage.items() if gap
         ]
         missing_meter_ids = [detail["meter_id"] for detail in missing_meter_details]

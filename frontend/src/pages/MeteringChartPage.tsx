@@ -27,7 +27,7 @@ import { usePageNavigation } from '../lib/usePageNavigation'
 import { formatShortDate, useAppSettings } from '../lib/appSettings'
 import { formatBusinessIsoDate } from '../lib/dates'
 import { formatKwh } from '../lib/numbers'
-import { formatMeteringBucketDetail, meteringPointOptionLabel, outReadingLabelKey } from '../lib/meteringLabels'
+import { formatMeteringBucketDetail, meteringGapDays, meteringPointOptionLabel, outReadingLabelKey } from '../lib/meteringLabels'
 import type { ChartDataPoint, DataQualitySeverity, MeteringPoint, MeteringPointDataQuality } from '../types/api'
 import { CHART_LOCAL, DIVERGING_POSITIVE, NEGATIVE_COLOR } from '../lib/chartTokens'
 import { selectedCommunityName } from '../lib/membership'
@@ -452,7 +452,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                 if (mp.gaps.length === 0) {
                     return <span style={{ color: 'var(--success-600)' }}>{t('meteringDataQuality.noGaps')}</span>
                 }
-                const days = t('meteringDataQuality.gapDays', { count: totalGapDays(mp) })
+                const days = meteringGapDays(t, mp.total_days - mp.days_with_data, mp.partial_days)
                 return (
                     <button
                         type="button"
@@ -715,6 +715,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                                         <div className="stat-grid">
                                             <StatCard
                                                 label={t('meteringDataQuality.severityGreen')}
+                                                hint={t('meteringDataQuality.severityGreenHint')}
                                                 value={severityCounts.green}
                                                 tone="success"
                                                 onPress={() => toggleSeverity('green')}
@@ -722,6 +723,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                                             />
                                             <StatCard
                                                 label={t('meteringDataQuality.severityYellow')}
+                                                hint={t('meteringDataQuality.severityYellowHint')}
                                                 value={severityCounts.yellow}
                                                 tone="warning"
                                                 onPress={() => toggleSeverity('yellow')}
@@ -729,6 +731,7 @@ export function MeteringChartPage({ tab }: { tab: 'chart' | 'quality' | 'imports
                                             />
                                             <StatCard
                                                 label={t('meteringDataQuality.severityRed')}
+                                                hint={t('meteringDataQuality.severityRedHint')}
                                                 value={severityCounts.red}
                                                 tone="danger"
                                                 onPress={() => toggleSeverity('red')}

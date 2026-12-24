@@ -80,7 +80,8 @@ describe('Overview period cards', () => {
         readiness.next_action = 'fix_metering'
         readiness.steps = [
             { key: 'metering', status: 'warn', count: 1, link: quality, detail: 'DO NOT RENDER', detail_data: {
-                missing_days: 2, meters: [{ meter_id: 'CH-1', missing_days: 2, from: '2026-06-02', to: '2026-06-28' }],
+                missing_days: 2, partial_days: 1,
+                meters: [{ meter_id: 'CH-1', missing_days: 2, partial_days: 1, from: '2026-06-02', to: '2026-06-28' }],
             } },
             { key: 'tariffs', status: 'warn', count: 3, total: 30, link: '/tariffs',
                 detail_data: { ranges: [{ from: '2026-06-04', to: '2026-06-06' }] } },
@@ -96,6 +97,7 @@ describe('Overview period cards', () => {
         act(() => details.querySelector('summary')!.click())
         const rows = [...details.querySelectorAll('.overview-step-breakdown li')].map(row => row.textContent)
         expect(rows).toEqual([expect.stringContaining('CH-1'), '2026-06-04 – 2026-06-06', 'Robin Meier'])
+        expect(rows[0]).toContain('meteringDataQuality.missingDays:2, meteringDataQuality.partialDays:1')
         expect([...details.querySelectorAll('a')].map(link => link.getAttribute('href'))).toEqual([invoices])
         expect(details.querySelector('a')?.getAttribute('aria-describedby')).toBe(card.querySelector('.overview-period-range')?.id)
     })
@@ -105,7 +107,7 @@ describe('Overview period cards', () => {
         readiness.next_action = 'fix_metering'
         readiness.steps = [
             { key: 'metering', status: 'warn', count: 3, detail_data: { missing_days: 7, more_meters: 2,
-                meters: [{ meter_id: 'CH-2', missing_days: 1, from: '2026-06-17', to: '2026-06-17' }] } },
+                meters: [{ meter_id: 'CH-2', missing_days: 1, partial_days: 0, from: '2026-06-17', to: '2026-06-17' }] } },
             { key: 'tariffs', status: 'warn', count: 2, total: 30, detail_data: { price_issues: ['dynamic_price_gap'],
                 ranges: [{ from: '2026-06-20', to: '2026-06-20' }], more_ranges: 1 } },
             { key: 'generated', status: 'todo', count: 0, total: 5, detail_data: {
@@ -304,6 +306,20 @@ describe('Overview period cards', () => {
         readiness.steps = [{ key: 'generated', status: 'todo', count: total - 1, total, link: '/billing/invoices' }]
         const container = render({ period: readiness.period, readiness, alerts: [] })
         expect(container.textContent).toContain(`stepDetails.generatedTodo:${total}`)
+    })
+
+    it('distinguishes missing and partial days when metering is the next action', () => {
+        const readiness = period()
+        readiness.next_action = 'fix_metering'
+        readiness.steps = [{
+            key: 'metering', status: 'warn', count: 1, link: '/metering/quality',
+            detail_data: { missing_days: 2, partial_days: 3 },
+        }]
+        const card = render({ period: readiness.period, readiness, alerts: [] })
+        expect(card.querySelector('.overview-period-lead')?.textContent).toContain(
+            'stepDetails.meteringWarn:1 · meteringDataQuality.missingDays:2, meteringDataQuality.partialDays:3',
+        )
+        expect(card.querySelector('a[href="/metering/quality"]')).not.toBeNull()
     })
 
     it('uses the backend-selected next action, not a different open step, and keeps other warnings visible', () => {

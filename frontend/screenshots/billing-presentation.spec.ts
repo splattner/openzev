@@ -13,7 +13,8 @@ test('overview preserves warning links and expanded period details at desktop an
     next_action: 'fix_metering',
     steps: [
       { key: 'metering', status: 'warn', count: 1, link: '/metering/quality', detail_data: {
-        missing_days: 2, meters: [{ meter_id: meterId, missing_days: 2, from: '2026-09-01', to: '2026-09-29' }],
+        missing_days: 2, partial_days: 1,
+        meters: [{ meter_id: meterId, missing_days: 2, partial_days: 1, from: '2026-09-01', to: '2026-09-29' }],
       } },
       { key: 'tariffs', status: 'warn', count: 2, total: 30, link: '/tariffs',
         detail_data: { ranges: [{ from: '2026-09-13', to: '2026-09-14' }] } },
@@ -166,7 +167,7 @@ const demanding: InvoicePeriodParticipantRow = {
   metering_point_labels: ['Gewerbefläche Erdgeschoss Nord', 'Tiefgarage Einstellplatz 117', 'Allgemeinstrom Treppenhaus B'],
   metering_data_complete: false, metering_points_total: 3, metering_points_with_data: 1,
   missing_meter_ids: ['CH-1001', 'CH-1002'],
-  missing_meter_details: [{ meter_id: 'CH-1001', missing_days: 17 }, { meter_id: 'CH-1002', missing_days: 3 }],
+  missing_meter_details: [{ meter_id: 'CH-1001', missing_days: 17, partial_days: 1 }, { meter_id: 'CH-1002', missing_days: 0, partial_days: 3 }],
   invoice: { ...invoice, id: '4', invoice_number: 'R-2026-09-000004', status: 'approved', total_chf: '1234567.85',
     pdf_url: null, pdf_status: 'failed', last_email_status: 'failed' },
 }
@@ -264,7 +265,7 @@ for (const scope of ['viewer', 'disabled-manager'] as const) {
         { ...row, participant_id: 'p2', participant_name: 'Participant B', invoice: null,
           generation_eligibility: { state: 'blocked', invoice_id: '1', invoice_number: 'R-1' },
           metering_data_complete: false, metering_points_with_data: 0, missing_meter_ids: ['CH-MISSING'],
-          missing_meter_details: [{ meter_id: 'CH-MISSING', missing_days: 3 }],
+          missing_meter_details: [{ meter_id: 'CH-MISSING', missing_days: 3, partial_days: 0 }],
         },
         { ...row, participant_id: 'p3', participant_name: 'Participant C', invoice: { ...invoice, status: 'cancelled' },
           generation_eligibility: { state: 'covered', invoice_id: '1', invoice_number: 'R-1' } },

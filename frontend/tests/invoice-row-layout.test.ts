@@ -255,7 +255,7 @@ describe('invoice period row layout', () => {
             {
                 ...base, participant_id: 'p2', invoice: null,
                 metering_data_complete: false, metering_points_with_data: 1, missing_meter_ids: ['CH-1'],
-                missing_meter_details: [{ meter_id: 'CH-1', missing_days: 2 }],
+                missing_meter_details: [{ meter_id: 'CH-1', missing_days: 2, partial_days: 1 }],
                 generation_eligibility: { state: 'blocked', invoice_id: 'overlap', invoice_number: 'OLD-9' },
             },
         ])
@@ -264,7 +264,7 @@ describe('invoice period row layout', () => {
         expect([...row.querySelectorAll('.invoice-row-issues > span')].map((issue) => issue.textContent)).toEqual([
             'pages.invoices.issues.metering', 'pages.invoices.issues.conflict',
         ])
-        expect(row.children[0].textContent).toContain('CH-1 (pages.invoices.metering.missingDays)')
+        expect(row.children[0].textContent).toContain('CH-1 (meteringDataQuality.missingDays, meteringDataQuality.partialDays)')
         expect(stepStates(row)).toMatchObject({ metering: 'issue', invoice: 'issue' })
     })
 

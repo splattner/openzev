@@ -341,16 +341,15 @@ leave it blank to see every metering point you can access.
 
 At the top, three cards summarize the selected period:
 
-| Card | Meaning | Ideal |
-| --- | --- | --- |
-| 🟢 Complete | Metering points with a reading on every day in the period | High |
-| 🟡 Partial | Points with at least one reading, but missing some days | Medium |
-| 🔴 Missing | Points with no readings in the period at all | Zero |
+| Card | Share of complete days |
+| --- | --- |
+| 🟢 Complete | 100% |
+| 🟡 Some gaps | At least 50% but below 100% |
+| 🔴 Major gaps | Below 50%, including meters with no readings |
 
-**Coverage is day-level, not reading-level**: a metering point counts a day
-as covered if it has *any* reading that day, regardless of the meter's
-resolution or how many readings were expected. A meter that has never
-received a single reading still appears here — as Missing at 0%.
+The percentage measures **complete days**. A meter that sends 95 of 96
+expected readings every day has 0% complete days. **Data gaps** shows each
+of those days as partial.
 
 Each card is also a filter: click one to narrow the table below to only that
 severity, and click the active card again to clear the filter. The number's
@@ -359,29 +358,28 @@ reach a card and **Enter** or **Space** to toggle it.
 
 If the selection contains no metering points, use the **Metering Points** link
 to inspect them. Managers can add points there; viewers can ask a manager to
-add them. A point with no readings appears in the **Missing** group.
+add them. A point with no readings appears under **Major gaps**.
 
 ### Status Table
 
-Below the summary cards, a table shows per-metering-point details. With at
-least two rows in the filtered result, click a column header to sort. Status
-sorts worst severity first; Missing Days sorts by total missing days, largest
-first. Filtering down to one row hides the sort controls and preserves the
-order for when the filter is cleared.
+With at least two rows, click a column header to sort. **Status** shows the
+worst severity first. **Data gaps** sorts by the combined number of missing
+and partial days, largest first. Filtering down to one row hides the sort
+controls and preserves the order for when the filter is cleared.
 
 | Column | Shows |
 | --- | --- |
 | **Meter ID** | Equipment identifier — click it to jump to that meter's Chart tab with the same period |
 | **Participant** | The most recent holder within the selected period, or **No assignment** if nobody held the point during that period |
-| **Data Completeness** | Percentage of days in the period with at least one reading |
-| **Status** | 🟢 Complete, 🟡 Partial, 🔴 Missing |
-| **Missing Days** | The number of missing days; click it to open a dialog with the missing date ranges and their duration |
+| **Complete days** | Percentage of days with enough readings, rounded down |
+| **Status** | 🟢 Complete, 🟡 Some gaps, 🔴 Major gaps |
+| **Data gaps** | Click the counts to see which dates are missing or partial |
 
 The dialog identifies the meter and holder for the selected period. It shows
-the first three gap ranges; click **And N more gaps** to reveal the rest.
+the first three gap ranges. Click **N more gaps** to reveal the rest.
 **Go to imports** opens the **Import history** tab with the current period and
-filters preserved. Managers can import a metering file covering the missing
-dates; files may contain readings for several meters. Viewers can inspect import
+filters preserved. Managers can import a metering file covering the affected
+dates for several meters at once. Viewers can inspect import
 history and ask a manager to import the data.
 
 Two additional warnings can appear under a meter's status, independent of
@@ -396,36 +394,48 @@ its coverage:
 
 ### How Gaps Are Detected
 
-A gap is a **calendar day** in the selected period with zero readings for
-that metering point — detection does not look at hours, and does not
-consider whether the meter had an assignment on that day (that's the
-separate "unassigned readings" warning above, not a gap).
+Data Quality checks every selected Swiss calendar day, including unassigned
+days. A **missing day** has no accepted readings. A **partial day** has too
+few readings or a mix of intervals. A measured zero counts as a reading.
+Coverage is based on counts. An extra reading at an unexpected time can
+hide a missing interval.
 
-Example, for a metering point importing daily readings:
+| Stored interval | Normal day | Spring clock change | Autumn clock change |
+| --- | ---: | ---: | ---: |
+| 15 minutes | 96 | 92 | 100 |
+| 1 hour | 24 | 23 | 25 |
+| 1 day | 1 | 1 | 1 |
 
-| Date | Status | Reason |
-| --- | --- | --- |
-| Jan 1–5 | ✓ Covered | At least one reading each day |
-| Jan 6 | ✗ Gap | No reading at all that day |
-| Jan 7–31 | ✓ Covered | At least one reading each day |
+For example, if a quarter-hour meter sends 48 readings on 6 January and none
+on 7 January, with all other days complete, January shows **93%** (29 of 31
+days). Open **Data gaps** to see 6 January as partial and 7 January as missing.
 
-This period would show 96% data completeness (30 of 31 days) and a single
-one-day gap on Jan 6.
+A bidirectional meter can report one value per interval, with the direction
+changing as the flow reverses. When both directions have a reading at the
+same time on a day, each direction needs its full count for that day. If
+only one direction appears all day, OpenZEV cannot tell whether another
+stream was expected. Check the original file if you expect both.
+
+**Hourly CSV imports** stored with a 15-minute interval appear as partial
+days (24 of 96 on a normal day). Select the meter, choose
+[Download readings (CSV)](#raw-readings-table) and compare the `resolution`
+column with the source file. If the interval is wrong, see
+[Repairing older hourly imports](05-metering-import.md#repairing-older-hourly-imports).
 
 ## Data Quality Troubleshooting
 
-### High percentage of "Missing" meters
+### Many meters with major gaps
 
 **Causes:**
 - Metering data not yet imported
 - The meter has never received a reading (e.g. newly created, not yet wired
   into an import)
-- Assignment validity period doesn't overlap billing period
+- Readings stored with the wrong interval
 
 **Fixes:**
 1. Check **Metering Points** — is the meter defined and active?
 2. Check [import status](05-metering-import.md) — were readings imported?
-3. Review participant [validity dates](03-participant-management.md) — is the member active?
+3. Compare the interval in the raw readings with the original file.
 
 ### Partial coverage with gaps
 
@@ -449,13 +459,14 @@ source before making corrections.
 
 ## Billing Impact of Data Quality Issues
 
-OpenZEV generates invoices even if some metering data is incomplete. The period
-overview reports data quality with a severity indicator (green / yellow / red)
-and coverage percentage, so you can see which metering points were incomplete
-for the period.
+Missing readings trigger a warning. You can still generate invoices.
+**Mixed intervals block billing** until all consumption and production readings
+used for the period have the same interval. Readiness and the invoice table
+check only assigned days for gaps. Data Quality checks the whole date range.
 
-Participants affected by incomplete data should be informed which meters were
-affected and how billing was handled for those readings.
+Check the gaps before approval. Missing consumption can lower a participant’s
+bill. Missing production can reduce the share of local energy allocated to
+everyone. If you import corrections, review the affected invoices.
 
 ## Next Steps
 
