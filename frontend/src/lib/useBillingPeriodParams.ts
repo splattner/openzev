@@ -11,8 +11,6 @@ import {
 } from './billingPeriod'
 import { usePageNavigation } from './usePageNavigation'
 
-export type { BillingRange } from './billingPeriod'
-
 type BillingPeriodParamsPolicy = {
     interval: BillingInterval | undefined
     /** False until the consumer has the scope/interval data it needs. */

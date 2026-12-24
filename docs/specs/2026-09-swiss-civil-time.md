@@ -413,7 +413,9 @@ record `timestamp_timezone="Europe/Zurich"`. `seed_demo`'s UTC-midnight
   `period_start_dt`. Two passes: the offset read at UTC midnight can differ
   from the one at local midnight on a DST day, so the second pass reads the
   offset at the first estimate.
-- New helper `nextIsoDate(isoDate: string): string` — the following civil date.
+- New helper `nextIsoDate(isoDate: string): string` — the following civil date;
+  `shiftIsoDate(isoDate: string, days: number): string` moves a date by any
+  number of days.
 - `formatDateTime`, `formatShortDate` and the other instant formatters in
   `lib/appSettings.tsx` read components from `zonedParts` instead of local
   getters. Date-only strings (`YYYY-MM-DD`) keep the existing no-timezone path

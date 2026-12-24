@@ -7,11 +7,12 @@ import { useQuery } from '@tanstack/react-query'
 import { EmptyState } from '../../components/EmptyState'
 import { Notice } from '../../components/Notice'
 import { PageSkeleton } from '../../components/PageSkeleton'
+import { isAccessLost } from '../../lib/api/errors'
 import { fetchSavings, fetchSavingsOptions } from '../../lib/api/metering'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { daysInPeriod } from '../../lib/dates'
-import type { BillingRange } from '../../lib/useBillingPeriodParams'
+import type { BillingRange } from '../../lib/billingPeriod'
 import type { AppSettings, SavingsParams, SavingsParticipant } from '../../types/api'
 import { savingsMonth, type SavingsScope } from './dashboardShared'
 import { SavingsPricePicker } from './SavingsPricePicker'
@@ -159,10 +160,7 @@ function SavingsResults({ userId, params }: { userId: number; params: SavingsPar
         gcTime: 0,
         staleTime: Infinity,
     })
-    const status = axios.isAxiosError(query.error) ? query.error.response?.status : undefined
-    if (status === 401 || status === 403 || status === 404) {
-        return <Notice tone="error">{t('savings.denied')}</Notice>
-    }
+    if (isAccessLost(query.error)) return <Notice tone="error">{t('savings.denied')}</Notice>
     if (query.isError) return (
         <Notice tone="error" onRetry={() => void query.refetch()} isRetrying={query.isFetching}>
             {t('savings.failed')}

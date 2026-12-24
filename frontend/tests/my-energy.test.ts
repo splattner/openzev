@@ -1,13 +1,12 @@
 import { act, createElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MyEnergyView } from '../src/features/myEnergy/MyEnergyView'
-import { businessDayStartMs, todayBusinessIso } from '../src/lib/dates'
+import { businessDayStartMs, shiftIsoDate, todayBusinessIso } from '../src/lib/dates'
 import {
     lastDaysRange,
     ownHistoryFromSeries,
     ownProductionIsZevProduction,
     parseMyEnergyRange,
-    shiftIsoDate,
     showMyEnergyEntry,
     todayRows,
 } from '../src/lib/myEnergy'

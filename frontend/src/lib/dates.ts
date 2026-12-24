@@ -143,9 +143,14 @@ export function businessDayStartMs(isoDate: string): number {
     return utcMidnight - businessOffsetMs(estimate)
 }
 
+/** `YYYY-MM-DD` moved by whole days; calendar arithmetic in UTC, so no DST shifts it. */
+export function shiftIsoDate(isoDate: string, days: number): string {
+    return formatUtcIsoDate(new Date(Date.parse(`${isoDate}T00:00:00Z`) + days * 86_400_000))
+}
+
 /** The civil date after a `YYYY-MM-DD` date. */
 export function nextIsoDate(isoDate: string): string {
-    return formatUtcIsoDate(new Date(Date.parse(`${isoDate}T00:00:00Z`) + 86_400_000))
+    return shiftIsoDate(isoDate, 1)
 }
 
 /**

@@ -11,7 +11,7 @@ import { fetchDynamicPriceHistory } from '../../lib/api/tariffs'
 import { formatDateTime, formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { AXIS_COLOR, CHART_CONSUMPTION, CHART_GRIDLINE, NEGATIVE_COLOR } from '../../lib/chartTokens'
 import { CHART_TOOLTIP_STYLE } from '../../lib/chartTheme'
-import { businessDayStartMs, daysInPeriod, formatBusinessIsoDate, todayBusinessIso } from '../../lib/dates'
+import { businessDayStartMs, daysInPeriod, formatBusinessIsoDate, shiftIsoDate, todayBusinessIso } from '../../lib/dates'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { formatTariffError } from './errors'
 import type { AppSettings, DynamicPriceHistory, DynamicPricePoint, DynamicTariffSource, Tariff } from '../../types/api'
@@ -38,12 +38,6 @@ export function intervalLabel(validFrom: string, validTo: string, settings: AppS
 
 /** What the history view needs from the tariff it was opened for, if any. */
 export type TariffValidityContext = Pick<Tariff, 'valid_from' | 'valid_to' | 'minimum_price_chf_per_kwh' | 'feed_in_pricing_mode'>
-
-function shiftIsoDate(isoDate: string, days: number): string {
-  const value = new Date(`${isoDate}T12:00:00Z`)
-  value.setUTCDate(value.getUTCDate() + days)
-  return value.toISOString().slice(0, 10)
-}
 
 /** Up to six Swiss-midnight tick candidates. */
 export function compactHistoryTicks(dateFrom: string, dateTo: string): number[] | undefined {
