@@ -5,7 +5,7 @@
 
 ## Context
 
-OpenZEV authenticates with a password (SimpleJWT over httpOnly cookies), OAuth against a
+openZEV authenticates with a password (SimpleJWT over httpOnly cookies), OAuth against a
 configured provider, emailed magic and onboarding links, and API keys for scripting. It has no
 second factor of any kind. `docs/specs/2026-09-two-factor-authentication.md` adds TOTP and
 WebAuthn for [#740](https://github.com/splattner/openzev/issues/740).

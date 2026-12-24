@@ -626,7 +626,7 @@ interface SingleHolderRoleProps {
     busy: boolean
     onAssign: (party: string, validFrom: string) => Promise<unknown>
     onNewContact: (onCreated: (id: string) => void) => void
-    /** The holder's access in OpenZEV, shown on its row. */
+    /** The holder's access in openZEV, shown on its row. */
     accessFor: AccessFor
 }
 
@@ -743,7 +743,7 @@ interface LandownersProps {
     savingBuilding: boolean
     onEnd: (row: ZevPartyRole, lastDay: string) => Promise<unknown>
     onNewContact: (onCreated: (id: string) => void) => void
-    /** The landowner's access in OpenZEV, shown on its row (a landowner gets none by its role). */
+    /** The landowner's access in openZEV, shown on its row (a landowner gets none by its role). */
     accessFor: AccessFor
 }
 

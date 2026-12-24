@@ -39,7 +39,7 @@ def issued() -> models.Q:
     """Invoices that were ever approved (ADR 0037).
 
     ``approved_at`` is stamped on approval and never cleared, so it survives a
-    later cancellation: an issued invoice may have left OpenZEV (its PDF can be
+    later cancellation: an issued invoice may have left openZEV (its PDF can be
     downloaded from approval on) and is never deleted by regeneration. The
     status clause covers an approved/sent/paid row whose ``approved_at`` was
     never stamped, as ``sent_to_participant`` does for ``sent_at``.
@@ -752,30 +752,30 @@ DOCUMENT_EMAIL_DEFAULTS_BY_LANGUAGE = {
     },
 }
 
-DEFAULT_ONBOARDING_EMAIL_SUBJECT = "You have been added to {zev_name} on OpenZEV"
+DEFAULT_ONBOARDING_EMAIL_SUBJECT = "You have been added to {zev_name} on openZEV"
 DEFAULT_ONBOARDING_EMAIL_BODY = (
     "Hello {participant_name},\n\n"
-    "{inviter_name} added you as a participant of {zev_name} on OpenZEV. "
+    "{inviter_name} added you as a participant of {zev_name} on openZEV. "
     "Use the link below to access your account — no password needed:\n\n"
     "{link_url}\n\n"
     "This link is valid until {expiry_date} and you can reuse it until then "
     "to check your statements or consumption. If you would rather sign in "
     "with a password, you can set one after opening the link.\n\n"
-    "Best regards,\nOpenZEV"
+    "Best regards,\nopenZEV"
 )
 
-DEFAULT_VERIFICATION_EMAIL_SUBJECT = "Verify your OpenZEV account"
+DEFAULT_VERIFICATION_EMAIL_SUBJECT = "Verify your openZEV account"
 DEFAULT_VERIFICATION_EMAIL_BODY = (
     "Hello,\n\n"
-    "Thank you for registering with OpenZEV.\n"
+    "Thank you for registering with openZEV.\n"
     "Please verify your email address by clicking the link below:\n\n"
     "{verify_url}\n\n"
     "This link is valid for 24 hours.\n\n"
-    "If you did not register for OpenZEV, please ignore this email.\n\n"
-    "Best regards,\nOpenZEV"
+    "If you did not register for openZEV, please ignore this email.\n\n"
+    "Best regards,\nopenZEV"
 )
 
-DEFAULT_MAGIC_LINK_EMAIL_SUBJECT = "Your OpenZEV sign-in link"
+DEFAULT_MAGIC_LINK_EMAIL_SUBJECT = "Your openZEV sign-in link"
 DEFAULT_MAGIC_LINK_EMAIL_BODY = (
     "Hello {participant_name},\n\n"
     "Here is your sign-in link for {zev_name}. It opens your statements and "
@@ -784,7 +784,7 @@ DEFAULT_MAGIC_LINK_EMAIL_BODY = (
     "The link is valid for {valid_minutes} minutes and can be used once.\n\n"
     "If you did not ask for it, you can ignore this email — nothing has "
     "changed on your account.\n\n"
-    "Best regards,\nOpenZEV"
+    "Best regards,\nopenZEV"
 )
 
 # The sign-in mail is the one template whose recipient's language is known:
@@ -804,7 +804,7 @@ MAGIC_LINK_EMAIL_DEFAULTS_BY_LANGUAGE = {
         "body": DEFAULT_MAGIC_LINK_EMAIL_BODY,
     },
     "de": {
-        "subject": "Ihr OpenZEV-Anmeldelink",
+        "subject": "Ihr openZEV-Anmeldelink",
         "body": (
             "Guten Tag {participant_name}\n\n"
             "Hier ist Ihr Anmeldelink für {zev_name}. Er öffnet Ihre "
@@ -814,11 +814,11 @@ MAGIC_LINK_EMAIL_DEFAULTS_BY_LANGUAGE = {
             "verwendet werden.\n\n"
             "Falls Sie ihn nicht angefordert haben, können Sie diese E-Mail "
             "ignorieren — an Ihrem Konto hat sich nichts geändert.\n\n"
-            "Freundliche Grüsse\nOpenZEV"
+            "Freundliche Grüsse\nopenZEV"
         ),
     },
     "fr": {
-        "subject": "Votre lien de connexion OpenZEV",
+        "subject": "Votre lien de connexion openZEV",
         "body": (
             "Bonjour {participant_name},\n\n"
             "Voici votre lien de connexion pour {zev_name}. Il ouvre vos "
@@ -828,11 +828,11 @@ MAGIC_LINK_EMAIL_DEFAULTS_BY_LANGUAGE = {
             "utilisé qu'une seule fois.\n\n"
             "Si vous ne l'avez pas demandé, vous pouvez ignorer cet e-mail — "
             "rien n'a changé sur votre compte.\n\n"
-            "Cordialement,\nOpenZEV"
+            "Cordialement,\nopenZEV"
         ),
     },
     "it": {
-        "subject": "Il suo link di accesso OpenZEV",
+        "subject": "Il suo link di accesso openZEV",
         "body": (
             "Buongiorno {participant_name},\n\n"
             "Ecco il suo link di accesso per {zev_name}. Apre i suoi "
@@ -842,7 +842,7 @@ MAGIC_LINK_EMAIL_DEFAULTS_BY_LANGUAGE = {
             "sola volta.\n\n"
             "Se non l'ha richiesto, può ignorare questa e-mail — sul suo "
             "account non è cambiato nulla.\n\n"
-            "Cordiali saluti\nOpenZEV"
+            "Cordiali saluti\nopenZEV"
         ),
     },
 }
@@ -862,19 +862,19 @@ ZEV_ACCESS_ROLE_NAMES_BY_LANGUAGE = {
 
 TEAM_INVITATION_DEFAULTS = {
     "en": {
-        "subject": "Join {team_name} on OpenZEV",
+        "subject": "Join {team_name} on openZEV",
         "body": "You are invited to join {team_name}. Set up your account within {valid_days} days.\n\n{link_url}",
     },
     "de": {
-        "subject": "Einladung zum Team {team_name} auf OpenZEV",
+        "subject": "Einladung zum Team {team_name} auf openZEV",
         "body": "Sie sind zum Team {team_name} eingeladen. Richten Sie Ihr Konto innerhalb von {valid_days} Tagen ein.\n\n{link_url}",
     },
     "fr": {
-        "subject": "Invitation à rejoindre {team_name} sur OpenZEV",
+        "subject": "Invitation à rejoindre {team_name} sur openZEV",
         "body": "Vous êtes invité à rejoindre {team_name}. Créez votre compte dans les {valid_days} jours.\n\n{link_url}",
     },
     "it": {
-        "subject": "Invito al team {team_name} su OpenZEV",
+        "subject": "Invito al team {team_name} su openZEV",
         "body": "Ti invitiamo a entrare nel team {team_name}. Configura il tuo account entro {valid_days} giorni.\n\n{link_url}",
     },
 }
@@ -882,23 +882,23 @@ TEAM_INVITATION_DEFAULTS = {
 
 ZEV_ACCESS_INVITATION_EMAIL_DEFAULTS_BY_LANGUAGE = {
     "en": {
-        "subject": "You have been given access to {zev_name} on OpenZEV",
+        "subject": "You have been given access to {zev_name} on openZEV",
         "body": (
             "Hello,\n\n"
-            "{inviter_name} has given you access to {zev_name} on OpenZEV, "
+            "{inviter_name} has given you access to {zev_name} on openZEV, "
             "as {role_name}.\n\n"
             "Open this link to set up your account and choose a password:\n\n"
             "{link_url}\n\n"
             "The link is valid for {valid_days} days and can be used once.\n\n"
             "If you were not expecting this, you can ignore this email.\n\n"
-            "Kind regards\nOpenZEV"
+            "Kind regards\nopenZEV"
         ),
     },
     "de": {
-        "subject": "Zugang zu {zev_name} auf OpenZEV",
+        "subject": "Zugang zu {zev_name} auf openZEV",
         "body": (
             "Guten Tag\n\n"
-            "{inviter_name} hat Ihnen Zugang zu {zev_name} auf OpenZEV "
+            "{inviter_name} hat Ihnen Zugang zu {zev_name} auf openZEV "
             "gegeben, mit der Rolle {role_name}.\n\n"
             "Öffnen Sie diesen Link, um Ihr Konto einzurichten und ein "
             "Passwort zu wählen:\n\n"
@@ -907,14 +907,14 @@ ZEV_ACCESS_INVITATION_EMAIL_DEFAULTS_BY_LANGUAGE = {
             "werden.\n\n"
             "Falls Sie diese E-Mail nicht erwartet haben, können Sie sie "
             "ignorieren.\n\n"
-            "Freundliche Grüsse\nOpenZEV"
+            "Freundliche Grüsse\nopenZEV"
         ),
     },
     "fr": {
-        "subject": "Accès à {zev_name} sur OpenZEV",
+        "subject": "Accès à {zev_name} sur openZEV",
         "body": (
             "Bonjour,\n\n"
-            "{inviter_name} vous a donné accès à {zev_name} sur OpenZEV, "
+            "{inviter_name} vous a donné accès à {zev_name} sur openZEV, "
             "avec le rôle {role_name}.\n\n"
             "Ouvrez ce lien pour créer votre compte et choisir un mot de "
             "passe :\n\n"
@@ -923,14 +923,14 @@ ZEV_ACCESS_INVITATION_EMAIL_DEFAULTS_BY_LANGUAGE = {
             "qu'une seule fois.\n\n"
             "Si vous ne vous attendiez pas à cet e-mail, vous pouvez "
             "l'ignorer.\n\n"
-            "Cordialement,\nOpenZEV"
+            "Cordialement,\nopenZEV"
         ),
     },
     "it": {
-        "subject": "Accesso a {zev_name} su OpenZEV",
+        "subject": "Accesso a {zev_name} su openZEV",
         "body": (
             "Buongiorno,\n\n"
-            "{inviter_name} le ha dato accesso a {zev_name} su OpenZEV, con "
+            "{inviter_name} le ha dato accesso a {zev_name} su openZEV, con "
             "il ruolo {role_name}.\n\n"
             "Apra questo link per creare il suo account e scegliere una "
             "password:\n\n"
@@ -938,52 +938,52 @@ ZEV_ACCESS_INVITATION_EMAIL_DEFAULTS_BY_LANGUAGE = {
             "Il link è valido {valid_days} giorni e può essere usato una sola "
             "volta.\n\n"
             "Se non si aspettava questa e-mail, può ignorarla.\n\n"
-            "Cordiali saluti\nOpenZEV"
+            "Cordiali saluti\nopenZEV"
         ),
     },
 }
 
 ZEV_ACCESS_GRANTED_EMAIL_DEFAULTS_BY_LANGUAGE = {
     "en": {
-        "subject": "You now have access to {zev_name} on OpenZEV",
+        "subject": "You now have access to {zev_name} on openZEV",
         "body": (
             "Hello,\n\n"
-            "{inviter_name} has given you access to {zev_name} on OpenZEV, "
+            "{inviter_name} has given you access to {zev_name} on openZEV, "
             "as {role_name}. Sign in with your existing account:\n\n"
             "{link_url}\n\n"
-            "Kind regards\nOpenZEV"
+            "Kind regards\nopenZEV"
         ),
     },
     "de": {
-        "subject": "Sie haben jetzt Zugang zu {zev_name} auf OpenZEV",
+        "subject": "Sie haben jetzt Zugang zu {zev_name} auf openZEV",
         "body": (
             "Guten Tag\n\n"
-            "{inviter_name} hat Ihnen Zugang zu {zev_name} auf OpenZEV "
+            "{inviter_name} hat Ihnen Zugang zu {zev_name} auf openZEV "
             "gegeben, mit der Rolle {role_name}. Melden Sie sich mit Ihrem "
             "bestehenden Konto an:\n\n"
             "{link_url}\n\n"
-            "Freundliche Grüsse\nOpenZEV"
+            "Freundliche Grüsse\nopenZEV"
         ),
     },
     "fr": {
-        "subject": "Vous avez désormais accès à {zev_name} sur OpenZEV",
+        "subject": "Vous avez désormais accès à {zev_name} sur openZEV",
         "body": (
             "Bonjour,\n\n"
-            "{inviter_name} vous a donné accès à {zev_name} sur OpenZEV, "
+            "{inviter_name} vous a donné accès à {zev_name} sur openZEV, "
             "avec le rôle {role_name}. Connectez-vous avec votre compte "
             "existant :\n\n"
             "{link_url}\n\n"
-            "Cordialement,\nOpenZEV"
+            "Cordialement,\nopenZEV"
         ),
     },
     "it": {
-        "subject": "Ora ha accesso a {zev_name} su OpenZEV",
+        "subject": "Ora ha accesso a {zev_name} su openZEV",
         "body": (
             "Buongiorno,\n\n"
-            "{inviter_name} le ha dato accesso a {zev_name} su OpenZEV, con "
+            "{inviter_name} le ha dato accesso a {zev_name} su openZEV, con "
             "il ruolo {role_name}. Acceda con il suo account esistente:\n\n"
             "{link_url}\n\n"
-            "Cordiali saluti\nOpenZEV"
+            "Cordiali saluti\nopenZEV"
         ),
     },
 }

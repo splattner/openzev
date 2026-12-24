@@ -504,7 +504,7 @@ def _parse_block(md, *, reason, report_period):
     if product in REACTIVE_PRODUCTS:
         return ("excluded", len(observations), _issue(
             ISSUE_REACTIVE_EXCLUDED,
-            f"Skipped reactive energy observations (product {product}): OpenZEV bills active energy (kWh).",
+            f"Skipped reactive energy observations (product {product}): openZEV bills active energy (kWh).",
             block_id=doc_id,
             product=product,
         ))

@@ -14,7 +14,7 @@
 ## 1. Problem and outcome
 
 A ZEV community must allocate locally produced energy fairly among participants
-and bill them deterministically.  The billing engine is the core of OpenZEV: it
+and bill them deterministically.  The billing engine is the core of openZEV: it
 takes metering data and tariff configuration as input and produces invoice
 documents (with line items, totals, and VAT) as output.
 
@@ -135,7 +135,7 @@ them in the open form.
 Custom version, duplicate, and rename writes obey the
 [disabled-ZEV rules](2026-03-community-and-access.md#45-write-scoping-zevscopedquerysetmixin).
 
-OpenZEV rejects overlapping validity windows for two tariffs of the same
+openZEV rejects overlapping validity windows for two tariffs of the same
 `(zev, name)` — regardless of billing mode.
 
 The rule is deliberately keyed on **name**, not on
@@ -1324,7 +1324,7 @@ For 100 kWh sold locally at CHF 0.20 and 100 kWh exported at CHF 0.10 with
 no other lines, the subtotal is −CHF 30.00. The base is −30.00 − (−20.00)
 − (−10.00) = CHF 0.00, VAT is CHF 0.00 and the total is −CHF 30.00.
 
-**Release hold.** OpenZEV treats exports as separate from supplies to the
+**Release hold.** openZEV treats exports as separate from supplies to the
 participant both when the ZEV buys and resells the electricity and when it
 collects payment on the producer's behalf. [ESTV, MWST-Branchen-Info 17
 §8.4.3](https://www.gate.estv.admin.ch/mwst-webpublikationen/public/MBI/17/8-8.4-8.4.3)

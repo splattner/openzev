@@ -1,4 +1,4 @@
-# OpenZEV User Guide
+# openZEV User Guide
 
 ## Getting Started
 
@@ -40,12 +40,12 @@
 - **[Your Own Energy Data](20-energy-data.md)** — Connect Solar Manager or push your own system's data so a PV system behind the meter shows its real self-sufficiency
 - **[Analytics and Grafana](21-analytics-and-grafana.md)** (beta) — Read your metering data (local, grid, feed-in) from Grafana, a spreadsheet or a script, scoped to what you may see
 - **[Electricity Price Feed](23-price-feed.md)** — Connect evcc, Home Assistant or another device to the community’s prices per kWh
-- **[AI Assistants (MCP)](19-ai-assistants.md)** — Connect Claude Code, Codex, n8n or another compatible MCP client to query your OpenZEV data
+- **[AI Assistants (MCP)](19-ai-assistants.md)** — Connect Claude Code, Codex, n8n or another compatible MCP client to query your openZEV data
 
 ## Reference
 
 - **[Troubleshooting](12-troubleshooting.md)** — Common issues and solutions
-- **[Glossary](15-glossary.md)** — Terms and concepts used in OpenZEV
+- **[Glossary](15-glossary.md)** — Terms and concepts used in openZEV
 
 ## Navigating the Interface
 

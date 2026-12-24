@@ -23,50 +23,50 @@ ADMIN = "admin"
 # name where there is one.
 EVENTS: dict[str, tuple[str, str, str]] = {
     "passkey_added": (
-        "A passkey was added to your OpenZEV account",
+        "A passkey was added to your openZEV account",
         'A passkey ("{detail}") was added to your account.',
         SELF,
     ),
     "passkey_removed": (
-        "A passkey was removed from your OpenZEV account",
+        "A passkey was removed from your openZEV account",
         'The passkey "{detail}" was removed from your account.',
         SELF,
     ),
     "totp_enabled": (
-        "An authenticator app was added to your OpenZEV account",
+        "An authenticator app was added to your openZEV account",
         "An authenticator app was set up as a second step when you sign in.",
         SELF,
     ),
     "totp_removed": (
-        "The authenticator app was removed from your OpenZEV account",
+        "The authenticator app was removed from your openZEV account",
         "The authenticator app was removed from your account.",
         SELF,
     ),
     "recovery_codes_regenerated": (
-        "New recovery codes were generated for your OpenZEV account",
+        "New recovery codes were generated for your openZEV account",
         "New recovery codes were generated. The previous ones no longer work.",
         SELF,
     ),
     "password_changed": (
-        "Your OpenZEV password was changed",
+        "Your openZEV password was changed",
         "The password of your account was changed. Your other devices were signed out.",
         SELF,
     ),
     "password_reset": (
-        "Your OpenZEV password was reset",
+        "Your openZEV password was reset",
         "The password of your account was reset with an emailed link. Every device was signed out. "
         "Two-factor authentication was not changed.",
         SELF,
     ),
     "mfa_reset_by_admin": (
-        "Two-factor authentication was reset on your OpenZEV account",
+        "Two-factor authentication was reset on your openZEV account",
         "An administrator reset two-factor authentication on your account. Every passkey, "
         "the authenticator app and all recovery codes were removed, and you were signed out "
         "everywhere. You can sign in with your password and set two-factor up again.",
         ADMIN,
     ),
     "sessions_revoked_by_admin": (
-        "You were signed out of OpenZEV everywhere",
+        "You were signed out of openZEV everywhere",
         "An administrator signed your account out of every browser and device. "
         "Sign in again to continue.",
         ADMIN,
@@ -103,7 +103,7 @@ def compose(user, event: str, *, detail: str = "", when: str | None = None, ip: 
         "You receive this notice for every change to how your account is secured; it cannot be turned off.",
         "",
         "Best regards,",
-        "OpenZEV",
+        "openZEV",
     ]
     return subject, "\n".join(lines)
 

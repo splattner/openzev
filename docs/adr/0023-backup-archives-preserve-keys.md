@@ -5,7 +5,7 @@
 
 ## Context
 
-OpenZEV has no backup or restore capability. The only documented procedure is a
+openZEV has no backup or restore capability. The only documented procedure is a
 `pg_dump` snippet in [`docs/user-guide/12-troubleshooting.md`](../user-guide/12-troubleshooting.md)
 that does not mention `MEDIA_ROOT`, so a restore from it produces an instance
 where every `Invoice.pdf_file` points at a document that is not there (#767).

@@ -621,7 +621,7 @@ are configured outside AppSettings and the health response.
 Accessible to `admin`, community managers and viewers at `/zev-settings` (General) and
 `/zev-settings/:tab`. The `h1` is "Settings" on every tab with a description true for every role
 (details, people, billing and documents of the community); the browser tab title adds the tab
-("Billing & payment · Settings · Community – OpenZEV", `PageHeader` `documentTitle`). The disabled-ZEV
+("Billing & payment · Settings · Community – openZEV", `PageHeader` `documentTitle`). The disabled-ZEV
 message is a shared `Notice` (warning) with the admin's *Reactivate* action (`actions`). `ZevSettingsTabRoute` rejects unknown tabs. Uses the
 globally selected ZEV from `useManagedZev()`; the three editing tabs share one
 draft and saved baseline tied to a ZEV id and selection epoch, with derived dirty

@@ -184,7 +184,7 @@ export function useAccessActions(zevId: string, canManage: boolean) {
 export type AccessActions = ReturnType<typeof useAccessActions>
 
 export interface AccessDescription {
-    /** What the person may do in OpenZEV, as quiet text: no controls. */
+    /** What the person may do in openZEV, as quiet text: no controls. */
     status: ReactNode
     /** The one visible action, when there is access to give or an invitation to send. */
     primary: ReactNode
@@ -211,7 +211,7 @@ interface DescribeAccessParams {
 }
 
 /**
- * What a person on the People & access tab may do in OpenZEV, split for the
+ * What a person on the People & access tab may do in openZEV, split for the
  * row it belongs to: the status as text, the one action that matters (give
  * access / invite) and the rest for the "…" menu — manager access a role
  * gives, a grant with its actions, or no access.

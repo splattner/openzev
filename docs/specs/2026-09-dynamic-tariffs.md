@@ -90,7 +90,7 @@ selected **by unit**, never by position.
 
 ### 3.3 Tariff types
 
-| v1 `tariff_type` | Meaning | OpenZEV `energy_type` |
+| v1 `tariff_type` | Meaning | openZEV `energy_type` |
 |---|---|---|
 | `electricity` | Supply to end consumers | `grid` — bought through the connection, not from the roof |
 | `grid` | Grid usage, incl. Art. 35 EnG surcharge, reserve, socialised transmission costs | `grid` |
@@ -99,7 +99,7 @@ selected **by unit**, never by position.
 | `feed_in` | Compensation for export (positive = paid to the customer) | `feed_in` |
 
 v2 additionally defines `metering`, `national_fees`, `dso`, `dso_complete`,
-`integrated_complete`, and `refund`. OpenZEV offers any returned type carrying
+`integrated_complete`, and `refund`. openZEV offers any returned type carrying
 an `energy` value in `CHF/kWh`, except `refund`; consumption-oriented types map to
 `grid`. Storage refunds require storage-qualified metering and are excluded from
 billable discovery, tariff linking, and import. Only `feed_in` prices ordinary exports. Components containing only base,
@@ -123,7 +123,7 @@ API version (sources: `SGrSpecifications/DynamicTariff/OpenAPI/`
 so `dso` never contains `electricity`.)
 
 Billing one of these beside a community's existing tariff for a type it
-already contains charges the same money twice. OpenZEV does not block the
+already contains charges the same money twice. openZEV does not block the
 combination — a community's tariffs are configured independently and nothing
 enumerates "what else prices this ZEV" — but §10 warns at both configuration
 points (picking the component, and linking a tariff to it) naming exactly

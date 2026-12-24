@@ -16,7 +16,7 @@
 
 ## 1. Problem and outcome
 
-The OpenZEV frontend had started to drift across management pages: similar CRUD
+The openZEV frontend had started to drift across management pages: similar CRUD
 surfaces used different action hierarchies, some pages overloaded dense tables,
 icon usage was inconsistent, and translated labels sometimes encoded visual
 symbols such as leading `+` characters.
@@ -108,7 +108,7 @@ defined by shared frontend primitives and CSS contracts.
 | `frontend/src/components/TablePaginationFooter.tsx` | `TablePaginationFooter` | Shared by `DataTable`, `RawMeteringTable`, `HeldReadingsPanel` and `CorrectionHistory`. Props are `pageIndex` (zero-based), `pageSize`, `rowCount`, `onPageChange(index)` and optional `loading` (default false). Held readings convert between zero-based indices and one-based server pages. See §7.2. |
 | `frontend/src/components/ListFilterFeedback.tsx` | `FilterSummary`, `NoMatches` | `FilterSummary` pairs a live result summary with a reset. `NoMatches` uses `EmptyState` for filtered lists, with an optional action that keeps a search and relaxes other filters when doing so reveals a match. |
 | `frontend/src/components/InvoicePresentation.tsx` | `InvoiceLink`, `InvoiceStatusBadge`, `InvoiceAmount`, `InvoicePdfCell`, `InvoiceActionButton`, `InvoiceRowActions` | Typed invoice cells/actions shared by period rows, own invoices, and the admin DataTable. `InvoiceStatusBadge` supports `variant="plain"` for the detail header; its default badge presentation remains for tables. `InvoiceActionButton`/`InvoiceRowActions` take `variant` (`primary` default, `secondary` outlined where a page-level primary action leads). `InvoiceAmount` takes `currency` (default true); `false` drops "CHF" for a column whose header names it. Callers own row models, eligibility and permission checks, and page state. |
-| `frontend/src/components/PageHeader.tsx` | `PageHeader` | Page title (`h1`, `tabIndex={-1}`: the focus target after navigation, not a tab stop), a plain-text `title`, optional `eyebrow`, `scopeNote` (access label after the eyebrow, e.g. a viewer's read-only access; not in the tab title), `description` and `actions`. Sets `document.title` through `useDocumentTitle` (`frontend/src/lib/useDocumentTitle.ts`): `app.documentTitleScoped` ("Billing · Muster ZEV – OpenZEV") when the eyebrow is text, else `app.documentTitle`. Keep it outside data/scope state branches. Embedded pages use the host page title. |
+| `frontend/src/components/PageHeader.tsx` | `PageHeader` | Page title (`h1`, `tabIndex={-1}`: the focus target after navigation, not a tab stop), a plain-text `title`, optional `eyebrow`, `scopeNote` (access label after the eyebrow, e.g. a viewer's read-only access; not in the tab title), `description` and `actions`. Sets `document.title` through `useDocumentTitle` (`frontend/src/lib/useDocumentTitle.ts`): `app.documentTitleScoped` ("Billing · Muster ZEV – openZEV") when the eyebrow is text, else `app.documentTitle`. Keep it outside data/scope state branches. Embedded pages use the host page title. |
 | `frontend/src/components/Notice.tsx` | `Notice` | Errors use `alert`, warnings use `status`; optional role override and retry with busy feedback. |
 | `frontend/src/components/PageState.tsx` | `PageState` | Blocking error → skeleton → content, with translated fallback error text and optional retry. |
 | `frontend/src/components/ScopeGuard.tsx` | `ScopeGuard` | Community state handling for management views; see the scope rules below. |
@@ -479,7 +479,7 @@ Every routed page names the browser tab: shell pages through `PageHeader`,
 verification and change, OAuth callback, magic-link and onboarding sign-in,
 public invoice, not found) by calling `useDocumentTitle` with the heading of
 their current state. The title is not reset on unmount; `index.html` keeps
-`OpenZEV` as the initial value.
+`openZEV` as the initial value.
 
 ### 7.2 Information architecture rules
 

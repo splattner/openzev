@@ -1,6 +1,6 @@
 # ZEV Export and Import
 
-Move a community between OpenZEV instances using one archive.
+Move a community between openZEV instances using one archive.
 To transfer only tariffs, select **Tariffs**.
 
 ## What it is for
@@ -107,11 +107,11 @@ history can travel without the pricing structure and vice versa.
 ## Importing
 
 Importing is **admin-only**, because it creates a ZEV and only admins create
-ZEVs on an OpenZEV instance.
+ZEVs on an openZEV instance.
 
 1. Open **Platform → Overview → ZEVs**.
 2. Click **Import ZEV**.
-3. Choose the `.zip` archive. OpenZEV reads its manifest and shows what is inside,
+3. Choose the `.zip` archive. openZEV reads its manifest and shows what is inside,
    with a row count per section.
 4. Optionally rename the new community.
 5. Untick anything you do not want.
@@ -120,7 +120,7 @@ ZEVs on an OpenZEV instance.
 The importing admin becomes the manager of the new ZEV. The participants section
 also brings the community's people and organisations (also those who are not
 participants) and who was its issuer, representative and landowner, and since
-when. An archive from an older OpenZEV version has no issuer, so its documents
+when. An archive from an older openZEV version has no issuer, so its documents
 carry the community's name until one is set.
 
 > **Each successful import creates a new community.** If you are unsure
@@ -161,7 +161,7 @@ those months. Then export the community again and import the new archive.
 ### Meter IDs are unique across the whole instance
 
 This is the most common rejection. A meter ID identifies a physical meter, and
-OpenZEV allows it to exist only once per instance — so a community cannot be
+openZEV allows it to exist only once per instance — so a community cannot be
 imported alongside one that already holds the same meters:
 
 ```
@@ -177,7 +177,7 @@ different instance.
 ### Format versions
 
 Every archive records the format version it was written with. An archive from a
-newer OpenZEV than the one you are importing into is **refused outright** rather
+newer openZEV than the one you are importing into is **refused outright** rather
 than partially understood:
 
 ```
@@ -188,7 +188,7 @@ Upgrade the target instance and try again.
 
 **Archives without buildings.** Archives written before buildings existed
 (format 5 and older) import fine. Their metering points are placed the way
-OpenZEV placed existing communities when it added buildings: a ZEV gets one
+openZEV placed existing communities when it added buildings: a ZEV gets one
 building, a vZEV one building per distinct participant address. That is a
 **guess** from billing addresses; check the
 [buildings](04-metering-points.md#buildings) after importing. If you import

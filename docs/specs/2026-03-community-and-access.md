@@ -1869,7 +1869,7 @@ The shell's skip link, `main` landmark and focus after navigation follow
 SPEC-2026-04 §7.1. The account disclosure is the sidebar's last control
 (`.sidebar-footer .sidebar-user`). It shows the display name and an
 up/down selector. The panel `#user-menu-list` opens upward. It shows the login
-email, Account, Privacy notice, language choices, Logout and the OpenZEV
+email, Account, Privacy notice, language choices, Logout and the openZEV
 version linking to the source code in a new tab. Opening the panel focuses
 Account. Escape closes it and returns focus to the trigger. Tabbing out or
 clicking outside closes it. Selecting a language leaves it open.

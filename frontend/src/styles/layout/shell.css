@@ -107,7 +107,7 @@ html:has(.shell):has(.dialog-scrim, .sidebar-overlay.visible) {
 .sidebar-brand {
   display: flex;
   flex: 1;
-  align-items: center;
+  align-items: flex-end;
   gap: 0.625rem;
   min-width: 0;
 }
@@ -124,6 +124,8 @@ html:has(.shell):has(.dialog-scrim, .sidebar-overlay.visible) {
   width: auto;
   height: 1.125rem;
   min-width: 0;
+  /* The homes end 48/512 above the mark's lower edge; the p ends level with them. */
+  margin-bottom: calc(2.125rem * 48 / 512);
 }
 
 .sidebar-collapse-button {

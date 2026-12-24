@@ -2,8 +2,8 @@
 
 ## Email Overview
 
-OpenZEV sends invoice emails in the background. Each community can customize the
-subject and body. OpenZEV records delivery attempts and failures and automatically
+openZEV sends invoice emails in the background. Each community can customize the
+subject and body. openZEV records delivery attempts and failures and automatically
 retries failed sends up to three times.
 
 ## SMTP Configuration (Environment Variables)
@@ -148,7 +148,7 @@ not cap total rendered output; repeating a variable can amplify it.
 ## Sending Invoices
 
 When you [send an approved invoice](09-invoice-management.md#sending-invoices-by-email),
-OpenZEV creates a `pending` email log entry and queues the recipient and invoice
+openZEV creates a `pending` email log entry and queues the recipient and invoice
 for a Celery worker.
 
 ### Delivery Process
@@ -156,9 +156,9 @@ for a Celery worker.
 1. The worker generates the PDF if needed. For each field it uses the community
    override, the platform override or the built-in text, in that order.
 2. It attaches `invoice_<number>.pdf` and sends the message through SMTP.
-3. When the server accepts the message, OpenZEV records the send time and
+3. When the server accepts the message, openZEV records the send time and
    moves an approved invoice to `Sent`. If the server refuses the message or
-   cannot be reached, OpenZEV records the error and
+   cannot be reached, openZEV records the error and
    [retries automatically](#retry-behavior). If the server's answer is lost,
    [delivery is unknown](#delivery-unknown).
 
@@ -204,14 +204,14 @@ Compare its recipient with the address in [Participants](03-participant-manageme
 
 ### Delivery unknown
 
-If OpenZEV stops while it is sending an email, or loses the connection before
+If openZEV stops while it is sending an email, or loses the connection before
 the mail server answers, it cannot tell whether the email went out. It never sends
 such an email again by itself, because the participant could get the invoice twice.
 **Send all** leaves the invoice out as well.
 
 The invoice shows **Email delivery unknown** in the period list and on
 **Overview**: right away after a lost connection, about half an hour after
-OpenZEV stopped. To settle it:
+openZEV stopped. To settle it:
 
 1. Ask the participant whether the email arrived, or check your mail server's log.
 2. Open the invoice with **Review delivery**. If the meter readings also need
@@ -227,7 +227,7 @@ or longer.
 
 | Problem | Likely Cause | Fix |
 | --- | --- | --- |
-| Delivery stays `pending` | The worker is waiting or has not recorded an outcome | Check the worker, scheduler and SMTP logs before resending. OpenZEV [marks interrupted emails](#delivery-unknown) automatically |
+| Delivery stays `pending` | The worker is waiting or has not recorded an outcome | Check the worker, scheduler and SMTP logs before resending. openZEV [marks interrupted emails](#delivery-unknown) automatically |
 | All emails failing | SMTP misconfigured or credentials wrong | Check `.env` and recreate the application and worker containers |
 | Emails failing for specific participant | Invalid email address | Update email in [Participants](03-participant-management.md) |
 | Emails failing for a whole domain | Provider blocking/rate-limiting | Contact provider, check SPF/DKIM/DMARC records |

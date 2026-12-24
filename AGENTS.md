@@ -60,6 +60,7 @@ From `frontend/`:
 
 - Prefer small, targeted changes.
 - Preserve existing style and naming.
+- Write the product name as **openZEV** everywhere, also at the start of a sentence. Identifiers and paths stay `openzev`.
 - Do not reformat unrelated code.
 - Update TypeScript types when backend response shapes change.
 - When changing API behavior, update backend tests and frontend consumers together.

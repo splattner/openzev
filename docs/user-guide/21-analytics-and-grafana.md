@@ -6,7 +6,7 @@
     [issue tracker](https://github.com/splattner/openzev/issues/1058).
 
 Use the read-only **analytics series** endpoint to connect Grafana, a
-spreadsheet or a script. OpenZEV applies your permissions and splits
+spreadsheet or a script. openZEV applies your permissions and splits
 meter readings into local energy, grid energy and feed-in. [Direct database
 connections](#grafana-on-the-database-not-supported) are unsupported.
 
@@ -60,7 +60,7 @@ Numbers are computed when you ask, so a request is bounded:
 | day | 400 days |
 | week, month, year | 10 years |
 
-By default, OpenZEV refuses requests that cover more than 300,000 readings
+By default, openZEV refuses requests that cover more than 300,000 readings
 in the ZEV or return more than 200,000 rows. At 15-minute intervals, 25 meters
 with one reading per interval reach the first limit in about four months.
 If you reach either limit, request shorter date ranges even for monthly or yearly charts.
@@ -92,7 +92,7 @@ create an **analytics token** instead. It can read this one endpoint for one ZEV
 one participant of it) and nothing else, expires, and can be revoked on its own.
 
 An administrator first switches on **Platform → Settings → Functions → analytics
-tokens**, because a token lets data leave OpenZEV for wherever the tool runs.
+tokens**, because a token lets data leave openZEV for wherever the tool runs.
 
 Open **Account → Tokens & keys → New analytics token**, give it a name,
 choose what it may read (a whole community you can view, or only your own data in it)
@@ -102,7 +102,7 @@ and an expiry. Administrators can choose any community. The token is shown **onc
 oza_3f9a1c04b7e2_kR8vN2pQ...
 ```
 
-Copy it now; OpenZEV keeps only a hash. Use it as a bearer token:
+Copy it now; openZEV keeps only a hash. Use it as a bearer token:
 
 ```bash
 curl -H "Authorization: Bearer oza_3f9a1c04b7e2_kR8vN2pQ..." \
@@ -124,7 +124,7 @@ community or participant access.
 3. Add the datasource. Either provision it from
    [`deploy/grafana/provisioning/datasources/openzev.yaml`](https://github.com/splattner/openzev/blob/main/deploy/grafana/provisioning/datasources/openzev.yaml)
    (set `OPENZEV_URL` and `OPENZEV_ANALYTICS_TOKEN` in Grafana's environment), or in the
-   UI: authentication **Bearer token**, and your OpenZEV address under **Allowed hosts**.
+   UI: authentication **Bearer token**, and your openZEV address under **Allowed hosts**.
 4. Import the example dashboard
    [`deploy/grafana/dashboards/openzev-analytics.json`](https://github.com/splattner/openzev/blob/main/deploy/grafana/dashboards/openzev-analytics.json)
    and set its `baseUrl` variable to your address, or provision the whole
@@ -142,14 +142,14 @@ For your own panels, use query type **JSON**, source **URL** and **Root selector
 Query `https://your-openzev.example.com/api/v1/analytics/series/` with
 `from` = `${__from:date:YYYY-MM-DD}`, `to` = `${__to:date:YYYY-MM-DD}`, plus
 `granularity`, `group_by` and `direction`. Grafana formats dates in your browser's time
-zone. OpenZEV reads them as Swiss dates.
+zone. openZEV reads them as Swiss dates.
 
 Map `bucket_start` as a **Timestamp** column and the kWh columns as **Number** columns.
 For one line per participant, apply *Partition by values* to `participant`.
 
 ### Grafana on the database (not supported)
 
-Direct PostgreSQL access bypasses OpenZEV’s community permissions.
+Direct PostgreSQL access bypasses openZEV’s community permissions.
 The API also calculates the local/grid split and groups readings by the
 Swiss calendar. Use the analytics endpoint for both.
 

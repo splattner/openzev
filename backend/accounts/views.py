@@ -1136,7 +1136,7 @@ class TotpDeviceView(APIView):
         device.save()
 
         provisioning_uri = pyotp.TOTP(secret).provisioning_uri(
-            name=request.user.email or request.user.username, issuer_name="OpenZEV"
+            name=request.user.email or request.user.username, issuer_name="openZEV"
         )
         return Response({
             "provisioning_uri": provisioning_uri,

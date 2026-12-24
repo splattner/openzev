@@ -205,8 +205,8 @@ export function LoginPage() {
         <div className="login-shell">
             <main className="login-split">
                 <div className="login-brand">
-                    <img src="/brand/openzev-mark-light.png" alt="" />
-                    <img src="/brand/openzev-wordmark-light.png" alt={t('app.title')} />
+                    <img src="/brand/openzev-mark-light.svg" alt="" />
+                    <img src="/brand/openzev-wordmark-light.svg" alt={t('app.title')} />
                 </div>
                 {pendingMfa ? (
                     <form key="mfa" className="login-card" onSubmit={handleMfaSubmit}>

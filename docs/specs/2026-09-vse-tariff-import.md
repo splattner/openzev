@@ -56,7 +56,7 @@ the same series.
   `docs/specs/2026-09-dynamic-tariffs.md`.
 - Any scheduled or automatic refresh. The import is manual, previewed and
   user-confirmed.
-- Publishing tariffs *as* a VNB. OpenZEV is a consumer of this standard.
+- Publishing tariffs *as* a VNB. openZEV is a consumer of this standard.
 
 ## 3. Actors, permissions, and ZEV scope
 
@@ -96,7 +96,7 @@ Migration: `zev/migrations/0021_zev_tariff_source_url.py`.
 
 ### 4.2 Candidate (in-memory only)
 
-`tariffs.importers.vse_json.Candidate` — one OpenZEV tariff the import *would*
+`tariffs.importers.vse_json.Candidate` — one openZEV tariff the import *would*
 create. Never persisted; it carries the status, warnings and provenance that
 only exist while the user is deciding.
 
@@ -121,7 +121,7 @@ only exist while the user is deciding.
 
 ### 5.1 Tariff type → category
 
-| Standard `tariffType` | OpenZEV | Note |
+| Standard `tariffType` | openZEV | Note |
 |---|---|---|
 | `electricity` | `category=energy`, `energy_type=grid` | The DSO's supply is *grid* energy from the ZEV's point of view — the community buys it through its connection, not from its own roof |
 | `grid` | `category=grid_fees` | |
@@ -131,11 +131,11 @@ only exist while the user is deciding.
 
 ### 5.2 Prices → billing modes
 
-One standard entry becomes **two** OpenZEV tariffs when it carries both a base
+One standard entry becomes **two** openZEV tariffs when it carries both a base
 and an energy price, because `Tariff` has a single `billing_mode` and
 `SERIES_FIELDS` forbids two same-named tariffs from disagreeing on it.
 
-| Standard | OpenZEV | Name |
+| Standard | openZEV | Name |
 |---|---|---|
 | `prices.base` (`CHF/M`) | `fixed_price_chf` + a monthly fee mode the user picks (below) | `"<tariffName> (Grundpreis)"` |
 | `prices.energy[]` (`CHF/kWh`) | `billing_mode=energy` + `TariffPeriod` rows | `"<tariffName> (Arbeitspreis)"` |
@@ -251,7 +251,7 @@ Other band handling:
 `price_chf_per_kwh` is `Decimal(8,5)` and `fixed_price_chf` is `Decimal(10,2)`.
 Published prices like `0.0802` fit; anything longer is rounded `ROUND_HALF_UP`
 **and the candidate says so**. Prices are net of VAT on both sides, so
-OpenZEV's own VAT handling applies unchanged.
+openZEV's own VAT handling applies unchanged.
 
 ## 6. Constructs that are reported, not imported
 
@@ -268,7 +268,7 @@ silently dropped.
 | Negative price | The standard requires prices ≥ 0 | — |
 
 Non-blocking, reported as warnings on the candidate: a non-zero
-`prices.power` (CHF/kW — OpenZEV has no demand billing mode; tracked in #529,
+`prices.power` (CHF/kW — openZEV has no demand billing mode; tracked in #529,
 which also notes that demand *is* derivable from the 15-minute readings already
 stored), a non-zero `prices.reactivePower`, and a non-zero
 `prices.refundStorage`. Components published as `0.00` — of which real
@@ -279,7 +279,7 @@ zero is never pre-selected.
 is imported, not blocked.** Dynamic headers use the v1/v2 dynamic-protocol
 vocabulary rather than this document's smaller static category table, so
 feed-in and aggregate dynamic components reach discovery. Storage refunds are
-blocked because OpenZEV cannot identify storage-qualified energy. It
+blocked because openZEV cannot identify storage-qualified energy. It
 creates a tariff linked to a `DynamicTariffSource`, which is then fetched on
 the same schedule as any other dynamic source. See
 `docs/specs/2026-09-dynamic-tariffs.md` §10 for the full mapping, the

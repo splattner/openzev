@@ -816,9 +816,10 @@ API contracts unchanged.
   and the scrollbar use `--sidebar-line`. The sidebar sets `--focus-ring` to
   white, so the global ring shows on the forest; its account panel, a white
   sheet, sets it back to `--brand-mid`. Brand row: a horizontal lockup of the
-  logo for dark backgrounds — `public/brand/openzev-mark-light.png` (the mark
-  with its white halo, `alt=""`) and `public/brand/openzev-wordmark-light.png`
-  (white wordmark, `alt` = `app.title`); collapsed, the mark stacks above the
+  logo for dark backgrounds — `public/brand/openzev-mark-light.svg` (two homes
+  parted by a lightning bolt under one sun, `alt=""`) and `public/brand/openzev-wordmark-light.svg`
+  (white wordmark, `alt` = `app.title`), the bottom of its “p” level with
+  the base of the homes; collapsed, the mark stacks above the
   expand button and the wordmark hides. The phone app bar carries the same
   dark-background lockup, as does the login page (§7.5).
 - Navigation: compact rows (tighter on short viewports) in `--sidebar-text`

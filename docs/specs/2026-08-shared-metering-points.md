@@ -23,7 +23,7 @@
 
 A common-area (*Allgemein*) metering point — shared connection, stairwell,
 lift, laundry — is often legitimately held by one participant of record. Today
-OpenZEV bills that meter entirely to its holder, who splits the amount by hand
+openZEV bills that meter entirely to its holder, who splits the amount by hand
 outside the system: the split is invisible to the other participants, and the
 system produces one invoice where it should produce one share per participant.
 

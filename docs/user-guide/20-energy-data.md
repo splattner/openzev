@@ -6,7 +6,7 @@ directly. Connect Solar Manager or send readings from your own system to
 see production, consumption, self-consumption and self-sufficiency.
 
 !!! note "Statistics only"
-    OpenZEV uses the grid operator’s meter readings for billing. Missing or
+    openZEV uses the grid operator’s meter readings for billing. Missing or
     incorrect values from your own system cannot change an invoice.
 
 The feature is on as soon as the platform administrator has set up the
@@ -60,7 +60,7 @@ data already collected is kept until you or a manager deletes it.
 ![My metering points](screenshots/24-energy-data-metering-points.png)
 
 1. Create an **API key** in your Solar Manager account.
-2. In OpenZEV open **My metering points** in the menu. The metering points that
+2. In openZEV open **My metering points** in the menu. The metering points that
    you hold yourself carry the energy data setup. For **history**, the meter must also be
    marked *Generation behind the meter*; for live data and the forecast it does not need that mark.
 3. Choose **Connect** on the metering point.
@@ -68,14 +68,14 @@ data already collected is kept until you or a manager deletes it.
    digits) and the **API key**, and read what you agree to.
 5. Tick the consent box and choose **Connect**.
 
-OpenZEV checks the key with Solar Manager **before** anything is saved, so a
+openZEV checks the key with Solar Manager **before** anything is saved, so a
 wrong key never leaves a half-connected source behind. The key is stored
 encrypted, only used to fetch your data, and never shown again. The first data
-arrives within a few minutes; after that OpenZEV fetches new data every hour and
+arrives within a few minutes; after that openZEV fetches new data every hour and
 re-reads the last two days to pick up late corrections.
 
 Solar Manager replaces your key with a fresh one every time it is used, and
-OpenZEV keeps the fresh one. If the connection ever shows **Reconnect needed**,
+openZEV keeps the fresh one. If the connection ever shows **Reconnect needed**,
 the key no longer works (for example because you revoked it): choose
 **Reconnect** and enter a new key.
 
@@ -83,11 +83,11 @@ the key no longer works (for example because you revoked it): choose
 
 The same Solar Manager connection can also supply **live data**: choose *Live data* (alone or
 together with history) when you connect, or use **Also send live data with this source** on a
-connection you already have; the stored key is reused, you only confirm the live consent. OpenZEV
+connection you already have; the stored key is reused, you only confirm the live consent. openZEV
 then reads the **current power** from your Solar Manager account, but **only while someone has the
 live page of the ZEV open** (about every 30 seconds, and it stops shortly after the last person
 leaves), so an unwatched ZEV costs your account no requests. Live values are shown and never stored
-as history. If Solar Manager limits requests, OpenZEV waits and tries again by itself. Live data from
+as history. If Solar Manager limits requests, openZEV waits and tries again by itself. Live data from
 a ZEV-operated meter or the grid connection point still comes from a push source: a Solar Manager key
 is your personal credential, so a manager cannot connect one on your behalf.
 
@@ -113,7 +113,7 @@ read. Only the time you held the metering point is stored.
 If you do not use Solar Manager — for instance with Home Assistant, n8n or a
 script — choose **Own system / file** when you connect. You get a **push token**
 shown **once**: copy it before you select **Done**. Use the addresses below it to send
-data. **Done** closes the window and opens the new source. OpenZEV stores only a hash, so if you lose
+data. **Done** closes the window and opens the new source. openZEV stores only a hash, so if you lose
 it you issue a new one (**New push token**), which stops the old one at once.
 The token also appears under **Account → Tokens & keys** with when it was issued and last
 used; there you can issue a new one or revoke it. Revoking drops only the token: the source
@@ -168,7 +168,7 @@ rest_command:
       }]}
 
 automation:
-  - alias: Send energy data to OpenZEV
+  - alias: Send energy data to openZEV
     trigger:
       - platform: time_pattern
         minutes: "/15"
@@ -240,7 +240,7 @@ rest_command:
     payload: '{"meter_power_w": {{ power }}}'
 
 automation:
-  - alias: Send live power to OpenZEV
+  - alias: Send live power to openZEV
     trigger:
       - platform: time_pattern
         seconds: "/10"
@@ -281,7 +281,7 @@ Other devices report the same figure under another name: a Shelly EM Gen3 or Pro
 `em1:0` with `act_power`, a Plug or Pro 1PM as `switch:0` with `apower` (a consumer, never negative).
 Check the sign once: with the plant running and nothing else on, the value must be negative. If it is
 the other way round, send `-em.total_act_power`. The Shelly needs `https` with
-a public certificate, as OpenZEV serves it.
+a public certificate, as openZEV serves it.
 
 ## Read it back: automations
 
@@ -316,7 +316,7 @@ rest:
     headers:
       Authorization: "Api-Key ozv_3f9a1c04b7e2_kR8vN2pQ..."
     sensor:
-      - name: OpenZEV surplus
+      - name: openZEV surplus
         unique_id: openzev_surplus
         value_template: "{{ value_json.zevs[0].surplus_w }}"
         unit_of_measurement: W
@@ -400,7 +400,7 @@ your own system.
 
 ### Gaps are shown as dashes, not as low rates
 
-By default, OpenZEV shows rates when at least **95%** of the expected
+By default, openZEV shows rates when at least **95%** of the expected
 quarter-hour readings are present. It counts only intervals within the
 source’s coverage when you held the meter personally. Below the threshold,
 you see **—** with an explanation. Energy totals remain visible.
@@ -426,7 +426,7 @@ you see **—** with an explanation. Energy totals remain visible.
 
 ## Production forecast
 
-OpenZEV estimates when production will peak today and tomorrow in Swiss
+openZEV estimates when production will peak today and tomorrow in Swiss
 local time. A production peak does not guarantee a surplus. Forecasts have
 no effect on billing.
 
@@ -452,7 +452,7 @@ hour. **Tomorrow** appears on that page as soon as there is a forecast for it.
 
 ![Source status with the meter comparison](screenshots/24-energy-data-status.png)
 
-After every sync OpenZEV compares your export and import with the grid
+After every sync openZEV compares your export and import with the grid
 operator's meter for the newest days present in both. This is only a check — the
 meter always wins and nothing is corrected. The result shows on the source:
 

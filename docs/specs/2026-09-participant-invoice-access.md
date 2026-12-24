@@ -105,7 +105,7 @@ login route.
 | `revoked_at` | `DateTimeField` | `null=True` | Set on explicit revocation or participant anonymisation (§5.6) |
 | `last_used_at` | `DateTimeField` | `null=True` | Written at most once per hour |
 
-**The secret is stored in plaintext** so OpenZEV can print the same QR when it
+**The secret is stored in plaintext** so openZEV can print the same QR when it
 regenerates a PDF. A hash alone would prevent reprinting. Deriving the secret
 from `SECRET_KEY` would invalidate printed links on key rotation. Treat copies
 of the token table as sensitive because each row contains a complete credential.

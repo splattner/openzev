@@ -542,9 +542,9 @@ Grant changes and confirmed unlinking are separate actions. See the
   (`fetchZevAccess`, `queryKeys.zev.access(zevId, false)`) of the row's logins
   (`Party.accounts`) and splits them for the row into **status** (text), **primary** (the one
   visible action) and **menuItems** (the row's "…" menu). Status: a role-derived entry →
-  "Manages in OpenZEV" tag + login (the tag is dropped on the issuer's and representative's own
+  "Manages in openZEV" tag + login (the tag is dropped on the issuer's and representative's own
   rows); a grant → `badge-tag` "Manage" / "Read only" (+ "Invitation pending" as `IssueText`,
-  "until …"); no access → "No access to OpenZEV"; neither login nor email → "No login and no
+  "until …"); no access → "No access to openZEV"; neither login nor email → "No login and no
   email address". Primary: only without access and with a login or an email — "Give access" (a
   login exists) or "Invite" (only an email), which open the give-access dialog with
   the person preselected. The issuer and
@@ -609,7 +609,7 @@ addition, email, phone, address, notes); delete (with `ConfirmDialog`) only whil
 role. Every change invalidates parties, roles, access, the ZEV list (issuer) and participants.
 Access tags (`describeAccess`): the access level is a quiet `badge-tag`; a pending invitation is
 `IssueText` (warning), with "Resend invitation" in the row menu; the issuer's and representative's own rows show
-the managing login without the "Manages in OpenZEV" tag (their heading says it), contact and
+the managing login without the "Manages in openZEV" tag (their heading says it), contact and
 landowner rows keep the tag; a login whose address the row already shows (the contact's email, or
 the name of a login without one) is not repeated (`shownEmail`).
 

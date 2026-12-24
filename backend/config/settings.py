@@ -1,5 +1,5 @@
 """
-OpenZEV Django settings.
+openZEV Django settings.
 All sensitive values are read from environment variables (or a .env file).
 """
 from pathlib import Path
@@ -64,7 +64,7 @@ INSTALLED_APPS = [
     "corsheaders",
     "drf_spectacular",
     "django_celery_beat",
-    # OpenZEV apps
+    # openZEV apps
     "accounts",
     "zev",
     "tariffs",
@@ -375,7 +375,7 @@ SOLAR_MANAGER_BASE_URL = env("SOLAR_MANAGER_BASE_URL", default="https://cloud.so
 # a mismatch makes every passkey ceremony fail with an opaque browser error,
 # which accounts.checks.webauthn_rp_configured warns about outside DEBUG.
 WEBAUTHN_RP_ID = env("WEBAUTHN_RP_ID", default="localhost")
-WEBAUTHN_RP_NAME = env("WEBAUTHN_RP_NAME", default="OpenZEV")
+WEBAUTHN_RP_NAME = env("WEBAUTHN_RP_NAME", default="openZEV")
 WEBAUTHN_ORIGIN = env("WEBAUTHN_ORIGIN", default="http://localhost:5173")
 
 # ── CORS ──────────────────────────────────────────────────────────────────────
@@ -388,8 +388,8 @@ CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=CORS_ALLOWED_ORI
 
 # ── DRF Spectacular (OpenAPI) ─────────────────────────────────────────────────
 SPECTACULAR_SETTINGS = {
-    "TITLE": "OpenZEV API",
-    "DESCRIPTION": "REST API for the OpenZEV (v)ZEV billing platform",
+    "TITLE": "openZEV API",
+    "DESCRIPTION": "REST API for the openZEV (v)ZEV billing platform",
     "VERSION": "1.0.0",
     "SERVE_INCLUDE_SCHEMA": False,
     "ENUM_NAME_OVERRIDES": {"InvoiceStatus": "invoices.models.InvoiceStatus"},

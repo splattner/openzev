@@ -252,7 +252,7 @@ def coverage_gaps(source: DynamicTariffSource, start: datetime, end: datetime) -
 
     Reported as the holes themselves rather than as a count, because the count
     an operator-local publication day should have is not a constant: a
-    quarter-hourly series has 92/96/100 intervals across DST changes. OpenZEV's
+    quarter-hourly series has 92/96/100 intervals across DST changes. openZEV's
     billing windows use UTC civil days. A database window finds boundaries after all
     preceding rows have ended, so Python receives the gaps rather than every
     quarter-hour in the requested span. ``Max`` rather than ``Lag`` keeps this

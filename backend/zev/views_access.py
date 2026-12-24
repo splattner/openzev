@@ -157,7 +157,7 @@ def _send_access_email(
     context = build_zev_access_email_context(
         zev_name=zev.name,
         role_name=ZEV_ACCESS_ROLE_NAMES_BY_LANGUAGE[language][grant.role],
-        inviter_name=(inviter.get_full_name() or inviter.email) if inviter else "OpenZEV",
+        inviter_name=(inviter.get_full_name() or inviter.email) if inviter else "openZEV",
         link_url=link_url,
         valid_days=valid_days,
     )

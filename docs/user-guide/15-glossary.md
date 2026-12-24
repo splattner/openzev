@@ -18,7 +18,7 @@ Setting on a metering point assignment deciding who pays for that meter: `Person
 A plain relative number per participant deciding how much of a shared cost they carry — not a percentage and not a Wertquote. Defaults to `1`, which splits shared costs equally. See [Managing Participants](03-participant-management.md#allocation-weight).
 
 **Allgemeinstrom**
-German for common-area electricity: stairwell lighting, lift, laundry, shared heat pump. In OpenZEV, billed by marking the meter's assignment as `Community`. See [Metering Points](04-metering-points.md#shared-common-area-metering-points).
+German for common-area electricity: stairwell lighting, lift, laundry, shared heat pump. In openZEV, billed by marking the meter's assignment as `Community`. See [Metering Points](04-metering-points.md#shared-common-area-metering-points).
 
 ## B
 
@@ -97,10 +97,10 @@ Higher price per kWh during peak hours (e.g., 06:00–22:00). Used in time-of-us
 ## I
 
 **Issuer** (*Rechnungssteller*)
-The party a ZEV's invoices, contracts and annual statements are from: its name and address head every document, and it is the payee of the QR bill. The role is dated — an earlier document keeps naming the issuer of its own date — and its account manages the ZEV in OpenZEV. See [People & access](02-zev-setup.md#people-and-access-tab).
+The party a ZEV's invoices, contracts and annual statements are from: its name and address head every document, and it is the payee of the QR bill. The role is dated — an earlier document keeps naming the issuer of its own date — and its account manages the ZEV in openZEV. See [People & access](02-zev-setup.md#people-and-access-tab).
 
 **Import**
-Process of uploading metering data (CSV, Excel, SDAT-CH) into OpenZEV. See [Metering Imports](05-metering-import.md).
+Process of uploading metering data (CSV, Excel, SDAT-CH) into openZEV. See [Metering Imports](05-metering-import.md).
 
 **Invoice**
 Bill generated for a participant covering a billing period. Contains energy charges and fixed fees. See [Invoice Management](09-invoice-management.md).
@@ -111,7 +111,7 @@ Time range covered by an invoice (e.g., January 1–31, Q1 Jan–Mar, etc.).
 ## L
 
 **Landowner** (*Grundeigentümer*)
-Owner of a plot or building in the community. A ZEV can have several, as a vZEV usually does. Being a landowner gives no access to OpenZEV by itself. See [People & access](02-zev-setup.md#people-and-access-tab).
+Owner of a plot or building in the community. A ZEV can have several, as a vZEV usually does. Being a landowner gives no access to openZEV by itself. See [People & access](02-zev-setup.md#people-and-access-tab).
 
 **Local Energy**
 Energy consumed by a participant that is supplied from the ZEV's own production (not the external grid). Typically cheaper than grid energy. See [Billing](08-billing-allocation-explained.md).
@@ -161,7 +161,7 @@ See **Metering Point**, type *Production*.
 ## R
 
 **Representative** (*Vertretung*)
-Who represents the community toward the grid operator, for example a property management company. The role is dated, and its account manages the ZEV in OpenZEV. See [People & access](02-zev-setup.md#people-and-access-tab).
+Who represents the community toward the grid operator, for example a property management company. The role is dated, and its account manages the ZEV in openZEV. See [People & access](02-zev-setup.md#people-and-access-tab).
 
 **Reading**
 Single-point measurement of energy consumption or production at a specific timestamp. Unit: kWh.
@@ -172,7 +172,7 @@ Aggregation level of a metering chart: hourly, daily, or monthly. Readings thems
 ## S
 
 **SDAT-CH**
-Swiss standard for metering data exchange. OpenZEV imports E66 `ValidatedMeteredData` files for ZEV/vZEV billing (manual XML/gzip upload) — not all-role SDAT-CH exchange. See [Metering Imports](05-metering-import.md).
+Swiss standard for metering data exchange. openZEV imports E66 `ValidatedMeteredData` files for ZEV/vZEV billing (manual XML/gzip upload) — not all-role SDAT-CH exchange. See [Metering Imports](05-metering-import.md).
 
 **Self-Consumption / Self-Sufficiency**
 **Self-consumption** measures how much production is used locally.
@@ -184,7 +184,7 @@ its self-consumption rate is 75% and its self-sufficiency rate is 60%.
 When generation sits behind a bidirectional meter, the meter records only
 surplus feed-in and the remaining grid draw. The electricity used directly in
 the building never crosses the meter. Gross production metering uses a
-separate meter to record all generation. With surplus metering, OpenZEV hides the
+separate meter to record all generation. With surplus metering, openZEV hides the
 meter-based self-sufficiency rate. [Your own energy data](20-energy-data.md)
 can supply the missing figures. See [Generation behind the meter](04-metering-points.md#generation-behind-the-meter).
 
@@ -214,7 +214,7 @@ time unless the import says *UTC*. See [Metering Imports](05-metering-import.md#
 ## V
 
 **VAT**
-Value Added Tax. In Switzerland, 8.1% (standard rate since 2024). How OpenZEV applies it depends on the ZEV's VAT treatment. See [ZEV Setup → VAT Configuration](02-zev-setup.md#vat-configuration).
+Value Added Tax. In Switzerland, 8.1% (standard rate since 2024). How openZEV applies it depends on the ZEV's VAT treatment. See [ZEV Setup → VAT Configuration](02-zev-setup.md#vat-configuration).
 
 **Viewer**
 A person with read-only access to the community’s management data. See [Roles and Permissions](11-roles-and-permissions.md).
@@ -225,7 +225,7 @@ Date range during which a participant or a participant-meter assignment is activ
 ## W
 
 **Wertquote**
-The legal value quota of a property share under Art. 712e ZGB. OpenZEV does **not** model it: the allocation weight is a plain relative number a community sets for itself. You may enter value quotas as weights, but that is a community decision, not a legal mapping the system enforces.
+The legal value quota of a property share under Art. 712e ZGB. openZEV does **not** model it: the allocation weight is a plain relative number a community sets for itself. You may enter value quotas as weights, but that is a community decision, not a legal mapping the system enforces.
 
 ## Z
 
@@ -241,7 +241,7 @@ Data isolation boundary for a ZEV. Managers and viewers reach only the ZEVs they
 
 ### Billing Model
 
-For each interval, OpenZEV splits consumption between local and grid energy,
+For each interval, openZEV splits consumption between local and grid energy,
 then applies the tariffs in effect at that time. It totals the charges over
 the billing period and adds any fixed fees. See [How Energy Allocation and Billing Work](08-billing-allocation-explained.md).
 

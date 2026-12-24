@@ -287,9 +287,9 @@ export function Layout() {
                 <div className="sidebar-fixed">
                     <div className="sidebar-brand-row">
                         <div className="sidebar-brand">
-                            <img src="/brand/openzev-mark-light.png" alt="" className="sidebar-brand-mark" />
+                            <img src="/brand/openzev-mark-light.svg" alt="" className="sidebar-brand-mark" />
                             <img
-                                src="/brand/openzev-wordmark-light.png"
+                                src="/brand/openzev-wordmark-light.svg"
                                 alt={t('app.title')}
                                 className="sidebar-brand-wordmark"
                             />
@@ -471,7 +471,7 @@ export function Layout() {
                                     title={t('nav.sourceCode')}
                                 >
                                     <GitHubIcon />
-                                    <span>OpenZEV <span className="user-menu-about-version">v{(pkg as any).version ?? 'dev'}</span></span>
+                                    <span>openZEV <span className="user-menu-about-version">v{(pkg as any).version ?? 'dev'}</span></span>
                                 </a>
                             </div>
                         )}
@@ -496,8 +496,8 @@ export function Layout() {
                             </svg>
                         </button>
                         <span className="mobile-bar-brand" aria-hidden="true">
-                            <img src="/brand/openzev-mark-light.png" alt="" />
-                            <img src="/brand/openzev-wordmark-light.png" alt="" />
+                            <img src="/brand/openzev-mark-light.svg" alt="" />
+                            <img src="/brand/openzev-wordmark-light.svg" alt="" />
                         </span>
                     </div>
 

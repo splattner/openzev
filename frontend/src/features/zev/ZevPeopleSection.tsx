@@ -3,7 +3,7 @@ import { ZevPartiesSection } from './ZevPartiesSection'
 
 /**
  * ZEV settings → People & access (#761): who the community deals with and
- * what each of them may do in OpenZEV, on the same rows. The issuer and the
+ * what each of them may do in openZEV, on the same rows. The issuer and the
  * representative manage the ZEV through their role; landowners, contacts and
  * anyone else get access — manager or read-only — from their own row.
  */

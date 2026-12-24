@@ -23,7 +23,7 @@ LEG is governed by **StromVG 17d–17e / StromVV 19e–19h** (in force 01.01.202
 | Grid connection | One end-consumer toward VNB; may combine several meters behind the same LV Verknüpfungspunkt | Each member keeps its own connection |
 | Billing scope | Local + grid kWh + fees; surplus feed-in credit | Internal purchase (charge) + internal sale (credit) + agreed fees |
 | Grid / feed-in | ZEV operator settles with VNB | VNB bills residual, network, metering, external surplus directly (collective invoice per Art. 17e(6) out of scope) |
-| Metering source | Participant meters, allocated by OpenZEV (ADR 0013) | VNB-calculated per-member local and residual series, 15-min, SDAT-CH 2025 LEG flows (§4.3) |
+| Metering source | Participant meters, allocated by openZEV (ADR 0013) | VNB-calculated per-member local and residual series, 15-min, SDAT-CH 2025 LEG flows (§4.3) |
 | ID | None | SDAT-CH `CommunityID`, assigned by the VNB in a standard format; no ElCom-issued number (§10) |
 
 `backend/invoices/engine.py::generate_invoice()` always allocates readings itself and produces local + grid + feed-in lines. Running it for a LEG would re-allocate what the VNB already allocated and double-bill VNB components.
@@ -36,7 +36,7 @@ StromVG 17d(5) leaves the members' relationship to their own agreement and requi
 
 ### 1.2 ADR required
 
-For a LEG, VNB settlement quantities replace `MeterReading` + OpenZEV allocation (ADR 0013) as the billing input, and a participant gets two documents for one period (ADR 0006 assumes one). The first contradicts the rule recorded with ADR 0030 ("`MeterReading` stays the sole billing input", `metering/models.py`). Record both decisions in a new ADR before implementation. §4.5.1 holds the reasoning for the second until then and moves into the ADR.
+For a LEG, VNB settlement quantities replace `MeterReading` + openZEV allocation (ADR 0013) as the billing input, and a participant gets two documents for one period (ADR 0006 assumes one). The first contradicts the rule recorded with ADR 0030 ("`MeterReading` stays the sole billing input", `metering/models.py`). Record both decisions in a new ADR before implementation. §4.5.1 holds the reasoning for the second until then and moves into the ADR.
 
 ---
 
@@ -44,7 +44,7 @@ For a LEG, VNB settlement quantities replace `MeterReading` + OpenZEV allocation
 
 ### Compatibility promise
 
-- **Supported by design:** any Swiss LEG that uses central settlement (§1.1) and individual VNB billing (`CommunityType CT01`), when OpenZEV receives complete, authorised per-member local and residual quantities in a supported import format.
+- **Supported by design:** any Swiss LEG that uses central settlement (§1.1) and individual VNB billing (`CommunityType CT01`), when openZEV receives complete, authorised per-member local and residual quantities in a supported import format.
 - **Standard format supported:** SDAT-CH 2025 LEG messages (§4.3) that pass the tested schema and process profile, whichever VNB or data hub sends them. The user guide lists the senders and delivery routes actually verified (§6.1).
 - **Other formats:** a VNB CSV or portal export only once its parser profile has a sample, a field mapping and tests. A member's raw smart-meter export is not a settlement file.
 - **Unsupported, and detected as such:** collective billing (`CT02`), unknown community, product or document codes, unresolved member points, missing values or periods, missing producer quantities, conflicting messages with the same creation time, or a delivery route the operator cannot access. Detecting cancelled values and resolving cancellations without stated scope are conditional proposals (§4.3 gate).
@@ -73,7 +73,7 @@ For a LEG, VNB settlement quantities replace `MeterReading` + OpenZEV allocation
 - VAT on producer credits (VAT-registered producers); Doc B carries no VAT (§4.6)
 - Netting/offset of Doc A against Doc B; executing producer payouts (no producer IBAN on record)
 - Fee recipients other than the issuer; per-kWh service fees; stacking several energy tariffs per series
-- Reversal/adjustment documents. Approved or sent documents are corrected by cancel + regenerate, keeping the issued original (§4.5.2); **paid documents cannot be corrected in v1** (ADR 0006 forbids cancelling them), so a difference is settled outside OpenZEV and only recorded in it (§4.5.2). Correcting paid invoices and keeping cancelled ones for all ZEV types is #388
+- Reversal/adjustment documents. Approved or sent documents are corrected by cancel + regenerate, keeping the issued original (§4.5.2); **paid documents cannot be corrected in v1** (ADR 0006 forbids cancelling them), so a difference is settled outside openZEV and only recorded in it (§4.5.2). Correcting paid invoices and keeping cancelled ones for all ZEV types is #388
 - Full dated VAT history per producer. v1 holds the current status and the date since which it applies, and refuses periods before that date (§4.6)
 - Multi-VNB / cross-area LEG (same area + level + municipality + ≤36 kV assumed)
 - VNB collective invoice (Art. 17e(6)); network/discount calculation (VNB-owned, 20%/40%). No `vnb_billing_mode` field until that feature exists
@@ -82,7 +82,7 @@ For a LEG, VNB settlement quantities replace `MeterReading` + OpenZEV allocation
 - Internal allocation keys other than the VNB's. BD LEG §7.1(3) lets a LEG agree its own key; v1 bills the VNB's local shares
 - Dynamic / HT/NT LEG prices; ELCOM exports; Leistungstarif
 - vZEV→LEG migration; moving a metering point between ZEVs (`meter_id` is unique across ZEVs)
-- Reports built on OpenZEV's own allocation or on local/grid lines, for LEG ZEVs: annual report, annual statement, financial summary, the energy-balance analytics. They answer `leg_report_unsupported` and are hidden (§6.4)
+- Reports built on openZEV's own allocation or on local/grid lines, for LEG ZEVs: annual report, annual statement, financial summary, the energy-balance analytics. They answer `leg_report_unsupported` and are hidden (§6.4)
 - Writing LEG series into `MeterReading`. Measured raw data, where the VNB delivers it, still imports through the existing SDAT-CH importer for charts; it is never LEG billing input
 
 ---
@@ -196,7 +196,7 @@ delivery            v1: manual upload of .xml / .xml.gz files, several at once; 
 
 Per member metering point, the VNB sends three products for the point's flow, at 15-minute resolution. §1.12 counts "drei Datenflüsse pro Marktakteur"; a member who both consumes and produces has six flows over two metering points.
 
-| SDAT-CH information | Metering point element | Product code | OpenZEV `series` |
+| SDAT-CH information | Metering point element | Product code | openZEV `series` |
 |---|---|---|---|
 | LGZ-LEGE (LEG energy consumed) | `ConsumptionMeteringPoint` | `2404050010123` Local active energy | `leg_purchase` (priced) |
 | EGZ-LEGE (LEG energy fed in) | `ProductionMeteringPoint` | `2404050010123` Local active energy | `leg_sale` (priced) |
@@ -261,14 +261,14 @@ Import (`metering/importers/leg_sdat.py`, one transaction per file). Any error b
 3. Values: an unknown `VSENationalID` → `leg_unmapped_point` naming it (a point of another ZEV reads the same); a flow contradicting a consumption-only or production-only point → `leg_flow_mismatch`; values outside every assignment window of the point → `leg_outside_assignment`; positions not matching interval and resolution → `leg_position_mismatch`.
 4. **Conditional cancellation proposal (§4.3 gate):** a `cancellation` message is stored. Only what the message itself states becomes data:
    - **Keys it lists** (point, flow, product and positions) are stored as `LegSourceValue` rows with `is_cancellation=True` and `quantity_kwh=NULL`: tombstones for exactly those keys (assembly, below), with the message as their provenance. No quantity is invented even if the cancellation includes a volume.
-   - **A cancellation that lists no keys** produces no tombstones; OpenZEV does not invent its scope. Every batch whose period overlaps the message's `ReportPeriod` (for the points it names, or for the whole community if it names none) gets the blocking finding `leg_cancellation_unresolved`, assembled and approved batches alike, so generation for those periods stops. Blocking broadly is deliberate; recording a guessed scope as if the VNB had supplied it is not allowed.
+   - **A cancellation that lists no keys** produces no tombstones; openZEV does not invent its scope. Every batch whose period overlaps the message's `ReportPeriod` (for the points it names, or for the whole community if it names none) gets the blocking finding `leg_cancellation_unresolved`, assembled and approved batches alike, so generation for those periods stops. Blocking broadly is deliberate; recording a guessed scope as if the VNB had supplied it is not allowed.
    - Such a cancellation is resolved either by a parser profile that interprets it from the applicable 2025 XSD and examples, or by a manager's **resolution backed by external evidence** (`LegCancellationResolution`, below). Without evidence it stays blocking. A later replacement covering the keys supersedes either outcome.
 
 **Messages are append-only.** There is no delete endpoint. Every stored message has passed the community, type, process and receiver checks, so it is VNB data for this LEG. Deleting one could hide a later correction (or a cancellation under the conditional proposal, §4.3 gate), even one that no batch references yet. Only a ZEV purge removes messages.
 
 #### `LegCancellationResolution` (conditional proposal, append-only)
 
-A manager's decision on a cancellation that lists no keys. The rule that a decision needs external evidence is an OpenZEV safety rule; SDAT-CH does not define this step.
+A manager's decision on a cancellation that lists no keys. The rule that a decision needs external evidence is an openZEV safety rule; SDAT-CH does not define this step.
 
 | Field | Type | Notes |
 |---|---|---|
@@ -403,7 +403,7 @@ New `Invoice` fields:
 
 New `invoices.models.InvoiceLegSettlementEvidence`, shaped after `InvoiceDynamicSourceEvidence`: `invoice` FK `CASCADE` (`related_name="leg_evidence"`), `batch` FK `RESTRICT`, `batch_revision` `PositiveIntegerField`, `overridden` `BooleanField` (the batch was approved over overridable findings). `UniqueConstraint(invoice, batch)`. Written in the same transaction as the document.
 
-New `invoices.models.LegExternalSettlement`, the record that a paid stale document's difference was settled outside OpenZEV (§4.5.2):
+New `invoices.models.LegExternalSettlement`, the record that a paid stale document's difference was settled outside openZEV (§4.5.2):
 
 | Field | Type | Notes |
 |---|---|---|
@@ -425,7 +425,7 @@ Immutable once recorded in v1: no update or delete endpoint.
 | Addressee (`recipient` copy) | Member's party | Producer's party |
 | Supplier of the electricity | Community, through the issuer | Producer (the addressee) |
 | Buyer of the electricity | Member (the addressee) | Community, through the issuer |
-| Payment | Member → issuer IBAN (QR-Rechnung) | Issuer → producer, outside OpenZEV |
+| Payment | Member → issuer IBAN (QR-Rechnung) | Issuer → producer, outside openZEV |
 | VAT basis | `Zev.vat_mode` | Producer's `Party.vat_registration` + `vat_registration_since` (v1: `not_registered` covering the period only, §4.6) |
 
 PDF placement for Doc B: heading "Gutschrift", a statement that the buyer issues it for the producer's supply of LEG electricity, the producer's block marked as supplier with its VAT statement ("nicht MWST-pflichtig" in v1), and the issuer block marked as buyer and author. The tax adviser reviews this format (§6.1 dependency 2), not only the VAT amount.
@@ -445,7 +445,7 @@ PDF placement for Doc B: heading "Gutschrift", a statement that the buyer issues
 - Stored negative (line totals and `total_chf` < 0), as with vZEV producer credits, so dashboard revenue (`views_dashboard`, `Sum("total_chf")`) and the status flow keep working. The PDF prints absolute amounts under a credit heading.
 - VAT: none in v1 (`vat_rate = 0`, `vat_chf = 0`, `embedded_vat_chf = NULL`). Generated only when the producer's party is `not_registered` (§4.6); the status is copied into the `recipient` snapshot.
 - Never a QR-Rechnung, by an explicit `document_kind` check (§6.4, `_build_qr_svg`).
-- `issuer` = the document's author (issuer role); `recipient` = the producer's party, printed as the supplier of the electricity. Payout happens by bank transfer outside OpenZEV; `Party` has no IBAN.
+- `issuer` = the document's author (issuer role); `recipient` = the producer's party, printed as the supplier of the electricity. Payout happens by bank transfer outside openZEV; `Party` has no IBAN.
 
 Both kinds: no `local_energy`/`grid_energy`/`feed_in` lines (asserted in tests); legacy kWh totals stay `0`; workflow per ADR 0006 unchanged (`draft → approved → sent → paid`; on Doc B the UI labels `paid` as "paid out"); numbers come from the same `Zev.next_invoice_number()` counter; participants see them once sent (`sent_to_participant()`); issuer/recipient frozen from approval on.
 
@@ -465,7 +465,7 @@ A LEG document is **stale** when its evidence references a batch that is now `su
 | Status of the stale document | v1 handling |
 |---|---|
 | `draft` | Replaced by the next generation (as today) |
-| `approved`, `sent` | Cancel, then regenerate. On a LEG, regeneration **keeps** a cancelled document that was ever approved (`approved_at` set, sent or not: a PDF can leave OpenZEV before "mark sent"): number, amounts, PDF and frozen parties stay. The new document's `replaces` points to the newest such document of the same participant and kind overlapping its period, and its PDF names it. Only drafts and cancelled documents that were never approved are deleted (`_discard_replaceable_invoices(…, keep_issued=True)` on LEG). The invoice number is no marker of issuance: drafts get numbers at generation and are deleted on regeneration today |
+| `approved`, `sent` | Cancel, then regenerate. On a LEG, regeneration **keeps** a cancelled document that was ever approved (`approved_at` set, sent or not: a PDF can leave openZEV before "mark sent"): number, amounts, PDF and frozen parties stay. The new document's `replaces` points to the newest such document of the same participant and kind overlapping its period, and its PDF names it. Only drafts and cancelled documents that were never approved are deleted (`_discard_replaceable_invoices(…, keep_issued=True)` on LEG). The invoice number is no marker of issuance: drafts get numbers at generation and are deleted on regeneration today |
 | `paid` | Cannot be cancelled (ADR 0006, `cancel_invoice`), and v1 has no reversal document. Resolved when a manager records a `LegExternalSettlement` (amount, reference, note, who, when; audited). Until then it is unresolved like an approved or sent stale document. The paid document itself stays as issued, and its own participant and kind cannot get a new document for that period (it is still locked by the existing overlap rule) |
 
 **No mixing of revisions.** Generation for a period is refused while any LEG document overlapping it is stale and unresolved: approved or sent ones until cancelled, paid ones until their external settlement is recorded (`leg_stale_documents`, listing each document with the action it needs). So no document is issued from a new revision while an old-revision document of the same period is still open. The existing overlap rule already stops a second live document of the same participant and kind; this rule extends the guard to the other members and the other kind.
@@ -622,7 +622,7 @@ Behaviour:
 | `invoices/readiness.py` | Steps `metering`, `assignments`, `tariffs` read `MeterReading`, assignments and local/grid tariffs; invoice steps count one invoice per participant | LEG: `leg_setup` (incl. producers whose declaration does not cover the period) and `leg_settlement` (date coverage, series completeness against current assignments, overridden findings, later changes to approved batches with the documents they affect, unresolved stale documents with the action each needs) replace `metering`; `tariffs` checks LEG price resolution for every group in use; `assignments` unchanged; invoice steps and `generation_conflicts` count documents per `(participant, kind)` |
 | `invoices/period_overview.py` | One row per participant (`invoice_map.setdefault(invoice.participant_id, …)`) | LEG: one row per `(participant, kind)` with something to bill or an existing document; rows gain `document_kind`; "metering data complete" means every assigned point has quantities in the covering batches |
 | `compute_attention`, `compute_period_list` | Built on readiness | Inherit the LEG branch |
-| `financial_summary.py`, `annual_statement.py`, `annual_report.py`, `metering/analytics.py` energy balance | Local/grid lines; OpenZEV allocation | LEG: `leg_report_unsupported`; hidden in UI |
+| `financial_summary.py`, `annual_statement.py`, `annual_report.py`, `metering/analytics.py` energy balance | Local/grid lines; openZEV allocation | LEG: `leg_report_unsupported`; hidden in UI |
 | `views_dashboard.py` revenue | `Sum("total_chf")` over sent/paid | Unchanged; Doc B is negative and nets like vZEV producer credits |
 | `invoices/pdf.py` `_build_qr_svg` | Negative totals skipped by a swallowed `qrbill` exception | Explicit rule (§6.3) |
 | `mcp_server/tools` `explain_invoice`, `find_invoices`, `period_readiness` | vZEV only | Explain LEG lines from the evidence; `document_kind` in results |

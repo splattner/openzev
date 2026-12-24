@@ -6,7 +6,7 @@
 
 ## Context
 
-OpenZEV is multi-tenant by ZEV and has multiple user roles (`admin`, `zev_owner`, `participant`, `guest`). Data safety depends on preventing cross-ZEV access while still allowing admins global visibility and owner workflows over their own ZEVs.
+openZEV is multi-tenant by ZEV and has multiple user roles (`admin`, `zev_owner`, `participant`, `guest`). Data safety depends on preventing cross-ZEV access while still allowing admins global visibility and owner workflows over their own ZEVs.
 
 Backend APIs already scope querysets by user role, and the frontend applies route guards and selected-ZEV filtering for manager roles.
 

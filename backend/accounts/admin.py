@@ -24,10 +24,10 @@ class CustomUserAdmin(UserAdmin):
     list_display = ("username", "email", "first_name", "last_name", "role", "is_active")
     list_filter = ("role", "is_active", "is_staff")
     fieldsets = UserAdmin.fieldsets + (
-        ("OpenZEV", {"fields": ("role", "must_change_password")}),
+        ("openZEV", {"fields": ("role", "must_change_password")}),
     )
     add_fieldsets = UserAdmin.add_fieldsets + (
-        ("OpenZEV", {"fields": ("role", "email", "first_name", "last_name")}),
+        ("openZEV", {"fields": ("role", "email", "first_name", "last_name")}),
     )
 
 

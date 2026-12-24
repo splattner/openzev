@@ -17,13 +17,13 @@
 
 ## 1. Problem and outcome
 
-OpenZEV currently provides domain-specific operational logs for metering imports
+openZEV currently provides domain-specific operational logs for metering imports
 and invoice email delivery, but it does not provide a single cross-cutting audit
 stream for privileged, billing-relevant, or destructive actions. This creates a
 gap for operational investigations, incident analysis, and finance-sensitive
 change traceability.
 
-**Outcome:** OpenZEV gains a centralized append-only audit event stream for
+**Outcome:** openZEV gains a centralized append-only audit event stream for
 high-risk write workflows. Admins can search all events; managers and viewers
 can inspect and search events scoped to their communities, and the system records
 who performed an action, which tenant it affected, whether it succeeded, and

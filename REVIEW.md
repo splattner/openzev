@@ -1,4 +1,4 @@
-# Reviewing OpenZEV changes
+# Reviewing openZEV changes
 
 Start with the problem the change should solve. Before handoff, look at the
 final diff and try to make the changed behaviour fail. For a bug fix, check

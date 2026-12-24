@@ -1,12 +1,12 @@
 FROM python:3.15-slim
 
-ARG OCI_TITLE="OpenZEV Backend"
-ARG OCI_DESCRIPTION="OpenZEV backend API service"
+ARG OCI_TITLE="openZEV Backend"
+ARG OCI_DESCRIPTION="openZEV backend API service"
 ARG OCI_URL="https://github.com/splattner/openzev"
 ARG OCI_SOURCE="https://github.com/splattner/openzev"
-ARG OCI_VENDOR="OpenZEV"
+ARG OCI_VENDOR="openZEV"
 ARG OCI_LICENSES="AGPL-3.0"
-ARG OCI_AUTHORS="OpenZEV Contributors"
+ARG OCI_AUTHORS="openZEV Contributors"
 ARG OCI_VERSION="dev"
 ARG OCI_REVISION="unknown"
 ARG OCI_CREATED="unknown"

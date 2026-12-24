@@ -12,7 +12,7 @@
   "cta_start": "Mit einem Befehl starten",
   "cta_source": "Quellcode auf GitHub",
   "selfhost_b": "Auf Ihrem Server.",
-  "selfhost_t": "Sie betreiben OpenZEV selbst, ohne Abo oder Registrierung beim Projekt.",
+  "selfhost_t": "Sie betreiben openZEV selbst, ohne Abo oder Registrierung beim Projekt.",
 
   "flow_eyebrow": "Energiebilanz · Demo-Gemeinschaft · Q3 2026",
   "flow_aria": "Energiefluss eines Quartals. Von 1’888.85 kWh Produktion vor Ort werden 625.8 kWh lokal verbraucht und 1’263.05 kWh ins Netz eingespeist. Weitere 738.9 kWh werden aus dem Netz bezogen. Der lokale Verbrauch beträgt damit 1’364.7 kWh, die Eigenverbrauchsquote 33.1 Prozent.",
@@ -28,7 +28,7 @@
   "legend_local": "Lokaler Verbrauch",
   "legend_grid": "Netzaustausch",
   "legend_production": "Produktion",
-  "flow_note": "In diesem Beispiel berechnet OpenZEV den Eigenverbrauch für jede Viertelstunde mit <code class=\"mono\">min(Produktion, Verbrauch)</code>.",
+  "flow_note": "In diesem Beispiel berechnet openZEV den Eigenverbrauch für jede Viertelstunde mit <code class=\"mono\">min(Produktion, Verbrauch)</code>.",
 
   "stat1_dt": "Auflösung", "stat1_dd": "15 Min., stündlich oder täglich",
   "stat2_dt": "Dokumente", "stat2_dd": "PDF/A-3b + QR-Rechnung",
@@ -37,7 +37,7 @@
 
   "features_eyebrow": "Was es kann",
   "features_title": "Messdaten, Tarife, Abrechnung, Dokumente",
-  "features_lede": "OpenZEV berücksichtigt die Tarife und Messpunktzuweisungen, die im Abrechnungszeitraum galten. Auf der Rechnung sehen die Teilnehmenden, wie der Betrag zustande kommt.",
+  "features_lede": "openZEV berücksichtigt die Tarife und Messpunktzuweisungen, die im Abrechnungszeitraum galten. Auf der Rechnung sehen die Teilnehmenden, wie der Betrag zustande kommt.",
 
   "f1_eyebrow": "Messdaten &amp; Import",
   "f1_title": "CSV, Excel und SDAT-CH",
@@ -57,7 +57,7 @@
 
   "f3_eyebrow": "Dokumente",
   "f3_title": "Rechnungen, Abrechnungen und Verträge",
-  "f3_text": "Rechnungen entstehen als PDF/A-3b mit QR-Zahlteil. Sie beginnen als Entwurf und werden dann freigegeben, versendet und bezahlt. Bei einer Stornierung bleiben Dokument und Rechnungsnummer erhalten. OpenZEV erstellt auch Jahresabrechnungen und Teilnahmeverträge und bewahrt ausgestellte Versionen auf.",
+  "f3_text": "Rechnungen entstehen als PDF/A-3b mit QR-Zahlteil. Sie beginnen als Entwurf und werden dann freigegeben, versendet und bezahlt. Bei einer Stornierung bleiben Dokument und Rechnungsnummer erhalten. openZEV erstellt auch Jahresabrechnungen und Teilnahmeverträge und bewahrt ausgestellte Versionen auf.",
 
   "f4_eyebrow": "Gemeinschaft",
   "f4_title": "Zugriff und Umzugsdaten",
@@ -81,7 +81,7 @@
   "s1_eyebrow": "Übersicht",
   "s1_title": "Abrechnungsperioden, älteste zuerst",
   "s1_text": "Die Übersicht zeigt pro Abrechnungsperiode den nächsten Schritt. Solange eine Periode läuft, zeigt die Übersicht sie als offen an.",
-  "s1_alt": "OpenZEV-Übersicht mit Abrechnungsperioden nach Status, jeweils mit der nächsten Aktion (Oberfläche auf Englisch)",
+  "s1_alt": "openZEV-Übersicht mit Abrechnungsperioden nach Status, jeweils mit der nächsten Aktion (Oberfläche auf Englisch)",
 
   "s2_eyebrow": "Energiebilanz",
   "s2_title": "Wohin der Solarstrom tatsächlich ging.",
@@ -99,8 +99,8 @@
   "s4_alt": "Tarifdetails mit Versionsverlauf, Preisverlauf-Diagramm sowie Hoch- und Niedertarif (Oberfläche auf Englisch)",
 
   "qs_eyebrow": "Schnellstart",
-  "qs_title": "Drei Wege, OpenZEV zu betreiben",
-  "qs_lede": "Die Demo baut OpenZEV lokal. Die Compose-Datei aus dem Release und das Helm-Chart verwenden fertige Images.",
+  "qs_title": "Drei Wege, openZEV zu betreiben",
+  "qs_lede": "Die Demo baut openZEV lokal. Die Compose-Datei aus dem Release und das Helm-Chart verwenden fertige Images.",
 
   "p1_eyebrow": "Ausprobieren",
   "p1_title": "Demo-Gemeinschaft",
@@ -131,7 +131,7 @@
   "st7_dd": "ausführen, ändern, hosten. Wer eine geänderte Version anderen über ein Netzwerk anbietet, gibt auch den Quellcode weiter.",
 
   "note_title": "Vor dem ersten Rechnungsversand",
-  "note_p1": "Ich habe OpenZEV für meinen eigenen ZEV gebaut und teile es ohne Gewährleistung. Prüfen Sie Importe, Tarife und Rechnungen vor dem Rechnungsversand.",
+  "note_p1": "Ich habe openZEV für meinen eigenen ZEV gebaut und teile es ohne Gewährleistung. Prüfen Sie Importe, Tarife und Rechnungen vor dem Rechnungsversand.",
   "note_p2": "KI unterstützt die Entwicklung, die Spezifikationen und die Dokumentation. Das Projekt dient dem Lernen, Experimentieren und dem Betrieb eines echten ZEV.",
 
   "foot_source": "Quellcode",

@@ -697,7 +697,7 @@ class RejectedArchiveTests(TestCase):
             archive.writestr("zev.json", b"{}")
         with self.assertRaises(ArchiveError) as ctx:
             self._import(buffer.getvalue())
-        self.assertIn("not an OpenZEV export", str(ctx.exception))
+        self.assertIn("not an openZEV export", str(ctx.exception))
 
     def test_an_unknown_format_version_fails_loudly(self):
         """Better than importing something half-understood."""

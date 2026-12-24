@@ -34,7 +34,7 @@ platform records.
 | Issued contracts whose community was deleted | Invoices, payments, credits, PDFs, access links and email history |
 | | Issued contracts, delivered documents and the community’s audit trail |
 
-OpenZEV copies invoice PDFs, credit PDFs and delivered files into the archive.
+openZEV copies invoice PDFs, credit PDFs and delivered files into the archive.
 A plain `pg_dump` omits files in the media volume.
 
 Backups exclude sessions, short-lived login and verification tokens,
@@ -43,7 +43,7 @@ and encryption keys. Keep the keys separately so you can restore the archive.
 
 ## Encrypt your backups
 
-**A backup is the most sensitive file OpenZEV can produce.** Unencrypted, it holds
+**A backup is the most sensitive file openZEV can produce.** Unencrypted, it holds
 password hashes, participants' names, addresses and consumption profiles, every
 invoice, and the OAuth client secret in readable form.
 
@@ -102,14 +102,14 @@ python -c "import base64, os; print(base64.urlsafe_b64encode(os.urandom(32)).dec
 - Keep the original `MFA_ENCRYPTION_KEYS` for authenticator apps and
   `INTEGRATION_ENCRYPTION_KEYS` for stored energy source credentials.
   An [instance restore](#restoring-an-instance) can finish without these keys.
-  OpenZEV then cannot read the affected authenticator secrets or energy
+  openZEV then cannot read the affected authenticator secrets or energy
   source credentials.
 
 ### Upgrading and rolling back
 
 New encrypted backups, including safety backups, use **OZBK2**. Each backup
 gets its own encryption key derived from your existing backup key. The filename
-still ends in `.zip.enc`. OpenZEV can also verify and restore older **OZBK1**
+still ends in `.zip.enc`. openZEV can also verify and restore older **OZBK1**
 backups with their original keys. You can keep your key list and stored S3
 credentials unchanged.
 
@@ -242,7 +242,7 @@ instance, and each community separately — and deletes the files of older ones.
   or a check is reading right now.
 - A deleted backup **stays in the list** as history ("File removed: beyond
   retention"), but can no longer be restored, downloaded or checked.
-- Backups written with `--path` (no saved destination) are yours to manage: OpenZEV
+- Backups written with `--path` (no saved destination) are yours to manage: openZEV
   does not know that directory's bounds, so it never deletes from it.
 
 To see what a setting *would* delete before trusting it:
@@ -294,7 +294,7 @@ account, including the administrator who would be pressing the button.
 
 ### On a fresh installation
 
-1. **Install OpenZEV and create an empty database.** Use the version that made the
+1. **Install openZEV and create an empty database.** Use the version that made the
    backup if you can: a backup restores only into the database structure it was
    taken from. `openzev_backup_verify` prints that version, and the restore
    command tells you exactly what to do if the two differ.
@@ -404,7 +404,7 @@ Take a backup of the current state first if there is any chance you want it.
 |---|---|---|
 | *not a backup* | It is a community transfer archive, not a backup | Import it from the community's settings instead |
 | *single community* | It is a backup of one community | Whole-instance restore needs an instance backup; restore that community from **Backup → Restore a community** instead |
-| *newer version of OpenZEV* | The backup was taken by a newer release than this one | Upgrade OpenZEV, then restore |
+| *newer version of openZEV* | The backup was taken by a newer release than this one | Upgrade openZEV, then restore |
 | *has not applied migrations* | The database structure is older than the backup's | Run `python manage.py migrate` |
 | *schema is newer than the backup* | The database structure is newer than the backup's | It names the `migrate <app> <migration>` steps that bring the structure back; restore; then run `python manage.py migrate` |
 | *already has data* | The installation is not empty | Restore into a fresh one, or add `--force` deliberately |
@@ -456,7 +456,7 @@ backup one.
 
 ### How accounts are handled
 
-OpenZEV matches each person to an existing account by email, then by username
+openZEV matches each person to an existing account by email, then by username
 if no email matches. Check every missing or ambiguous match in the preview.
 Optional links stay empty. If a required account is missing, such as the
 creator of an analytics token, the restore can fail even after a successful
@@ -474,7 +474,7 @@ role can give a linked account management access. Review the result under
 
 An account gaining management access needs an independent sign-in method or
 a pending invitation. If the preview flags a missing login, resolve it first.
-When OpenZEV first protects a managing account, it keeps independent sign-in
+When openZEV first protects a managing account, it keeps independent sign-in
 methods but removes credentials set up through participant links, including
 passwords and two-factor devices. It ends sessions and revokes API keys,
 [price feed tokens](23-price-feed.md) and participant sign-in links across

@@ -7,14 +7,14 @@
 
 [#830](https://github.com/splattner/openzev/issues/830) asks for a Model Context Protocol (MCP)
 server so a ZEV manager can ask an AI assistant (Claude, ChatGPT, n8n agents, …) questions
-about their own OpenZEV data: can a period be billed, why is an invoice higher, what went wrong
+about their own openZEV data: can a period be billed, why is an invoice higher, what went wrong
 in an import. The spec for the first, read-only iteration is
 [`2026-09-mcp-server.md`](../specs/2026-09-mcp-server.md).
 
 Four questions have to be settled before any tool is written, and each one has consequences
 beyond the MCP feature:
 
-1. **Where the server runs.** OpenZEV is self-hosted. The backend is a synchronous Django app
+1. **Where the server runs.** openZEV is self-hosted. The backend is a synchronous Django app
    served by gunicorn (`config.wsgi`), behind the frontend's nginx. Anything that needs its own
    process, port, or ASGI server is one more thing every self-hoster has to deploy.
 2. **How tools reach the data.** Tenant isolation lives in the DRF layer: permission classes
@@ -23,7 +23,7 @@ beyond the MCP feature:
    `dashboard_summary`). ADR 0003 made this the single place access is enforced. A second copy
    of those rules inside MCP tools would drift the first time either side changes.
 3. **How the caller authenticates.** The MCP authorization spec expects OAuth 2.1 for remote
-   servers. OpenZEV is an OAuth *client* today (`accounts/views_oauth.py`, login via external
+   servers. openZEV is an OAuth *client* today (`accounts/views_oauth.py`, login via external
    providers), not an authorization server. It does have per-user, revocable, optionally
    read-only API keys (`accounts/api_keys.py`, `ApiKeyAuthentication`) that already mark their
    requests `audit_source = "api_key"`.
@@ -57,7 +57,7 @@ Where an endpoint lacks a narrowing filter a tool needs, the filter is added to 
 endpoint (narrow-only, documented in its baseline spec) rather than worked around in the tool.
 
 **3. First iteration authenticates with API keys; OAuth comes later.** The endpoint's only
-authentication class accepts the caller's existing OpenZEV API key in either
+authentication class accepts the caller's existing openZEV API key in either
 `Authorization: Api-Key ozv_…` or `Authorization: Bearer ozv_…` form (many MCP clients can
 only send a bearer token). Cookie/JWT sessions are **not** accepted on the MCP endpoint: an
 assistant is not a browser, and refusing cookies removes the CSRF surface entirely. All

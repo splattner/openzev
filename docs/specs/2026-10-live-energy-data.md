@@ -16,7 +16,7 @@
 
 ## 1. Problem and outcome
 
-A participant can use more local energy only if they know when it is there. OpenZEV knows only the
+A participant can use more local energy only if they know when it is there. openZEV knows only the
 past: the grid operator's 15-minute data arrives days later, and the participant's own energy data
 ([SPEC-2026-supplementary-energy-data](2026-10-supplementary-energy-data.md)) is synced hourly and
 used for statistics. Nobody can see *now* whether starting the washing machine or charging the car

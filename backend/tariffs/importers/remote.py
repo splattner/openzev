@@ -25,7 +25,7 @@ MAX_DOCUMENT_BYTES = 5 * 1024 * 1024
 REQUEST_TIMEOUT_SECONDS = 20
 MAX_REDIRECTS = 5
 
-USER_AGENT = "OpenZEV/1.0 (tariff import; +https://github.com/splattner/openzev)"
+USER_AGENT = "openZEV/1.0 (tariff import; +https://github.com/splattner/openzev)"
 
 # http is allowed alongside https: several operators still publish the document
 # on a plain-http path, and refusing them would make the feature useless for

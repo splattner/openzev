@@ -549,7 +549,7 @@ export interface ApiKeyInput {
     expires_at?: string | null
 }
 
-/** Bearer credentials OpenZEV issues (SPEC-2026-tokens-and-keys). */
+/** Bearer credentials openZEV issues (SPEC-2026-tokens-and-keys). */
 export type CredentialKind = 'api_key' | 'analytics' | 'price_feed' | 'energy_push'
 
 /** What a credential can do: an API key acts as its owner, the others are narrower. */

@@ -1,5 +1,5 @@
 """
-Invoice calculation engine for OpenZEV.
+Invoice calculation engine for openZEV.
 
 Algorithm:
 1. Collect participant IN readings and participant OUT production readings in period.

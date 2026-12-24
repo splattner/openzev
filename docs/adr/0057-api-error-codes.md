@@ -5,7 +5,7 @@
 
 ## Context
 
-API clients need stable error identifiers. OpenZEV has clients that read DRF's
+API clients need stable error identifiers. openZEV has clients that read DRF's
 `detail` and field-level validation responses.
 
 ## Decision

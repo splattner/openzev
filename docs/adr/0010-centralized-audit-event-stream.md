@@ -7,7 +7,7 @@
 
 ## Context
 
-OpenZEV currently has domain-specific operational traceability in a few places,
+openZEV currently has domain-specific operational traceability in a few places,
 most notably invoice email attempts via `EmailLog` and metering import runs via
 `ImportLog`. ADR 0008 intentionally limited the initial scope of audit logging
 to those workflows and deferred a fully centralized audit ledger because it was
@@ -87,7 +87,7 @@ constraints:
 
 Positive:
 
-- Gives OpenZEV one consistent audit surface across accounts, governance,
+- Gives openZEV one consistent audit surface across accounts, governance,
   tenant management, tariffs, metering, and invoices.
 - Preserves actor, tenant, and target context that is hard to recover from raw
   runtime logs after the fact.

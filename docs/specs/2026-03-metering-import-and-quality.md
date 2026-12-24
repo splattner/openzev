@@ -442,7 +442,7 @@ available for manual imports, including historical readings and corrections.
   The namespace prefix is arbitrary. Require an explicit 15/MIN resolution.
   For reactive quadrants the XSDs accept `8716867000139`/`8716867000146`
   and reject the process diagrams' `8716867000039`/`8716867000046`.
-- OpenZEV accepts electricity (sector `23`) and the 1p6 sender roles
+- openZEV accepts electricity (sector `23`) and the 1p6 sender roles
   `MDR`, `ASP`, `DEC`. The 2p0 XSD admits additional senders.
   The customer process still shows `MDR` and retains the sender's EIC
   through the national platform (2026 processes §§1.2.2, 1.4.4).

@@ -14,7 +14,7 @@ database and run without those concurrency guarantees.
 
 When `DEBUG=False`, require `DATABASE_URL` to select Django's standard
 `django.db.backends.postgresql` engine as settings load. This is the backend
-shipped and tested by OpenZEV. The dedicated `config.settings_test` module can
+shipped and tested by openZEV. The dedicated `config.settings_test` module can
 use SQLite with either debug value.
 
 ## Consequences

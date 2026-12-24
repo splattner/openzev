@@ -2,13 +2,13 @@
 
 ## Key Principle: Fair Sharing
 
-OpenZEV shares the available solar energy in proportion to each participant’s
+openZEV shares the available solar energy in proportion to each participant’s
 consumption in the same reading interval. The grid supplies the rest.
 An interval can be 15 minutes, an hour or a day.
 
 ## Inputs for One Invoice
 
-For each interval in the billing period, OpenZEV totals consumption (`IN`)
+For each interval in the billing period, openZEV totals consumption (`IN`)
 and production (`OUT`) from all relevant meters in the community. A meter
 with no assignment in that interval still contributes to the totals.
 
@@ -16,11 +16,11 @@ For a personal meter, the reading goes to the participant whose assignment
 covers the reading’s **Swiss calendar date**, including the first and last
 days of the assignment. If no assignment covers that date, nobody is billed
 for that reading. [Common-area consumption](#common-area-community-metering-points)
-is shared. OpenZEV applies the community’s tariffs for the billing period.
+is shared. openZEV applies the community’s tariffs for the billing period.
 
 ## Timestamp-Level Allocation
 
-At each moment $t$ (e.g., one hour), OpenZEV calculates:
+At each moment $t$ (e.g., one hour), openZEV calculates:
 
 ### 1) Local Pool
 
@@ -127,7 +127,7 @@ community however many members it has.
 
 ### Shared Fees and Changing Membership
 
-OpenZEV recalculates the split **each month** for each tariff version.
+openZEV recalculates the split **each month** for each tariff version.
 If nobody is eligible, nobody pays that month's fee.
 
 **Example — CHF 60/month shared, billed January to March:**
@@ -161,7 +161,7 @@ A common-area meter measures shared consumption, for example in a stairwell,
 lift, laundry room or shared heat pump.
 
 For a [Community assignment](04-metering-points.md#shared-common-area-metering-points),
-OpenZEV splits the meter's consumption into local and grid energy. It divides
+openZEV splits the meter's consumption into local and grid energy. It divides
 each portion among eligible participants by
 [allocation weight](03-participant-management.md#allocation-weight) and
 applies the usual tariffs to each participant's share. The meter holder
@@ -217,7 +217,7 @@ nothing is billed twice.
 
 **VAT** depends on the ZEV's [VAT treatment](02-zev-setup.md#vat-configuration).
 
-- **VAT-registered** — OpenZEV adds VAT on the ZEV's supplies to the participant.
+- **VAT-registered** — openZEV adds VAT on the ZEV's supplies to the participant.
   Consumption, fees and taxable charges count towards the VAT base. Discounts
   on these supplies reduce it. Producer remuneration and
   [pass-through expenses](07-tariff-configuration.md#vat) stay outside it.

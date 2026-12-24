@@ -79,4 +79,4 @@ Trade-offs:
    - The documents and email logs already hold the state. Only `generate-all`
      had none.
 4. Resend when the mail server probably did not get the message.
-   - Nothing in OpenZEV can tell. Asking the recipient can.
+   - Nothing in openZEV can tell. Asking the recipient can.

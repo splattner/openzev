@@ -84,7 +84,7 @@ can remove protection against spreadsheet formulas.
 
 ## Metering Point Types
 
-OpenZEV supports three metering point types:
+openZEV supports three metering point types:
 
 | Type | Purpose | Usage |
 | --- | --- | --- |
@@ -117,7 +117,7 @@ are, and both are recorded. Buildings are managed on this page.
   first, then the **Delete building** trash icon appears in its header. Landowner rows that pointed at a deleted building are
   kept, without a building.
 
-> **Check the buildings of an existing community.** When OpenZEV added
+> **Check the buildings of an existing community.** When openZEV added
 > buildings, every existing community got some automatically. A ZEV got one
 > building holding all its metering points. A vZEV got one building per
 > distinct participant address, each metering point in the building of the
@@ -180,7 +180,7 @@ separate production meter and measures everything the PV system generates.
 
 Everything the household consumes directly from its own PV never reaches a
 net meter, so it never shows up as "production" or "self-consumption" in
-OpenZEV's statistics. Billing is unaffected — a vZEV can only share energy
+openZEV's statistics. Billing is unaffected — a vZEV can only share energy
 that actually crosses the connection point — but a producer's own
 self-sufficiency rate looks misleadingly low, because the numerator (what
 they draw from the shared pool) barely counts their own solar use at all.

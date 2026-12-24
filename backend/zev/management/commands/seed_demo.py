@@ -286,7 +286,7 @@ def years_before(day: date, years: int) -> date:
 
 
 class Command(BaseCommand):
-    help = "Seed the database with a reusable OpenZEV demo environment"
+    help = "Seed the database with a reusable openZEV demo environment"
 
     def add_arguments(self, parser):
         parser.add_argument(
