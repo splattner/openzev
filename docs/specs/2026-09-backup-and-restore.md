@@ -776,7 +776,7 @@ manage.py openzev_restore --mode instance --from <path|s3://bucket/key>
 
 `backups.restore.restore_instance(source, dry_run, force, progress)` does the work;
 the command adds argument handling, the S3 download (to `BACKUP_WORK_DIR`, removed
-afterwards) and the report. Everything is checked before the first write, and every
+afterwards) and the report. Compatibility checks precede the first write, and every
 write is one transaction.
 
 1. **Open and verify.** Decrypt once (to a temporary file) and run
@@ -793,10 +793,6 @@ write is one transaction.
      has but the database has not applied → *run `migrate`*. One the database has and
      the archive lacks → *schema is newer than the backup*, naming the
      `migrate <app> <migration>` steps back. See deviation 10.
-   - **MFA keys** (`restore.key_warnings`): when the archive holds TOTP devices and
-     none of its `secret_fingerprints.mfa_encryption_keys` is configured here, a
-     warning names the fingerprint and the consequence. It does not refuse: recovery
-     codes and an administrator reset remain (ADR 0021).
 3. **Empty-instance guard.** Refuse when any `Zev` or any non-superuser `User` exists,
    unless `--force`. A bootstrap superuser does not count and is replaced with the
    backup's accounts.
@@ -812,6 +808,14 @@ write is one transaction.
       allow-list is the security boundary: an archive cannot write to
       `sessions.Session` or anything else outside the registry). Each member's
       per-model counts must equal the manifest's.
+
+      **MFA keys.** In both modes, `_load_member` tries
+      `accounts.mfa_crypto.decrypt_secret` on each `accounts.TotpDevice`.
+      `MfaNotConfigured`, `MfaKeyError` and `ValueError` (a malformed key) count as
+      unreadable. If any are, one warning gives the unreadable and total counts, says
+      when `MFA_ENCRYPTION_KEYS` is unset, and names the ways out (ADR 0021). The
+      restore proceeds. The manifest's MFA fingerprints are not used: worker backups
+      list none.
    3. `bulk_create` runs `pre_save`, which would overwrite every `auto_now` /
       `auto_now_add` value with the time of the restore; those flags are switched off
       per model for the insert and put back in `finally` (`_stored_timestamps`).
@@ -1231,7 +1235,7 @@ only for weekly), `scheduleChanged`, `scheduleToForm`, `parseRetention`,
 |---|---|---|
 | Archives carry plaintext secrets and full PII — `OAuthProvider.client_secret` is a clear `CharField`, plus password hashes, participant addresses, invoice PDFs | Critical | `BACKUP_ENCRYPTION_KEYS` (ADR 0024), required by default in production (`BACKUP_REQUIRE_ENCRYPTION`, default `not DEBUG`): a missing key refuses creation with a clear error, a rejected key always refuses; where plaintext is still permitted it is loud in CLI and UI, recorded per artifact, led with in the docs. TLS + SSE for S3. `clean()` forbids a local path inside `MEDIA_ROOT` |
 | `BACKUP_ENCRYPTION_KEYS` lost | High — every encrypted archive is unrecoverable | Documented as a key to escrow; key list allows staged rotation; `backups.W001` distinguishes a schedule that cannot run (missing required key, rejected key) from one that would write unencrypted |
-| `MFA_ENCRYPTION_KEYS` mismatch on restore | High — every TOTP secret undecryptable | Fingerprints in the manifest; preflight names the required fingerprint before loading anything |
+| Missing or unusable `MFA_ENCRYPTION_KEYS` on restore | High — some or all authenticator apps may stop working | Both modes try each TOTP secret and warn with a count. The secrets are restored unchanged, so setting the original keys later makes them readable |
 | Per-ZEV restore destroys issued documents | High — `sent`/`paid` invoices and `ContractIssue` rows have legal retention | Refused by default, `force` required, recorded on the job and in the audit event |
 | Restore interleaves with an invoice run | High | `select_for_update()` on the ZEV; refusal while a generation or export job for it is active |
 | A backup nobody has restored | High | `verify` action; `--dry-run` on both restore modes; documented restore drill; staleness surfaced in health |
@@ -1244,7 +1248,7 @@ only for weekly), `scheduleChanged`, `scheduleToForm`, `parseRetention`,
 
 ## 9. Test plan
 
-### Backend — `backend/backups/` (568 tests in the modules listed below)
+### Backend — `backend/backups/` (574 tests in the modules listed below)
 
 | Module | Tests | Covers |
 |---|---|---|
@@ -1254,7 +1258,7 @@ only for weekly), `scheduleChanged`, `scheduleToForm`, `parseRetention`,
 | `test_runner.py` | 35 | Completed job records location/size/checksum/manifest; stored archive verifies; encryption on/off; a rejected key fails the job with the reason; **required policy refuses a directly created job and one queued while valid without building or storing an archive** (failed status, timestamp, safe message, `backup.failed` audit, zero build/store calls); a valid key still succeeds when required; failures (missing destination, unwritable, **unexpected errors give a generic job message and logs preserve only the class and identifiers**, soft time limit); **a job runs once if delivered twice; a late completion does not resurrect a failed job**; audit events; **a broken audit write does not fail a completed backup**; S3 runner; the builder is handed a file, not a buffer; the work directory is empty afterwards |
 | `test_api.py` | 53 | (phase 4: **a destination that still holds a backup file, or a running backup, cannot be deleted**; failed backups do not hold one; a safety or community backup does not make the instance look backed up.) **Every endpoint refuses anonymous, owner and participant callers**; destination CRUD; **the secret is never returned, never in the audit log**; absent/empty/new secret semantics; 202 with enqueue after commit; **broker outage → 503 and a failed job**; validation matrix; **creation refused by policy → 409** (`backup_encryption_required` for a missing required key, `backup_encryption_invalid` for a rejected key, both with useful detail and no job, enqueue or `backup.created`; valid key + required → 202; explicit optional plaintext → 202); list filters and limit; download streams, 409/410 cases, **a location outside the destination is never served**; status (including `encryption_required`) |
 | `test_commands.py` | 25 | `openzev_backup` (path, destination, zev by id or name, ambiguous name, refusal cases, warning on stderr when unencrypted, non-zero exit with a safe message on failure, needs no broker, audited as a management command; **a missing required key refuses both destination modes before a job exists; valid keys encrypt with the flag true; the unencrypted, encrypted and rejected-key cases pin the policy flag explicitly**) and `openzev_backup_verify` (good, encrypted, wrong key, corrupted, missing file) |
-| `test_restore_instance.py` | 57 | Restore rows, documents and audit history, verify OZBK1 and restore both versions after key rotation. Verify plaintext under required encryption. Reject unknown envelopes, incompatible schemas and corrupt archives before writes. Cover dry runs, `--force`, atomicity and post-restore inserts. |
+| `test_restore_instance.py` | 60 | Restore rows, documents and audit history, verify OZBK1 and restore both versions after key rotation. Verify plaintext under required encryption. Reject unknown envelopes, incompatible schemas and corrupt archives before writes. Cover dry runs, `--force`, atomicity and post-restore inserts. Warn about unreadable authenticator secrets after a worker backup, a partial key rotation or with an unset or malformed key, and read them again once the original key is back. |
 | `test_restore_zev.py` | 50 | Scoped planning, conflicts, rollback, account mapping and media. Keep current grants, block live team links and discard archived links. |
 | `test_restore_runner.py` | 31 | The job lifecycle. A restore records its plan; **a safety backup of the damaged state is taken first, linked, and can undo the restore**; a dry run writes and backs up nothing; audited started/completed with what it did; **every earlier audit event unchanged**; a broken audit write does not undo a restore. A refused restore fails with its plan and takes no safety backup; `force` recorded and lets an overridable conflict through. A failing or missing safety destination stops before any write; **a safety backup refused by encryption policy stops the restore before any write** (safety job failed with no archive, community/database/media unchanged, bookkeeping kept); **a dry run needs no safety backup and gains no new key requirement, and neither does a real restore of a deleted community**; an explicit destination is used; **an unexpected error is generic on the row**; soft time limit; a missing file or deleted source row; **damaged-archive failures stored in the plan**; delivered twice runs once; **a late completion does not resurrect a failed job**. Sources: encrypted with and without its key, **S3 round trip through a fake client**, a local file standing in for the job. `fetch_from_destination`: **a location outside its destination is never followed** (local, traversal, other bucket or prefix), a provider error is a safe message |
 | `test_restore_api.py` | 24 | **Every endpoint refuses anonymous, owner and participant callers**; dry run by default; the safety destination defaults to the backup's; audited on the community; **naming the whole instance is a 400, not a downgrade**; validation matrix; another community's backup cannot restore this one; a missing safety destination is a 400 for a real restore only; **409 while a restore of that community is active or safety backup encryption is blocked**, with code and detail but no job, enqueue or audit event; previews and recreations still accepted without a key; broker outage → 503 and a failed job; list order, filter, limit; detail carries the plan; an API-created job runs end to end |
@@ -1423,7 +1427,7 @@ the dev worker.
 - [x] An existing install restores one ZEV to its backed-up state without touching other ZEVs, any account row, or any existing audit row — and the restore itself appears in the log
 - [x] Both restore modes support `--dry-run` / `dry_run` reporting exactly what would change
 - [x] Restore refuses on schema mismatch, checksum failure, wrong archive `kind`, and (without `force`) on dropping `sent`/`paid` invoices or contract issues
-- [x] An MFA key fingerprint mismatch is reported at preflight, not discovered by a locked-out user
+- [x] Instance restore warns about unreadable authenticator secrets even when the backup lists no MFA key fingerprints
 - [x] "Last successful backup" is visible to admins and goes stale loudly
 - [x] The registry coverage tests pass, so a new model or file field cannot silently stop being backed up (this replaces the field-level parity test; see *Deviations*)
 - [x] User-guide chapter written, including a restore drill; the `12-troubleshooting.md` snippet is replaced 

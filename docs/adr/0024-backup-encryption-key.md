@@ -4,6 +4,7 @@
 - Date: 2026-09-21
 - Revised: 2026-09-23 — encryption is now required by default in production (see below); the opt-out remains.
 - Revised: 2026-12-12 — new encrypted archives use a per-archive key (OZBK2). OZBK1 remains readable.
+- Revised: 2026-12-24 — instance restore checks each archived authenticator secret.
 
 ## Context
 
@@ -59,10 +60,11 @@ rotatable key list, separate from both `SECRET_KEY` and
   records it per artifact, and the user guide leads with what an unencrypted
   archive contains. "Optional" must never read as "fine by default".
 - **The key is never in the archive, and neither is any other instance secret.**
-  The manifest records **fingerprints** — the first 16 hex characters of the
-  SHA-256 of each configured `MFA_ENCRYPTION_KEYS` entry and of `SECRET_KEY` — so
-  a restore can tell the operator *"this backup's TOTP secrets were encrypted
-  under a key this instance does not have"* before anyone is locked out. A
+  The manifest records **fingerprints** (the first 16 hex characters of SHA-256)
+  for `SECRET_KEY` and the MFA and integration keys of the process that made the
+  backup. The Helm worker has no `MFA_ENCRYPTION_KEYS`, so its backups list no MFA
+  fingerprints, and after a partial rotation a match may cover only some devices.
+  Instance restore therefore tries to decrypt each TOTP secret instead. A
   fingerprint identifies a key; it does not help recover one.
 - **Chunked AES-256-GCM.** Fernet requires the entire message in memory to
   encrypt or decrypt, which is unusable for a multi-gigabyte archive. Encrypt
@@ -88,9 +90,9 @@ Positive:
   provided a key was configured.
 - Rotation is staged and independent: a compromised backup key is replaced without
   touching logins, sessions or TOTP enrolment.
-- The fingerprint turns the worst failure mode — restoring onto an instance with a
-  different `MFA_ENCRYPTION_KEYS`, discovering it when users cannot log in — into a
-  preflight error with an actionable message.
+- Dry runs and restores warn how many TOTP secrets are unreadable. The restore
+  proceeds because recovery codes and an administrator reset remain
+  ([ADR 0021](0021-mfa-secret-encryption-key.md)).
 - Chunked GCM means encryption costs bounded memory regardless of archive size,
   and a corrupted chunk is detected at that chunk rather than after streaming the
   whole file.

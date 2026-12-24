@@ -33,6 +33,7 @@ from django.db import DatabaseError, IntegrityError, connection, transaction
 from django.db.migrations.loader import MigrationLoader
 from django.db.migrations.recorder import MigrationRecorder
 
+from accounts import mfa_crypto
 from audit.models import AuditActionCategory, AuditEventSource
 from audit.services import record_audit_event
 
@@ -134,25 +135,19 @@ def _sample(items: list[str], limit: int = 5) -> str:
     return f"{shown}, and {len(items) - limit} more" if len(items) > limit else shown
 
 
-def key_warnings(manifest: dict) -> list[str]:
-    """Warnings about secrets the backup carries but this instance cannot use.
+def _mfa_key_warning(unreadable: int, total: int) -> str:
+    unset = "" if settings.MFA_ENCRYPTION_KEYS else " (not set)"
+    return (
+        f"{unreadable} of {total} authenticator (TOTP) secrets cannot be decrypted with this process's "
+        f"MFA_ENCRYPTION_KEYS{unset}. Configure the original keys and check that every entry is valid. Until then, "
+        "these users cannot sign in with their authenticator app and need a recovery code or an administrator's "
+        "MFA reset."
+    )
 
-    A restore proceeds without the MFA key — recovery codes and an administrator's
-    reset are the escapes (ADR 0021) — but the operator must hear it now, not
-    from the first person who cannot log in.
-    """
+
+def key_warnings(manifest: dict) -> list[str]:
+    """Warn about integration keys this instance lacks. ``_load_member`` checks authenticator secrets."""
     warnings: list[str] = []
-    accounts_member = manifest["members"].get("instance/accounts.jsonl", {})
-    totp_devices = accounts_member.get("models", {}).get("accounts.TotpDevice", 0)
-    theirs = set(manifest.get("secret_fingerprints", {}).get("mfa_encryption_keys", []))
-    ours = {crypto.key_fingerprint(key) for key in settings.MFA_ENCRYPTION_KEYS if key}
-    if totp_devices and theirs and not (theirs & ours):
-        warnings.append(
-            f"This backup holds {totp_devices} authenticator (TOTP) secret(s) encrypted under MFA_ENCRYPTION_KEYS "
-            f"fingerprint {', '.join(sorted(theirs))}, and none of this instance's MFA keys match. Those users "
-            "will not be able to pass the authenticator step. Configure the original MFA_ENCRYPTION_KEYS to "
-            "keep them working, or plan to reset their MFA (recovery codes and an administrator reset still work)."
-        )
     sources = sum(
         member.get("models", {}).get("metering.SupplementarySource", 0)
         for member in manifest["members"].values()
@@ -266,6 +261,7 @@ def _load_member(
     zf, member, allowed, expected, report, referenced_media, *, write: bool, transform: Callable | None = None
 ) -> None:
     per_model: dict[str, int] = {}
+    unreadable_totp = 0
     batch: list = []
     batch_label = ""
 
@@ -283,6 +279,12 @@ def _load_member(
             instance = record.object
             label = instance._meta.label
             per_model[label] = per_model.get(label, 0) + 1
+            if label == "accounts.TotpDevice":
+                try:
+                    mfa_crypto.decrypt_secret(instance.secret_encrypted)
+                except (mfa_crypto.MfaNotConfigured, mfa_crypto.MfaKeyError, ValueError):
+                    # Fernet raises ValueError for a malformed configured key.
+                    unreadable_totp += 1
             if transform is not None:
                 transform(instance)
             if label != batch_label:
@@ -308,6 +310,8 @@ def _load_member(
     recorded = {label: n for label, n in expected.items() if n}
     if per_model != recorded:
         raise RestoreError(f"{member} holds {per_model}, but the manifest recorded {recorded}.")
+    if unreadable_totp:
+        report.warnings.append(_mfa_key_warning(unreadable_totp, per_model["accounts.TotpDevice"]))
     for label, n in per_model.items():
         report.counts[label] = report.counts.get(label, 0) + n
 
