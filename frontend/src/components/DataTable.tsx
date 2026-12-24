@@ -11,10 +11,6 @@ import {
     metaHelper,
     rowPaginationFeature,
     rowSortingFeature,
-    sortFn_alphanumeric,
-    sortFn_basic,
-    sortFn_datetime,
-    sortFn_text,
     tableFeatures,
     useTable,
     type CellContext as TanStackCellContext,
@@ -24,7 +20,7 @@ import {
 } from '@tanstack/react-table'
 import { useRef, useState, type ReactNode } from 'react'
 import { useTranslation } from 'react-i18next'
-import { SortableHeader } from './tableSorting'
+import { SortableHeader, useColumnSort } from './tableSorting'
 import { TablePaginationFooter } from './TablePaginationFooter'
 
 const features = tableFeatures({
@@ -36,10 +32,8 @@ const features = tableFeatures({
     filteredRowModel: createFilteredRowModel(),
     paginatedRowModel: createPaginatedRowModel(),
     sortedRowModel: createSortedRowModel(),
-    // Only the comparators/filters the tables use: `sortFn: 'auto'` resolves
-    // among the sort functions, `equalsString` is named by column defs, `includesString` is
+    // Only the filters the tables use: `equalsString` is named by column defs, `includesString` is
     // what `filterFn: 'auto'` picks for a text column.
-    sortFns: { alphanumeric: sortFn_alphanumeric, basic: sortFn_basic, datetime: sortFn_datetime, text: sortFn_text },
     filterFns: { equalsString: filterFn_equalsString, includesString: filterFn_includesString },
     columnMeta: metaHelper<{ numeric?: boolean }>(),
 })
@@ -99,6 +93,7 @@ export function DataTable<T extends Record<string, any>>({
     const [internalFilters, setInternalFilters] = useState<ColumnFiltersState>([])
     const [pagination, setPagination] = useState({ pageIndex: 0, pageSize })
     const scroller = useRef<HTMLDivElement>(null)
+    const sortFn = useColumnSort()
 
     // TanStack Table returns unmemoizable functions, so React Compiler skips
     // this component — safe, the table state lives in the hook itself.
@@ -106,6 +101,7 @@ export function DataTable<T extends Record<string, any>>({
         features,
         data,
         columns,
+        defaultColumn: { sortFn },
         state: {
             sorting,
             pagination,
