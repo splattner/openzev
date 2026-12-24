@@ -370,7 +370,6 @@ fields or JSON as appropriate.
 | Function | Method | Endpoint |
 |---|---|---|
 | `listInboxDocuments(filters)` | GET | `/inbox/documents/` |
-| `getInboxDocument(id)` | GET | `/inbox/documents/{id}/` |
 | `downloadInboxDocument(id)` | GET | `/inbox/documents/{id}/file/` |
 | `uploadInboxDocument(form)` | POST | `/inbox/documents/` |
 | `withdrawInboxDocument(id)` | POST | `/inbox/documents/{id}/withdraw/` |
@@ -462,9 +461,9 @@ version. No issued version, an unknown issue, a caller with participant access
 alone or a manager of another ZEV gets a 404. Malformed IDs return 400. A
 disabled ZEV blocks managers and allows admins. Anonymous callers are refused.
 
-### Backend — `inbox/test_issue_reports.py` (increment 3, 23 tests)
+### Backend — `inbox/test_issue_reports.py` (increment 3, 24 tests)
 
-All three report endpoints return 201 with a delivery result checked against the snapshot. Tests mock the statement and summary generators. One test runs the real tariff-overview generator. `AnnualStatementTests` (11): eligibility is sent invoices of the year, the statement is rendered `sent_only`, a cancelled or unsent invoice alone is not eligible, re-issuing supersedes, another year is a separate document, named participants must belong to the ZEV and have something to report, `year` is required and bounded, only a manager may issue, a disabled ZEV refuses a manager, a failing render delivers nothing and leaves no file, recipients without an account are counted. `FinancialSummaryTests` (6): producers only (feed-in, or a credit for local energy), nobody producing is a 400, naming a consumer is refused, re-issuing supersedes, a statement and a summary of one year coexist. `TariffOverviewTests` (6): one shared file for every current participant, one overview for a person with two participant rows, re-issuing supersedes per participant and keeps the old bytes, an empty ZEV is refused and leaves no file, only a manager may issue, the real generator renders a PDF.
+All three report endpoints return 201 with a delivery result checked against the snapshot. Tests mock the statement and summary generators. One test runs the real tariff-overview generator. `AnnualStatementTests` (12): eligibility is sent invoices of the year, the statement is rendered `sent_only`, one batch reads the community totals once, a cancelled or unsent invoice alone is not eligible, re-issuing supersedes, another year is a separate document, named participants must belong to the ZEV and have something to report, `year` is required and bounded, only a manager may issue, a disabled ZEV refuses a manager, a failing render delivers nothing and leaves no file, recipients without an account are counted. `FinancialSummaryTests` (6): producers only (feed-in, or a credit for local energy), nobody producing is a 400, naming a consumer is refused, re-issuing supersedes, a statement and a summary of one year coexist. `TariffOverviewTests` (6): one shared file for every current participant, one overview for a person with two participant rows, re-issuing supersedes per participant and keeps the old bytes, an empty ZEV is refused and leaves no file, only a manager may issue, the real generator renders a PDF.
 
 ### Backend — other
 
@@ -484,7 +483,7 @@ All three report endpoints return 201 with a delivery result checked against the
 
 ### Frontend
 
-- `tests/inbox-documents.test.ts` (10; `groupOutbox` 3: one notice delivery is one entry in the place of its first row, the tariff overview groups the same way and two deliveries stay apart, statements and rows without a batch stay single): the presentation helpers: the year of a document (period, else delivery), the precedence of *withdrawn* over *cancelled* over *superseded*, counts per kind, the advisory upload check (empty, oversize, not a PDF; the server decides), file size formatting, the years offered when issuing.
+- `tests/inbox-documents.test.ts` (9; `groupOutbox` 3: one notice delivery is one entry in the place of its first row, the tariff overview groups the same way and two deliveries stay apart, statements and rows without a batch stay single): the presentation helpers: the year of a document (period, else delivery), the precedence of *withdrawn* over *cancelled* over *superseded*, counts per kind, the advisory upload check (empty, oversize, not a PDF; the server decides), the years offered when issuing.
 - `tests/inbox-documents-page.test.ts` covers own-document visibility, document
   rows and downloads, recovery from an empty kind selection, and year and community
   filtering, including when the next community has no documents for the selected year.
