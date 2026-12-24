@@ -26,7 +26,7 @@ from typing import Callable, Iterable
 from django.conf import settings
 from django.db.models import Q
 
-from allocation.validity import period_end_exclusive_dt, period_start_dt
+from allocation.validity import merge_intervals, period_end_exclusive_dt, period_start_dt
 from zev.models import AllocationMode, MeteringPointAssignment
 
 from ..models import SupplementaryReading, SupplementarySource
@@ -52,20 +52,13 @@ def personal_windows(source: SupplementarySource) -> list[Window]:
         participant_id=source.participant_id,
         allocation_mode=AllocationMode.PERSONAL,
     ).values_list("valid_from", "valid_to")
-    windows = sorted(
+    return merge_intervals(
         (
             period_start_dt(valid_from),
             period_end_exclusive_dt(valid_to) if valid_to else datetime.max.replace(tzinfo=dt_timezone.utc),
         )
         for valid_from, valid_to in rows
     )
-    merged: list[Window] = []
-    for start, end in windows:
-        if merged and start <= merged[-1][1]:
-            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
-        else:
-            merged.append((start, end))
-    return merged
 
 
 def _clip(windows: Iterable[Window], start: datetime, end: datetime) -> list[Window]:
