@@ -18,30 +18,9 @@ from accounts.permissions import IsAdmin, HasZevAccess
 from audit.models import AuditActionCategory, AuditEventStatus
 from audit.services import record_audit_event
 
-from .field_catalog import email_field_catalog, pdf_field_catalog
+from .field_catalog import PDF_SAMPLE_CONTEXTS, email_field_catalog, pdf_field_catalog
 from .models import EMAIL_TEMPLATE_DEFAULTS, INVOICE_EMAIL_DEFAULTS_BY_LANGUAGE, EmailTemplate, PdfTemplate
 from .pdf_render import render_pdf
-from .template_context import (
-    build_sample_annual_statement_context,
-    build_sample_contract_context,
-    build_sample_credit_note_context,
-    build_sample_invoice_context,
-)
-
-# Template type → sample-context builder. The preview endpoint and PATCH
-# validation share this mapping; ``template_type`` is supplied per URL.
-SAMPLE_CONTEXTS = {
-    "contract": build_sample_contract_context,
-    "annual_statement": build_sample_annual_statement_context,
-    "credit_note": build_sample_credit_note_context,
-}
-
-# Preview accepts exactly these template_type values. The PATCH save path
-# keeps the helper's invoice fallback (its template_type arrives from fixed
-# URL routes), but the preview reads template_type from the request body,
-# where an unknown value must not silently render the invoice sample
-# context (nor flow into the Content-Disposition filename).
-PREVIEW_TEMPLATE_TYPES = frozenset(SAMPLE_CONTEXTS) | {"invoice"}
 
 # Shared content cap for the whole-document template endpoints: the stateless
 # preview and the persisted PATCH both feed the same WeasyPrint pipeline, so a
@@ -67,7 +46,7 @@ def _render_with_sample_context(template_type: str, content: str, *, strict: boo
     Used by the PATCH save path (``PdfTemplateView.patch``) so a broken
     template or a context-key drift is rejected at edit time instead of
     failing at document-render time. The preview endpoint validates
-    ``template_type`` against ``PREVIEW_TEMPLATE_TYPES`` before calling this
+    ``template_type`` against ``PDF_SAMPLE_CONTEXTS`` before calling this
     helper, so unknown types never reach here.
 
     In ``strict`` mode (save-time validation) the template renders through the
@@ -85,7 +64,7 @@ def _render_with_sample_context(template_type: str, content: str, *, strict: boo
     failures are not caught at save time. Both surfaces are handled by the
     preview endpoint and at document-render time instead.
     """
-    build_context = SAMPLE_CONTEXTS.get(template_type, build_sample_invoice_context)
+    build_context = PDF_SAMPLE_CONTEXTS[template_type]
     if not strict:
         return Template(content).render(Context(build_context()))
     strict_engine = engines["strict-validation"]
@@ -262,7 +241,7 @@ class PdfTemplatePreviewView(_AdminTemplateView):
 
         if not isinstance(content, str) or not content.strip():
             return Response({"error": "Template content is required."}, status=status.HTTP_400_BAD_REQUEST)
-        if not isinstance(template_type, str) or template_type not in PREVIEW_TEMPLATE_TYPES:
+        if not isinstance(template_type, str) or template_type not in PDF_SAMPLE_CONTEXTS:
             return Response({"error": "Unsupported template type."}, status=status.HTTP_400_BAD_REQUEST)
         if len(content) > MAX_TEMPLATE_CHARS:
             return Response(

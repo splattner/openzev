@@ -230,11 +230,12 @@ event. `PdfTemplateView` audits updates, resets and authenticated denials.
 
 **Rendering and validation**
 
-- `_render_with_sample_context` uses `SAMPLE_CONTEXTS` with
-  `build_sample_invoice_context` as the fallback. The other builders in
+- `_render_with_sample_context` takes its builder from `PDF_SAMPLE_CONTEXTS`
+  in `field_catalog.py`. The builders in
   [`template_context.py`](../../backend/invoices/template_context.py) are
-  `build_sample_contract_context`, `build_sample_annual_statement_context`
-  and `build_sample_credit_note_context`. The invoice sample supplies
+  `build_sample_invoice_context`, `build_sample_contract_context`,
+  `build_sample_annual_statement_context` and
+  `build_sample_credit_note_context`. The invoice sample supplies
   `unit_label` and `invoice.zev.invoice_language`. The
   [contract sample](2026-08-contract-pdf-redesign.md#9-sample-preview-context)
   supplies `tr.payment_terms_unit` and sets `is_preview` so missing notes
