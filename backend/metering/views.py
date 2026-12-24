@@ -2,6 +2,7 @@ import uuid
 from functools import partial
 from datetime import date as date_type, datetime, timedelta, timezone as dt_timezone
 
+from allocation.read_model import CONSUMPTION_METER_TYPES, METER_DIRECTION_Q, PRODUCTION_METER_TYPES
 from allocation.validity import business_tz, period_end_exclusive_dt, period_start_dt, period_window
 from django.db import connection, transaction
 from django.db.models import Case, Count, DateTimeField, Exists, F, Func, OuterRef, Q, Subquery, Sum, Value, When
@@ -142,12 +143,18 @@ def _bucket_trunc(bucket):
     return partial(trunc_cls, tzinfo=business_tz())
 
 
-def _zev_readings(**zev_filter):
+def _zev_readings(*, match_direction=False, **zev_filter):
     """Readings of the metering points matching ``zev_filter``, named by id: a join
     on ``metering_point__zev_id`` makes the planner read the table once per meter."""
-    return MeterReading.objects.filter(
-        metering_point_id__in=list(MeteringPoint.objects.filter(**zev_filter).values_list("id", flat=True))
-    )
+    meters = MeteringPoint.objects.filter(**zev_filter)
+    if match_direction:
+        # Keep the community chart's single readings query free of joins.
+        points = list(meters.values_list("id", "meter_type"))
+        return MeterReading.objects.filter(
+            Q(direction="in", metering_point_id__in=[pk for pk, kind in points if kind in CONSUMPTION_METER_TYPES])
+            | Q(direction="out", metering_point_id__in=[pk for pk, kind in points if kind in PRODUCTION_METER_TYPES])
+        )
+    return MeterReading.objects.filter(metering_point_id__in=list(meters.values_list("id", flat=True)))
 
 
 def _civil_day_bin(date_from, date_to):
@@ -257,12 +264,14 @@ class MeterReadingViewSet(ZevScopedQuerySetMixin, viewsets.ReadOnlyModelViewSet)
 
         if zev_id and access.can_view(request.user, zev_id):
             # Every reading of a ZEV the caller can view is in scope: name its meters.
-            qs = _zev_readings(zev_id=zev_id)
+            qs = _zev_readings(zev_id=zev_id, match_direction=not mp_id)
         else:
             # get_queryset() -> scope_queryset() already narrows by ?zev_id= (and
             # validates it), so a bare zev_id here — no metering_point — leaves
             # every metering point in that ZEV in qs, which is the aggregate.
             qs = self.get_queryset()
+            if not mp_id:
+                qs = qs.filter(METER_DIRECTION_Q)
         if mp_id:
             qs = qs.filter(metering_point_id=mp_id)
         # Independent optional bounds: a lone date_from/date_to still filters.

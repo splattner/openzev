@@ -18,6 +18,7 @@ from django.utils.timezone import get_current_timezone
 from allocation.errors import OverlappingAssignmentWindowsError
 from allocation.read_model import (
     CONSUMPTION_METER_TYPES,
+    METER_DIRECTION_Q,
     community_totals_by_timestamp,
     eligible_participant_shares,
 )
@@ -220,7 +221,7 @@ def _zev_balance(qs, trunc_fn):
     # timestamp and direction. The bucket is derived in Python (see
     # ``_bucket_bounds``) rather than truncated for every row in SQL.
     zev_ts_rows = (
-        qs.values("timestamp")
+        qs.filter(METER_DIRECTION_Q).values("timestamp")
         .annotate(
             consumed_kwh=Sum("energy_kwh", filter=Q(direction="in")),
             produced_kwh=Sum("energy_kwh", filter=Q(direction="out")),
@@ -319,6 +320,7 @@ def owner_dashboard_summary(qs, trunc_fn, selected_participant_id):
     # --- Per-participant breakdown ---
     # Readings are attributed to the participant whose assignment is active at
     # the reading's timestamp (ADR 0013), not to whoever holds it today.
+    qs = qs.filter(METER_DIRECTION_Q)
     readings, (window_start, window_end), meter_ids = _dashboard_readings(
         qs, "timestamp", "metering_point_id",  # groupby needs consecutive timestamps.
     )
@@ -442,7 +444,10 @@ def owner_dashboard_summary(qs, trunc_fn, selected_participant_id):
     response_timeline = timeline
     selected_participant_name = None
 
-    if selected_participant_id and selected_participant_id in participant_map:
+    if selected_participant_id and selected_participant_id not in participant_map:
+        response_totals = dict.fromkeys(zev_wide_totals, 0.0)
+        response_timeline = []
+    elif selected_participant_id:
         selected = participant_map[selected_participant_id]
         selected_participant_name = selected["participant_name"]
         response_totals = {
@@ -494,6 +499,7 @@ def participant_dashboard_summary(zev_qs, trunc_fn, user, zev_ids):
     # Cards, timeline and flow use the same readings and attribution windows.
     # A community share belongs to an eligible member even when they hold no
     # assignment on that meter; raw-reading visibility cannot define this set.
+    zev_qs = zev_qs.filter(METER_DIRECTION_Q)
     reading_rows, (window_start, window_end), meter_ids = _dashboard_readings(
         zev_qs, "metering_point_id", "timestamp",
     )

@@ -10,14 +10,17 @@ from decimal import Decimal
 from django.contrib.auth import get_user_model
 from django.db.models.functions import TruncDay
 from django.test import TestCase
+from rest_framework.test import APIClient
 
 from accounts.models import UserRole
-from invoices.annual_statement import _compute_monthly_data
+from invoices.annual_report import build_annual_report
+from invoices.annual_statement import ANNUAL_TRANSLATIONS, _compute_monthly_data
 from invoices.engine import generate_invoice
 from invoices.pdf_stats import _compute_period_participant_stats
-from metering.analytics import owner_dashboard_summary
+from metering.analytics import owner_dashboard_summary, participant_dashboard_summary, zev_balance_timeline
+from metering.annual_balance import year_energy
 from metering.models import MeterReading, ReadingDirection
-from testing.helpers import make_named_participant, create_managed_zev
+from testing.helpers import make_named_participant, create_managed_zev, make_user
 from zev.models import AllocationMode, MeteringPoint, MeteringPointAssignment, MeteringPointType
 
 User = get_user_model()
@@ -610,6 +613,8 @@ class AnnualStatementDirectionTypePairingTests(_ReconciliationBase):
 
         self.alice = make_named_participant(self.zev, "Alice Muster", PERIOD_START)
 
+        self.alice.user = make_user("pairing_alice")
+        self.alice.save(update_fields=["user"])
         self.consumption_mp = self._mp(MeteringPointType.CONSUMPTION, "CH-PZ-CONS")
         self._assign(self.consumption_mp, self.alice, PERIOD_START)
         self.production_mp = self._mp(MeteringPointType.PRODUCTION, "CH-PZ-PROD")
@@ -619,11 +624,48 @@ class AnnualStatementDirectionTypePairingTests(_ReconciliationBase):
         self._consumption(self.consumption_mp, date(2026, 1, 5), "10")
         self._production(self.production_mp, date(2026, 1, 5), "4")
 
-    def _assert_statement_agrees_with_engine(self):
+    def test_selected_participant_with_only_mismatches_has_no_energy(self):
+        bob = make_named_participant(self.zev, "Bob Muster", PERIOD_START)
+        meter = self._mp(MeteringPointType.CONSUMPTION, "CH-PZ-BOB")
+        self._assign(meter, bob, PERIOD_START)
+        self._production(meter, date(2026, 1, 6), "6")
+
+        client = APIClient()
+        client.force_authenticate(self.owner)
+        response = client.get("/api/v1/metering/readings/dashboard-summary/", {
+            "zev_id": str(self.zev.id), "participant_id": str(bob.id),
+        })
+        self.assertEqual(response.status_code, 200)
+        summary = response.data
+        self.assertEqual(summary["selected_participant_id"], str(bob.id))
+        self.assertIsNone(summary["selected_participant_name"])
+        self.assertEqual(summary["zev_totals"]["consumed_kwh"], 10)
+        self.assertEqual(summary["totals"], dict.fromkeys(summary["zev_totals"], 0))
+        self.assertEqual(summary["timeline"], [])
+
+    def test_mismatch_alone_on_a_flagged_meter_does_not_hide_self_sufficiency(self):
+        meter = self._mp(MeteringPointType.PRODUCTION, "CH-PZ-FLAGGED")
+        meter.has_behind_meter_generation = True
+        meter.save(update_fields=["has_behind_meter_generation"])
+        self._assign(meter, self.alice, PERIOD_START)
+        self._consumption(meter, date(2026, 2, 1), "6")
+
+        readings = MeterReading.objects.filter(metering_point__zev=self.zev)
+        owner = owner_dashboard_summary(readings, TruncDay, str(self.alice.id))
+        self.assertFalse(owner["participant_stats"][0]["has_behind_meter_generation"])
+        self.assertEqual(len(owner["timeline"]), 1)
+        participant = participant_dashboard_summary(readings, TruncDay, self.alice.user, [self.zev.pk])
+        self.assertFalse(participant["has_behind_meter_generation"])
+        self.assertEqual(list(year_energy(self.zev, 2026).months), [1])
+        report = build_annual_report(self.zev, 2026)
+        self.assertEqual(report["participants"][0]["self_sufficiency_rate"], 40)
+        months, totals = _compute_monthly_data(self.alice, self.zev, 2026, ANNUAL_TRANSLATIONS["en"])
+        self.assertEqual(totals["self_sufficiency_pct"], 40)
+        self.assertEqual(months[0]["self_sufficiency_pct"], 40)
+
+    def _assert_totals_agree_with_engine(self, mismatched):
         invoice = generate_invoice(self.alice, PERIOD_START, PERIOD_END)
-        tr = {"months": ["Jan", "Feb", "Mar", "Apr", "May", "Jun",
-                        "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]}
-        _months, totals = _compute_monthly_data(self.alice, self.zev, 2026, tr)
+        _months, totals = _compute_monthly_data(self.alice, self.zev, 2026, ANNUAL_TRANSLATIONS["en"])
 
         # Engine, type/direction-paired on every branch: local 4, grid 6.
         self.assertSameEnergy(invoice.total_local_kwh, "4")
@@ -636,18 +678,56 @@ class AnnualStatementDirectionTypePairingTests(_ReconciliationBase):
         self.assertEqual(_months[0]["from_zev_kwh"], "4.00")
         self.assertEqual(_months[0]["from_grid_kwh"], "6.00")
 
+        readings = MeterReading.objects.filter(metering_point__zev=self.zev)
+        expected = {"consumed_kwh": 10, "produced_kwh": 4, "imported_kwh": 6, "exported_kwh": 0}
+        with self.subTest(surface="balance"):
+            _, balance = zev_balance_timeline(readings, TruncDay)
+            self.assertEqual(balance, expected)
+        with self.subTest(surface="owner"):
+            owner = self._analytics_selected(self.alice)
+            self.assertEqual(owner["zev_totals"], expected)
+            self.assertEqual(owner["totals"], expected)
+            self.assertSameEnergy(invoice.total_local_kwh, owner["participant_stats"][0]["from_zev_kwh"])
+        with self.subTest(surface="participant"):
+            participant = participant_dashboard_summary(readings, TruncDay, self.alice.user, [self.zev.pk])
+            self.assertEqual(participant["zev_totals"], expected)
+            self.assertEqual(participant["totals"], {
+                "total_consumed_kwh": 10, "consumed_from_zev_kwh": 4, "imported_from_grid_kwh": 6,
+            })
+            self.assertEqual(participant["zev_participant_stats"][0]["total_produced_kwh"], 4)
+        with self.subTest(surface="annual report"):
+            report = year_energy(self.zev, 2026, with_participants=True)
+            self.assertEqual(report.months, {1: expected})
+            alice = report.participants[str(self.alice.id)]
+            self.assertEqual((alice.consumed_kwh, alice.produced_kwh), (10, 4))
+            self.assertSameEnergy(invoice.total_local_kwh, alice.from_zev_kwh)
+            self.assertSameEnergy(invoice.total_grid_kwh, alice.from_grid_kwh)
+        with self.subTest(surface="monthly totals only"):
+            self.assertEqual(year_energy(self.zev, 2026).totals, expected)
+        self._assert_chart_directions(mismatched)
+
+    def _assert_chart_directions(self, mismatched):
+        client = APIClient()
+        url = "/api/v1/metering/readings/chart-data/"
+        params = {"zev_id": str(self.zev.id)}
+        for user in (self.owner, self.alice.user):
+            with self.subTest(surface="charts", user=user.username):
+                client.force_authenticate(user)
+                meter = client.get(url, {**params, "metering_point": str(mismatched.metering_point_id)}).data
+                self.assertEqual(meter[0][f"{mismatched.direction}_kwh"], 6)
+                community = client.get(url, params).data
+                self.assertEqual((community[0]["in_kwh"], community[0]["out_kwh"]), (10, 4))
+
     def test_out_reading_on_a_consumption_meter_leaves_the_production_pool(self):
-        """A consumption-typed meter that later gets PV and is never re-typed
-        to bidirectional carries OUT readings; they must not feed the
-        production pool (nothing validates direction against meter type)."""
-        self._reading(self.consumption_mp, date(2026, 1, 5), "6", ReadingDirection.OUT)
-        self._assert_statement_agrees_with_engine()
+        """Historical OUT readings on a consumption meter must not feed the production pool."""
+        mismatch = self._reading(self.consumption_mp, date(2026, 1, 5), "6", ReadingDirection.OUT)
+        self._assert_totals_agree_with_engine(mismatch)
 
     def test_in_reading_on_a_production_meter_leaves_the_consumption_pool(self):
         """A production-typed meter carrying an IN reading must not feed the
         consumption pool."""
-        self._reading(self.production_mp, date(2026, 1, 5), "6", ReadingDirection.IN)
-        self._assert_statement_agrees_with_engine()
+        mismatch = self._reading(self.production_mp, date(2026, 1, 5), "6", ReadingDirection.IN)
+        self._assert_totals_agree_with_engine(mismatch)
 
 
 class CommunityMeterReconciliationTests(_ReconciliationBase):

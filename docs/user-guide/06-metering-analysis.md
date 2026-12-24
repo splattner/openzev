@@ -167,6 +167,10 @@ Participants with several meters must select one. If the community has no
 meters yet, admins, managers and viewers see a link to **Metering points**.
 The raw readings table appears only for individual meters.
 
+Individual charts show all stored readings. Like billing, the community
+total, dashboards and annual report exclude readings in the wrong direction.
+If totals differ, check the meter type and the recorded directions.
+
 Bookmark or share the chart URL to keep the date range and meter selection,
 including the community total. Links use
 `period_start` and `period_end`; older `from`/`to` links still

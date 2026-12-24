@@ -1040,7 +1040,8 @@ False` (SPEC-2026-behind-the-meter-generation §5.5): the real
 `generate_annual_statement_pdf()` sets it `True`, and every
 `monthly_data[].self_sufficiency_pct`/`totals.self_sufficiency_pct` to `None`,
 when the statement's participant personally held a metering point with
-generation behind it for a reading that year. The template renders `—` for a
+generation behind it for a reading that year whose direction fits the meter
+type. Sufficient supplementary data can supply a gross rate instead. The template renders `—` for a
 `None` rate and, when the flag is set, a note below the figure tiles using
 the new `ANNUAL_TRANSLATIONS` key `behind_meter_note` (all four languages).
 The field catalog (`field_catalog_data.py`) documents both the

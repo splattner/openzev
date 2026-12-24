@@ -13,6 +13,7 @@ from decimal import Decimal, ROUND_HALF_UP
 from accounts.models import AppSettings
 from allocation.read_model import (
     CONSUMPTION_METER_TYPES,
+    METER_DIRECTION_Q,
     PRODUCTION_METER_TYPES,
     ParticipantSharesByDate,
     community_totals_by_timestamp,
@@ -303,13 +304,9 @@ def _compute_monthly_data(
     if shares_by_date is None:
         shares_by_date = eligible_participant_shares(zev, year_start, year_end)
 
-    # Net-metered: this participant personally held a metering point with
-    # generation behind it (PV behind a bidirectional/production meter) for
-    # at least one reading this year. ``windows`` only carries this
-    # participant's own assignments plus community ones, so any personally
-    # held id it resolves is this participant's. Short-circuits with no
-    # extra queries when the ZEV has no flagged meter.
+    # Use the same eligible readings as the annual report for the generation flag.
     net_metered_readings_qs = MeterReading.objects.filter(
+        METER_DIRECTION_Q,
         metering_point_id__in=set(cons_mp_ids) | set(prod_mp_ids),
         timestamp__gte=year_start_dt,
         timestamp__lt=year_end_dt,

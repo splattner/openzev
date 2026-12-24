@@ -413,7 +413,7 @@ per-participant breakdown) or for one participant.
 
   **Behind-the-meter generation** (SPEC-2026-behind-the-meter-generation §5.6): each
   `participants[]` entry carries the endpoint's own `has_behind_meter_generation` (personally
-  holds a metering point with generation behind it for at least one reading in the range), and
+  holds a metering point with generation behind it for at least one eligible reading in the range), and
   `local_share_pct` is `null` when it is true — a meter with generation behind it records only
   surplus and residual grid draw, so a flagged holder's local share would be misleading.
   `totals.has_behind_meter_generation` is the endpoint's `zev_has_behind_meter_generation` for the
@@ -421,12 +421,9 @@ per-participant breakdown) or for one participant.
   `participant_stats`), and when true `totals.self_sufficiency_pct` is also `null`. ZEV-wide kWh
   and rates are otherwise unaffected by the flag — only the per-participant rate is suppressed.
 
-  **Participant without readings:** `owner_dashboard_summary` only swaps in the selected
-  participant's totals/timeline when that participant has readings in the range; otherwise it
-  leaves the **ZEV-wide** totals in place and returns `selected_participant_name: null`. The tool
-  detects that (`participant_name is None`) and returns zeroed `totals` (with
-  `has_behind_meter_generation: false`), an empty `series` and a `note`, rather than attributing
-  the whole ZEV's consumption to the participant.
+  **Participant without eligible readings:** `owner_dashboard_summary` returns
+  zero totals, an empty timeline and `selected_participant_name: null`. The tool
+  uses the null name to add a `note` and set `has_behind_meter_generation: false`.
 
 ### 6.6a `consumption_profile`
 

@@ -59,6 +59,10 @@ class CsvImportTests(TestCase):
             meter_type=MeteringPointType.CONSUMPTION,
         )
 
+    def _use_bidirectional_meter(self):
+        self.metering_point.meter_type = MeteringPointType.BIDIRECTIONAL
+        self.metering_point.save(update_fields=["meter_type"])
+
     def _preview_and_upload_standard(self, rows, **fields):
         data = ("meter_id,timestamp,energy_kwh,direction\n" + "".join(
             f"{meter},{timestamp},1,{direction}\n" for meter, timestamp, direction in rows
@@ -94,8 +98,7 @@ class CsvImportTests(TestCase):
         self.assertEqual(set(MeterReading.objects.values_list("resolution", flat=True)), {"hourly"})
 
     def test_signed_series_uses_the_meter_interval_before_splitting_by_sign(self):
-        self.metering_point.meter_type = MeteringPointType.BIDIRECTIONAL
-        self.metering_point.save(update_fields=["meter_type"])
+        self._use_bidirectional_meter()
         for day, step, negative in (
             (1, 15, {48, 50}), (2, 15, {48, 52}), (3, 15, {48, 56}),
             (4, 60, {10, 13}), (5, 15, set(range(40, 60))),
@@ -116,8 +119,7 @@ class CsvImportTests(TestCase):
                 self.assertEqual(set(readings.values_list("resolution", flat=True)), {"15min" if step == 15 else "hourly"})
 
     def test_alternating_signs_do_not_turn_half_hours_into_hours(self):
-        self.metering_point.meter_type = MeteringPointType.BIDIRECTIONAL
-        self.metering_point.save(update_fields=["meter_type"])
+        self._use_bidirectional_meter()
         data = (
             b"meter_id,timestamp,energy_kwh,direction\n"
             b"CH-IMPORT-1,2026-01-15 00:00,1,\nCH-IMPORT-1,2026-01-15 00:30,-1,\n"
@@ -129,6 +131,7 @@ class CsvImportTests(TestCase):
         self.assertFalse(MeterReading.objects.exists())
 
     def test_standard_ambiguous_and_unsupported_files_write_nothing(self):
+        self._use_bidirectional_meter()
         meter = self.metering_point.meter_id
         first = (meter, "2026-01-15 00:00", "in")
         second = (meter, "2026-01-15 01:00", "in")
@@ -194,6 +197,7 @@ class CsvImportTests(TestCase):
                 self.assertEqual(set(MeterReading.objects.values_list("resolution", flat=True)), {"hourly"})
 
     def test_standard_history_is_direction_specific_and_protects_unmatched_slots(self):
+        self._use_bidirectional_meter()
         meter = self.metering_point.meter_id
         rows = [(meter, f"2026-01-15 {hour:02}:00", "in") for hour in range(2)]
         old = MeterReading.objects.create(
@@ -1461,8 +1465,7 @@ class CsvImportTests(TestCase):
         # positive values and the same metering point ID: 1.29.0 is grid
         # import, 2.29.0 is feed-in. Without the direction column the second
         # file collides with the first on (point, timestamp, direction).
-        self.metering_point.meter_type = MeteringPointType.BIDIRECTIONAL
-        self.metering_point.save(update_fields=["meter_type"])
+        self._use_bidirectional_meter()
         kwargs = {
             "format_profile": "daily_15min",
             "has_header": "false",
@@ -1495,9 +1498,26 @@ class CsvImportTests(TestCase):
             Decimal("1.5000"),
         )
 
+    def test_wrong_direction_zero_does_not_require_a_standard_interval(self):
+        # A single placeholder must not make a regular inbound series ambiguous.
+        data = (
+            b"meter_id,timestamp,energy_kwh,direction\n"
+            b"CH-IMPORT-1,2026-02-01 00:00,0,out\n"
+            b"CH-IMPORT-1,2026-02-01 00:00,0,in\n"
+            b"CH-IMPORT-1,2026-02-01 00:15,1,in\n"
+        )
+        preview = preview_csv(self.client, "zeros.csv", data, zev_id=self.zev_id)
+        upload = upload_csv(self.client, "zeros.csv", data, zev_id=self.zev_id)
+
+        self.assertEqual(preview.data["errors"], [])
+        self.assertEqual(preview.data["interval_minutes"], 15)
+        self.assertEqual(upload.data["errors"], [])
+        self.assertEqual(upload.data["rows_skipped"], 1)
+        self.assertCountEqual(MeterReading.objects.values_list("direction", "energy_kwh"), [("in", 0), ("in", 1)])
+
     def test_obis_direction_column_overrides_meter_type_inference(self):
-        # The metering point is a plain consumption meter, so inference would
-        # send every positive value to `in`; the OBIS code must win.
+        # A positive bidirectional value would be inferred as in without the OBIS code.
+        self._use_bidirectional_meter()
         csv_bytes = (
             b"meter_id,timestamp,energy_kwh,obis\n"
             b"CH-IMPORT-1,2026-02-01T00:00:00Z,1.0000,1-0:2.8.0\n"
@@ -1554,6 +1574,7 @@ class CsvImportTests(TestCase):
     def test_preview_reports_row_directions(self):
         # The preview row states where the readings land, so a misconfigured
         # direction column is visible before anything is written.
+        self._use_bidirectional_meter()
         daily = b"CH-IMPORT-1;1-1:2.29.0*255;KWH;01.07.2026;1.500;2.250\n"
         daily_preview = preview_csv(
             self.client,
@@ -1572,10 +1593,12 @@ class CsvImportTests(TestCase):
         )
         standard = b"meter_id,timestamp,energy_kwh\nCH-IMPORT-1,2026-02-03T00:00:00Z,1.0000\n"
         standard_preview = preview_csv(
-            self.client, "standard-directions.csv", standard, zev_id=self.zev_id
+            self.client, "standard-directions.csv", standard, standard_interval_minutes=15, zev_id=self.zev_id
         )
 
+        self.assertEqual(daily_preview.data["errors"], [])
         self.assertEqual(daily_preview.data["preview_rows"][0]["directions"], ["out"])
+        self.assertEqual(standard_preview.data["errors"], [])
         self.assertEqual(standard_preview.data["preview_rows"][0]["directions"], ["in"])
 
 

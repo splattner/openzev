@@ -125,6 +125,7 @@ class DetectCsvSettingsTests(TestCase):
         self.assertEqual(response.data["rows_imported"], 192)
 
     def test_obis_direction_column_and_iso_timestamps(self):
+        MeteringPoint.objects.filter(zev=self.zev, meter_id="M1").update(meter_type=MeteringPointType.BIDIRECTIONAL)
         content = (
             "mp;ts;obis;kwh\n"
             "M1;2026-01-01T00:00:00Z;1-1:1.29.0*255;1.2\n"
