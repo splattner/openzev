@@ -434,6 +434,8 @@ test('switching communities ignores a late response from the previous selection'
   await mockApi(page, state)
   await page.goto('/billing/invoices')
   await expect(participantCell(page, 'Participant A')).toBeVisible()
+  // Let the initial charges load finish so it cannot satisfy the focus refresh wait.
+  await expect(page.locator('.period-charges .table-card')).toBeVisible()
   let release!: () => void
   state.pendingScope = '42'
   state.pending = new Promise<void>(resolve => { release = resolve })
