@@ -11,12 +11,11 @@ from __future__ import annotations
 
 import csv
 import io
-from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from decimal import Decimal, DivisionByZero, InvalidOperation
 from zoneinfo import ZoneInfo
 
-from .vse_v1 import DynamicTariffResponseError, PricePoint, _reject_overlaps
+from .vse_v1 import DynamicTariffResponseError, ParsedSeries, PricePoint, _reject_overlaps
 
 TARIFF_TYPES = ("feed_in",)
 QUARTERLY_URL = "https://www.bfe-ogd.ch/ogd60_rmp_quartalspreise.csv"
@@ -43,13 +42,6 @@ PRICE_QUANTUM = Decimal("0.00001")
 _ZURICH = ZoneInfo("Europe/Zurich")
 
 _QUARTER_START_MONTH = {"Q1": 1, "Q2": 4, "Q3": 7, "Q4": 10}
-
-
-@dataclass
-class ParsedSeries:
-    points: list[PricePoint] = field(default_factory=list)
-    publication_timestamp: datetime | None = None
-    warnings: list[str] = field(default_factory=list)
 
 
 def _local_month_start(year: int, month: int) -> datetime:
