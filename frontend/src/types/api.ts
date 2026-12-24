@@ -32,6 +32,53 @@ export interface User {
 /** Community access can come from a grant or an active managing role. */
 export type ZevAccessRole = 'manager' | 'viewer'
 
+export interface AccessAccount {
+    id: number
+    email: string
+    first_name: string
+    last_name: string
+    pending_invitation: boolean
+}
+
+export type TeamRole = 'admin' | 'member'
+
+export interface TeamAccessOffer {
+    id: string
+    team: string
+    role: ZevAccessRole
+    valid_from: string | null
+    valid_to: string | null
+    expires_on: string
+    organisation: string | null
+    organisation_name: string
+    replaces: string | null
+}
+
+export interface TeamCommunity {
+    zev: string
+    name: string
+    is_disabled: boolean
+    offer: (TeamAccessOffer & { requester: string }) | null
+    grant: Pick<ZevAccessGrant, 'role' | 'valid_from' | 'valid_to'> | null
+    links: { name: string; roles: ('issuer' | 'representative')[] }[]
+}
+
+export interface TeamMember {
+    active: boolean
+    id: string
+    role: TeamRole
+    user: AccessAccount
+}
+
+export interface Team {
+    id: string
+    name: string
+    can_edit: boolean
+    membership_id?: string
+    members?: TeamMember[]
+    communities?: TeamCommunity[]
+}
+
 /**
  * The access API includes read-only entries for management through an issuer or representative
  * role. These entries expire with the role.
@@ -45,19 +92,20 @@ export interface ZevAccessGrant {
     is_active: boolean
     granted_by: { id: number; full_name: string } | null
     created_at: string
-    user: { id: number; email: string; first_name: string; last_name: string; pending_invitation: boolean }
+    user: AccessAccount | null
+    team?: { id: string; name: string; members?: AccessAccount[] } | null
     source?: 'grant' | 'role'
     /** For `source: 'role'`: the role that gives the access, and whose it is. */
     party_role?: { role: 'issuer' | 'representative'; party: string; party_display_name: string }
 }
 
-/** POST /zev/zevs/{id}/access/ answers with the grant and whether its email went out. */
-export interface ZevAccessGrantCreated extends ZevAccessGrant {
-    email_sent: boolean
-}
+/** A team offer has no grant or roster until accepted. */
+export type ZevAccessGrantCreated = (ZevAccessGrant & { email_sent?: boolean }) | { offer: TeamAccessOffer }
 
-/** Give access to an email address or to a party of the ZEV (one of the two). */
+/** Give access to exactly one email address, ZEV party or team. */
 export interface ZevAccessGrantInput {
+    team?: string
+    organisation?: string
     email?: string
     /** A party without a login is invited at its own email address and linked to the new account. */
     party?: string
@@ -85,6 +133,8 @@ export interface Membership {
     /** The community's billing interval, for views that read no ZEV record. */
     zev_billing_interval: 'monthly' | 'quarterly' | 'semi_annual' | 'annual'
     access: ZevAccessRole | null
+    direct_access?: ZevAccessRole
+    via_teams?: { team: string; name: string; role: ZevAccessRole; party_role: 'issuer' | 'representative' | null }[]
     /** Roles that make the account a manager here today (issuer, representative). */
     roles?: Array<'issuer' | 'representative'>
     participants: MembershipParticipant[]
@@ -629,6 +679,8 @@ export interface PartyRoleWindow {
 
 /** GET /zev/parties/ — a person or organisation of a ZEV (#761, ADR 0028). */
 export interface Party {
+    team?: string | null
+    team_name?: string | null
     id: string
     zev: string
     kind: PartyKind
@@ -2934,6 +2986,7 @@ export type RestoreConflictKind =
     | 'referenced_row_missing'
     | 'export_in_progress'
     | 'restore_in_progress'
+    | 'team_link'
     | 'login_setup_required'
 
 export interface RestoreConflict {

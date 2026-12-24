@@ -174,6 +174,9 @@ export async function mockApi(page: Page, state: ApiState = {}) {
       const results = zevs().map(zev => ({ ...zev, updated_at: '2026-01-01T00:00:00Z', billing_interval: state.interval ?? 'monthly', zev_type: 'zev', start_date: state.communityStart ?? '2026-01-01' }))
       return route.fulfill({ json: { count: results.length, next: null, previous: null, results } })
     }
+    if (selectedId && path.endsWith(`/zev/zevs/${selectedId}/team-offers/`) && ['admin', 'manager'].includes(selectedRelation)) {
+      return route.fulfill({ json: [] })
+    }
     if (path.endsWith('/dashboard-summary/')) return route.fulfill({ json: {
       summary_kind: state.role === 'participant' ? 'participant' : 'zev', bucket: 'day',
       totals: state.role === 'participant'

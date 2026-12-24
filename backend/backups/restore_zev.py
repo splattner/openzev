@@ -166,6 +166,8 @@ def read_facts(zf, manifest: dict, entry: dict) -> ArchiveFacts:
             elif canonical == "zev.ZevPartyRole" and fields.get("role") in MANAGING_ROLES:
                 managing_parties.add(str(fields["party"]))
             for fk in external.get(canonical, []):
+                if canonical == "zev.Party" and fk.name == "team":
+                    continue
                 value = fields.get(fk.name)
                 if value is not None:
                     facts.external.setdefault(fk.related_model._meta.label, set()).add(str(value))
@@ -222,6 +224,12 @@ def evaluate(facts: ArchiveFacts, *, force: bool, exclude_job=None) -> dict:
         sections[name] = {"backup": facts.counts.get(name, 0), "current": current, "kept": name in _KEPT_SECTIONS}
 
     conflicts: list[dict] = []
+
+    # A restore must neither re-enable a past delegation nor silently remove a live one.
+    # Explicit unlinking applies the usual last-manager and audit checks.
+    linked = apps.get_model("zev.Party").objects.filter(zev_id=facts.zev_id, team__isnull=False)
+    conflicts += [_conflict("team_link", name, overridable=False)
+                  for name in _listed(list(linked.order_by("pk").values_list("organisation_name", flat=True)))]
 
     # Overridable: things a restore would destroy or roll back that were issued to someone.
     invoice_model = apps.get_model("invoices.Invoice")
@@ -354,6 +362,9 @@ def _account_transform(model, mapping: dict[int, int | None]):
         return None
 
     def transform(instance) -> None:
+        # A scoped restore must never re-enable an old cross-ZEV delegation.
+        if instance._meta.label == "zev.Party":
+            instance.team_id = None
         for fk in fields:
             old = getattr(instance, fk.attname)
             if old is None:

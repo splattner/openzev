@@ -21,6 +21,7 @@ vi.mock('../src/lib/appSettings', async (importOriginal) => ({
     ...(await importOriginal<typeof import('../src/lib/appSettings')>()),
     useAppSettings: () => ({ settings: { date_format_short: 'dd.MM.yyyy' } }),
 }))
+vi.mock('../src/lib/api/teams', () => ({ fetchTeamOffers: vi.fn().mockResolvedValue([]) }))
 vi.mock('../src/lib/api/zev', () => ({
     fetchParties: vi.fn(),
     fetchPartyRoles: vi.fn(),
@@ -34,6 +35,7 @@ vi.mock('../src/lib/api/zev', () => ({
     setPartyRoleBuilding: vi.fn(),
 }))
 
+import { fetchTeamOffers } from '../src/lib/api/teams'
 import { assignPartyRole, endPartyRole, fetchBuildings, fetchParties, fetchPartyRoles, fetchZevAccess, setPartyRoleBuilding } from '../src/lib/api/zev'
 import { ZevPartiesSection } from '../src/features/zev/ZevPartiesSection'
 
@@ -123,6 +125,7 @@ describe('ZevPartiesSection', () => {
 
     it('gives a viewer no actions', async () => {
         const container = await render(false)
+        expect(fetchTeamOffers).not.toHaveBeenCalled()
         expect(container.textContent).toContain('Neu')
         expect(buttons(container, 'pages.zevSettings.parties.change.issuer')).toHaveLength(0)
         expect(buttons(container, 'pages.zevSettings.parties.addContact')).toHaveLength(0)

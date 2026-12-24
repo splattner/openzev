@@ -30,18 +30,23 @@ import {
     updateParty,
 } from '../../lib/api/zev'
 import { formatApiError } from '../../lib/api/errors'
+import { fetchTeamOffers } from '../../lib/api/teams'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { useAuth } from '../../lib/auth'
 import { todayBusinessIso } from '../../lib/dates'
 import { useToast } from '../../lib/toast'
 import { useWriteScope } from '../../lib/useWriteScope'
-import type { Building, Party, PartyInput, PartyRoleName, ZevPartyRole } from '../../types/api'
+import type { AccessAccount, Building, Party, PartyInput, PartyRoleName, ZevAccessGrant, ZevPartyRole } from '../../types/api'
 import { describeAccess, GiveAccessModal, useAccessActions, type AccessDescription } from './PartyAccess'
+import { TeamAccessSection, groupTeamAccess } from './TeamAccessSection'
 import { PartyFormModal } from './PartyFormModal'
 
 interface Props {
     zevId: string
+    communityName?: string
+    sharedTeam?: string | null
+    clearSharedTeam?: () => void
     /** Change roles and contacts. A viewer (or a disabled ZEV) only reads. */
     canManage: boolean
 }
@@ -59,11 +64,11 @@ function activeOn(row: ZevPartyRole, day: string): boolean {
  * Manage the ZEV's issuer, representative, landowners and contacts. When a role changes hands,
  * end the previous term the day before the new one starts (ZEV parties §8.3).
  */
-export function ZevPartiesSection({ zevId, canManage }: Props) {
+export function ZevPartiesSection({ zevId, canManage, communityName, sharedTeam, clearSharedTeam }: Props) {
     const { t } = useTranslation()
     const { pushToast } = useToast()
     const queryClient = useQueryClient()
-    const { user } = useAuth()
+    const { user, refreshUser } = useAuth()
     const { settings } = useAppSettings()
     const { dialog, confirm, handleConfirm, handleCancel, isLoading: dialogLoading } = useConfirmDialog()
 
@@ -97,8 +102,13 @@ export function ZevPartiesSection({ zevId, canManage }: Props) {
     })
 
     // Which contacts can already sign in to this ZEV, and how (the access list's rows).
+    const offers = useQuery({
+        queryKey: queryKeys.teamOffers(zevId, user?.id),
+        queryFn: () => fetchTeamOffers(zevId),
+        enabled: canManage,
+    })
     const accessQuery = useQuery({
-        queryKey: queryKeys.zev.access(zevId, false),
+        queryKey: [...queryKeys.zev.access(zevId, false), user?.id, canManage],
         queryFn: () => fetchZevAccess(zevId),
         enabled: Boolean(zevId),
     })
@@ -137,6 +147,7 @@ export function ZevPartiesSection({ zevId, canManage }: Props) {
         mutationFn: (input: { party: string; role: PartyRoleName; valid_from: string; building?: string | null }) => assignPartyRole({ ...input, zev: zevId }),
         onSuccess: () => {
             afterChange()
+            void refreshUser()
             pushToast(t('pages.zevSettings.parties.roleAssigned'), 'success')
         },
         onError: (error) => pushToast(formatApiError(error, t('pages.zevSettings.parties.saveFailed')), 'error'),
@@ -158,6 +169,7 @@ export function ZevPartiesSection({ zevId, canManage }: Props) {
         mutationFn: ({ row, lastDay }: { row: ZevPartyRole; lastDay: string }) => endPartyRole(row.id, lastDay),
         onSuccess: () => {
             afterChange()
+            void refreshUser()
             pushToast(t('pages.zevSettings.parties.roleEnded'), 'success')
         },
         onError: (error) => pushToast(formatApiError(error, t('pages.zevSettings.parties.saveFailed')), 'error'),
@@ -171,7 +183,10 @@ export function ZevPartiesSection({ zevId, canManage }: Props) {
     function assignManagingRole(role: 'issuer' | 'representative', partyId: string, validFrom: string): Promise<unknown> {
         const party = (partiesQuery.data ?? []).find((candidate) => candidate.id === partyId)
         const name = party?.display_name ?? ''
-        const logins = (party?.accounts ?? []).map((account) => account.email).join(', ')
+        const logins = [
+            ...(party?.accounts ?? []).map(account => account.email),
+            party?.team_name && t('teams.named', { name: party.team_name }),
+        ].filter(Boolean).join(', ')
         return new Promise((resolve, reject) => {
             confirm({
                 title: t(`pages.zevSettings.parties.${role}Title`),
@@ -220,7 +235,10 @@ export function ZevPartiesSection({ zevId, canManage }: Props) {
     const roles = rolesQuery.data ?? []
     const busy = assign.isPending || end.isPending || setBuilding.isPending
     const contacts = parties.filter((party) => party.participations.length === 0)
-    const entries = accessQuery.data ?? []
+    const entries = (accessQuery.data ?? []).filter((entry): entry is ZevAccessGrant & { user: AccessAccount } => !!entry.user)
+    const teamEntries = (accessQuery.data ?? []).filter(entry => entry.team)
+    const organisations = parties.filter(party => party.kind === 'organisation')
+    const teams = groupTeamAccess(teamEntries, organisations)
     const today = todayBusinessIso()
     const entriesOf = (party: Party | undefined) => {
         const ids = new Set((party?.accounts ?? []).map((account) => account.id))
@@ -231,6 +249,7 @@ export function ZevPartiesSection({ zevId, canManage }: Props) {
     const accessFor: AccessFor = (partyId, managingRole = false) => describeAccess({
         t,
         settings,
+        teamEntries,
         entries: entriesOf(partyById.get(partyId)),
         party: partyById.get(partyId),
         canManage,
@@ -261,9 +280,9 @@ export function ZevPartiesSection({ zevId, canManage }: Props) {
 
     return (
         <PageState
-            isLoading={partiesQuery.isLoading || rolesQuery.isLoading}
-            isError={partiesQuery.isError || rolesQuery.isError}
-            onRetry={() => { void partiesQuery.refetch(); void rolesQuery.refetch() }}
+            isLoading={partiesQuery.isLoading || rolesQuery.isLoading || accessQuery.isLoading}
+            isError={partiesQuery.isError || rolesQuery.isError || accessQuery.isError}
+            onRetry={() => { void partiesQuery.refetch(); void rolesQuery.refetch(); void accessQuery.refetch() }}
         >
         <section className="card page-stack">
             <div>
@@ -299,6 +318,15 @@ export function ZevPartiesSection({ zevId, canManage }: Props) {
                 accessFor={accessFor}
             />
         </section>
+
+        <TeamAccessSection key={`teams-${zevId}-${user?.id}-${canManage}`} zevId={zevId} teams={teams}
+            communityName={communityName} offers={offers.data ?? []} offerError={offers.isError} canManage={canManage} actions={accessActions}
+            onRefresh={() => void offers.refetch()}
+            onChanged={() => {
+                afterChange()
+                void queryClient.invalidateQueries({ queryKey: queryKeys.teams(user?.id) })
+                void refreshUser()
+            }} />
 
         {nobodyElse ? (
             <>
@@ -346,7 +374,7 @@ export function ZevPartiesSection({ zevId, canManage }: Props) {
                                 const entry = person
                                 const loginName = `${entry.user.first_name} ${entry.user.last_name}`.trim()
                                 const described = describeAccess({
-                                    t, settings, entries: entries.filter((item) => item.user.id === entry.user.id), canManage,
+                                    t, settings, teamEntries, entries: entries.filter((item) => item.user.id === entry.user.id), canManage,
                                     actions: accessActions, shownEmail: loginName ? undefined : entry.user.email, onGive: () => undefined,
                                 })
                                 return (
@@ -364,6 +392,7 @@ export function ZevPartiesSection({ zevId, canManage }: Props) {
                             const editable = canManage && party.participations.length === 0
                             const described = describeAccess({
                                 t, settings, entries: entriesOf(party), party, canManage, actions: accessActions,
+                                teamEntries,
                                 shownEmail: party.email, onGive: setGivingAccessTo,
                             })
                             const menuItems = [...described.menuItems]
@@ -434,12 +463,18 @@ export function ZevPartiesSection({ zevId, canManage }: Props) {
 
         <IssueLegend />
 
-        {canManage && givingAccessTo !== undefined && (
+        {canManage && (sharedTeam || givingAccessTo !== undefined) && (
             <GiveAccessModal
+                key={zevId}
+                communityName={communityName}
+                initialTeam={sharedTeam ?? undefined}
+                knownTeams={teams}
+                offers={offers.data ?? []}
+                grantedTeams={teams.filter(team => team.grants.length > 0).map(team => team.id)}
                 parties={parties}
                 actions={accessActions}
                 initialPartyId={givingAccessTo ?? undefined}
-                onDone={() => setGivingAccessTo(undefined)}
+                onDone={() => { setGivingAccessTo(undefined); if (sharedTeam) clearSharedTeam?.() }}
             />
         )}
         <PartyFormModal

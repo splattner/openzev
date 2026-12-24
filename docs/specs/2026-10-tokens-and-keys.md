@@ -192,7 +192,7 @@ behaviour).
 
 ### 7.1 Account tab
 
-`features/account/accountTabs.ts`: `AccountTab` = `'profile' | 'security' | 'tokens'`; `resolveAccountTab` also maps
+In `features/account/accountTabs.ts`, `resolveAccountTab` maps
 the old `?tab=api-keys` to `tokens`, so existing links keep working. `AccountProfilePage` shows the tab
 "Tokens & keys" (`account.tabs.tokens`) with `TokensSection`.
 

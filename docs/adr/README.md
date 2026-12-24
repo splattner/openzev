@@ -61,6 +61,7 @@ This directory captures key architectural decisions for OpenZEV.
 - [0055: Connect to the addresses checked for each outbound request](0055-connect-to-checked-outbound-addresses.md)
 - [0056: Generate the API contract from DRF](0056-generate-api-contract-from-drf.md)
 - [0057: API error codes with client-side localization](0057-api-error-codes.md)
+- [0058: Grant ZEV access to teams of independent accounts](0058-team-access.md) (extends 0027 and 0028)
 
 ## Conventions
 

@@ -730,6 +730,17 @@ _EMAIL_FIELDS = {
             ],
         },
     ],
+    "team_invitation": [
+        {
+            "group_key": "teamInvitation",
+            "group_title_key": None,
+            "fields": [
+                {"variable": "{team_name}", "description_key": "teams.name", "sample_path": "team_name"},
+                {"variable": "{link_url}", "description_key": "admin.emailTemplates.fields.invitationLinkUrl", "sample_path": "link_url"},
+                {"variable": "{valid_days}", "description_key": "admin.emailTemplates.fields.validDays", "sample_path": "valid_days"},
+            ],
+        },
+    ],
     "zev_access_invitation": [
         {
             "group_key": "zevAccessInvitation",

@@ -97,6 +97,7 @@
 @import '../pages/ZevSettingsPage.css' layer(pages);
 @import '../components/ZevEmailTemplateFields.css' layer(pages);
 @import '../components/TemplateSourceStatus.css' layer(pages);
+@import '../features/account/TeamsSection.css' layer(pages);
 @import '../features/zev/ZevPartiesSection.css' layer(pages);
 @import '../features/zev/PartyAccess.css' layer(pages);
 @import '../pages/ZevListPage.css' layer(pages);

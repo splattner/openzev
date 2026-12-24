@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query'
 import { fetchZevs } from './api/zev'
 import { queryKeys } from './api/queryKeys'
 import { useAuth } from './auth'
-import type { User, Zev } from '../types/api'
+import type { Membership, User, Zev } from '../types/api'
 import { relationOf, type CommunityRelation } from './membership'
 
 /** One community the account can switch to. */
@@ -11,6 +11,8 @@ export interface CommunityEntry {
     id: string
     name: string
     relation: CommunityRelation
+    viaTeams?: Membership['via_teams']
+    direct?: Membership['direct_access']
 }
 
 interface ManagedZevContextValue {
@@ -79,6 +81,7 @@ export function communityEntries(user: User | null | undefined, zevs: ReadonlyAr
         id: membership.zev,
         name: membership.zev_name,
         relation: relationOf(membership),
+        ...(membership.via_teams?.length ? { viaTeams: membership.via_teams, direct: membership.direct_access } : {}),
     }))
 }
 

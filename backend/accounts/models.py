@@ -127,6 +127,7 @@ class User(AbstractUser):
 
             validate_account_login(self, field=self._privilege_field())
 
+    @transaction.atomic
     def save(self, *args, **kwargs):
         # Profile saves must not restore retired credentials or session state.
         # Django sets _password only for an intentional set_password(), not a load.
@@ -142,6 +143,12 @@ class User(AbstractUser):
                 kwargs["update_fields"].extend(["password", "password_from_participant_link"])
         privilege_fields = {"role", "is_superuser", "may_create_zev"}
         update_fields = kwargs.get("update_fields")
+        if not self._state.adding and self.is_admin and (
+            update_fields is None or {"role", "is_superuser"}.intersection(update_fields)
+        ):
+            type(self).objects.locked().get(pk=self.pk)
+            if self.team_memberships.exists():
+                raise ValidationError({"role": "Remove this account from its teams before making it an admin."})
         if not self.independent_login_required and (self.is_admin or self.may_create_zev) and (
             self._state.adding or update_fields is None or privilege_fields.intersection(update_fields)
         ):

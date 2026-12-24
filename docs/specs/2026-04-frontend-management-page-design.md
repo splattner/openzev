@@ -595,7 +595,7 @@ Current application:
   actions use text labels without decorative arrows.
 - `TariffsPage` uses category sections for `energy`, `grid_fees`, `levies`, and `metering`.
 - `MeteringChartPage` uses routed Chart, Quality and Import history tabs sharing one page instance (`/metering/chart`, `/metering/quality`, `/metering/imports`). Chart and Quality share the period selection; Imports hides these controls and does not request chart data. See `2026-03-community-and-access.md` §9.2.
-- The Templates hub renders all seven template editors as one standard tab strip with two labelled rows: PDF on one line, Email on the next, both left-bound via a fixed tag column — with no icons and no nested category/document tab bars. The active tab identifies the document; the editor does not repeat it as a heading.
+- The Templates hub renders the template editors as one standard tab strip with two labelled rows: PDF on one line, Email on the next, both left-bound via a fixed tag column — with no icons and no nested category/document tab bars. The active tab identifies the document; the editor does not repeat it as a heading.
 - Template editors use a shared source/status presentation. The persisted source badge and local unsaved cue are separate; platform resets require confirmation and ZEV email inheritance changes wait for the settings save.
 - Tab strips use `AppTabs` (the `.app-tabs` contract) and render their content as `AppTabs.Panel` inside the same root; hand-rolled tab strips and a raw Mantine `Tabs` import are not permitted.
 - `AdminSystemSettingsPage` uses the standard tab strip with panels in the same root; its tab remains query-based.

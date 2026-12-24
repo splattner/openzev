@@ -529,6 +529,8 @@ class PartySerializer(serializers.ModelSerializer):
     participations = serializers.SerializerMethodField()
     roles = serializers.SerializerMethodField()
     accounts = serializers.SerializerMethodField()
+    team = serializers.UUIDField(source="team_id", required=False, allow_null=True)
+    team_name = serializers.CharField(source="team.name", read_only=True, allow_null=True)
 
     @transaction.atomic
     def update(self, instance, validated_data):
@@ -539,7 +541,14 @@ class PartySerializer(serializers.ModelSerializer):
             raise NotFound from exc
         if instance.participations.filter(anonymized_at__isnull=False).exists():
             raise serializers.ValidationError({"detail": "An anonymised contact is read-only."})
+        if validated_data.get("team_id", instance.team_id) and validated_data.get("kind", instance.kind) != PartyKind.ORGANISATION:
+            raise serializers.ValidationError({"team": "Only an organisation can have a team."})
         return super().update(instance, validated_data)
+
+    def validate_team(self, value):
+        if value is not None:
+            raise serializers.ValidationError("Offer access to this team through the access form.")
+        return value
 
     def get_accounts(self, obj):
         """The logins that belong to the party: its own, then its participations'.
@@ -575,6 +584,8 @@ class PartySerializer(serializers.ModelSerializer):
             return getattr(self.instance, name, "") if self.instance is not None else ""
 
         kind = current("kind") or PartyKind.PERSON
+        if current("team_id") and kind != PartyKind.ORGANISATION:
+            raise serializers.ValidationError({"team": "Only an organisation can have a team."})
         if kind == PartyKind.ORGANISATION and not current("organisation_name").strip():
             raise serializers.ValidationError({"organisation_name": "An organisation needs a name."})
         if kind == PartyKind.PERSON and not current("last_name").strip():
@@ -586,7 +597,7 @@ class PartySerializer(serializers.ModelSerializer):
         fields = [
             "id", "zev", "kind", "title", "first_name", "last_name", "organisation_name", "name_addition",
             "email", "phone", "address_line1", "address_line2", "postal_code", "city", "notes",
-            "display_name", "participations", "roles", "accounts", "created_at", "updated_at",
+            "display_name", "participations", "roles", "accounts", "team", "team_name", "created_at", "updated_at",
         ]
         read_only_fields = ["id", "display_name", "participations", "roles", "accounts", "created_at", "updated_at"]
 

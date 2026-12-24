@@ -50,6 +50,52 @@ notes, statements, contracts and notices in **My documents** unless the
 community withdraws them. You lose access to the community’s meter readings
 through that membership. See also [disabled communities](#zev-isolation).
 
+## Teams
+
+A team lets several people work for the same communities with their own
+logins. Open **Account → Teams** and choose **Copy link** beside the team ID.
+Share the link with the community manager who will
+[give the team access](02-zev-setup.md#team-access). If you don't see
+your team, ask its admin to add the email address you use to sign in.
+
+![Team membership and community access](screenshots/16d-account-teams.png)
+
+Review the community, sender, level and duration. A team admin can
+**Accept access** or **Decline** by the date shown. Acceptance applies the
+offer to current and future members. An organisation link includes future
+issuer or representative terms. While access is active, community managers
+can see member names and email addresses.
+
+**End team access** withdraws all grants, links and open offers for this
+team in that community. Personal access and other teams remain independent.
+If the community is disabled, you can still decline an offer. Only a
+platform admin can end access until the community is enabled again.
+
+- **Platform admins** can create, rename and delete teams. To create one,
+  enter the name and the email of the first team admin. Choose an active
+  account with its own sign-in. Platform admins cannot join a team.
+- **Team admins** choose **Add member**, enter an email address and select
+  **Member** or **Team admin**. An existing account with its own login
+  joins immediately and gets an email. A new person receives a seven-day invitation. Use
+  the member's menu to resend it or change their role. Ask a platform
+  admin for help with someone who signs in only through participant links.
+- **Members and team admins** get the same community access through the
+  team. Each action is recorded under the person's own name.
+
+To leave, choose **Leave team** beside the team name. Team admins find
+this action in their own row's menu. To remove someone else, choose
+**Remove member** in their menu. Either action immediately ends access
+through this team in every community. Other access stays in place.
+
+The first time your account requires independent sign-in, OpenZEV signs
+you out on all devices and revokes existing API keys, [price feed tokens](23-price-feed.md)
+and participant sign-in links. Leaving a team does not restore them.
+
+To hand over the last admin role, choose **Make team admin** on another active member's row
+first. A pending invitation does not count. Arrange a replacement manager
+before ending access or deleting a team that is a community's only manager.
+Deleting a team removes its roster. Ended grants remain in access history.
+
 ## Admin Role
 
 Reserve admin access for platform operators. The [Admin Console](14-admin-console.md)
@@ -191,7 +237,7 @@ Switch to the community, open **Participants** and select **⋯** on the partici
 ### Giving a Participant Independent Access
 
 Independent-access accounts are admins, accounts allowed to create a community,
-and current/former manager/viewer grant or issuer/representative role holders.
+team members and current/former manager/viewer grant or issuer/representative role holders.
 They use their normal login; participant links are refused, including after
 accepted access is revoked or admin/self-setup privileges are removed.
 

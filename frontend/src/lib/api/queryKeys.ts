@@ -1,6 +1,8 @@
 import type { InvoiceListFilters, SavingsParams, SavingsRange } from '../../types/api'
 
 export const queryKeys = {
+  teams: (accountId?: number) => ['teams', accountId] as const,
+  teamOffers: (zev: string, accountId?: number) => ['team-offers', zev, accountId] as const,
   notifications: {
     all: ['notifications'] as const,
     unreadCount: () => ['notifications', 'unread-count'] as const,

@@ -129,11 +129,7 @@ class EndCoveredGrantsMigrationTests(TransactionTestCase):
         executor = MigrationExecutor(connection)
         executor.loader.build_graph()
         executor.migrate(targets)
-
-    def tearDown(self):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(executor.loader.graph.leaf_nodes())
+        return executor.loader.project_state(targets).apps
 
     def test_the_issuers_grant_ends_and_other_grants_stay(self):
         issuer_account = make_user("ecg_issuer", UserRole.USER)
@@ -144,11 +140,35 @@ class EndCoveredGrantsMigrationTests(TransactionTestCase):
         ZevAccessGrant.objects.create(zev=zev, user=other, role=ZevAccessRole.MANAGER, valid_from=date(2026, 1, 1))
         ZevAccessGrant.objects.filter(user=issuer_account).update(valid_from=date(2026, 1, 1))
 
-        self.migrate([("zev", "0038_party_user")])
-        self.migrate([("zev", "0039_end_grants_covered_by_roles")])
-
-        ended = ZevAccessGrant.objects.get(zev=zev, user=issuer_account)
-        self.assertEqual(ended.valid_to, timezone.localdate() - timedelta(days=1))
-        self.assertIsNone(ZevAccessGrant.objects.get(zev=zev, user=other).valid_to)
+        try:
+            self.migrate([("zev", "0038_party_user")])
+            apps = self.migrate([("zev", "0039_end_grants_covered_by_roles")])
+            grants = apps.get_model("zev", "ZevAccessGrant").objects.filter(zev_id=zev.pk)
+            ended = grants.get(user_id=issuer_account.pk)
+            self.assertEqual(ended.valid_to, timezone.localdate() - timedelta(days=1))
+            self.assertIsNone(grants.get(user_id=other.pk).valid_to)
+        finally:
+            # Restore the current schema before running today's authorization code.
+            executor = MigrationExecutor(connection)
+            executor.migrate(executor.loader.graph.leaf_nodes())
         access.invalidate(issuer_account)
         self.assertTrue(access.can_manage(issuer_account, zev))
+
+
+class TeamGrantMigrationTests(TransactionTestCase):
+    def test_existing_direct_grants_survive_team_migration(self):
+        owner = make_user("direct_manager", UserRole.USER)
+        zev = create_managed_zev(name="Upgrade", owner=owner)
+        viewer = make_user("direct_viewer", UserRole.USER)
+        ZevAccessGrant.objects.create(zev=zev, user=viewer, role="viewer")
+        fields = ("pk", "zev_id", "user_id", "role", "valid_from", "valid_to")
+        expected = set(ZevAccessGrant.objects.values_list(*fields))
+        try:
+            MigrationExecutor(connection).migrate([("zev", "0051_structured_payment_references")])
+        finally:
+            executor = MigrationExecutor(connection)
+            executor.migrate(executor.loader.graph.leaf_nodes())
+        self.assertEqual(set(ZevAccessGrant.objects.filter(team=None).values_list(*fields)), expected)
+        self.assertTrue(access.can_manage(owner, zev))
+        self.assertTrue(access.can_view(viewer, zev))
+        self.assertFalse(access.can_manage(viewer, zev))

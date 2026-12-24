@@ -36,6 +36,8 @@ INSTANCE_SECTIONS: tuple[tuple[str, tuple[str, ...]], ...] = (
             "accounts.MfaRecoveryCode",
             "accounts.WebAuthnCredential",
             "accounts.SocialAccount",
+            "zev.Team",
+            "zev.TeamMembership",
         ),
     ),
 )
@@ -71,7 +73,7 @@ class ZevPart:
 # Each section is stored in ``zevs/<id>/<name>.jsonl``.
 ZEV_SECTIONS: tuple[tuple[str, tuple[ZevPart, ...]], ...] = (
     ("zev", (ZevPart("zev.Zev", "pk"),)),
-    ("access_grants", (ZevPart("zev.ZevAccessGrant", "zev"),)),
+    ("access_grants", (ZevPart("zev.TeamAccessOffer", "zev"), ZevPart("zev.ZevAccessGrant", "zev"))),
     (
         "participants",
         (

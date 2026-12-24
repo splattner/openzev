@@ -439,8 +439,13 @@ Optional links stay empty. If a required account is missing, such as the
 creator of an analytics token, the restore can fail even after a successful
 preview. Restoring one community never creates or deletes accounts.
 
-Existing access grants stay in place. A recreated community starts without
-explicit grants. In either case, a restored **issuer** or **representative**
+Existing access grants and pending team offers stay in place. If the preview
+lists an organisation linked to a team, unlink it under **Setup → Settings →
+People & access** before restoring. Appoint a replacement manager first if
+needed. Review roles and relink organisations after restoring. A full instance
+restore includes teams, memberships, offers and organisation links.
+
+A recreated community starts without explicit grants. A restored **issuer** or **representative**
 role can give a linked account management access. Review the result under
 **Setup → Settings → People & access**.
 

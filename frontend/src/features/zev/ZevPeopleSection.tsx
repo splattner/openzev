@@ -1,10 +1,5 @@
+import type { ComponentProps } from 'react'
 import { ZevPartiesSection } from './ZevPartiesSection'
-
-interface Props {
-    zevId: string
-    /** Change roles, contacts and access. A viewer (or a disabled ZEV) only reads. */
-    canManage: boolean
-}
 
 /**
  * ZEV settings → People & access (#761): who the community deals with and
@@ -12,10 +7,10 @@ interface Props {
  * representative manage the ZEV through their role; landowners, contacts and
  * anyone else get access — manager or read-only — from their own row.
  */
-export function ZevPeopleSection({ zevId, canManage }: Props) {
+export function ZevPeopleSection(props: ComponentProps<typeof ZevPartiesSection>) {
     return (
         <div className="page-stack issue-scope">
-            <ZevPartiesSection zevId={zevId} canManage={canManage} />
+            <ZevPartiesSection {...props} />
         </div>
     )
 }
