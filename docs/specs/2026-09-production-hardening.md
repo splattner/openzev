@@ -233,8 +233,8 @@ Regression coverage:
   `/api/schema/` returns 200 in both cases. Settings loaded in fresh processes
   follow `DEBUG` unless `API_DOCS_ENABLED` is set.
 - `config/test_worker_warmup.py`: Gunicorn preloads the app. With debug off and
-  an unused PostgreSQL URL, importing `config.wsgi` loads the views without
-  leaving a connection open or starting a thread.
+  an unused PostgreSQL URL, importing `config.wsgi` loads the views and
+  the compiled SDAT schemas without leaving a connection open or starting a thread.
 - `config/test_proxy_trust_boundary.py`: Compose publication, proxy headers,
   CORS precedence, and Helm proxy defaults/schema.
 - `config/test_compose_recovery.py` (4 cases): restart policy of every production
