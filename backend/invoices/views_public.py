@@ -356,6 +356,8 @@ def public_invoice_charts(request, prefix):
             "energy": _build_energy_chart_svg(invoice, tr),
             "hourly": _build_hourly_profile_chart_svg(
                 invoice, tr, shares_by_date=period_context.shares_by_date,
+                zev_totals_by_ts=period_context.zev_totals_by_ts,
+                assignment_windows=period_context.assignment_windows,
             ),
             "flow": _build_energy_flow_svg(
                 invoice, tr, period_stats=period_context.participant_stats,
