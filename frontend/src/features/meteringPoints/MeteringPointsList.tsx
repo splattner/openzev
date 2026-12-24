@@ -1,8 +1,13 @@
-import { SortableHeader } from '../../components/tableSorting'
-import { useState, type ReactNode } from 'react'
+import type { ReactNode } from 'react'
+import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
+import { faPen, faTrash } from '@fortawesome/free-solid-svg-icons'
 import { useTranslation } from 'react-i18next'
+import { IconActionButton } from '../../components/IconActionButton'
+import { SortableHeader } from '../../components/tableSorting'
+import { formatShortDate } from '../../lib/appSettings'
 import { todayBusinessIso } from '../../lib/dates'
 import type { AppSettings, MeteringPoint, MeteringPointAssignment } from '../../types/api'
+import { MeteringAssignmentHistory, useAssignmentHistory } from './MeteringAssignmentHistory'
 import { MeteringPointRow, type ConfirmOptions } from './MeteringPointRow'
 import { MeteringPointTypeLegend } from './MeteringPointTypeLegend'
 import type { MeteringPointSelection } from './useMeteringPointBulk'
@@ -37,7 +42,6 @@ type MeteringPointsListProps = {
   onOpenEditAssignment: (assignment: MeteringPointAssignment) => void
   onDeleteMeteringPoint: (id: string) => void
   onDeleteAssignment: (id: string) => void
-  /** Opens the live dialog of a point a manager can set live data up on; `undefined` where there is none. */
   /** Opens the roof planes of a producing point (the forecast needs them); `undefined` while live data is off. */
   onOpenPlanes?: (point: MeteringPoint) => void
 }
@@ -72,7 +76,47 @@ export function MeteringPointsList({
 }: MeteringPointsListProps) {
   const { t } = useTranslation()
   const todayIso = todayBusinessIso()
-  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set())
+  const { point: selected, ended, open, close, splitRef, listRef, titleRef, wide, listHidden } = useAssignmentHistory(
+    meteringPoints, assignmentsByMeteringPoint, todayIso, isManagedScope && assignmentsAvailable && !selection,
+  )
+  const nameOf = (assignment: MeteringPointAssignment) => participantNameById.get(assignment.participant) ?? assignment.participant
+
+  const canEditAssignment = (assignment: MeteringPointAssignment) =>
+    isManagedScope && !readOnly && assignmentsAvailable && !selection && !assignment.participant_anonymized_at
+
+  function confirmRemoveAssignment(point: MeteringPoint, assignment: MeteringPointAssignment) {
+    confirm({
+      title: t('pages.meteringPoints.removeAssignTitle'),
+      message: t('pages.meteringPoints.removeAssignMessage', {
+        name: nameOf(assignment),
+        meterId: point.meter_id,
+        from: formatShortDate(assignment.valid_from, settings),
+        to: assignment.valid_to ? formatShortDate(assignment.valid_to, settings) : t('pages.meteringPoints.openEnded'),
+      }),
+      confirmText: t('pages.meteringPoints.removeAssignConfirm'),
+      isDangerous: true,
+      onConfirm: () => onDeleteAssignment(assignment.id),
+    })
+  }
+
+  function assignmentActions(point: MeteringPoint, assignment: MeteringPointAssignment) {
+    if (!canEditAssignment(assignment)) return null
+    return (
+      <div className="metering-assignment-actions">
+        <IconActionButton label={t('common.editNamed', { name: nameOf(assignment) })} onClick={() => onOpenEditAssignment(assignment)}>
+          <FontAwesomeIcon icon={faPen} fixedWidth />
+        </IconActionButton>
+        <IconActionButton
+          label={t('pages.meteringPoints.removeAssignmentFor', { name: nameOf(assignment) })}
+          danger
+          disabled={deleteAssignmentPending || dialogLoading}
+          onClick={() => confirmRemoveAssignment(point, assignment)}
+        >
+          <FontAwesomeIcon icon={faTrash} fixedWidth />
+        </IconActionButton>
+      </div>
+    )
+  }
 
   const renderRow = (point: MeteringPoint) => (
     <MeteringPointRow
@@ -80,7 +124,7 @@ export function MeteringPointsList({
       point={point}
       selection={selection}
       assignments={assignmentsByMeteringPoint.get(point.id) ?? []}
-      participantNameById={participantNameById}
+      nameOf={nameOf}
       settings={settings}
       todayIso={todayIso}
       health={healthByMeteringPoint.get(point.id) ?? 'unknown'}
@@ -89,12 +133,10 @@ export function MeteringPointsList({
       isManagedScope={isManagedScope}
       readOnly={readOnly}
       canDeleteData={canDeleteData}
-      expanded={expandedIds.has(point.id)}
-      onToggle={() => setExpandedIds((current) => {
-        const next = new Set(current)
-        if (!next.delete(point.id)) next.add(point.id)
-        return next
-      })}
+      historyOpen={selected?.id === point.id}
+      onHistory={() => selected?.id === point.id ? close() : open(point.id)}
+      canEditAssignment={canEditAssignment}
+      renderAssignmentActions={assignment => assignmentActions(point, assignment)}
       deleteMeteringPointPending={deleteMeteringPointPending}
       deleteAssignmentPending={deleteAssignmentPending}
       dialogLoading={dialogLoading}
@@ -104,7 +146,7 @@ export function MeteringPointsList({
       onOpenDeleteDataModal={onOpenDeleteDataModal}
       onOpenEditAssignment={onOpenEditAssignment}
       onDeleteMeteringPoint={onDeleteMeteringPoint}
-      onDeleteAssignment={onDeleteAssignment}
+      onRemoveAssignment={assignment => confirmRemoveAssignment(point, assignment)}
       onOpenPlanes={onOpenPlanes && point.meter_type !== 'consumption' ? onOpenPlanes : undefined}
     />
   )
@@ -115,7 +157,7 @@ export function MeteringPointsList({
     onSort: count > 1 && onChangeSort ? () => onChangeSort(sort === column ? `-${column}` : column) : undefined,
   })
   const renderTable = (points: MeteringPoint[], buildingId?: string) => (
-    <table className="metering-point-list" role="table"
+    <table className="metering-point-list" role="table" tabIndex={-1}
       aria-labelledby={buildingId ? `metering-building-${buildingId}` : undefined}
       aria-label={buildingId ? undefined : t('pages.meteringPoints.title')}
     >
@@ -123,18 +165,26 @@ export function MeteringPointsList({
         <tr className="metering-point-columns" role="row">
           <SortableHeader {...sortHeader('meter_id', points.length)} scope="col" role="columnheader">{t('pages.meteringPoints.columns.meter')}</SortableHeader>
           {isManagedScope && <SortableHeader {...sortHeader('holder', points.length)} scope="col" role="columnheader">{t('pages.meteringPoints.columns.holder')}</SortableHeader>}
-          <SortableHeader {...sortHeader('last_reading', points.length)} scope="col" role="columnheader">{t('pages.meteringPoints.columns.lastReading')}</SortableHeader>
-          <th scope="col" role="columnheader"><span className="visually-hidden">{t('pages.meteringPoints.columns.actions')}</span></th>
+          {isManagedScope && <th scope="col" role="columnheader">{t('pages.meteringPoints.columns.validity')}</th>}
+          <SortableHeader {...sortHeader('last_reading', points.length)} className="metering-point-last" scope="col" role="columnheader">{t('pages.meteringPoints.columns.lastReading')}</SortableHeader>
+          <th scope="col" role="columnheader" className="metering-point-first">{t('pages.meteringPoints.columns.firstReading')}</th>
+          <th scope="col" role="columnheader" className="metering-point-quality">{t('pages.meteringPoints.columns.dataQuality')}</th>
+          <th scope="col" role="columnheader" className="metering-point-actions"><span className="visually-hidden">{t('pages.meteringPoints.columns.actions')}</span></th>
         </tr>
       </thead>
       {points.map(renderRow)}
     </table>
   )
 
-  if (groups && renderGroupHeader) {
-    return (
-      <div className="building-groups issue-scope">
-        {groups.map((group) => (
+  return (
+    <div
+      className="detail-split metering-split"
+      ref={splitRef}
+      data-layout={wide ? 'wide' : 'narrow'}
+      data-pane={selected ? 'open' : 'closed'}
+    >
+      <div className="detail-split-list building-groups issue-scope" hidden={listHidden} ref={listRef}>
+        {groups && renderGroupHeader ? groups.map(group => (
           <section key={group.building.id} className={`building-group ${sheetClass}`}>
             {renderGroupHeader(group)}
             {group.points.length === 0 ? (
@@ -143,18 +193,23 @@ export function MeteringPointsList({
               renderTable(group.points, group.building.id)
             )}
           </section>
-        ))}
+        )) : (
+          <div className={sheetClass}>{renderTable(meteringPoints)}</div>
+        )}
         <MeteringPointTypeLegend meteringPoints={meteringPoints} />
       </div>
-    )
-  }
-
-  return (
-    <div className="building-groups issue-scope">
-      <div className={sheetClass}>
-        {renderTable(meteringPoints)}
-      </div>
-      <MeteringPointTypeLegend meteringPoints={meteringPoints} />
+      {selected && (
+        <MeteringAssignmentHistory
+          key={selected.id}
+          point={selected}
+          assignments={ended}
+          nameOf={nameOf}
+          renderActions={assignment => assignmentActions(selected, assignment)}
+          settings={settings}
+          titleRef={titleRef}
+          onClose={close}
+        />
+      )}
     </div>
   )
 }

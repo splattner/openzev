@@ -28,6 +28,7 @@ export function useMeteringPointBulk(
     const { t } = useTranslation()
     const { pushToast } = useToast()
     const queryClient = useQueryClient()
+    const [selecting, setSelecting] = useState(false)
     const [selected, setSelected] = useState<Map<string, MeteringPoint>>(() => new Map())
     const [failure, setFailure] = useState<{ total: number; meters: string[] } | null>(null)
     const byId = new Map(visible.map(point => [point.id, point]))
@@ -72,6 +73,7 @@ export function useMeteringPointBulk(
             if (failed.length) {
                 setFailure({ total: points.length, meters: failed.map(item => item.message) })
             } else {
+                setSelecting(false)
                 pushToast(t('pages.meteringPoints.bulk.updated', { count: points.length }), 'success')
             }
         },
@@ -108,6 +110,14 @@ export function useMeteringPointBulk(
 
     const allSelected = byId.size > 0 && selected.size === byId.size
     return {
+        selecting,
+        startSelection: () => setSelecting(true),
+        cancelSelection: () => {
+            if (mutation.isPending) return
+            setSelecting(false)
+            setSelected(new Map())
+            setFailure(null)
+        },
         selected,
         toggle,
         allSelected,

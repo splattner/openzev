@@ -7,7 +7,8 @@ import { Badge } from './Badge'
 
 export function MeterAssignmentDetails({ assignment, state, settings, children }: {
     assignment: Pick<MeteringPointAssignment, 'valid_from' | 'valid_to' | 'allocation_mode'>
-    state: AssignmentState
+    /** Omit where every entry shares one state, as in a list of ended assignments. */
+    state?: AssignmentState
     settings: AppSettings
     children: ReactNode
 }) {
@@ -16,7 +17,7 @@ export function MeterAssignmentDetails({ assignment, state, settings, children }
         <div className="metering-assignment-main">
             <span className="metering-assignment-line">
                 {children}
-                {state !== 'current' && (
+                {state && state !== 'current' && (
                     <Badge status={state} domain="assignment">{t(`pages.meteringPoints.assignmentState.${state}`)}</Badge>
                 )}
                 {assignment.allocation_mode === 'community' && <Badge tone="tag">{t('pages.meteringPoints.communityBadge')}</Badge>}

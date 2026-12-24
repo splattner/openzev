@@ -469,11 +469,16 @@ Admins retain access in disabled communities. Viewers and participants
 have neither action. Changing account, ZEV or write access clears selection,
 pending confirmations and failure details.
 
-**Selection.** Label each checkbox with its meter ID. Select all covers
+**Selection.** Managers and admins enter selection mode with **Select** in the
+toolbar’s **…** menu. Focus moves to select all, and back to the menu on Cancel or Escape.
+A checkbox appears before each meter type icon, with the meter ID in its accessible
+name. The row also toggles selection, excluding controls and text selection.
+Cancel or Escape clears the selection and exits. A successful batch exits too.
+Select all covers
 visible rows across buildings, shows a mixed state for partial selection
 and announces the count. Sorting preserves selection. Hidden rows lose it.
 Offer activation for inactive selections and deactivation for active ones.
-Confirm the number that would change. Cancel preserves selection. Reject
+Confirm the number that would change. Cancelling that confirmation preserves selection. Reject
 changed, hidden or deselected targets before dispatch, including after an
 offline pause. There is no bulk delete.
 
@@ -669,14 +674,14 @@ meters offers only **Clear filters** and focuses the main content on reset.
 
 Each row, including an archived participation, expands independently to load
 [assignments and issued contracts](2026-03-community-and-access.md#83-participant-actions).
-Participants and Metering Points share `RowExpansionButton` (`aria-expanded`
+Participants use `RowExpansionButton` (`aria-expanded`
 and `aria-controls` for the open cell). Clicking the row also toggles it,
 except on controls, menu actions or text selection. The open row is tinted.
 Switching account, community or write access closes all rows.
 
-**Meter assignments** uses the same `MeterAssignmentDetails` as Metering
-Points, with upcoming, ended and community badges beside the meter or
-holder and dates below. Ended windows explain that meter details are current. Each ID
+**Meter assignments** uses the same `MeterAssignmentDetails` as the earlier
+assignments pane on Metering Points. Participant rows show upcoming, ended
+and community badges beside the meter and dates below. Ended windows explain that meter details are current. Each ID
 opens `/metering/points?search=<encoded meter ID>`. **Issued contracts** lets
 the user download or retry a specific version.
 
@@ -790,26 +795,48 @@ python -m pytest -q
   current assignment. Unavailable quality/assignment responses are not confirmed problems; cached
   results remain usable and failed requests offer retry. Inactive points can remain billable through
   dated assignments.
-- Named row issues use the same attention predicate as filtering/counts: data
-  issues in Last reading and the expanded details link to Data quality for
-  management readers, including viewers. Participants see the same issue
-  as text without a link or navigation hint because the destination requires
-  management scope. Missing current assignments are marked in Assignment. Healthy, unknown-only and inactive points carry no
-  data-quality warning. Inactive rows use the neutral grey background and readable
-  grey text of ended tariff rows, with the shared grey `badge-neutral` Inactive
-  pill; their actions and expanded details remain available. Covered by
-  `metering-points-list.test.ts` and the `04c-metering-point-inactive` guide capture.
-- Managers edit points through the row menu, assignments through their details or menu,
-  and buildings through the labelled button. Read-only roles have no editing controls.
-  Generic assignment actions require exactly one current assignment; inconsistent
-  overlapping assignments remain individually manageable in the details.
-  Expanded assignment rows show Edit and Remove icons. The building header
-  offers **Delete building** when the building is empty. Metering actions follow
-  the [shared icon contract](2026-04-frontend-management-page-design.md#43-icon-contract).
+- Each meter occupies one row. **Last reading** and **First reading** show date
+  and time or a dash. **Data quality** shows the status and, above zero, the
+  ungrouped reading count.
+  Data issues use the same attention predicate as the filter. Missing current
+  assignments appear in **Assignment**. Healthy, unknown-only and inactive
+  points have no warning. Inactive meters retain a grey row, a neutral
+  **Inactive** badge and their actions. Only management readers, including
+  viewers, get quality links. Participants see
+  neither assignment column. They can open the chart.
+- **Assignment** and **Validity** align current then upcoming assignments,
+  newest start first per state. A single ended assignment follows in muted
+  text with its full date range and its own menu for writers. With two or
+  more ended assignments, **History (count)** opens `MeteringAssignmentHistory`
+  in a shared `DetailPane` for the visible `?history=<metering point UUID>`.
+  An edit or removal leaving fewer than two closes the pane and clears
+  the history parameter. A meter hidden by the current filter shows no pane
+  but keeps the parameter, so a linked attention view still opens it when the
+  quality response arrives. Changing a filter or entering selection mode clears it.
+  The pane filters already loaded ended assignments, newest start first.
+  Each search term must match part of the name (case and accent insensitive)
+  or of any year in the inclusive period, so `202` already narrows the list.
+  Browser Back, Close and Escape in the pane return to the list. With text in
+  the search field, the first Escape clears it.
+- Writers use the point menu to edit a meter or assign a participant. An
+  active meter without current or upcoming assignments also offers assignment
+  inline once assignment data is available. The menu targets a single current
+  assignment for edit and removal. Multiple current assignments and upcoming
+  assignments have individual actions, as do ended entries in the pane.
+  Each uses the same assignment form and removal confirmation. Anonymised
+  assignments have no actions. Viewers can search history without editing.
+  The building header retains its named edit button and offers **Delete
+  building** when empty. See the [icon contract](2026-04-frontend-management-page-design.md#43-icon-contract).
+- `metering-points-list.test.ts` covers reading columns, the inline previous
+  holder's menu, search across 20 past assignments and read-only access.
+  `metering-draft-scope.test.ts` covers failed removal, the return to one
+  inline assignment on retry and a linked history awaiting quality data.
+  `metering-point-inventory.test.ts` covers selection mode and batch guards.
+  See also the `04c-metering-point-inactive` guide capture.
 - Building headings use the name and metadata without a decorative icon.
   `MeteringPointTypeLegend` below the last sheet names just the displayed
   meter types and adds the warning triangle for **Needs attention** when
-  the list contains an `IssueText`, including in an expanded row. This key
+  the list contains an `IssueText`. This key
   explains the symbol. The filter count retains its own predicate above.
 - Buildings group the list; see [building operations](2026-10-buildings-and-sites.md).
 - See [UI interaction and accessibility](2026-08-ui-redesign-pdf-style.md#154-pages) for list

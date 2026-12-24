@@ -973,7 +973,7 @@ API contracts unchanged.
   Unknown quality is neutral. Assignment absence requires a loaded response.
   Loading/incomplete notices and retryable errors explain partial status information;
   cached results remain usable. Supplementary-source warnings are separate.
-  A nonempty attention tab is never hidden. Health details remain in the expanded measurement card.
+  A nonempty attention tab is never hidden.
   The view is stored in the `view` query param (an unknown value reads as
   All); the type keeps `type`. Filters derive from the URL on every render, including
   same-page and back/forward navigation. **Clear filters** is available when
@@ -1106,10 +1106,13 @@ API contracts unchanged.
   secondary. The PDF frame's bars (`.pdf-preview-actions`,
   `.pdf-preview-link`) are paper strips around the document.
 - Metering points (`features/meteringPoints/*`): buildings are sheets, meters
-  are rows. Named issues sit beside the affected facts. Expanded rows show
-  data-health details. Only management readers get links to Data quality.
+  are rows. Named issues sit beside the affected facts. Only management readers get links to Data quality.
   - [Inventory actions](2026-03-metering-point-management.md#71-filtered-inventory-actions-626)
-    sit below the filters. Row checkboxes precede the type icon in the first cell.
+    are in the `ActionMenu` after **New Metering Point**: **Select** and **Export CSV**.
+    Selection mode adds a row below the filters with select all, the count and the batch
+    action at the left and **Cancel** at the right. Each row shows a checkbox before its
+    type icon until the user cancels, presses Escape or completes the batch.
+  - Above 700px the search field is as wide as its placeholder in the current language.
   - **Building sheet** (`.metering-sheet` + `.building-group`; one per building, for one
     building as for several): a plain header on the sheet with a hairline below it
     (`BuildingHeader`) with the name, address, EGID and landowners, without a decorative icon.
@@ -1117,57 +1120,41 @@ API contracts unchanged.
     The header is not a toggle: buildings do not fold. A role that has no buildings loaded
     (participants), or a community whose buildings have not arrived yet, gets one plain sheet
     of rows without a header.
-  - **Row** (`MeteringPointRow`, grid `.metering-point-row` inside a semantic table; columns Metering point,
-    Assignment (managers), Last reading, actions, all fixed or fractional so the
-    column heads stay over their columns; the heads are the tables' band —
-    `--brand-deep`, white 11px small caps — in the one rule `.data-table thead th`
-    shares with `.metering-point-columns`): the meter ID with labels only for the unusual (Inactive as a grey pill, No current assignment,
-    Surplus metering, a supplementary source in `error` / `reconnect_required`),
-    the location (or "No location set"), the
-    meter type only as a muted icon before the ID (`.metering-point-type`; its
-    name is the tooltip and the `aria-label`; one quiet legend line below the
-    sheets, `MeteringPointTypeLegend`, pairs each icon with its name for the types
-    on the page and explains the triangle when an issue appears,
-    `pages.meteringPoints.typeLegend` labelling the list), the holder (name, "+N" for further current
-    holders, "since", Community badge, "N earlier"; an upcoming-only holder
-    shows its Upcoming badge), the last reading's date ("Never") and a compact
-    action cluster of standard outlined square secondary controls: Chart link, `⋯` menu (Assign participant, Edit, Delete data,
-    Delete) and the expand button. A
-    meter with no holder today that is active shows the one primary
-    action inline in the holder column: **Assign participant**
-    (`button-primary button-outline`), once assignment history is available.
-    Point IDs and participant names are selectable text. Managers edit points
-    through the row menu and assignments through the menu or expanded details.
-    Labelled edit actions retain their pencil icons, including building editing.
-    The menu separates assignment actions
-    from point actions; generic assignment edit/remove actions require exactly one
-    current assignment. Multiple current assignments are inconsistent with normal
-    backend validation; details retain individually targeted actions for recovery. Read-only roles have no editing controls.
-    Tables are named by the building `h2`, with `scope="col"` headers and an accessible
-    actions header. Expanded details fill the sheet width; their cell spans all three/four columns. Chart and
-    menu labels include the point ID. Attention points show the data-quality reason
-    in Last reading as a named link (amber for gaps/no readings, red for data at risk).
-    Missing-current-assignment warnings appear in Assignment. Healthy, unknown-only
-    and inactive points carry no data-quality warning. Inactive rows use the
-    neutral grey treatment described above; active rows and the header carry
-    no health tint. The row opens on a click anywhere outside its controls, except one that ends a
-    text selection (copying the meter ID).
-  - **Details** (`.metering-point-detail`, two `.metering-detail-card`s, the
-    assignments twice as wide as the measurement; the Measurement card alone for a
-    role that has no assignment data): Assignments (every assignment, current
-    first, with state badge, dates, Edit and Remove icons, and "Add
-    assignment") and Measurement (last and first reading, reading count, data
-    quality link with the health badge, and the supplementary source chip unless
-    it already sits on the row). The building, the location, the type and
-    behind-the-meter are not repeated: the header, the row and its badges show them.
+  - **Rows** (`MeteringPointRow`) use a semantic table named by the building
+    heading, or the page title without buildings. The dark green band and rows
+    share a grid. Meter ID, type icon, location and secondary ID form the first
+    cell. Inactive and surplus indicators stay with the meter. A legend names
+    the displayed types and explains the issue triangle when present.
+    Each row shows last and first reading dates with times below, then quality
+    with any reading count below. A named Chart link and the writer's menu
+    finish the row.
+  - **Assignment and validity** share a two-column cell for management readers.
+    Each current and upcoming holder aligns with its own dates. Upcoming and
+    Community badges appear beside the name. One previous holder and date
+    range appear inline in muted text with a separate menu for writers.
+    For two or more, a compact **History (count)** button opens
+    [earlier assignments](2026-10-ui-patterns-and-component-catalog.md#62-detail-pane).
+    On phones the button fits beside a single holder or wraps below.
+    The selected meter has a sage tint and a green left rule. A branded
+    `DetailPane` shows meter ID and location, search and dated entries. Each
+    editable entry has Edit and Remove icons. A narrow pane replaces the list
+    below 58rem of available space. Beside the pane, a sheet narrower than
+    57rem drops First reading and the row actions. Below 48rem it also drops
+    Last reading and Data quality. Closing the pane restores them.
+    Participants see measurements without assignments or history.
+  - **Actions and issues** follow the [metering point rules](2026-03-metering-point-management.md#frontend).
+    Missing-current-assignment warnings appear under Assignment. Quality
+    warnings are amber for gaps or missing data and red for data at risk.
+    Healthy, unavailable and inactive meters have no warning tint.
   - **Sort** (`MeteringPointSort` in the `sort` query param, `readMeteringPointSort`,
     `sortMeteringPoints`; not cleared by "Clear filters"): meter ID (default,
     numbers by value), location (unset last) and oldest reading first (a meter that
     never reported leads); an unknown value in the URL reads as meter ID.
     Applied after filtering; the groups keep the order within each building.
-  - Narrow sheets (container width ≤43rem, independent of viewport/sidebar width): the row is two columns (title, actions) with
-    the holder and last reading beneath; the details stack. Sortable headings stay
-    visible; the Actions header remains visually hidden and available to assistive technology.
+  - Below 57rem of sheet width the full row puts the assignment and labelled
+    readings under the meter and actions. Below 32rem, validity follows the
+    holder and quality spans the row below both readings. Sortable headings
+    stay visible and other headers remain available to assistive technology.
 - Import history uses a single filter and action toolbar above the table.
   **Delete imports** is the quiet destructive button. An empty history
   offers **New Import** once, in the empty state, to writers.

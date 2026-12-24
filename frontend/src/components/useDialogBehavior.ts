@@ -2,6 +2,9 @@ import { useEffect, useId, useLayoutEffect, useRef, useSyncExternalStore, type R
 import { tabbable } from 'tabbable'
 import { dialogInteractiveRoots, setActiveDialog } from './dialogInertness'
 
+/** Where focus goes when a dialog closes and its opener is gone or disabled. */
+export const DIALOG_FOCUS_FALLBACK = 'main h1[tabindex="-1"]'
+
 type Modal = { id: string; node: HTMLElement }
 let modals: Modal[] = []
 const listeners = new Set<() => void>()
@@ -97,7 +100,7 @@ export function useDialogBehavior({ isOpen = true, onClose, returnFocusRef }: {
             const top = modals.at(-1)?.node
             if ((!top || top.contains(opener)) && restoreFocus(opener)) return
             if (restoreFocus(top)) return
-            restoreFocus(document.querySelector<HTMLElement>('main h1[tabindex="-1"]'))
+            restoreFocus(document.querySelector<HTMLElement>(DIALOG_FOCUS_FALLBACK))
         }
     }, [id, isOpen])
 
