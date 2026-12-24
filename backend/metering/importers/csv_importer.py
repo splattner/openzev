@@ -28,7 +28,7 @@ from django.db import IntegrityError, transaction
 from django.db.models import OuterRef, Q, Subquery
 
 from allocation.read_model import CONSUMPTION_METER_TYPES, PRODUCTION_METER_TYPES
-from allocation.validity import civil_date, period_window
+from allocation.validity import civil_date, merge_intervals, period_window
 from metering.importers.reading_changes import READING_CHANGE_CAP, ReadingChangeRecorder
 from metering.importers.limits import (
     MAX_REPORTED_ERRORS,
@@ -50,6 +50,7 @@ MAX_VALUES_COUNT = 1440  # one value per minute per day
 # Timestamp __in chunk size for the standard-profile existence prefetch:
 # well below SQLite's 999 and PostgreSQL's 32767 parameter limits.
 _STANDARD_PREFETCH_CHUNK = 500
+_CREATE_BATCH = 1000  # new standard readings per INSERT
 MAX_ENERGY_KWH = Decimal("99999999.9999")  # MeterReading.energy_kwh bound (max_digits=12, decimal_places=4)
 MAX_XLSX_DECOMPRESSED_BYTES = 50 * 1024 * 1024  # decompressed budget, deliberately not aliased to MAX_UPLOAD_BYTES
 MAX_XLSX_MEMBERS = 200
@@ -762,16 +763,13 @@ class SlotChange:
     old_resolution: str | None = None
 
 
-def _upsert_reading(mp, ts, direction, energy, batch_id, overwrite_existing, *, resolution) -> SlotChange | None:
-    queryset = MeterReading.objects.select_for_update() if overwrite_existing else MeterReading.objects
+def _upsert_reading(mp, ts, direction, energy, batch_id, *, resolution) -> SlotChange | None:
     defaults = {"energy_kwh": energy, "import_source": ImportSource.CSV, "import_batch": batch_id, "resolution": resolution}
-    existing, created = queryset.get_or_create(
+    existing, created = MeterReading.objects.select_for_update().get_or_create(
         metering_point=mp, timestamp=ts, direction=direction, defaults=defaults,
     )
     if created:
         return SlotChange(ts, direction, energy)
-    if not overwrite_existing:
-        return None
 
     old_energy, old_resolution = existing.energy_kwh, existing.resolution
     if old_energy == energy and old_resolution == resolution:
@@ -807,21 +805,20 @@ def _upsert_reading(mp, ts, direction, energy, batch_id, overwrite_existing, *, 
     return SlotChange(ts, direction, energy, old_energy, old_resolution)
 
 
-def _upsert_slots(mp, slots, batch_id, overwrite_existing, *, resolution):
+def _upsert_slots(mp, slots, batch_id, *, resolution):
     """Return changed slots with any previous energy and resolution."""
     changes = []
     for ts, direction, energy in slots:
-        change = _upsert_reading(
-            mp, ts, direction, energy, batch_id, overwrite_existing, resolution=resolution,
-        )
+        change = _upsert_reading(mp, ts, direction, energy, batch_id, resolution=resolution)
         if change is not None:
             changes.append(change)
     return changes
 
 
-def _create_daily_slots(mp, slots, batch_id, *, resolution):
-    def create_slot(ts, direction, energy):
-        MeterReading.objects.create(
+def _create_slots(mp, slots, batch_id, *, resolution):
+    """Store new slots with one INSERT and return those that were stored."""
+    def build(ts, direction, energy):
+        return MeterReading(
             metering_point=mp,
             timestamp=ts,
             direction=direction,
@@ -830,37 +827,22 @@ def _create_daily_slots(mp, slots, batch_id, *, resolution):
             import_source=ImportSource.CSV,
             import_batch=batch_id,
         )
-        return SlotChange(ts, direction, energy)
 
     try:
         with transaction.atomic():
-            return [create_slot(*slot) for slot in slots]
+            MeterReading.objects.bulk_create([build(*slot) for slot in slots])
+        return [SlotChange(*slot) for slot in slots]
     except IntegrityError:
         # Retry individually so a duplicate doesn't block the other slots.
         changes = []
         for slot in slots:
             try:
                 with transaction.atomic():
-                    change = create_slot(*slot)
+                    build(*slot).save(force_insert=True)
             except IntegrityError:
                 continue
-            changes.append(change)
+            changes.append(SlotChange(*slot))
         return changes
-
-
-def _contiguous_day_ranges(windows):
-    """Coalesce day windows into half-open [start, end) ranges.
-
-    Adjacent civil days share a boundary (one day's end is the next day's
-    start), so contiguous blocks merge whatever each day's length.
-    """
-    ranges = []
-    for window in sorted(windows, key=lambda w: w.start):
-        if ranges and window.start <= ranges[-1][1]:
-            ranges[-1] = (ranges[-1][0], max(ranges[-1][1], window.end))
-        else:
-            ranges.append((window.start, window.end))
-    return ranges
 
 
 @dataclass(frozen=True)
@@ -1038,18 +1020,6 @@ def _interpret_daily_row(
     return DailyRow(slots, directions)
 
 
-def _fetch_existing_daily_set(mp_ids, min_start, max_end):
-    """One range query for daily duplicate/existing checks: (mp_id, ts, direction)."""
-    if not mp_ids or min_start is None or max_end is None:
-        return set()
-    rows = MeterReading.objects.filter(
-        metering_point_id__in=list(mp_ids),
-        timestamp__gte=min_start,
-        timestamp__lt=max_end,
-    ).values_list("metering_point_id", "timestamp", "direction")
-    return set(rows)
-
-
 def _prefetch_daily_existing(table, resolved_cols, meter_lookup, reader):
     """Fetch existing daily readings in one query per contiguous file-day block.
 
@@ -1060,27 +1030,25 @@ def _prefetch_daily_existing(table, resolved_cols, meter_lookup, reader):
     windows = set()
     mp_ids = set()
     for row in table.rows:
-        try:
-            raw_meter = row[resolved_cols["meter_id"]]
-            raw_day = row[resolved_cols["timestamp"]]
-        except (IndexError, TypeError):
-            continue
-        meter_id, _ = _parse_meter_id(raw_meter)
+        meter_id, _ = _parse_meter_id(row[resolved_cols["meter_id"]])
         mp = meter_lookup.get(meter_id)
         if mp is None:
             continue
         try:
-            window = reader.day_window(raw_day)
+            window = reader.day_window(row[resolved_cols["timestamp"]])
         except (ValueError, TypeError, OverflowError):
             continue
         mp_ids.add(mp.id)
-        windows.add(window)
-    if not mp_ids or not windows:
-        return set()
+        windows.add((window.start, window.end))
 
     existing = set()
-    for start, end in _contiguous_day_ranges(windows):
-        existing.update(_fetch_existing_daily_set(mp_ids, start, end))
+    for start, end in merge_intervals(windows):
+        rows = MeterReading.objects.filter(
+            metering_point_id__in=list(mp_ids),
+            timestamp__gte=start,
+            timestamp__lt=end,
+        ).values_list("metering_point_id", "timestamp", "direction")
+        existing.update(rows)
     return existing
 
 
@@ -1139,12 +1107,12 @@ def _standard_overlap(slots, resolution, allow_repair):
     for (mp, direction), timestamps in slots.items():
         try:
             days = {civil_date(ts) for ts in timestamps}
-            windows = [DayWindow(day, *period_window(day, day)) for day in days]
+            windows = merge_intervals(period_window(day, day) for day in days)
         except OverflowError:
             return _interval_error(
                 "standard_interval_date", "A timestamp is outside the supported Swiss date range.", mp.meter_id, direction,
             )
-        for start, end in _contiguous_day_ranges(windows):
+        for start, end in windows:
             ranges.append(Q(metering_point=mp, direction=direction, timestamp__gte=start, timestamp__lt=end))
 
     # Limit SQL parameters and expression depth even for many isolated dates.
@@ -1186,7 +1154,11 @@ def _standard_interval_warning(slots, resolution):
 
 
 def _prepare_standard_rows(table, resolved_cols, meter_lookup, reader, selected, overwrite):
-    """Resolve DST in file order. Check spacing by source and storage by destination."""
+    """Resolve DST in file order. Check spacing by source and storage by destination.
+
+    ``slots`` maps each metering point and direction to its timestamps, each with
+    the index of the first row that has it.
+    """
     streams, slots = {}, {}
     interpreted_rows = [None] * len(table.rows)
     for idx, row in enumerate(table.rows):
@@ -1200,7 +1172,7 @@ def _prepare_standard_rows(table, resolved_cols, meter_lookup, reader, selected,
         interpreted_rows[idx] = reading
         if reading.timestamp is not None:
             streams.setdefault((meter_id, reading.source_direction), set()).add(reading.timestamp)
-            slots.setdefault((mp, reading.direction), set()).add(reading.timestamp)
+            slots.setdefault((mp, reading.direction), {}).setdefault(reading.timestamp, idx)
 
     minutes, error = _standard_interval(streams, selected)
     if minutes:
@@ -1209,21 +1181,34 @@ def _prepare_standard_rows(table, resolved_cols, meter_lookup, reader, selected,
 
 
 def _prefetch_standard_existing(series):
-    """Query by exact timestamps in bounded chunks."""
-    mp_ids = {mp.id for mp, _ in series}
-    directions = {direction for _, direction in series}
-    timestamps = {ts for values in series.values() for ts in values}
+    """The keys of ``series`` that are stored, queried by exact timestamps in bounded chunks.
+
+    Per metering point and direction: one query over all of them would also
+    return what other meters have at these timestamps.
+    """
     existing = set()
-    ordered_timestamps = sorted(timestamps)
-    for chunk_start in range(0, len(ordered_timestamps), _STANDARD_PREFETCH_CHUNK):
-        chunk = ordered_timestamps[chunk_start : chunk_start + _STANDARD_PREFETCH_CHUNK]
-        rows = MeterReading.objects.filter(
-            metering_point_id__in=list(mp_ids),
-            timestamp__in=chunk,
-            direction__in=list(directions),
-        ).values_list("metering_point_id", "timestamp", "direction")
-        existing.update(rows)
+    for (mp, direction), timestamps in series.items():
+        for chunk in batched(timestamps, _STANDARD_PREFETCH_CHUNK):
+            existing.update(
+                MeterReading.objects.filter(metering_point=mp, direction=direction, timestamp__in=chunk)
+                .values_list("metering_point_id", "timestamp", "direction")
+            )
     return existing
+
+
+def _create_standard_rows(slots, interpreted_rows, batch_id, *, resolution):
+    """Store the file's new readings in batches and return the indexes of the rows they came from."""
+    known = _prefetch_standard_existing(slots)
+    stored = set()
+    for (mp, direction), first_rows in slots.items():
+        new = (
+            (ts, direction, interpreted_rows[idx].energy)
+            for ts, idx in first_rows.items() if (mp.id, ts, direction) not in known
+        )
+        for batch in batched(new, _CREATE_BATCH):
+            changes = _create_slots(mp, batch, batch_id, resolution=resolution)
+            stored.update(first_rows[change.timestamp] for change in changes)
+    return stored
 
 
 def preview_csv(
@@ -1507,12 +1492,8 @@ def import_csv(
             _import_table_rows(
                 table,
                 log,
-                user,
-                zev,
-                batch_id,
                 resolved_cols,
                 timestamp_format,
-                timestamp_timezone,
                 has_header,
                 format_profile,
                 interval_minutes,
@@ -1548,12 +1529,8 @@ def import_csv(
 def _import_table_rows(
     table,
     log,
-    user,
-    zev,
-    batch_id,
     resolved_cols,
     timestamp_format,
-    timestamp_timezone,
     has_header,
     format_profile,
     interval_minutes,
@@ -1564,7 +1541,7 @@ def _import_table_rows(
     """Row loop of import_csv; runs inside the import transaction."""
     meter_lookup = {
         mp.meter_id: mp
-        for mp in _meter_queryset_for_user(user, zev).order_by("pk").select_for_update(of=("self",))
+        for mp in _meter_queryset_for_user(log.imported_by, log.zev).order_by("pk").select_for_update(of=("self",))
     }
 
     imported = 0
@@ -1573,12 +1550,12 @@ def _import_table_rows(
     errors: list[dict] = []
     is_daily = format_profile == "daily_15min"
     gap_fill = is_daily and not overwrite_existing
-    reader = TimestampReader(timestamp_format, timestamp_timezone)
+    reader = TimestampReader(timestamp_format, log.timestamp_timezone)
     resolved_minutes = interval_minutes
     if is_daily:
         layout = _daily_layout(table, resolved_cols, has_header, interval_minutes)
     else:
-        interpreted_standard, _, resolved_minutes, interval_error = _prepare_standard_rows(
+        interpreted_standard, standard_slots, resolved_minutes, interval_error = _prepare_standard_rows(
             table, resolved_cols, meter_lookup, reader, standard_interval_minutes, overwrite_existing,
         )
         if interval_error:
@@ -1586,9 +1563,15 @@ def _import_table_rows(
     resolution = INTERVAL_RESOLUTIONS.get(resolved_minutes)
     # Gap-fill skips reading keys in the database or written earlier in this file.
     known: set = set()
+    # Standard rows are stored up front, so the loop below only reports them.
+    stored_rows: set[int] = set()
     if gap_fill:
         known = _prefetch_daily_existing(
             table, resolved_cols, meter_lookup, reader,
+        )
+    elif not overwrite_existing and resolution is not None:
+        stored_rows = _create_standard_rows(
+            standard_slots, interpreted_standard, log.batch_id, resolution=resolution,
         )
     # Zero-energy rows inside the spring DST gap, per civil day.
     dst_gap_skipped: dict = {}
@@ -1657,11 +1640,13 @@ def _import_table_rows(
             if gap_fill:
                 slots = [(ts, direction, energy) for ts, direction, energy in slots
                          if (mp.id, ts, direction) not in known]
-                changes = _create_daily_slots(mp, slots, batch_id, resolution=resolution) if slots else []
-            else:
+                changes = _create_slots(mp, slots, log.batch_id, resolution=resolution) if slots else []
+            elif overwrite_existing:
                 # A daily row commits or rolls back as a unit.
                 with transaction.atomic() if is_daily else nullcontext():
-                    changes = _upsert_slots(mp, slots, batch_id, overwrite_existing, resolution=resolution)
+                    changes = _upsert_slots(mp, slots, log.batch_id, resolution=resolution)
+            else:
+                changes = [SlotChange(*slot) for slot in slots] if idx in stored_rows else []
 
             if not changes:
                 skipped += 1
@@ -1716,7 +1701,7 @@ def _import_table_rows(
     from invoices.reading_impact import flag_import_impacts
 
     flag_import_impacts(
-        zev=zev,
+        zev=log.zev,
         import_log=log,
         changes_truncated=change_log.truncated,
         delivery={},

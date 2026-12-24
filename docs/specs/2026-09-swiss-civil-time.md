@@ -322,10 +322,9 @@ Rules 3–4 only arise when `timestamp_timezone = Europe/Zurich`.
      slots are blank or zero. Excess columns with readings report a
      day-length error. Ordinary days with 100 configured columns can therefore
      leave the last four empty.
-3. The existing-data prefetch (`_prefetch_daily_existing(..., reader)`) collects
-   the rows' `DayWindow`s and merges adjacent ones (`_contiguous_day_ranges`,
-   which now takes windows and merges `start <= previous end`), then runs one
-   `_fetch_existing_daily_set` range query per block. The preview's per-row
+3. `_prefetch_daily_existing(..., reader)` uses `merge_intervals` to combine
+   adjacent or overlapping day windows and queries existing readings once
+   per block. The preview's per-row
    `existing_data` flag checks `window.start <= ts < window.end`, and the
    preview row's `timestamp` is `window.day`.
 
