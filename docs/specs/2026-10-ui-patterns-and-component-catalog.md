@@ -595,6 +595,10 @@ the workflow status.
 | Form failure | Inline field errors or `Notice`; keep values |
 | Action completed | Brief `useToast`, not duplicating permanent page information |
 
+Queries repeat a request without a response or with a server error (5xx) up to
+three times before they fail; a refusal (4xx) fails at once
+(`retryTransient`, the default set in `main.tsx`).
+
 A section that loads on its own inside a page (a card with its own query)
 keeps its heading and owns these states in place of its content. While loading
 it shows a `PageSkeleton` of the content's shape: `tableRows` for a table

@@ -5,6 +5,7 @@ import { act } from 'react'
 import { MantineProvider } from '@mantine/core'
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { retryTransient } from '../src/lib/api/retryTransient'
 import { AuditLogsPage } from '../src/pages/AdminAuditLogsPage'
 import { waitForCondition } from './helpers/waitForCondition'
 
@@ -338,6 +339,7 @@ describe('audit log community scope', () => {
             isAxiosError: true, response: { status, data: { detail } },
         }))
         const page = renderAuditLogs('owner')
+        page.client.setDefaultOptions({ queries: { retry: retryTransient } })
         vi.useFakeTimers()
         try {
             const mounting = page.mount()
@@ -378,7 +380,7 @@ describe('audit log community scope', () => {
             isAxiosError: true, response: status === undefined ? undefined : { status },
         }))
         const page = renderAuditLogs('owner')
-        page.client.setDefaultOptions({ queries: { retryDelay: 0 } })
+        page.client.setDefaultOptions({ queries: { retry: retryTransient, retryDelay: 0 } })
         try {
             await page.mount()
             await waitForCondition(() => fetchAuditEvents.mock.calls.length === 4, 'three transient retries')
