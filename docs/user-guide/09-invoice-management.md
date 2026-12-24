@@ -405,6 +405,26 @@ actions**. **Send all** counts approved invoices with an email address.
 It stays disabled while any delivery is in progress or being checked.
 The row’s **Send Email** stays disabled during its own delivery check.
 
+### Export invoice lines as CSV
+
+In **Billing → Invoices**, choose a period and select **Invoice lines (CSV)**.
+The file covers each participant’s latest invoice for those dates, including
+drafts, regardless of filters. It uses current participant names, which may
+differ from the PDF. Cancelled invoices, earlier versions and separate credit
+notes are excluded. Credits on the invoice keep their sign.
+
+This snapshot excludes payments and invoice-level rounding. Registered VAT
+is added to the invoice separately. Inclusive VAT is already in the relevant
+lines. Line amounts may therefore add up to a different sum than the invoice total.
+
+Import as UTF-8 with commas and decimal points. Set identifiers and invoice
+numbers to **Text** to keep leading zeros. Text that resembles a formula may
+start with a protective apostrophe.
+
+Select **Retry** if invoice generation times out or the overview reports
+incomplete data. Once the refreshed overview has complete line data, you can
+export the period’s current invoices even if some replacements never arrived.
+
 ## Generating Invoices
 
 1. Navigate to the desired billing period.
@@ -420,9 +440,8 @@ and batch generation and approval are disabled.
 
 The page watches for queued invoices and their PDFs for up to 90 seconds,
 including while the worker has not created any invoices yet. If processing
-takes longer, a warning says it has not finished: reload the page to check the
-result before generating again. Changing period or
-community stops watching the previous period.
+takes longer, select **Retry** to check the result before generating again.
+Changing period or community stops watching the previous period.
 
 The system calculates energy allocation and applies tariffs, creating a **Draft** invoice.
 
