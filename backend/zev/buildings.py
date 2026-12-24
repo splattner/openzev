@@ -15,8 +15,6 @@ from django.utils import timezone
 from .models import Building, Participant, PartyRole, ZevPartyRole, ZevType
 from .parties import issuer_on
 
-ADDRESS_FIELDS = ("address_line1", "address_line2", "postal_code", "city")
-
 
 def building_name_for(address_line1: str, postal_code: str, city: str, fallback: str) -> str:
     """A building's label from an address: the street line, else the place, else ``fallback``."""
