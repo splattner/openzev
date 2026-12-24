@@ -381,7 +381,7 @@ New app `backups`, added to `INSTALLED_APPS` after `exports`.
 | `archive_sha256` | `CharField(64)` | `""` | of the stored bytes, encrypted or not |
 | `encrypted` | `BooleanField` | `False` | |
 | `encryption_key_fingerprint` | `CharField(16)` | `""` | first 16 hex of SHA-256 of the active key |
-| `manifest_json` | `JSONField` | `dict` | the manifest, so the UI reports contents without fetching the archive |
+| `manifest_json` | `JSONField` | `dict` | the manifest, so the UI reports contents without fetching the archive. `GET /backups/jobs/{id}/` returns all of it; every other response leaves out `members`, one entry per archived file |
 | `error_message` | `CharField(500)` | `""` | user-safe summary only |
 | `file_expires_at` | `DateTimeField` | `null` | set at completion for a safety backup on a saved destination only |
 | `artifact_deleted_at` | `DateTimeField` | `null` | the row outlives its file |
@@ -456,7 +456,7 @@ Phase 1:
 | `/api/v1/backups/destinations/{id}/test/` | POST | Writes and deletes a small probe object. `{"ok": true}` or 400 `{"detail"}` with a safe message; never echoes credentials or a raw provider response |
 | `/api/v1/backups/jobs/` | GET | Newest first, a plain list. Filters `?scope=`, `?status=`, `?limit=` (1–100, default 25) |
 | `/api/v1/backups/jobs/` | POST | `{scope, zev_id?, destination_id}` → 202 with the job. Persist, then enqueue on commit; a failed enqueue marks the job `failed` and returns 503 — never a 202 for a job that will not run (ADR 0017). 400 for an unknown or disabled destination, a `zev` scope without a ZEV, an `instance` scope with one, or an unknown ZEV. **409** when creation is refused by encryption policy — `backup_encryption_required` (no usable key while `BACKUP_REQUIRE_ENCRYPTION` is true) or `backup_encryption_invalid` (a rejected key) — with the safe message as `detail`; no job is created, nothing is enqueued and no `backup.created` event is emitted |
-| `/api/v1/backups/jobs/{id}/` | GET | Status, for polling |
+| `/api/v1/backups/jobs/{id}/` | GET | One job, with the whole manifest |
 | `/api/v1/backups/jobs/{id}/download/` | GET | `FileResponse` for a completed job in a **local** destination. 409 when there is no artifact or the archive is in S3 (fetch it from the bucket); 410 when the file, or its destination, no longer exists, or when the recorded location does not resolve inside the destination's directory |
 | `/api/v1/backups/status/` | GET | `{encrypted, encryption_required, encryption_key_fingerprint, encryption_key_problem, environment_credentials, destinations_enabled, last_successful, last_failed, age_hours}`. `encrypted` is whether a *usable key is configured*; a configured-but-unusable key sets `encryption_key_problem` instead, so it is not read as "no key". `encryption_required` is whether the server refuses unencrypted creation. Key value never appears |
 

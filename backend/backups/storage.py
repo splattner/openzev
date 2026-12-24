@@ -221,6 +221,27 @@ def parse_s3_url(url: str) -> tuple[str, str]:
     return match.group(1), match.group(2)
 
 
+def _s3_object(destination, location: str) -> tuple[str, str]:
+    """``(bucket, key)`` of ``location``, which must be in ``destination``'s bucket under its prefix."""
+    bucket, key = parse_s3_url(location)
+    prefix = destination.prefix.strip("/")
+    if bucket != destination.bucket or (prefix and not key.startswith(prefix + "/")):
+        raise DestinationError("This backup's location is not inside its destination.")
+    return bucket, key
+
+
+def _download_s3(source, bucket: str, key: str, target: Path) -> None:
+    from boto3.s3.transfer import TransferConfig
+    from botocore.exceptions import BotoCoreError, ClientError
+
+    try:
+        s3_client(source).download_file(
+            bucket, key, str(target), Config=TransferConfig(multipart_threshold=_S3_MULTIPART_THRESHOLD)
+        )
+    except (BotoCoreError, ClientError) as exc:
+        raise DestinationError(_explain_s3(exc)) from exc
+
+
 def fetch_archive(url: str, target: Path, *, endpoint_url: str = "", region: str = "") -> None:
     """Download ``s3://bucket/key`` to ``target``.
 
@@ -230,9 +251,6 @@ def fetch_archive(url: str, target: Path, *, endpoint_url: str = "", region: str
     ``BACKUP_S3_SECRET_ACCESS_KEY`` when set, boto3's default chain (an instance
     role, IRSA) otherwise.
     """
-    from boto3.s3.transfer import TransferConfig
-    from botocore.exceptions import BotoCoreError, ClientError
-
     bucket, key = parse_s3_url(url)
     have_keys = bool(settings.BACKUP_S3_ACCESS_KEY_ID and settings.BACKUP_S3_SECRET_ACCESS_KEY)
     source = SimpleNamespace(
@@ -240,12 +258,17 @@ def fetch_archive(url: str, target: Path, *, endpoint_url: str = "", region: str
         region=region,
         credential_mode="environment" if have_keys else "default",
     )
-    try:
-        s3_client(source).download_file(
-            bucket, key, str(target), Config=TransferConfig(multipart_threshold=_S3_MULTIPART_THRESHOLD)
-        )
-    except (BotoCoreError, ClientError) as exc:
-        raise DestinationError(_explain_s3(exc)) from exc
+    _download_s3(source, bucket, key, target)
+
+
+def local_archive_path(destination, location: str) -> Path:
+    """The file at ``location``, which must resolve within ``destination``'s directory.
+
+    ``FileNotFoundError`` when it is gone, ``ValueError`` when it is somewhere else.
+    """
+    resolved = Path(location).resolve(strict=True)
+    resolved.relative_to(Path(destination.path).resolve())
+    return resolved
 
 
 def fetch_from_destination(destination, location: str, target: Path) -> None:
@@ -258,24 +281,11 @@ def fetch_from_destination(destination, location: str, target: Path) -> None:
     if destination is None:
         raise DestinationError("The destination this backup was written to no longer exists.")
     if destination.kind == "s3":
-        from boto3.s3.transfer import TransferConfig
-        from botocore.exceptions import BotoCoreError, ClientError
-
-        bucket, key = parse_s3_url(location)
-        prefix = destination.prefix.strip("/")
-        if bucket != destination.bucket or (prefix and not key.startswith(prefix + "/")):
-            raise DestinationError("This backup's location is not inside its destination.")
-        try:
-            s3_client(destination).download_file(
-                bucket, key, str(target), Config=TransferConfig(multipart_threshold=_S3_MULTIPART_THRESHOLD)
-            )
-        except (BotoCoreError, ClientError) as exc:
-            raise DestinationError(_explain_s3(exc)) from exc
+        _download_s3(destination, *_s3_object(destination, location), target)
         return
 
     try:
-        resolved = Path(location).resolve(strict=True)
-        resolved.relative_to(Path(destination.path).resolve())
+        resolved = local_archive_path(destination, location)
     except (FileNotFoundError, ValueError):
         raise DestinationError("The backup file is no longer available.") from None
     try:
@@ -296,10 +306,7 @@ def delete_from_destination(destination, location: str) -> bool:
     if destination.kind == "s3":
         from botocore.exceptions import BotoCoreError, ClientError
 
-        bucket, key = parse_s3_url(location)
-        prefix = destination.prefix.strip("/")
-        if bucket != destination.bucket or (prefix and not key.startswith(prefix + "/")):
-            raise DestinationError("This backup's location is not inside its destination.")
+        bucket, key = _s3_object(destination, location)
         try:
             # S3 deletes are idempotent: a missing key is not an error, so a
             # separate existence check would only add a race.
@@ -309,8 +316,7 @@ def delete_from_destination(destination, location: str) -> bool:
         return True
 
     try:
-        resolved = Path(location).resolve(strict=True)
-        resolved.relative_to(Path(destination.path).resolve())
+        resolved = local_archive_path(destination, location)
     except FileNotFoundError:
         return False
     except ValueError:
