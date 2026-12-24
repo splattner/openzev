@@ -25,7 +25,7 @@ vi.mock('react-i18next', () => ({
     }),
 }))
 vi.mock('../src/lib/auth', () => ({
-    useAuth: () => ({ user: { id: session.userId, role: 'user', memberships: [] }, isAuthenticated: true, isLoading: false }),
+    useAuth: () => ({ user: { id: session.userId, role: 'user', memberships: [] }, isAuthenticated: true, isLoading: false, isCurrentSession: () => true }),
 }))
 vi.mock('../src/lib/managedZev', () => {
     const useScope = () => ({

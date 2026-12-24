@@ -968,7 +968,9 @@ metadata `is_admin` / `is_active`).
 
 **Frontend flow (`AuthContext.startImpersonation`):**
 1. Call impersonate endpoint (cookies handled via `api` with `withCredentials`); backup cookies stored httpOnly.
-2. Re-fetch `/auth/me/` to update the UI context.
+2. Re-fetch `/auth/me/` even after a refusal so the admin can submit new
+   actions while earlier callbacks stay invalid. If identity verification
+   fails, clear local authentication. A newer session takes precedence.
 
 **Restrictions:** impersonation cannot create credentials or change account security settings.
 Account writes are default-denied in authentication; external credential issuers use
@@ -2483,10 +2485,10 @@ prior readings for that community, including rows outside the new seed window.
   (3 tests) — serialized `updatePreferredZev` saves (latest wins), logout
   invalidation of late responses, and cancellation of queued dispatches
   across session transitions. `frontend/tests/auth-preferred-zev.test.ts`'s
-  second suite (12 tests) — the §5.7a query cache reset on login, logout, and
-  each impersonation edge, plus a delayed-response race: a query already in
-  flight for the outgoing account must not repopulate the cache after the
-  switch. Expired impersonation clears local account state without calling
+  second suite (15 tests) — the §5.7a query cache reset on login, logout, and
+  each impersonation edge, plus recovery after refused impersonation.
+  In-flight queries from the outgoing account must not repopulate the cache
+  after the switch. Expired impersonation clears local account state without calling
   logout; a network failure leaves the impersonated account signed in.
   Restoration clears the outgoing identity while it reloads, including on
   failure; late identity responses are ignored after logout, restoration, or

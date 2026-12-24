@@ -411,19 +411,22 @@ No Celery, integration, or backend workflow changes are introduced here.
 Frontend interaction rules relevant to async work:
 
 - `frontend/src/lib/useWriteScope.ts` owns the shared write lifetime for
-  Participants, Imports, tariff CRUD/versioning, metering-point actions and
-  billing-period invoice actions. `scope` identity changes with account ID,
-  selected community, write capability or the optional `scopeKey` (billing
-  passes the period); layout-effect cleanup revokes it on replacement/unmount.
+  Participants, Imports, tariff CRUD/versioning, metering-point actions,
+  community enable/disable in Settings and billing-period invoice actions.
+  `scope` identity changes with account ID, selected community, write capability
+  or the optional `scopeKey` (the billing period or the available Settings action).
+  Layout-effect cleanup revokes it on replacement/unmount.
   `isCurrent(scope)` gates local completion effects and retained callbacks;
   `assertWritable(scope)` rejects obsolete, read-only or unresolved-community
-  writes immediately before API dispatch, including queued mutations. Each
-  mutation carries the submitting scope in its variables; dispatch/error
-  callbacks read that scope rather than their latest render closure, because
-  React Query can replace pending mutation options on re-render. Only
-  operations that support an all-community context pass `false` as its second
-  argument (import deletion and unscoped metering management). Page-specific
+  writes immediately before API dispatch, including queued mutations. Guarded
+  writes carry the submitting scope in their variables. Dispatch and error
+  callbacks use that scope because React Query can replace pending mutation
+  options on re-render. Only import deletion and unscoped metering management
+  use `assertWritable(scope, false)` to allow an all-community context. Page-specific
   dialog resets and successful cache invalidation remain in the consumers.
+  Viewers can download invoice ZIPs. Within the same session, downloads keep
+  the original community and period and use the period start in the filename.
+  Download errors still surface after navigation.
 
 - A mutation must invalidate the page’s canonical query key(s) after success.
   Metering mutations retain their submitting community in mutation context:
@@ -799,6 +802,7 @@ These pages define the current management-page reference set.
   | `invoice-row-filters.test.ts` | Shared issues, progress, local work, searchable fields and filter populations |
   | `invoice-batch-bar.test.ts`, `invoices-page-filters.test.ts` | Search and filter resets, focus, allowed recommendations and whole-period requests |
   | `invoice-row-layout.test.ts`, `invoice-actions-hook.test.ts` | Billing identity, navigation, menu and workflow actions; stale acceptance after period, community, account, write-access and A→B→A changes in one hook instance; queued-generation locking and Send all delivery polling |
+  | `invoice-actions-offline.test.ts` | Offline batch dispatch, pending row locks, approval feedback and cache refreshes, viewer ZIP downloads across period and session changes |
   | `invoice-email-lock.test.ts` | Real mutations with held-open requests: row and batch sends lock each other; a row send is followed through the overview, announced once, and dropped on a period change |
   | `billing-period-params.test.ts`, `billing-period-alignment.test.ts` | URL rejection, historical ranges and interval reconciliation |
   | `period-selector-compact.test.ts` | Named periods, accessible chevrons and exact dates |
