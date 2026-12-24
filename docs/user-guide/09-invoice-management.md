@@ -7,14 +7,24 @@ shows the next action and any warnings.
 
 - **Gold** flags corrected readings, data gaps, outdated drafts, charges
   without a recipient, overdue payments and participant validity issues.
-- **Red** flags failed deliveries, missing tariffs, unassigned readings and
+- **Red** flags failed deliveries, tariff or pricing issues, unassigned readings and
   generation conflicts.
 
-In **Period details**, select a step to start it. Steps waiting on earlier
-work have no link. Expand **Checked and complete** to review passed checks.
+Open **Period details** to see what’s missing.
+
+- **Readings** — Up to three metering point IDs with the number of missing
+  days and the first and last missing dates. Days in between can have readings.
+  Choose **Fix metering gaps** to check the exact days.
+- **Tariffs** — Up to four date ranges with missing coverage or incomplete pricing.
+- **Invoices** — Up to three participants who still need an invoice.
+
+Longer lists show how many more entries there are. Use the card’s action or
+warning link. Other available actions are linked in **Period details**.
+Expand **Checked and complete** to review passed checks.
 
 **Current billing period** appears below the cards unless an invoice alert
-puts that period among the open tasks. **Completed periods** lists past
+puts that period among the open tasks. Meter, tariff and missing invoice
+details appear only after the period ends. **Completed periods** lists past
 periods newest first. Choose **Open invoices** beside the relevant dates.
 
 Generation stops if a required dynamic price is missing. Check static tariff

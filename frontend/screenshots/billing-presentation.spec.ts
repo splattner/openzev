@@ -5,14 +5,20 @@ import type { AttentionItem, Invoice, InvoicePeriodParticipantRow, ReadinessPeri
 test.use({ storageState: { cookies: [], origins: [] }, locale: 'en-CH' })
 test.afterEach(({ page }) => expect(apiErrors.get(page) ?? []).toEqual([]))
 
-test('overview warning links retain severity colours and underlines at desktop and narrow widths', async ({ page }, testInfo) => {
+test('overview preserves warning links and expanded period details at desktop and narrow widths', async ({ page }, testInfo) => {
   await mockApi(page)
+  const meterId = 'CH1046312325408784908926909135475'
   const readiness: ReadinessPeriod = {
     period: { start: '2026-09-01', end: '2026-09-30', interval: 'monthly', source: 'calendar', ended: true },
     next_action: 'fix_metering',
     steps: [
-      { key: 'metering', status: 'warn', count: 1, detail_data: { missing_days: 2 }, link: '/metering/quality' },
-      { key: 'tariffs', status: 'warn', count: 2, total: 30, link: '/tariffs' },
+      { key: 'metering', status: 'warn', count: 1, link: '/metering/quality', detail_data: {
+        missing_days: 2, meters: [{ meter_id: meterId, missing_days: 2, from: '2026-09-01', to: '2026-09-29' }],
+      } },
+      { key: 'tariffs', status: 'warn', count: 2, total: 30, link: '/tariffs',
+        detail_data: { ranges: [{ from: '2026-09-13', to: '2026-09-14' }] } },
+      { key: 'generated', status: 'todo', count: 0, total: 1, link: '/billing/invoices',
+        detail_data: { missing_participants: ['Robin Meier'] } },
       { key: 'charges', status: 'warn', count: 1, detail_data: { unbilled_charges: ['Parking'] }, link: '/billing/invoices' },
     ],
   }
@@ -27,6 +33,8 @@ test('overview warning links retain severity colours and underlines at desktop a
   }))
   await page.route('**/api/v1/invoices/invoices/attention/**', route => route.fulfill({ json: { zev_id: '42', items } }))
   await page.goto('/')
+  const details = page.locator('.overview-period-pending')
+  await page.getByText('Period details', { exact: true }).press('Enter')
   const red = 'rgb(185, 28, 28)'
   const gold = 'rgb(133, 77, 14)'
   const links = [
@@ -47,6 +55,10 @@ test('overview warning links retain severity colours and underlines at desktop a
       await expect(link).toHaveCSS('color', color)
       await expect(link).toHaveCSS('text-decoration-line', 'underline')
     }
+    await expect(details.getByText(meterId)).toBeVisible()
+    await expect(details.getByText('13.09.2026 – 14.09.2026')).toBeVisible()
+    await expect(details.getByText('Robin Meier')).toBeVisible()
+    await expect(details.getByRole('link')).toHaveCount(1)
     expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false)
     await page.screenshot({ path: testInfo.outputPath(`overview-severity-${width}.png`), fullPage: true })
   }

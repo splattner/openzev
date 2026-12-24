@@ -3,7 +3,9 @@ import { createRoot } from 'react-dom/client'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, useNavigate, useLocation } from 'react-router-dom'
+import { queryKeys } from '../src/lib/api/queryKeys'
 
+const scope = vi.hoisted(() => ({ id: 'z1' }))
 const api = vi.hoisted(() => ({
     list: vi.fn(),
     retry: vi.fn(),
@@ -16,7 +18,7 @@ const api = vi.hoisted(() => ({
 vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'en' } }) }))
 vi.mock('../src/lib/managedZev', () => {
     const context = { useManagedZev: () => ({
-        selectedZevId: 'z1', selectedZev: { id: 'z1', name: 'ZEV', start_date: '2025-01-01', billing_interval: 'monthly' },
+        selectedZevId: scope.id, selectedZev: { id: scope.id, name: 'ZEV', start_date: '2025-01-01', billing_interval: 'monthly' },
         relation: 'manager',
     }) }
     return { ...context, useOptionalManagedZev: context.useManagedZev }
@@ -66,6 +68,7 @@ const cleanups: (() => void)[] = []
 afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
 beforeEach(() => {
     vi.clearAllMocks()
+    scope.id = 'z1'
     api.readiness.mockResolvedValue([])
     api.attention.mockResolvedValue([])
     api.overview.mockResolvedValue({ rows: [] })
@@ -99,6 +102,26 @@ async function mount(component: typeof BillingEmailsPage | typeof InvoicesPage |
 }
 
 describe('Billing hub interactions', () => {
+    it('resets open details when switching to a cached community with the same billing period', async () => {
+        const history = (id: string) => [{
+            period: { start: '2026-06-01', end: '2026-06-30', ended: true },
+            next_action: 'generate', steps: [{ key: 'generated', status: 'todo', count: 0, total: 1,
+                detail_data: { missing_participants: [id === 'z1' ? 'Anna Keller' : 'Alex Rossi'] } }],
+        }]
+        api.readiness.mockImplementation(async (id: string) => history(id))
+        const { container, client, navigate } = await mount(BillingPeriodsPage, '/')
+        const first = container.querySelector('details')!
+        act(() => first.querySelector('summary')!.click())
+        expect(first.open).toBe(true)
+        expect(first.textContent).toContain('Anna Keller')
+        client.setQueryData(queryKeys.invoices.readinessList('z2'), history('z2'))
+        scope.id = 'z2'
+        await navigate('/?community=z2')
+        expect(container.textContent).not.toContain('Anna Keller')
+        expect(container.querySelector('details')?.textContent).toContain('Alex Rossi')
+        expect(container.querySelector('details')?.open).toBe(false)
+    })
+
     it('keeps historical payment links and unbilled charges visible alongside setup', async () => {
         api.summary.mockResolvedValueOnce({ period: null, setup: { reason: 'no_master_data', participants: 1, metering_points: 0 } })
         const link = '/billing/invoices?period_start=2026-09-01&period_end=2026-09-30'

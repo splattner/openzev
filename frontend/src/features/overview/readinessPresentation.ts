@@ -17,12 +17,12 @@ export function stepDetailText(step: ReadinessStep, t: TFunction, format = (date
     const d = (key: string, vars: Record<string, unknown> = {}) =>
         t(`pages.dashboard.cockpit.stepDetails.${key}`, vars)
     switch (step.key) {
-        case 'metering':
+        case 'metering': {
             if (step.status !== 'warn') return null
-            return d('meteringWarn', {
-                count: step.count,
-                days: step.detail_data?.missing_days ?? 0,
-            })
+            const points = d('meteringWarn', { count: step.count })
+            const days = step.detail_data?.missing_days
+            return days == null ? points : `${points} · ${t('pages.invoices.metering.missingDays', { count: days })}`
+        }
         case 'assignments':
             if (step.status !== 'warn') return null
             return d('assignmentsWarn', { count: step.count })
@@ -41,19 +41,21 @@ export function stepDetailText(step: ReadinessStep, t: TFunction, format = (date
                 const tariff = step.detail_data?.missing_feed_in_bands
                 if (tariff) problems.push(d('missingFeedInBands', { tariff }))
                 const issues = step.detail_data?.price_issues ?? []
-                if (!issues.length && problems.length) return problems.join(' ')
-                const summary = d(issues.length ? 'tariffPricingWarn' : 'tariffsWarn', {
-                    days: step.count, total: step.total ?? 0,
-                })
-                return [summary, ...problems, ...issues.map(issue => d(`priceIssues.${issue}`))].join(' ')
+                problems.push(...issues.map(issue => d(`priceIssues.${issue}`)))
+                if (step.total == null || (!issues.length && problems.length)) {
+                    return problems.join(' ') || t('pages.dashboard.cockpit.stepLabels.tariffs')
+                }
+                const summary = d(issues.length ? 'tariffPricingWarn' : 'tariffsWarn', { days: step.count, total: step.total })
+                return [summary, ...problems].join(' ')
             }
             return null
         case 'generated':
             if (step.status !== 'todo') return null
+            if (step.total == null) return t('pages.overview.cards.missingInvoices')
             return d('generatedTodo', {
-                missing: step.detail_data?.missing ?? Math.max(0, (step.total ?? 0) - step.count),
+                missing: step.detail_data?.missing ?? Math.max(0, step.total - step.count),
                 // The noun is the full set of billable participants, even when only one invoice is missing.
-                count: step.total ?? 0,
+                count: step.total,
             })
         case 'generation_conflicts': {
             if (step.status !== 'warn') return null
@@ -113,6 +115,47 @@ export function stepDetailText(step: ReadinessStep, t: TFunction, format = (date
                 unpaid: step.detail_data?.unpaid ?? (step.total ?? 0) - step.count,
                 total: step.total ?? 0,
             })
+        default:
+            return null
+    }
+}
+
+export interface StepBreakdown {
+    title: string
+    rows: { label: string; days?: string; dates?: string[] }[]
+    more?: string
+}
+
+export function stepBreakdown(step: ReadinessStep, t: TFunction, format: (date: string) => string): StepBreakdown | null {
+    const data = step.detail_data
+    if (!data) return null
+    function preview(title: string, rows: StepBreakdown['rows'], moreKey: string, count = 0) {
+        const more = count > 0 ? t(moreKey, { count }) : undefined
+        return rows.length || more ? { title, rows, more } : null
+    }
+    switch (step.key) {
+        case 'metering': {
+            const rows = (data.meters ?? []).filter(meter => meter.meter_id?.trim()).map(({ meter_id, missing_days, from, to }) => {
+                // Readings can exist between the first and last missing days.
+                const dates = !from || !to ? [] : from === to ? [format(from)] : [
+                    t('pages.overview.cards.firstMissingDay', { date: format(from) }),
+                    t('pages.overview.cards.lastMissingDay', { date: format(to) }),
+                ]
+                const days = missing_days > 0 ? t('pages.invoices.metering.missingDays', { count: missing_days }) : undefined
+                return { label: meter_id, days, dates }
+            })
+            return preview(t('pages.overview.cards.missingReadings'), rows, 'pages.overview.cards.moreMeters', data.more_meters)
+        }
+        case 'tariffs': {
+            const rows = (data.ranges ?? []).filter(range => range.from && range.to).map(({ from, to }) => ({
+                label: from === to ? format(from) : `${format(from)} – ${format(to)}`,
+            }))
+            return preview(t('pages.dashboard.cockpit.stepLabels.tariffs'), rows, 'pages.overview.cards.moreRanges', data.more_ranges)
+        }
+        case 'generated': {
+            const rows = (data.missing_participants ?? []).filter(name => name.trim()).map(label => ({ label }))
+            return preview(t('pages.overview.cards.missingInvoices'), rows, 'pages.overview.cards.moreParticipants', data.more_missing)
+        }
         default:
             return null
     }

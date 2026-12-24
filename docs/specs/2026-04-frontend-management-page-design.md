@@ -693,9 +693,9 @@ These pages define the current management-page reference set.
 - Query keys: readiness, readiness list, and attention
 - Pattern: setup guidance followed by period cards with primary actions and
   invoice alerts. Running periods are informational (`ended: false`). Native
-  period disclosures show issue text and one linked title per actionable
-  step. A separate, initially collapsed **Checked and complete**
-  disclosure holds the compact vertical OK/done checklist.
+  disclosures show [period details](2026-03-invoice-lifecycle-and-communication.md#94-manager-overview-and-billing-email-delivery)
+  without repeating actions from the summary. A separate, initially collapsed
+  **Checked and complete** disclosure holds the compact vertical OK/done checklist.
   Completed history uses exact-date rows with explicit
   **Open invoices** buttons, without repeated completed labels.
 
