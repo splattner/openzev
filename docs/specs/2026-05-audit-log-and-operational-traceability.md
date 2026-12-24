@@ -425,7 +425,7 @@ metadata:
 | `request.audit_request_id` | Upstream `X-Request-ID` only when it matches `^[A-Za-z0-9._:-]{1,64}$`; otherwise a server-generated UUID4 (never truncate a client value) |
 | `request.audit_ip_address` | `config.client_ip.client_ip(request)`: `REMOTE_ADDR` when `NUM_PROXIES=0` or `X-Forwarded-For` is absent; otherwise the entry `-min(NUM_PROXIES, number of entries)` in the comma-separated header, stripped of whitespace |
 | `request.audit_user_agent` | Request header, truncated to 500 chars before save |
-| `request.audit_source` | `api`; overridden per request by `ApiKeyAuthentication` (`api_key`), `McpApiKeyAuthentication` and MCP sub-requests (`mcp`), and the public invoice/onboarding-link views (`invoice_link`, `onboarding_link`) |
+| `request.audit_source` | `api`; overridden per request by `ApiKeyAuthentication` (`api_key`), `McpApiKeyAuthentication` and MCP sub-requests (`mcp`) |
 
 The middleware runs first and never persists events. It also binds the
 [operational log context](2026-09-observability-logging-and-metrics.md)
@@ -451,6 +451,7 @@ Required functions:
 | Function | Responsibility |
 |---|---|
 | `record_audit_event(...)` | Persist one normalized audit event |
+| `record_audit_event_best_effort(...)` | Persist an event whose loss must not undo the work it reports: it writes in a savepoint and logs a failure |
 | `build_diff(before, after, allowed_fields)` | Build field-level diff object |
 | `infer_zev(obj)` | Resolve ZEV from heterogeneous target objects |
 | `redact_metadata(metadata)` | Apply omission/masking policy |
@@ -459,8 +460,9 @@ Required functions:
 `record_audit_event(...)` must accept either explicit request context or
 explicit metadata for Celery/system workflows.
 
-Source precedence is `source_override`, then `request.audit_source`, then
-`source` (default `api`). The override applies to one event.
+Source precedence is `source`, then `request.audit_source`, then `api`. The
+public invoice and onboarding links name theirs (`invoice_link`,
+`onboarding_link`) on each event.
 
 Invalid request context is dropped before insert (`request_id` must match
 `REQUEST_ID_PATTERN`, unparseable IPs become `NULL`, display fields are
@@ -929,7 +931,7 @@ the event rows themselves is still not implemented.
 
 ### Backend — `backend/audit/tests.py`
 
-**`AuditEventModelTests`** (19 tests):
+**`AuditEventModelTests`** (21 tests):
 
 | Test | Asserts |
 |---|---|
@@ -946,6 +948,8 @@ the event rows themselves is still not implemented.
 | `test_redaction_recomputes_marker_shaped_user_values` | Marker-shaped input cannot forge truncation counts |
 | `test_scalar_iban_diffs_are_masked_before_persistence` | Scalar IBAN diff sides are masked in persisted events |
 | `test_api_key_attribution_survives_oversized_and_spoofed_metadata` | Trusted attribution survives oversized caller metadata and overrides spoofed values |
+| `test_an_explicit_source_wins_over_the_requests` | `source` wins over `request.audit_source`, which wins over `api` |
+| `test_a_failed_best_effort_event_leaves_the_surrounding_work` | A lost best-effort event is logged and the surrounding transaction commits |
 | `test_record_audit_event_truncates_reason` | Long free-text reasons are truncated |
 | `test_build_diff_uses_allowed_fields_only` | Diff helper excludes unapproved fields |
 | `test_build_diff_compares_untruncated_values` | Differences beyond the stored string cap still register |

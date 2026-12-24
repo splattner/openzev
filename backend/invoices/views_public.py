@@ -113,22 +113,10 @@ def _serialize(invoice) -> dict:
 
 
 def _resolve(request, prefix):
-    """``(token, None)`` or ``(None, response)``.
-
-    Marks the request so audit events name the credential rather than the
-    generic ``api`` source the middleware sets. Same approach and same reason
-    as ``ApiKeyAuthentication`` (``accounts/authentication.py:180``), including
-    stamping the underlying ``HttpRequest``, since ``record_audit_event`` may
-    be handed either.
-    """
+    """``(token, None)`` or ``(None, response)``."""
     token = access_tokens.resolve(prefix, request.query_params.get("s", ""))
     if token is None:
         return None, _not_found()
-
-    request.audit_source = AuditEventSource.INVOICE_LINK
-    underlying = getattr(request, "_request", None)
-    if underlying is not None:
-        underlying.audit_source = AuditEventSource.INVOICE_LINK
     return token, None
 
 

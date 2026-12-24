@@ -18,7 +18,7 @@ from celery import shared_task
 from django.utils import timezone as djtimezone
 
 from audit.models import AuditActionCategory, AuditEventSource, AuditEventStatus
-from audit.services import record_audit_event
+from audit.services import record_audit_event_best_effort
 from config.logging import Event
 
 from .dynamic.fetch import refresh_source
@@ -33,27 +33,21 @@ logger = logging.getLogger(__name__)
 def _audit_best_effort(
     source, *, summary, status, metadata=None, correlation_id: str | None = None
 ):
-    """Record the outcome without ever replacing it.
-
-    The audit log is a side channel: a write failure here must not turn a
-    successful fetch into an error, nor swallow the one about to be re-raised.
-    """
-    try:
-        record_audit_event(
-            action_category=AuditActionCategory.TARIFF,
-            action_type="tariff.dynamic_fetch",
-            target_type="tariffs.DynamicTariffSource",
-            target=source,
-            target_id=str(source.pk),
-            target_display=source.label,
-            source=AuditEventSource.CELERY,
-            status=status,
-            correlation_id=correlation_id,
-            summary=summary,
-            metadata=metadata or {},
-        )
-    except Exception:  # pragma: no cover - defensive
-        logger.exception(Event.AUDIT_FAILED, extra={"source_id": source.pk})
+    """Record the outcome of a fetch without ever replacing it."""
+    record_audit_event_best_effort(
+        log_extra={"source_id": source.pk},
+        action_category=AuditActionCategory.TARIFF,
+        action_type="tariff.dynamic_fetch",
+        target_type="tariffs.DynamicTariffSource",
+        target=source,
+        target_id=str(source.pk),
+        target_display=source.label,
+        source=AuditEventSource.CELERY,
+        status=status,
+        correlation_id=correlation_id,
+        summary=summary,
+        metadata=metadata or {},
+    )
 
 
 def fetch_dynamic_prices_impl(

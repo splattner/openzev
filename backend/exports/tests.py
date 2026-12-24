@@ -8,6 +8,7 @@ import io
 import uuid
 import zipfile
 from contextlib import ExitStack
+from dataclasses import replace
 from datetime import timedelta
 from unittest import mock
 
@@ -181,6 +182,17 @@ class ExportJobCreateTests(ExportJobApiTestCase):
         self.assertEqual(event.actor_user, self.owner)
         self.assertEqual(event.zev, self.zev)
         self.assertEqual(event.metadata_json.get("year"), 2026)
+
+    def test_a_failing_audit_text_leaves_no_job_behind(self):
+        """A queued job that never reaches a worker would block every retry."""
+        from .exporters import EXPORT_DEFINITIONS
+
+        broken = replace(EXPORT_DEFINITIONS["annual_statements"], created_summary_for=mock.Mock(side_effect=KeyError("year")))
+        with mock.patch.dict(EXPORT_DEFINITIONS, {"annual_statements": broken}):
+            with self.assertRaises(KeyError):
+                self._create_job()
+
+        self.assertFalse(ExportJob.objects.exists())
 
     def test_creation_audit_uses_the_export_types_own_display_and_summary(self):
         """The generic create path must not assume annual statements or a

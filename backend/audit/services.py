@@ -1,15 +1,21 @@
 from __future__ import annotations
 
 import ipaddress
+import logging
 from datetime import date, datetime
 from decimal import Decimal
 from itertools import islice
 from typing import Any, Iterable
 from uuid import UUID
 
+from django.db import transaction
+
+from config.logging import Event
+
 from .constants import REQUEST_ID_PATTERN, SENSITIVE_KEYS
 from .models import AuditEvent, AuditEventSource, AuditEventStatus
 
+logger = logging.getLogger(__name__)
 
 MAX_AUDIT_STRING_LENGTH = 500
 MAX_AUDIT_LIST_ITEMS = 20
@@ -201,8 +207,7 @@ def record_audit_event(
     request=None,
     user=None,
     zev=None,
-    source: str = AuditEventSource.API,
-    source_override: str | None = None,
+    source: str | None = None,
     correlation_id: str | None = None,
     changes: dict[str, Any] | None = None,
     metadata: dict[str, Any] | None = None,
@@ -211,13 +216,13 @@ def record_audit_event(
     request_id = None
     ip_address = None
     user_agent = ""
-    request_source = source
 
     if request is not None:
         request_id = getattr(request, "audit_request_id", None)
         ip_address = getattr(request, "audit_ip_address", None)
         user_agent = getattr(request, "audit_user_agent", "")
-        request_source = getattr(request, "audit_source", source)
+        if source is None:
+            source = getattr(request, "audit_source", None)
         if user is None:
             user = getattr(request, "user", None)
 
@@ -275,8 +280,7 @@ def record_audit_event(
             if correlation_id is not None
             else None
         ),
-        # An event-specific source leaves the request's default intact.
-        source=source_override if source_override is not None else request_source,
+        source=source or AuditEventSource.API,
         ip_address=ip_address,
         user_agent=user_agent,
         summary=_truncate_text(summary, limit=MAX_SUMMARY_LENGTH),
@@ -284,3 +288,16 @@ def record_audit_event(
         changes_json=redact_metadata(changes or {}),
         metadata_json=redact_metadata(metadata or {}),
     )
+
+
+def record_audit_event_best_effort(*, log_extra: dict[str, Any] | None = None, **event) -> AuditEvent | None:
+    """Record an event whose loss must not undo the work it reports.
+
+    The savepoint keeps a database error from rolling back a surrounding transaction.
+    """
+    try:
+        with transaction.atomic():
+            return record_audit_event(**event)
+    except Exception:
+        logger.exception(Event.AUDIT_FAILED, extra=log_extra)
+        return None
