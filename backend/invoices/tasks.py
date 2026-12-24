@@ -4,6 +4,7 @@ from billiard.exceptions import SoftTimeLimitExceeded
 from celery import shared_task
 from django.core.mail import EmailMessage
 from django.utils import timezone as djtimezone
+from config.job_alerts import mark_job_failed
 from config.logging import Event
 from config.safe_format import render_with_fallback
 from audit.models import AuditActionCategory, AuditEventSource, AuditEventStatus
@@ -248,6 +249,7 @@ def send_invoice_email_task(self, invoice_id: str, recipient_email: str = None):
         # an operator can bring the invoice status in line by hand (the
         # existing "Mark sent" action), same as if this task had never run.
         logger.exception(Event.DELIVERY_FAILED, extra=log_fields)
+        mark_job_failed()
         try:
             record_audit_event(
                 action_category=AuditActionCategory.INVOICE,
@@ -316,7 +318,8 @@ def _render_pdfs(invoices) -> int:
                 period_contexts[key] = build_invoice_pdf_period_context(invoice)
             except SoftTimeLimitExceeded:
                 raise
-            except Exception:
+            except Exception as exc:
+                mark_job_failed(exc)
                 failed += 1
                 failed_periods.add(key)
                 set_pdf_status(invoice, pdf_state, InvoicePdfStatus.FAILED)
@@ -332,7 +335,8 @@ def _render_pdfs(invoices) -> int:
                 invoice, {**pdf_state, "pdf_status": InvoicePdfStatus.PENDING}, InvoicePdfStatus.NONE,
             )
             logger.debug(Event.PDF_SUPERSEDED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
-        except Exception:
+        except Exception as exc:
+            mark_job_failed(exc)
             failed += 1
             set_pdf_status(invoice, pdf_state, InvoicePdfStatus.FAILED)
             logger.exception(Event.PDF_FAILED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
@@ -424,8 +428,9 @@ def generate_credit_pdf_task(self, credit_id: str):
         return
     except SoftTimeLimitExceeded:
         raise
-    except Exception:
+    except Exception as exc:
         logger.exception(Event.CREDIT_FAILED, extra={"credit_id": credit_id, "zev_id": credit.zev_id})
+        mark_job_failed(exc)
         Credit.objects.filter(pk=credit.pk).update(pdf_status=InvoicePdfStatus.FAILED)
         record_audit_event(
             action_category=AuditActionCategory.INVOICE,

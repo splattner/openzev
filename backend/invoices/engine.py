@@ -46,6 +46,7 @@ from allocation.validity import (
     wall_clock,
 )
 from allocation.windows import AssignmentWindows
+from config.job_alerts import mark_job_failed
 from config.logging import Event
 from zev.locks import lock_billing_inputs, lock_participant_links, lock_zev_key_share
 from zev.models import AllocationMode, Zev, Participant, MeteringPoint, MeteringPointAssignment, VatMode
@@ -1825,6 +1826,7 @@ def generate_invoices_for_zev(zev: Zev, period_start: date, period_end: date) ->
         raise
     except Exception as exc:
         logger.exception(Event.INVOICE_FAILED, extra={"zev_id": zev.pk})
+        mark_job_failed(exc)
         failures = [{
             "participant_id": str(participant.id),
             "participant_name": participant.full_name,
@@ -1846,6 +1848,7 @@ def generate_invoices_for_zev(zev: Zev, period_start: date, period_end: date) ->
             raise
         except Exception as exc:
             logger.exception(Event.INVOICE_FAILED, extra={"zev_id": zev.pk})
+            mark_job_failed(exc)
             failure = {
                 "participant_id": str(participant.id),
                 "participant_name": participant.full_name,

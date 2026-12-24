@@ -112,6 +112,7 @@ Fill in every value. The examples below assume the instance is reached at
 | `CORS_ALLOWED_ORIGINS` | *(empty)* | Leave empty: nginx serves the UI and the API from the same origin |
 | `FRONTEND_URL` | `https://zev.example.ch` | Used for links in emails and for redirects |
 | `EMAIL_HOST`, `EMAIL_PORT`, `EMAIL_USE_TLS`, `EMAIL_HOST_USER`, `EMAIL_HOST_PASSWORD`, `DEFAULT_FROM_EMAIL` | your SMTP account | Needed for invitations, password resets and invoice emails — see [Email Configuration](10-email-configuration.md) |
+| `JOB_FAILURE_ALERT_EMAIL` | *(empty)* | Optional [critical job alerts](10-email-configuration.md#operator-alerts) to one operator mailbox |
 | `WEBAUTHN_RP_ID` | `zev.example.ch` | Bare domain for passkeys; changing it later invalidates every registered passkey |
 | `WEBAUTHN_ORIGIN` | `https://zev.example.ch` | Full origin for passkeys |
 | `MFA_ENCRYPTION_KEYS` | *(generated, see below)* | Encrypts two-factor secrets; without it nobody can enrol an authenticator app |

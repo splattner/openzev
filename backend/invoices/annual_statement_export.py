@@ -98,6 +98,10 @@ class AnnualStatementExportError(Exception):
     """The export cannot be produced; ``message`` is safe to show to users."""
 
 
+class AnnualStatementRenderError(AnnualStatementExportError):
+    """Shared calculation failed or no eligible statement could be rendered."""
+
+
 def _eligible_participants(zev, year: int):
     """Participants active at any point during ``year``, in display order."""
     return list(
@@ -145,7 +149,7 @@ def build_annual_statements_zip(zev, year: int) -> tuple[bytes, list[str], list[
             "Annual-statement export shared-data calculation failed for ZEV %s and year %s",
             zev.id, year,
         )
-        raise AnnualStatementExportError("Could not generate annual statements.") from None
+        raise AnnualStatementRenderError("Could not generate annual statements.") from None
 
     buf = io.BytesIO()
     generated = []
@@ -188,7 +192,7 @@ def build_annual_statements_zip(zev, year: int) -> tuple[bytes, list[str], list[
             )
 
     if not generated:
-        raise AnnualStatementExportError("Could not generate annual statements.")
+        raise AnnualStatementRenderError("Could not generate annual statements.")
 
     return (
         buf.getvalue(),

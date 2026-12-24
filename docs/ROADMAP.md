@@ -235,7 +235,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | ZEV-level contract notes for contract PDF | `shipped` | — | — |
 | System health dashboard (database, Celery workers and queue depth, email, MFA, backups, and energy data) | `shipped` | — | Point-in-time infrastructure snapshot. [admin guide](user-guide/14-admin-console.md#system-health), [spec](specs/2026-03-admin-governance-and-settings.md) |
 | Platform-wide scheduled job status and retry history | `idea` | `medium` | Backup schedules and runs already have a dedicated UI. |
-| Admin notification for critical errors (email/webhook on job failure) | `idea` | `low` | Proactive alerting without polling UI |
+| Admin notification for critical errors (email on job failure) | `shipped` | — | [Opt-in operator alerts](specs/2026-09-observability-logging-and-metrics.md#61-critical-job-alerts) |
 | Multi-country tax engines (beyond Swiss model) | `deferred` | — | Requires significant billing engine redesign |
 
 ---

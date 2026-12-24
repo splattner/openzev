@@ -20,6 +20,7 @@ from django.utils import timezone
 from audit.models import AuditActionCategory, AuditEventSource
 from audit.services import record_audit_event
 
+from config.job_alerts import mark_job_failed
 from config.logging import Event
 from .models import (
     BackupDestination,
@@ -149,10 +150,12 @@ def _fail_stalled(now, report) -> None:
                     logger.warning(Event.JOB_STALLED, extra={"job_id": job.pk})
     dead_claims = BackupJob.objects.filter(verify_started_at__lt=running_cutoff)
     if not report["dry_run"]:
-        dead_claims.update(
+        failed_checks = dead_claims.update(
             verify_started_at=None, verification_ok=False, verified_at=now,
             verification_message="The check did not finish: the worker stopped before it could report.",
         )
+        if failed_checks or report["stalled"]:
+            mark_job_failed(job="backups.tasks.sweep_backup_artifacts")
 
 
 def sweep(*, steps=STEPS, dry_run: bool = False, source: str = AuditEventSource.CELERY) -> dict:
@@ -187,6 +190,8 @@ def sweep(*, steps=STEPS, dry_run: bool = False, source: str = AuditEventSource.
                 report["errors"] += 1
                 logger.exception(Event.BACKUP_SWEEP_FAILED, extra={"job_id": job.pk})
 
+    if report["errors"]:
+        mark_job_failed(job="backups.tasks.sweep_backup_artifacts")
     if "stalled" in steps:
         _fail_stalled(now, report)
     return report

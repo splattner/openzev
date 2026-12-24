@@ -16,6 +16,7 @@ from django.utils import timezone as djtimezone
 
 from audit.models import AuditEventSource, AuditEventStatus
 from audit.services import record_audit_event
+from config.job_alerts import mark_job_failed
 from config.logging import Event
 from .exporters import EXPORT_DEFINITIONS, ExportNotPossibleError, render_export
 from .models import ExportJob, ExportJobStatus, ExportType
@@ -250,6 +251,7 @@ def delete_expired_files(jobs, now) -> int:
             job.result_file.delete(save=False)
         except Exception:  # noqa: BLE001
             logger.exception(Event.EXPORT_CLEANUP_FAILED, extra={"job_id": job.pk, "zev_id": job.zev_id})
+            mark_job_failed(job="exports.tasks.sweep_export_jobs")
             continue
         # Guarded update: only clear a name that still points at this file.
         ExportJob.objects.filter(pk=job.pk, result_file=file_name).update(result_file="")
@@ -303,6 +305,8 @@ def sweep_export_jobs_impl() -> dict:
         )
         stale_failed += 1
 
+    if stale_failed:
+        mark_job_failed(job="exports.tasks.sweep_export_jobs")
     return {"files_deleted": files_deleted, "stale_failed": stale_failed}
 
 

@@ -410,6 +410,7 @@ EMAIL_TIMEOUT = env.int("EMAIL_TIMEOUT", default=20)
 EMAIL_HOST_USER = env("EMAIL_HOST_USER", default="")
 EMAIL_HOST_PASSWORD = env("EMAIL_HOST_PASSWORD", default="")
 DEFAULT_FROM_EMAIL = env("DEFAULT_FROM_EMAIL", default="openzev@example.com")
+JOB_FAILURE_ALERT_EMAIL = env("JOB_FAILURE_ALERT_EMAIL", default="").strip(" \t")
 FRONTEND_URL = env("FRONTEND_URL", default="http://localhost:5173")
 
 # ── Cache ─────────────────────────────────────────────────────────────────────

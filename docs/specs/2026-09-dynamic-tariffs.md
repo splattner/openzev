@@ -335,6 +335,9 @@ transaction (such as import) rolls the whole operation back.
 
 `BilledPriceChanged` identifies protected replacements;
 `PriceIntervalConflict` identifies ambiguous/incomplete interval replacements.
+Across fetch windows, `refresh_source` preserves `BilledPriceChanged` only
+when every failure protects a billed price. Other refusals raise
+`PriceSeriesConflict` and can trigger an [operator alert](2026-09-observability-logging-and-metrics.md#61-critical-job-alerts).
 Refusals mark the source failed and are not retried by Celery. See the
 [user-guide recovery procedure](../user-guide/07-tariff-configuration.md#recovering-a-refused-price-series).
 Migration 0014 refuses invalid or overlapping existing intervals and names the

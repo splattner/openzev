@@ -504,6 +504,9 @@ platform-wide scope.
   `status: "unknown"`, never a 500, mirroring the readiness cockpit's
   soft-gating philosophy.
 
+[Operator alerts](2026-09-observability-logging-and-metrics.md#61-critical-job-alerts)
+are configured outside AppSettings and the health response.
+
 ### 9.4 AdminSystemSettingsPage
 
 **File:** `frontend/src/pages/AdminSystemSettingsPage.tsx`

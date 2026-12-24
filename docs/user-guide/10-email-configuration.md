@@ -61,6 +61,17 @@ The development stack uses the console backend. Read messages in the
 backend and worker logs with `docker compose -f docker-compose.dev.yml logs backend worker`.
 Keep SMTP credentials out of the tracked example file.
 
+### Operator alerts
+
+Set `JOB_FAILURE_ALERT_EMAIL=operations@example.org` on every worker, using one
+mailbox restricted to installation operators. Leave it empty to disable
+[critical job alerts](14-admin-console.md#critical-job-alerts) (the default).
+Recreate all workers after changes. Check their startup logs for a warning if
+the setting is malformed or contains multiple addresses.
+Use the same Valkey cache database and key prefix on every worker for duplicate
+suppression. Alerts use the mail backend above and fixed text independent of
+community templates.
+
 ## Email Templates
 
 Managers customize invoice emails under **ZEV Settings → Documents & emails**.
