@@ -12,7 +12,7 @@ from typing import Any
 
 from allocation.errors import OverlappingAssignmentWindowsError
 from allocation.validity import DateWindow, civil_date
-from zev.models import MeteringPointAssignment
+from zev.models import AllocationMode, MeteringPointAssignment
 
 
 @dataclass(frozen=True)
@@ -86,6 +86,17 @@ class AssignmentWindows:
             assignment.holder_id
             for mp_windows in self._windows.values()
             for _window, assignment in mp_windows
+        }
+
+    def metering_points_of(self, participant_ids) -> set:
+        """The meters whose readings can count for ``participant_ids``: those they hold and every community meter."""
+        return {
+            mp_id
+            for mp_id, mp_windows in self._windows.items()
+            if any(
+                assignment.allocation_mode == AllocationMode.COMMUNITY or assignment.holder_id in participant_ids
+                for _window, assignment in mp_windows
+            )
         }
 
     def _assignment_on(self, metering_point_id, day: date) -> AssignmentResolution | None:
