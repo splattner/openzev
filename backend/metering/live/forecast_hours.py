@@ -12,7 +12,6 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import Iterable
 
 TENTH = Decimal("0.1")
-HOUR = timedelta(hours=1)
 
 
 @dataclass(frozen=True)

@@ -19,7 +19,7 @@ from metering.supplementary.testing import (
     enable_feature,
 )
 from testing import factories
-from zev.models import AllocationMode, MeteringPointType
+from zev.models import AllocationMode, MeteringPointType, PartyKind
 
 
 class FakeSolarManager:
@@ -65,6 +65,13 @@ class CreatePushSourceTests(SupplementaryApiTestCase):
 
         detail = client_for(self.holder_user).get(f"{SOURCES_URL}{body['id']}/").json()
         self.assertNotIn("push_token", detail)
+
+    def test_an_organisation_is_named_by_its_own_name(self):
+        self.holder.kind = PartyKind.ORGANISATION
+        self.holder.organisation_name = "Soleil SA"
+        self.holder.save(update_fields=["kind", "organisation_name"])
+
+        self.assertEqual(self.create_push_source().json()["participant_name"], "Soleil SA")
 
     def test_consent_is_required(self):
         response = self.create_push_source(consent=False)

@@ -931,10 +931,10 @@ ciphertext and the key never does, the manifest records key fingerprints only) a
 `IntegrationKeyWarningTests` (5). `backups/fixtures.build_world` now includes a flagged meter
 with a source and two readings, so every existing backup and restore round trip covers them.
 
-### Backend — sources, push and CSV (71 tests)
+### Backend — sources, push and CSV (74 tests)
 
-**`metering/test_supplementary_api.py`** (42): `FeatureFlagTests` (1: everything is `404` while
-the flag is off), `CreatePushSourceTests` (13: holder creates and gets the token once; consent
+**`metering/test_supplementary_api.py`** (43): `FeatureFlagTests` (1: everything is `404` while
+the flag is off), `CreatePushSourceTests` (14: holder creates and gets the token once; an organisation is named by its own name; consent
 required; unflagged meter refused; one source per meter; a manager gets `403`; a participant who
 does not hold it gets `400`; a community holder `403`; a stranger cannot even name the meter; an
 admin creates on behalf of the holder and must name one who holds it; a push source takes no id or
@@ -952,12 +952,13 @@ rejects a backwards range; delete cascades; rotate is owner-only; a disabled ZEV
 replacing the key verifies it, resets the status and is audited; a new Solar Manager id needs the
 key again) and `ClearingTheFlagTests` (1).
 
-**`metering/test_supplementary_ingest.py`** (29): `PushIngestTests` (12: stored and coverage
+**`metering/test_supplementary_ingest.py`** (31): `PushIngestTests` (12: stored and coverage
 advanced; redelivery updates; coverage never shrinks; four-decimal rounding; offsets to UTC;
 eleven kinds of bad row rejected individually with their reasons; row limit; empty or malformed
 body; tenancy clipping with the dropped count; community holders drop everything; `MeterReading`
-untouched; no per-push audit), `PushAuthenticationTests` (9: no token `401`; wrong secret, prefix
-and garbage are one message; rotation takes effect at once; disabled `403`; disconnected `401`; a
+untouched; no per-push audit), `PushAuthenticationTests` (11: no token `401`; wrong secret, prefix
+and garbage are one message; rotation takes effect at once; first use is recorded once per window; disabled `403`; a disabled ZEV
+accepts nothing; disconnected `401`; a
 user session and a push token each cannot use the other's endpoints; flag off `404`; per-token
 throttle) and `CsvImportTests` (8: valid and audited; semicolons, BOM and decimal commas;
 `dry_run`; all-or-nothing; missing columns, empty and too many rows; not UTF-8; owner or admin

@@ -151,7 +151,7 @@ export function MyEnergyView({ interval, period, onPeriodChange, periodReady }: 
 
     return (
         <>
-            <LiveEnergyView zevId={selectedZevId || undefined} points={false} />
+            <LiveEnergyView zevId={selectedZevId || undefined} />
 
             {hasViews && isZevScope && (
                 // The picker decides what the views below show, so it comes first (UI patterns §10.3 rule 2). It stays on every

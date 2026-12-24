@@ -7,7 +7,6 @@ nothing here is read by billing (ADR 0044).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from datetime import datetime, timedelta
 from decimal import Decimal
 
@@ -58,13 +57,6 @@ def store_hours(source: SupplementarySource, hours: list[ForecastHour], now: dat
 
 
 # ---- reading ----
-
-
-@dataclass(frozen=True)
-class PlantForecast:
-    point: MeteringPoint
-    hours: list[ForecastHour]
-    fetched_at: datetime | None
 
 
 def _hours_of(points) -> list[ForecastHour]:

@@ -1,6 +1,6 @@
-import { act, createElement } from 'react'
+import { act, createElement, Fragment } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { LiveEnergyView } from '../src/features/live/LiveEnergyView'
+import { LiveEnergyView, LivePointsView } from '../src/features/live/LiveEnergyView'
 import type { LiveSnapshot } from '../src/types/api'
 import { renderWithProviders } from './helpers/render'
 
@@ -43,7 +43,9 @@ const snapshot = (liveSources: number, overrides: Partial<LiveSnapshot> = {}): L
 } as LiveSnapshot)
 
 async function render() {
-    const rendered = await renderWithProviders(createElement(LiveEnergyView, { zevId: 'z1' }), cleanups)
+    const rendered = await renderWithProviders(createElement(Fragment, null,
+        createElement(LiveEnergyView, { zevId: 'z1' }),
+        createElement(LivePointsView, { zevId: 'z1' })), cleanups)
     // The flag, then the snapshot, then the curve: let each query settle.
     for (let tick = 0; tick < 4; tick += 1) await act(async () => { await new Promise((resolve) => setTimeout(resolve, 10)) })
     return rendered
