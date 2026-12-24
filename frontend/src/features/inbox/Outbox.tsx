@@ -62,11 +62,8 @@ export function Outbox() {
     enabled: !!selectedZevId,
   })
   // Waits for the selection like the documents query: a fetch under the empty key was repeated under the selected one.
-  const participantsQuery = useQuery({ queryKey: queryKeys.zev.participants(selectedZevId ?? undefined), queryFn: fetchParticipants, enabled: !!selectedZevId })
-  const participants = useMemo(
-    () => (participantsQuery.data ?? []).filter((participant) => participant.zev === selectedZevId),
-    [participantsQuery.data, selectedZevId],
-  )
+  const participantsQuery = useQuery({ queryKey: queryKeys.zev.participants(selectedZevId ?? undefined), queryFn: () => fetchParticipants(selectedZevId), enabled: !!selectedZevId })
+  const participants = useMemo(() => participantsQuery.data ?? [], [participantsQuery.data])
   const today = todayBusinessIso()
   const current = participants.filter((participant) => !participant.anonymized_at && (!participant.valid_to || participant.valid_to >= today))
   const byId = useMemo(() => new Map(participants.map((participant) => [participant.id, participant])), [participants])

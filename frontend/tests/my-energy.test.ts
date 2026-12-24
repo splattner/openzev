@@ -216,7 +216,6 @@ beforeEach(() => {
         { id: 'p-me', zev: 'z1', display_name: 'Me', valid_to: null },
         { id: 'p-other', zev: 'z1', display_name: 'Other', valid_to: null },
         { id: 'p-gone', zev: 'z1', display_name: 'Gone', valid_to: '2020-01-01' },
-        { id: 'p-else', zev: 'z2', display_name: 'Elsewhere', valid_to: null },
     ])
 })
 

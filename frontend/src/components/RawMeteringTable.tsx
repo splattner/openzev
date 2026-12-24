@@ -745,8 +745,8 @@ export function RawMeteringTable({
     // actual holder (#652) — not shown anywhere else in this table.
     // Holder-dependent flags require assignment access, cached data included.
     const assignmentsQuery = useQuery({
-        queryKey: queryKeys.metering.pointAssignments(meteringPointId),
-        queryFn: () => fetchMeteringPointAssignments(meteringPointId),
+        queryKey: queryKeys.metering.pointAssignments({ metering_point: meteringPointId }),
+        queryFn: () => fetchMeteringPointAssignments({ metering_point: meteringPointId }),
         enabled: !!meteringPointId && canReadAssignments,
     })
     const assignments = canReadAssignments ? assignmentsQuery.data ?? [] : []

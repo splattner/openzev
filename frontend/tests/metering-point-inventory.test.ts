@@ -185,9 +185,8 @@ describe('metering point inventory actions', () => {
             client.setQueryData(queryKeys.zev.participants('42'), [
                 { id: 'p1', zev: '42', first_name: 'Ann', last_name: 'Previous' },
                 { id: 'p2', zev: '42', first_name: 'René', last_name: 'Zürich' },
-                { id: 'p3', zev: '43', first_name: 'Other', last_name: 'Community' },
             ])
-            client.setQueryData(queryKeys.metering.pointAssignments(), [
+            client.setQueryData(queryKeys.metering.pointAssignments({ zev_id: '42' }), [
                 previous,
                 { ...previous, id: 'a2', participant: 'p2', allocation_mode: 'community', valid_from: today, valid_to: today },
                 { ...previous, id: 'a3', metering_point: 'two', valid_from: '2999-01-01', valid_to: null },
@@ -221,7 +220,7 @@ describe('metering point inventory actions', () => {
             client.setQueryData(queryKeys.zev.participants('42'), [
                 { id: 'org', zev: '42', kind: 'organisation', organisation_name: 'Müller AG', first_name: '', last_name: '' },
             ])
-            client.setQueryData(queryKeys.metering.pointAssignments(), [
+            client.setQueryData(queryKeys.metering.pointAssignments({ zev_id: '42' }), [
                 { id: 'a', metering_point: 'one', participant: 'org', valid_from: '2000-01-01', valid_to: null, allocation_mode: 'personal' },
             ])
         })
@@ -269,14 +268,13 @@ describe('metering point inventory actions', () => {
 
     it('withholds export for unresolved holder names or unavailable date settings', async () => {
         act(() => {
-            client.setQueryData(queryKeys.zev.participants('42'), [{ id: 'p', zev: '43', first_name: 'Wrong', last_name: 'Community' }])
-            client.setQueryData(queryKeys.metering.pointAssignments(), [
+            client.setQueryData(queryKeys.zev.participants('42'), [])
+            client.setQueryData(queryKeys.metering.pointAssignments({ zev_id: '42' }), [
                 { id: 'a', metering_point: 'one', participant: 'p', valid_from: '2000-01-01', valid_to: null },
             ])
         })
         await waitForCondition(() => state.actions!.inventoryExport?.status === 'unavailable', 'unresolved holder')
         expect(button('export')!.disabled).toBe(true)
-        expect(container.textContent).not.toContain('Wrong Community')
         act(() => state.actions!.setSearchTerm('A-2'))
         expect(button('export')!.disabled).toBe(false)
         state.settingsError = true

@@ -255,7 +255,7 @@ export function useMeteringPointActions({
 
     const participantsQuery = useQuery({
         queryKey: queryKeys.zev.participants(selectedZevId || undefined),
-        queryFn: fetchParticipants,
+        queryFn: () => fetchParticipants(selectedZevId || ''),
         enabled: isManagedScope && !!selectedZevId,
     })
     // The building select and filter only exist for a ZEV with several (#890).
@@ -352,8 +352,8 @@ export function useMeteringPointActions({
         enabled: !isManagedScope || !!selectedZevId,
     })
     const assignmentsQuery = useQuery({
-        queryKey: queryKeys.metering.pointAssignments(),
-        queryFn: () => fetchMeteringPointAssignments(),
+        queryKey: queryKeys.metering.pointAssignments({ zev_id: selectedZevId || '' }),
+        queryFn: () => fetchMeteringPointAssignments({ zev_id: selectedZevId || '' }),
         enabled: isManagedScope && !!selectedZevId,
     })
     const assignmentsAvailable = assignmentsQuery.data !== undefined
@@ -428,6 +428,17 @@ export function useMeteringPointActions({
         },
     })
 
+    function refreshAfterAssignmentWrite(zevId: string | null) {
+        // The community's list and the one of the metering point's own page.
+        void queryClient.invalidateQueries({ queryKey: queryKeys.metering.pointAssignmentsRoot })
+        void queryClient.invalidateQueries({ queryKey: queryKeys.metering.points(zevId || undefined) })
+        // Participants derive has_metering_point_assignment / metering_points
+        // from these rows, so their readiness state changes too.
+        void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(zevId || undefined) })
+        // The map lists each building's current participants.
+        void queryClient.invalidateQueries({ queryKey: queryKeys.zev.buildings(zevId || '') })
+    }
+
     const saveAssignMutation = useMutation({
         mutationFn: ({ id, payload, scope: submittingScope }: { id?: string; payload: MeteringPointAssignmentInput; scope: typeof scope }) => {
             requireWriteAccess(submittingScope)
@@ -436,13 +447,7 @@ export function useMeteringPointActions({
         onMutate: (variables) => ({ selectedZevId: variables.scope.selectedZevId, scope: variables.scope }),
         onSuccess: (_, variables, submittedScope) => {
             if (!ownsCurrentSession(submittedScope)) return
-            void queryClient.invalidateQueries({ queryKey: queryKeys.metering.pointAssignments() })
-            void queryClient.invalidateQueries({ queryKey: queryKeys.metering.points(submittedScope.selectedZevId || undefined) })
-            // Participants derive has_metering_point_assignment / metering_points
-            // from these rows, so their readiness state changes too.
-            void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(submittedScope.selectedZevId || undefined) })
-            // The map lists each building's current participants.
-            void queryClient.invalidateQueries({ queryKey: queryKeys.zev.buildings(submittedScope.selectedZevId || '') })
+            refreshAfterAssignmentWrite(submittedScope.selectedZevId)
             if (!isCurrent(submittedScope.scope)) return
             closeAssignModal()
             pushToast(
@@ -465,11 +470,7 @@ export function useMeteringPointActions({
         onMutate: (variables) => ({ selectedZevId: variables.scope.selectedZevId, scope: variables.scope }),
         onSuccess: (_, _variables, submittedScope) => {
             if (!ownsCurrentSession(submittedScope)) return
-            void queryClient.invalidateQueries({ queryKey: queryKeys.metering.pointAssignments() })
-            void queryClient.invalidateQueries({ queryKey: queryKeys.metering.points(submittedScope.selectedZevId || undefined) })
-            void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(submittedScope.selectedZevId || undefined) })
-            // The map lists each building's current participants.
-            void queryClient.invalidateQueries({ queryKey: queryKeys.zev.buildings(submittedScope.selectedZevId || '') })
+            refreshAfterAssignmentWrite(submittedScope.selectedZevId)
             if (!isCurrent(submittedScope.scope)) return
             pushToast(t('pages.meteringPoints.messages.assignmentRemoved'), 'success')
         },
@@ -696,19 +697,12 @@ export function useMeteringPointActions({
     const participantNameById = useMemo(
         () =>
             new Map(
-                (participantsQuery.data ?? [])
-                    .filter(p => p.zev === selectedZevId)
-                    .map(p => [p.id, formatParticipantName(p).trim()]),
+                (participantsQuery.data ?? []).map(p => [p.id, formatParticipantName(p).trim()]),
             ),
-        [participantsQuery.data, selectedZevId],
+        [participantsQuery.data],
     )
 
-    const assignParticipants = useMemo(() => {
-        if (!selectedMpId) return participantsQuery.data ?? []
-        const mp = meteringPointsQuery.data?.find((m) => m.id === selectedMpId)
-        if (!mp) return participantsQuery.data ?? []
-        return (participantsQuery.data ?? []).filter((p) => p.zev === mp.zev)
-    }, [selectedMpId, meteringPointsQuery.data, participantsQuery.data])
+    const assignParticipants = participantsQuery.data ?? []
 
     const qualityByMeteringPoint = useMemo(() => {
         const map = new Map<string, MeteringPointDataQuality>()

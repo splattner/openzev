@@ -1,3 +1,4 @@
+import type { AssignmentFilter } from './zev'
 import type { InvoiceListFilters, SavingsParams, SavingsRange } from '../../types/api'
 
 export const queryKeys = {
@@ -121,7 +122,7 @@ export const queryKeys = {
     savings: (userId: number, params: SavingsParams) => ['metering', 'savings', userId, params] as const,
     points: (zevId?: string) => ['metering', 'points', zevId ?? 'all'] as const,
     pointAssignmentsRoot: ['metering', 'point-assignments'] as const,
-    pointAssignments: (meteringPointId?: string) => [...queryKeys.metering.pointAssignmentsRoot, meteringPointId ?? 'all'] as const,
+    pointAssignments: (filter: AssignmentFilter) => [...queryKeys.metering.pointAssignmentsRoot, filter] as const,
     importLogs: () => ['metering', 'import-logs'] as const,
     importLog: (id: string) => ['metering', 'import-log', id] as const,
     chartData: (meteringPointId: string, dateFrom: string, dateTo: string, bucket: 'day' | 'hour' | 'month') =>

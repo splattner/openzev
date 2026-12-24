@@ -18,7 +18,7 @@ export function invalidateParticipantWrite(queryClient: QueryClient, zevId: stri
         prefixes.push(queryKeys.auth.users(), metering.supplementarySources(), queryKeys.admin.auditEvents())
     }
     if (deleted || anonymized) {
-        // Assignment editability and source status can change. Assignment keys have no community segment.
+        // Assignment editability and source status can change. The assignment keys of single meters name no community.
         prefixes.push(
             metering.points(zevId), metering.points(), metering.pointAssignmentsRoot,
             charges.listsForZev(zevId), charges.listsForZev('all'), inbox.list('mine'),

@@ -672,7 +672,7 @@ These pages define the current management-page reference set.
 
 - File: `frontend/src/pages/MeteringPointsPage.tsx`
 - Route: `/metering/points` (`/metering-points` stays as alias)
-- Query keys: `queryKeys.zev.participants(selectedZevId)`, `queryKeys.metering.points(selectedZevId)`, `queryKeys.metering.pointAssignments()` and `queryKeys.metering.qualityStatus(...)`.
+- Query keys: `queryKeys.zev.participants(selectedZevId)`, `queryKeys.metering.points(selectedZevId)`, `queryKeys.metering.pointAssignments({ zev_id: selectedZevId })` and `queryKeys.metering.qualityStatus(...)`.
 - Pattern: `ScopeGuard` mounts the query-owning view. `PageState` handles initial
   loading and errors. Cached list failures show a warning. The toolbar filters
   a table of meters with inline readings. A single earlier assignment stays

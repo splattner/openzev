@@ -80,8 +80,8 @@ export async function purgeZev(id: string, confirmName: string): Promise<ZevPurg
   return data
 }
 
-export async function fetchParticipants(): Promise<Participant[]> {
-  return fetchAllPages<Participant>('/zev/participants/')
+export async function fetchParticipants(zevId: string): Promise<Participant[]> {
+  return fetchAllPages<Participant>('/zev/participants/', { zev_id: zevId })
 }
 
 export async function fetchParticipantHistory(zevId: string, id: string, signal: AbortSignal): Promise<ParticipantHistory> {
@@ -228,9 +228,11 @@ export async function deleteMeteringPointReadings(
   return data
 }
 
-export async function fetchMeteringPointAssignments(meteringPointId?: string): Promise<MeteringPointAssignment[]> {
-  const params = meteringPointId ? { metering_point: meteringPointId } : {}
-  return fetchAllPages<MeteringPointAssignment>('/zev/metering-point-assignments/', params)
+/** One metering point, or a whole community. */
+export type AssignmentFilter = { metering_point: string } | { zev_id: string }
+
+export async function fetchMeteringPointAssignments(filter: AssignmentFilter): Promise<MeteringPointAssignment[]> {
+  return fetchAllPages<MeteringPointAssignment>('/zev/metering-point-assignments/', filter)
 }
 
 export async function createMeteringPointAssignment(payload: MeteringPointAssignmentInput): Promise<MeteringPointAssignment> {
