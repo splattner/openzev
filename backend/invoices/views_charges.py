@@ -2,10 +2,8 @@
 from decimal import Decimal
 
 from django.db.models import Q
-from django.utils.dateparse import parse_date
 from rest_framework import status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 
@@ -13,7 +11,7 @@ from accounts.permissions import HasZevAccess
 from audit.mixins import AuditedCreateDestroyMixin, AuditedUpdateMixin
 from audit.models import AuditActionCategory, AuditEventStatus
 from audit.services import record_audit_event
-from config.query_params import parse_optional_uuid
+from config.query_params import parse_optional_date, parse_optional_uuid
 from zev.scoping import ZevScopedQuerySetMixin
 
 from . import charges as charge_rules
@@ -59,12 +57,9 @@ class ChargeViewSet(AuditedCreateDestroyMixin, AuditedUpdateMixin, ZevScopedQuer
             return queryset
         params = self.request.query_params
         for name, lookup in (("period_start", "charge_date__gte"), ("period_end", "charge_date__lte")):
-            raw = params.get(name)
-            if raw:
-                parsed = parse_date(raw)
-                if parsed is None:
-                    raise ValidationError({name: ["Must be an ISO date (YYYY-MM-DD)."]})
-                queryset = queryset.filter(**{lookup: parsed})
+            day = parse_optional_date(params.get(name), name)
+            if day is not None:
+                queryset = queryset.filter(**{lookup: day})
         participant = parse_optional_uuid(params.get("participant"), "participant")
         if participant is not None:
             queryset = queryset.filter(
