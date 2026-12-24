@@ -568,11 +568,15 @@ is a named rejection before any observation write:
    Unknown `ValidatedMeteredData_*` versions → `unsupported_schema_version`.
    Ignore the filename, `xsi:schemaLocation`, header version and dates for
    selection. The filename suffix only selects gzip decompression.
-3. Reject `Status=1` as `cancellation_rejected` before validation. Compile
+3. Reject `Status=1` as `cancellation_rejected` before validation. Use
    only the selected [offline bundle](../../backend/metering/importers/sdat_xsd/README.md).
    Decode local file URIs for lookup within that edition and map the three exact
-   eCH URLs locally for 2p0. Never fetch or try another schema. Cache only
-   successful compilations and isolate validation diagnostics per delivery.
+   eCH URLs locally for 2p0. Never fetch or try another schema. Compile both
+   editions when the module is imported, before the server starts any thread:
+   lxml's document loader is process-wide, so other threads can break a
+   compilation. Log a failed preload and retry it on that edition's next
+   import. Cache only successful compilations and isolate validation
+   diagnostics per delivery.
    Return `validation_unavailable` on infrastructure failures and
    `schema_invalid` for invalid instances.
 4. Header: `DocumentType` must be exactly E66 (`unsupported_document_type`
@@ -2196,7 +2200,7 @@ rollback after promotion deletions and invoice-impact creation.
 | `SdatchImportTests.test_cancellation_is_rejected` | §4.2: older/equal/newer cancellations with listed data or header-only scope preserve all billable and held row fields; a replacement newer than the seed but older than the rejected cancellation still imports |
 | `StrictHeaderTests.test_derived_e66_schema_permits_original_and_replace_but_not_cancellation` | §4.2: the same self-authored message validates directly against both E66 schemas with Status 9/5 and fails with Status 1, independently of the importer's pre-check |
 | `OfficialCustomerAcceptanceTests` and `OfficialCustomer2p0AcceptanceTests` | §4.2: independent uploads, quality, timestamps, energy totals and provenance for both §1.4.4 examples |
-| `OfflineSchemaTests` (`metering/test_sdat_schema.py`) | §4.2: concurrent first use, diagnostics, isolated dependencies and directory names with URI special characters |
+| `OfflineSchemaTests` (`metering/test_sdat_schema.py`) | §4.2: preloading, concurrent validation, diagnostics, isolated dependencies and directory names with URI special characters |
 | `E66EditionTests` | §4.2: both editions’ ID limits, XML hardening, sender and sector checks, 2p0 XML/gzip, misleading or absent schema hints, quality and position mapping, 92/100 slots, cross-edition replay, conflict, replacement and promotion, invoice impact, schema unavailability and atomic rejection |
 
 ### Backend (`metering/test_generate_metering_data.py`)
