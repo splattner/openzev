@@ -37,6 +37,7 @@ from zev.models import (
     MeteringPoint,
     MeteringPointAssignment,
 )
+from zev.parties import participant_names
 from .coverage import ReadingDays, reading_days
 from .models import MeterReading
 
@@ -143,14 +144,6 @@ def net_metered_participant_ids(windows, readings_qs, flagged_mp_ids=None) -> se
         if resolution is not None and resolution.allocation_mode == AllocationMode.PERSONAL:
             participant_ids.add(str(resolution.holder_id))
     return participant_ids
-
-
-def _participant_names(participant_ids) -> dict[str, str]:
-    """``{participant_id: "First Last"}`` for the given participant ids."""
-    names = {}
-    for participant in Participant.objects.filter(id__in=participant_ids):
-        names[str(participant.id)] = f"{participant.first_name} {participant.last_name}".strip()
-    return names
 
 
 def _bucket_bounds(ts, trunc_fn) -> tuple[str, datetime]:
@@ -419,7 +412,7 @@ def owner_dashboard_summary(qs, trunc_fn, selected_participant_id):
 
     timeline, totals = _timeline_and_totals(ts_pivot)
 
-    names = _participant_names(participant_map)
+    names = participant_names(participant_map)
     for pid, item in participant_map.items():
         item["participant_name"] = names.get(pid, "")
 
@@ -632,7 +625,7 @@ def participant_dashboard_summary(zev_qs, trunc_fn, user, zev_ids):
         for _, item in sorted(timeline_map.items(), key=lambda entry: entry[0])
     ]
 
-    zev_names = _participant_names(participant_map)
+    zev_names = participant_names(participant_map)
     zev_participant_stats = sorted(
         [
             {

@@ -15,7 +15,7 @@ from django.utils import timezone
 from tariffs.models import TariffCategory
 from metering.models import MeterReading, ReadingDirection
 from testing.helpers import make_named_participant, create_managed_zev
-from zev.models import MeteringPoint, MeteringPointAssignment, MeteringPointType, Participant
+from zev.models import MeteringPoint, MeteringPointAssignment, MeteringPointType, Participant, PartyKind
 
 from .models import Invoice, InvoiceItem, InvoiceStatus
 from .pdf import (
@@ -1758,6 +1758,21 @@ class PeriodParticipantStatsTests(TestCase):
 
         assert by_name["Alice Muster"]["total_consumed_kwh"] == 4.0
         assert by_name["Bob Beispiel"]["total_consumed_kwh"] == 6.0
+
+    def test_an_organisation_goes_by_its_own_name(self):
+        """Not by its contact person, and not blank without one."""
+        self.participant = Participant.objects.create(
+            zev=self.zev, kind=PartyKind.ORGANISATION, organisation_name="Soleil SA",
+            first_name="Rita", last_name="Kontakt", valid_from=self.PERIOD_START)
+        metering_point = MeteringPoint.objects.create(
+            zev=self.zev, meter_type=MeteringPointType.CONSUMPTION)
+        MeteringPointAssignment.objects.create(
+            metering_point=metering_point, participant=self.participant, valid_from=self.PERIOD_START)
+        self._reading(metering_point, date(2026, 1, 5), "4")
+
+        _, stats = self._stats()
+
+        assert [s["participant_name"] for s in stats] == ["Soleil SA"]
 
     def test_readings_in_an_assignment_gap_appear_in_no_participants_stats(self):
         alice = make_named_participant(self.zev, "Alice Muster", self.PERIOD_START, date(2026, 1, 10))

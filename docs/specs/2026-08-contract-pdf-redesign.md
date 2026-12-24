@@ -91,8 +91,8 @@ view the ZEV (`zev.access.can_view`) and for the participant themselves
 (`participant.user == request.user`); a POST (issuing a version) requires
 `zev.access.can_manage` (403 otherwise; #761).
 Response is a streamed `application/pdf` attachment named
-`contract_{last_name}_{first_name}_v{version}.pdf` (versioned snapshot, see
-§13).
+`contract_{last_name}_{first_name}_v{version}.pdf`, or
+`contract_{organisation_name}_v{version}.pdf` (versioned snapshot, see §13).
 
 The read and the write are split across two methods:
 
@@ -813,7 +813,7 @@ The contract is no longer a throwaway render of mutable state:
   issues on first download and streams the snapshot afterwards; `GET` is a
   pure read of an already-issued snapshot (404 before the first issuance).
   Access follows the [disabled-ZEV rules](2026-03-community-and-access.md#45-write-scoping-zevscopedquerysetmixin).
-  The filename carries the version (`contract_{last}_{first}_v{n}.pdf`). A new
+  The filename carries the version (§3). A new
   issuance writes a `contract.issue` PARTICIPANT audit event; an unchanged
   re-download writes a `contract.download` event (with
   `reused_snapshot: true`), so every receipt of the signed document is

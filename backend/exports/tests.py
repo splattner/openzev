@@ -9,7 +9,7 @@ import uuid
 import zipfile
 from contextlib import ExitStack
 from dataclasses import replace
-from datetime import timedelta
+from datetime import date, timedelta
 from unittest import mock
 
 import pytest
@@ -23,7 +23,7 @@ from accounts.models import UserRole
 from audit.models import AuditEvent, AuditEventSource, AuditEventStatus
 from testing.helpers import authenticate as auth, make_user
 from zev import access
-from zev.models import ZevAccessGrant
+from zev.models import Participant, PartyKind, ZevAccessGrant
 
 from . import exporters
 from . import tasks as tasks_module
@@ -808,6 +808,40 @@ class AnnualStatementExportBuilderTests(ExportJobApiTestCase):
             manifest = archive.read("omitted.txt").decode()
             self.assertIn(str(failed_pk), manifest)
             self.assertIn(f"{participants[1].last_name}, {participants[1].first_name}", manifest)
+
+    def test_organisations_go_by_their_own_name(self):
+        company = Participant.objects.create(
+            zev=self.zev, kind=PartyKind.ORGANISATION, organisation_name="Soleil SA",
+            first_name="Rita", last_name="Kontakt", valid_from=date(2026, 1, 1),
+        )
+        bytes_, _, _ = self._build()
+        with zipfile.ZipFile(io.BytesIO(bytes_)) as archive:
+            self.assertIn("annual-statement-2026-Soleil_SA.pdf", archive.namelist())
+
+        def _generate(participant, *args, **kwargs):
+            if participant.pk == company.pk:
+                raise ValueError("render failed")
+            return b"PDF"
+
+        bytes_, _, _ = self._build(generate=_generate)
+        with zipfile.ZipFile(io.BytesIO(bytes_)) as archive:
+            self.assertIn(f"- {company.pk} (Soleil SA)", archive.read("omitted.txt").decode())
+
+    def test_names_that_differ_only_in_case_do_not_overwrite_each_other(self):
+        """Windows and macOS unpack both to the same file."""
+        companies = [
+            Participant.objects.create(
+                zev=self.zev, kind=PartyKind.ORGANISATION, organisation_name=name, valid_from=date(2026, 1, 1),
+            )
+            for name in ("Soleil SA", "SOLEIL SA")
+        ]
+        bytes_, _, _ = self._build()
+        with zipfile.ZipFile(io.BytesIO(bytes_)) as archive:
+            names = archive.namelist()
+
+        self.assertIn(f"annual-statement-2026-Soleil_SA-{companies[0].pk}.pdf", names)
+        self.assertIn(f"annual-statement-2026-SOLEIL_SA-{companies[1].pk}.pdf", names)
+        self.assertEqual(len({name.casefold() for name in names}), len(names))
 
     def test_soft_time_limit_aborts_the_batch_instead_of_omitting_participants(self):
         """A soft time limit inside one participant's render must abort the

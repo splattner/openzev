@@ -12,7 +12,7 @@ from allocation.read_model import (
 )
 from allocation.validity import civil_date, period_window
 from allocation.windows import AssignmentWindows
-from metering.analytics import _participant_names
+from zev.parties import participant_names
 
 
 def local_savings(invoices) -> dict[str, float] | None:
@@ -135,7 +135,7 @@ def _compute_period_participant_stats(
     share_participant_ids = {
         pid for day_shares in shares_by_date.values() for pid in day_shares
     }
-    participant_names = _participant_names(windows.participant_ids | share_participant_ids)
+    names = participant_names(windows.participant_ids | share_participant_ids)
 
     participant_map: dict[str, dict] = {}
 
@@ -143,7 +143,7 @@ def _compute_period_participant_stats(
         if pid not in participant_map:
             participant_map[pid] = {
                 "participant_id": pid,
-                "participant_name": participant_names.get(pid, ""),
+                "participant_name": names.get(pid, ""),
                 "total_consumed_kwh": Decimal("0"),
                 "total_produced_kwh": Decimal("0"),
                 "from_zev_kwh": Decimal("0"),

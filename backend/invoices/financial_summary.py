@@ -284,16 +284,12 @@ def generate_financial_summary_pdf(zev, participant, year: int) -> bytes:
             "total_chf": _fmt_money(total),
         })
 
-    producer_name = participant.full_name or (
-        f"{participant.first_name} {participant.last_name}".strip()
-    )
-
     context = {
         "lang": lang,
         "tr": tr,
         "year": year,
         "zev": zev,
-        "producer_name": producer_name,
+        "producer_name": participant.full_name,
         "formatted_dates": {
             "generated_on": _format_date_value(date.today(), app_settings.date_format_short),
         },
