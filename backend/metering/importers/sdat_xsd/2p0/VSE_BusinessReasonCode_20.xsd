@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+Schema agency:      VSE
+Schema version:     2.0.0
+Schema date:        24.07.2026
+
+Business Reason Code code list
+
+Copyright (C) VSE (2021). All Rights Reserved.
+
+This document and translations of it may be copied and furnished to others,
+and derivative works that comment on or otherwise explain it or assist
+in its implementation may be prepared, copied, published and distributed,
+in whole or in part, without restriction of any kind, provided that the
+above copyright notice and this paragraph are included on all such copies
+and derivative works. However, this document itself may not be modified in
+any way, such as by removing the copyright notice or the references to
+VSE, except as needed for the purpose of developing specifications
+for VSE, or as required to translate it into languages other than English.
+
+-->
+<xsd:schema xmlns:clmVSE00001="urn:un:unece:uncefact:codelist:draft:VSE:BusinessReasonCode:4" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:ccts="urn:un:unece:uncefact:documentation:standard:CoreComponentsTechnicalSpecification:2" targetNamespace="urn:un:unece:uncefact:codelist:draft:VSE:BusinessReasonCode:4" elementFormDefault="qualified" attributeFormDefault="unqualified" version="2.0.0">
+	<xsd:element name="BusinessReasonCode" type="clmVSE00001:BusinessReasonCodeContentType">
+		<xsd:annotation>
+			<xsd:documentation xml:lang="EN">Root element for BusinessReasonCode code list</xsd:documentation>
+		</xsd:annotation>
+	</xsd:element>
+	<xsd:simpleType name="BusinessReasonCodeContentType">
+		<xsd:annotation>
+			<xsd:documentation>Content type for BusinessReasonCode code list</xsd:documentation>
+		</xsd:annotation>
+		<xsd:restriction base="xsd:token">
+			<xsd:length value="3"/>
+			<xsd:enumeration value="C10">
+				<xsd:annotation>
+					<xsd:documentation xml:lang="en">
+						<ccts:Name>Check Information</ccts:Name>
+					</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="C11">
+				<xsd:annotation>
+					<xsd:documentation xml:lang="de">
+						<ccts:Name>Kostenzuteilung (Systemdienstleistung)</ccts:Name>
+					</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="C12">
+				<xsd:annotation>
+					<xsd:documentation xml:lang="de">
+						<ccts:Name>Kostenwälzung</ccts:Name>
+					</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="C13">
+				<xsd:annotation>
+					<xsd:documentation xml:lang="en">
+						<ccts:Name>Order energy</ccts:Name>
+					</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="C16">
+				<xsd:annotation>
+					<xsd:documentation xml:lang="en">
+						<ccts:Name>Start of ancillary service provider</ccts:Name>
+					</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="C17">
+				<xsd:annotation>
+					<xsd:documentation xml:lang="en">
+						<ccts:Name>End of ancillary service provider</ccts:Name>
+					</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="C18">
+				<xsd:annotation>
+					<xsd:documentation xml:lang="en">
+						<ccts:Name>Change of masterdata party connected to the grid</ccts:Name>
+					</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="C19">
+				<xsd:annotation>
+					<xsd:documentation xml:lang="en">
+						<ccts:Name>Change of masterdata metering point</ccts:Name>
+					</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="C20">
+				<xsd:annotation>
+					<xsd:documentation xml:lang="en">
+						<ccts:Name>Query metering point identifier</ccts:Name>
+					</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="C21">
+				<xsd:annotation>
+					<xsd:documentation xml:lang="en">
+						<ccts:Name>Query switch information</ccts:Name>
+					</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="C22">
+				<xsd:annotation>
+					<xsd:documentation xml:lang="en">
+						<ccts:Name>Query metering point information</ccts:Name>
+					</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="C23">
+				<xsd:annotation>
+					<xsd:documentation xml:lang="en">
+						<ccts:Name>Query validated metered data</ccts:Name>
+					</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="C24">
+				<xsd:annotation>
+					<xsd:documentation xml:lang="en">
+						<ccts:Name>Query aggregated metered data</ccts:Name>
+					</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="C25">
+				<xsd:annotation>
+					<xsd:documentation xml:lang="de">
+						<ccts:Name>Ersatzversorgung</ccts:Name>
+					</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="C37">
+				<xsd:annotation>
+					<xsd:documentation xml:lang="en">
+						<ccts:Name>metered data Ostral PS</ccts:Name>
+					</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="C38">
+				<xsd:annotation>
+					<xsd:documentation xml:lang="en">
+						<ccts:Name>Metered Data for information purposes</ccts:Name>
+					</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="C40">
+				<xsd:annotation>
+					<xsd:documentation xml:lang="en">
+						<ccts:Name>Metered Data for community management</ccts:Name>
+					</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="C87">
+				<xsd:annotation>
+					<xsd:documentation xml:lang="en">
+						<ccts:Name>Ancillary service for CRF</ccts:Name>
+					</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="C89">
+				<xsd:annotation>
+					<xsd:documentation xml:lang="de">
+						<ccts:Name>Netznutzungsabrechnung</ccts:Name>
+					</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+		</xsd:restriction>
+	</xsd:simpleType>
+</xsd:schema>

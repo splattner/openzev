@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+
+Schema agency:      VSE
+Schema version:     2.0.0
+Schema date:        24.07.2026
+
+Energy Product Identification Code code list
+
+Copyright (C) VSE (2021). All Rights Reserved.
+
+This document and translations of it may be copied and furnished to others,
+and derivative works that comment on or otherwise explain it or assist
+in its implementation may be prepared, copied, published and distributed,
+in whole or in part, without restriction of any kind, provided that the
+above copyright notice and this paragraph are included on all such copies
+and derivative works. However, this document itself may not be modified in
+any way, such as by removing the copyright notice or the references to
+VSE, except as needed for the purpose of developing specifications
+for VSE, or as required to translate it into languages other than English.
+
+-->
+<xsd:schema xmlns:clmVSE00001="urn:un:unece:uncefact:codelist:draft:VSE:EnergyProductIdentificationCode:1" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:ccts="urn:un:unece:uncefact:documentation:standard:CoreComponentsTechnicalSpecification:2" targetNamespace="urn:un:unece:uncefact:codelist:draft:VSE:EnergyProductIdentificationCode:1" elementFormDefault="qualified" attributeFormDefault="unqualified" version="2.0.0">
+	<xsd:element name="EnergyProductIdentificationCode" type="clmVSE00001:EnergyProductIdentificationCodeContentType">
+		<xsd:annotation>
+			<xsd:documentation xml:lang="EN">Root element for EnergyProductIdentificationCode code list</xsd:documentation>
+		</xsd:annotation>
+	</xsd:element>
+	<xsd:simpleType name="EnergyProductIdentificationCodeContentType">
+		<xsd:annotation>
+			<xsd:documentation>Content type for EnergyProductIdentificationCode code list</xsd:documentation>
+		</xsd:annotation>
+		<xsd:restriction base="xsd:token">
+			<xsd:length value="13"/>
+			<xsd:enumeration value="2404050010123">
+				<xsd:annotation>
+					<xsd:documentation xml:lang="en">
+						<ccts:Name>Local active energy</ccts:Name>
+					</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="2404050010124">
+				<xsd:annotation>
+					<xsd:documentation xml:lang="en">
+						<ccts:Name>Residual active energy</ccts:Name>
+					</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+			<xsd:enumeration value="8716867000099">
+				<xsd:annotation>
+					<xsd:documentation xml:lang="de">
+						<ccts:Name>Lauflampe</ccts:Name>
+					</xsd:documentation>
+				</xsd:annotation>
+			</xsd:enumeration>
+		</xsd:restriction>
+	</xsd:simpleType>
+</xsd:schema>
