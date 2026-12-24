@@ -89,7 +89,6 @@ export function TokensSection({ onRevoke, onRotate }: Props) {
     function refresh() {
         void queryClient.invalidateQueries({ queryKey: queryKeys.auth.credentials() })
         void queryClient.invalidateQueries({ queryKey: queryKeys.auth.allCredentialsRoot })
-        void queryClient.invalidateQueries({ queryKey: queryKeys.auth.apiKeys() })
         void queryClient.invalidateQueries({ queryKey: queryKeys.metering.supplementarySources() })
     }
 

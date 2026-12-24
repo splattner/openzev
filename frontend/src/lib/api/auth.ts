@@ -1,6 +1,4 @@
 import type {
-  AdminApiKey,
-  ApiKey,
   ApiKeyInput,
   ApiKeyWithSecret,
   AppSettings,
@@ -337,10 +335,6 @@ export async function deleteOAuthProviderConfig(id: number): Promise<void> {
   await api.delete(`/auth/oauth/providers/config/${id}/`)
 }
 
-export async function fetchApiKeys(): Promise<ApiKey[]> {
-  return fetchAllPages<ApiKey>('/auth/me/api-keys/')
-}
-
 /**
  * Creates a key and returns it *with* its secret.
  *
@@ -354,18 +348,6 @@ export async function createApiKey(payload: ApiKeyInput): Promise<ApiKeyWithSecr
 
 export async function revokeApiKey(id: string): Promise<void> {
   await api.delete(`/auth/me/api-keys/${id}/`)
-}
-
-interface AdminApiKeyFilters {
-  user?: number | ''
-  status?: 'active' | 'revoked' | ''
-}
-
-export async function fetchAllApiKeys(filters: AdminApiKeyFilters = {}): Promise<AdminApiKey[]> {
-  const params: Record<string, string> = {}
-  if (filters.user) params.user = String(filters.user)
-  if (filters.status) params.status = filters.status
-  return fetchAllPages<AdminApiKey>('/auth/api-keys/', params)
 }
 
 /** Revoke any user's key. Admin only; takes effect on the key's next request. */
