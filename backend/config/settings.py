@@ -289,7 +289,7 @@ SIMPLE_JWT = {
 # that never expire by default (not recommended).
 API_KEY_DEFAULT_EXPIRY_DAYS = env.int("API_KEY_DEFAULT_EXPIRY_DAYS", default=365)
 # How stale ``last_used_at`` may be before it is rewritten. Bounds the write
-# amplification of key authentication; see ApiKeyAuthentication._touch.
+# amplification of key authentication; see accounts.api_keys.touch_last_used.
 API_KEY_LAST_USED_RESOLUTION = timedelta(
     minutes=env.int("API_KEY_LAST_USED_RESOLUTION_MINUTES", default=5)
 )

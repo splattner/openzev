@@ -11,6 +11,7 @@ from __future__ import annotations
 from rest_framework import exceptions
 from rest_framework.authentication import get_authorization_header
 
+from accounts.api_keys import touch_last_used
 from accounts.authentication import ApiKeyAuthentication
 from audit.models import AuditEventSource
 
@@ -42,7 +43,7 @@ class McpApiKeyAuthentication(ApiKeyAuthentication):
             raise exceptions.AuthenticationFailed("User inactive or deleted.")
 
         self._mark_request(request, api_key)
-        self._touch(api_key)
+        touch_last_used(api_key)
         return user, api_key
 
     def authenticate_header(self, request):

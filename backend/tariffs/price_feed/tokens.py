@@ -1,5 +1,4 @@
 """Session-only credential management and isolated bearer authentication for the price feed."""
-from django.conf import settings
 from django.contrib.auth.models import AnonymousUser
 from django.db import transaction
 from django.http import Http404
@@ -13,7 +12,7 @@ from rest_framework.authentication import BaseAuthentication, get_authorization_
 from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.response import Response
 
-from accounts.api_keys import default_api_key_expiry, generate_key, split_key, verify_secret
+from accounts.api_keys import default_api_key_expiry, generate_key, split_key, touch_last_used, verify_secret
 from accounts.authentication import CookieJWTAuthentication
 from accounts.models import FeatureFlag
 from accounts.permissions import NotWhileImpersonating
@@ -60,8 +59,7 @@ class PriceFeedAuthentication(BaseAuthentication):
             or not _has_access(token.created_by, token.zev, token.participant_id)
         ):
             raise invalid
-        if token.last_used_at is None or now - token.last_used_at >= settings.API_KEY_LAST_USED_RESOLUTION:
-            PriceFeedToken.objects.filter(pk=token.pk).update(last_used_at=now)
+        touch_last_used(token)
         return AnonymousUser(), token
 
 
