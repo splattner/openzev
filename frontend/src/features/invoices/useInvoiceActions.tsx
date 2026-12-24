@@ -58,6 +58,7 @@ export function useInvoiceActions({
     selectedZevId,
     period,
     rows,
+    onEmailHistory,
     onDeleteClick,
     onRecordPaymentClick,
     onPdfQueued,
@@ -73,6 +74,7 @@ export function useInvoiceActions({
     canGenerate?: boolean
     canWrite?: boolean
     accountId?: number
+    onEmailHistory: (invoiceId: string) => void
     onDeleteClick: (invoiceId: string) => void
     onRecordPaymentClick: (invoiceId: string) => void
     /** Called when an action queued PDF work the operator should see arrive. */
@@ -578,6 +580,16 @@ export function useInvoiceActions({
                 section: t('pages.invoices.menuSections.email'),
                 onClick: () => emailMutation.mutate(invoice.id),
                 disabled: rowSendLocked(invoice.id),
+            })
+        }
+
+        if (invoice.email_logs?.length) {
+            items.push({
+                key: 'email-history',
+                label: t('pages.invoices.emailLogs.viewHistory'),
+                icon: <FontAwesomeIcon icon={faEnvelope} fixedWidth />,
+                section: t('pages.invoices.menuSections.email'),
+                onClick: () => onEmailHistory(invoice.id),
             })
         }
 

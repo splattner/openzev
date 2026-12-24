@@ -878,9 +878,9 @@ Other downloads and exports remain available.
 | `ParticipantsPage` → `ParticipantToolbar`, `ParticipantCardsSection` (`readOnly`) | New participant, the name as edit link, the fix controls on missing details, the whole row menu (edit, contract delivery, participant data export, onboarding links, link/unlink account, delete), the empty state's create action | Contract PDF through `downloadIssuedParticipantContractPdf` (GET of the latest issued version, 404 before the first), assignment history and individual issued PDF downloads |
 | `MeteringPointsPage` → `MeteringPointsToolbar`, `MeteringPointsList`, `MeteringPointsEmptyState` (`readOnly`) | New metering point, assign, point and assignment edit/delete menus, selection, bulk activation/deactivation and inventory CSV export | assignment history, summary stats, chart links |
 | `TariffsPage` → `TariffActions`, `TariffEmptyState`, `TariffDetailPane` (`readOnly`; the list rows carry no write actions) | New tariff, VSE import, Edit, new version / rename / duplicate, version edit/delete, add/edit/delete band | tariff overview PDF, version history |
-| `InvoicesPage` | the row's primary action, every row menu item except navigation (`review-conflict`), the batch recommended action and batch menu | Download all PDFs |
+| `InvoicesPage` | row and batch writes | conflict, correction and draft review, stored PDFs, email history and Download all PDFs |
 | `InvoiceDetailPage` (decided by the invoice's own ZEV, `shellRoleForZev`) | Generate PDF, revoke access link | the PDF, back link |
-| `BillingEmailsPage` | Retry (row and history modal) | delivery history |
+| `BillingEmailsPage` | Retry in delivery history | delivery history |
 | `ImportsPage` → `ImportHistoryTable` (`onNewImport` optional) | the "start import" card (new import, delete imports), the row delete column, the empty state's create action | history, protocols |
 | `ZevSettingsPage` | every form is read-only (`readOnly = disabledForMe \|\| !canManage`), the disable section | audit log, transfer export, Access list |
 | `ReportsPage`, `MeteringChartPage`, Overview | — (reads only) | everything |

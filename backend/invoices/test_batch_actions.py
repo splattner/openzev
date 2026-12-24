@@ -4,6 +4,7 @@ import logging
 from datetime import date
 from io import BytesIO
 from unittest import mock
+from uuid import UUID
 from zipfile import ZipFile
 
 import pytest
@@ -851,6 +852,28 @@ class TestInvoiceSendEmailAction:
 
 
 class TestInvoiceRetryEmailAction:
+    @pytest.mark.parametrize("new_status", [None, EmailLog.Status.SENT, EmailLog.Status.PENDING, EmailLog.Status.FAILED])
+    def test_rejects_pending_or_superseded_attempt(self, new_status):
+        owner = OwnerFactory()
+        participant = ParticipantFactory(zev=ZevFactory(owner=owner))
+        invoice = _invoice(participant, status=InvoiceStatus.SENT)
+        first = EmailLog.objects.create(
+            id=UUID(int=1), invoice=invoice, recipient="old@example.com", subject="Invoice",
+            status=EmailLog.Status.FAILED if new_status else EmailLog.Status.PENDING,
+        )
+        if new_status:
+            latest = EmailLog.objects.create(
+                id=UUID(int=2), invoice=invoice, recipient="new@example.com", subject="Invoice", status=new_status,
+            )
+            EmailLog.objects.filter(pk=latest.pk).update(created_at=first.created_at)
+
+        with mock.patch("invoices.views.send_invoice_email_task.delay") as delay:
+            response = _owner_client(owner).post(f"/api/v1/invoices/invoices/{invoice.pk}/retry-email/{first.pk}/")
+
+        assert response.status_code == 400
+        delay.assert_not_called()
+        _assert_denied(invoice, "invoice.retry_email")
+
     @pytest.mark.parametrize("invoice_status", [InvoiceStatus.DRAFT, InvoiceStatus.CANCELLED])
     def test_retry_email_refuses_draft_and_cancelled(self, invoice_status):
         owner = OwnerFactory()

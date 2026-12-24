@@ -1,4 +1,4 @@
-"""``?status=`` filter on GET /invoices/: comma-separated values, list-only, never widening scoping."""
+"""Invoice list filters narrow the caller's accessible invoices."""
 
 from datetime import date
 from unittest.mock import patch
@@ -134,6 +134,18 @@ class InvoiceStatusFilterTests(_TwoPopulatedCommunitiesMixin, TestCase):
 
 
 class InvoiceStatusFilterScopingTests(_TwoPopulatedCommunitiesMixin, TestCase):
+    def test_invoice_id_respects_community_and_access(self):
+        params = {"invoice_id": str(Invoice.objects.get(invoice_number="A-cancelled").pk)}
+        self.assertEqual([row["invoice_number"] for row in _rows(self.client.get(INVOICES, params))], ["A-cancelled"])
+        self.assertEqual(_rows(self.client.get(INVOICES, params | {"status": "sent"})), [])
+        self.assertEqual(_rows(self.client.get(INVOICES, params | {"zev_id": str(self.zev_b.id)})), [])
+        self.assertEqual(_rows(self._as(self.owner_b).get(INVOICES, params)), [])
+
+    def test_invalid_invoice_id_is_rejected(self):
+        response = self.client.get(INVOICES, {"invoice_id": "bad"})
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("invoice_id", response.json())
+
     def test_admin_combines_zev_id_and_status(self):
         response = self.client.get(INVOICES, {"zev_id": str(self.zev_a.id), "status": "paid"})
         self.assertEqual(response.status_code, 200, response.content)
@@ -163,10 +175,9 @@ class InvoiceStatusFilterScopingTests(_TwoPopulatedCommunitiesMixin, TestCase):
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(_rows(response), [])
 
-    def test_status_param_is_ignored_on_retrieve(self):
-        # ?status= must not leak into detail routes through get_object().
+    def test_list_filters_are_ignored_on_retrieve(self):
         sent_id = Invoice.objects.get(invoice_number="A-sent").id
-        response = self.client.get(f"{INVOICES}{sent_id}/?status=bogus")
+        response = self.client.get(f"{INVOICES}{sent_id}/", {"status": "bogus", "invoice_id": "bad"})
         self.assertEqual(response.status_code, 200, response.content)
         self.assertEqual(response.json()["invoice_number"], "A-sent")
 

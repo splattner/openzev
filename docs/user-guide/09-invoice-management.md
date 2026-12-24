@@ -174,10 +174,8 @@ The sidebar entry **Billing** (`/billing/invoices`) opens the invoice-first
 billing hub. Its tabs are routes — each is directly linkable:
 
 - **Invoices** (`/billing/invoices`) — the period-based invoice view (below).
-- **Emails** (`/billing/emails`) — delivery status of approved, sent, and paid
-  invoices: the latest email status per invoice, a filter by status, a
-  failed-email banner, **View history** for the actual attempt log, and an
-  inline **Retry** per failed latest attempt.
+- **Emails** (`/billing/emails`) — filter approved, sent and paid invoices by
+  delivery status, [view attempts](#email-history) and retry failed deliveries.
 
 What the community has delivered to its participants has its own sidebar entry,
 **Documents** (see [Delivered documents](#delivered-documents)).
@@ -202,12 +200,6 @@ The card action opens the workflow that needs attention, such as metering
 quality or tariffs. **Open invoices** opens that period's invoices.
 
 ![Email delivery and retries](screenshots/08e-billing-emails.png)
-
-After a retry is accepted, the tab shows it as pending while the worker
-starts. It updates automatically when the next delivery attempt is recorded.
-Invoice rows themselves show only the latest delivery state (the **Sent** step
-of their progress); detailed attempts and errors are kept in the Emails tab's
-history panel.
 
 ## Delivered documents
 
@@ -326,7 +318,7 @@ resolve these drafts.
 | **Participant** | Current participant name, invoice link and relevant participation dates. Meter locations distinguish several participations held by the same party. Problems appear below the name. |
 | **Progress** | Metering data → Invoice → Approved → Sent → Paid. Checks show completed steps, spinners show pending work, and red warning marks show problems. The legend below the table sheet explains the icons. |
 | **Amount (CHF)** | The invoice amount; *-* without a live invoice. |
-| **Actions** | The next step and **More**. Viewers and managers of disabled communities retain **Review conflict** and **Open PDF**. |
+| **Actions** | The next step and **More**. Viewers and managers of disabled communities retain **Review conflict**, **Open PDF** and **View email history**. |
 
 - Organisations have a building icon; a household's second name line follows
   the name. Names come from the current participant data; the invoice PDF keeps the
@@ -673,14 +665,13 @@ without an email.
 
 ### Email History
 
-The **Sent** step shows only the latest delivery status. Every attempt, with
-recipient, status and error, is in **Billing → Emails** under **View
-history**, where a failed latest attempt also has a **Retry** button.
+After an email attempt, choose **View email history** on the invoice row
+or under **More** to check the recipient, time, status and any error.
 
-Use Tab or Shift+Tab to move between email-history controls, then Escape or
-**Close** to return to the history button.
-
-Email sending is asynchronous via Celery with automatic retries. For delivery mechanics, retry behavior, and troubleshooting failed emails, see [Email Configuration](10-email-configuration.md).
+**Go to Emails** opens just that invoice. Choose **View history** there to
+[retry a failed attempt](10-email-configuration.md#email-history).
+**Clear invoice filter** restores the delivery list. Returning to
+**Invoices** keeps your billing period.
 
 ## Recording payments
 
@@ -938,14 +929,8 @@ appears above the page title.
 
 ### Email not received by participant
 
-1. Check the participant's email address in [Participants](03-participant-management.md).
-2. Open **Billing → Emails** and **View history** to check delivery status and error messages.
-3. Click **Retry** on a failed latest attempt; it uses the same address. After
-   correcting the address, send the invoice again instead (**Send Email**, or
-   **More → Resend Email** once it is sent). A paid invoice can't be sent
-   again: download the PDF and send it yourself (see
-   [manual delivery](10-email-configuration.md#email-failed-or-not-received)).
-4. Review [Email Configuration](10-email-configuration.md) for SMTP environment variable issues.
+Check the [email history](#email-history), then follow the
+[delivery recovery steps](10-email-configuration.md#email-failed-or-not-received).
 
 ## Best Practices
 

@@ -32,7 +32,7 @@ vi.mock('../src/lib/api/invoices', () => ({
     fetchInvoices: api.list,
     retryFailedEmail: api.retry,
     fetchInvoicePeriodOverview: api.overview,
-    fetchEmailLogs: api.history,
+    fetchInvoice: api.history,
 }))
 vi.mock('../src/lib/api/readiness', () => ({
     fetchReadinessList: api.readiness, fetchReadiness: api.summary, fetchAttention: api.attention,
@@ -51,6 +51,17 @@ import { InvoicesPage } from '../src/pages/InvoicesPage'
 import { OverviewPage } from '../src/pages/OverviewPage'
 import { waitForCondition } from './helpers/waitForCondition'
 
+function delivery(id: string, status: string) {
+    const first = {
+        id: 'log-1', invoice: 'failed', recipient: 'anna@example.com', subject: 'Invoice',
+        status: 'failed', error_message: 'bounced', created_at: '2026-02-01T12:00:00Z',
+    }
+    return {
+        id: 'failed', invoice_number: 'FAILED', status: 'approved', last_email_status: status, last_email_log_id: id,
+        email_logs: id === first.id ? [first] : [{ ...first, id, status, error_message: '' }, first],
+    }
+}
+
 const cleanups: (() => void)[] = []
 afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
 beforeEach(() => {
@@ -58,10 +69,7 @@ beforeEach(() => {
     api.readiness.mockResolvedValue([])
     api.attention.mockResolvedValue([])
     api.overview.mockResolvedValue({ rows: [] })
-    api.history.mockResolvedValue([{
-        id: 'log-1', invoice: 'failed', recipient: 'anna@example.com', subject: 'Invoice',
-        status: 'failed', error_message: 'bounced', created_at: '2026-02-01T12:00:00Z',
-    }])
+    api.history.mockResolvedValue(delivery('log-1', 'failed'))
     api.list.mockResolvedValue([
         { id: 'failed', invoice_number: 'FAILED', status: 'approved', last_email_status: 'failed', last_email_log_id: 'log-1' },
         { id: 'sent', invoice_number: 'SENT', status: 'sent', last_email_status: 'sent', last_email_log_id: 'log-2' },
@@ -226,6 +234,8 @@ describe('Billing hub interactions', () => {
         await act(async () => { select.value = 'failed'; select.dispatchEvent(new Event('change', { bubbles: true })) })
         expect(container.querySelector('tbody')?.textContent).toContain('FAILED')
         expect(container.querySelector('tbody')?.textContent).not.toContain('SENT')
+        await act(async () => { select.value = 'sent'; select.dispatchEvent(new Event('change', { bubbles: true })) })
+        expect(container.textContent).toContain('pages.billingEmails.failedBanner')
     })
 
     it('opens the delivery history on the email page, including paid invoices', async () => {
@@ -242,34 +252,31 @@ describe('Billing hub interactions', () => {
         expect(container.textContent).toContain('anna@example.com')
     })
 
-    it('retries the latest log and disables retry while the request is pending', async () => {
-        let resolveRetry!: () => void
-        api.retry.mockImplementation(() => new Promise<void>((resolve) => { resolveRetry = resolve }))
+    it.each(['sent', 'failed'])('offers retry only for the latest failure after a retry ends as %s', async status => {
+        const pending = Promise.withResolvers<void>()
+        api.retry.mockReturnValueOnce(pending.promise)
         const { container, client } = await mount(BillingEmailsPage)
-        const button = [...container.querySelectorAll('button')].find((candidate) =>
-            candidate.textContent?.includes('pages.billingEmails.retry'),
-        )!
-        await act(async () => button.click())
-        await waitForCondition(() => button.disabled, 'retry in progress')
+        const retry = () => container.querySelector<HTMLButtonElement>('.email-log button')
+        act(() => container.querySelector<HTMLButtonElement>('tbody button')!.click())
+        await waitForCondition(() => !!retry(), 'delivery history')
+        act(() => retry()!.click())
+        await waitForCondition(() => !!retry()?.disabled, 'retry in progress')
         expect(api.retry).toHaveBeenCalledWith('failed', 'log-1')
-        expect(button.disabled).toBe(true)
-        await act(async () => resolveRetry())
-        await waitForCondition(() => !!container.querySelector('tbody')?.textContent?.includes('status.pending'), 'queued delivery')
-        // A queued worker has not created the next log yet: stale failed
-        // data must not re-enable Retry and enqueue duplicate deliveries.
-        expect([...container.querySelectorAll('button')].some((candidate) =>
-            candidate.textContent?.includes('pages.billingEmails.retry'),
-        )).toBe(false)
-        expect(container.querySelector('tbody')?.textContent).toContain('pages.invoices.emailLogs.status.pending')
-        api.list.mockResolvedValue([
-            { id: 'failed', invoice_number: 'FAILED', status: 'approved', last_email_status: 'failed', last_email_log_id: 'log-new' },
-        ])
-        await act(async () => { await client.invalidateQueries({ queryKey: ['invoices'] }) })
-        await waitForCondition(() => !!container.textContent?.includes('pages.billingEmails.retry'), 'new failed delivery')
-        const refreshedRetry = [...container.querySelectorAll('button')].find((candidate) =>
-            candidate.textContent?.includes('pages.billingEmails.retry'),
-        )
-        expect(refreshedRetry?.disabled).toBe(false)
+        await act(async () => pending.resolve())
+        await waitForCondition(() => !!container.querySelector('tbody')?.textContent?.includes('status.pending'), 'queued')
+        expect(retry()).toBeNull()
+
+        for (const state of ['pending', status]) {
+            const invoice = delivery('log-2', state)
+            api.list.mockResolvedValue([invoice])
+            api.history.mockResolvedValue(invoice)
+            await act(async () => { await client.invalidateQueries({ queryKey: ['invoices', 'list'] }) })
+            await waitForCondition(() => !!container.querySelector('.email-log')?.textContent?.includes('status.' + state), state)
+            expect(container.querySelectorAll('.email-log')).toHaveLength(2)
+            expect(container.querySelector('.email-log:last-child button')).toBeNull()
+            expect(!!retry()).toBe(state === 'failed')
+        }
+        expect(api.retry).toHaveBeenCalledOnce()
     })
 
     it('updates the invoice period when a deep link changes without remounting', async () => {

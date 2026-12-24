@@ -266,12 +266,7 @@ class InvoiceListSerializer(serializers.ModelSerializer):
         return None
 
     def get_last_email_status(self, obj) -> str | None:
-        """Newest email attempt status; falls back to a per-object lookup.
-
-        ``None`` is a real value (no email logs), so presence of the list
-        subquery annotation is checked by attribute, never by value — an
-        annotated null must not send every log-less invoice back to the DB.
-        """
+        # An annotated null means no attempts. Only a missing annotation needs a lookup.
         if "last_email_status" in obj.__dict__:
             return obj.last_email_status
         log = self._latest_email_log(obj)
@@ -312,17 +307,10 @@ class InvoiceListSerializer(serializers.ModelSerializer):
 
     @staticmethod
     def _latest_email_log(obj):
-        # Detail and period-overview already load all logs. Reuse that data,
-        # including an empty prefetch, instead of querying again per invoice.
         logs = getattr(obj, "_prefetched_objects_cache", {}).get("email_logs")
         if logs is not None:
             return max(logs, key=lambda log: (log.created_at, log.id), default=None)
-        return (
-            EmailLog.objects.filter(invoice_id=obj.pk)
-            .order_by("-created_at", "-id")
-            .only("id", "status")
-            .first()
-        )
+        return EmailLog.newest_first(obj.pk).only("id", "status").first()
 
 
 class InvoiceSerializer(InvoiceListSerializer):

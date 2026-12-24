@@ -71,7 +71,7 @@ const hook: { current: Hook | null } = { current: null }
 function Harness({ options }: { options: Options }) {
   const result = useInvoiceActions({
     selectedZevId: 'zev-1', period, rows, accountId: 1, canWrite: true,
-    onDeleteClick: vi.fn(), onRecordPaymentClick: vi.fn(), onPdfQueued: vi.fn(), ...options,
+    onDeleteClick: vi.fn(), onRecordPaymentClick: vi.fn(), onEmailHistory: vi.fn(), onPdfQueued: vi.fn(), ...options,
   })
   useEffect(() => { hook.current = result })
   return null
