@@ -488,11 +488,11 @@ class SyncAuditTests(SyncTestCase):
         from metering.models import MeterReading
 
         self.run_sync()
-        for reading in self.stored():
-            for direction, value in (("out", reading.export_kwh), ("in", reading.import_kwh)):
-                MeterReading.objects.create(
-                    metering_point=self.point, timestamp=reading.timestamp, energy_kwh=value, direction=direction
-                )
+        MeterReading.objects.bulk_create([
+            MeterReading(metering_point=self.point, timestamp=reading.timestamp, energy_kwh=value, direction=direction)
+            for reading in self.stored()
+            for direction, value in (("out", reading.export_kwh), ("in", reading.import_kwh))
+        ])
         self.run_sync()
         self.source.refresh_from_db()
         self.assertIn(self.source.reconciliation["state"], ("ok", "warn", "insufficient"))

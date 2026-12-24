@@ -103,6 +103,14 @@ CI also runs the tests on PostgreSQL. To do the same locally, prefix the command
 with `DATABASE_URL=postgres://openzev:openzev@localhost:5432/openzev` (the dev
 stack's database).
 
+Parallel tests build a migrated template when the first worker needs a database.
+PostgreSQL test databases share a run-specific prefix so concurrent runs can use
+the same server. With `--reuse-db`, pytest-django keeps its usual names instead.
+
+If a run is killed, list its databases in `psql` with `\l test_openzev_*`.
+Confirm the run has stopped before using `dropdb <exact-database-name>` for each
+of its `test_openzev_<run>_*` databases. A live run can have an idle template.
+
 Frontend, from `frontend/`:
 
 ```bash

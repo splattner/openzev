@@ -963,7 +963,7 @@ throttle) and `CsvImportTests` (8: valid and audited; semicolons, BOM and decima
 `dry_run`; all-or-nothing; missing columns, empty and too many rows; not UTF-8; owner or admin
 only; disabled source).
 
-### Backend — Solar Manager, sync and reconciliation (PR 3: 122 tests)
+### Backend — Solar Manager, sync and reconciliation (131 tests)
 
 All against a local stand-in for the vendor (`StubSolarManager` in `supplementary/testing.py`: a
 real HTTP server that rotates refresh tokens, includes the boundary interval, and can be told to
@@ -996,19 +996,20 @@ rotated key stored; `MeterReading` untouched), `SyncFailureTests` (10: a rejecte
 key is `reconnect_required` and not retried; transient failure sets `error` and retries; `429`
 waits at least its `Retry-After`; a concurrent disconnect is never overwritten and stops the run, keeping the days already stored,
 23- and 25-hour days included),
-`SyncSkipTests` (8: flag off, disabled, `reconnect_required`, push, deleted, busy lease, no
-tenancy, community mode), `FanOutTests` (4), `OrphanTests` (5: tenancy ended, current, future end,
+`SyncSkipTests` (9: flag off, disabled source, disabled ZEV, `reconnect_required`, push, deleted,
+busy lease, no tenancy, community mode), `FanOutTests` (4), `OrphanTests` (5: tenancy ended, current, future end,
 community mode, flag off), `SyncAuditTests` (5: no token in the audit; failure outcome; a broken
 audit write or reconciliation does not fail a sync; the result is stored), `ActionTests` (11:
 `test` and `sync` roles, cooldown, refusals for push, disconnected and `reconnect_required`;
 `reconciliation` visibility; flag off) and `QueueOnWriteTests` (5: backfill after create, none for
 push, new key, re-enable, broker outage).
 
-**`metering/test_supplementary_reconcile.py`** (17): `ReconcileTests` (15: matching series are ok;
-deviation above and below the tolerance, and the tolerance as a setting; a shift of +1 and of -2
-intervals is detected; fewer than two comparable days, no official data and no source data are
-`insufficient`; a half-empty day is skipped; the newest days win; the lookback; the per-day view;
-nothing is modified; zero totals) and `StoreTests` (2).
+**`metering/test_supplementary_reconcile.py`** (18). The 16 `ReconcileTests` cover matching series,
+deviations above and below the configured tolerance, and shifts of +1 and −2 intervals. Later writes
+replace overlapping shifted readings. Fewer than two comparable days, missing official data and
+missing source data yield `insufficient`. The remaining checks cover half-empty days, selection of
+the newest days, the lookback limit, per-day totals, unchanged readings and zero totals.
+`StoreTests` (2) verify the saved result and its API representation.
 
 **`accounts/test_system_health.py`** (+4): the `supplementary` probe is `unknown` with the flag
 off, `degraded` without a key, reports counts and the oldest success, and flags a source that has

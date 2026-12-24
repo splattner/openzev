@@ -1289,11 +1289,12 @@ pure tier rule), `SnapshotTierTests`, `SnapshotSplitTests`, `ManagerPointsTests`
   outsider `404`/`403`; former participant refused.
 - `metering/live/test_curve.py` — **`CurveTests`**: per-bucket tiers; civil-day boundaries incl. DST;
   retention limit on `date`.
-- `metering/live/test_forecast.py` (PR 5: 43 tests) — **`HourBucketTests`** (5: hourly means, an end-marked key
+- `metering/live/test_forecast.py` (44 tests) — **`HourBucketTests`** (5: hourly means, an end-marked key
   belongs to the hour before, negative power reads as zero, the band only when every value has one, planes add up and
-  the band needs every plane), **`PeakWindowTests`** (3: longest run at half of the top, ties go to the earliest,
-  one window per Swiss day and none for a dark day), **`MapWattsTests`** (3: local keys to UTC, an unreadable
-  answer or timezone, unreadable values skipped), **`SolarManagerForecastMapTests`** (2),
+  the band needs every plane), **`PeakWindowTests`** (4: longest run at half of the top, ties go to the earliest,
+  a missing hour breaks the run, one window per Swiss day and none for a dark day),
+  **`MapWattsTests`** (3: local keys to UTC, an unreadable answer or timezone, unreadable values skipped),
+  **`SolarManagerForecastMapTests`** (2),
   **`ForecastSolarProviderTests`** (8, stubbed host: one call per plane with rounded coordinates and the summed
   result, the key in the path, missing planes or coordinates without a call, the budget defers instead of calling, more
   planes than the budget can allow, `429` backs every source off, a server error carries no vendor text, the

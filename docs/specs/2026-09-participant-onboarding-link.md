@@ -571,8 +571,8 @@ checks HTTP 400, preserved links and no success audit.
 for independent accounts in `test_onboarding_link_leaves_roles_alone_and_keeps_privileged_logins`.
 
 `OnboardingConstraintUpgradeTests.test_upgrade_revokes_older_duplicates_then_constrains`
-checks the real constraint upgrade and restores the full migration graph in
-cleanup. It then creates an invoice with the current models to catch leaked
+checks the real constraint upgrade on a disposable database copy. It then
+creates an invoice on the worker database with the current models to catch leaked
 historical schemas (including the invoice VAT-base column) regardless of test order.
 
 Frontend: `tests/participant-onboarding.test.ts` for the three API client
@@ -657,8 +657,8 @@ a scope change drops an open revoke confirmation without a request.
 with its reason and copy available without an email address, and revoke marked
 `danger`.
 
-`LoginProtectionUpgradeTests` (4 tests) migrates real pre-0024 rows forward and
-restores the full migration graph in cleanup:
+`LoginProtectionUpgradeTests` (4 tests) migrates real pre-0024 rows forward
+on a fresh database copy for each test.
 
 - `test_upgrade_backfills_independent_accounts_only`: admin, superuser, self-setup,
   manager/viewer grants, and issuer/representative roles through both account-link

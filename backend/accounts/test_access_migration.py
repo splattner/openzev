@@ -1,30 +1,12 @@
 """accounts.0020 (#761): the 2FA role list becomes one switch; owners keep self-setup."""
 
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
-from django.test import TransactionTestCase
+from testing.migrations import MigrationTestCase
 
 BEFORE = [("accounts", "0019_user_session_version")]
 AFTER = [("accounts", "0020_access_grants_accounts")]
 
 
-class AccessGrantsAccountsMigrationTests(TransactionTestCase):
-    def migrate(self, targets):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(targets)
-        return executor.loader.project_state(targets).apps
-
-    def setUp(self):
-        # Start from the latest schema: a plan that moves one app back while
-        # another must move forward is refused, whatever an earlier test left.
-        self.tearDown()
-
-    def tearDown(self):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(executor.loader.graph.leaf_nodes())
-
+class AccessGrantsAccountsMigrationTests(MigrationTestCase):
     def _world(self, roles):
         old = self.migrate(BEFORE)
         old.get_model("accounts", "AppSettings").objects.update_or_create(
@@ -54,15 +36,11 @@ class AccessGrantsAccountsMigrationTests(TransactionTestCase):
         self.assertIs(User.objects.get(username="mig_tenant").may_create_zev, False)
 
 
-class CollapseUserRoleMigrationTests(TransactionTestCase):
+class CollapseUserRoleMigrationTests(MigrationTestCase):
     """accounts.0021 (#761): the platform role becomes admin or user."""
 
     BEFORE = [("accounts", "0020_access_grants_accounts"), ("zev", "0031_zev_access_grant")]
     AFTER = [("accounts", "0021_collapse_user_role")]
-
-    migrate = AccessGrantsAccountsMigrationTests.migrate
-    tearDown = AccessGrantsAccountsMigrationTests.tearDown
-    setUp = AccessGrantsAccountsMigrationTests.setUp
 
     def test_every_role_but_admin_becomes_user_and_back(self):
         old = self.migrate(self.BEFORE)

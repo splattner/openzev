@@ -5,10 +5,9 @@ from decimal import Decimal
 from unittest.mock import patch
 
 from django.core.exceptions import ValidationError
-from django.db import IntegrityError, connection, transaction
-from django.db.migrations.executor import MigrationExecutor
+from django.db import IntegrityError, transaction
 from django.template import Context, Template
-from django.test import TestCase, TransactionTestCase
+from django.test import TestCase
 from rest_framework.test import APIClient
 
 from accounts.models import UserRole
@@ -17,6 +16,7 @@ from invoices.document_parties import build_copy, copy_for_render
 from invoices.models import Invoice, InvoiceStatus
 from invoices.workflow import approve_invoice
 from testing.helpers import authenticate, create_managed_zev, make_user, zev_manager
+from testing.migrations import MigrationTestCase
 
 from .models import Participant, Party, PartyKind, PartyRole, Zev, ZevAccessGrant, ZevAccessRole, ZevPartyRole
 from .parties import assign_role, end_role, ensure_initial_roles, issuer_on, representative_on
@@ -255,25 +255,9 @@ class PartyRoleApiTests(TestCase):
         stranger = Party.objects.get(last_name="Stranger")
         self.assertEqual(self.client.get(f"/api/v1/zev/parties/{stranger.pk}/").status_code, 404)
 
-class PartyRoleMigrationTests(TransactionTestCase):
+class PartyRoleMigrationTests(MigrationTestCase):
     BEFORE = [("zev", "0035_party_role"), ("invoices", "0019_invoice_issuer_recipient_copy")]
     AFTER = [("zev", "0036_party_roles_from_owner")]
-
-    def migrate(self, targets):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(targets)
-        return executor.loader.project_state(targets).apps
-
-    def setUp(self):
-        # Start from the latest schema: a plan that moves one app back while
-        # another must move forward is refused, whatever an earlier test left.
-        self.tearDown()
-
-    def tearDown(self):
-        executor = MigrationExecutor(connection)
-        executor.loader.build_graph()
-        executor.migrate(executor.loader.graph.leaf_nodes())
 
     def test_the_owner_party_becomes_issuer_and_landowner_from_the_first_dated_document(self):
         owner, other = make_user("mig_role_owner"), make_user("mig_role_other")

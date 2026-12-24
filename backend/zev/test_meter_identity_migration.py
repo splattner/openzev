@@ -1,29 +1,20 @@
 """0046 preserves legacy data when alias normalization would collide."""
 
-from django.db import connection
-from django.db.migrations.executor import MigrationExecutor
-from django.test import TransactionTestCase
+from testing.migrations import MigrationTestCase
 
 
 BEFORE = [("zev", "0046_meteringpoint_secondary_meter_id")]
 AFTER = [("zev", "0047_meteringpoint_metering_point_secondary_differs_from_primary")]
 
 
-class MeterIdentityMigrationTests(TransactionTestCase):
+class MeterIdentityMigrationTests(MigrationTestCase):
     def setUp(self):
-        executor = MigrationExecutor(connection)
-        executor.migrate(BEFORE)
+        super().setUp()
         # Historical models: the real ones query columns that later migrations added.
-        apps = executor.loader.project_state(BEFORE).apps
+        apps = self.migrate(BEFORE)
         self.Building = apps.get_model("zev", "Building")
         self.Point = apps.get_model("zev", "MeteringPoint")
         self.zev = apps.get_model("zev", "Zev").objects.create(name="Migration ZEV")
-
-    def tearDown(self):
-        self.Point.objects.all().delete()
-        executor = MigrationExecutor(connection)
-        executor.migrate(executor.loader.graph.leaf_nodes())
-        super().tearDown()
 
     def point(self, primary, secondary):
         building = self.Building.objects.filter(zev_id=self.zev.pk).first() or self.Building.objects.create(
@@ -38,7 +29,7 @@ class MeterIdentityMigrationTests(TransactionTestCase):
         self.Point.objects.filter(pk=second.pk).update(secondary_meter_id=" MIG-ALIAS ")
         self.Point.objects.filter(pk=blank.pk).update(secondary_meter_id="   ")
         with self.assertRaisesMessage(RuntimeError, "Correct their secondary IDs"):
-            MigrationExecutor(connection).migrate(AFTER)
+            self.migrate(AFTER)
         first.refresh_from_db()
         second.refresh_from_db()
         blank.refresh_from_db()
@@ -53,7 +44,7 @@ class MeterIdentityMigrationTests(TransactionTestCase):
         self.Point.objects.filter(pk=redundant.pk).update(secondary_meter_id="MIG-SELF")
         self.Point.objects.filter(pk=trimmed.pk).update(secondary_meter_id=" MIG-SELF ")
         self.Point.objects.filter(pk=blank.pk).update(secondary_meter_id="   ")
-        MigrationExecutor(connection).migrate(AFTER)
+        self.migrate(AFTER)
         redundant.refresh_from_db()
         trimmed.refresh_from_db()
         blank.refresh_from_db()
