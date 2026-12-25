@@ -1120,6 +1120,7 @@ class TotpDeviceView(APIView):
 
     permission_classes = [IsAuthenticated]
 
+    @extend_schema(request=None, responses={200: dict, 409: dict, 503: ApiErrorSerializer})
     @transaction.atomic
     def post(self, request, *args, **kwargs):
         request.user = lock_current_session(request)
@@ -1141,7 +1142,10 @@ class TotpDeviceView(APIView):
         except mfa_crypto.MfaCryptoError as exc:
             logger.error(Event.TOTP_SETUP_FAILED, extra={"error_code": exc.reason})
             return Response(
-                {"detail": "Two-factor authentication is not available on this instance: MFA_ENCRYPTION_KEYS is missing or invalid."},
+                {
+                    "code": "totp_not_configured",
+                    "detail": "Two-factor authentication is not available on this instance: MFA_ENCRYPTION_KEYS is missing or invalid.",
+                },
                 status=status.HTTP_503_SERVICE_UNAVAILABLE,
             )
         device.save()
