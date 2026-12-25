@@ -131,12 +131,13 @@ class InvoiceEngineTests(TestCase):
 
         self.assertEqual(invoice.total_feed_in_kwh, Decimal("0.0001"))
 
-    def test_generate_invoice_sets_due_date_from_zev_payment_term(self):
+    def test_generate_invoice_sets_provisional_dates_from_zev_payment_term(self):
         self.zev.payment_term_days = 14
         self.zev.save(update_fields=["payment_term_days"])
 
         invoice = generate_invoice(self.participant, date(2026, 1, 1), date(2026, 1, 31))
 
+        self.assertEqual(invoice.invoice_date, localdate())
         self.assertEqual(invoice.due_date, localdate() + timedelta(days=14))
 
     def test_generate_invoice_separates_categories_and_fixed_fees(self):

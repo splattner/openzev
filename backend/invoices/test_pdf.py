@@ -11,7 +11,6 @@ import pytest
 from accounts.models import AppSettings, User, UserRole
 from django.conf import settings
 from django.test import SimpleTestCase, TestCase
-from django.utils import timezone
 from tariffs.models import TariffCategory
 from metering.models import MeterReading, ReadingDirection
 from testing.helpers import make_named_participant, create_managed_zev
@@ -203,8 +202,8 @@ class InvoicePdfQrTests(TestCase):
     def test_template_context_uses_app_date_settings(self):
         invoice = self._invoice()
         invoice.due_date = date(2026, 2, 15)
-        invoice.created_at = timezone.make_aware(datetime(2026, 2, 1, 9, 30))
-        invoice.save(update_fields=["due_date", "created_at"])
+        invoice.invoice_date = date(2026, 2, 1)
+        invoice.save(update_fields=["due_date", "invoice_date"])
 
         settings_obj = AppSettings.load()
         settings_obj.date_format_short = AppSettings.SHORT_DATE_YYYY_MM_DD

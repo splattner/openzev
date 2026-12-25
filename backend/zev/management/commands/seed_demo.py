@@ -2448,33 +2448,27 @@ class Command(BaseCommand):
             )
         invoices.sort(key=lambda invoice: invoice.invoice_number)
 
-        issued_at = period_start_dt(period_end)
         if closed:
+            issued_at = period_start_dt(period_end)
             for invoice in invoices[:-1] if len(invoices) > 1 else invoices:
                 self._settle_invoice(invoice, issued_at)
             if len(invoices) > 1:
-                invoices[-1].status = InvoiceStatus.CANCELLED
-                invoices[-1].approved_at = issued_at
-                invoices[-1].sent_at = issued_at
-                invoices[-1].save(update_fields=["status", "approved_at", "sent_at"])
+                self._issue_invoice(invoices[-1], InvoiceStatus.CANCELLED, issued_at)
             return invoices
 
         # First stays DRAFT; the rest advance so the list shows a realistic mix,
-        # the fourth sent and partly paid.
+        # the fourth sent and partly paid. The open period is billed today, so
+        # nothing in it is overdue.
+        issued_at = djtimezone.now()
         if len(invoices) > 1:
-            invoices[1].status = InvoiceStatus.APPROVED
-            invoices[1].approved_at = issued_at
-            invoices[1].save(update_fields=["status", "approved_at"])
+            self._issue_invoice(invoices[1], InvoiceStatus.APPROVED, issued_at)
         for invoice in invoices[2:4]:
-            invoice.status = InvoiceStatus.SENT
-            invoice.approved_at = issued_at
-            invoice.sent_at = issued_at
-            invoice.save(update_fields=["status", "approved_at", "sent_at"])
+            self._issue_invoice(invoice, InvoiceStatus.SENT, issued_at)
         if len(invoices) > 3 and invoices[3].amount_due_chf > 1:
             Payment.objects.create(
                 invoice=invoices[3],
                 amount_chf=(invoices[3].amount_due_chf / 2).quantize(Decimal("0.01")),
-                paid_on=min(invoices[3].period_end + timedelta(days=10), djtimezone.localdate()),
+                paid_on=djtimezone.localdate(issued_at),
                 note="Teilzahlung",
             )
 
@@ -2502,13 +2496,21 @@ class Command(BaseCommand):
             correct_invoice(invoice, kind="adjustment", amount_chf=amount, reason="Tarif zu hoch verrechnet")
 
     @staticmethod
-    def _settle_invoice(invoice: Invoice, issued_at) -> None:
+    def _issue_invoice(invoice: Invoice, status, issued_at) -> None:
+        """Approve ``invoice`` on ``issued_at`` and, unless it is only approved, send it."""
+        invoice.status = status
+        invoice.approved_at = issued_at
+        invoice.invoice_date = djtimezone.localdate(issued_at)
+        invoice.due_date = invoice.invoice_date + timedelta(days=invoice.zev.payment_term_days)
+        if status != InvoiceStatus.APPROVED:
+            invoice.sent_at = issued_at
+        invoice.save(update_fields=["status", "approved_at", "invoice_date", "due_date", "sent_at"])
+
+    @classmethod
+    def _settle_invoice(cls, invoice: Invoice, issued_at) -> None:
         """Mark ``invoice`` approved, sent and paid in full on ``issued_at``,
         with the payment that a paid invoice carries (#388)."""
-        invoice.status = InvoiceStatus.PAID
-        invoice.approved_at = issued_at
-        invoice.sent_at = issued_at
-        invoice.save(update_fields=["status", "approved_at", "sent_at"])
+        cls._issue_invoice(invoice, InvoiceStatus.PAID, issued_at)
         if invoice.total_chf:
             Payment.objects.create(
                 invoice=invoice,

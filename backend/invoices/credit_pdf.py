@@ -44,7 +44,7 @@ def build_credit_context(credit) -> dict:
     parties = SimpleNamespace(zev=credit.zev, participant=credit.participant, period_end=anchor.period_end)
 
     date_pattern = app_settings.date_format_short
-    invoice_date = _format_date_value(source.created_at, date_pattern) if source else ""
+    invoice_date = _format_date_value(source.invoice_date, date_pattern) if source else ""
     credit_for_invoice = (
         tr["credit_for_invoice"].format(number=source.invoice_number, date=invoice_date) if source else ""
     )

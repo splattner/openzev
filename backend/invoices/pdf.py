@@ -432,7 +432,7 @@ def _build_template_context(
         "status_display": tr.get("status_values", {}).get(invoice.status, invoice.status),
         "document_marking": _document_marking(invoice, tr),
         "formatted_dates": {
-            "invoice_date": _format_date_value(invoice.created_at, app_settings.date_format_short),
+            "invoice_date": _format_date_value(invoice.invoice_date, app_settings.date_format_short),
             "period_start": _format_date_value(invoice.period_start, app_settings.date_format_short),
             "period_end": _format_date_value(invoice.period_end, app_settings.date_format_short),
             "due_date": _format_date_value(invoice.due_date, app_settings.date_format_short),

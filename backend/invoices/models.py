@@ -162,6 +162,9 @@ class Invoice(models.Model):
     # Stamped on approval and never cleared, not even on cancellation: from
     # here on the invoice counts as issued and is never deleted (ADR 0037).
     approved_at = models.DateTimeField(null=True, blank=True)
+    # Printed on the invoice; the payment term counts from it. Both dates are
+    # provisional on a draft and set for good on approval.
+    invoice_date = models.DateField(null=True, blank=True)
     due_date = models.DateField(null=True, blank=True)
     notes = models.TextField(blank=True)
     # Who the invoice is from and to, copied like the amounts are: refreshed

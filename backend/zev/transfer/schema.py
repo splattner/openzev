@@ -446,6 +446,8 @@ INVOICE_FIELDS = (
     # Optional (#388): an archive written before it existed infers it on
     # import from status and ``sent_at``.
     "approved_at",
+    # Optional: an older archive's is worked out from ``due_date`` on import.
+    "invoice_date",
     "due_date",
     "notes",
     # The issuer/recipient copy (#761). Optional: an archive written before

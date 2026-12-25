@@ -28,6 +28,7 @@ from invoices.workflow import (
 )
 from testing import factories
 from testing.helpers import authenticate as auth
+from testing.migrations import MigrationTestCase
 from tariffs.dynamic.models import DynamicTariffSource
 from tariffs.models import BillingMode, EnergyType, Tariff, TariffCategory
 
@@ -49,6 +50,21 @@ class InvoiceWorkflowTests(TestCase):
         self.assertEqual(resp.status_code, 200)
         inv.refresh_from_db()
         self.assertEqual(inv.status, InvoiceStatus.APPROVED)
+
+    def test_approval_sets_the_invoice_date_and_starts_the_payment_term(self):
+        self.zev.payment_term_days = 17
+        self.zev.save(update_fields=["payment_term_days"])
+        inv = make_invoice(self.zev, self.participant, InvoiceStatus.DRAFT)
+        Invoice.objects.filter(pk=inv.pk).update(invoice_date=date(2026, 1, 5), due_date=date(2026, 1, 22))
+
+        # 21 February in Switzerland
+        with mock.patch("invoices.workflow.timezone.now", return_value=datetime(2026, 2, 20, 23, 30, tzinfo=timezone.utc)):
+            approve_invoice(inv)
+
+        dates = (date(2026, 2, 21), date(2026, 3, 10))
+        self.assertEqual((inv.invoice_date, inv.due_date), dates)
+        inv.refresh_from_db()
+        self.assertEqual((inv.invoice_date, inv.due_date), dates)
 
     def test_approve_already_approved_fails(self):
         inv = make_invoice(self.zev, self.participant, InvoiceStatus.APPROVED)
@@ -110,6 +126,43 @@ class InvoiceWorkflowTests(TestCase):
         inv = make_invoice(self.zev, self.participant, InvoiceStatus.CANCELLED)
         resp = self._action(inv, "cancel")
         self.assertEqual(resp.status_code, 400)
+
+
+class InvoiceDateMigrationTests(MigrationTestCase):
+    BEFORE = [("invoices", "0037_local_sale_direction")]
+    AFTER = [("invoices", "0038_invoice_date")]
+
+    def test_issued_invoices_keep_the_date_they_printed(self):
+        zev = make_zev(make_user("date_owner", UserRole.USER), "Date ZEV")
+        participant = make_participant(zev)
+        OldInvoice = self.migrate(self.BEFORE).get_model("invoices", "Invoice")
+
+        def create(number, created_at, approved_at=None, due_date=None):
+            invoice = OldInvoice.objects.create(
+                invoice_number=number, zev_id=zev.pk, participant_id=participant.pk,
+                period_start=date(2026, 1, 1), period_end=date(2026, 1, 31),
+                status="approved" if approved_at else "draft", approved_at=approved_at, due_date=due_date,
+            )
+            OldInvoice.objects.filter(pk=invoice.pk).update(created_at=created_at)
+            return invoice.pk
+
+        generated = datetime(2026, 2, 1, 23, 30, tzinfo=timezone.utc)  # 2 February in Switzerland
+        approved = datetime(2026, 3, 20, 9, tzinfo=timezone.utc)
+        imported = datetime(2026, 6, 1, 9, tzinfo=timezone.utc)
+        draft = create("D-1", generated)
+        issued = create("D-2", generated, approved, date(2026, 3, 4))
+        transferred = create("D-3", imported, approved, date(2026, 3, 4))
+        undated = create("D-4", imported, approved)
+
+        Invoice_ = self.migrate(self.AFTER).get_model("invoices", "Invoice")
+
+        self.assertEqual(
+            dict(Invoice_.objects.values_list("pk", "invoice_date")),
+            {
+                draft: date(2026, 2, 2), issued: date(2026, 2, 2),
+                transferred: date(2026, 2, 2), undated: date(2026, 6, 1),
+            },
+        )
 
 
 class StaleInstanceConcurrencyTests(TestCase):

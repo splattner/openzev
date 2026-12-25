@@ -134,7 +134,11 @@ def build_populated_zev(owner, *, name="Transfer ZEV", meter_prefix="TR"):
         description="Solar energy", quantity_kwh=Decimal("100.0000"), is_local_sale=False,
         unit_price_chf=Decimal("0.42000"), total_chf=Decimal("42.00"),
     )
-    Invoice.objects.filter(pk=invoice.pk).update(approved_at=datetime(2026, 2, 2, 8, 0, tzinfo=timezone.utc))
+    # Generated on 1 February and approved a day later, when approval did not set the dates yet.
+    Invoice.objects.filter(pk=invoice.pk).update(
+        approved_at=datetime(2026, 2, 2, 8, 0, tzinfo=timezone.utc),
+        invoice_date=date(2026, 2, 1), due_date=date(2026, 3, 3),
+    )
     Payment.objects.create(invoice=invoice, amount_chf=Decimal("20.00"), paid_on=date(2026, 2, 20), note="Teilzahlung")
     Credit.objects.create(
         zev=zev, participant=alice, source_invoice=invoice, credit_number="CN-00001", kind="adjustment",
@@ -559,11 +563,21 @@ class RoundTripTests(TestCase):
         result = self._import()
         invoice = Invoice.objects.get(zev_id=result["zev_id"])
         self.assertEqual(invoice.approved_at, datetime(2026, 2, 2, 8, 0, tzinfo=timezone.utc))
+        self.assertEqual((invoice.invoice_date, invoice.due_date), (date(2026, 2, 1), date(2026, 3, 3)))
         payment = invoice.payments.get()
         self.assertEqual(
             (payment.amount_chf, payment.paid_on, payment.note, payment.source),
             (Decimal("20.00"), date(2026, 2, 20), "Teilzahlung", Payment.Source.MANUAL),
         )
+
+    def test_an_archive_without_invoice_dates_counts_back_from_the_due_date(self):
+        raw = export_and_clear(self.source)
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            invoices = json.loads(archive.read("invoices.json"))
+        for entry in invoices:
+            entry.pop("invoice_date")
+        result = self._import(rewrite_archive(raw, replace={"invoices.json": invoices}))
+        self.assertEqual(Invoice.objects.get(zev_id=result["zev_id"]).invoice_date, date(2026, 2, 1))
 
     def test_credits_round_trip_and_push_the_counter(self):
         result = self._import()

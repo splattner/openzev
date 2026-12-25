@@ -81,7 +81,8 @@ lifecycle from scratch.
 | `pdf_pending_until` | `DateTimeField` (nullable), not editable | While `pdf_status` is `pending`: when the render counts as lost (§8.1a). Not serialized |
 | `sent_at` | `DateTimeField` (nullable) | Timestamp of most recent email send |
 | `approved_at` | `DateTimeField` (nullable) | Stamped by `approve_invoice` and by `approve-all`; never cleared, not even on cancellation. An invoice with it set — or, for rows written without the workflow, with status `approved`/`sent`/`paid` (`invoices.models.issued()`) — is *issued* and is never deleted by regeneration or by a non-admin (§4.4, §4.5, ADR 0037). Backfilled by migration `invoices/0023` from the newest `invoice.approve` audit event, else `sent_at`, else `updated_at` for approved/sent/paid rows |
-| `due_date` | `DateField` (nullable) | Payment due date. Set at generation to the generation date + `Zev.payment_term_days` (per-ZEV, default 30, min 1) |
+| `invoice_date` | `DateField` (nullable) | Date printed on the invoice and quoted by its credit notes. Provisional from generation; `approve_invoice` sets it to the Swiss day of approval. Not serialized. Migration `invoices/0038` stored the date earlier PDFs printed, the Swiss day of `created_at`. Where `approved_at` is earlier than `created_at`, a ZEV transfer had replaced the creation time, so it used `due_date` − `Zev.payment_term_days` |
+| `due_date` | `DateField` (nullable) | `invoice_date` + `Zev.payment_term_days` (per-ZEV, default 30, min 1), set together with it at generation and approval. Sending does not change it. Invoices approved before migration `0038` keep the due date counted from generation |
 | `notes` | `TextField` | Free text |
 | `issuer` | `JSONField` (default `{}`) | Copy of who the invoice is from (§3.1a) |
 | `recipient` | `JSONField` (default `{}`) | Copy of who the invoice is to (§3.1a) |
@@ -644,13 +645,13 @@ Bulk preflight runs after ZEV authorization. It shares the
 with single generation, including the premium exception above.
 The tariff readiness step checks source coverage.
 
-Validation: `period_start` must be before `period_end`. On creation the engine also sets `due_date = generation date + Zev.payment_term_days` (per-ZEV, default 30, min 1; see the admin-governance spec §4.3).
+Validation: `period_start` must be before `period_end`. On creation the engine also sets a provisional `invoice_date` and `due_date` (§3.1).
 
 ### 5.3 Lifecycle transitions
 
 | Method | URL | Permission | Pre-condition | Side effects |
 |---|---|---|---|---|
-| `POST` | `/invoices/{id}/approve/` | `HasZevAccess` | Draft with valid payment data (§8.4) | → `approved`, or `400` with `error` and the draft unchanged |
+| `POST` | `/invoices/{id}/approve/` | `HasZevAccess` | Draft with valid payment data (§8.4) | → `approved` with the final `invoice_date` and `due_date` (§3.1), or `400` with `error` and the draft unchanged |
 | `POST` | `/invoices/{id}/mark-sent/` | `HasZevAccess` | `status == approved` | → `sent`, `sent_at = now()`; delivers the invoice into the participant inbox (`inbox.producers.deliver_sent_invoice`, rendering the PDF for the inbox when there is none, without storing it on the invoice; a failure is audited and never undoes the transition) |
 | `POST` | `/invoices/{id}/mark-paid/` | `HasZevAccess` | `status == sent` | Optional body `{paid_on}` (default today); books the outstanding amount as one `mark_paid` payment (none for a zero outstanding amount) → `paid`. Audit metadata `{payment_id, amount_chf, paid_on}` |
 | `POST` | `/invoices/{id}/cancel/` | `HasZevAccess` | `status ∉ {paid, cancelled}`, no payments | → `cancelled` |
@@ -1967,7 +1968,8 @@ visibility, restored access, and strict selection with a second membership.
 | `tests.py` | `InvoiceRBACTests` | §6: admin sees all, owner sees own ZEV, participant sees own sent invoices; participant cannot approve/cancel; PDF template access restricted to admin; deletion rules by role and status; generic POST create returns 405 (creation only via generate); serializer ignores forged billing/workflow fields |
 | `tests.py` | `InvoiceBillingIntegrationTests` | §5.2: end-to-end generation via API with metering data; allocation failures reported as 400, not the 409 duplicate-invoice message |
 | `test_payments.py` | `PaymentWorkflowTests` (10), `PaymentApiTests` (12), `RetentionTests` (7), `BillingRuleTests` (1), `BackfillMigrationTests` (1) | §3.6/§4/§5.3 (#388): partial payments keep `sent`, covering payments move to `paid`, over-payment / non-sent / future / non-positive refused, mark-paid books the outstanding amount (dated), a payout is paid with one negative payment, a zero total has none, removing a payment reverts `paid` → `sent`, `approved_at` stamped by approve and approve-all; API echoes `paid_chf`/`outstanding_chf` and payments, list annotation, removal and unknown id, audit events, cancel refused with payments, viewer read-only, participant sees totals but no rows (`payments` null, list `403`), disabled ZEV refused; regeneration keeps an issued cancelled invoice and deletes a never-issued one, owner cannot delete an issued cancelled invoice, admin cannot delete one with payments, period overview shows the replacement and readiness ignores the retained original; `billed_invoices`; the `0023` backfill |
-| `test_workflow.py` | `InvoiceWorkflowTests` | §4.2: approve draft ✓, approve non-draft ✗, mark-sent from approved ✓, mark-sent from draft ✗, mark-paid from sent ✓, mark-paid from draft ✗, cancel from draft/approved/sent ✓, cancel from paid ✗, cancel already-cancelled ✗ |
+| `test_workflow.py` | `InvoiceWorkflowTests` | §4.2: approve draft ✓ (sets the invoice date and starts the payment term), approve non-draft ✗, mark-sent from approved ✓, mark-sent from draft ✗, mark-paid from sent ✓, mark-paid from draft ✗, cancel from draft/approved/sent ✓, cancel from paid ✗, cancel already-cancelled ✗ |
+| `test_workflow.py` | `InvoiceDateMigrationTests` (1) | §3.1: migration `0038` stores the printed date of drafts, issued and transferred invoices |
 | `test_workflow.py` | `InvoiceEngineGuardTests` | §4.4: regenerate approved/sent/paid → 409, the approved case with the `invoice_not_replaceable` payload (`reason: issued`); a draft the period covers only partly → 409 with `reason: partial_overlap`, draft kept; an issued blocker takes precedence in primary-key order; drafts and never-approved cancellations are replaced (201) |
 | `test_overlap.py` | 3 test functions (8 cases, no database) | §4.4/§5.5: `spans_cover` needs every day (adjacent and out-of-order spans cover, a one-day gap or short edge does not), `covering_invoice` ignores unsettled invoices and returns the first settled one, `first_replacement_blocker` prefers an issued blocker, then the supplied order |
 | `test_generation_race.py` | 10 test functions (14 cases, PostgreSQL only) | §4.4: participant/invoice lock scope, committed outcomes, rollback and community-restore ordering. `test_account_change_waits_until_invoice_number_is_allocated` verifies that concurrent link and unlink requests wait for generation and both transactions commit |
