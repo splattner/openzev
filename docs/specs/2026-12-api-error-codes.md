@@ -23,12 +23,14 @@ export interface ApiErrorResponse {
 }
 ```
 
-These public POSTs under `/api/v1/auth/` declare coded errors in OpenAPI.
+These POSTs under `/api/v1/auth/` declare coded errors in OpenAPI.
 
 | Path and view | Permission | Request | Coded errors |
 |---|---|---|---|
 | `token/` · `CustomTokenObtainPairView` | Empty permission classes | `password` and either `email` or `username` | 401 `invalid_credentials`, 429 `throttled` |
-| `token/mfa/` · `TokenMfaView` | `AllowAny` | `mfa_token`, `code` | 429 `throttled` |
+| `token/mfa/` · `TokenMfaView` | `AllowAny` | `mfa_token`, `code` | 429 `throttled`, 503 `totp_unavailable` |
+| `me/mfa/totp/` · `TotpDeviceView` | `IsAuthenticated` | None | 503 `totp_not_configured` |
+| `me/mfa/totp/confirm/` · `TotpEnrolConfirmView` | `IsAuthenticated` | `code` | 503 `totp_setup_unavailable` |
 | `register/` · `register` | `AllowAny`, self-registration enabled | `email` | 429 `throttled`, 503 `registration_unavailable` |
 
 `POST invoices/invoices/{id}/send-email/` and `…/retry-email/{email_log_id}/` answer
@@ -47,6 +49,12 @@ Invoice routes are not in the OpenAPI contract yet.
   to DRF. It adds `throttled` to string-detail `Throttled` exceptions. Only a
   positive delay adds `params.wait_seconds`, matching the rounded-up integer
   `Retry-After` header. Direct responses, including invalid MFA codes (400), keep their shape.
+- `totp_unavailable` and `totp_setup_unavailable` mean that the server cannot read the TOTP
+  secret with its [MFA keys](2026-09-two-factor-authentication.md#45-secret-encryption--the-key-and-why-it-is-not-secret_key).
+  The status is 503, not 400, because the code was never checked. The response does not name the cause.
+  Sign-in returns it only for a valid challenge, so after the first factor.
+- `totp_not_configured` means that setup cannot start because the MFA keys are missing or malformed.
+  Its English `detail` names the setting for API clients. The translated message does not.
 - `RegistrationUnavailable` returns 503 before issuance if the registration
   throttle or mail reservation cache fails. Success responses stay unchanged.
 
@@ -66,7 +74,7 @@ use the caller's fallback or the translated request failure.
 
 - `requestFailureMessage` handles coded errors, uncoded 429s, connection failures
   and 5xx responses. `LoginPage` (`/login`) uses it for password, MFA, passkeys and
-  OAuth initiation. Registration uses `formatApiError` in both dialog and toast.
+  OAuth initiation, `TotpBlock` for confirming an authenticator app. Registration uses `formatApiError` in both dialog and toast.
 - `MagicSignInPage` (`/signin/:token`), `ParticipantOnboardingPage` (`/join/:prefix`),
   `OAuthCallbackPage` (`/oauth/callback`) and `ConfirmEmailChangePage` (`/confirm-email-change`)
   show temporary errors with a sign-in link. Never replay a link automatically.
@@ -85,9 +93,10 @@ message in en, de, fr and it, and test the endpoint and displayed message.
 | `accounts/tests.py` · `PasswordLoginAuditTests` (6) | `test_a_wrong_password_is_audited_without_revealing_which_part_was_wrong` compares the 401, header and audit for wrong passwords and unknown emails. `test_an_unknown_username_is_audited_with_the_attempted_identifier` and `test_an_inactive_account_login_is_audited_as_a_failure` check the same code. `test_missing_password_and_malformed_email_keep_field_errors` checks both 400 field lists. |
 | `accounts/tests.py` · `RegistrationTests` (33) | `test_cache_outages_return_a_controlled_error_before_issuance` checks the 503 for both failures. |
 | `accounts/test_throttling.py` · `AuthEndpointThrottleTests` (7) and `accounts/test_mfa.py` · `MfaThrottleTests` (2) | `test_login_past_its_budget_gets_429` and `test_budget_is_per_account_not_per_ip` check the 429 code and delay against the header. |
+| `accounts/test_mfa.py` · `UnreadableTotpSecretTests` (4) | Both 503 codes for a missing, wrong and malformed key, and the uncoded 400 without a valid challenge. |
 | `accounts/test_api_keys.py` · `ApiKeyThrottleTests` (3) | `test_a_key_past_its_limit_gets_429` verifies the code and retry delay for API clients. |
 | `config/test_api_errors.py` (8 cases) | `test_throttled_wait_matches_rounded_retry_after`, `test_throttled_without_a_wait_omits_retry_parameters`, `test_legacy_validation_errors_keep_their_field_shape`, `test_other_authentication_failures_keep_their_detail`, `test_unhandled_exceptions_still_propagate` and `test_openapi_documents_coded_auth_errors` check the exception boundary and schema. |
 | `invoices/test_batch_actions.py` · `TestInvoiceSendEmailAction` | `test_send_email_waits_while_an_attempt_is_at_the_mail_server` checks the 409 code of both email endpoints. |
 | `invoices/test_batch_actions.py` · `TestInvoiceRetryEmailAction` | `test_retry_email_refuses_an_attempt_that_is_no_longer_the_newest` checks `email_attempt_outdated`. |
-| `api-errors.test.ts` (27 cases), `login-errors.test.ts` (11 cases) | Four locales, audit export limit guidance, invoice email conflicts, retry validation, unknown and legacy errors, JSON and text fallbacks, MFA and sign-in link throttling, generic password rejection, offline and gateway errors. |
+| `api-errors.test.ts` (35 cases), `login-errors.test.ts` (16 cases), `totp-block.test.ts` (3 cases) | Four locales, audit export limit guidance, invoice email conflicts, unreadable authenticators and the recovery code after one, retry validation, unknown and legacy errors, JSON and text fallbacks, MFA and sign-in link throttling, generic password rejection, offline and gateway errors. |
 | `tariff-errors.test.ts`, `import-diagnostics.test.ts`, `registration-dialog.spec.ts` | Field lists, retry delays, upload and connection errors, registration toast and reopened dialog. |

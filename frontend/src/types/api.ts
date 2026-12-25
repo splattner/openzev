@@ -236,10 +236,12 @@ export interface SystemHealth {
     }
     /** ADR 0021: whether TOTP secrets can be encrypted at rest. "unknown"
      * means MFA_ENCRYPTION_KEYS is unset — expected on an instance that
-     * hasn't opted into two-factor authentication, not a fault. */
+     * hasn't opted into two-factor authentication, not a fault. A malformed key
+     * is "degraded" and sets encryption_key_problem. */
     mfa: {
         status: SystemHealthStatus
         encryption_key_configured: boolean
+        encryption_key_problem: boolean
     }
     email: {
         status: SystemHealthStatus

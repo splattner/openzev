@@ -27,6 +27,12 @@ export function translateApiError(data: unknown, t: Translate): string | undefin
   switch (data.code) {
     case 'invalid_credentials':
       return t('auth.invalid')
+    case 'totp_unavailable':
+      return t('auth.mfa.totpUnavailable')
+    case 'totp_setup_unavailable':
+      return t('account.mfa.setupUnavailable')
+    case 'totp_not_configured':
+      return t('account.mfa.notConfigured')
     case 'registration_unavailable':
       return t('apiErrors.registrationUnavailable')
     case 'audit_export_limit_exceeded': {

@@ -75,11 +75,15 @@ export function AdminSystemHealthPanel() {
                     {health.celery.detail && <p className="muted text-error">{health.celery.detail}</p>}
                 </ProbeCard>
                 <ProbeCard status={health.mfa.status} title={t('pages.adminOverview.health.mfa.title')}>
-                    <p className="muted m-0">
-                        {t(health.mfa.encryption_key_configured
-                            ? 'pages.adminOverview.health.mfa.configured'
-                            : 'pages.adminOverview.health.mfa.notConfigured')}
-                    </p>
+                    {health.mfa.encryption_key_problem ? (
+                        <p className="muted text-error m-0">{t('pages.adminOverview.health.mfa.malformed')}</p>
+                    ) : (
+                        <p className="muted m-0">
+                            {t(health.mfa.encryption_key_configured
+                                ? 'pages.adminOverview.health.mfa.configured'
+                                : 'pages.adminOverview.health.mfa.notConfigured')}
+                        </p>
+                    )}
                 </ProbeCard>
                 <ProbeCard status={health.backups.status} title={t('pages.adminOverview.health.backups.title')}>
                     <p className="muted m-0">

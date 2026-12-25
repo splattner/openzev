@@ -19,7 +19,7 @@ from __future__ import annotations
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
-from accounts.mfa_crypto import MfaKeyError, MfaNotConfigured, decrypt_secret, encrypt_secret
+from accounts.mfa_crypto import MfaKeyError, MfaKeyInvalid, MfaNotConfigured, decrypt_secret, encrypt_secret
 from accounts.models import TotpDevice
 from audit.models import AuditActionCategory, AuditEventSource
 from audit.services import record_audit_event
@@ -43,6 +43,8 @@ class Command(BaseCommand):
                     raise CommandError(
                         "MFA_ENCRYPTION_KEYS is empty — there is no key to rotate to."
                     ) from None
+                except MfaKeyInvalid as exc:
+                    raise CommandError(str(exc)) from None
                 except MfaKeyError:
                     raise CommandError(
                         f"Device {device.pk} (user {device.user_id}) cannot be decrypted by any "

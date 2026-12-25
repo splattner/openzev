@@ -18,6 +18,7 @@ ERROR_CODES = frozenset({
     "timeout", "proxy_required", "document_size", "import_json", "invalid_response", "price_conflict",
     "destination_unavailable", "encryption_failed", "invalid_archive", "restore_blocked", "restore_requires_review",
     "database_rejected", "unexpected", "restore_failed", "import_url",
+    "mfa_key_missing", "mfa_key_invalid", "mfa_key_mismatch",
 })
 
 
@@ -100,6 +101,8 @@ class Event(StrEnum):
     SOURCE_BUSY = "Skipped busy dynamic tariff source"
     FETCH_FAILED = "Tariff fetch failed"
     OAUTH_EXCHANGE_FAILED = "OAuth provider request failed"
+    TOTP_SECRET_UNREADABLE = "Could not read authenticator secret"
+    TOTP_SETUP_FAILED = "Could not start authenticator setup"
     FETCH_PARTIAL = "Some tariff windows could not be fetched"
     LOOKUP_FAILED = "Geocoding lookup failed"
     LOOKUP_INVALID = "Invalid geocoding response"

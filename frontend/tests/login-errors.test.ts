@@ -77,6 +77,32 @@ it('displays a translated throttle notice after the MFA form receives a 429', as
         .toBe('Zu viele Anfragen. Versuchen Sie es in 30\u00a0s erneut.')
 })
 
+const unreadable = { code: 'totp_unavailable', detail: 'Authenticator codes cannot be checked right now.' }
+
+it('explains an unreadable authenticator and takes a recovery code on the same challenge', async () => {
+    const { container, mock } = await mountLogin()
+    mock.onPost('/auth/token/').reply(200, { mfa_required: true, mfa_token: 'signed', methods: ['totp', 'recovery_code'] })
+    mock.onPost('/auth/token/mfa/').replyOnce(503, unreadable)
+    mock.onPost('/auth/token/mfa/').reply(200, { detail: 'Login successful.' })
+    await submitPassword(container)
+    await waitForCondition(() => !!container.querySelector('[autocomplete="one-time-code"]'), 'MFA form')
+    act(() => setInputValue(container.querySelector<HTMLInputElement>('[autocomplete="one-time-code"]')!, '123456'))
+    await submit(container)
+    await waitForCondition(() => !!container.querySelector('[role="alert"]'), 'unreadable authenticator')
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(i18n.t('auth.mfa.totpUnavailable'))
+
+    const useRecoveryCode = Array.from(container.querySelectorAll('button'))
+        .find((button) => button.textContent === i18n.t('auth.mfa.useRecoveryCodeInstead'))!
+    act(() => useRecoveryCode.click())
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+    act(() => setInputValue(container.querySelector<HTMLInputElement>('form input')!, 'a1b2c-3d4e5'))
+    mock.onGet('/auth/me/').reply(200, { must_change_password: false })
+    await submit(container)
+    expect(mock.history.post.filter(({ url }) => url === '/auth/token/mfa/').map(({ data }) => JSON.parse(data)))
+        .toEqual([{ mfa_token: 'signed', code: '123456' }, { mfa_token: 'signed', code: 'a1b2c-3d4e5' }])
+    expect(container.querySelector('[role="alert"]')).toBeNull()
+})
+
 it.each(['offline', 'gateway'])('shows a request failure for %s errors', async (failure) => {
     const { container, mock } = await mountLogin()
     const login = mock.onPost('/auth/token/')
@@ -108,13 +134,14 @@ const throttle = { code: 'throttled', detail: 'Throttled.', params: { wait_secon
 
 async function mountPublicPage(path: string, entry: string, Page: typeof MagicSignInPage) {
     if (Page === ParticipantOnboardingPage) vi.stubGlobal('fetch', async () => Response.json({ de: 'Datenschutz' }))
-    const { container } = await renderWithDataRouter(
+    const { container, router } = await renderWithDataRouter(
         createElement(AuthProvider, null, createElement(Routes, null,
-            createElement(Route, { path, element: createElement(Page) }))),
+            createElement(Route, { path, element: createElement(Page) }),
+            createElement(Route, { path: '*', element: null }))),
         cleanups,
-        [entry],
+        ['/before', entry],
     )
-    return container
+    return { container, router }
 }
 
 it.each([
@@ -124,7 +151,7 @@ it.each([
 ] as const)('shows a retry delay and a way back to sign-in on %s', async (path, entry, endpoint, Page) => {
     const mock = mockSignedOutSession()
     mock.onPost(endpoint).reply(429, throttle)
-    const container = await mountPublicPage(path, entry, Page)
+    const { container } = await mountPublicPage(path, entry, Page)
     await waitForCondition(() => !!container.querySelector('[role="alert"]'), 'link error')
     expect(container.querySelector('[role="alert"]')?.textContent)
         .toBe(i18n.t('apiErrors.throttledWithWait', { seconds: 45 }))
@@ -143,7 +170,7 @@ it.each(links)('replaces a rejected recovery code with the throttle on %s', asyn
     mock.onPost(endpoint).reply(200, { mfa_required: true, mfa_token: 'signed', methods: ['recovery_code'] })
     mock.onPost('/auth/token/mfa/').replyOnce(400, { detail: 'Invalid code.' })
     mock.onPost('/auth/token/mfa/').reply(429, throttle)
-    const container = await mountPublicPage(path, entry, Page)
+    const { container } = await mountPublicPage(path, entry, Page)
     await waitForCondition(() => !!container.querySelector('form input'), 'recovery form')
     act(() => setInputValue(container.querySelector<HTMLInputElement>('form input')!, 'example'))
     await submit(container)
@@ -151,4 +178,30 @@ it.each(links)('replaces a rejected recovery code with the throttle on %s', asyn
     await submit(container)
     expect(container.querySelector('[role="alert"]')?.textContent)
         .toBe(i18n.t('apiErrors.throttledWithWait', { seconds: 45 }))
+})
+
+it.each(links)('explains an unreadable authenticator and keeps the form open on %s', async (path, entry, endpoint, Page) => {
+    const mock = mockSignedOutSession()
+    mock.onPost(endpoint).reply(200, { mfa_required: true, mfa_token: 'signed', methods: ['totp', 'recovery_code'] })
+    mock.onPost('/auth/token/mfa/').reply(503, unreadable)
+    const { container } = await mountPublicPage(path, entry, Page)
+    await waitForCondition(() => !!container.querySelector('form input'), 'second-factor form')
+    act(() => setInputValue(container.querySelector<HTMLInputElement>('form input')!, '123456'))
+    await submit(container)
+    expect(container.querySelector('[role="alert"]')?.textContent).toBe(i18n.t('auth.mfa.totpUnavailable'))
+    expect(container.querySelector<HTMLButtonElement>('form button[type="submit"]')?.disabled).toBe(false)
+})
+
+it.each(links)('leads a passkey owner from the code form on %s to sign-in', async (path, entry, endpoint, Page) => {
+    const mock = mockSignedOutSession()
+    mock.onPost(endpoint).reply(200, { mfa_required: true, mfa_token: 'signed', methods: ['recovery_code'] })
+    const { container, router } = await mountPublicPage(path, entry, Page)
+    await waitForCondition(() => !!container.querySelector('form input'), 'recovery form')
+    const back = container.querySelector<HTMLAnchorElement>('form a[href="/login"]')!
+    expect(back.textContent).toBe(i18n.t('auth.oauth.backToLogin'))
+    await act(async () => back.click())
+    expect(router.state.location.pathname).toBe('/login')
+    // The emailed link must not stay in the history: `/join` links can be reused.
+    await act(async () => router.navigate(-1))
+    expect(router.state.location.pathname).toBe('/before')
 })

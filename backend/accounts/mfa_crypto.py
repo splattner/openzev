@@ -21,15 +21,29 @@ from cryptography.fernet import Fernet, InvalidToken, MultiFernet
 from django.conf import settings
 
 
-class MfaNotConfigured(Exception):
+class MfaCryptoError(Exception):
+    """The TOTP secret cannot be encrypted or read. ``reason`` names the cause in logs and audit events."""
+
+    reason: str
+
+
+class MfaNotConfigured(MfaCryptoError):
     """``MFA_ENCRYPTION_KEYS`` is empty.
 
     Raised at the point something would need the key, not at import time —
     an instance with no MFA users configures nothing and never hits this.
     """
 
+    reason = "mfa_key_missing"
 
-class MfaKeyError(Exception):
+
+class MfaKeyInvalid(MfaCryptoError, ValueError):
+    """A configured key is not a Fernet key, which makes the whole list unusable."""
+
+    reason = "mfa_key_invalid"
+
+
+class MfaKeyError(MfaCryptoError):
     """None of the configured keys could decrypt this secret.
 
     Distinct from ``MfaNotConfigured``: keys *are* configured, but this
@@ -38,6 +52,11 @@ class MfaKeyError(Exception):
     a corrupted row.
     """
 
+    reason = "mfa_key_mismatch"
+
+
+KEY_FAILURE_REASONS = frozenset(error.reason for error in (MfaNotConfigured, MfaKeyInvalid, MfaKeyError))
+
 
 @lru_cache(maxsize=4)
 def _cached_fernet(keys: tuple[str, ...]) -> MultiFernet:
@@ -45,7 +64,11 @@ def _cached_fernet(keys: tuple[str, ...]) -> MultiFernet:
     # override in a test — or a key rotation mid-process, which does not
     # happen in practice but costs nothing to handle — gets its own instance
     # rather than reusing one built from stale keys.
-    return MultiFernet([Fernet(key.encode("utf-8") if isinstance(key, str) else key) for key in keys])
+    try:
+        return MultiFernet([Fernet(key.encode("utf-8") if isinstance(key, str) else key) for key in keys])
+    except ValueError:
+        # Not chained: an encoding error carries the key.
+        raise MfaKeyInvalid("MFA_ENCRYPTION_KEYS contains a malformed key.") from None
 
 
 def _fernet() -> MultiFernet:
@@ -59,10 +82,20 @@ def _fernet() -> MultiFernet:
     return _cached_fernet(keys)
 
 
+def key_problem() -> str | None:
+    """The ``reason`` why no secret can be encrypted or read, or ``None`` when the keys are usable."""
+    try:
+        _fernet()
+    except MfaCryptoError as exc:
+        return exc.reason
+    return None
+
+
 def encrypt_secret(value: str) -> bytes:
     """Encrypt ``value`` with the first configured key.
 
-    Raises ``MfaNotConfigured`` when no key is configured.
+    Raises ``MfaNotConfigured`` when no key is configured, or ``MfaKeyInvalid``
+    when one is malformed.
     """
     return _fernet().encrypt(value.encode("utf-8"))
 
@@ -70,8 +103,9 @@ def encrypt_secret(value: str) -> bytes:
 def decrypt_secret(token: bytes) -> str:
     """Decrypt ``token`` with any configured key.
 
-    Raises ``MfaNotConfigured`` when no key is configured, or ``MfaKeyError``
-    when keys are configured but none of them can open this particular token.
+    Raises ``MfaNotConfigured`` when no key is configured, ``MfaKeyInvalid``
+    when one is malformed, or ``MfaKeyError`` when keys are configured but none
+    of them can open this particular token.
     """
     try:
         return _fernet().decrypt(bytes(token)).decode("utf-8")

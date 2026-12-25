@@ -80,6 +80,20 @@ class MfaCryptoTests(TestCase):
             with self.assertRaises(mfa_crypto.MfaNotConfigured):
                 mfa_crypto.encrypt_secret(SECRET)
 
+    def test_malformed_key_raises_mfa_key_invalid_without_the_key(self):
+        good_key = _key()
+        with override_settings(MFA_ENCRYPTION_KEYS=[good_key]):
+            token = mfa_crypto.encrypt_secret(SECRET)
+
+        for bad_key in ("too-short", "undecodable-\udcff"):
+            with self.subTest(bad_key=ascii(bad_key)), override_settings(MFA_ENCRYPTION_KEYS=[good_key, bad_key]):
+                with self.assertRaises(mfa_crypto.MfaKeyInvalid) as raised:
+                    mfa_crypto.decrypt_secret(token)
+                # Callers that guard against Fernet's own error keep working.
+                self.assertIsInstance(raised.exception, ValueError)
+                self.assertTrue(raised.exception.__suppress_context__)
+                self.assertNotIn(bad_key, str(raised.exception))
+
 
 class RotateMfaKeyCommandTests(TestCase):
     def test_no_devices_is_a_no_op(self):
@@ -88,7 +102,7 @@ class RotateMfaKeyCommandTests(TestCase):
 
         self.assertFalse(AuditEvent.objects.filter(action_type="auth.mfa.key_rotated").exists())
 
-    def test_refuses_when_no_key_is_configured(self):
+    def test_refuses_when_keys_are_missing_or_malformed(self):
         key = _key()
         user = make_user("mfa_rotate_no_key", UserRole.USER)
         with override_settings(MFA_ENCRYPTION_KEYS=[key]):
@@ -96,9 +110,10 @@ class RotateMfaKeyCommandTests(TestCase):
             device.set_secret(SECRET)
             device.save()
 
-        with override_settings(MFA_ENCRYPTION_KEYS=[]):
-            with self.assertRaises(CommandError):
-                call_command("rotate_mfa_key")
+        for keys in ([], [key, "malformed"]):
+            with self.subTest(keys=len(keys)), override_settings(MFA_ENCRYPTION_KEYS=keys):
+                with self.assertRaises(CommandError):
+                    call_command("rotate_mfa_key")
 
         # Nothing was modified — the transaction rolled back, so the
         # original key still opens it.
@@ -129,6 +144,13 @@ class MfaKeyConfiguredCheckTests(TestCase):
 
         self.assertEqual(len(warnings), 1)
         self.assertEqual(warnings[0].id, "accounts.W001")
+
+    def test_warns_about_a_malformed_key_without_showing_it(self):
+        with override_settings(MFA_ENCRYPTION_KEYS=[_key(), "malformed-key-value"]):
+            warnings = mfa_key_configured(None)
+
+        self.assertEqual([warning.id for warning in warnings], ["accounts.W010"])
+        self.assertNotIn("malformed-key-value", str(warnings[0]))
 
     def test_silent_when_configured(self):
         with override_settings(MFA_ENCRYPTION_KEYS=[_key()]):
