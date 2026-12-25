@@ -1,3 +1,5 @@
+import type { TariffPeriod } from '../../types/api'
+
 /**
  * Store months and weekdays as comma-separated numbers. Blank means unrestricted. Keep month
  * labels in sync with the contract PDF in tariffs/periods.py.
@@ -83,14 +85,26 @@ export function formatWeekdays(raw: string | undefined | null, dayNames: string[
 
 /**
  * Sort key putting year-round bands first, then seasons by the month they
- * start in. Without it seasonal siblings fall back to id order, which is
- * creation order and reads as random.
+ * start in.
  */
 export function seasonSortKey(raw?: string | null): number {
     const ranges = monthRanges(parseMonths(raw))
     return ranges.length === 0 ? -1 : ranges[0][0]
 }
 
+const PERIOD_TYPE_ORDER = { flat: 0, high: 1, low: 2, band: 3 }
+export type BandSchedule = Pick<TariffPeriod, 'period_type' | 'months' | 'time_from' | 'time_to' | 'weekdays'>
+
+/** Sorts a copy: price history and coverage need the API order. */
+export function bandsForDisplay<T extends BandSchedule>(bands: readonly T[]): T[] {
+    return [...bands].sort((left, right) =>
+        seasonSortKey(left.months) - seasonSortKey(right.months)
+        || (left.months ?? '').localeCompare(right.months ?? '')
+        || PERIOD_TYPE_ORDER[left.period_type] - PERIOD_TYPE_ORDER[right.period_type]
+        || (left.time_from ?? '').localeCompare(right.time_from ?? '')
+        || (left.time_to ?? '').localeCompare(right.time_to ?? '')
+        || (left.weekdays ?? '').localeCompare(right.weekdays ?? ''))
+}
 
 /**
  * Which options a stored mask has selected, for a toggle group.

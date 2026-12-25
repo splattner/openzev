@@ -64,10 +64,10 @@ An unnamed band shows its time window once. A high, low or time band with
 it prices every hour the other bands of its months and weekdays do not cover,
 so "HT Mon–Fri 07:00–21:00, NT the rest" needs only the HT window. Only one
 band per season and weekday can do this. Hours that no band covers, and no
-such band catches, use the first band in the matching season (or the tariff's
-first band if no season matches). The detail
-pane and the band form say which hours are affected and what they are billed
-at — for example *No band covers 00:00–07:00, 21:00–24:00; 07:00–21:00 · Sat–Sun.
+such band catches, are billed as one of the other bands of that season (or of
+the tariff if no season matches). The detail
+pane and the band form say which hours are affected and which band they are
+billed as — for example *No band covers 00:00–07:00, 21:00–24:00; 07:00–21:00 · Sat–Sun.
 Those hours are billed as High (HT) 07:00–21:00 at CHF 0.295/kWh* — and warn
 when more than one band matches the same hour (the first match applies). Managers
 can select **Add a band for these hours** under the uncovered-hours warning, then
@@ -733,8 +733,9 @@ Percentage Tariff "Local Solar Surcharge"
 > **Cover the whole day.** The bands should together cover all 24 hours. Give
 > every band a time window, or leave both times empty on one band to make it
 > the band for **all other hours** ("the rest of the day"). Without such a
-> band, an hour no band covers is billed at the tariff's first band instead,
-> which is usually not what you meant.
+> band, an hour no band covers is billed as one of the other bands instead,
+> which is usually not what you meant. The warning in the detail pane names
+> that band.
 
 This is useful when you want to set local energy prices as a fraction of the grid energy rate, so that price changes to the grid tariff are automatically reflected.
 
@@ -896,7 +897,8 @@ Local Energy                                    ← one tariff, three versions
 
 1. Click the tariff to open its detail pane, then click **Schedule price change**
 2. Enter the date the new prices take effect (defaults to today)
-3. Adjust the prices pre-filled from the current version. If you switch to
+3. Adjust the prices pre-filled from the current version. Each one shows the
+   band's hours, weekdays and season. If you switch to
    [feed-in with a statutory premium](#feed-in-with-a-statutory-premium),
    choose the BFE sources and enter the applicable minimum.
 4. Click **Schedule price change**

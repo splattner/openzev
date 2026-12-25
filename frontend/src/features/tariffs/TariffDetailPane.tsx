@@ -17,7 +17,7 @@ import { formatShortDate } from '../../lib/appSettings'
 import { todayBusinessIso } from '../../lib/dates'
 import type { AppSettings, TariffPeriod, TariffSeries, TariffVersion } from '../../types/api'
 import { bandName } from './bands'
-import { MONTH_KEYS, WEEKDAY_KEYS } from './recurrence'
+import { MONTH_KEYS, WEEKDAY_KEYS, bandsForDisplay } from './recurrence'
 import { bandPriceFigures, formatBandSchedule } from './rateLines'
 import { CHF_PREFIX, formatChf } from '../../lib/numbers'
 import { useTariffDisplay } from './useTariffDisplay'
@@ -60,7 +60,7 @@ type TariffDetailPaneProps = {
     editor?: { label: string, content: ReactNode, version?: Pick<TariffVersion, 'valid_from' | 'valid_to'> }
 }
 
-function TariffBandPrices({ periods }: { periods: readonly Pick<TariffPeriod, 'price_chf_per_kwh'>[] }) {
+function TariffBandPrices({ periods }: { periods: readonly TariffPeriod[] }) {
     const { t } = useTranslation()
     const figures = bandPriceFigures(periods)
     const firstPricedBand = figures.findIndex(figure => figure !== '—')
@@ -305,7 +305,7 @@ export function TariffDetailPane({
                             <p className="muted tariff-period-empty">{t('pages.tariffs.noPeriods')}</p>
                         ) : (
                             <div className="tariff-period-list">
-                                {version.periods.map((period) => {
+                                {bandsForDisplay(version.periods).map((period) => {
                                     const periodChange = deltas?.bands.get(period.id)
                                     const name = bandName(period, t(`pages.tariffs.periodTypes.${period.period_type}` as Parameters<typeof t>[0], { defaultValue: period.period_type }))
                                     return (

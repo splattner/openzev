@@ -17,7 +17,8 @@ import { useSourceEditor } from './useSourceEditor'
 import {
   MarketSource, MinimumCalculator, MinimumPrice, PricingMode, QuarterlyReference, RemunerationRole, SettlementConfirmation, SourceStatus,
 } from './FeedInFields'
-import { formatBandPrices } from './rateLines'
+import { formatBandApplies, formatBandPrices } from './rateLines'
+import { MONTH_KEYS, WEEKDAY_KEYS, bandsForDisplay } from './recurrence'
 import { validityRange } from './datePresentation'
 import { versionBefore } from './validity'
 import type { VersionDialog } from './useTariffVersions'
@@ -49,7 +50,7 @@ type TariffVersionFormProps = {
 }
 
 function draftsFrom(source: TariffVersion): PeriodDraft[] {
-  return source.periods.map((period) => ({
+  return bandsForDisplay(source.periods).map((period) => ({
     period_type: period.period_type,
     // A band is named by its label; dropping it here would leave the copy
     // showing a bare time window on the contract.
@@ -115,6 +116,9 @@ export function TariffVersionForm({
   const [confirmed, setConfirmed] = useState(false)
   const [role, setRole] = useState<FeedInRole>(seed.role)
   const [periods, setPeriods] = useState<PeriodDraft[]>(seed.periods)
+
+  const monthNames = MONTH_KEYS.map((key) => t(`pages.tariffs.monthsShort.${key}` as Parameters<typeof t>[0]))
+  const dayNames = WEEKDAY_KEYS.map((key) => t(`pages.tariffs.weekdaysShort.${key}` as Parameters<typeof t>[0]))
 
   const { kind, series, source } = dialog
   const isFeedInEnergy = series.billing_mode === 'energy' && series.energy_type === 'feed_in'
@@ -363,11 +367,7 @@ export function TariffVersionForm({
               <div className="tariff-version-price-list">
                 {periods.map((period, index) => (
                   <label key={`${period.period_type}-${index}`} className="tariff-version-price-row">
-                    <span className="tariff-band-name">
-                      {t(`pages.tariffs.periodTypes.${period.period_type}` as Parameters<typeof t>[0], {
-                        defaultValue: period.period_type,
-                      })}
-                    </span>
+                    <span className="tariff-band-name">{formatBandApplies(period, t, dayNames, monthNames)}</span>
                     {isPercentage ? (
                       <>
                         <input

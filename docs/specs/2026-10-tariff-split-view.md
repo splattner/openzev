@@ -220,7 +220,9 @@ a gap in another.
   date and resulting prices. Use the chosen date to identify the predecessor,
   even when copying another version's prices. Show its new end date for an
   overlap, the remaining gap dates for an earlier end, or a warning for an
-  existing start date. An adjacent version needs no warning.
+  existing start date. An adjacent version needs no warning. Each price is
+  labelled as its band is in the list, with hours, weekdays and season
+  (`formatBandApplies`).
 - After a create or a scheduled change, select the resulting tariff or version.
   Rename keeps the selection and updates the name-derived series key in the URL.
   No billing or versioning semantics change.
