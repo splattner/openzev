@@ -24,6 +24,7 @@ import json
 import logging
 import uuid
 import zipfile
+from datetime import timedelta
 from decimal import Decimal, InvalidOperation
 
 from django.core.exceptions import ValidationError as DjangoValidationError
@@ -838,6 +839,12 @@ def _import_invoices(archive, zev, participants_by_archive_id, collector, *, for
                     # An archive from before #388: issued, time unknown.
                     invoice.approved_at = invoice.sent_at or timezone.now()
                 invoice.full_clean(exclude=["zev", "participant", "pdf_file"])
+                if invoice.invoice_date is None:
+                    # An older archive: the due date was counted from the printed date.
+                    invoice.invoice_date = (
+                        invoice.due_date - timedelta(days=zev.payment_term_days)
+                        if invoice.due_date else timezone.localdate()
+                    )
                 invoice.save()
                 _import_payments(invoice, raw, position)
                 _import_credits(invoice, raw, position)

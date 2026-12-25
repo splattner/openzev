@@ -1764,13 +1764,15 @@ def generate_invoice(
             "community_production": gaps.community_production.count,
         })
 
+    today = timezone.localdate()
     invoice_values = dict(
         zev=zev,
         participant=participant,
         period_start=period_start,
         period_end=period_end,
         status=InvoiceStatus.DRAFT,
-        due_date=timezone.localdate() + timedelta(days=zev.payment_term_days),
+        invoice_date=today,
+        due_date=today + timedelta(days=zev.payment_term_days),
         issuer=generation_context.issuer(zev),
         recipient=build_recipient(participant),
         **priced.totals._asdict(),
