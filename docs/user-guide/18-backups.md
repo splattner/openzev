@@ -300,9 +300,8 @@ account, including the administrator who would be pressing the button.
    command tells you exactly what to do if the two differ.
 2. **Set the keys the backup needs** in the new installation's environment:
    - `BACKUP_ENCRYPTION_KEYS` — the key the backup was encrypted with, if it was.
-   - `MFA_ENCRYPTION_KEYS` — the old instance's, or its members' two-factor
-     secrets cannot be read. (Recovery codes and an administrator's reset still
-     work, and the restore warns you if the key is missing.)
+   - `MFA_ENCRYPTION_KEYS` — the original keys for members' authenticator apps.
+     If you rotated keys, an older backup may still need an older key.
    - `INTEGRATION_ENCRYPTION_KEYS` — the original keys for connected energy
      sources. Without them, users must re-enter their API keys to resume syncing.
 3. **Create the database structure**, and nothing else:
@@ -314,7 +313,16 @@ account, including the administrator who would be pressing the button.
    Do not create users or communities. A superuser created for setup is fine; it
    is replaced by the backup's accounts.
 4. **Get the archive onto the server** — copy the file, or read it straight from
-   S3-compatible storage (next step).
+   S3-compatible storage (step 6).
+
+   With the Helm chart, copy it into the backend pod, the only one with the
+   authenticator keys. Run a single backend pod until the restore is done.
+   Restarting it deletes the copy. For release and namespace `openzev`:
+
+   ```bash
+   kubectl -n openzev exec -i deploy/openzev-backend -- \
+       sh -c 'cat > /tmp/backup.zip.enc' < openzev-backup-….zip.enc
+   ```
 5. **Check it first.** A dry run does everything except write:
 
    ```bash
@@ -324,7 +332,17 @@ account, including the administrator who would be pressing the button.
 
    It verifies the archive, checks it fits this installation, reads every record,
    and lists what would be restored. If anything is wrong it stops here and says
-   what.
+   what. On Kubernetes, run it in the backend pod:
+
+   ```bash
+   kubectl -n openzev exec -it deploy/openzev-backend -- python manage.py openzev_restore \
+       --mode instance --from /tmp/backup.zip.enc --dry-run
+   ```
+
+   A warning tells you how many authenticator secrets cannot be read. It does not
+   stop the restore. To make them readable, add the original keys to
+   `MFA_ENCRYPTION_KEYS` and restart the backend, before or after restoring. If the
+   keys are lost, those users need a recovery code or an administrator's reset.
 6. **Restore.** Stop the web and worker processes first, then run the same
    command without `--dry-run`:
 
@@ -332,6 +350,10 @@ account, including the administrator who would be pressing the button.
    python manage.py openzev_restore --mode instance \
        --from /var/backups/openzev/openzev-backup-….zip.enc
    ```
+
+   On Kubernetes, keep the backend pod running for the command. Block outside
+   traffic and scale `openzev-beat` to zero. When running jobs have finished, scale
+   `openzev-worker` to zero.
 
    From S3-compatible storage, give the object's address; credentials come from
    `BACKUP_S3_ACCESS_KEY_ID` / `BACKUP_S3_SECRET_ACCESS_KEY`, or from the server's
@@ -343,7 +365,8 @@ account, including the administrator who would be pressing the button.
        --region eu-central-1 [--endpoint-url https://s3.example.com]
    ```
 7. **Start the web and worker processes** and sign in with an account from the
-   backup.
+   backup. On Kubernetes, restart the backend, restore the replica counts, then
+   reopen traffic.
 
 The restore happens in a single step: if anything fails, nothing is changed, and
 the invoice PDFs it had already written are removed again. When it finishes it

@@ -18,6 +18,7 @@ from io import StringIO
 from pathlib import Path
 from unittest import mock
 
+from cryptography.fernet import Fernet
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 from django.apps import apps
 from django.conf import settings
@@ -27,18 +28,19 @@ from django.core.management.base import CommandError
 from django.db import IntegrityError, connection
 from django.test import SimpleTestCase, TestCase, override_settings
 
-from accounts.models import User, VatRate
+from accounts.models import TotpDevice, User, VatRate
 from audit.models import AuditEvent, AuditEventSource
 from backups import archive, crypto, restore, storage
-from backups.fixtures import PDF_BYTES, build_world
+from backups.fixtures import PDF_BYTES, SUPPLEMENTARY_KEY, build_world
 from backups.registry import backed_up_labels
 from backups.test_archive import KEY, build
+from config.logging import Event
 from exports.models import ExportJob
 from invoices.models import Invoice
 from metering.models import MeterReading
 from zev.models import Zev
 from zev.transfer import build_archive as build_transfer_archive
-from testing.helpers import create_managed_zev
+from testing.helpers import create_managed_zev, make_user
 
 
 def snapshot() -> dict[str, list[dict]]:
@@ -135,7 +137,6 @@ class RestoreTestCase(TestCase):
 
 class RoundTripTests(RestoreTestCase):
     def test_teams_and_grants_survive_whole_instance_restore(self):
-        from testing.helpers import make_user
         from zev import access
         from zev.models import Team, TeamAccessOffer, TeamMembership, ZevAccessGrant
 
@@ -444,8 +445,9 @@ class IntegrityTests(RestoreTestCase):
             put_lines(members, name, records)
 
         wipe()
-        with self.assertRaises(restore.RestoreError) as caught:
+        with self.assertLogs(restore.logger, "ERROR") as logs, self.assertRaises(restore.RestoreError) as caught:
             restore_from(tamper(self.raw, edit))
+        self.assertEqual([record.msg for record in logs.records], [Event.RESTORE_READ_FAILED])
         self.assertIn("participants.jsonl", str(caught.exception))
         self.assertNotIn("Secret Personal Name", str(caught.exception))
         self.assertEqual(Zev.objects.count(), 0)
@@ -548,27 +550,53 @@ class MediaTests(RestoreTestCase):
         self.assertFalse((Path(settings.MEDIA_ROOT).parent / "escape.txt").exists())
 
 
-class KeyWarningTests(SimpleTestCase):
-    def manifest(self, fingerprints, totp=1):
-        return {
-            "members": {"instance/accounts.jsonl": {"models": {"accounts.TotpDevice": totp}}},
-            "secret_fingerprints": {"mfa_encryption_keys": fingerprints, "secret_key": "x"},
-        }
+MFA_KEY = Fernet.generate_key().decode()
+OTHER_MFA_KEY = Fernet.generate_key().decode()
+TOTP_SECRET = "JBSWY3DPEHPK3PXP"
 
-    @override_settings(MFA_ENCRYPTION_KEYS=["M" * 44])
-    def test_a_backup_from_an_instance_with_other_mfa_keys_warns_and_names_the_fingerprint(self):
-        warnings = restore.key_warnings(self.manifest(["9f8e7d6c5b4a3928"]))
-        self.assertEqual(len(warnings), 1)
-        self.assertIn("9f8e7d6c5b4a3928", warnings[0])
-        self.assertIn("1 authenticator", warnings[0])
 
-    @override_settings(MFA_ENCRYPTION_KEYS=["M" * 44])
-    def test_a_matching_key_is_silent(self):
-        self.assertEqual(restore.key_warnings(self.manifest([crypto.key_fingerprint("M" * 44)])), [])
+def add_authenticator(user, key):
+    device = TotpDevice(user=user)
+    with override_settings(MFA_ENCRYPTION_KEYS=[key]):
+        device.set_secret(TOTP_SECRET)
+    device.save()
 
-    @override_settings(MFA_ENCRYPTION_KEYS=["M" * 44])
+
+class MfaKeyWarningTests(TestCase):
+    def warnings_for(self, *, backup_keys, restore_keys):
+        with override_settings(MFA_ENCRYPTION_KEYS=backup_keys):
+            raw, _ = build()
+        with override_settings(MFA_ENCRYPTION_KEYS=restore_keys):
+            return restore_from(raw, dry_run=True, force=True).warnings
+
     def test_no_authenticators_means_nothing_to_warn_about(self):
-        self.assertEqual(restore.key_warnings(self.manifest(["9f8e7d6c5b4a3928"], totp=0)), [])
+        self.assertEqual(self.warnings_for(backup_keys=[MFA_KEY], restore_keys=[]), [])
+
+    def test_readable_secrets_are_silent_even_with_an_unrelated_fingerprint(self):
+        add_authenticator(make_user("member"), MFA_KEY)
+        self.assertEqual(self.warnings_for(backup_keys=[OTHER_MFA_KEY], restore_keys=[MFA_KEY]), [])
+
+    def test_partial_key_rotation_warns_once_with_the_number_affected(self):
+        add_authenticator(make_user("first"), MFA_KEY)
+        add_authenticator(make_user("second"), OTHER_MFA_KEY)
+        add_authenticator(make_user("third"), OTHER_MFA_KEY)
+        warnings = self.warnings_for(backup_keys=[MFA_KEY, OTHER_MFA_KEY], restore_keys=[MFA_KEY])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("2 of 3 authenticator", warnings[0])
+        self.assertIn("recovery code", warnings[0])
+
+    def test_an_unset_key_is_named(self):
+        add_authenticator(make_user("member"), MFA_KEY)
+        warnings = self.warnings_for(backup_keys=[], restore_keys=[])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("MFA_ENCRYPTION_KEYS (not set)", warnings[0])
+
+    def test_a_malformed_key_warns_instead_of_failing(self):
+        add_authenticator(make_user("member"), MFA_KEY)
+        warnings = self.warnings_for(backup_keys=[MFA_KEY], restore_keys=[MFA_KEY, "M" * 44])
+        self.assertEqual(len(warnings), 1)
+        self.assertIn("1 of 1 authenticator", warnings[0])
+        self.assertNotIn("not set", warnings[0])
 
 
 class SourceUrlTests(SimpleTestCase):
@@ -691,11 +719,30 @@ class CommandTests(RestoreTestCase):
         ):
             self.run_command("s3://bkt/k")
 
-    def test_a_warning_from_preflight_is_printed_on_stderr(self):
+    def test_an_integration_key_mismatch_is_printed_on_stderr(self):
+        with override_settings(INTEGRATION_ENCRYPTION_KEYS=[SUPPLEMENTARY_KEY]):
+            raw, _ = build()
+        with override_settings(INTEGRATION_ENCRYPTION_KEYS=["O" * 44]):
+            _, err = self.run_command(self.backup_file(raw), "--dry-run", "--force")
+        self.assertIn("WARNING: This backup holds 1 energy data source", err)
+
+    def test_a_worker_backup_warns_on_stderr_and_the_original_key_still_works_afterwards(self):
+        add_authenticator(self.world.member, MFA_KEY)
+        with override_settings(MFA_ENCRYPTION_KEYS=[]):
+            raw, manifest = build()
+        self.assertEqual(manifest["secret_fingerprints"]["mfa_encryption_keys"], [])
+        source = self.backup_file(raw)
+        private = (MFA_KEY, OTHER_MFA_KEY, TOTP_SECRET, self.world.member.username)
         wipe()
-        with mock.patch.object(restore, "key_warnings", return_value=["The MFA key does not match."]):
-            _, err = self.run_command(self.backup_file())
-        self.assertIn("WARNING: The MFA key does not match.", err)
+        with override_settings(MFA_ENCRYPTION_KEYS=[OTHER_MFA_KEY]), self.assertNoLogs(restore.logger):
+            for options in [("--dry-run",), ()]:
+                with self.subTest(options=options):
+                    out, err = self.run_command(source, *options)
+                    self.assertEqual(err.count("WARNING:"), 1)
+                    self.assertIn("1 of 1 authenticator", err)
+                    self.assertFalse(any(value in out + err for value in private))
+        with override_settings(MFA_ENCRYPTION_KEYS=[MFA_KEY]):
+            self.assertEqual(TotpDevice.objects.get().secret, TOTP_SECRET)
 
 
 class SequenceTests(RestoreTestCase):
