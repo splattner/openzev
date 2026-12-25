@@ -184,12 +184,14 @@ fehlendes PDF automatisch erstellt. **Als versendet markieren** protokolliert ei
 Zustellung ohne PDF-Erstellung; Sie können es danach generieren. Spätere Adress- oder
 Bankdatenänderungen verändern das freigegebene Dokument nicht.
 
-## Abrechnungs-Hub (Rechnungen · E-Mails)
+## Abrechnungs-Hub (Rechnungen · Zahlungseingänge · E-Mails)
 
 Der Seitenleisteneintrag **Abrechnung** (`/billing/invoices`) öffnet den Abrechnungs-Hub. Seine Tabs
 sind eigene Routen und direkt verlinkbar:
 
 - **Rechnungen** (`/billing/invoices`) — die periodenbasierte Rechnungsansicht (unten).
+- **Zahlungseingänge** (`/billing/payments`) — Bankdateien importieren und
+  [offene Zahlungen zuordnen](#zahlungen-von-der-bank-importieren).
 - **E-Mails** (`/billing/emails`) — freigegebene, versandte und bezahlte Rechnungen nach
   Zustellstatus filtern, [Versuche ansehen](#e-mail-verlauf) und fehlgeschlagene Zustellungen
   wiederholen.
@@ -745,6 +747,98 @@ entfernen.
 
 Rechnungen, die vor der Zahlungserfassung als bezahlt markiert wurden, haben eine Zahlung über ihr
 Total mit dem damaligen Datum.
+
+## Zahlungen von der Bank importieren
+
+Unter **Abrechnung → Zahlungseingänge** können Sie eine Datei aus dem E-Banking importieren.
+Stimmen Konto und Referenz überein, bucht openZEV eingegangene CHF-Zahlungen auf versandte
+Rechnungen. Mögliche Doppelbuchungen bleiben zur Prüfung offen.
+
+> Prüfen Sie vor dem Import, wer Zugriff auf diese Gemeinschaft hat. Auch Personen mit
+> Leserechten sehen den Namen und die Mitteilung der zahlenden Person. Bei privaten oder
+> gemeinsam genutzten Konten können auch fremde Zahlungen erscheinen, besonders wenn die
+> Referenz fehlt.
+
+### Vor dem ersten Import
+
+Falls Sie Zahlungen bereits von Hand erfasst haben, beginnen Sie mit dem Zeitraum nach der
+letzten Buchung. Frühere Zahlungen müssen Sie unter Umständen einzeln prüfen.
+
+- **Zahlungsreferenz.** Bei einer QR-IBAN ist die Referenz immer dabei. Aktivieren Sie bei einer
+  gewöhnlichen IBAN in den [Abrechnungseinstellungen](02-zev-setup.md#zahlungsempfänger)
+  die Option **Zahlungsreferenz für neue Rechnungen erstellen**.
+- **Bankdatei.** Laden Sie im E-Banking die detaillierte Anzeige der Zahlungseingänge als
+  **camt.054** herunter (XML, Version 04 oder 08, bis 8 MB pro Datei). Bei manchen Banken
+  müssen Sie diese zuerst für Ihr Konto bestellen. Wählen Sie die Variante mit den einzelnen
+  Zahlungen. PostFinance nennt sie *Detailavisierung*, Raiffeisen *Sammelbuchungsauflösung*.
+  Ein Kontoauszug (**camt.053**) lässt sich nicht importieren. Entpacken Sie ZIP-Dateien zuerst.
+
+### Datei importieren
+
+1. Klicken Sie auf **Bankdatei importieren**, wählen Sie eine oder mehrere Dateien und
+   klicken Sie auf **Importieren**.
+2. Prüfen Sie, wie viele Zahlungen gebucht wurden. Die Anzahl der zu prüfenden Zahlungen
+   umfasst alle nach der letzten Datei noch offenen Fälle dieser Gemeinschaft.
+
+![Zahlungen, die Sie noch prüfen müssen](../screenshots/08n-bank-payments.png)
+
+openZEV überspringt bekannte Zahlungen und prüft bisher ungeklärte Referenzen erneut.
+Nach einem Abbruch können Sie dieselbe Datei nochmals importieren. openZEV bewahrt die
+Datei nicht auf.
+
+Verwenden Sie das Konto, das auf Ihren Rechnungen steht. openZEV überspringt unter anderem
+vorgemerkte Zahlungen, gewöhnliche Belastungen und Zahlungen für andere Gemeinschaften.
+
+> Viele Banken melden nur Zahlungen mit dem QR-Zahlteil. Überweist jemand Geld direkt auf
+> Ihr Konto und lässt die Referenz weg, sehen Sie die Zahlung möglicherweise nur auf dem
+> Kontoauszug. Vergleichen Sie die Buchungen mit dem Kontoauszug und
+> [erfassen Sie fehlende Zahlungen von Hand](#zahlungen-erfassen).
+
+### Was mit der Zahlung geschieht
+
+| Zahlung | Ergebnis |
+|---|---|
+| Entspricht dem offenen Betrag | Die Rechnung wechselt zu `Bezahlt`. |
+| Kleiner als der offene Betrag | Die Rechnung ist **Teilweise bezahlt**. |
+| Grösser als der offene Betrag | Die Rechnung wechselt zu `Bezahlt`. Der Rest bleibt unter **Zu prüfen**. |
+| Referenz fehlt oder gehört zu einem anderen Konto | **Zu prüfen** |
+| Mögliches Duplikat, auch bei einer gleich hohen Zahlung von Hand | Prüfen Sie den Kontoauszug. Erledigen Sie ein Duplikat ohne Rechnung oder ordnen Sie die zweite Zahlung zu. |
+| Rechnung bereits bezahlt, storniert oder noch nicht versandt | **Zu prüfen** |
+| Andere Währung als CHF | **Zu prüfen**. Erfassen Sie den gutgeschriebenen Betrag von Hand auf der Rechnung. |
+| Rückbuchung der Bank | openZEV entfernt eine passende Zahlung und öffnet die Rechnung wieder. Vergleichen Sie ungeklärte Rückbuchungen mit dem Kontoauszug und allfälligen Rückerstattungen. |
+
+### Offene Zahlungen bearbeiten
+
+Unter **Zu prüfen** sehen Sie, weshalb eine Zahlung offen ist. Enthält eine Sammelbuchung nur das
+Total, mehrere Währungen oder Einzelbeträge, die in der Summe vom Total abweichen, können
+Sie den Eintrag nur erledigen. Importieren Sie die Detailavisierung, um die einzelnen
+Zahlungen zuzuordnen. Das geht auch nach dem Erledigen des Totals.
+
+Verknüpft die Bank nachträglich zwei bereits gebuchte Einträge, prüfen Sie beide Rechnungen
+und den Kontoauszug. Entfernen Sie die doppelte Buchung vor dem nächsten Import. Meldet die
+Bank für dieselbe Zahlung unterschiedliche Beträge, Währungen oder Referenzen, lehnt openZEV
+die ganze Datei ab. Fordern Sie bei Ihrer Bank eine korrigierte Datei an.
+
+- **Zuordnen** erscheint ab dem Buchungsdatum der Bank. Die Liste zeigt zuerst Rechnungen
+  aus der Mitteilung, danach solche mit passendem offenem Betrag. Deckt die Zahlung mehrere
+  Rechnungen, reduzieren Sie den Betrag und ordnen Sie den Rest anschliessend zu. Ändert sich
+  der Saldo bei geöffnetem Dialog, schliessen Sie den Dialog und prüfen Sie die Buchungen.
+- **Ohne Rechnung erledigen** verwenden Sie für Zahlungen, die zu keiner Rechnung gehören.
+  **Rest erledigen** behält bisherige Buchungen bei. Beide Aktionen löschen den Namen und die
+  Mitteilung der zahlenden Person endgültig.
+
+Entfernen Sie eine gebuchte Zahlung von einer Rechnung, erscheint sie wieder in dieser
+Liste. openZEV bucht sie nicht nochmals automatisch.
+
+Nutzen mehrere Gemeinschaften dasselbe Konto, importieren Sie die Datei in jeder Gemeinschaft.
+Das Ergebnis nennt weitere von Ihnen verwaltete Gemeinschaften, für die Zahlungen vorliegen.
+Eine Zahlung ohne Referenz kann in mehreren Gemeinschaften erscheinen. Jede zeigt den nach
+allen Buchungen noch verfügbaren Betrag. Sobald er aufgebraucht ist, verschwindet **Zuordnen**.
+Siehe [Gemeinschaften mit gemeinsamem Konto übertragen](17-zev-transfer.md#bankzahlungen-auf-einem-gemeinsamen-konto).
+
+openZEV löscht den Namen und die Mitteilung der zahlenden Person standardmässig nach 730 Tagen
+oder früher, wenn die Personendaten des Teilnehmers entfernt werden. Vermeiden Sie persönliche
+Angaben in Notizen und Dateinamen. Diese bleiben im Verlauf erhalten.
 
 ## Bezahlte Rechnung mit einer Gutschrift korrigieren
 

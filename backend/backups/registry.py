@@ -139,6 +139,12 @@ ZEV_SECTIONS: tuple[tuple[str, tuple[ZevPart, ...]], ...] = (
         (
             ZevPart("invoices.Invoice", "zev"),
             ZevPart("invoices.InvoiceItem", "invoice__zev"),
+            # Bank transactions before the payments booked from them. Their keys keep a bank
+            # file from being booked twice after a restore.
+            ZevPart("invoices.BankImport", "zev"),
+            ZevPart("invoices.ItemisedBankEntry", "zev"),
+            ZevPart("invoices.BankPaymentReference", "zev"),
+            ZevPart("invoices.BankTransaction", "zev"),
             ZevPart("invoices.Payment", "invoice__zev"),
             ZevPart("invoices.Credit", "zev"),
             ZevPart("invoices.CreditApplication", "credit__zev"),

@@ -543,6 +543,8 @@ BACKUP_SAFETY_RETENTION_DAYS = env.int("BACKUP_SAFETY_RETENTION_DAYS", default=3
 PRIVACY_AUDIT_NETWORK_RETENTION_DAYS = env.int("PRIVACY_AUDIT_NETWORK_RETENTION_DAYS", default=365)
 # Invoice email logs keep status and timing; recipient and error text go.
 PRIVACY_EMAIL_LOG_RETENTION_DAYS = env.int("PRIVACY_EMAIL_LOG_RETENTION_DAYS", default=730)
+# Payments from bank files keep date, amount and reference; the payer's name and text go.
+PRIVACY_BANK_PAYER_RETENTION_DAYS = env.int("PRIVACY_BANK_PAYER_RETENTION_DAYS", default=730)
 # Consumed, revoked or expired one-time tokens are deleted this long after they stopped working.
 PRIVACY_TOKEN_GRACE_DAYS = env.int("PRIVACY_TOKEN_GRACE_DAYS", default=30)
 # In-app notifications: read ones go this long after they were read, unread ones this long after they arrived.

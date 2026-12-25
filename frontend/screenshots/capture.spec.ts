@@ -16,7 +16,9 @@ import { test, expect, type Page } from '@playwright/test'
 import path from 'path'
 import { fileURLToPath } from 'url'
 import { BFE_RMP_URLS } from '../src/features/tariffs/dynamicSources'
-import type { DynamicTariffSource, MeteringPoint, TariffSeries, ZevAccessGrant } from '../src/types/api'
+import type {
+  BankImport, BankTransaction, DynamicTariffSource, MeteringPoint, TariffSeries, ZevAccessGrant,
+} from '../src/types/api'
 import {
   assertPdfLoaded,
   collectBrowserErrors,
@@ -97,6 +99,34 @@ async function showTeam(page: Page) {
       team: { id, name, members: members.map(member => member.user) },
     }] })
   })
+}
+
+/** One page of a list endpoint, whatever its query. */
+const mockList = (page: Page, endpoint: string, results: unknown[]) =>
+  page.route(url => url.pathname === `/api/v1/invoices/${endpoint}/`, route => route.fulfill({
+    json: { count: results.length, next: null, previous: null, results },
+  }))
+
+/** Payments of an imported bank file. The demo invoices have none that need a decision. */
+async function showBankPayments(page: Page, zev: string) {
+  const payment = (values: Partial<BankTransaction>): BankTransaction => ({
+    id: values.debtor_name!, zev, booked_on: '2026-11-05', amount: values.remaining!,
+    currency: 'CHF', is_reversal: false, remaining: '', reference: '', debtor_name: '', remittance: '', status: 'open',
+    reason: 'no_reference', note: '', payments: [], invoice_number: null, resolved_by_name: null,
+    created_at: '2026-11-06T08:00:00Z', ...values,
+  })
+  const bankImport: BankImport = {
+    id: 'demo-import', zev, file_name: 'camt.054_20261105.xml',
+    booked_count: 9, review_count: 3, reversed_count: 0, duplicate_count: 0, skipped_count: 2,
+    created_by_name: 'Paula Producer', created_at: '2026-11-06T08:00:00Z',
+  }
+  await mockList(page, 'bank-imports', [bankImport])
+  await mockList(page, 'bank-transactions', [
+    payment({ debtor_name: 'Anna Consumer', remaining: '285.68', remittance: 'Rechnung OZV-00026' }),
+    payment({ debtor_name: 'Ben Consumer', amount: '260.14', remaining: '4.25', reason: 'overpaid',
+      payments: [{ invoice_id: 'demo-invoice', invoice_number: 'OZV-00027', amount_chf: '255.89' }] }),
+    payment({ debtor_name: 'Garage Muster GmbH', remaining: '80.00', remittance: 'Miete Einstellplatz November' }),
+  ])
 }
 
 const DEMO_DYNAMIC_TARIFF = 'Netznutzung dynamisch'
@@ -638,6 +668,16 @@ test.describe('User Guide Screenshots', () => {
     await dialog.locator('input[type="number"]').fill((Number(invoice!.outstanding_chf) / 2).toFixed(2))
     await dialog.locator('input[type="text"]').last().fill('Zahlung per Überweisung')
     await screenshotViewport(page, '08h-record-payment-dialog')
+  })
+
+  // 08n — bank payments, with prepared rows.
+  test('08n-bank-payments', async ({ page }) => {
+    const zev = await resolveDemoZevId(page)
+    expect(zev, MISSING_DEMO_ZEV).toBeTruthy()
+    await showBankPayments(page, zev!)
+    await navigateTo(page, '/billing/payments')
+    await expect(page.getByText('Ben Consumer').first()).toBeVisible()
+    await screenshotFull(page, '08n-bank-payments')
   })
 
   // 08i — Correct invoice dialog on a paid invoice that has no credit note yet,

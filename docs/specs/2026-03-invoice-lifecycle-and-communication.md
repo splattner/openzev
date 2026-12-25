@@ -264,7 +264,9 @@ Money received for an invoice. Specified in full in `2026-10-payments-and-credit
 | `amount_chf` | `Decimal(10,2)` | Not zero (`payment_amount_not_zero`); carries the invoice's sign (a producer payout is paid with one negative payment) |
 | `paid_on` | `DateField` | Not in the future |
 | `note` | `CharField(500, blank)` | e.g. a bank reference |
-| `source` | `manual` \| `mark_paid` \| `backfill` | How the row was created |
+| `source` | `manual` \| `mark_paid` \| `backfill` \| `bank_file` | How the row was created |
+| `bank_transaction` | FK → `BankTransaction` (`SET_NULL`, nullable) | Origin of a payment from a bank file |
+| `paid_notice_pending` | Boolean, default false | An automatic booking awaits the final notification check after import |
 | `created_by` | FK → `User` (`SET_NULL`, nullable) | Who recorded it |
 | `created_at` | `DateTimeField` (auto) | |
 

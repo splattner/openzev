@@ -188,12 +188,15 @@ missing PDF automatically. **Mark sent** records manual delivery without
 generating a PDF; you can generate it afterwards. Later address or bank-detail
 changes do not change the approved document.
 
-## Billing Hub (Invoices · Emails)
+## Billing Hub (Invoices · Payments · Emails)
 
 The sidebar entry **Billing** (`/billing/invoices`) opens the invoice-first
 billing hub. Its tabs are routes — each is directly linkable:
 
 - **Invoices** (`/billing/invoices`) — the period-based invoice view (below).
+- **Payments received** (`/billing/payments`) — import bank files and
+  [assign the payments](#importing-payments-from-the-bank) that could not be
+  booked automatically.
 - **Emails** (`/billing/emails`) — filter approved, sent and paid invoices by
   delivery status, [view attempts](#email-history) and retry failed deliveries.
 
@@ -760,6 +763,98 @@ removed.
 
 Invoices that were marked paid before payments were recorded have one payment
 for their total, dated when they were marked paid.
+
+## Importing payments from the bank
+
+Instead of recording each payment by hand, import the file your bank provides
+under **Billing → Payments received**. openZEV books matching CHF payments
+on sent invoices. Possible duplicates wait for you to check them.
+
+> **Before importing**, check who has access to this community. Even read-only
+> users can see payer names and messages. A private or shared account can
+> include unrelated payments, especially when the reference is missing.
+
+### Before your first import
+
+If you already recorded payments by hand, start with files covering the period
+after your last manual entry. Earlier payments may need individual review.
+
+- **A reference for automatic matching.** With a QR-IBAN it is always there. With an
+  ordinary IBAN, switch on **Add a payment reference to new invoices** in the
+  [billing settings](02-zev-setup.md#payment-recipient).
+- **The file.** In your e-banking, download the detailed notification of
+  incoming payments as **camt.054** (XML, version 04 or 08, up to 8 MB per file). Some banks deliver
+  it only after you have ordered it for the account. Choose the variant with
+  single payments, not just the total of a batch. PostFinance calls it
+  *Detailavisierung*, Raiffeisen *Sammelbuchungsauflösung*. An account statement
+  (**camt.053**) cannot be imported. Unpack a ZIP file first.
+
+### Import a file
+
+1. Click **Import bank file** and choose one or more files.
+2. Check how many payments were booked. The open count includes all payments
+   still waiting for a decision in this community after the last file.
+
+![Payments that need a decision](screenshots/08n-bank-payments.png)
+
+openZEV skips known payments and checks earlier unresolved references again.
+If the import stops partway through, you can import the same file again.
+openZEV does not keep the file.
+
+Use the account on your invoices. Skipped entries include pending payments,
+ordinary debits and payments for other communities.
+
+> **Important:** Many banks list only payments made with the payment slip. If
+> someone types in your account number and leaves out the reference, the payment
+> may appear on the account statement alone. Compare with the statement and
+> [record such a payment by hand](#recording-payments).
+
+### What happens to a payment
+
+| Payment | Result |
+|---|---|
+| Matches the open amount | The invoice becomes `Paid` |
+| Less than the open amount | The invoice is **Partly paid** |
+| More than the open amount | The invoice becomes `Paid`, the rest stays under **To review** |
+| Missing reference or a reference for a different account | **To review** |
+| Possible duplicate, including an equal payment entered by hand | Check the statement. Close a duplicate or assign a separate payment. |
+| Invoice already paid, cancelled or not sent yet | **To review** |
+| Not in CHF | **To review**. Record the credited amount on the invoice by hand. |
+| Taken back by the bank | A matching payment is removed and the invoice reopens. Check unresolved reversals against the bank statement and any refunds. |
+
+### Deciding on open payments
+
+Each payment under **To review** says what needs checking. If the bank
+supplied only a total, mixed currencies in a batch or details that do not add up,
+you can close the entry
+but cannot assign it. Import the detailed file to see the individual payments,
+even after closing the total. If the bank later links two entries you have
+already booked, check both invoices and the statement. Remove the duplicate
+booking before importing again. If the bank reports conflicting amounts,
+currencies or references for the same payment, openZEV refuses the whole file.
+Ask your bank for a corrected file.
+
+- **Assign** books it on an invoice. The list puts invoices named in the
+  payment message first, followed by those with a matching balance.
+  Lower the amount if one payment covers several invoices, then assign the rest.
+  **Assign** appears on the bank's booking date. If the balance changes while
+  the dialog is open, close it and check the bookings before trying again.
+- **Close without an invoice** is for money that has nothing to do with an
+  invoice. **Close remainder** keeps existing bookings. Both actions permanently
+  delete the payer's name and message.
+
+If you remove a booked payment from an invoice, it returns to this list. It is not
+booked again automatically.
+
+If several communities share a bank account, import the file in each of them. The
+result names the other communities for which it contains payments, if you manage
+them. A payment without a reference can appear in several communities.
+Each shows the balance left after all bookings. **Assign** disappears when
+nothing is left. See [moving communities on a shared account](17-zev-transfer.md#bank-payments-on-a-shared-account).
+
+By default, the payer's name and message are deleted after 730 days, or earlier when a
+participant's personal data is removed. Avoid personal information in closing
+notes and file names, which stay in the history.
 
 ## Correcting a paid invoice with a credit note
 

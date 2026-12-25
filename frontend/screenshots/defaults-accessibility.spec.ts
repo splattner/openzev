@@ -70,8 +70,8 @@ test('routed hub tabs keep focus on the tab', async ({ page }) => {
   await expect(page).toHaveURL(/\/billing\/emails/)
   await expect(emails).toBeFocused()
   await page.keyboard.press('ArrowLeft')
-  await expect(page).toHaveURL(/\/billing\/invoices/)
-  await expect(page.getByRole('tab', { name: 'Invoices' })).toBeFocused()
+  await expect(page).toHaveURL(/\/billing\/payments/)
+  await expect(page.getByRole('tab', { name: 'Payments received' })).toBeFocused()
 })
 
 test('drawer navigation at 400px closes the drawer and focuses the page title', async ({ page }) => {

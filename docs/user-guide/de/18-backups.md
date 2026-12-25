@@ -467,7 +467,8 @@ nur diese.
      Vertrag** oder **zugestelltes Dokument**, das gelöscht würde. Bestätigen Sie nur, wenn Sie
      diese Verluste in Kauf nehmen.
    - *nicht übersteuerbar* — ein Fortfahren würde etwas anderes beschädigen: eine **Messpunkt-ID**
-     der Sicherung, die inzwischen zu einer anderen Gemeinschaft gehört, eine Preisquelle, auf die
+     der Sicherung, die inzwischen zu einer anderen Gemeinschaft gehört, eine **Bankzahlung** auf
+     einem gemeinsamen Konto, die doppelt verwendet würde, eine Preisquelle, auf die
      die Sicherung verweist und die nicht mehr existiert, oder ein **laufender Export oder eine
      andere laufende Wiederherstellung** dieser Gemeinschaft. Beheben Sie dies zuerst und prüfen Sie
      dann erneut.

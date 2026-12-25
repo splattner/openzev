@@ -18,6 +18,7 @@ from django.db import transaction
 
 from exports.models import ExportJob
 from inbox.models import DeliveredDocument
+from invoices.bank_balances import preserve_shared_balances
 from invoices.models import Credit, CreditApplication, Invoice
 
 from .models import Zev
@@ -74,12 +75,15 @@ def purge_zev(zev: Zev) -> PurgeResult:
         "invoices": Invoice.objects.filter(zev=zev).count(),
         "credit_applications": CreditApplication.objects.filter(credit__zev=zev).count(),
         "credits": Credit.objects.filter(zev=zev).count(),
+        "bank_transactions": zev.bank_transactions.count(),
         "participants": zev.participants.count(),
         "metering_points": zev.metering_points.count(),
         "tariffs": zev.tariffs.count(),
     }
 
     with transaction.atomic():
+        Zev.objects.select_for_update().get(pk=zev.pk)
+        preserve_shared_balances(zev)
         # Delete protected rows in dependency order.
         ExportJob.objects.filter(zev=zev).delete()
         CreditApplication.objects.filter(credit__zev=zev).delete()

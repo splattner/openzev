@@ -60,9 +60,21 @@ You get a file named `openzev-export-<community>-<date>.zip`.
 | **Charges** | The community's [one-off charges](07-tariff-configuration.md#one-off-charges) and who each is billed to — needs Participants |
 | **Meter readings** | Billable and held SDAT-CH readings, with delivery provenance and quality, as CSVs per meter |
 | **Own energy data** | Personal and community-operated sources and any recorded 15-minute history — opt-in, see below |
-| **Invoices** | Invoices, line items, and reading-correction review flags with their source evidence |
+| **Invoices** | Invoices, line items, payments (also those from [bank files](09-invoice-management.md#importing-payments-from-the-bank)), and reading-correction review flags with their source evidence |
 | **Invoice PDFs** | The original rendered document for every invoice that has one — needs Invoices |
 | **Participant documents** | Everything in the participants' document inboxes — invoices, contracts, statements and operator documents, with the exact files delivered — needs Participants |
+
+### Bank payments on a shared account
+
+Export all communities sharing an account before resuming payment imports.
+The archive preserves spending at the time of export. A second community
+from the same snapshot brings its own bookings without deducting them twice.
+Separate installations cannot track each other's subsequent bookings.
+If an import would spend the same money twice, openZEV refuses the transfer.
+Check the bank statement and reconcile any changes between exports.
+
+To find earlier bookings after a move, choose **Booked** under **Billing →
+Payments received**. The original file history stays on the old installation.
 
 ### Own energy data
 
@@ -224,7 +236,8 @@ openzev-export-demo-community-2026-08-04.zip
   buildings.json         the community's buildings
   metering_points.json   including assignments and each meter's building
   tariffs.json           versions and price bands
-  invoices.json          invoices and line items
+  invoices.json          invoices, line items and payments
+  bank_transactions.json bank payments, shared balances and itemised batch identifiers
   readings/<meter>.csv   one file per meter (name includes a short checksum)
   supplementary_sources.json            energy data sources, if ticked
   supplementary_readings/<meter>.csv    15-minute readings, one file per meter with history

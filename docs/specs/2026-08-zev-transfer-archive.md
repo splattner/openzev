@@ -117,7 +117,20 @@ commit — a failed audit must not cause a duplicate import on client retry).
 
 ## 6. Archive format (`backend/zev/transfer/schema.py`)
 
-`FORMAT_VERSION = 18`, `SUPPORTED_FORMAT_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18}`.
+`FORMAT_VERSION = 19`, `SUPPORTED_FORMAT_VERSIONS = {1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19}`.
+
+Version 19 adds `bank_transactions.json`, the `bank_transactions` count and
+`bank_transaction_id` on invoice payments. Older importers would discard
+the links and allow the same credit to be spent again.
+
+Require unique nonempty transaction IDs and 64-character lowercase hexadecimal
+keys. Each `bank_file` payment must name a local CHF credit and allocate a
+positive amount. Other payments and older archives cannot have a bank link.
+Keep `created_at`, `has_transaction_id`, entry and detail pairs, `covered_entries`,
+local references, opaque foreign exclusions and two-decimal shared and local
+spending totals. Omit `purged_shares` because transfer assigns new UUIDs.
+Check the local sum and [shared balances](2026-12-bank-reconciliation-camt054.md#9-personal-data-transfer-purge-and-backup)
+under lock.
 
 Version 18 adds `grid_price_cap_percent` to `TARIFF_FIELDS`. Older tariffs have no cap.
 
@@ -300,10 +313,14 @@ openzev-export-<community>-<date>.zip
                            "periods": [{"id", <TARIFF_PERIOD_FIELDS>}]}]
   invoices.json          [{"id", "participant_id", <INVOICE_FIELDS>,
                            "items": [{"id", <INVOICE_ITEM_FIELDS>}],
-                           "payments": [{<PAYMENT_FIELDS>}],
+                           "payments": [{"bank_transaction_id" (format 19), <PAYMENT_FIELDS>}],
                            "credits": [{<CREDIT_FIELDS>}],
                            "dynamic_evidence": [{"dynamic_source": {<DYNAMIC_SOURCE_FIELDS>},
                              "tariff_id_snapshot", "evidence_from", "evidence_to"}]}]
+  bank_transactions.json {"transactions": [{"id", <BANK_TRANSACTION_FIELDS>}],
+                          "itemised_entries": [[entry_key, detail_key], ...],
+                          "covered_entries": [entry_key, ...],
+                          "references": [[dedupe_key, reference], ...]}   (format 19, with invoices)
   readings/<meter>.csv   one file per meter
   quarantine/<meter>.csv   one file per meter with held observations (format 9+)
   invoices/pdf/<invoice_number>.pdf   one file per invoice that has a rendered PDF
@@ -802,8 +819,8 @@ bad row rolls everything back). `SchemaParityTests` gains `SUPPLEMENTARY_SOURCE_
 
 ### Backend — `backend/zev/test_transfer_invoice_pdfs.py`
 
-`FormatVersionTests` checks that exports use version 18, that imports support
-versions 1 through 18, and that `invoice_pdfs` is a known section depending on `invoices`.
+`FormatVersionTests` checks that exports use version 19, that imports support
+versions 1 through 19, and that `invoice_pdfs` is a known section depending on `invoices`.
 `MemberNamingTests`: `pdf_member_name` is deterministic and collision-safe
 (same construction as reading member names), stays under `invoices/pdf/`.
 `RoundTripTests`: a PDF travels when `invoice_pdfs` is selected and does not

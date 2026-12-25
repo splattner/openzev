@@ -1711,8 +1711,74 @@ export interface Payment {
     amount_chf: string
     paid_on: string
     note: string
-    source: 'manual' | 'mark_paid' | 'backfill'
+    source: 'manual' | 'mark_paid' | 'backfill' | 'bank_file'
     created_by_name: string | null
+    created_at: string
+}
+
+// ── Bank payments (SPEC-2026-12-bank-reconciliation-camt054) ──
+
+/** One imported camt.054 file. The counts describe what this import did. */
+export interface BankImport {
+    id: string
+    zev: string
+    file_name: string
+    booked_count: number
+    review_count: number
+    reversed_count: number
+    duplicate_count: number
+    skipped_count: number
+    created_by_name: string | null
+    created_at: string
+}
+
+export interface BankImportResult extends BankImport {
+    /** Payments for other communities the importer manages. They were not stored. */
+    other_zevs: { id: string; name: string; count: number }[]
+}
+
+export type BankTransactionStatus = 'open' | 'booked' | 'reversed' | 'dismissed'
+
+export type BankTransactionReason =
+    | 'no_reference'
+    | 'unknown_reference'
+    | 'batch_without_details'
+    | 'foreign_currency'
+    | 'invoice_not_sent'
+    | 'invoice_paid'
+    | 'invoice_cancelled'
+    | 'nothing_to_collect'
+    | 'overpaid'
+    | 'partly_assigned'
+    | 'used_elsewhere'
+    | 'possible_duplicate'
+    | 'future_dated'
+    | 'payment_removed'
+    | 'not_bookable'
+    | 'reversal_unmatched'
+    | 'reversal_blocked'
+    | 'reversal_manual'
+
+export interface BankTransaction {
+    id: string
+    zev: string
+    booked_on: string
+    amount: string
+    currency: string
+    /** The bank took this amount back; `amount` stays positive. */
+    is_reversal: boolean
+    /** What no invoice has received yet. */
+    remaining: string
+    reference: string
+    debtor_name: string
+    remittance: string
+    status: BankTransactionStatus
+    reason: BankTransactionReason | ''
+    note: string
+    payments: { invoice_id: string; invoice_number: string; amount_chf: string }[]
+    /** Number of the invoice identified by the payment reference in this community. */
+    invoice_number: string | null
+    resolved_by_name: string | null
     created_at: string
 }
 
@@ -3017,6 +3083,7 @@ export type RestoreConflictKind =
     | 'sent_invoice_reverted'
     | 'contract_issue_deleted'
     | 'delivered_document_deleted'
+    | 'bank_payment_conflict'
     | 'meter_id_owned_by_other_zev'
     | 'referenced_row_missing'
     | 'export_in_progress'

@@ -16,13 +16,14 @@ import io
 import json
 import zipfile
 from datetime import datetime, timezone
+from decimal import Decimal
 
 from django.core.serializers.json import DjangoJSONEncoder
 from django.db import connection, transaction
-from django.db.models import Prefetch
+from django.db.models import Prefetch, Q, Sum
 
 from inbox.models import DeliveredDocument
-from invoices.models import Charge, Credit, Invoice
+from invoices.models import BankTransaction, Charge, Credit, Invoice, ItemisedBankEntry
 from metering.models import MeterReading, QuarantinedReading, SupplementaryReading, SupplementarySource
 from tariffs.models import Tariff, TariffPeriod
 from zev.models import Building, MeteringPoint, MeteringPointAssignment, Participant, Party, PvPlane, ZevPartyRole
@@ -30,6 +31,8 @@ from zev.models import Building, MeteringPoint, MeteringPointAssignment, Partici
 from .schema import (
     CHARGE_FIELDS,
     ASSIGNMENT_FIELDS,
+    BANK_TRANSACTION_FIELDS,
+    BANK_TRANSACTIONS_FILE,
     DYNAMIC_SOURCE_FIELDS,
     FORMAT_VERSION,
     INVOICE_FIELDS,
@@ -267,7 +270,13 @@ def _export_invoices(zev):
                 {"id": str(item.id), **_fields(item, INVOICE_ITEM_FIELDS)}
                 for item in invoice.items.all()
             ],
-            "payments": [_fields(payment, PAYMENT_FIELDS) for payment in invoice.payments.all()],
+            "payments": [
+                {
+                    "bank_transaction_id": str(payment.bank_transaction_id) if payment.bank_transaction_id else None,
+                    **_fields(payment, PAYMENT_FIELDS),
+                }
+                for payment in invoice.payments.all()
+            ],
             "credits": [_fields(credit, CREDIT_FIELDS) for credit in invoice.credits.all()],
             "credit_applications": [
                 {"credit_number": application.credit.credit_number, **_fields(application, CREDIT_APPLICATION_FIELDS)}
@@ -295,6 +304,29 @@ def _export_invoices(zev):
         # answer if original documents have to be retained.
         for invoice in Invoice.objects.filter(zev=zev).prefetch_related("items", "payments", "credits", "credit_applications__credit", "dynamic_evidence__source", "reading_impacts").order_by("period_start", "invoice_number")
     ]
+
+
+def _export_bank_transactions(zev):
+    rows = BankTransaction.with_spending().filter(zev=zev).annotate(local_spent=Sum("payments__amount_chf"))
+    local_keys = BankTransaction.objects.filter(zev=zev).values("dedupe_key")
+    entries = ItemisedBankEntry.objects.filter(
+        Q(zev=zev) | Q(entry_key__in=local_keys) | Q(detail_key__in=local_keys),
+    )
+    itemised = set(entries.values_list("entry_key", "detail_key"))
+    covered = ItemisedBankEntry.covered().filter(entry_key__in=entries.values("entry_key"))
+    references = zev.bank_payment_references.values_list("dedupe_key", "reference")
+    transactions = []
+    for row in rows.order_by("booked_on", "created_at", "id"):
+        # Only local invoices travel. Preserve the amount already used outside this archive.
+        row.transferred_total_chf = row.amount if row.reversed_copy else min(row.amount, row.shared_spending)
+        row.transferred_local_chf = (row.local_spent or Decimal(0)).quantize(Decimal("0.01"))
+        transactions.append({"id": str(row.id), **_fields(row, BANK_TRANSACTION_FIELDS)})
+    return {
+        "transactions": transactions,
+        "itemised_entries": sorted(itemised),
+        "covered_entries": sorted(set(covered.values_list("entry_key", flat=True))),
+        "references": sorted(references),
+    }
 
 
 def _delivered_documents(zev):
@@ -529,6 +561,9 @@ def _write_archive(zev, sections, fileobj, *, instance_name=""):
             counts["credits"] = sum(len(invoice["credits"]) for invoice in invoices)
             counts["credit_applications"] = sum(len(invoice["credit_applications"]) for invoice in invoices)
             archive.writestr(SECTION_FILES[SECTION_INVOICES], _dump(invoices))
+            bank_transactions = _export_bank_transactions(zev)
+            counts["bank_transactions"] = len(bank_transactions["transactions"])
+            archive.writestr(BANK_TRANSACTIONS_FILE, _dump(bank_transactions))
 
         if SECTION_INVOICE_PDFS in sections:
             counts[SECTION_INVOICE_PDFS] = _write_invoice_pdfs(archive, zev)

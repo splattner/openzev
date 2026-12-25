@@ -11,7 +11,10 @@ from allocation.validity import active_during, active_on
 from exports.tasks import revoke_participant_exports
 from inbox.models import DeliveredDocument
 from invoices.charges import lines_for_charge
-from invoices.models import Charge, ChargeAllocation, ContractIssue, Credit, CreditStatus, Invoice, InvoiceAccessToken, InvoiceStatus
+from invoices.models import (
+    BankPaymentReference, BankTransaction, Charge, ChargeAllocation, ContractIssue, Credit, CreditStatus, Invoice,
+    InvoiceAccessToken, InvoiceStatus,
+)
 from invoices.overlap import spans_cover
 from metering.models import SupplementarySource
 from tariffs.models import BillingMode, Tariff
@@ -235,6 +238,14 @@ def anonymize_locked(participant):
     participant.notes = ""
     participant.anonymized_at = now
     participant.save(update_fields=["party", "user", "notes", "anonymized_at", "updated_at"])
+    # The payer's own words, also on a payment the bank reversed, which no invoice holds any
+    # more. The amounts and references stay with the accounting records.
+    references = Invoice.objects.filter(participant=participant).exclude(payment_reference="").values("payment_reference")
+    candidates = BankPaymentReference.objects.filter(zev_id=participant.zev_id, reference__in=references)
+    BankTransaction.objects.filter(zev_id=participant.zev_id).filter(
+        Q(payments__invoice__participant=participant) | Q(reference__in=references)
+        | Q(dedupe_key__in=candidates.values("dedupe_key")),
+    ).update(debtor_name="", remittance="")
     exports_revoked = revoke_participant_exports(participant, now)
     return {
         "id": str(participant.pk),

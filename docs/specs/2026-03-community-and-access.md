@@ -1384,7 +1384,9 @@ export a transfer archive or run `openzev_backup` first.
 
 1. Collect the storage paths for invoice and credit PDFs, delivered documents
    and export files. Deduplicate shared inbox files.
-2. In one `transaction.atomic()` block, delete export jobs, credit applications,
+2. In one `transaction.atomic()` block, lock the ZEV and preserve shared
+   spending, reversals and batch links on surviving [bank payments](2026-12-bank-reconciliation-camt054.md#9-personal-data-transfer-purge-and-backup).
+   Delete export jobs, credit applications,
    credits and invoices in that order to satisfy `PROTECT` relations. Then
    delete the ZEV. Django cascades to dependent rows, including participants,
    meters, readings, assignments, tariffs, invoice items and delivered documents.
@@ -1395,7 +1397,7 @@ export a transfer archive or run `openzev_backup` first.
 
 The response contains `detail`, `media_files_deleted` and `deleted_counts`.
 The counts cover `export_jobs`, `delivered_documents`, `invoices`,
-`credit_applications`, `credits`, `participants`, `metering_points` and `tariffs`.
+`credit_applications`, `credits`, `bank_transactions`, `participants`, `metering_points` and `tariffs`.
 The `zev.purge` governance event uses the deleted ZEV’s ID and display name
 and includes both count fields in its metadata.
 
@@ -1775,7 +1777,7 @@ reaches every ZEV-scope route and sees its pages read-only
 | `/metering-data` | any authenticated | alias → `/metering/chart`, except `?tab=quality` → guarded `/metering/quality`; `tab` is always stripped, remaining params preserved |
 | `/imports` | ZEV scope | alias → `/metering/imports` (query preserved) |
 | `/tariffs` · `/tariffs/progression` | ZEV scope | `TariffsHubPage tab=…` (components · price progression) |
-| `/billing/invoices` · `/billing/emails` | ZEV scope | `BillingHubPage tab=…` (invoices · email delivery/history + retry) |
+| `/billing/invoices` · `/billing/payments` · `/billing/emails` | ZEV scope | `BillingHubPage tab=…` (invoices · [bank payments](2026-12-bank-reconciliation-camt054.md) · email delivery/history + retry) |
 | `/documents` | ZEV scope | `ParticipantDocumentsPage` (what was delivered to the community's participants, and where to issue or upload: the participant inbox's outbox, [participant document inbox §7.2](2026-11-participant-document-inbox.md)); `/billing/documents`, the old billing tab, redirects here |
 | `/billing/statements` | any authenticated | alias → `/reports` (the annual-statement ZIP moved there with the other yearly documents) |
 | `/billing/periods` | ZEV scope | compatibility alias → `/`, where period work lives on manager Overview |
@@ -2503,7 +2505,7 @@ prior readings for that community, including rows outside the new seed window.
 | `test_write_scoping.py` | 5 | 19 | Write scoping: foreign create refused, move-via-PATCH refused, legit writes and admin bypass still work, audit retained; DELETE on a ZEV is `405` for every role, since the only supported removal path is disable then purge |
 | `test_disable_enable.py` | 4 | 17 | Disable and enable permissions, audits, write protection and self-setup (§7.1a) |
 | `test_disabled_zev_scoping.py` | 5 | 28 | Creation, existing-row writes, participant visibility and reactivation (§7.1a) |
-| `test_purge.py` | 2 | 10 | Purge eligibility, name confirmation, audit, protected rows, retained history and shared document files (§7.1b) |
+| `test_purge.py` | 2 | 11 | Purge eligibility, name confirmation, audit, protected rows, retained history and shared document files (§7.1b) |
 | `test_zev_id_filter.py` | 5 | 19 | ZEV narrowing and metering UUID filters on lists and detail routes |
 | `test_participant_history.py` | 1 | 6 | Assignment windows and ordering, exact PDF and audit event, empty history, missing versions, community permissions and disabled ZEV reads |
 | `test_participant_import.py` | 1 | 16 | CSV preview and confirmation, including read-only preview, empty columns, mixed case, multiple errors per row, long email addresses, file errors, duplicates, replay, token binding, roles, protected accounts, rollback, audit events and concurrent confirmations on PostgreSQL |

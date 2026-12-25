@@ -7,6 +7,7 @@ from .contract_pdf import CONTRACT_TEMPLATE_NAME
 from .credit_pdf import CREDIT_NOTE_TEMPLATE
 from .pdf import TEMPLATE_NAME
 from .views import CreditViewSet, InvoiceViewSet
+from .views_bank import BankImportViewSet, BankTransactionViewSet
 from .views_charges import ChargeViewSet
 from .views_dashboard import InvoiceDashboardView
 from .views_reports import (
@@ -27,6 +28,8 @@ router = DefaultRouter()
 router.register("invoices", InvoiceViewSet, basename="invoice")
 router.register("credits", CreditViewSet, basename="credit")
 router.register("charges", ChargeViewSet, basename="charge")
+router.register("bank-imports", BankImportViewSet, basename="bank-import")
+router.register("bank-transactions", BankTransactionViewSet, basename="bank-transaction")
 
 # These endpoints used to be @action methods on InvoiceViewSet. They are listed
 # explicitly here — ahead of router.urls, so they win over the viewset's

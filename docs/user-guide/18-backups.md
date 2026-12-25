@@ -453,7 +453,8 @@ backup one.
      **issued contract** or **delivered document** it would delete. Confirm only
      if you accept these losses.
    - *cannot be overridden* — going ahead would damage something else: a **meter
-     id** in the backup that now belongs to another community, a price source the
+     id** in the backup that now belongs to another community, a **bank payment**
+     that would be used twice on a shared account, a price source the
      backup refers to that no longer exists, or an **export or another restore**
      running for that community. Resolve these first, then preview again.
 3. **Choose where the safety backup goes.** Before anything is changed, the

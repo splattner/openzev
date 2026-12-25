@@ -71,6 +71,7 @@
 @import '../features/tariffs/TariffOverview.css' layer(pages);
 @import '../features/tariffs/TariffDetailPane.css' layer(pages);
 @import './pages/invoice-rows.css' layer(pages);
+@import './pages/billing-rows.css' layer(pages);
 @import '../features/invoices/InvoicePeriodRowsTable.css' layer(pages);
 @import '../components/ProgressIcon.css' layer(pages);
 @import '../features/invoices/InvoiceRowProgress.css' layer(pages);

@@ -30,6 +30,9 @@ A metering point that measures both consumption and production (feed-in). Common
 
 ## C
 
+**camt.054**
+The bank's detailed notification of incoming payments, an XML file from e-banking. See [Importing payments from the bank](09-invoice-management.md#importing-payments-from-the-bank).
+
 **Charge**
 A one-off cost such as postage or a repair. It appears under *Other charges* on the relevant invoices and survives regeneration. See [One-off Charges](07-tariff-configuration.md#one-off-charges).
 

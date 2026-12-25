@@ -111,6 +111,7 @@ empty arrays and the CSV header when no records match.
 | `invoices` | Same-ZEV membership invoices in all states. Include ID, number, period, status, energy totals, local sales, subtotal, VAT and base, pass-through, embedded tax, rounding and due rounding, total, credit applied and amount due, PDF status, sent, approved, invoice, due, creation and update dates, filtered `recipient` and `pdf`. |
 | `invoice_items` | Scoped invoice lines with `id`, `invoice_id`, `item_type`, `tariff_category`, `description`, `quantity_kwh`, `unit`, `unit_price_chf`, `total_chf`, `sort_order`. |
 | `payments` | Scoped invoice payments with `id`, `invoice_id`, `amount_chf`, `paid_on`, `source`, `created_at`. |
+| `bank_payments` | [Bank payments](2026-12-bank-reconciliation-camt054.md) booked on a scoped invoice or carrying the reference of one, reversed ones included. Fields `id`, `booked_on`, `value_date`, `amount`, `currency`, `is_reversal`, `reference`, `status`, `created_at`, `debtor_name`, `remittance`. Only include a reference belonging to a scoped invoice. The last two fields are null unless the nonempty payer name matches the participant, ignoring case, word order and an optional personal title. Repeated words count. Withhold both fields when a known reference candidate or a reference in the text is outside the membership. |
 | `credits` | Same membership and ZEV. Require any linked source invoice to be in scope. Include ID, number, kind, source invoice ID, amount, rounding, VAT mode, rate, VAT, embedded tax, refund amount and date, PDF status, creation time and `pdf`. |
 | `credit_applications` | Both credit and invoice in scope. Include `id`, `credit_id`, `invoice_id`, `amount_chf`, `released_at`, `created_at`. |
 | `email_logs` | Scoped invoice AND a nonempty recipient matching the current or that invoice's frozen email after trimming and case folding. Include `id`, `invoice_id`, `recipient`, `status`, `sent_at`, `created_at`. |
@@ -132,7 +133,14 @@ phone, plus name, as strings up to 254 characters. Legacy contact values
 without a party ID are allowed. Null text matching web links, access routes,
 openZEV keys or credential patterns. Record suppressed fields in `redactions`
 as `{section, id, field, reason}` with `possible_link_or_credential`,
-`invalid_value` or `unverified_recipient`. Never log the original value.
+`invalid_value`, `unverified_recipient` or `possible_third_party`. Never log the
+original value.
+
+Somebody else can pay an invoice. Mark the name and message as
+`possible_third_party` unless the payer matches the participant under the
+name rules above. For example, “Anna Muster und Beat Muster” does not match
+“Anna Muster”. Use the same redaction reason for a reference outside the
+membership when one payment covers several participants’ invoices.
 
 ### Documents
 

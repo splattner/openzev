@@ -20,6 +20,7 @@ import json
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from decimal import Decimal
 from typing import BinaryIO
 
 from django.apps import apps
@@ -28,6 +29,7 @@ from django.core.exceptions import ValidationError
 from django.db import models, DatabaseError, IntegrityError, connection, transaction
 from django.db.models import Q
 
+from invoices.bank_balances import BankSnapshot
 from zev.models import MANAGING_ROLES
 from zev.services import has_independent_login_credentials, is_pending_invitation, protect_account_login
 
@@ -77,6 +79,7 @@ class ArchiveFacts:
     external: dict[str, set[str]] = field(default_factory=dict)  # model label → referenced ids
     managing_user_ids: set[int] = field(default_factory=set)  # backed-up users linked to an issuer/representative party
     counts: dict[str, int] = field(default_factory=dict)  # section → rows in the backup
+    bank: BankSnapshot = field(default_factory=BankSnapshot)
     media_files: int = 0
     media_missing: int = 0
 
@@ -155,6 +158,12 @@ def read_facts(zf, manifest: dict, entry: dict) -> ArchiveFacts:
             fields = record["fields"]
             if canonical == "invoices.Invoice":
                 facts.invoices[record["pk"]] = fields.get("status", "")
+            elif canonical == "invoices.BankTransaction":
+                facts.bank.rows[record["pk"]] = fields
+            elif canonical == "invoices.ItemisedBankEntry":
+                facts.bank.details.add((fields["entry_key"], fields["detail_key"], fields["transferred_cover"]))
+            elif canonical == "invoices.Payment" and fields.get("bank_transaction"):
+                facts.bank.payments[fields["bank_transaction"]] += Decimal(fields["amount_chf"])
             elif canonical == "invoices.ContractIssue":
                 facts.contract_issue_ids.add(record["pk"])
             elif canonical == "inbox.DeliveredDocument":
@@ -210,7 +219,7 @@ def _conflict(kind: str, detail: str, *, overridable: bool) -> dict:
     return {"kind": kind, "detail": detail, "overridable": overridable}
 
 
-def evaluate(facts: ArchiveFacts, *, force: bool, exclude_job=None) -> dict:
+def evaluate(facts: ArchiveFacts, *, force: bool, exclude_job=None, lock=False) -> dict:
     """The plan: what a restore would replace, who it would relink, and what stands in its way."""
     zev_model = apps.get_model("zev.Zev")
     zev = zev_model.objects.filter(pk=facts.zev_id).first()
@@ -263,6 +272,9 @@ def evaluate(facts: ArchiveFacts, *, force: bool, exclude_job=None) -> dict:
     conflicts += [_conflict("delivered_document_deleted", d, overridable=True) for d in _listed(lost_documents)]
 
     # Hard: forcing these would corrupt something else.
+    if facts.bank.conflicts(facts.zev_id, lock=lock):
+        conflicts.append(_conflict("bank_payment_conflict", "Conflict on a shared bank account", overridable=False))
+
     point_model = apps.get_model("zev.MeteringPoint")
     stolen = [
         f"{row['meter_id']} → {row['zev__name']}"
@@ -489,7 +501,7 @@ def restore_zev(
                 # The row lock serializes this with anything else that locks the
                 # community (contract issuance does) for the whole restore.
                 zev_model.objects.select_for_update().filter(pk=zev_id).first()
-                fresh = evaluate(facts, force=force, exclude_job=exclude_job)
+                fresh = evaluate(facts, force=force, exclude_job=exclude_job, lock=True)
                 plan.update({key: fresh[key] for key in ("zev", "sections", "accounts", "conflicts", "blocked")})
                 if plan["blocked"]:
                     raise _refusal(plan)
@@ -501,6 +513,10 @@ def restore_zev(
                 invalidate_for_restore(zev_id)
                 _clear_zev(zev_id, facts.contract_issue_ids)
                 _apply(zf, manifest, facts, report, referenced, write=True)
+                for pk, (total, local) in facts.bank.restored_shares.items():
+                    apps.get_model("invoices.BankTransaction").objects.filter(zev_id=zev_id, pk=pk).update(
+                        transferred_total_chf=total, transferred_local_chf=local,
+                    )
                 # Raw deserialization bypasses save(); enforce the global identity rule here.
                 for point in MeteringPoint.objects.filter(zev_id=zev_id):
                     try:
