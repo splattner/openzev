@@ -23,7 +23,7 @@ class ChartDataCivilDayTests(TestCase):
     def test_fast_path_matches_the_truncday_path_in_one_plain_reading_query(self):
         owner = make_user("chart_perf_owner", UserRole.USER)
         zev = create_managed_zev(name="Chart Perf ZEV", owner=owner, zev_type="vzev", invoice_prefix="CP")
-        meter = MeteringPoint.objects.create(zev=zev, meter_id="CP-1", meter_type=MeteringPointType.CONSUMPTION)
+        meter = MeteringPoint.objects.create(zev=zev, meter_id="CP-1", meter_type=MeteringPointType.BIDIRECTIONAL)
         # Hourly readings across local midnights around the month edge and both 2026 clock changes.
         MeterReading.objects.bulk_create(
             MeterReading(

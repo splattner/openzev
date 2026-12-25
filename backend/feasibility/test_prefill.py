@@ -142,6 +142,19 @@ class TestSelfConsumptionRatePrefill:
     """Measured ZEV-level self-consumption rate = self-consumed / produced,
     where self-consumed is the per-timestamp min(production, consumption)."""
 
+    @pytest.mark.parametrize("direction", [ReadingDirection.IN, ReadingDirection.OUT])
+    def test_mismatched_readings_leave_the_measured_rate_unchanged(self, direction):
+        zev = factories.ZevFactory()
+        consumption = factories.MeteringPointFactory(zev=zev, meter_type=MeteringPointType.CONSUMPTION)
+        production = factories.MeteringPointFactory(zev=zev, meter_type=MeteringPointType.PRODUCTION)
+        # A surplus makes the rate sensitive to either extra consumption or extra production.
+        _reading(consumption, 0, "4", ReadingDirection.IN)
+        _reading(production, 0, "10", ReadingDirection.OUT)
+        assert build_prefill(zev).self_consumption_rate == Decimal("0.4000")
+
+        _reading(production if direction == ReadingDirection.IN else consumption, 0, "6", direction)
+        assert build_prefill(zev).self_consumption_rate == Decimal("0.4000")
+
     def test_measures_rate_from_per_timestamp_local_pool(self):
         zev = factories.ZevFactory()
         production_mp = factories.MeteringPointFactory(zev=zev, meter_type=MeteringPointType.PRODUCTION)

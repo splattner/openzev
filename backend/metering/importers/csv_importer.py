@@ -27,6 +27,7 @@ from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.db.models import OuterRef, Q, Subquery
 
+from allocation.read_model import CONSUMPTION_METER_TYPES, PRODUCTION_METER_TYPES
 from allocation.validity import civil_date, period_window
 from metering.importers.reading_changes import READING_CHANGE_CAP, ReadingChangeRecorder
 from metering.importers.limits import (
@@ -507,12 +508,15 @@ def _interpret_standard_row(row, *, resolved_cols, reader, meter_type, series_ke
         return StandardRow(error="Missing timestamp value.")
     try:
         parsed = reader.parse(raw_ts)
-        energy_raw = _parse_decimal(row[resolved_cols["energy_kwh"]])
+        energy_raw, nonzero = _parse_energy(row[resolved_cols["energy_kwh"]])
     except (InvalidOperation, ValueError, TypeError, OverflowError) as exc:
         return StandardRow(error=str(exc))
     explicit_direction, error = _row_direction(row, resolved_cols)
     if error is not None:
         return StandardRow(error=error)
+    if mismatch := _direction_mismatch(meter_type, explicit_direction):
+        # Some exports include a zero placeholder for the opposite direction.
+        return StandardRow(error=mismatch if nonzero else None)
     direction, energy = _infer_direction_and_energy(meter_type, energy_raw, explicit_direction)
     # A signed bidirectional stream can change sign even between autumn folds.
     source_direction = explicit_direction if meter_type == "bidirectional" else direction
@@ -550,6 +554,11 @@ def _resolve_column(table, ref):
 
 
 def _parse_decimal(raw_value):
+    return _parse_energy(raw_value)[0]
+
+
+def _parse_energy(raw_value):
+    """Return kWh at storage precision and whether the source was nonzero."""
     if _is_missing(raw_value):
         raise InvalidOperation("Missing numeric value")
     value_str = str(raw_value).strip()
@@ -557,7 +566,8 @@ def _parse_decimal(raw_value):
         raise InvalidOperation("Empty numeric value")
     value_str = value_str.replace(",", ".")
     try:
-        value = Decimal(value_str).quantize(Decimal("0.0001"))
+        source = Decimal(value_str)
+        value = source.quantize(Decimal("0.0001"))
     except InvalidOperation:
         # Otherwise the raw conversion code ("[<class 'decimal.ConversionSyntax'>]")
         # leaks into user-facing error lists.
@@ -572,7 +582,7 @@ def _parse_decimal(raw_value):
     # PostgreSQL (SQLite does not enforce the bound).
     if abs(value) > MAX_ENERGY_KWH:
         raise InvalidOperation(f"Numeric value '{value_str}' exceeds the maximum of 99999999.9999 kWh.")
-    return value
+    return value, not source.is_zero()
 
 
 # OBIS identifiers as VNB exports write them: an optional medium/channel prefix
@@ -620,6 +630,18 @@ def _row_direction(row, resolved_cols):
     if _is_missing(raw):
         return None, None
     return _parse_direction_token(raw)
+
+
+def _direction_mismatch(meter_type, explicit_direction):
+    if meter_type is None or explicit_direction is None:
+        return None
+    allowed = CONSUMPTION_METER_TYPES if explicit_direction == ReadingDirection.IN else PRODUCTION_METER_TYPES
+    if meter_type not in allowed:
+        return (
+            f"A {meter_type} meter cannot accept '{explicit_direction}'. "
+            "Check the direction column mapping and meter type."
+        )
+    return None
 
 
 def _infer_direction_and_energy(meter_type, energy, explicit_direction=None):
@@ -937,19 +959,21 @@ def _parse_daily_values(row, start_pos, values_count, meter_type, explicit_direc
             f"(slot {max(1, width - start_pos + 1)}/{values_count})."
         )
     values: list = []
+    has_energy = False
     for raw_energy in row[start_pos:required_end]:
         if _is_missing(raw_energy) or str(raw_energy).strip() == "":
             values.append(None)
             continue
         try:
-            energy = _parse_decimal(raw_energy)
+            energy, nonzero = _parse_energy(raw_energy)
         except (InvalidOperation, ValueError, TypeError, OverflowError) as exc:
             values.append(None)
             if error is None:
                 error = str(exc)
         else:
+            has_energy = has_energy or nonzero
             values.append(_infer_direction_and_energy(meter_type, energy, explicit_direction))
-    return values, error
+    return values, has_energy, error
 
 
 def _extra_intervals(row, start, count, layout):
@@ -984,7 +1008,7 @@ def _interpret_daily_row(
     explicit_direction, direction_error = _row_direction(row, resolved_cols)
     inference_type = meter_type if meter_type is not None else "consumption"
     interval_row = row[:row_width] if length > _NORMAL_DAY and row_width < len(row) else row
-    values, error = _parse_daily_values(interval_row, start_pos, count, inference_type, explicit_direction)
+    values, has_energy, error = _parse_daily_values(interval_row, start_pos, count, inference_type, explicit_direction)
     error = error or layout_error
     if not error and _extra_intervals(row, start_pos, count, layout):
         error = "Extra interval columns. Check the count or label the trailing total."
@@ -998,6 +1022,10 @@ def _interpret_daily_row(
     # Unknown meters need field validation and hints without constructing timestamps.
     if error is not None or meter_type is None:
         return DailyRow([], directions, error)
+    if mismatch := _direction_mismatch(meter_type, explicit_direction):
+        if has_energy:
+            return DailyRow([], directions, mismatch)
+        return DailyRow([], set())
 
     try:
         slots = [
@@ -1170,7 +1198,7 @@ def _prepare_standard_rows(table, resolved_cols, meter_lookup, reader, selected,
             row, resolved_cols=resolved_cols, reader=reader, meter_type=mp.meter_type, series_key=meter_id,
         )
         interpreted_rows[idx] = reading
-        if reading.error is None:
+        if reading.timestamp is not None:
             streams.setdefault((meter_id, reading.source_direction), set()).add(reading.timestamp)
             slots.setdefault((mp, reading.direction), set()).add(reading.timestamp)
 
@@ -1337,7 +1365,7 @@ def preview_csv(
                     row,
                     resolved_cols=resolved_cols,
                     reader=reader,
-                    meter_type="consumption",
+                    meter_type=None,
                     series_key=meter_id,
                 )
             ts, direction, row_error = interpreted.timestamp, interpreted.direction, interpreted.error
@@ -1346,7 +1374,7 @@ def preview_csv(
                 dst_gap_skipped += 1
             elif row_error is not None:
                 add_error(errors, _csv_error(row_number, meter_id, row_error))
-            else:
+            elif ts is not None:
                 row_directions = [direction]
                 if mp is not None:
                     slot_keys = ((mp.id, ts, direction),)
@@ -1604,9 +1632,10 @@ def _import_table_rows(
                     layout=layout,
                     meter_type=mp.meter_type,
                 )
-                if daily.error is not None:
+                if not daily.slots:
                     skipped += 1
-                    add_error(errors, _csv_error(row_number, meter_id, daily.error))
+                    if daily.error is not None:
+                        add_error(errors, _csv_error(row_number, meter_id, daily.error))
                     continue
                 slots = daily.slots
             else:
@@ -1620,7 +1649,7 @@ def _import_table_rows(
                     skipped += 1
                     add_error(errors, _csv_error(row_number, meter_id, row_error))
                     continue
-                if resolution is None:
+                if reading.timestamp is None or resolution is None:
                     skipped += 1
                     continue
                 slots = ((reading.timestamp, reading.direction, reading.energy),)

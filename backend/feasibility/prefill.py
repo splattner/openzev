@@ -17,13 +17,14 @@ from decimal import Decimal
 from django.db.models import Max, Min, Q, Sum
 from django.db.models.functions import Least
 
+from allocation.read_model import CONSUMPTION_METER_TYPES, METER_DIRECTION_Q, PRODUCTION_METER_TYPES
 from allocation.validity import active_on
 from allocation.split import local_pool_kwh
 from metering.models import MeterReading, ReadingDirection
 from tariffs.models import BillingMode, EnergyType, Tariff, TariffCategory
 from tariffs.periods import average_percentage
 from tariffs.pricing import invoice_vat_rate, with_input_vat
-from zev.models import MeteringPointAssignment, MeteringPointType, Participant, VatMode, Zev
+from zev.models import MeteringPointAssignment, Participant, VatMode, Zev
 
 from . import defaults
 
@@ -229,7 +230,7 @@ def _measured_self_consumption_rate(zev: Zev) -> Decimal | None:
     timestamp totals; returns None if production or consumption totals are zero.
     """
     totals = (
-        MeterReading.objects.filter(metering_point__zev=zev)
+        MeterReading.objects.filter(METER_DIRECTION_Q, metering_point__zev=zev)
         .values("timestamp")
         .annotate(
             produced=Sum("energy_kwh", filter=Q(direction=ReadingDirection.OUT), default=Decimal("0")),
@@ -262,12 +263,12 @@ def build_prefill(zev: Zev) -> FeasibilityPrefill:
     for participant in active_participants:
         production, has_production_data = _extrapolated_annual_kwh(
             summaries.get(participant.pk, ()),
-            meter_types=[MeteringPointType.PRODUCTION, MeteringPointType.BIDIRECTIONAL],
+            meter_types=PRODUCTION_METER_TYPES,
             direction=ReadingDirection.OUT,
         )
         consumption, has_consumption_data = _extrapolated_annual_kwh(
             summaries.get(participant.pk, ()),
-            meter_types=[MeteringPointType.CONSUMPTION, MeteringPointType.BIDIRECTIONAL],
+            meter_types=CONSUMPTION_METER_TYPES,
             direction=ReadingDirection.IN,
         )
         has_data = has_production_data or has_consumption_data

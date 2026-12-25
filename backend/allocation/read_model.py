@@ -29,6 +29,11 @@ from .windows import AssignmentWindows
 CONSUMPTION_METER_TYPES = [MeteringPointType.CONSUMPTION, MeteringPointType.BIDIRECTIONAL]
 PRODUCTION_METER_TYPES = [MeteringPointType.PRODUCTION, MeteringPointType.BIDIRECTIONAL]
 
+METER_DIRECTION_Q = (
+    models.Q(metering_point__meter_type__in=CONSUMPTION_METER_TYPES, direction=ReadingDirection.IN)
+    | models.Q(metering_point__meter_type__in=PRODUCTION_METER_TYPES, direction=ReadingDirection.OUT)
+)
+
 CONSUMPTION = "consumption"
 PRODUCTION = "production"
 
@@ -85,10 +90,7 @@ def community_allocation_readings(zev, start_dt: datetime, end_dt: datetime, *, 
     if kind is not None:
         meter_types, direction = _KINDS[kind]
         return readings.filter(metering_point__meter_type__in=meter_types, direction=direction)
-    return readings.filter(
-        models.Q(metering_point__meter_type__in=CONSUMPTION_METER_TYPES, direction=ReadingDirection.IN)
-        | models.Q(metering_point__meter_type__in=PRODUCTION_METER_TYPES, direction=ReadingDirection.OUT)
-    )
+    return readings.filter(METER_DIRECTION_Q)
 
 
 def community_totals_by_timestamp(zev, start_dt: datetime, end_dt: datetime) -> tuple[dict, dict]:

@@ -121,7 +121,8 @@ alike. Delimiter may be any single character (for example `,`, `;`, `|`, or tab)
    - Click **Load Preview**. Configuration changes, including toggling overwrite, invalidate the preview — reload before importing. Selecting or removing a file also requires a new preview. With several files, each gets its own preview section; one file with errors blocks the whole import, and a meter missing from any file is listed once.
    - Check **Interval** for each file against the original export. Automatic detection warns if the latest stored reading uses a different interval. A quarter-hour export missing three of every four readings looks hourly. If the interval is wrong, request a complete export.
    - Check **Metering point exists** per row; missing IDs are listed with copy/download actions and block **Start Import** until the meters exist.
-   - Check **Direction**: where each row's readings will land — *Consumption (in)*, *Feed-in (out)*, or both when a bidirectional meter's row splits by sign. If a whole file shows the wrong direction, the **Direction column** mapping is wrong.
+   - Check **Direction**. Consumption meters accept `in`, production meters accept `out`, and bidirectional meters accept both.
+     A nonzero mismatch rejects the entire row, including all daily intervals, and blocks **Start Import** for all selected files. Check the **Direction column** mapping and meter type, then reload the preview. OpenZEV skips all-zero rows in the wrong direction.
    - Check **Existing data**: the database already holds that reading (standard rows), or the day already holds readings for that meter/direction (daily rows). Enabling overwrite shows how many existing readings the preview matched. Overwrite updates changed energy values or intervals in both layouts. Readings with the same energy and interval keep their original source and batch.
    - Review **Errors**: parse failures and empty daily rows. Values above 99999999.9999 kWh are rejected: they cannot be stored. Partially duplicate daily rows show no error — the existing slots are skipped and missing ones are imported (gap-fill).
 
@@ -441,11 +442,9 @@ import as `1.29.0`, feed-in as `2.29.0` — with the same metering point ID and
 positive values in both. Imported without a **Direction column**, the second
 file looks like a duplicate of the first and every row is skipped.
 
-Map the OBIS column as the **Direction column** (in these exports it is the
-second column, index `1`) and both files import onto the same metering point,
-one as consumption and one as feed-in. The preview's **Direction** column
-confirms it before you commit. Note that the field is *empty* by default —
-nothing is pre-filled for you.
+For a bidirectional meter, map the OBIS column as the **Direction column**
+(in these exports it is the second column, index `1`). Check that the preview
+shows consumption for one file and feed-in for the other.
 
 Do **not** use **Overwrite existing readings** to force the second file
 through: it replaces the first file's readings with the second file's values

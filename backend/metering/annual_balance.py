@@ -13,6 +13,7 @@ from django.db import connection
 from django.db.models import Exists, OuterRef
 
 from allocation.errors import InvalidAllocationInputError
+from allocation.read_model import CONSUMPTION_METER_TYPES, PRODUCTION_METER_TYPES
 from allocation.validity import business_tz, period_end_exclusive_dt, period_start_dt
 from allocation.windows import AssignmentWindows
 from zev.models import MeteringPointAssignment
@@ -22,7 +23,9 @@ from .models import MeterReading
 _SHARED_SQL = """
 -- 'in'/'out' and 'personal'/'community' are persisted TextChoices values.
 WITH zmp AS (
-    SELECT id, has_behind_meter_generation
+    SELECT id, has_behind_meter_generation,
+           meter_type IN (%s, %s) AS consumes,
+           meter_type IN (%s, %s) AS produces
     FROM zev_meteringpoint
     WHERE zev_id = %s
 ),
@@ -33,6 +36,12 @@ readings AS (
     FROM metering_meterreading mr
     WHERE mr.metering_point_id {in_zmp}
       AND mr.timestamp >= %s AND mr.timestamp < %s
+      AND (
+          -- Even a mismatched negative must reach the corruption check (ADR 0043).
+          mr.energy_kwh < 0
+          OR (mr.direction = 'in' AND mr.metering_point_id IN (SELECT id FROM zmp WHERE consumes))
+          OR (mr.direction = 'out' AND mr.metering_point_id IN (SELECT id FROM zmp WHERE produces))
+      )
 ),
 physical AS (
     SELECT mr.timestamp AS ts, {day_sql} AS day,
@@ -197,9 +206,9 @@ def year_energy(zev, year: int, *, with_participants: bool = False) -> YearEnerg
     start = connection.ops.adapt_datetimefield_value(period_start_dt(date(year, 1, 1)))
     end = connection.ops.adapt_datetimefield_value(period_end_exclusive_dt(date(year, 12, 31)))
     zev_id = _uuid_param(zev.pk)
-    # Placeholder order: zmp.zev_id, readings start/end, physical day tz,
+    # Placeholder order: zmp meter types and zev_id, readings start/end, physical day tz,
     # monthly tz, community_totals zev_id.
-    params = [zev_id, start, end, *day_params, *month_params]
+    params = [*CONSUMPTION_METER_TYPES, *PRODUCTION_METER_TYPES, zev_id, start, end, *day_params, *month_params]
 
     if with_participants:
         _ensure_assignments_do_not_overlap(zev, year)

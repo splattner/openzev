@@ -141,13 +141,13 @@ that month). A month without readings has zero kWh and `null` rates.
 
 **Behind-the-meter generation** (`SPEC-2026-behind-the-meter-generation`): a
 participant who personally held a metering point with
-`has_behind_meter_generation=True` for at least one reading in the year gets
+`has_behind_meter_generation=True` for at least one eligible reading in the year gets
 `has_behind_meter_generation: true` and `self_sufficiency_rate: null` — their
 `consumed_kwh`/`produced_kwh`/`from_zev_kwh`/`from_grid_kwh` and `savings` are
 unaffected. A participant added only because they have savings but no
 readings that year always gets `has_behind_meter_generation: false`. Top-level
 `has_behind_meter_generation` is true when any metering point with generation
-behind it had readings in the year (`YearEnergy.has_behind_meter_generation`).
+behind it had eligible readings in the year (`YearEnergy.has_behind_meter_generation`).
 ZEV-wide `totals`, `previous_totals`, and `months` are never affected by the flag.
 
 ### Definitions
@@ -173,7 +173,7 @@ timestamp, then summed, in both the dashboard and the annual report.
   `YearEnergy` for the monthly balance and participant energy columns.
 - **Previous year**: `year_energy(zev, year - 1)` with monthly buckets only
   (no participant query). `previous_totals` is `null` when that year has no
-  readings.
+  eligible readings.
 - **`has_data`**: `YearEnergy.has_data` — at least one monthly bucket for the
   selected year.
 - **Savings**: invoices of the ZEV with `period_start >= Jan 1`,
@@ -194,8 +194,10 @@ timestamp, then summed, in both the dashboard and the annual report.
 
 ### SQL aggregation (`metering/annual_balance.py`)
 
-- Readings are netted per timestamp (`in` = consumed, `out` = produced)
-  before the monthly sums.
+- Both years apply [billing's meter and direction rules](2026-03-metering-import-and-quality.md)
+  (§4.1) before timestamp netting and participant attribution. Unassigned
+  meters still feed the physical pool. Mismatches create no monthly buckets
+  or participant shares.
 - Any negative source `energy_kwh` in the selected or previous civil year
   raises `InvalidAllocationInputError`, including unassigned readings and
   negatives offset by positive readings at the same timestamp. The minimum
@@ -208,10 +210,8 @@ timestamp, then summed, in both the dashboard and the annual report.
 - A consumer's local part is
   `energy × min(produced, consumed) / consumed` at its own timestamp
   (`split_consumption`'s formula).
-- A participant is net-metered only when a **personal** assignment attributes
-  a reading of a flagged metering point to them; community assignments never
-  do. The top-level flag is true when any flagged metering point had a reading
-  in the year.
+- Only a **personal** assignment on a flagged meter with an eligible reading
+  makes a participant net-metered. The ZEV flag is independent of assignment.
 
 The query uses Django's backend month/date SQL hooks for PostgreSQL and SQLite.
 The year's readings are read once, in one index scan over the ZEV's metering points, with the civil day computed per timestamp and community shares inline; see ADR 0043.
@@ -371,7 +371,7 @@ export interface AnnualReportParticipant {
     from_zev_kwh: number
     from_grid_kwh: number
     self_sufficiency_rate: number | null
-    /** Personally holds a metering point with generation behind it for at least one reading in the year: `self_sufficiency_rate` is null. */
+    /** A personal assignment covers an eligible reading on a flagged meter this year. */
     has_behind_meter_generation: boolean
     savings: AnnualReportSavings | null
 }
@@ -380,7 +380,7 @@ export interface AnnualReport {
     zev_id: string
     year: number
     has_data: boolean
-    /** Any metering point with generation behind it had readings in the year. */
+    /** A flagged meter had an eligible reading in the year. */
     has_behind_meter_generation: boolean
     totals: AnnualReportBalance
     previous_totals: AnnualReportBalance | null

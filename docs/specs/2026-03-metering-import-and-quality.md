@@ -36,7 +36,7 @@ import and quality features from scratch.
 | Preview workflow | Dry-run import that validates mapping and reports meter accessibility |
 | Write modes | Skip-existing (default), overwrite-existing (explicit opt-in) |
 | Import audit log | Per-import log with counts, errors, batch tracking |
-| Chart data | Per-metering-point aggregated energy pivoted by direction |
+| Chart data | Single-meter or ZEV energy totals pivoted by direction |
 | Raw data | Per-metering-point daily-grouped individual readings |
 | Dashboard summary | Role-aware ZEV/participant energy analytics with local/grid split |
 | Data quality | Per-metering-point gap detection with severity thresholds |
@@ -266,7 +266,7 @@ def _infer_direction_and_energy(meter_type, energy, explicit_direction=None):
     return "in", abs(energy)       # consumption default
 ```
 
-An explicit direction always wins over meter-type inference. It is resolved
+An explicit direction overrides sign inference on a bidirectional meter. It is resolved
 once per row by `_row_direction(row, resolved_cols)`, which reads the mapped
 `direction` column and hands the cell to `_parse_direction_token`; both format
 profiles use the same pair, so all slots in a daily row share the row's
@@ -277,6 +277,18 @@ metering point collides on `(metering_point, timestamp, direction)`: the
 second file is skipped wholesale in skip mode, and in overwrite mode replaces
 the first file's readings. Mapping the OBIS column as `direction` is the
 supported way to import such a pair.
+
+For known meters, both profiles validate the mapped direction against the
+billing meter types before accepting a row. Only consumption and bidirectional
+meters accept `in`. Only production and bidirectional meters accept `out`.
+Check for zero before rounding to four decimal places. If the direction
+conflicts and any source value is nonzero, preview and upload report one
+`{row, meter_id, error}` pointing to the direction column mapping and meter
+type. Reject the entire row, including every daily slot. Skip conflicting
+rows with only zero values without an error.
+Both cases count as one `rows_skipped` on upload, supply no standard interval
+evidence and never create, overwrite or count duplicate slots. Matching
+zeros remain readings. Direct upload can still import other valid rows.
 
 **CSV change evidence and invoice flags.** `reading_changes` uses the SDAT
 shape with `promoted: false` and an empty `source_document_id`. Creates are
@@ -824,8 +836,10 @@ The sorted `directions` list can be `[]`, `["in"]`, `["out"]`, or
 `["in", "out"]`. Standard rows report the direction of a valid reading. Daily
 rows report directions inferred from parseable source values, including in
 rejected rows and in a zero-filled hour removed during DST fitting.
-A mapped direction overrides inference. Preview uses consumption inference
-for unknown meters. An invalid direction or a row past the validation cap
+An all-zero row in a direction the meter cannot record shows `[]` and
+contributes no existing-data hint. For unknown meters,
+preview validates direction tokens and defaults to consumption without
+checking meter compatibility. An invalid direction or a row past the validation cap
 gives an empty list.
 
 For `daily_15min` profile, each preview row includes `interval_minutes` and
@@ -940,12 +954,15 @@ import deletion or the admin-only point `delete-readings` action. The sample
 
 | Method | URL | Permission | Query params |
 |---|---|---|---|
-| `GET` | `/readings/chart-data/` | `IsAuthenticated` | `metering_point` (required), `date_from`, `date_to`, `bucket` |
+| `GET` | `/readings/chart-data/` | `IsAuthenticated` | `metering_point` or `zev_id` required, `date_from`, `date_to`, `bucket` |
 
 **Bucket options:** `day` (default), `hour`, `month`.
 
 **Response:** array of `{bucket, in_kwh, out_kwh}` objects, pivoted by
-direction within each time bucket.
+direction within each time bucket. With `zev_id` alone, aggregate the caller's
+visible readings using the billing direction rules (§4.1). With `metering_point`,
+show all stored directions for that meter, including historical mismatches.
+An additional `zev_id` narrows the single-meter request.
 
 **Participant visibility:** filter each reading by an assignment belonging to
 the caller that covers the reading's civil date (Europe/Zurich), before aggregation
@@ -1216,14 +1233,17 @@ scope. Dashboard summary dates are optional; hourly profile requires both.
 `zev_has_behind_meter_generation` are from `SPEC-2026-behind-the-meter-generation`
 §4.2/§5.2: a participant who personally held a metering point with
 generation behind it (PV behind a bidirectional/production meter) for at
-least one reading in the window is net-metered — consumers of this payload
+least one direction-compatible reading in the window is net-metered — consumers of this payload
 (dashboard, annual report, MCP) suppress that participant's self-sufficiency
 / local-share rate rather than the backend, which keeps sending kWh, not a
-rate. The top-level flag is true when any metering point with readings in the
+rate. The top-level flag is true when any metering point with eligible readings in the
 queryset is flagged, regardless of allocation mode.
 
 When `participant_id` is provided, `totals` and `timeline` are narrowed to that
 participant's readings and the response includes `selected_participant_name`.
+If no eligible readings are attributed to them, return zero `totals`, an
+empty `timeline` and a null name. Keep the selected ID and the community's
+`zev_totals`.
 The narrowed `totals.exported_kwh` is the participant's true grid export — the
 surplus fed to the grid (`exported(t) = max(produced − consumed, 0)`, see
 "ZEV-level aggregates" below) — not their total production. (Earlier revisions
@@ -1303,9 +1323,11 @@ For each timestamp $t$:
 - $\text{imported}(t) = \max(\text{consumed}(t) - \text{produced}(t),\; 0)$
 - $\text{exported}(t) = \max(\text{produced}(t) - \text{consumed}(t),\; 0)$
 
-These are aggregated per bucket for the timeline. They are physical pool
-totals over every reading in the range — gap readings are included here even
-though no participant is charged for them.
+These are aggregated per bucket for the timeline. Both dashboards and the
+balance timeline apply the billing direction rules (§4.1) before computing
+physical pools or attributing readings. Historical mismatches remain stored
+and contribute no buckets or shares. Eligible readings from unassigned or
+inactive meters still feed the pool (ADR 0013).
 
 **Owner/admin computation:** summaries process readings by timestamp, including
 unassigned meters in the physical pool. Assignment distributions are reused
@@ -2132,6 +2154,7 @@ preview or quarantine dashboard.
 | `DashboardCivilDayBucketingTests` | §5.4: a 23:45 Swiss-time reading stays in its civil-day bucket (`+02:00`); 00:00 the next day is excluded |
 | `DashboardBucketParityTests` | §5.4 / ADR 0026: derived day/month and UTC-hour keys match the ORM at month/DST boundaries; bare truncators use Django's current timezone; unsupported truncators and local-hour buckets are rejected; the dashboard's hourly cache keeps both autumn instants |
 | `DashboardAggregationRegressionTests` | §5.4: one row per timestamp combines both directions; explicit zero readings still create buckets; production-only timestamps do not create participant timeline buckets |
+| `invoices/test_allocation_reconciliation.py::AnnualStatementDirectionTypePairingTests` | §5.2/5.4: both mismatch directions across billing, annual statements, dashboards, annual report and charts, including the unfiltered single-meter view |
 | `QualityVisibilityTests` (`metering/test_quality_visibility.py`) | §5.3/§5.3.1: detail rows carry the stored `condition` while the summary shape and totals stay unchanged; held observations list with provenance, accepted/held coexistence and zero-vs-missing accepted values; filters including Swiss midnight/DST boundaries, invalid-filter 400s, deterministic 50-row pagination, read-only methods (405), participant 403, positive admin/manager/viewer reads, viewer/participant relationship isolation including direct retrieval, and effective page-size metadata under a changed pagination setting |
 | `OutOfOrderPositionTests` (`metering/test_import_sdatch_strict.py`) | §4.2: the self-authored `test_fixtures/sdatch/e66_out_of_order_positions.xml` lists `Position 2` before `Position 1`; each value and condition stays on its own interval (00:15 and 00:00) |
 | `metering/test_coverage.py` | `ReadingCoverageTests` (5) cover Swiss clock changes, mixed and legacy intervals, extra readings, signed series and separate streams. |
@@ -2154,6 +2177,7 @@ and participant versus grant-based quality visibility.
 | ↳ ZEV scoping | Both endpoints require a ZEV. Missing or malformed ID returns 400, unknown returns 404 and foreign returns 403 with an audit event. Owners can preview disabled ZEVs. Upload to a disabled ZEV returns 400 for owners and succeeds for admins. Mixed-ZEV files stay in the selected ZEV, including meters from another ZEV managed by the same user |
 | ↳ Preview | Read-only preview validates unknown-meter rows, reports unique whole-file meter counts and caps displayed rows and missing IDs. `test_preview_stops_validating_past_the_error_cap` covers whole-file meter counts and excludes later duplicates. Cases also cover exactly 50 missing IDs, row-specific meter IDs in errors, direction-aware same-day hints without an exact match, and skip/overwrite parity through upload |
 | ↳ Upload | Direct upload, duplicate skips and idempotent replay, overwrite warnings and overwrite in place, atomic rejection of empty or truncated daily rows, daily rollback on a write failure, and bounded queries for contiguous file days |
+| `CsvImportCharacterizationTests` | §4.1/4.3: mixed CSV and Excel rows in both profiles, bidirectional readings, exact zeros, mismatches below storage precision and protection of existing readings on overwrite |
 | `metering/test_import_csv.py::CsvOverwriteImpactTests` | §4.1: billed-slot CSV overwrite flags invoices with `csv-import` filename evidence and change counts/warnings; an hourly re-import repairs the resolution with unchanged kWh; standard interval repairs require explicit selection and overwrite; past holders and Swiss civil days match correctly; CSV clears SDAT provenance; unchanged prefixes consume no evidence capacity, and capped changes still flag later-period invoices; daily rollback and late collisions leave only committed evidence; identical standard/daily replays and skips flag nothing; failure after flag creation restores the previous quantity and batch with no surviving flag |
 | `metering/test_import_csv_characterization.py` | §4.1/4.3 parsing semantics (BOM, blank lines, ragged rows, Excel first-sheet and blank rows, empty-vs-missing, comma decimals, etc.), plus ZEV-required calls (every `upload_csv`/`preview_csv` passes `zev_id`; helper injects it by default), the unique preview summary (`"existing_metering_points" == 1` not 30), atomic daily validation (truncated/invalid rows write nothing: one error, one skip, zero readings) with per-slot gap-fill for partial duplicates, overwrite of repeated slots (standard and daily) compared against the current value with only real changes recorded, native Excel datetimes bypassing `timestamp_format` (standard and daily), `meter_id` on CSV errors, and `direction` column resolution (an explicitly mapped but unresolvable reference is a column error; the default reference stays lenient and falls back to meter-type inference) |
 | `metering/test_import_limits.py::CsvLimitTests` / `XlsxZipLimitTests` / `BackendUploadCapTests` | §4.4/§8.3: size/row/col caps, `values_count`/`interval_minutes` bounds on both import and preview (with `zev_id`), error truncation with sentinel; overwrite note lives in `warnings`, XLSX ZIP limits; characterization also exercises preview with `zev_id` |

@@ -2419,7 +2419,7 @@ export interface ZevOwnerDashboardSummary {
         total_produced_kwh: number
         from_zev_kwh: number
         from_grid_kwh: number
-        /** Personally holds a metering point with generation behind it for at least one reading in the window: no self-sufficiency rate is shown for this participant. */
+        /** A personal assignment covers an eligible reading on a flagged meter in this window. */
         has_behind_meter_generation: boolean
         /** The participant's own-system figures for the window; null without a source or while the feature is off. */
         gross_energy?: GrossEnergy | null
@@ -2428,7 +2428,7 @@ export interface ZevOwnerDashboardSummary {
     selected_gross_energy: GrossEnergy | null
     /** The signed-in manager's own figures as a participant of this ZEV (with a timeline), whoever is selected. */
     own_gross_energy: GrossEnergy | null
-    /** Any metering point with readings in this window is flagged (has generation behind it). */
+    /** A flagged meter had an eligible reading in this window. */
     zev_has_behind_meter_generation: boolean
 }
 
@@ -2464,9 +2464,9 @@ export interface ParticipantDashboardSummary {
     current_participant_id: string | null
     /** The signed-in participant's own-system figures, with a timeline; null without a source or while the feature is off. */
     gross_energy: GrossEnergy | null
-    /** The current participant is net-metered (personally holds a flagged meter) in this window. */
+    /** A personal assignment covers an eligible reading on a flagged meter in this window. */
     has_behind_meter_generation: boolean
-    /** Any metering point with readings in this window is flagged. */
+    /** A flagged meter had an eligible reading in this window. */
     zev_has_behind_meter_generation: boolean
 }
 
@@ -2592,7 +2592,7 @@ export interface AnnualReportParticipant {
     from_zev_kwh: number
     from_grid_kwh: number
     self_sufficiency_rate: number | null
-    /** Personally holds a metering point with generation behind it for at least one reading in the year: `self_sufficiency_rate` is null. */
+    /** A personal assignment covers an eligible reading on a flagged meter this year. */
     has_behind_meter_generation: boolean
     /** The participant's own-system figures for the year (no timeline); null without a source or while the feature is off. */
     gross_energy: GrossEnergy | null
@@ -2605,7 +2605,7 @@ export interface AnnualReport {
     zev_id: string
     year: number
     has_data: boolean
-    /** Any metering point with generation behind it had readings in the year. */
+    /** A flagged meter had an eligible reading in the year. */
     has_behind_meter_generation: boolean
     totals: AnnualReportBalance
     previous_totals: AnnualReportBalance | null

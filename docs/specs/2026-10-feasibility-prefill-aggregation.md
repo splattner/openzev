@@ -51,8 +51,9 @@ weights do not apply.
 
 ## Physical self-consumption rate
 
-Use every ZEV meter, including unassigned meters, and treat absent directions
-as zero. Compute `Σ min(produced_ts, consumed_ts) / Σ produced_ts`, preserving
+Use every ZEV meter, including unassigned meters. Apply the same meter type
+and direction pairs as participant history before grouping by timestamp.
+Treat absent directions as zero. Compute `Σ min(produced_ts, consumed_ts) / Σ produced_ts`, preserving
 timestamp-level netting. Reject negative timestamp totals through `local_pool_kwh`,
 even when period totals are positive. Empty data, zero production or zero
 consumption return null; otherwise quantize to `0.0001` in Python using Decimal.
@@ -66,6 +67,7 @@ Run the feasibility suite on SQLite and PostgreSQL. Correctness coverage in
 - `test_repeated_assignments_count_meter_history_once_per_participant`
 - `test_zero_and_ineligible_directions_keep_the_default`
 - `test_sql_rate_matches_decimal_interval_reference`
+- `test_mismatched_readings_leave_the_measured_rate_unchanged` (both directions)
 - `test_disjoint_production_and_consumption_have_no_local_pool`
 - `test_rejects_negative_timestamp_totals_even_when_period_total_is_positive` (both directions)
 - `test_preserves_decimal_half_even_rounding` (fractional readings, multiple meters/timestamps)
