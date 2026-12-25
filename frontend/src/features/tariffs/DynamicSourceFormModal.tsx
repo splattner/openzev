@@ -42,7 +42,6 @@ type FormProps = {
 type Props = {
   isOpen: boolean
   onClose: () => void
-  onSaved?: (source: DynamicTariffSource) => void
   source?: DynamicTariffSource | null
 }
 
@@ -345,7 +344,7 @@ export function DynamicSourceForm({ onClose, onCancel = onClose, onSaved, source
   )
 }
 
-export function DynamicSourceFormModal({ isOpen, onClose, onSaved, source }: Props) {
+export function DynamicSourceFormModal({ isOpen, onClose, source }: Props) {
   const { t } = useTranslation()
   return (
     <FormModal
@@ -353,7 +352,7 @@ export function DynamicSourceFormModal({ isOpen, onClose, onSaved, source }: Pro
       title={t(source ? 'pages.dynamicSources.editTitle' : 'pages.dynamicSources.createTitle')}
       onClose={onClose}
     >
-      {isOpen && <DynamicSourceForm onClose={onClose} onSaved={onSaved} source={source} />}
+      {isOpen && <DynamicSourceForm onClose={onClose} source={source} />}
     </FormModal>
   )
 }

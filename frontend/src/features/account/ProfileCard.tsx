@@ -3,6 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useAuth } from '../../lib/auth'
 import { updateProfile } from '../../lib/api/auth'
+import { formatApiError } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { useToast } from '../../lib/toast'
 import { EmailChangeForm } from './EmailChangeForm'
@@ -32,10 +33,7 @@ export function ProfileCard() {
             queryClient.refetchQueries({ queryKey: queryKeys.auth.me() })
             pushToast(t('account.profileUpdatedSuccess'), 'success')
         },
-        onError: (error: any) => {
-            const message = error.response?.data?.detail || t('common.error')
-            pushToast(message, 'error')
-        },
+        onError: (error) => pushToast(formatApiError(error, t('common.error')), 'error'),
     })
 
     const handleChange = (event: ChangeEvent<HTMLInputElement>) => {

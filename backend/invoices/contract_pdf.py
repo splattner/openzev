@@ -7,8 +7,6 @@ from datetime import date
 from decimal import Decimal
 
 from django.core.exceptions import ValidationError
-from django.template.loader import render_to_string
-from django.template import Template, Context
 from django.utils import timezone
 
 from accounts.models import AppSettings, VatRate
@@ -16,6 +14,7 @@ from .band_labels import band_description
 from .contract_translations import CONTRACT_TRANSLATIONS
 from .dates import format_date_value
 from .document_parties import issuer_context
+from .pdf import _render_template
 from .pdf_render import render_pdf
 from .tariff_pricing import fixed_share_row, percentage_band_rows
 
@@ -292,12 +291,7 @@ def _render_contract_html(participant, document_id: str | None = None,
                           as_of: date | None = None) -> str:
     """Render the contract HTML for a participant (DB override wins)."""
     context = _build_contract_context(participant, document_id=document_id, as_of=as_of)
-    # Import here to avoid circular imports at module load time
-    from .models import PdfTemplate
-    record = PdfTemplate.objects.filter(template_name=CONTRACT_TEMPLATE_NAME).first()
-    if record:
-        return Template(record.content).render(Context(context))
-    return render_to_string(CONTRACT_TEMPLATE_NAME, context)
+    return _render_template(CONTRACT_TEMPLATE_NAME, context)
 
 
 def generate_contract_pdf(participant, document_id: str | None = None) -> bytes:
@@ -307,40 +301,6 @@ def generate_contract_pdf(participant, document_id: str | None = None) -> bytes:
     go through :func:`issue_contract_pdf`, which freezes a versioned snapshot.
     """
     return render_pdf(_render_contract_html(participant, document_id=document_id))
-
-
-def _record_number_gap(participant, skipped_number, reused_issue, issued_by):
-    """Audit a document number that was minted but never used.
-
-    Happens when two concurrent issuances race for identical content: both
-    mint a number under the Zev lock, but the second reuses the snapshot the
-    first committed, leaving a gap in the per-ZEV sequence (e.g. ``0001``
-    then ``0003``). The gap is accepted — never papered over by reusing
-    numbers — but recorded so the sequence stays explainable.
-    """
-    from audit.models import AuditActionCategory, AuditEventSource
-    from audit.services import record_audit_event
-
-    record_audit_event(
-        action_category=AuditActionCategory.PARTICIPANT,
-        action_type="contract.number_gap",
-        target_type="zev.Participant",
-        target_id=str(participant.pk),
-        target_display=participant.full_name,
-        summary=(
-            f"Contract number {skipped_number} minted but unused "
-            f"(identical snapshot v{reused_issue.version} reused); accepted sequence gap."
-        ),
-        user=issued_by,
-        zev=participant.zev,
-        source=AuditEventSource.SYSTEM,
-        metadata={
-            "zev_id": str(participant.zev_id),
-            "skipped_document_number": skipped_number,
-            "reused_version": reused_issue.version,
-            "reused_document_number": reused_issue.document_number,
-        },
-    )
 
 
 def issue_contract_pdf(participant, issued_by=None) -> tuple:
@@ -377,7 +337,8 @@ def issue_contract_pdf(participant, issued_by=None) -> tuple:
 
     with transaction.atomic():
         # Take the numbering lock before rendering. Participant removal takes
-        # this same ZEV lock, so even a stale request sees the final recipient.
+        # this same ZEV lock, so even a stale request sees the final recipient,
+        # and an issuance that committed while we waited is the latest below.
         lock_zevs(zev)
         participant = Participant.objects.filter(pk=participant.pk, zev=zev, anonymized_at__isnull=True).first()
         if participant is None:
@@ -387,17 +348,6 @@ def issue_contract_pdf(participant, issued_by=None) -> tuple:
             return latest, False
         year = issue_date.year
         document_number = zev.next_contract_number(year=year)
-        # Re-read after minting: the Zev row lock serializes issuances, so any
-        # competing issue that committed while we waited is visible now. A
-        # competitor that landed the identical document is reused (no redundant
-        # version; the unused counter bump is an accepted number gap, written
-        # to the audit stream so the sequence is explainable); a competitor
-        # with different content is taken into account for the version
-        # derivation below.
-        latest = ContractIssue.objects.filter(participant=participant).order_by("-version").first()
-        if latest and _matches_issue(latest):
-            _record_number_gap(participant, document_number, latest, issued_by)
-            return latest, False
         html = _render_contract_html(participant, document_id=document_number, as_of=issue_date)
         digest = sha256(html.encode("utf-8")).hexdigest()
 

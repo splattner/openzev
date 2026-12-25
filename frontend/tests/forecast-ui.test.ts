@@ -101,7 +101,7 @@ describe('ForecastConnectDialog', () => {
 
     it('says in its own language who adds the missing roof planes, and stays open', async () => {
         access.canManage = true
-        supplementary.createSupplementarySource.mockRejectedValue(apiError({ provides_forecast: ["Add the roof planes of this plant and the building's coordinates first."] }))
+        supplementary.createSupplementarySource.mockRejectedValue(apiError({ code: 'forecast_setup_missing', detail: "Add the roof planes of this plant and the building's coordinates first." }))
         const onClose = vi.fn()
         await renderWithProviders(createElement(ForecastConnectDialog, { holder: 'zev', point, onClose }), cleanups)
         await act(async () => { buttonWith(dialog()!, 'supplementary.forecast.connect')!.click() })
@@ -113,7 +113,7 @@ describe('ForecastConnectDialog', () => {
     it('gives a manager who connects their own plant the setup guidance and a way to it, not "ask a manager"', async () => {
         access.canManage = true
         managed.selectedZevId = 'zev-1'
-        supplementary.createSupplementarySource.mockRejectedValueOnce(apiError({ provides_forecast: ["Add the roof planes of this plant and the building's coordinates first."] }))
+        supplementary.createSupplementarySource.mockRejectedValueOnce(apiError({ code: 'forecast_setup_missing', detail: "Add the roof planes of this plant and the building's coordinates first." }))
         await renderWithProviders(createElement(ForecastConnectDialog, { holder: 'participant', point, onClose: vi.fn() }), cleanups)
 
         expect(dialog()!.textContent).toContain('supplementary.forecast.needsManager')
@@ -137,7 +137,7 @@ describe('ForecastConnectDialog', () => {
     })
 
     it('tells a participant to ask the management, and shows any other refusal as the server words it', async () => {
-        supplementary.createSupplementarySource.mockRejectedValueOnce(apiError({ provides_forecast: ["Add the roof planes of this plant and the building's coordinates first."] }))
+        supplementary.createSupplementarySource.mockRejectedValueOnce(apiError({ code: 'forecast_setup_missing', detail: "Add the roof planes of this plant and the building's coordinates first." }))
         await renderWithProviders(createElement(ForecastConnectDialog, { holder: 'participant', point, onClose: vi.fn() }), cleanups)
         await act(async () => { buttonWith(dialog()!, 'supplementary.forecast.connect')!.click() })
         await waitForCondition(() => dialog()!.textContent?.includes('supplementary.forecast.setupMissingParticipant') === true, 'the participant text')

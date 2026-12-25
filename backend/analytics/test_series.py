@@ -1,13 +1,15 @@
 """The series itself: numbers, bucketing, grouping and limits (not who may see them)."""
 
 from datetime import date, datetime, timedelta, timezone as dt_timezone
+from unittest import mock
 
 import pytest
 from django.test import override_settings
 from rest_framework.test import APIClient
 
+from allocation.split import split_consumption
 from analytics.dataset import bucket_start
-from analytics.testing import DAY, Community
+from analytics.testing import DAY, NOON_1, Community
 from metering.models import ReadingDirection
 from testing.factories import AdminFactory
 from testing.helpers import authenticate
@@ -96,6 +98,27 @@ def test_filters_narrow_the_rows(admin_client, community):
 
     production_only = get(admin_client, community, group_by="zev", direction="out")
     assert {r["direction"] for r in production_only.json()["results"]} == {"out"}
+
+
+def test_filters_only_split_the_meters_they_need(admin_client, community):
+    with mock.patch("allocation.read_model.split_consumption", wraps=split_consumption) as split:
+        alice = get(admin_client, community, direction="in", participant=str(community.alice.pk))
+        assert split.call_count == 4  # her meter and the shared one, in two intervals
+        split.reset_mock()
+        shared = get(admin_client, community, direction="in", metering_point=str(community.common_mp.pk))
+        assert split.call_count == 2
+
+    assert sum(row["total_kwh"] for row in alice.json()["results"]) == 9.5
+    assert sum(row["total_kwh"] for row in shared.json()["results"]) == 6.0
+
+
+def test_a_filter_does_not_hide_an_inconsistent_reading_of_another_meter(admin_client, community):
+    # Bob's reading distorts the community totals that Alice's energy is split against.
+    community.bob_mp.readings.filter(timestamp=NOON_1).update(energy_kwh=-1)
+
+    for filters in ({}, {"participant": str(community.alice.pk)}, {"metering_point": str(community.alice_mp.pk)}):
+        response = get(admin_client, community, **filters)
+        assert (response.status_code, response.json()["code"]) == (422, "inconsistent_readings"), filters
 
 
 def test_unassigned_energy_is_kept_with_no_participant(admin_client, community):

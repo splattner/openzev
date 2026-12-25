@@ -120,9 +120,9 @@ def community_totals_by_timestamp(zev, start_dt: datetime, end_dt: datetime) -> 
 
 @dataclass(frozen=True)
 class AllocatedReading:
-    """One (metering point, timestamp) group, resolved to a holder and split.
+    """One reading, resolved to a holder and split.
 
-    ``energy_kwh`` is the summed reading for that metering point at that
+    ``energy_kwh`` is the reading of that metering point at that
     timestamp; ``zev_consumption_kwh``/``zev_production_kwh`` are the physical
     community totals the split was computed against. ``holder_id`` is the
     participant's UUID (``Participant.id`` is a ``UUIDField``) or ``None`` for a
@@ -157,8 +157,9 @@ def iter_allocated_readings(
     consumption_by_ts: dict | None = None,
     production_by_ts: dict | None = None,
     with_split: bool = True,
+    metering_point_ids=None,
 ):
-    """Yield an :class:`AllocatedReading` per (metering point, timestamp) group.
+    """Yield an :class:`AllocatedReading` per reading, in no particular order.
 
     ``kind`` is :data:`CONSUMPTION` or :data:`PRODUCTION`. ``windows`` resolves
     the holder at each timestamp (callers pass their ``AssignmentWindows.for_zev``
@@ -168,6 +169,8 @@ def iter_allocated_readings(
 
     The reading filter uses the caller's ``[start_dt, end_dt)`` bounds exactly,
     so migrating a consumer keeps its reading set byte-identical.
+    ``metering_point_ids`` limits the yielded readings to those meters; the
+    totals they are split against still cover the whole community.
 
     ``with_split`` controls whether the per-reading split is computed. The
     default (``True``) runs ``split_consumption``/``split_production`` — and
@@ -191,16 +194,16 @@ def iter_allocated_readings(
         if production_by_ts is None:
             production_by_ts = fetched_prod
 
-    rows = (
-        community_allocation_readings(zev, start_dt, end_dt, kind=kind)
-        .values("metering_point_id", "timestamp", "resolution")
-        .annotate(energy_kwh=models.Sum("energy_kwh"))
-    )
+    readings = community_allocation_readings(zev, start_dt, end_dt, kind=kind)
+    if metering_point_ids is not None:
+        readings = readings.filter(metering_point_id__in=metering_point_ids)
+    # Streamed, because a large community has close to a million readings per quarter.
+    # A meter has at most one reading per timestamp and direction, so nothing needs summing.
+    rows = readings.order_by().values_list(
+        "metering_point_id", "timestamp", "resolution", "energy_kwh"
+    ).iterator(chunk_size=5000)
 
-    for row in rows:
-        ts = row["timestamp"]
-        metering_point_id = row["metering_point_id"]
-        energy_kwh = row["energy_kwh"] or Decimal("0")
+    for metering_point_id, ts, resolution, energy_kwh in rows:
         zev_consumption = consumption_by_ts.get(ts, Decimal("0"))
         zev_production = production_by_ts.get(ts, Decimal("0"))
         if not with_split:
@@ -213,7 +216,7 @@ def iter_allocated_readings(
         yield AllocatedReading(
             metering_point_id=metering_point_id,
             timestamp=ts,
-            reading_resolution=row["resolution"],
+            reading_resolution=resolution,
             holder_id=assignment.holder_id if assignment is not None else None,
             allocation_mode=assignment.allocation_mode if assignment is not None else None,
             energy_kwh=energy_kwh,

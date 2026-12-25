@@ -7,7 +7,7 @@ from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.db import IntegrityError, connection
+from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
 from django.utils import timezone as django_timezone
@@ -284,15 +284,12 @@ class CsvImportTests(TestCase):
         # roll back the row's other new slots: the per-slot retry commits
         # survivors, and the rolled-back fast path leaks no counter.
         csv_bytes = b"meter_id,date,v1,v2\nCH-IMPORT-1,2026-01-20,1.0000,2.0000\n"
-        real_create = MeterReading.objects.create
-        colliding_ts = datetime(2026, 1, 20, tzinfo=ZURICH) + timedelta(minutes=15)
+        MeterReading.objects.create(
+            metering_point=self.metering_point, energy_kwh=Decimal("9"),
+            timestamp=datetime(2026, 1, 20, tzinfo=ZURICH) + timedelta(minutes=15),
+        )
 
-        def flaky_create(*args, **kwargs):
-            if kwargs.get("timestamp") == colliding_ts:
-                raise IntegrityError("simulated race")
-            return real_create(*args, **kwargs)
-
-        with mock.patch.object(MeterReading.objects, "create", side_effect=flaky_create):
+        with mock.patch.object(csv_importer, "_prefetch_daily_existing", return_value=set()):
             resp = upload_csv(
                 self.client,
                 "race.csv",
@@ -310,7 +307,30 @@ class CsvImportTests(TestCase):
         self.assertEqual(resp.data["rows_skipped"], 0)
         self.assertEqual(
             list(MeterReading.objects.order_by("timestamp").values_list("energy_kwh", flat=True)),
-            [Decimal("1")],
+            [Decimal("1"), Decimal("9")],
+        )
+
+    def test_standard_late_collision_only_skips_the_colliding_row(self):
+        MeterReading.objects.create(
+            metering_point=self.metering_point, energy_kwh=Decimal("9"),
+            timestamp=datetime(2026, 1, 20, 0, 15, tzinfo=timezone.utc),
+        )
+        csv_bytes = (
+            b"meter_id,timestamp,energy_kwh,direction\n"
+            b"CH-IMPORT-1,2026-01-20T00:00:00Z,1.0000,in\n"
+            b"CH-IMPORT-1,2026-01-20T00:15:00Z,2.0000,in\n"
+            b"CH-IMPORT-1,2026-01-20T00:30:00Z,3.0000,in\n"
+        )
+
+        with mock.patch.object(csv_importer, "_prefetch_standard_existing", return_value=set()):
+            resp = upload_csv(self.client, "race.csv", csv_bytes, zev_id=self.zev_id)
+
+        self.assertEqual(resp.status_code, 201)
+        self.assertEqual((resp.data["rows_imported"], resp.data["rows_skipped"]), (2, 1))
+        self.assertEqual([(err["row"], "Duplicate reading" in err["error"]) for err in resp.data["errors"]], [(3, True)])
+        self.assertEqual(
+            list(MeterReading.objects.order_by("timestamp").values_list("energy_kwh", flat=True)),
+            [Decimal("1"), Decimal("9"), Decimal("3")],
         )
 
     def test_preview_standard_existing_data_flags_overwrites(self):
@@ -455,6 +475,52 @@ class CsvImportTests(TestCase):
             if "meterreading" in q["sql"].lower() and q["sql"].lstrip().lower().startswith("select")
         ]
         self.assertLessEqual(len(selects), 2)
+
+    def test_the_existence_check_reads_only_the_keys_of_the_file(self):
+        """Not what another meter of the file has at the same time."""
+        other = MeteringPoint.objects.create(zev=self.metering_point.zev, meter_id="CH-IMPORT-SPARSE")
+        start = datetime(2026, 3, 2, tzinfo=timezone.utc)
+        timestamps = [start + timedelta(minutes=15 * slot) for slot in range(4)]
+        for mp in (self.metering_point, other):
+            for ts in timestamps:
+                MeterReading.objects.create(metering_point=mp, timestamp=ts, energy_kwh=Decimal("1"))
+        series = {(self.metering_point, "in"): timestamps[:2], (other, "in"): timestamps[2:]}
+
+        self.assertEqual(
+            csv_importer._prefetch_standard_existing(series),
+            {(mp.id, ts, direction) for (mp, direction), own in series.items() for ts in own},
+        )
+
+    def _reading_inserts(self, *args, **fields):
+        with CaptureQueriesContext(connection) as ctx:
+            resp = upload_csv(self.client, *args, zev_id=self.zev_id, **fields)
+        self.assertEqual(resp.status_code, 201)
+        inserts = [q for q in ctx.captured_queries if q["sql"].startswith('INSERT INTO "metering_meterreading"')]
+        return resp, len(inserts)
+
+    def test_new_readings_are_inserted_in_batches(self):
+        start = datetime(2026, 3, 2, tzinfo=timezone.utc)
+        rows = [f"CH-IMPORT-1,{(start + timedelta(minutes=15 * slot)).isoformat()},1.0" for slot in range(200)]
+        # A repeated key and one already stored are reported on their own row.
+        rows.insert(5, f"CH-IMPORT-1,{start.isoformat()},7.0")
+        MeterReading.objects.create(
+            metering_point=self.metering_point, timestamp=start + timedelta(minutes=15 * 199), energy_kwh=Decimal("9"),
+        )
+        payload = ("meter_id,timestamp,energy_kwh\n" + "\n".join(rows)).encode()
+
+        resp, inserts = self._reading_inserts("standard.csv", payload)
+
+        self.assertEqual(inserts, 1)
+        self.assertEqual((resp.data["rows_imported"], resp.data["rows_skipped"]), (199, 2))
+        self.assertEqual([err["row"] for err in resp.data["errors"]], [7, 202])
+        self.assertEqual(MeterReading.objects.get(timestamp=start).energy_kwh, Decimal("1"))
+
+        header = ",".join(["meter_id", "date", *(f"v{slot}" for slot in range(96))])
+        payload = f"{header}\nCH-IMPORT-1,2026-04-01{',1.0' * 96}\n".encode()
+        resp, inserts = self._reading_inserts(
+            "daily.csv", payload, format_profile="daily_15min", col_timestamp="date", col_energy_start="2",
+        )
+        self.assertEqual((inserts, resp.data["rows_imported"]), (1, 96))
 
     def test_duplicate_rows_are_skipped_and_reported(self):
         csv_bytes = (
@@ -1789,17 +1855,14 @@ class CsvOverwriteImpactTests(TestCase):
             b"CH-IMPACT-1,2026-01-10T00:00:00Z,1.0000,in\n"
             b"CH-IMPACT-1,2026-01-10T00:15:00Z,2.0000,in\n"
         )
-        real_get_or_create = MeterReading.objects.get_or_create
-        calls = {"count": 0}
+        real_create_slots = csv_importer._create_slots
 
-        def flaky(*args, **kwargs):
-            calls["count"] += 1
-            if calls["count"] > 1:
-                raise RuntimeError("boom")
-            return real_get_or_create(*args, **kwargs)
+        def store_then_fail(*args, **kwargs):
+            real_create_slots(*args, **kwargs)
+            raise RuntimeError("boom")
 
         upload = SimpleUploadedFile("rollback.csv", payload, content_type="text/csv")
-        with mock.patch.object(MeterReading.objects, "get_or_create", side_effect=flaky):
+        with mock.patch.object(csv_importer, "_create_slots", side_effect=store_then_fail):
             with self.assertRaises(ImportFileError):
                 import_csv(upload, self.owner, zev=self.zev)
 
@@ -1816,15 +1879,12 @@ class CsvOverwriteImpactTests(TestCase):
         # (or phantom) invoice-impact evidence.
         invoice = self._invoice(self.alice, date(2026, 1, 1), date(2026, 1, 31))
         csv_bytes = b"meter_id,date,v1,v2\nCH-IMPACT-1,2026-01-04,1.0000,2.0000\n"
-        real_create = MeterReading.objects.create
-        colliding_ts = datetime(2026, 1, 4, tzinfo=ZURICH) + timedelta(minutes=15)
+        MeterReading.objects.create(
+            metering_point=self.metering_point, energy_kwh=Decimal("9"),
+            timestamp=datetime(2026, 1, 4, tzinfo=ZURICH) + timedelta(minutes=15),
+        )
 
-        def flaky_create(*args, **kwargs):
-            if kwargs.get("timestamp") == colliding_ts:
-                raise IntegrityError("simulated race")
-            return real_create(*args, **kwargs)
-
-        with mock.patch.object(MeterReading.objects, "create", side_effect=flaky_create):
+        with mock.patch.object(csv_importer, "_prefetch_daily_existing", return_value=set()):
             resp = upload_csv(
                 self.client,
                 "late-collision.csv",

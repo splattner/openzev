@@ -521,7 +521,8 @@ use `scope="col"`. Interactive cells preserve focus and local state across reren
 Custom record tables use `components/tableSorting.tsx` for the same header,
 ARIA and focus behavior. `useTableSorting(data, accessors)` sorts raw numbers
 numerically and text with the UI locale's `Intl.Collator`, including natural
-number order (`Group 2` before `Group 10`). Missing/non-finite values stay last
+number order (`Group 2` before `Group 10`); `DataTable` columns use the same
+order by default (`useColumnSort`). In custom tables, missing/non-finite values stay last
 in either direction. Directional arrows appear only for active sorts and are
 hidden from accessible names; unsorted headings have no icon.
 Custom tables cycle through both directions and source order, one column at a
@@ -672,7 +673,7 @@ These pages define the current management-page reference set.
 
 - File: `frontend/src/pages/MeteringPointsPage.tsx`
 - Route: `/metering/points` (`/metering-points` stays as alias)
-- Query keys: `queryKeys.zev.participants(selectedZevId)`, `queryKeys.metering.points(selectedZevId)`, `queryKeys.metering.pointAssignments()` and `queryKeys.metering.qualityStatus(...)`.
+- Query keys: `queryKeys.zev.participants(selectedZevId)`, `queryKeys.metering.points(selectedZevId)`, `queryKeys.metering.pointAssignments({ zev_id: selectedZevId })` and `queryKeys.metering.qualityStatus(...)`.
 - Pattern: `ScopeGuard` mounts the query-owning view. `PageState` handles initial
   loading and errors. Cached list failures show a warning. The toolbar filters
   a table of meters with inline readings. A single earlier assignment stays

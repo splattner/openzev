@@ -50,6 +50,10 @@ Invoice routes are not in the OpenAPI contract yet.
 - `RegistrationUnavailable` returns 503 before issuance if the registration
   throttle or mail reservation cache fails. Success responses stay unchanged.
 
+A [Forecast.solar source](2026-10-live-energy-data.md#5-api-contracts) whose plant has no roof planes or whose
+building has no coordinates is refused with HTTP 400 and `forecast_setup_missing`.
+`ForecastConnectDialog` shows its own translated text, which says who adds what.
+
 The [audit export](2026-05-audit-log-and-operational-traceability.md#57-filtered-json-export)
 returns HTTP 422 with `audit_export_limit_exceeded` and a positive integer
 `params.limit` for too many matching events. The client translates the limit

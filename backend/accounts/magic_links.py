@@ -9,7 +9,6 @@ the destination.
 That is also what removes account enumeration from the design rather than
 mitigating it — there is no address field to probe.
 """
-import logging
 import secrets
 
 from django.core.exceptions import ObjectDoesNotExist, ValidationError
@@ -17,8 +16,6 @@ from django.db import transaction
 from django.utils import timezone
 
 from .models import MagicLinkToken, User
-
-logger = logging.getLogger(__name__)
 
 TOKEN_BYTES = 32
 

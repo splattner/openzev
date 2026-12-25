@@ -1,6 +1,6 @@
 """Invoice provenance and source-row locks shared by billing and maintenance."""
 
-from allocation.validity import period_window
+from allocation.validity import merge_intervals, period_window
 from .models import DynamicTariffSource
 
 
@@ -51,10 +51,4 @@ def billed_ranges(source):
     rows = (source.invoice_evidence.exclude(invoice__status=InvoiceStatus.CANCELLED)
             .order_by("evidence_from", "evidence_to")
             .values_list("evidence_from", "evidence_to").distinct())
-    ranges = []
-    for start, end in rows:
-        if ranges and start <= ranges[-1][1]:
-            ranges[-1] = (ranges[-1][0], max(ranges[-1][1], end))
-        else:
-            ranges.append((start, end))
-    return ranges
+    return merge_intervals(rows)

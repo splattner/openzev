@@ -4,8 +4,6 @@ Companion to ``invoices.views_public``, which serves the equivalent flow for a
 participant who already has an invoice. See ``zev.onboarding`` for why this
 token is a reusable bearer link rather than a one-shot magic link.
 """
-import logging
-
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 
@@ -27,8 +25,6 @@ from audit.services import record_audit_event
 from . import onboarding
 from .models import Participant, ParticipantOnboardingToken
 from .services import LinkRefused, link_account_for, lock_participant_account
-
-logger = logging.getLogger(__name__)
 
 
 @api_view(["POST"])
@@ -75,11 +71,6 @@ def onboarding_consume(request):
             metadata={"token_prefix": token.prefix, "reason": getattr(exc, "code", None) or "participant_unavailable"},
         )
         return Response({"detail": "This link is not valid."}, status=status.HTTP_404_NOT_FOUND)
-
-    request.audit_source = AuditEventSource.ONBOARDING_LINK
-    underlying = getattr(request, "_request", None)
-    if underlying is not None:
-        underlying.audit_source = AuditEventSource.ONBOARDING_LINK
 
     if onboarding.note_use(token):
         record_audit_event(

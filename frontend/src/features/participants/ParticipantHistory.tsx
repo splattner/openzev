@@ -1,13 +1,13 @@
 import { faDownload, faSpinner } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { useMutation, useQuery } from '@tanstack/react-query'
-import axios from 'axios'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { IconActionButton } from '../../components/IconActionButton'
 import { MeterAssignmentDetails } from '../../components/MeterAssignmentDetails'
 import { Notice } from '../../components/Notice'
 import { PageSkeleton } from '../../components/PageSkeleton'
+import { isAccessLost } from '../../lib/api/errors'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { fetchContractVersion, fetchParticipantHistory } from '../../lib/api/zev'
 import { formatShortDate } from '../../lib/appSettings'
@@ -26,10 +26,7 @@ export function ParticipantHistory({ participant, settings }: { participant: Par
                 return await fetchParticipantHistory(zev, id, signal)
             } catch (error) {
                 // Clear revoked or missing data so a failed retry cannot show it again.
-                const status = axios.isAxiosError(error) && error.response?.status
-                if (!signal.aborted && (status === 401 || status === 403 || status === 404)) {
-                    client.setQueryData(queryKey, null)
-                }
+                if (!signal.aborted && isAccessLost(error)) client.setQueryData(queryKey, null)
                 throw error
             }
         },

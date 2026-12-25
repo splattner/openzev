@@ -106,7 +106,7 @@ export function hasCapability(point: Pick<EligibleMeteringPoint, 'eligible_capab
     return historyEligible(point) || liveEligible(point)
 }
 
-type SourceLike = Pick<SupplementarySource, 'metering_point' | 'target' | 'zev' | 'provides_history' | 'provides_live' | 'provides_forecast'>
+type SourceLike = Pick<SupplementarySource, 'metering_point' | 'provides_history' | 'provides_live' | 'provides_forecast'>
 
 /** The source that provides `capability` on a metering point; sources are unique per capability and point. */
 export function sourceFor<T extends SourceLike>(
@@ -115,11 +115,6 @@ export function sourceFor<T extends SourceLike>(
     capability: SourceCapability,
 ): T | undefined {
     return sources?.find((source) => source.metering_point === meteringPointId && source[`provides_${capability}`])
-}
-
-/** The ZEV's grid connection point source, if any. */
-export function connectionPointSource<T extends SourceLike>(sources: T[] | undefined, zevId: string | undefined): T | undefined {
-    return sources?.find((source) => source.target === 'connection_point' && source.zev === zevId)
 }
 
 /** Refresh everything a source change touches: the live view, the source lists, eligibility, the dashboard and the points' chips. */

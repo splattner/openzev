@@ -24,8 +24,8 @@ vi.mock('../src/lib/api/metering', () => ({
 }))
 
 vi.mock('../src/lib/api/zev', () => ({
-    fetchMeteringPointAssignments: (meteringPoint: string) => {
-        calls.assignments.push(meteringPoint)
+    fetchMeteringPointAssignments: (filter: { metering_point: string }) => {
+        calls.assignments.push(filter.metering_point)
         return Promise.resolve([{ id: 'a1', metering_point: 'mp1', participant: 'p1', valid_from: '2026-01-01', valid_to: null }])
     },
 }))
@@ -35,7 +35,7 @@ const unmounts: Array<() => void> = []
 async function renderTable(canReadAssignments: boolean, meterType?: 'consumption' | 'production') {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     // Assignments cached earlier, e.g. while the account still had management access.
-    client.setQueryData(queryKeys.metering.pointAssignments('mp1'), [
+    client.setQueryData(queryKeys.metering.pointAssignments({ metering_point: 'mp1' }), [
         { id: 'a1', metering_point: 'mp1', participant: 'p1', valid_from: '2026-01-01', valid_to: null },
     ])
     const container = document.createElement('div')

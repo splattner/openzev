@@ -12,11 +12,7 @@ import { LivePointsTable } from './LivePointsTable'
 /**
  * A disabled live feed returns 404 on the first request. Participant history remains available.
  */
-export function LiveEnergyView({ zevId, points = true }: {
-    zevId: string | undefined
-    /** Whether the per-point table follows the card; My energy system puts it after the views (`LivePointsView`). */
-    points?: boolean
-}) {
+export function LiveEnergyView({ zevId }: { zevId: string | undefined }) {
     const { t } = useTranslation()
     const { isZevScope, canManage } = useCommunityAccess()
     const enabledQuery = useLiveEnabled()
@@ -63,7 +59,6 @@ export function LiveEnergyView({ zevId, points = true }: {
                     <Link className="text-link" to="/me/metering-points">{t('myEnergy.connectLive')}</Link>
                 </p>
             )}
-            {points && snapshot.points && snapshot.points.length > 0 && <LivePointsTable points={snapshot.points} />}
         </>
     )
 }

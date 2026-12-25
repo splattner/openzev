@@ -77,7 +77,7 @@ export function ParticipantsPage() {
     const accountLinking = useParticipantAccountLinking({ isAdmin: user?.role === 'admin', confirm })
     const { data, isLoading, isError, isFetching, refetch } = useQuery({
         queryKey: queryKeys.zev.participants(selectedZevId || undefined),
-        queryFn: fetchParticipants,
+        queryFn: () => fetchParticipants(selectedZevId),
         enabled: !!selectedZevId && selectedZev?.id === selectedZevId,
     })
     // A refetch can disable the map or change providers. Suspend the old layer while it runs.
@@ -305,11 +305,7 @@ export function ParticipantsPage() {
     useEffect(() => {
         if (!focusId || isLoading) return
         if (focusField === 'valid_to' && (scopeLoading || (!!selectedZevId && !selectedZev))) return
-        const target = (data ?? []).find(
-            (participant) =>
-                participant.id === focusId
-                && (!isManagedScope || participant.zev === selectedZevId),
-        )
+        const target = (data ?? []).find((participant) => participant.id === focusId)
         if (!target) return
         // A stale search/readiness filter may keep the row off the page.
         setSearchTerm('')
@@ -327,7 +323,7 @@ export function ParticipantsPage() {
         params.delete('field')
         setSearchParams(params, { replace: true })
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [focusId, focusField, isLoading, data, isManagedScope, selectedZevId, selectedZev, scopeLoading, canWriteSelectedCommunity])
+    }, [focusId, focusField, isLoading, data, selectedZevId, selectedZev, scopeLoading, canWriteSelectedCommunity])
 
     useEffect(() => {
         if (!highlightedId) return
@@ -375,7 +371,7 @@ export function ParticipantsPage() {
         />
     )
 
-    const participants = (data ?? []).filter((participant) => !isManagedScope || participant.zev === selectedZevId)
+    const participants = data ?? []
     const editingParticipant = participants.find((participant) => participant.id === editingId)
     // A refresh can reveal an archive while a ZIP is open. Unmounting aborts the download.
     const exportParticipant = participants.find((participant) => participant.id === exportId && !participant.anonymized_at)

@@ -426,6 +426,7 @@ class JobReadTests(ApiTestCase):
         data = self.client.get(f"{BASE}/jobs/{job.pk}/").data
         self.assertEqual(data["status"], "completed")
         self.assertEqual(data["manifest_json"]["kind"], "backup")
+        self.assertIn("members", data["manifest_json"])
         self.assertNotIn("requester", data)
 
     def test_an_unknown_job_is_a_404(self):

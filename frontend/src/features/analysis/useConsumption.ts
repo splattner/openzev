@@ -1,11 +1,9 @@
 import { useQuery } from '@tanstack/react-query'
-import axios from 'axios'
-import { apiErrorPayload } from '../../lib/api/errors'
-import { daysInPeriod } from '../../lib/dates'
-import { shiftIsoDate } from '../../lib/myEnergy'
+import { apiErrorPayload, isAccessLost } from '../../lib/api/errors'
+import { daysInPeriod, shiftIsoDate } from '../../lib/dates'
 import { fetchAnalysisSeries } from '../../lib/api/metering'
 import { queryKeys } from '../../lib/api/queryKeys'
-import type { BillingRange } from '../../lib/useBillingPeriodParams'
+import type { BillingRange } from '../../lib/billingPeriod'
 import type { AnalysisRow, AnalysisScope } from '../../types/api'
 import { consumptionHours, monthlyTotals } from './consumption'
 
@@ -58,8 +56,7 @@ function useSeries<T>(
         enabled,
         retry: false,
     })
-    const status = axios.isAxiosError(query.error) ? query.error.response?.status : undefined
-    const denied = query.error instanceof ScopeError || status === 401 || status === 403 || status === 404
+    const denied = query.error instanceof ScopeError || isAccessLost(query.error)
     const { isPending, isError, isFetching, error, refetch } = query
     return { isPending, isError, isFetching, error, refetch, denied, data: denied ? undefined : query.data }
 }

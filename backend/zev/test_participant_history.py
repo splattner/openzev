@@ -14,7 +14,7 @@ from testing.factories import (
     AdminFactory, MeteringPointAssignmentFactory, MeteringPointFactory, ParticipantFactory, UserFactory, ZevFactory,
 )
 from testing.helpers import authenticate
-from zev.models import ZevAccessGrant, ZevAccessRole
+from zev.models import PartyKind, ZevAccessGrant, ZevAccessRole
 
 
 class ParticipantHistoryTests(TestCase):
@@ -93,6 +93,13 @@ class ParticipantHistoryTests(TestCase):
         self.assertFalse(AuditEvent.objects.filter(action_type="contract.issue").exists())
         self.assertEqual(ContractIssue.objects.count(), 2)
         self.assertFalse(DeliveredDocument.objects.exists())
+
+    def test_the_contract_of_an_organisation_is_named_after_it(self):
+        self.participant.kind = PartyKind.ORGANISATION
+        self.participant.organisation_name = "Soleil SA"
+        self.participant.save()
+        response = self.client.get(self.base + "contract-versions/1/")
+        self.assertEqual(response["Content-Disposition"], 'attachment; filename="contract_Soleil SA_v1.pdf"')
 
     def test_empty_history_and_unknown_versions_never_fall_back_to_another_pdf(self):
         other = ParticipantFactory(zev=self.zev, user=self.tenant)

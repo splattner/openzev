@@ -493,6 +493,9 @@ single-use by construction and must not outlive the ceremony.
 - `LoginPage`, `MagicSignInPage` and `ParticipantOnboardingPage` show a
   [localized retry message](2026-12-api-error-codes.md) when throttled.
   Rejected codes retain the authenticator or recovery-code message.
+- `MagicSignInPage` and `ParticipantOnboardingPage` share one second-factor form,
+  `components/MfaChallengeForm.tsx`. It asks for the authenticator code, or for a
+  recovery code when the account has no authenticator, and offers no other way in.
 
 ### 7.2 `AccountProfilePage`
 

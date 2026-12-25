@@ -807,12 +807,14 @@ class OAuthState(models.Model):
 class OAuthExchangeCode(models.Model):
     """Very short-lived one-time code the frontend exchanges for JWT tokens."""
 
+    TTL = timedelta(seconds=60)
+
     code = models.CharField(max_length=64, unique=True, db_index=True)
     user = models.ForeignKey(User, on_delete=models.CASCADE)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def is_valid(self) -> bool:
-        return timezone.now() < self.created_at + timedelta(seconds=60)
+        return timezone.now() < self.created_at + self.TTL
 
 
 class VatRate(models.Model):

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { DataTable, type CellContext, type ColumnDef, type ColumnFiltersState } from '../src/components/DataTable'
 import { setInputValue } from './helpers/render'
 
-vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key }) }))
+vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => key, i18n: { language: 'de-CH' } }) }))
 
 type Row = {
     id: string
@@ -104,6 +104,12 @@ describe('DataTable sorting', () => {
 
         expect(rowNames()).toEqual(['Ten', 'Two'])
         expect(header('Amount').getAttribute('aria-sort')).toBe('descending')
+    })
+
+    it('sorts text in the order of the app language, numbers in it by value', () => {
+        render(['Zora', 'Haus 10', 'Änne', 'Haus 2'].map((name) => ({ ...rows[0], id: name, name })))
+        act(() => header('Name').querySelector('button')!.click())
+        expect(rowNames()).toEqual(['Änne', 'Haus 2', 'Haus 10', 'Zora'])
     })
 
     it('hides the controls again when a filter leaves a single row', () => {

@@ -66,6 +66,7 @@ class BackupJobSerializer(serializers.ModelSerializer):
 
     destination_name = serializers.SerializerMethodField()
     zev_name = serializers.SerializerMethodField()
+    manifest_json = serializers.SerializerMethodField()
 
     class Meta:
         model = BackupJob
@@ -90,6 +91,16 @@ class BackupJobSerializer(serializers.ModelSerializer):
 
     def get_zev_name(self, obj) -> str:
         return obj.zev.name if obj.zev_id else ""
+
+    def get_manifest_json(self, obj) -> dict:
+        # ``members`` lists every archived file: megabytes in a list the page polls.
+        return {key: value for key, value in (obj.manifest_json or {}).items() if key != "members"}
+
+
+class BackupJobDetailSerializer(BackupJobSerializer):
+    """One job, with its whole manifest."""
+
+    manifest_json = serializers.JSONField(read_only=True)
 
 
 class BackupJobCreateSerializer(serializers.Serializer):

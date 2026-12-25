@@ -24,6 +24,7 @@ import { CopyButton } from '../components/CopyButton'
 import { SecretReveal } from '../components/SecretReveal'
 import { ZevEmailTemplateFields } from '../components/ZevEmailTemplateFields'
 import { ZevGeneralSettingsFields } from '../components/ZevGeneralSettingsFields'
+import { accountDisplayName } from '../features/accounts/accountList'
 import { ZevImportModal } from '../features/zev/ZevImportModal'
 import { formatShortDate, useAppSettings } from '../lib/appSettings'
 import { useAuth } from '../lib/auth'
@@ -146,10 +147,8 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
     // Admins cannot own a ZEV. The server also checks sign-in and invitation status.
     const ownerAccounts = (accountsQuery.data ?? []).filter((account) => account.role !== 'admin')
     const selectedOwnerAccount = ownerAccounts.find((account) => account.id === createForm.owner.account)
-    const accountName = (account: { first_name: string; last_name: string; username: string }) =>
-        [account.first_name, account.last_name].filter(Boolean).join(' ') || account.username
     const ownerName = ownerMode === 'existing' && selectedOwnerAccount
-        ? accountName(selectedOwnerAccount)
+        ? accountDisplayName(selectedOwnerAccount)
         : `${createForm.owner.first_name} ${createForm.owner.last_name}`
     const ownerEmail = ownerMode === 'existing' && selectedOwnerAccount ? selectedOwnerAccount.email : createForm.owner.email
 
@@ -563,7 +562,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                                         <option value="">{t('pages.zevs.wizard.ownerAccountPlaceholder')}</option>
                                         {ownerAccounts.map((account) => (
                                             <option key={account.id} value={account.id}>
-                                                {accountName(account)} ({account.email})
+                                                {accountDisplayName(account)} ({account.email})
                                             </option>
                                         ))}
                                     </select>

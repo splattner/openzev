@@ -12,14 +12,14 @@ from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.http import FileResponse
 from config.http import sanitize_filename
-from config.query_params import parse_optional_uuid
+from config.query_params import parse_limit, parse_optional_uuid
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from audit.models import AuditEventStatus
-from audit.services import record_audit_event
+from audit.services import record_audit_event, record_audit_event_best_effort
 from zev import access
 from zev.models import Zev
 
@@ -98,11 +98,7 @@ class ExportJobView(APIView):
             queryset = queryset.filter(zev_id=zev_id)
         if participant_id is not None:
             queryset = queryset.filter(export_type=ExportType.PARTICIPANT_DATA, participant_id=participant_id)
-        try:
-            limit = max(1, min(int(request.query_params.get("limit", 20)), 100))
-        except (TypeError, ValueError):
-            limit = 20
-
+        limit = parse_limit(request.query_params.get("limit"), default=20)
         if participant_id is not None:
             jobs = queryset.filter(params={"participant_id": str(participant_id)})[:limit]
         else:
@@ -137,6 +133,14 @@ class ExportJobView(APIView):
             if exc.code:
                 data["code"] = exc.code
             return Response(data, status=status.HTTP_400_BAD_REQUEST)
+
+        definition = EXPORT_DEFINITIONS[export_type]
+        action_prefix = definition.audit_prefix
+        category = definition.audit_category
+        # Formatted before the job exists: an error here must not leave a job that is never enqueued.
+        display = definition.display_for(zev, cleaned_params)
+        created_summary = definition.created_summary_for(zev, cleaned_params)
+        audit_metadata = definition.audit_metadata_for(cleaned_params)
 
         with transaction.atomic():
             active_jobs = ExportJob.objects.filter(
@@ -173,24 +177,19 @@ class ExportJobView(APIView):
                 params=cleaned_params,
                 participant_id=cleaned_params.get("participant_id") if export_type == ExportType.PARTICIPANT_DATA else None,
             )
-        definition = EXPORT_DEFINITIONS[job.export_type]
-        action_prefix = definition.audit_prefix
-        category = definition.audit_category
-        try:
-            record_audit_event(
-                request=request,
-                action_category=category,
-                action_type=f"{action_prefix}.created",
-                target_type="exports.ExportJob",
-                target=job,
-                target_id=str(job.pk),
-                target_display=definition.display_for(zev, cleaned_params),
-                summary=definition.created_summary_for(zev, cleaned_params),
-                status=AuditEventStatus.QUEUED,
-                metadata=definition.audit_metadata_for(cleaned_params),
-            )
-        except Exception:  # noqa: BLE001 - a lost audit line must not drop the job
-            logger.exception("Export creation audit event could not be recorded")
+        record_audit_event_best_effort(
+            log_extra={"job_id": job.pk, "zev_id": zev.pk},
+            request=request,
+            action_category=category,
+            action_type=f"{action_prefix}.created",
+            target_type="exports.ExportJob",
+            target=job,
+            target_id=str(job.pk),
+            target_display=display,
+            summary=created_summary,
+            status=AuditEventStatus.QUEUED,
+            metadata=audit_metadata,
+        )
 
         enqueue_failed = False
 
@@ -210,21 +209,19 @@ class ExportJobView(APIView):
             )
             if not updated:
                 return
-            try:
-                record_audit_event(
-                    request=request,
-                    action_category=category,
-                    action_type=f"{action_prefix}.failed",
-                    target_type="exports.ExportJob",
-                    target=job,
-                    target_id=str(job.pk),
-                    target_display=definition.display_for(zev, cleaned_params),
-                    summary=definition.enqueue_failed_summary_for(zev, cleaned_params),
-                    status=AuditEventStatus.FAILED,
-                    metadata={"error": "enqueue failed"},
-                )
-            except Exception:  # noqa: BLE001
-                logger.exception("Enqueue-failure audit event could not be recorded")
+            record_audit_event_best_effort(
+                log_extra={"job_id": job.pk, "zev_id": zev.pk},
+                request=request,
+                action_category=category,
+                action_type=f"{action_prefix}.failed",
+                target_type="exports.ExportJob",
+                target=job,
+                target_id=str(job.pk),
+                target_display=display,
+                summary=definition.enqueue_failed_summary_for(zev, cleaned_params),
+                status=AuditEventStatus.FAILED,
+                metadata={"error": "enqueue failed"},
+            )
 
         # An outer transaction can defer the callback beyond this response.
         transaction.on_commit(enqueue)

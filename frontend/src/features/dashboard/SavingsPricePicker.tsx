@@ -2,6 +2,7 @@ import { faChevronDown } from '@fortawesome/free-solid-svg-icons'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { Combobox, InputBase, useCombobox } from '@mantine/core'
 import { useTranslation } from 'react-i18next'
+import { formatNumber } from '../../lib/numbers'
 import type { SavingsReference } from '../../types/api'
 import { savingsUnitPrice } from './dashboardShared'
 
@@ -21,7 +22,7 @@ export function SavingsPricePicker({ references, selected, onChange }: {
             <span className="savings-price">
                 <span>
                     {t(`savings.profiles.${row.source}`)}
-                    <small>{t('savings.profile', { code: row.source, kwh: row.annual_kwh.toLocaleString('de-CH') })}</small>
+                    <small>{t('savings.profile', { code: row.source, kwh: formatNumber(row.annual_kwh) })}</small>
                 </span>
                 <span>
                     {row.prices.map(({ year, chf_per_kwh }) => (

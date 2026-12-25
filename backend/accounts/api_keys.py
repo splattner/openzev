@@ -9,6 +9,10 @@ from __future__ import annotations
 import hashlib
 import hmac
 import secrets
+from datetime import timedelta
+
+from django.conf import settings
+from django.utils import timezone
 
 # Marker so a leaked key is recognisable: secret scanners can be taught the
 # pattern, and a key pasted into a log or an issue is greppable.
@@ -81,6 +85,19 @@ def split_key(raw_key: str, namespace: str = KEY_NAMESPACE) -> tuple[str, str] |
     return prefix, secret
 
 
+def touch_last_used(credential, field: str = "last_used_at") -> None:
+    """Record the use of a key or token, at most once per ``API_KEY_LAST_USED_RESOLUTION``.
+
+    Throttled so that reads do not become writes.
+    """
+    now = timezone.now()
+    last = getattr(credential, field)
+    if last is not None and now - last < settings.API_KEY_LAST_USED_RESOLUTION:
+        return
+    type(credential).objects.filter(pk=credential.pk).update(**{field: now})
+    setattr(credential, field, now)
+
+
 def default_api_key_expiry():
     """Expiry applied to a key created without an explicit one.
 
@@ -88,11 +105,6 @@ def default_api_key_expiry():
     ``expires_at`` on every key precisely so this does not turn into silent
     breakage a year from now.
     """
-    from datetime import timedelta
-
-    from django.conf import settings
-    from django.utils import timezone
-
     days = settings.API_KEY_DEFAULT_EXPIRY_DAYS
     if not days:
         return None

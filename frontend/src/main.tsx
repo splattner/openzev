@@ -11,11 +11,12 @@ import { DateLocaleProvider } from './components/DateLocaleProvider'
 import { preloadRoute } from './components/AppRoutes'
 import { AuthProvider } from './lib/auth'
 import { fetchMe } from './lib/api/auth'
+import { retryTransient } from './lib/api/retryTransient'
 import { AppSettingsProvider } from './lib/appSettings'
 import { ToastProvider } from './lib/toast'
 import { mantineTheme } from './lib/mantineTheme'
 
-const queryClient = new QueryClient()
+const queryClient = new QueryClient({ defaultOptions: { queries: { retry: retryTransient } } })
 
 // Who is signed in, and the chunk of the page the URL names: fetched now, in parallel, not after rendering.
 const bootUser = fetchMe()

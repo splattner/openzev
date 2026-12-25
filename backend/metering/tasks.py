@@ -19,18 +19,18 @@ from django.db import transaction
 from django.utils import timezone
 
 from audit.models import AuditActionCategory, AuditEventSource, AuditEventStatus
-from audit.services import record_audit_event
+from audit.services import record_audit_event_best_effort
 
 from allocation.validity import civil_date
+from config.cache import delete_if_value
 
 from .live import forecast as forecast_service
 from .live import store as live_store
 from .live.source_state import holder_gone, touch_last_seen
-from .models import SourceHolder, SourceTarget, SupplementaryProvider, SupplementarySource, SupplementaryStatus
+from .models import SourceHolder, SupplementaryProvider, SupplementarySource, SupplementaryStatus
 from .supplementary import permissions, sync
 from .supplementary.providers import PROVIDERS
 from .supplementary.providers import ForecastDeferred, ProviderAuthError, ProviderError, ProviderRateLimited
-from .supplementary.stats import personal_windows
 
 logger = logging.getLogger(__name__)
 
@@ -48,8 +48,8 @@ def source_lock(source_id):
         yield acquired
     finally:
         # Do not delete a successor's lease if ours expired while we were still running.
-        if acquired and cache.get(key) == token:
-            cache.delete(key)
+        if acquired:
+            delete_if_value(key, token)
 
 
 def source_audit_metadata(source) -> dict:
@@ -59,21 +59,19 @@ def source_audit_metadata(source) -> dict:
 
 def _audit_best_effort(source, action_type, summary, *, status, metadata=None):
     """Record the outcome without ever replacing it: a failed audit write must not fail a sync."""
-    try:
-        record_audit_event(
-            action_category=AuditActionCategory.METERING,
-            action_type=f"supplementary_source.{action_type}",
-            target_type=AUDIT_TARGET,
-            target=source,
-            target_id=str(source.pk),
-            target_display=source.display_name,
-            source=AuditEventSource.CELERY,
-            status=status,
-            summary=summary,
-            metadata={**source_audit_metadata(source), **(metadata or {})},
-        )
-    except Exception:  # pragma: no cover - defensive
-        logger.exception("Could not record audit event for supplementary source %s", source.pk)
+    record_audit_event_best_effort(
+        log_extra={"source_id": source.pk},
+        action_category=AuditActionCategory.METERING,
+        action_type=f"supplementary_source.{action_type}",
+        target_type=AUDIT_TARGET,
+        target=source,
+        target_id=str(source.pk),
+        target_display=source.display_name,
+        source=AuditEventSource.CELERY,
+        status=status,
+        summary=summary,
+        metadata={**source_audit_metadata(source), **(metadata or {})},
+    )
 
 
 def sync_supplementary_source_impl(source_id, *, backfill: bool = False) -> dict:
@@ -372,19 +370,14 @@ def disable_orphaned_supplementary_sources() -> dict:
     """
     if not permissions.feature_enabled():
         return {"disabled": 0, "skipped": "feature_off"}
-    now = timezone.now()
     today = timezone.localdate()
     disabled = 0
     for source in SupplementarySource.objects.filter(enabled=True).select_related("metering_point"):
-        if source.target == SourceTarget.CONNECTION_POINT:
+        if not holder_gone(source, today):
             continue
         if source.held_by == SourceHolder.ZEV:
-            if not permissions.personally_held_today(source.metering_point, today):
-                continue
             reason, text = "personal_holder_assigned", "a participant now holds the metering point"
         else:
-            if any(start <= now < end for start, end in personal_windows(source)):
-                continue
             reason, text = "assignment_ended", "the tenancy has ended"
         with transaction.atomic():
             # A concurrent departure may already have scrubbed the source.

@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { AdminInvoicesContent } from '../src/pages/AdminInvoicesPage'
 import { queryKeys } from '../src/lib/api/queryKeys'
 import type { Invoice } from '../src/types/api'
-import { renderWithProviders } from './helpers/render'
+import { renderWithProviders, setInputValue } from './helpers/render'
 import { waitForCondition } from './helpers/waitForCondition'
 
 vi.mock('react-i18next', () => ({
@@ -43,6 +43,16 @@ describe('Admin invoices', () => {
         await act(async () => alert.querySelector('button')!.click())
         await waitForCondition(() => container.textContent!.includes('INV-1'), 'the invoice after retry')
         expect(container.querySelector('[role="alert"]')).toBeNull()
+    })
+
+    it('finds invoices by every term, across columns and without accents', async () => {
+        api.fetchInvoices.mockResolvedValue([invoice, { ...invoice, id: '2', invoice_number: 'INV-2', participant_name: 'René Zürcher' }])
+        const { container } = await renderWithProviders(createElement(AdminInvoicesContent), cleanups)
+        await waitForCondition(() => container.textContent!.includes('INV-2'), 'the invoices')
+
+        await act(async () => setInputValue(container.querySelector('input')!, 'zurcher demo'))
+        expect(container.textContent).toContain('INV-2')
+        expect(container.textContent).not.toContain('INV-1')
     })
 
     it('keeps the listed invoices when a refresh fails, and says so', async () => {

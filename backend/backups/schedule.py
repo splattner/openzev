@@ -22,7 +22,6 @@ TASK_PATH = "backups.tasks.scheduled_backup"
 
 DAILY = "daily"
 WEEKLY = "weekly"
-FREQUENCIES = (DAILY, WEEKLY)
 
 DEFAULT = {"enabled": False, "frequency": DAILY, "hour": 2, "minute": 0, "day_of_week": 0}
 

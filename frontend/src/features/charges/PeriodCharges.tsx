@@ -58,12 +58,9 @@ export function PeriodCharges({ zevId, periodStart, periodEnd, periodLocked }: P
     })
     const participantsQuery = useQuery({
         queryKey: queryKeys.zev.participants(zevId),
-        queryFn: fetchParticipants,
+        queryFn: () => fetchParticipants(zevId),
     })
-    const participants = useMemo(
-        () => (participantsQuery.data ?? []).filter((participant) => participant.zev === zevId),
-        [participantsQuery.data, zevId],
-    )
+    const participants = useMemo(() => participantsQuery.data ?? [], [participantsQuery.data])
     const participantNames = useMemo(
         () => participantLabels(participants, (day) => formatShortDate(day, settings), t),
         [participants, settings, t],

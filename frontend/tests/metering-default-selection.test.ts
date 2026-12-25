@@ -73,8 +73,8 @@ vi.mock('../src/lib/api/zev', () => ({
             first_reading_at: null, last_reading_at: null,
         }))
     },
-    fetchMeteringPointAssignments: (meteringPoint: string) => {
-        state.assignmentCalls.push(meteringPoint)
+    fetchMeteringPointAssignments: (filter: { metering_point: string }) => {
+        state.assignmentCalls.push(filter.metering_point)
         return Promise.resolve([])
     },
 }))

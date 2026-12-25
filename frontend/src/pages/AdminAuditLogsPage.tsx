@@ -167,10 +167,6 @@ export function AuditLogsPage({ scope, embedded = false }: AuditLogsPageProps & 
         queryKey: queryKeys.admin.auditEvents(apiFilters),
         queryFn: () => fetchAuditEvents(apiFilters),
         enabled: canFetchAudit,
-        retry: (failureCount, error) => {
-            const status = isAxiosError(error) ? error.response?.status : undefined
-            return (status === undefined || status >= 500) && failureCount < 3
-        },
         refetchOnWindowFocus: false,
     })
 

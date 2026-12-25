@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hasUpcomingVersion, listedVersion, tariffOverview, validitySegments } from '../src/features/tariffs/validity'
+import { listedVersion, tariffOverview, validitySegments } from '../src/features/tariffs/validity'
 import { emphasizedDate } from '../src/features/tariffs/datePresentation'
 import type { Tariff, TariffSeries } from '../src/types/api'
 
@@ -53,24 +53,14 @@ describe('the version a tariff row stands for', () => {
         expect(listedVersion([next, current, ended], TODAY).id).toBe('current')
     })
 
-    it('is the next to start in the Upcoming view', () => {
-        expect(listedVersion([next, current, ended], TODAY, true).id).toBe('next')
-    })
-
     it('picks the nearest upcoming version from the API newest-first order', () => {
         const later = version('later', '2028-01-01', null)
-        expect(listedVersion([later, next, current, ended], TODAY, true).id).toBe('next')
         expect(listedVersion([later, next, ended], TODAY).id).toBe('next')
     })
 
     it('falls back to what comes next, then to the newest retired version', () => {
         expect(listedVersion([next, ended], TODAY).id).toBe('next')
         expect(listedVersion([ended, version('older', '2024-01-01', '2024-12-31')], TODAY).id).toBe('ended')
-    })
-
-    it('counts a series as upcoming only when a version is still to start', () => {
-        expect(hasUpcomingVersion([next, current, ended], TODAY)).toBe(true)
-        expect(hasUpcomingVersion([current, ended], TODAY)).toBe(false)
     })
 })
 

@@ -1,0 +1,65 @@
+import { useState, type FormEvent, type ReactNode } from 'react'
+import { useNavigate } from 'react-router-dom'
+import { useTranslation } from 'react-i18next'
+import { submitMfaChallenge } from '../lib/api/auth'
+import { requestFailureMessage } from '../lib/api/errors'
+import type { LinkChallenge } from '../lib/api/public'
+import { useAuth } from '../lib/auth'
+import { challengeInput } from '../lib/mfaChallenge'
+import { Notice } from './Notice'
+
+/** The second factor a sign-in link or an invitation asks for before it opens the account. */
+export function MfaChallengeForm({ challenge, prompt, className, children }: {
+    challenge: LinkChallenge
+    prompt: string
+    className?: string
+    /** The page's heading. */
+    children: ReactNode
+}) {
+    const { t } = useTranslation()
+    const navigate = useNavigate()
+    const { refreshUser } = useAuth()
+    const [code, setCode] = useState('')
+    const [error, setError] = useState<string | null>(null)
+    const [loading, setLoading] = useState(false)
+
+    // A passkey-only account can only answer with a recovery code.
+    const recoveryOnly = challengeInput(challenge.methods, false).recovery
+
+    async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+        event.preventDefault()
+        setLoading(true)
+        setError(null)
+        try {
+            await submitMfaChallenge(challenge.mfaToken, code)
+            await refreshUser()
+            navigate('/', { replace: true })
+        } catch (err) {
+            setError(requestFailureMessage(err, t) ?? t(recoveryOnly ? 'auth.mfa.invalidRecoveryCode' : 'auth.mfa.invalidCode'))
+        } finally {
+            setLoading(false)
+        }
+    }
+
+    return (
+        <form className={className} onSubmit={handleSubmit}>
+            {children}
+            <p className="muted">{recoveryOnly ? t('auth.mfa.recoveryOnlyHint') : prompt}</p>
+            <label>
+                <span>{t(recoveryOnly ? 'auth.mfa.recoveryCodeLabel' : 'auth.mfa.codeLabel')}</span>
+                <input
+                    type="text"
+                    autoComplete={recoveryOnly ? 'off' : 'one-time-code'}
+                    autoFocus
+                    value={code}
+                    onChange={(e) => setCode(e.target.value)}
+                    required
+                />
+            </label>
+            {error && <Notice tone="error">{error}</Notice>}
+            <button className="button button-primary" type="submit" disabled={loading}>
+                {loading ? t('common.loading') : t('auth.submit')}
+            </button>
+        </form>
+    )
+}

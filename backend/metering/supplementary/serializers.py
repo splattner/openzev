@@ -10,6 +10,7 @@ from rest_framework.exceptions import APIException, PermissionDenied
 
 from zev import access
 from zev.models import AllocationMode, MeteringPoint, MeteringPointAssignment, Participant, Zev
+from zev.parties import participant_name
 from allocation.read_model import PRODUCTION_METER_TYPES
 from allocation.validity import active_on
 
@@ -30,6 +31,15 @@ class IntegrationNotConfiguredError(APIException):
     status_code = 503
     default_detail = "INTEGRATION_ENCRYPTION_KEYS is not configured, so a Solar Manager key cannot be stored."
     default_code = "integration_not_configured"
+
+
+class ForecastSetupMissing(APIException):
+    status_code = 400
+    default_code = "forecast_setup_missing"
+    default_detail = {
+        "code": default_code,
+        "detail": "Add the roof planes of this plant and the building's coordinates first.",
+    }
 
 
 def _holds_personally(participant: Participant, metering_point: MeteringPoint) -> bool:
@@ -116,9 +126,7 @@ class SupplementarySourceSerializer(serializers.ModelSerializer):
         return obj.metering_point.meter_id if obj.metering_point_id else None
 
     def get_participant_name(self, obj) -> str | None:
-        if obj.participant_id is None:
-            return None
-        return f"{obj.participant.first_name} {obj.participant.last_name}".strip()
+        return participant_name(obj.participant) if obj.participant_id else None
 
     def get_live_state(self, obj) -> str | None:
         return live_state_of(obj)
@@ -178,9 +186,7 @@ class SupplementarySourceSerializer(serializers.ModelSerializer):
             return
         building = metering_point.building
         if not metering_point.pv_planes.exists() or building.latitude is None or building.longitude is None:
-            raise serializers.ValidationError(
-                {"provides_forecast": ["Add the roof planes of this plant and the building's coordinates first."]}
-            )
+            raise ForecastSetupMissing()
 
     def _check_conflicts(self, metering_point, *, history, live, forecast, exclude_pk=None):
         """A capability exists once per metering point (also guaranteed by partial unique constraints)."""
@@ -278,7 +284,7 @@ class SupplementarySourceSerializer(serializers.ModelSerializer):
                     {"participant": ["This participant does not personally hold the metering point today."]}
                 )
         else:
-            participant = permissions.can_create_for(user, metering_point)
+            participant = permissions.holder_participant(user, metering_point)
             if participant is None:
                 raise PermissionDenied(
                     "Only the participant who personally holds this metering point can connect an energy data source."

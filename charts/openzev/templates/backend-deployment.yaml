@@ -40,44 +40,9 @@ spec:
             {{- if .Values.metrics.workloads.enabled }}
             {{- include "openzev.metricsDirectory" . | nindent 12 }}
             {{- end }}
-            - name: SECRET_KEY
-              {{- if .Values.secretKey.existingSecret.name }}
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.secretKey.existingSecret.name }}
-                  key: {{ .Values.secretKey.existingSecret.key }}
-              {{- else }}
-              value: {{ .Values.secretKey.value | quote }}
-              {{- end }}
-            {{- if .Values.mfaEncryptionKeys.existingSecret.name }}
-            - name: MFA_ENCRYPTION_KEYS
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.mfaEncryptionKeys.existingSecret.name }}
-                  key: {{ .Values.mfaEncryptionKeys.existingSecret.key }}
-            {{- else if .Values.mfaEncryptionKeys.value }}
-            - name: MFA_ENCRYPTION_KEYS
-              value: {{ .Values.mfaEncryptionKeys.value | quote }}
-            {{- end }}
-            {{- if .Values.backupEncryptionKeys.existingSecret.name }}
-            - name: BACKUP_ENCRYPTION_KEYS
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.backupEncryptionKeys.existingSecret.name }}
-                  key: {{ .Values.backupEncryptionKeys.existingSecret.key }}
-            {{- else if .Values.backupEncryptionKeys.value }}
-            - name: BACKUP_ENCRYPTION_KEYS
-              value: {{ .Values.backupEncryptionKeys.value | quote }}
-            {{- end }}
-            {{- if .Values.integrationEncryptionKeys.existingSecret.name }}
-            - name: INTEGRATION_ENCRYPTION_KEYS
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.integrationEncryptionKeys.existingSecret.name }}
-                  key: {{ .Values.integrationEncryptionKeys.existingSecret.key }}
-            {{- else if .Values.integrationEncryptionKeys.value }}
-            - name: INTEGRATION_ENCRYPTION_KEYS
-              value: {{ .Values.integrationEncryptionKeys.value | quote }}
+            {{- include "openzev.applicationEnv" . | nindent 12 }}
+            {{- if or .Values.mfaEncryptionKeys.existingSecret.name .Values.mfaEncryptionKeys.value }}
+            {{- include "openzev.secretEnv" (dict "name" "MFA_ENCRYPTION_KEYS" "secret" .Values.mfaEncryptionKeys.existingSecret "value" .Values.mfaEncryptionKeys.value) | nindent 12 }}
             {{- end }}
             {{- if .Values.webauthn.rpId }}
             - name: WEBAUTHN_RP_ID
@@ -91,54 +56,12 @@ spec:
             - name: WEBAUTHN_ORIGIN
               value: {{ .Values.webauthn.origin | quote }}
             {{- end }}
-            - name: DATABASE_URL
-              {{- if .Values.database.existingSecret.name }}
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.database.existingSecret.name }}
-                  key: {{ .Values.database.existingSecret.key }}
-              {{- else }}
-              value: {{ .Values.database.url | quote }}
-              {{- end }}
-            - name: CELERY_BROKER_URL
-              value: {{ .Values.redis.url | default .Values.valkey.url | quote }}
-            - name: CACHE_URL
-              value: {{ .Values.redis.cacheUrl | default .Values.valkey.cacheUrl | quote }}
-            - name: EMAIL_BACKEND
-              value: {{ .Values.email.backend | quote }}
-            - name: EMAIL_HOST
-              value: {{ .Values.email.host | quote }}
-            - name: EMAIL_PORT
-              value: {{ .Values.email.port | quote }}
-            - name: EMAIL_USE_TLS
-              value: {{ .Values.email.useTls | quote }}
-            - name: EMAIL_HOST_USER
-              value: {{ .Values.email.hostUser | quote }}
-            - name: DEFAULT_FROM_EMAIL
-              value: {{ .Values.email.defaultFromEmail | quote }}
-            - name: DEBUG
-              value: {{ .Values.debug | quote }}
-            - name: FRONTEND_URL
-              value: {{ .Values.frontendUrl | quote }}
             - name: NUM_PROXIES
               value: {{ .Values.backend.numProxies | quote }}
             - name: SECURE_SSL_REDIRECT
               value: {{ .Values.backend.secureSslRedirect | quote }}
             - name: SECURE_HSTS_SECONDS
               value: {{ .Values.backend.hstsSeconds | int | quote }}
-            {{- if .Values.backend.allowedHosts }}
-            - name: ALLOWED_HOSTS
-              value: {{ .Values.backend.allowedHosts | quote }}
-            {{- end }}
-            - name: EMAIL_HOST_PASSWORD
-              {{- if .Values.email.existingSecret.name }}
-              valueFrom:
-                secretKeyRef:
-                  name: {{ .Values.email.existingSecret.name }}
-                  key: {{ .Values.email.existingSecret.key }}
-              {{- else }}
-              value: ""
-              {{- end }}
             {{- if .Values.backend.corsAllowedOrigins }}
             - name: CORS_ALLOWED_ORIGINS
               value: {{ .Values.backend.corsAllowedOrigins | quote }}

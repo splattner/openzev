@@ -8,11 +8,12 @@ import { FormModalFooter } from '../../components/FormModalFooter'
 import { formatApiError } from '../../lib/api/errors'
 import { uploadInboxDocument } from '../../lib/api/inbox'
 import { queryKeys } from '../../lib/api/queryKeys'
+import { formatBytes } from '../../lib/numbers'
 import type { DeliveryResult, Participant } from '../../types/api'
 import { AudienceFields, type Audience } from './AudienceFields'
 import { DeliveryResultNotice } from './DeliveryResultNotice'
 import { NotifyField } from './NotifyField'
-import { formatFileSize, MAX_UPLOAD_BYTES, uploadFileProblem } from './documentPresentation'
+import { MAX_UPLOAD_BYTES, uploadFileProblem } from './documentPresentation'
 import './inbox.css'
 
 type UploadDocumentDialogProps = {
@@ -101,10 +102,10 @@ function UploadForm({ onClose, zevId, participants }: Omit<UploadDocumentDialogP
         />
         <small className={problem || (submitted && fileMissing) ? 'text-error' : 'muted'}>
           {problem
-            ? t(`inbox.upload.problem.${problem}`, { limit: formatFileSize(MAX_UPLOAD_BYTES) })
+            ? t(`inbox.upload.problem.${problem}`, { limit: formatBytes(MAX_UPLOAD_BYTES) })
             : submitted && fileMissing
               ? t('inbox.upload.error.file')
-              : t('inbox.upload.fileHint', { limit: formatFileSize(MAX_UPLOAD_BYTES) })}
+              : t('inbox.upload.fileHint', { limit: formatBytes(MAX_UPLOAD_BYTES) })}
         </small>
       </label>
       <AudienceFields

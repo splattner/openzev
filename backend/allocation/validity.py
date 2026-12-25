@@ -10,7 +10,7 @@ apart, so advance the civil date before converting it to an instant.
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta, timezone
 from functools import cache
@@ -127,6 +127,17 @@ def period_window(period_start: date, period_end: date) -> tuple[datetime, datet
     instead of these helpers (ADR 0026).
     """
     return period_start_dt(period_start), period_end_exclusive_dt(period_end)
+
+
+def merge_intervals(intervals: Iterable[tuple[datetime, datetime]]) -> list[tuple[datetime, datetime]]:
+    """Half-open ``[start, end)`` intervals in order, with touching and overlapping ones joined."""
+    merged: list[tuple[datetime, datetime]] = []
+    for start, end in sorted(intervals):
+        if merged and start <= merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(merged[-1][1], end))
+        else:
+            merged.append((start, end))
+    return merged
 
 
 def day_length(day: date) -> timedelta:

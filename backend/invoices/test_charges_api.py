@@ -65,6 +65,13 @@ def test_the_period_filter_keeps_charges_dated_within_it(owner_client, zev):
     assert [row["charge_date"] for row in listed.data["results"]] == ["2026-02-15"]
 
 
+def test_the_period_filter_rejects_an_impossible_date(owner_client, zev):
+    response = owner_client.get(URL, {"zev_id": str(zev.pk), "period_end": "2026-02-30"})
+
+    assert response.status_code == 400, response.content
+    assert response.json() == {"period_end": ["Must be a valid date (YYYY-MM-DD)."]}
+
+
 def test_the_participant_filter_includes_charges_for_everyone_and_for_that_participant(owner_client, zev):
     mine, other = factories.ParticipantFactory(zev=zev), factories.ParticipantFactory(zev=zev)
     owner_client.post(URL, payload(zev, description="Alle"), format="json")

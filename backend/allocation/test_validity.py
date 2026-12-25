@@ -1,8 +1,8 @@
-from datetime import date
+from datetime import UTC, date, datetime
 
 import pytest
 
-from allocation.validity import DateWindow
+from allocation.validity import DateWindow, merge_intervals
 
 JAN = date(2024, 1, 31)
 FEB = date(2024, 2, 1)
@@ -47,6 +47,15 @@ def test_overlap_is_inclusive_and_symmetric(left, right, expected):
 ])
 def test_inclusive_date_iteration(window, days):
     assert list(window.days()) == days
+
+
+def test_merging_intervals_joins_what_touches_or_overlaps():
+    def at(*hours):
+        return tuple(datetime(2024, 2, 1, hour, tzinfo=UTC) for hour in hours)
+
+    assert merge_intervals([]) == []
+    assert merge_intervals([at(8, 9), at(0, 2), at(2, 4), at(1, 3), at(5, 6)]) == [at(0, 4), at(5, 6), at(8, 9)]
+    assert merge_intervals([at(0, 9), at(2, 3)]) == [at(0, 9)]
 
 
 def test_iteration_requires_a_finite_end():

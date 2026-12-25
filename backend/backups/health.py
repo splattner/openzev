@@ -34,8 +34,8 @@ def latest_jobs():
     return last_ok, last_failed
 
 
-def backup_health(now=None) -> dict:
-    now = now or timezone.now()
+def backup_health() -> dict:
+    now = timezone.now()
     schedule = get_schedule()
     last_ok, last_failed = latest_jobs()
     age_hours = round((now - last_ok.completed_at).total_seconds() / 3600, 1) if last_ok else None

@@ -594,7 +594,7 @@ closes the credential issuers outside that app
 
 ### 7.5 Two-factor policy
 
-- `accounts.mfa.policy_applies(user)` → `app_settings.mfa_required`.
+- `accounts.mfa.removal_blocked(user, leaving=0)` prevents removing the last factor when `mfa_required` is on.
 - `accounts.mfa.grace_deadline(user)` → `None` unless `mfa_required`.
 - `accounts.authentication.enforce_mfa_enrolment` → returns early unless `mfa_required`.
 - `AppSettings.validate_mfa_required` replaces `validate_mfa_required_roles`

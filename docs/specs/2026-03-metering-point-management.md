@@ -643,6 +643,8 @@ Archived memberships retain that history but cannot be exported individually.
 `createSearch` matches every term as a substring of one scoped record, in any
 order across fields. `normalizeSearch` folds case and accents, trims and
 collapses whitespace. An empty normalized query applies no search filter.
+Accounts, the platform's invoice list and the template field reference match
+the same way.
 
 - **Participants** search display name, email, formatted address and any
   meter label shown below the name. As in Billing, identify repeated parties

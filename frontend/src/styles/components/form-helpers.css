@@ -101,15 +101,6 @@
   grid-column: 1 / -1;
 }
 
-/* Two columns wide, but only where the grid has them: in the single-column
-   layout a span would create a second, implicit column. */
-
-@media (min-width: 641px) {
-  .grid-span-2 {
-    grid-column: span 2;
-  }
-}
-
 /* Align the recurrence caption with adjacent field labels. A fieldset legend is unreliable
    inside a grid. */
 

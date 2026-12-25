@@ -147,18 +147,6 @@ def challenge_methods(user: User) -> list[str]:
     return ["totp", "recovery_code"] if has_totp(user) else ["recovery_code"]
 
 
-def policy_applies(user: User, *, app_settings: AppSettings | None = None) -> bool:
-    """Whether the 2FA requirement applies to ``user``: it does to every
-    account once ``AppSettings.mfa_required`` is on (#761).
-
-    ``app_settings`` lets a caller that already loaded the singleton (the admin
-    accounts list, computing this for every row) pass it in rather than
-    triggering one query per user.
-    """
-    app_settings = app_settings or AppSettings.load()
-    return app_settings.mfa_required
-
-
 def grace_deadline(user: User, *, app_settings: AppSettings | None = None):
     """When enrolment stops being optional for ``user``, or ``None`` if no
     policy applies to them.
@@ -201,7 +189,7 @@ def removal_blocked(user: User, *, leaving: int) -> bool:
     Refused regardless of the grace period — the grace period is for people
     who have not enrolled yet, not a way back out once they have.
     """
-    return leaving == 0 and policy_applies(user)
+    return leaving == 0 and AppSettings.load().mfa_required
 
 
 def factor_count(user: User) -> int:
