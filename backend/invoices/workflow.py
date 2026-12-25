@@ -37,6 +37,7 @@ from zev import access
 from zev.locks import lock_participant_links
 from zev.models import VatMode
 
+from .job_recovery import pending_pdf
 from .models import (
     Credit, CreditApplication, CreditKind, Invoice, InvoicePdfStatus, InvoiceStatus, Payment,
 )
@@ -517,7 +518,7 @@ def correct_invoice(
                 zev=locked.zev, participant=locked.participant, kind=kind, source_invoice=locked,
                 reason=reason, amount_chf=amount + rounding, rounding_chf=rounding,
                 issuer=locked.issuer, recipient=locked.recipient,
-                pdf_status=InvoicePdfStatus.PENDING, created_by=user,
+                **pending_pdf(), created_by=user,
                 **_credit_vat_split(
                     locked, amount, credited_amount=credited["credited_amount"], credited_vat=credited["credited_vat"],
                     credited_embedded_vat=credited["credited_embedded_vat"],
@@ -722,6 +723,14 @@ def allowed_actions(invoice: Invoice, user) -> list[str]:
 
 
 def credit_allowed_actions(credit: Credit, user) -> list[str]:
-    """``["refund"]`` while something remains of the credit and ``user`` may
-    write to its ZEV (:func:`refund_credit` and the refund view's guards)."""
-    return ["refund"] if _may_write(user, credit.zev) and credit.remaining() > 0 else []
+    """For a user who may write to the credit's ZEV: ``generate_pdf`` while there
+    is no document and none on its way, ``refund`` while something remains
+    (:func:`refund_credit`)."""
+    if not _may_write(user, credit.zev):
+        return []
+    actions = []
+    if not credit.pdf_file and credit.pdf_status != InvoicePdfStatus.PENDING:
+        actions.append("generate_pdf")
+    if credit.remaining() > 0:
+        actions.append("refund")
+    return actions

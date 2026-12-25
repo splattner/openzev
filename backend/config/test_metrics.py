@@ -39,6 +39,7 @@ def samples(output):
             assert set(sample.labels.values()) <= {
                 "database", "workers_responding", "queue_depth", "workload", "pending", "failed", "sent",
                 "none", "ready", "queued", "running", "completed", "ok", "started", "success", "denied",
+                "unknown",
             }
             result[sample.name, *sample.labels.values()] = sample.value
     return result

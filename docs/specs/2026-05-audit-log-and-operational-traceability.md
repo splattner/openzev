@@ -529,6 +529,7 @@ The first implementation slices must instrument these existing modules:
 | `backend/tariffs/views.py` | tariff CRUD, tariff preset import/export |
 | `backend/invoices/views.py` | generate, generate-all, approve, mark-sent, mark-paid, cancel, delete, generate-pdf, send-email, retry-email |
 | `backend/metering/views.py` | import preview/import commit/delete-data and import log–adjacent actions |
+| `backend/invoices/job_recovery.py` | `FAILED` outcomes with `metadata.stale = true` for PDFs, emails and `generate-all` batches whose worker was killed; `SUCCESS` for an email that had gone out |
 | `backend/invoices/tasks.py` | send-email queued/success/failure/retry outcome, including a `FAILED` `invoice.email_task` event when pre-send PDF conflicts exhaust all retries |
 | `backend/metering/supplementary/views.py` | `supplementary_source.revoke_push_token` (category `metering`, metadata `prefix`; never the token), see SPEC-2026-tokens-and-keys §5.3 |
 | `backend/tariffs/price_feed/tokens.py` | `price_feed_token.create` and `price_feed_token.revoke` (category `auth`, target `tariffs.PriceFeedToken`, ZEV, prefix and expiry, no secret or hash). Price reads update last use without an audit event. |

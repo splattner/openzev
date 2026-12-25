@@ -41,6 +41,29 @@ function render(entry: Parameters<typeof BillingPeriodCard>[0]['entry']) {
 }
 
 describe('Overview period cards', () => {
+    it('leads to an invoice whose email may have arrived', () => {
+        const card = render({ period: period().period, alerts: [alert('email_unconfirmed')] })
+        expect(card.querySelector('.overview-period-caution')?.textContent).toBe('pages.overview.cards.unconfirmed:1')
+        expect(card.textContent).toContain('pages.dashboard.attention.text.emailUnconfirmed')
+        expect(card.textContent).not.toContain('DO NOT RENDER')
+        expect(card.textContent).toContain('pages.overview.cards.reviewDelivery')
+    })
+
+    it('does not offer to send an invoice whose email may have arrived', () => {
+        const readiness = period()
+        readiness.next_action = 'send'
+        readiness.steps = [{ key: 'sent', status: 'todo', count: 0, total: 1, unconfirmed: 1, link: '/billing/invoices' }]
+        const card = render({ period: readiness.period, readiness, alerts: [alert('email_unconfirmed')] })
+        expect(card.querySelector('a.button')?.textContent).toBe('pages.overview.cards.reviewDelivery')
+        expect(card.textContent).toContain('pages.overview.cards.unconfirmed:1')
+        expect(card.textContent).not.toContain('nextActionLabels.send')
+
+        // Another invoice still waits to be sent: that remains the period's next step.
+        readiness.steps[0].count = 1
+        expect(render({ period: readiness.period, readiness, alerts: [alert('email_unconfirmed')] })
+            .querySelector('a.button')?.textContent).toBe('pages.dashboard.cockpit.nextActionLabels.send')
+    })
+
     it('links to imports first and keeps the missing reference visible', () => {
         const readiness = period()
         readiness.steps = [{

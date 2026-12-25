@@ -421,13 +421,13 @@ created_at` (read-only: everything except `amount_chf, paid_on, note`).
 | `credits/` | GET | `IsAuthenticated` (scoped queryset) | Filters `zev_id`, `participant_id`, `source_invoice_id`, `status` (`open`, `used`, `refunded`; anything else `400`) |
 | `credits/{id}/` | GET | as list | |
 | `credits/{id}/pdf/` | GET | as list | Like `invoices/{id}/pdf/`, `404` before the render |
-| `credits/{id}/generate-pdf/` | POST | manager | Re-render |
+| `credits/{id}/generate-pdf/` | POST | manager | Queue a render. `202 {pdf_status: "pending"}`, `400` for a disabled ZEV (non-admin), `503` if it could not be queued. The UI offers it while there is no document and none is pending |
 | `credits/{id}/refund/` | POST | manager (`IsAuthenticated, HasZevAccess`, write-scoped: viewer and participant get 404) | Phase 3. Body `{refunded_on, note?}` → `200 Credit`. `400` when nothing remains, for a future date, or a disabled ZEV (non-admin); denials are audited. |
 
 **`CreditSerializer`** — fields `id, credit_number, zev, participant, participant_name, kind,
 source_invoice, source_invoice_number, reason, amount_chf, vat_mode, vat_rate, vat_chf,
 embedded_vat_chf, remaining_chf, refunded_chf, refunded_on, refund_note, status, applications,
-pdf_url, pdf_status, created_by_name, created_at`. All read-only. `applications` is a nested list
+pdf_url, pdf_status, created_by_name, created_at, allowed_actions` (`generate_pdf`, `refund`; [invoice spec §6.3](2026-03-invoice-lifecycle-and-communication.md#63-allowed-actions-per-invoice)). All read-only. `applications` is a nested list
 `[{id, invoice, invoice_number, amount_chf, released_at}]`.
 
 ### 5.3 Audit events
@@ -446,6 +446,7 @@ Denied attempts are recorded with `AuditEventStatus.DENIED`, the same way
 ## 6. Async and integration behavior
 
 - **Credit-note PDF:** rendered the same way as invoices (`pdf_status` pending → ready/failed,
+  [failed by the sweep](2026-03-invoice-lifecycle-and-communication.md#81a-interrupted-jobs) if the worker was killed,
   conditional update when the file is stored). Local files follow the
   [invoice render naming rule](2026-03-invoice-lifecycle-and-communication.md#81-pipeline)
   using the credit UUID and PDF bytes. Template `templates/invoices/credit_note_pdf.html`
@@ -681,7 +682,8 @@ adjustment), the `backups` restore tests (credits are removed before their invoi
 
 `creditableChf` (received less credited); `canCorrectInvoice` (paid, or sent with payments, for a
 manager; not for a viewer, an unpaid, cancelled, payout or fully credited invoice);
-`InvoiceCreditsCard` lists the credit notes with the PDF action, stays hidden with nothing to show or
+`InvoiceCreditsCard` lists the credit notes with the PDF action, offers **Generate PDF** where the
+server allows it, stays hidden with nothing to show or
 do, and issues a partial credit through the dialog (reason trimmed, amount capped, `correctInvoice`
 called); `InvoicePaymentsCard` offers removing a payment only while no credit note exists.
 

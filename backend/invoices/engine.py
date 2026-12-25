@@ -1798,8 +1798,12 @@ class BulkGenerationResult(NamedTuple):
     failures: list[dict]
 
 
-def generate_invoices_for_zev(zev: Zev, period_start: date, period_end: date) -> BulkGenerationResult:
+def generate_invoices_for_zev(
+    zev: Zev, period_start: date, period_end: date, *, on_progress=lambda: None,
+) -> BulkGenerationResult:
     """Generate an invoice for each member of the ZEV during the billing period.
+
+    ``on_progress`` is called before the shared setup and before each participant.
 
     Failures are isolated per participant (see ADR 0011) and returned in
     ``failures`` as ``{"participant_id": ..., "participant_name": ..., "error": ...}``.
@@ -1814,6 +1818,7 @@ def generate_invoices_for_zev(zev: Zev, period_start: date, period_end: date) ->
     participants = [p for p in participants if p.anonymized_at is None]
     if not participants:
         return BulkGenerationResult([], [])
+    on_progress()
     # Shared setup is built once per ZEV-period. If it fails, nobody in the
     # batch can be billed — report that once per participant so the caller
     # and the audit trail see the same shape as N individual failures
@@ -1836,6 +1841,7 @@ def generate_invoices_for_zev(zev: Zev, period_start: date, period_end: date) ->
     invoices = []
     failures = []
     for participant in participants:
+        on_progress()
         try:
             invoices.append(generate_invoice(
                 participant, period_start, period_end,

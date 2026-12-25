@@ -4,6 +4,7 @@ from datetime import date
 from decimal import Decimal
 import json
 import logging
+from smtplib import SMTPDataError
 from unittest import mock
 
 import pytest
@@ -162,17 +163,21 @@ def test_send_failure_marks_log_failed_and_retries():
 
     # Force the send to fail and the retry to raise so we can assert on it.
     with mock.patch(
-        "invoices.tasks.EmailMessage.send", side_effect=RuntimeError("smtp down")
+        "invoices.tasks.EmailMessage.send", side_effect=SMTPDataError(451, b"smtp down")
     ), mock.patch.object(
         send_invoice_email_task, "retry", side_effect=RuntimeError("retried")
     ) as retry_mock:
         with pytest.raises(RuntimeError):
             send_invoice_email_task.run(str(invoice.pk), "recipient@example.com")
 
-    retry_mock.assert_called_once()
-    log = EmailLog.objects.get(invoice=invoice)
-    assert log.status == EmailLog.Status.FAILED
+    log = EmailLog.objects.get(invoice=invoice, status=EmailLog.Status.FAILED)
     assert "smtp down" in log.error_message
+    # The next attempt is on record while it waits, so a manual send replaces it.
+    waiting = EmailLog.objects.get(invoice=invoice, status=EmailLog.Status.PENDING)
+    assert waiting.send_started_at is None
+    retry_mock.assert_called_once_with(
+        exc=mock.ANY, countdown=60, args=(str(invoice.pk), "recipient@example.com", str(waiting.pk)), kwargs={},
+    )
 
     invoice.refresh_from_db()
     # Status must NOT advance to SENT on failure.

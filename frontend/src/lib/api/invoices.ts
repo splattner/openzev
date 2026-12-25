@@ -16,6 +16,7 @@ import type {
   PaginatedResponse,
   PdfTemplateResponse,
   PdfTemplateMutationResponse,
+  SendAllResult,
 } from '../../types/api'
 import { api } from './client'
 import { fetchAllPages } from './pagination'
@@ -77,8 +78,8 @@ export async function sendAllInvoices(payload: {
   zev_id: string
   period_start: string
   period_end: string
-}): Promise<{ queued: number; skipped: number }> {
-  const { data } = await api.post<{ queued: number; skipped: number }>('/invoices/invoices/send-all/', payload)
+}): Promise<SendAllResult> {
+  const { data } = await api.post<SendAllResult>('/invoices/invoices/send-all/', payload)
   return data
 }
 
@@ -251,6 +252,11 @@ export async function listCredits(params?: { zev_id?: string; participant_id?: s
 export async function refundCredit(creditId: string, body: { refunded_on: string; note?: string }): Promise<Credit> {
   const { data } = await api.post<Credit>(`/invoices/credits/${creditId}/refund/`, body)
   return data
+}
+
+/** Queue a render of a credit note whose document is missing (managers). */
+export async function generateCreditPdf(creditId: string): Promise<void> {
+  await api.post(`/invoices/credits/${creditId}/generate-pdf/`)
 }
 
 export async function getCredit(creditId: string): Promise<Credit> {

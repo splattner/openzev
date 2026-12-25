@@ -438,6 +438,11 @@ CELERY_BEAT_SCHEDULE = {
         "task": "exports.tasks.sweep_export_jobs",
         "schedule": 3600.0,
     },
+    # Invoice PDFs, emails and batches whose worker was killed.
+    "sweep-interrupted-invoice-jobs": {
+        "task": "invoices.tasks.sweep_interrupted_invoice_jobs",
+        "schedule": 600.0,
+    },
     # Every four hours, not daily: endpoints may publish day-ahead prices or
     # republish the current day at different times, so there is no one moment
     # at which a day's prices are final. Re-fetching a window

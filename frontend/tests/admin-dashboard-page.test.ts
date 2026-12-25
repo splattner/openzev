@@ -13,7 +13,7 @@ const stats: DashboardStats = {
     zevs: { total: 2 },
     participants: { total: 10 },
     invoices: { draft: 1, approved: 0, sent: 0, paid: 2, cancelled: 1, total_revenue: 100 },
-    emails: { total: 3, sent: 2, pending: 0, failed: 1 },
+    emails: { total: 3, sent: 2, pending: 0, failed: 1, unknown: 0 },
     recent_invoices: [],
 }
 
@@ -44,6 +44,14 @@ it('includes cancelled invoices in the shares and links to both platform views',
     expect(widths(page)).toEqual(['25%', '0%', '0%', '50%', '25%'])
     expect(page.querySelector('a[href="/admin/invoices"]')?.textContent).toBe('nav.adminInvoices')
     expect(page.querySelector('a[href="/admin/health"]')?.textContent).toBe('pages.adminOverview.tabs.health')
+    expect(page.textContent).not.toContain('pages.invoices.emailLogs.status.unknown')
+})
+
+it('counts unknown deliveries separately from pending and failed emails', async () => {
+    const page = await mount({ ...stats, emails: { ...stats.emails, total: 7, unknown: 4 } })
+    const card = page.querySelector('.admin-email-counts .stat-card--warning')
+    expect(card?.querySelector('.stat-label')?.textContent).toBe('pages.invoices.emailLogs.status.unknown')
+    expect(card?.querySelector('.stat-value')?.textContent).toBe('4')
 })
 
 it('shows five empty bars when there are no invoices', async () => {

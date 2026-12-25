@@ -129,6 +129,12 @@ describe('invoice row state', () => {
         const approved = { ...base, invoice: { ...invoice, status: 'approved' } }
         expect(states({ ...approved, invoice: { ...approved.invoice, last_email_status: 'pending' } }).sent).toBe('active')
         expect(states({ ...approved, invoice: { ...approved.invoice, last_email_status: 'failed' } }).sent).toBe('issue')
+        // Delivery unknown asks for a decision until the invoice is marked as sent or sent again.
+        const undecided = { ...approved, invoice: { ...approved.invoice, last_email_status: 'unknown' as const } }
+        expect(states(undecided).sent).toBe('issue')
+        expect(invoiceRowIssues(undecided)).toContain('deliveryUnknown')
+        expect(invoiceRowIssues(undecided, { sending: true })).not.toContain('deliveryUnknown')
+        expect(invoiceRowIssues({ ...undecided, invoice: { ...undecided.invoice, status: 'sent' } })).toEqual([])
         // The annotation wins over older logs; logs answer when it is missing.
         expect(states({ ...base, invoice: { ...invoice, last_email_status: 'failed', email_logs: [{ status: 'sent' } as never] } }).sent).toBe('issue')
         expect(states({ ...base, invoice: { ...invoice, email_logs: [

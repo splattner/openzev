@@ -172,6 +172,8 @@ export function attentionText(item: AttentionItem, t: TFunction, format: (v: str
                 number: item.invoice_number,
                 recipient: item.recipient,
             })
+        case 'email_unconfirmed':
+            return t('pages.dashboard.attention.text.emailUnconfirmed', { number: item.invoice_number })
         case 'invoice_overdue':
             return t('pages.dashboard.attention.text.invoiceOverdue', {
                 number: item.invoice_number,

@@ -1,8 +1,11 @@
 """Celery tasks for async invoice operations."""
 import logging
+from contextlib import suppress
 from billiard.exceptions import SoftTimeLimitExceeded
 from celery import shared_task
-from django.core.mail import EmailMessage
+from celery.exceptions import Retry
+from django.core.mail import EmailMessage, get_connection
+from django.db import transaction
 from django.utils import timezone as djtimezone
 from config.job_alerts import mark_job_failed
 from config.logging import Event
@@ -14,14 +17,31 @@ from notifications import producers as notification_producers
 from inbox import producers as inbox_producers
 from inbox.links import inbox_url
 
+from . import email_attempts, job_recovery
 from .email_context import build_invoice_email_context
 
 logger = logging.getLogger(__name__)
 
 
 @shared_task(bind=True, max_retries=3)
-def send_invoice_email_task(self, invoice_id: str, recipient_email: str = None):
-    """Send an invoice PDF by email to the participant."""
+def send_invoice_email_task(self, invoice_id: str, recipient_email: str = None, email_log_id: str = None):
+    """Send an invoice PDF by email to the participant.
+
+    ``email_log_id`` names the attempt recorded when this job was queued. Jobs
+    queued by an older version have none and record theirs just before sending.
+    """
+    try:
+        _send_invoice_email(self, invoice_id, recipient_email, email_log_id)
+    except Retry:
+        raise
+    except BaseException:
+        # Does nothing once the message went to the mail server.
+        if email_log_id:
+            email_attempts.fail_unsent(email_log_id, "The email could not be prepared.")
+        raise
+
+
+def _send_invoice_email(self, invoice_id, recipient_email, email_log_id):
     from accounts.models import AppSettings
     from .document_parties import copy_for_render
     from .models import Invoice, EmailLog, InvoicePdfStatus
@@ -44,6 +64,17 @@ def send_invoice_email_task(self, invoice_id: str, recipient_email: str = None):
         )
         return
 
+    # Delivered twice, replaced by a newer send, or already given up by the sweep.
+    if email_log_id and not email_attempts.start(email_log_id):
+        logger.info(Event.EMAIL_SUPERSEDED, extra={
+            "invoice_id": invoice.pk, "email_log_id": email_log_id, "zev_id": invoice.zev_id,
+        })
+        return
+
+    def close_attempt(message, **fields):
+        if email_log_id:
+            email_attempts.fail_unsent(email_log_id, message, **fields)
+
     def skip_if_archived(*, recheck=False):
         archived = (
             Invoice.objects.filter(pk=invoice.pk, participant__anonymized_at__isnull=False).exists()
@@ -51,6 +82,7 @@ def send_invoice_email_task(self, invoice_id: str, recipient_email: str = None):
         )
         if not archived:
             return False
+        close_attempt("The participant was archived before the email was sent.")
         record_audit_event(
             action_category=AuditActionCategory.INVOICE,
             action_type="invoice.email_task",
@@ -90,6 +122,8 @@ def send_invoice_email_task(self, invoice_id: str, recipient_email: str = None):
                 status=AuditEventStatus.FAILED,
                 source=AuditEventSource.CELERY,
             )
+        elif email_log_id:
+            email_attempts.requeue(email_log_id)
         raise self.retry(exc=exc, countdown=60)
     except InvoicePaymentError as exc:
         if skip_if_archived(recheck=True):
@@ -98,11 +132,14 @@ def send_invoice_email_task(self, invoice_id: str, recipient_email: str = None):
             Invoice.objects.filter(
                 pk=invoice.pk, updated_at=invoice.updated_at, status=invoice.status, pdf_file=invoice.pdf_file.name,
             ).update(pdf_status=InvoicePdfStatus.FAILED)
-        EmailLog.objects.create(
-            invoice=invoice, recipient=recipient_email or invoice.participant.email,
-            subject=invoice.invoice_number, status=EmailLog.Status.FAILED,
-            error_message=exc.user_message, payment_error=exc.details,
-        )
+        if email_log_id:
+            close_attempt(exc.user_message, payment_error=exc.details)
+        else:
+            EmailLog.objects.create(
+                invoice=invoice, recipient=recipient_email or invoice.participant.email,
+                subject=invoice.invoice_number, status=EmailLog.Status.FAILED,
+                error_message=exc.user_message, payment_error=exc.details,
+            )
         record_audit_event(
             action_category=AuditActionCategory.INVOICE, action_type="invoice.email_task",
             target=invoice, target_type="invoices.Invoice", target_id=str(invoice.pk),
@@ -116,6 +153,7 @@ def send_invoice_email_task(self, invoice_id: str, recipient_email: str = None):
 
     recipient = recipient_email or invoice.participant.email
     if not recipient:
+        close_attempt("No email address available.")
         logger.warning(Event.NO_RECIPIENT, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
         record_audit_event(
             action_category=AuditActionCategory.INVOICE,
@@ -170,86 +208,20 @@ def send_invoice_email_task(self, invoice_id: str, recipient_email: str = None):
     if skip_if_archived(recheck=True):
         return
 
-    log = EmailLog.objects.create(
-        invoice=invoice,
-        recipient=recipient,
-        subject=subject,
-        status=EmailLog.Status.PENDING,
-    )
+    # Kept: the inbox holds these exact bytes, not whatever the file is re-rendered to later.
+    attachment = invoice.pdf_file.read()
+    connection = get_connection()
+    email = EmailMessage(subject=subject, body=body, to=[recipient], connection=connection)
+    email.attach(f"invoice_{invoice.invoice_number}.pdf", attachment, "application/pdf")
+
+    log = EmailLog.objects.get(pk=email_log_id) if email_log_id else email_attempts.adopt(invoice, recipient)
+    if log is None:
+        logger.info(Event.EMAIL_SUPERSEDED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
+        return
     log_fields = {"invoice_id": invoice.pk, "email_log_id": log.pk, "zev_id": invoice.zev_id}
 
-    # The SMTP send itself is the only step that may retry (which resends the
-    # message) or mark this EmailLog FAILED — everything after it is
-    # bookkeeping around a delivery that has already, unambiguously,
-    # happened (#576). Keeping that in its own try/except means a failure in
-    # the invoice-status write or the audit log can no longer be mistaken
-    # for the send itself failing and cause a duplicate delivery.
-    try:
-        email = EmailMessage(subject=subject, body=body, to=[recipient])
-        # Kept: the inbox holds these exact bytes, not whatever the file is re-rendered to later.
-        attachment = invoice.pdf_file.read()
-        email.attach(
-            f"invoice_{invoice.invoice_number}.pdf",
-            attachment,
-            "application/pdf",
-        )
-        email.send()
-    except Exception as exc:
-        log.status = EmailLog.Status.FAILED
-        log.error_message = str(exc)
-        log.save()
-        logger.exception(Event.EMAIL_FAILED, extra=log_fields)
-        record_audit_event(
-            action_category=AuditActionCategory.INVOICE,
-            action_type="invoice.email_sent",
-            target_type="invoices.Invoice",
-            target=invoice,
-            target_id=str(invoice.pk),
-            target_display=invoice.invoice_number,
-            summary=f"Invoice email send failed for {invoice.invoice_number}.",
-            status=AuditEventStatus.FAILED,
-            source=AuditEventSource.CELERY,
-            metadata={"recipient": recipient, "email_log_id": str(log.id), "error": str(exc)},
-        )
-        raise self.retry(exc=exc, countdown=60)
-
-    sent_at = djtimezone.now()
-    logger.info(Event.EMAIL_SENT, extra=log_fields)
-    try:
-        log.status = EmailLog.Status.SENT
-        log.sent_at = sent_at
-        log.save()
-
-        previous_status = record_email_delivery(invoice, sent_at, document=attachment)
-        record_audit_event(
-            action_category=AuditActionCategory.INVOICE,
-            action_type="invoice.email_sent",
-            target_type="invoices.Invoice",
-            target=invoice,
-            target_id=str(invoice.pk),
-            target_display=invoice.invoice_number,
-            summary=f"Sent invoice email for {invoice.invoice_number} to {recipient}.",
-            status=AuditEventStatus.SUCCESS,
-            source=AuditEventSource.CELERY,
-            changes={
-                "status": {
-                    "before": previous_status,
-                    "after": invoice.status,
-                }
-            },
-            metadata={"recipient": recipient, "email_log_id": str(log.id)},
-        )
-    except Exception as exc:
-        # A known-successful delivery must not be retried (it would resend
-        # the message) or reported as an SMTP failure — whatever went wrong
-        # here happened after the recipient already has the invoice. Each
-        # write above that did commit (e.g. the log reaching SENT before
-        # record_email_delivery raised) stays committed rather than being
-        # rolled back, and whatever didn't is a visible, correctable gap:
-        # an operator can bring the invoice status in line by hand (the
-        # existing "Mark sent" action), same as if this task had never run.
-        logger.exception(Event.DELIVERY_FAILED, extra=log_fields)
-        mark_job_failed()
+    def record_event(*, summary, status, metadata, **fields):
+        """The outcome of the send stands; a failed audit write must not change what follows it."""
         try:
             record_audit_event(
                 action_category=AuditActionCategory.INVOICE,
@@ -258,23 +230,94 @@ def send_invoice_email_task(self, invoice_id: str, recipient_email: str = None):
                 target=invoice,
                 target_id=str(invoice.pk),
                 target_display=invoice.invoice_number,
-                summary=(
-                    f"Invoice email for {invoice.invoice_number} was sent to {recipient}, "
-                    f"but recording the delivery failed: {exc}. The invoice status may "
-                    f"need a manual check."
-                ),
-                status=AuditEventStatus.FAILED,
+                summary=summary,
+                status=status,
                 source=AuditEventSource.CELERY,
-                metadata={
-                    "recipient": recipient, "email_log_id": str(log.id),
-                    "error": str(exc), "delivered": True,
-                },
+                metadata={"recipient": recipient, "email_log_id": str(log.pk), **metadata},
+                **fields,
             )
         except Exception:
             logger.exception(Event.AUDIT_FAILED, extra=log_fields)
 
+    # Only a message that was certainly not accepted may be sent again without
+    # asking (#576). Until the claim nothing has been handed over, so everything
+    # that can fail or take time comes before it. From the claim on, silence
+    # means that delivery is unknown, also to the sweep (job_recovery).
+    claimed = False
+    try:
+        connection.open()
+        claimed = email_attempts.claim(log.pk, subject=subject)
+        if not claimed:
+            logger.info(Event.EMAIL_SUPERSEDED, extra=log_fields)
+            return
+        email.send()
+    except Exception as exc:
+        if claimed and not email_attempts.was_refused(exc):
+            email_attempts.lose_track(log.pk, str(exc))
+            logger.exception(Event.EMAIL_UNCONFIRMED, extra=log_fields)
+            mark_job_failed()
+            record_event(
+                summary=f"Sending the invoice email for {invoice.invoice_number} failed; whether it was delivered is unknown.",
+                status=AuditEventStatus.FAILED,
+                metadata={"error": str(exc), "delivery": "unknown"},
+            )
+            return
+        still_open, next_attempt = email_attempts.fail_sending(
+            log, str(exc), claimed=claimed, retry=self.request.retries < self.max_retries,
+        )
+        logger.exception(Event.EMAIL_FAILED, extra=log_fields)
+        record_event(
+            summary=f"Invoice email send failed for {invoice.invoice_number}.",
+            status=AuditEventStatus.FAILED,
+            metadata={"error": str(exc)},
+        )
+        if not still_open:
+            # Another copy of this job is sending the attempt, or the sweep or a
+            # newer send closed it and a person may have acted on that.
+            return
+        if next_attempt is None:
+            raise
+        # Recorded before the wait, so that it does not read as a final failure.
+        raise self.retry(exc=exc, countdown=60, args=(invoice_id, recipient, str(next_attempt.pk)), kwargs={})
+    finally:
+        # Saying goodbye does not change what happened to the message.
+        with suppress(Exception):
+            connection.close()
 
-def _render_pdfs(invoices) -> int:
+    sent_at = djtimezone.now()
+    logger.info(Event.EMAIL_SENT, extra=log_fields)
+    try:
+        log.status = EmailLog.Status.SENT
+        log.sent_at = sent_at
+        log.save(update_fields=["status", "sent_at"])
+
+        previous_status = record_email_delivery(invoice, sent_at, document=attachment)
+    except Exception as exc:
+        # A known-successful delivery must not be retried (it would resend
+        # the message) or reported as an SMTP failure — whatever went wrong
+        # here happened after the recipient already has the invoice. A log that
+        # reached SENT stays that way, and the sweep brings the invoice in line.
+        logger.exception(Event.DELIVERY_FAILED, extra=log_fields)
+        mark_job_failed()
+        record_event(
+            summary=(
+                f"Invoice email for {invoice.invoice_number} was sent to {recipient}, "
+                f"but recording the delivery failed: {exc}. The invoice status may "
+                f"need a manual check."
+            ),
+            status=AuditEventStatus.FAILED,
+            metadata={"error": str(exc), "delivered": True},
+        )
+        return
+    record_event(
+        summary=f"Sent invoice email for {invoice.invoice_number} to {recipient}.",
+        status=AuditEventStatus.SUCCESS,
+        metadata={},
+        changes={"status": {"before": previous_status, "after": invoice.status}},
+    )
+
+
+def _render_pdfs(invoices, *, run_id=None) -> int:
     """Render each invoice's PDF serially, returning how many failed.
 
     Prefetches line items once for the whole batch: callers pass either the
@@ -284,6 +327,8 @@ def _render_pdfs(invoices) -> int:
     of the period its documents. A shared period-context failure prevents
     every invoice in that period from rendering and is not retried once per
     participant.
+
+    ``run_id`` names the ``InvoiceGenerationRun`` this render belongs to.
     """
     from django.db.models import prefetch_related_objects
 
@@ -298,11 +343,13 @@ def _render_pdfs(invoices) -> int:
             logger.exception(Event.PDF_STATUS_FAILED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
 
     invoices = list(invoices)
+    keep_alive = job_recovery.Heartbeat(run_id=run_id, invoice_ids=[invoice.pk for invoice in invoices])
     prefetch_related_objects(invoices, "items")
     failed = 0
     period_contexts = {}
     failed_periods = set()
     for invoice in invoices:
+        keep_alive()
         pdf_state = {
             "updated_at": invoice.updated_at, "pdf_file": invoice.pdf_file.name,
             "status": invoice.status,
@@ -351,31 +398,37 @@ def _record_aborted_batch_event(
     period_end: str,
     summary: str,
     extra_metadata: dict | None = None,
+    run=None,
 ) -> None:
-    """Record the FAILED audit event for a bulk ZEV task aborted mid-batch.
+    """Record the FAILED audit event for a bulk ZEV task aborted mid-batch,
+    and close its ``run``.
 
     Best-effort: an audit-write failure must not replace the original
     exception reaching Celery, so it is logged and swallowed here while the
     outer handler re-raises.
     """
     try:
-        record_audit_event(
-            action_category=AuditActionCategory.INVOICE,
-            action_type=action_type,
-            target_type="zev.Zev",
-            target=zev,
-            target_id=str(zev.id),
-            target_display=zev.name,
-            summary=summary,
-            status=AuditEventStatus.FAILED,
-            source=AuditEventSource.CELERY,
-            metadata={
-                "period_start": period_start,
-                "period_end": period_end,
-                "aborted": True,
-                **(extra_metadata or {}),
-            },
-        )
+        # Together: a run that stays behind is reported by the sweep.
+        with transaction.atomic():
+            if run is not None:
+                run.delete()
+            record_audit_event(
+                action_category=AuditActionCategory.INVOICE,
+                action_type=action_type,
+                target_type="zev.Zev",
+                target=zev,
+                target_id=str(zev.id),
+                target_display=zev.name,
+                summary=summary,
+                status=AuditEventStatus.FAILED,
+                source=AuditEventSource.CELERY,
+                metadata={
+                    "period_start": period_start,
+                    "period_end": period_end,
+                    "aborted": True,
+                    **(extra_metadata or {}),
+                },
+            )
     except Exception:
         logger.exception(Event.AUDIT_FAILED, extra={"zev_id": zev.pk})
 
@@ -421,6 +474,9 @@ def generate_credit_pdf_task(self, credit_id: str):
         logger.error(Event.CREDIT_MISSING, extra={"credit_id": credit_id})
         return
 
+    Credit.objects.filter(pk=credit.pk, pdf_status=InvoicePdfStatus.PENDING).update(
+        pdf_pending_until=job_recovery.running_deadline(),
+    )
     try:
         body = save_credit_pdf(credit)
     except Credit.DoesNotExist:
@@ -452,13 +508,18 @@ def generate_credit_pdf_task(self, credit_id: str):
 
 
 @shared_task(bind=True, max_retries=1)
-def generate_zev_invoices_task(self, zev_id: str, period_start: str, period_end: str):
-    """Generate invoices for all participants of a ZEV in the background."""
+def generate_zev_invoices_task(self, zev_id: str, period_start: str, period_end: str, run_id: str = None):
+    """Generate invoices for all participants of a ZEV in the background.
+
+    ``run_id`` names the ``InvoiceGenerationRun`` recorded when this was queued.
+    It is deleted together with recording the outcome; one left behind is
+    reported by the sweep. Jobs queued by an older version have none.
+    """
     from datetime import date
 
     from zev.models import Zev
     from .engine import generate_invoices_for_zev
-    from .models import Invoice, InvoicePdfStatus
+    from .models import Invoice, InvoiceGenerationRun
 
     try:
         zev = Zev.objects.get(pk=zev_id)
@@ -476,18 +537,28 @@ def generate_zev_invoices_task(self, zev_id: str, period_start: str, period_end:
         )
         return
 
+    run = InvoiceGenerationRun.objects.filter(pk=run_id)
+    if run_id and not run.update(alive_until=job_recovery.running_deadline()):
+        # Finished before (Valkey can deliver a job twice), or reported as lost
+        # while it waited. Managers may have billed the period again since, and
+        # another run would replace those drafts.
+        logger.info(Event.RUN_SUPERSEDED, extra={"zev_id": zev_id})
+        return
+    keep_alive = job_recovery.Heartbeat(run_id=run_id)
+
     start = date.fromisoformat(period_start)
     end = date.fromisoformat(period_end)
     try:
         # generate_invoices_for_zev isolates per-participant failures itself, so
         # nothing here needs to catch them (see engine.generate_invoices_for_zev).
-        invoices, failures = generate_invoices_for_zev(zev, start, end)
+        invoices, failures = generate_invoices_for_zev(zev, start, end, on_progress=keep_alive)
     except BaseException as exc:
         # Creation never returned — record the abort (see
         # _record_aborted_batch_event for the policy), then re-raise.
         logger.exception(Event.INVOICE_FAILED, extra={"zev_id": zev.pk})
         notification_producers.notify_invoice_generation_failed(zev, period_start, period_end)
         _record_aborted_batch_event(
+            run=run,
             action_type="invoice.generate_all",
             zev=zev,
             period_start=period_start,
@@ -505,17 +576,16 @@ def generate_zev_invoices_task(self, zev_id: str, period_start: str, period_end:
     # with no document, and the operator watching the period must be able to
     # tell "about to be rendered" from "nobody ever asked".
     if invoices:
-        Invoice.objects.filter(pk__in=[inv.pk for inv in invoices]).update(
-            pdf_status=InvoicePdfStatus.PENDING,
-        )
+        Invoice.objects.filter(pk__in=[inv.pk for inv in invoices]).update(**job_recovery.pending_pdf())
     try:
-        pdf_failed = _render_pdfs(invoices)
+        pdf_failed = _render_pdfs(invoices, run_id=run_id)
     except BaseException as exc:
         # Invoices (and some PDFs) may already be saved — record the abort,
         # then re-raise.
         logger.exception(Event.INVOICE_FAILED, extra={"zev_id": zev.pk, "generated": len(invoices)})
         notification_producers.notify_invoice_generation_failed(zev, period_start, period_end)
         _record_aborted_batch_event(
+            run=run,
             action_type="invoice.generate_all",
             zev=zev,
             period_start=period_start,
@@ -536,24 +606,26 @@ def generate_zev_invoices_task(self, zev_id: str, period_start: str, period_end:
         + (f"; {len(failures)} participant(s) failed" if failures else "")
         + "."
     )
-    record_audit_event(
-        action_category=AuditActionCategory.INVOICE,
-        action_type="invoice.generate_all",
-        target_type="zev.Zev",
-        target=zev,
-        target_id=str(zev.id),
-        target_display=zev.name,
-        summary=summary,
-        status=AuditEventStatus.SUCCESS if not failures and pdf_failed == 0 else AuditEventStatus.FAILED,
-        source=AuditEventSource.CELERY,
-        metadata={
-            "period_start": period_start,
-            "period_end": period_end,
-            "invoice_count": len(invoices),
-            "failures": failures,
-            "pdf_failed": pdf_failed,
-        },
-    )
+    with transaction.atomic():
+        run.delete()
+        record_audit_event(
+            action_category=AuditActionCategory.INVOICE,
+            action_type="invoice.generate_all",
+            target_type="zev.Zev",
+            target=zev,
+            target_id=str(zev.id),
+            target_display=zev.name,
+            summary=summary,
+            status=AuditEventStatus.SUCCESS if not failures and pdf_failed == 0 else AuditEventStatus.FAILED,
+            source=AuditEventSource.CELERY,
+            metadata={
+                "period_start": period_start,
+                "period_end": period_end,
+                "invoice_count": len(invoices),
+                "failures": failures,
+                "pdf_failed": pdf_failed,
+            },
+        )
     notification_producers.notify_invoices_generated(
         zev, period_start, period_end, created=len(invoices), failed=len(failures)
     )
@@ -626,3 +698,9 @@ def generate_zev_pdfs_task(self, zev_id: str, period_start: str, period_end: str
             "failed": failed,
         },
     )
+
+
+@shared_task
+def sweep_interrupted_invoice_jobs() -> dict:
+    """Settle invoice jobs whose worker was killed (see :mod:`invoices.job_recovery`)."""
+    return job_recovery.sweep()

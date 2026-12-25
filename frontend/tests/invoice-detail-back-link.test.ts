@@ -140,6 +140,23 @@ describe('InvoiceDetailPage return link', () => {
         }
     })
 
+    it('keeps the delivery decision beside the correction on a flagged approved invoice', async () => {
+        mockRole('manager')
+        const inv = await fetchInvoice('1')
+        vi.mocked(fetchInvoice).mockResolvedValueOnce({
+            ...inv, status: 'approved', payments: [], needs_data_review: true, last_email_status: 'unknown',
+            allowed_actions: ['mark_sent', 'send_email'],
+        })
+        const container = await renderDetail()
+        expect(container.textContent).toContain('pages.invoices.dataReview.issuedAction')
+        expect(container.textContent).toContain('pages.invoices.deliveryUnknown')
+        const buttons = [...container.querySelectorAll('button')].map(button => button.textContent)
+        expect(buttons).toContain('pages.invoices.markSent')
+        expect(buttons).toContain('pages.invoices.resendEmail')
+        expect(buttons).not.toContain('pages.invoices.sendEmail')
+        container.remove()
+    })
+
     it('keeps correction resolution primary and payment secondary on a flagged sent invoice', async () => {
         mockRole('manager')
         const inv = await fetchInvoice('1')

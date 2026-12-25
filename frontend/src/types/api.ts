@@ -1518,6 +1518,17 @@ export interface InvoicePaymentError {
     limit?: number | null
 }
 
+/** Answer of `POST invoices/send-all/`. */
+export interface SendAllResult {
+    queued: number
+    /** Invoices whose participant has no email address. */
+    skipped: number
+    /** Invoices left out because an earlier email is being sent or may have arrived. */
+    unconfirmed: number
+    /** The queued invoices. */
+    invoice_ids: string[]
+}
+
 export interface BatchApprovalResult {
     approved: number
     blocked?: ({ invoice_number: string; reason: string } & Partial<InvoicePaymentError>)[]
@@ -1588,7 +1599,7 @@ export interface Invoice {
      */
     pdf_status?: InvoicePdfStatus
     /** Status of the newest email attempt; present on list and detail. */
-    last_email_status?: 'pending' | 'sent' | 'failed' | null
+    last_email_status?: EmailLog['status'] | null
     items?: InvoiceItem[]
     email_logs?: EmailLog[]
     /** Detail reads only; never carries the secret (see InvoiceAccessLink). */
@@ -1673,8 +1684,8 @@ export interface Credit {
     pdf_status: InvoicePdfStatus
     created_by_name: string | null
     created_at: string
-    /** `refund` while the caller may pay out what remains. */
-    allowed_actions: 'refund'[]
+    /** `generate_pdf` while there is no document and none on its way, `refund` while the caller may pay out what remains. */
+    allowed_actions: ('generate_pdf' | 'refund')[]
 }
 
 /** Answer of `POST invoices/{id}/correct/`. */
@@ -1777,8 +1788,13 @@ export interface EmailLog {
     invoice: string
     recipient: string
     subject: string
-    status: 'pending' | 'sent' | 'failed'
+    /** `unknown`: the job died while it was sending, so the email may have arrived. */
+    status: 'pending' | 'sent' | 'failed' | 'unknown'
     error_message?: string
+    /** A failure the UI words itself; empty when `error_message` says it. */
+    error_code?: '' | 'interrupted' | 'replaced'
+    /** When the attempt went to the mail server; null while it only waits. */
+    send_started_at?: string | null
     sent_at?: string | null
     created_at: string
 }
@@ -1905,6 +1921,8 @@ export interface ReadinessStep {
     total?: number
     /** Unresolved (not retried-to-success) email failures for the period. */
     failed?: number | null
+    /** Approved invoices whose email may have arrived; not part of `count`. */
+    unconfirmed?: number | null
     /** English API fallback — never rendered by the UI. */
     detail?: string | null
     /** Structured fields the UI localizes from (spec §7). */
@@ -1975,7 +1993,7 @@ export interface ReadinessPeriod {
 /** Cross-period notices for Overview. Metering, tariff and assignment gaps
  * appear in the readiness steps instead.
  */
-export type AttentionItemType = 'email_failed' | 'invoice_overdue' | 'participant_validity'
+export type AttentionItemType = 'email_failed' | 'email_unconfirmed' | 'invoice_overdue' | 'participant_validity'
 
 export interface AttentionItem {
     /** UUID for concrete records; type-prefixed for aggregate items. */
@@ -2322,6 +2340,7 @@ export interface DashboardStats {
         sent: number
         failed: number
         pending: number
+        unknown: number
     }
     recent_invoices: Array<{
         invoice_number: string

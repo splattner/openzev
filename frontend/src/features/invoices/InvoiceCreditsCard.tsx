@@ -5,7 +5,7 @@ import { useMutation } from '@tanstack/react-query'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { formatApiError } from '../../lib/api/errors'
-import { openCreditPdf, refundCredit } from '../../lib/api/invoices'
+import { generateCreditPdf, openCreditPdf, refundCredit } from '../../lib/api/invoices'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { formatChf, formatChfAmount } from '../../lib/numbers'
 import { useToast } from '../../lib/toast'
@@ -28,7 +28,7 @@ export function InvoiceCreditsCard({
     invoice: Invoice
     /** Called with the invoice the server returned after a correction. */
     onChanged: (invoice: Invoice) => void
-    /** Called after a credit note was refunded, so the caller can reload what shows it. */
+    /** Called after a credit note was refunded or its PDF queued, so the caller can reload what shows it. */
     onCreditChanged?: () => void
 }) {
     const { t } = useTranslation()
@@ -60,6 +60,12 @@ export function InvoiceCreditsCard({
     })
     const pdfMutation = useMutation({
         mutationFn: (creditId: string) => openCreditPdf(creditId),
+        onError: (error) => pushToast(formatApiError(error, t('pages.invoiceDetail.credits.pdfFailedToast')), 'error'),
+    })
+
+    const generateMutation = useMutation({
+        mutationFn: (creditId: string) => generateCreditPdf(creditId),
+        onSuccess: () => onCreditChanged?.(),
         onError: (error) => pushToast(formatApiError(error, t('pages.invoiceDetail.credits.pdfFailedToast')), 'error'),
     })
 
@@ -130,11 +136,21 @@ export function InvoiceCreditsCard({
                                                 </button>
                                             ) : (
                                                 <span className="muted">
-                                                    {credit.pdf_status === 'failed'
-                                                        ? t('pages.invoiceDetail.credits.pdfFailed')
-                                                        : t('pages.invoiceDetail.credits.pdfPending')}
+                                                    {credit.pdf_status === 'failed' ? t('pages.invoiceDetail.credits.pdfFailed')
+                                                        : credit.pdf_status === 'pending' ? t('pages.invoiceDetail.credits.pdfPending')
+                                                            : t('pages.invoices.pdfMissing')}
                                                 </span>
                                             )}
+                                            {isAllowed(credit, 'generate_pdf') ? (
+                                                <button
+                                                    type="button"
+                                                    className="button button-secondary button-compact"
+                                                    disabled={generateMutation.isPending}
+                                                    onClick={() => generateMutation.mutate(credit.id)}
+                                                >
+                                                    {t('pages.invoiceDetail.credits.generatePdf')}
+                                                </button>
+                                            ) : null}
                                             {isAllowed(credit, 'refund') ? (
                                                 <button
                                                     type="button"

@@ -36,6 +36,10 @@ export function translateApiError(data: unknown, t: Translate): string | undefin
       }
       return
     }
+    case 'email_in_progress':
+      return t('apiErrors.emailInProgress')
+    case 'email_attempt_outdated':
+      return t('apiErrors.emailAttemptOutdated')
     case 'throttled': {
       const seconds = data.params?.wait_seconds
       if (typeof seconds !== 'number' || !Number.isSafeInteger(seconds) || seconds <= 0) return t('apiErrors.throttled')

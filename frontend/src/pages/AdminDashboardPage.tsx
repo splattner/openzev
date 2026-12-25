@@ -103,6 +103,9 @@ export function AdminDashboardPage({ embedded = false }: { embedded?: boolean })
                         <StatCard label={t('email.sent')} value={stats.emails.sent} flat tone={stats.emails.sent > 0 ? 'success' : undefined} />
                         <StatCard label={t('email.pending')} value={stats.emails.pending} flat tone={stats.emails.pending > 0 ? 'warning' : undefined} />
                         <StatCard label={t('email.failed')} value={stats.emails.failed} flat tone={stats.emails.failed > 0 ? 'danger' : undefined} />
+                        {stats.emails.unknown > 0 && (
+                            <StatCard label={t('pages.invoices.emailLogs.status.unknown')} value={stats.emails.unknown} flat tone="warning" />
+                        )}
                     </div>
                 </section>
             </div>

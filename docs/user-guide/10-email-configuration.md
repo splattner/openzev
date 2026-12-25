@@ -148,25 +148,28 @@ not cap total rendered output; repeating a variable can amplify it.
 ## Sending Invoices
 
 When you [send an approved invoice](09-invoice-management.md#sending-invoices-by-email),
-OpenZEV queues the recipient and invoice for a Celery worker.
+OpenZEV creates a `pending` email log entry and queues the recipient and invoice
+for a Celery worker.
 
 ### Delivery Process
 
 1. The worker generates the PDF if needed. For each field it uses the community
    override, the platform override or the built-in text, in that order.
-2. It creates a `pending` email log entry, attaches `invoice_<number>.pdf` and
-   sends the message through SMTP.
+2. It attaches `invoice_<number>.pdf` and sends the message through SMTP.
 3. When the server accepts the message, OpenZEV records the send time and
-   moves an approved invoice to `Sent`. A send failure records the error and
-   triggers [automatic retries](#retry-behavior).
+   moves an approved invoice to `Sent`. If the server refuses the message or
+   cannot be reached, OpenZEV records the error and
+   [retries automatically](#retry-behavior). If the server's answer is lost,
+   [delivery is unknown](#delivery-unknown).
 
 ## Email Delivery Status
 
 | Status | Meaning | Action |
 | --- | --- | --- |
-| **pending** | A retry is queued or delivery is in progress | Wait for the status to update |
+| **pending** | Queued or being sent | Wait for the status to update |
 | **sent** | The SMTP server accepted the message | Check spam filters if it did not arrive |
-| **failed** | The attempt failed | Check the error and recipient |
+| **failed** | The mail server refused the email or could not be reached, or sending did not start | Check error, retry or fix recipient email |
+| **delivery unknown** | Sending was interrupted and the email may have arrived | [Decide what to do](#delivery-unknown) |
 
 ### Email History
 
@@ -199,20 +202,45 @@ Compare its recipient with the address in [Participants](03-participant-manageme
 - **Manual delivery.** Download the PDF and deliver it to the participant.
   If the invoice is still approved, choose **More → Mark as Sent**.
 
+### Delivery unknown
+
+If OpenZEV stops while it is sending an email, or loses the connection before
+the mail server answers, it cannot tell whether the email went out. It never sends
+such an email again by itself, because the participant could get the invoice twice.
+**Send all** leaves the invoice out as well.
+
+The invoice shows **Email delivery unknown** in the period list and on
+**Overview**: right away after a lost connection, about half an hour after
+OpenZEV stopped. To settle it:
+
+1. Ask the participant whether the email arrived, or check your mail server's log.
+2. Open the invoice with **Review delivery**. If the meter readings also need
+   review, the delivery choices appear below the correction notice.
+3. Click **Mark as Sent** if it arrived, or **Resend Email** if it did not.
+
+An email that was interrupted earlier, before it went to the mail server, shows
+as **Failed** with the note *Interrupted before sending*. It was not sent, so you
+can retry it. If the job was still waiting in the queue, this can take four hours
+or longer.
+
 ### Common Issues
 
 | Problem | Likely Cause | Fix |
 | --- | --- | --- |
-| Delivery stays `pending` | A retry is queued or the worker has not recorded an outcome | Check worker and SMTP logs before resending to avoid duplicates |
+| Delivery stays `pending` | The worker is waiting or has not recorded an outcome | Check the worker, scheduler and SMTP logs before resending. OpenZEV [marks interrupted emails](#delivery-unknown) automatically |
 | All emails failing | SMTP misconfigured or credentials wrong | Check `.env` and recreate the application and worker containers |
 | Emails failing for specific participant | Invalid email address | Update email in [Participants](03-participant-management.md) |
 | Emails failing for a whole domain | Provider blocking/rate-limiting | Contact provider, check SPF/DKIM/DMARC records |
 
 ## Retry Behavior
 
-Celery retries a failed send up to three times, about 60 seconds apart.
-Each attempt has its own log entry. If the last attempt fails, check the
-address before retrying manually.
+If the mail server refuses an email or cannot be reached, Celery retries up to
+three times, about 60 seconds apart. Each attempt has its own log entry.
+The invoice shows **Sending…** while the next attempt waits. After five minutes
+the invoice page stops checking automatically. Refreshing the status there
+doesn't send another email. If the last attempt fails, check the address
+before retrying manually. An email whose
+[delivery is unknown](#delivery-unknown) is never retried automatically.
 
 After a manual retry, the status updates automatically.
 If it has not changed after 90 seconds, choose **Check status** to refresh

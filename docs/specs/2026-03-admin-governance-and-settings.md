@@ -228,7 +228,7 @@ Django admin can still write counters directly.
     "draft": int, "approved": int, "sent": int, "paid": int, "cancelled": int,
     "total_revenue": float   // billed revenue less adjustment credits
   },
-  "emails": { "total": int, "sent": int, "failed": int, "pending": int },
+  "emails": { "total": int, "sent": int, "failed": int, "pending": int, "unknown": int },
   "recent_invoices": [
     { "invoice_number": str, "participant_name": str, "zev_name": str,
       "total_chf": float, "status": str, "created_at": str }
@@ -480,7 +480,7 @@ platform-wide scope.
 - Three `StatCard` components show ZEVs, participants and total revenue. The dark revenue card uses `formatChfAmount` with `currency="CHF"` and spans the next row at viewport widths up to 56rem.
 - The breakdowns stack unless two 26rem columns fit with their gap.
 - The invoice breakdown links to `/admin/invoices`. A description list shows counts in order of draft, approved, sent, paid and cancelled. A translated hint explains that shares include cancelled invoices. Each decorative bar shows its count divided by the sum of all five counts. A zero total leaves all bars empty. Forced colours use `CanvasText` for the fill.
-- Email statistics link to `/admin/health`. Four flat `StatCard` components form a two-column grid. Total and zero counts are neutral. Positive sent, pending and failed counts use success, warning and danger respectively.
+- Email statistics link to `/admin/health`. A two-column grid of flat `StatCard` components counts all `EmailLog` attempts. Total and zero counts are neutral. Positive sent, pending and failed counts use success, warning and danger respectively. A fifth card shows **Delivery unknown** in the warning tone only when `emails.unknown` is positive.
 
 ### 9.3a AdminSystemHealthPanel
 
@@ -778,7 +778,7 @@ interface DashboardStats {
         draft: number; approved: number; sent: number; paid: number; cancelled: number
         total_revenue: number
     }
-    emails: { total: number; sent: number; failed: number; pending: number }
+    emails: { total: number; sent: number; failed: number; pending: number; unknown: number }
     recent_invoices: Array<{
         invoice_number: string; participant_name: string; zev_name: string
         total_chf: number; status: string; created_at: string
@@ -947,7 +947,7 @@ ignored counter input on create/update, timestamps, and concurrent VAT edits.
   failure, retry, empty state, active row, and dates with no applicable rate.
   It also covers the two-factor status skeleton and recovery action.
 - `templates-hub.test.ts` covers the two-row hub, all PDF/email template keys, category switching, and fallbacks. `field-reference.test.ts` covers token parsing, whitespace/filter normalization, syntax-aware occurrence counting, and caret insertion; `zev-email-template-fields.test.ts` checks keyboard focusability, example rendering, catalog loading/error states, insertion into the last-focused subject, and the pending per-field inheritance cue. `admin-email-template-source.test.ts` and `admin-pdf-template-source.test.ts` cover dirty refetches, definitive mutation responses after failed refreshes, reset confirmation, single failure reporting, and preservation of server validation messages. `admin-pdf-template-source.test.ts` also verifies that delayed error bodies from older previews cannot overwrite a newer successful or failed render. `zev-email-template-fields.test.ts` also covers clearing and retyping inherited subject/body text without losing focus; `zev-settings-tabs.test.ts` covers returning to the inherited preview after Discard or Save. `email-template-parity.test.ts` checks frontend/backend email-key parity, tabs, and that every backend email/PDF catalog description key has an English translation; `locale-parity.test.ts` covers structural parity across all four locales. The hub tests mock the editor pages; real PDF preview rendering remains outside the unit tests.
-- `frontend/tests/admin-dashboard-page.test.ts` covers status order and counts, shares including cancellations, zero totals, both links and cached counts with retry after a failed 30-second poll.
+- `frontend/tests/admin-dashboard-page.test.ts` covers status order and counts, shares including cancellations, zero totals, unknown deliveries, both links and cached counts with retry after a failed 30-second poll.
 - `accounts/test_system_health.py` (18 tests, 21 cases): 401 unauthenticated,
   403 for owner/participant, response shape for all probes, the `mfa` probe
   (unconfigured by default, configured key), unknown-broker

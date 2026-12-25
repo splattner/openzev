@@ -52,6 +52,8 @@ export function InvoiceDetailPage() {
         queryKey: queryKeys.invoices.detail(invoiceId as string),
         queryFn: () => fetchInvoice(invoiceId as string),
         enabled: !!invoiceId,
+        // A credit note's PDF is rendered after the page is told about it.
+        refetchInterval: query => query.state.data?.credits?.some(credit => credit.pdf_status === 'pending') ? 5_000 : false,
         retry: (count, error) => count < 3 && ![401, 403, 404].includes((error as { response?: { status?: number } })?.response?.status ?? 0),
     })
 
@@ -141,7 +143,7 @@ export function InvoiceDetailPage() {
         refreshBillingViews()
     }
 
-    // A refund leaves the invoice's own payload alone but changes what its credit notes show.
+    // Neither a refund nor a credit note's PDF changes the invoice itself, only what its credit notes show.
     const handleCreditChanged = () => {
         if (invoiceId) void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.detail(invoiceId) })
         void queryClient.invalidateQueries({ queryKey: queryKeys.zev.participants(inv.zev) })
@@ -251,13 +253,13 @@ export function InvoiceDetailPage() {
                 </dl>
             )}
             <InvoiceAppliedCreditsCard invoice={inv} />
-            {canWriteInvoice && !inv.needs_data_review && (
-                <InvoiceWorkflowAction key={inv.id} invoice={inv} canManage={canWriteInvoice} />
-            )}
             {inv.needs_data_review && (
                 <InvoiceDataReviewNotice invoice={inv} canAct={!!canWriteInvoice} action={canWriteInvoice &&
                     <InvoiceDataReviewActions key={inv.id} invoice={inv} canManage onChanged={handleInvoiceChanged} />
                 } />
+            )}
+            {canWriteInvoice && (
+                <InvoiceWorkflowAction key={inv.id} invoice={inv} canManage={canWriteInvoice} />
             )}
             {inv.status === 'cancelled' && !inv.replaced_by && canWriteInvoice && (
                 <InvoiceDataReviewActions key={inv.id} invoice={inv} canManage onChanged={handleInvoiceChanged} />

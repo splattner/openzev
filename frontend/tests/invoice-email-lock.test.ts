@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement, useEffect } from 'react'
 import { QueryClient, QueryClientProvider, notifyManager } from '@tanstack/react-query'
 import { useInvoiceActions } from '../src/features/invoices/useInvoiceActions'
-import type { InvoicePeriodParticipantRow } from '../src/types/api'
+import type { InvoicePeriodParticipantRow, SendAllResult } from '../src/types/api'
 
 vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ isCurrentSession: () => true }) }))
 
@@ -101,8 +101,29 @@ describe('row and batch email sending', () => {
     vi.useRealTimers()
   })
 
+  it('asks for a decision instead of sending when an earlier email may have arrived', async () => {
+    const undecided = [
+      { ...rows[0], invoice: { ...rows[0].invoice!, last_email_status: 'unknown' as const } }, rows[1],
+    ]
+    api.sendAllInvoices.mockResolvedValue({ queued: 1, skipped: 0, unconfirmed: 1, invoice_ids: ['inv-p2'] })
+    render({ rows: undecided })
+    const action = hook.current!.getPrimaryRowAction(undecided[0])!
+    expect(action.key).toBe('review-delivery')
+    act(() => action.onClick())
+    expect(api.sendInvoiceEmail).not.toHaveBeenCalled()
+    expect(hook.current!.getRowMenuItems(undecided[0]).map(item => item.key)).toContain('mark-sent')
+
+    expect(sendAll().label).toContain('(1)')
+    await act(async () => { sendAll().onClick() })
+    expect(pushToast).toHaveBeenCalledWith(
+      'pages.invoices.batch.sentAll pages.invoices.batch.sentAllUnconfirmed', 'success')
+
+    render({ rows: [undecided[0]] })
+    expect(sendAll()).toBeUndefined()
+  })
+
   it('locks row sending while Send all is in flight and while its deliveries are open', async () => {
-    const request = deferred<{ queued: number; skipped: number }>()
+    const request = deferred<SendAllResult>()
     api.sendAllInvoices.mockReturnValue(request.promise)
     render()
     expect(rowSend('p1').disabled).toBe(false)
@@ -112,7 +133,7 @@ describe('row and batch email sending', () => {
     expect(rowSend('p2').disabled).toBe(true)
     expect(hook.current!.getRowWork(rows[0]).sending).toBe(true)
 
-    await act(async () => { request.resolve({ queued: 2, skipped: 0 }) })
+    await act(async () => { request.resolve({ queued: 2, skipped: 0, unconfirmed: 0, invoice_ids: ['inv-p1', 'inv-p2'] }) })
     // Accepted but not delivered: still locked, still shown as sending.
     expect(rowSend('p1').disabled).toBe(true)
     expect(rowSend('p1').label).toBe('pages.invoices.sending')

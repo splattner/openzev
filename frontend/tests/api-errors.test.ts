@@ -56,6 +56,14 @@ it('translates credential and registration failures ahead of the English detail'
         .toBe('Die Registrierung ist vorübergehend nicht verfügbar. Versuchen Sie es später erneut.')
 })
 
+it('says why the server refuses a second email', async () => {
+    await i18n.changeLanguage('de')
+    expect(formatApiError(failed({ code: 'email_in_progress', detail: 'An email for this invoice is being sent.' })))
+        .toBe('Diese Rechnung wird gerade per E-Mail gesendet. Warten Sie, bis das Ergebnis feststeht.')
+    expect(formatApiError(failed({ code: 'email_attempt_outdated', detail: 'This invoice has been emailed again since.' })))
+        .toBe('Diese Rechnung wurde seither erneut per E-Mail gesendet. Prüfen Sie zuerst die neueste E-Mail.')
+})
+
 it('uses JSON detail for unknown codes and reads legacy error messages', () => {
     const unknown = failed({ code: 'future_code', detail: 'Specific failure.' })
     expect(requestFailureMessage(unknown, i18n.t)).toBeUndefined()

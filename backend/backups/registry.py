@@ -175,6 +175,7 @@ EXCLUDED_MODELS: dict[str, str] = {
     "accounts.OAuthExchangeCode": "one-time login code, valid for minutes",
     # Operational records about artifacts that do not travel.
     "exports.ExportJob": "transient; its artifact is deleted after EXPORT_RETENTION_HOURS",
+    "invoices.InvoiceGenerationRun": "marks a batch running on this instance; its worker does not travel",
     "backups.BackupDestination": "instance-specific destinations, reconfigured after restore",
     "backups.BackupJob": "history of other archives; must never be inside the archive it describes",
     "backups.RestoreJob": "history of restores on this instance; describes archives, is not part of one",

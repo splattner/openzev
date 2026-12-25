@@ -21,13 +21,17 @@ from allocation.errors import AllocationError
 from zev.models import Zev, Participant
 from zev import access
 from zev.scoping import ZevScopedQuerySetMixin, assert_zev_not_disabled
-from .models import Credit, CreditApplication, CreditStatus, Invoice, InvoicePdfStatus, InvoiceReadingImpact, InvoiceStatus, EmailLog, Payment
+from .job_recovery import pending_pdf, queued_deadline
+from .models import (
+    Credit, CreditApplication, CreditStatus, EmailLog, Invoice, InvoiceGenerationRun, InvoicePdfStatus,
+    InvoiceReadingImpact, InvoiceStatus, Payment,
+)
 from .serializers import (
     CorrectInvoiceSerializer, CreditSerializer, InvoiceCalculationSerializer, InvoiceListSerializer, InvoiceSerializer, GenerateInvoiceSerializer,
     GenerateZevInvoicesSerializer, MarkPaidSerializer, PaymentSerializer,
     RecordPaymentSerializer, RefundCreditSerializer,
 )
-from . import access_tokens
+from . import access_tokens, email_attempts
 from .engine import (
     DynamicTariffError, InvoiceNotReplaceableError, InvoiceParticipantUnavailable, generate_invoice,
     preflight_invoice_generation,
@@ -150,7 +154,7 @@ def _deny_email(request, invoice, allowed, message, *, action_type, denied_verb)
 def _queue_generated_invoice_pdf(request, invoice):
     """PDF failures leave a committed invoice usable and recoverable."""
     try:
-        Invoice.objects.filter(pk=invoice.pk).update(pdf_status=InvoicePdfStatus.PENDING)
+        Invoice.objects.filter(pk=invoice.pk).update(**pending_pdf())
         generate_invoice_pdf_task.delay(str(invoice.pk))
     except Exception as exc:
         logger.exception(Event.PDF_QUEUE_FAILED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
@@ -163,6 +167,15 @@ def _queue_generated_invoice_pdf(request, invoice):
             metadata={"error": str(exc)},
         )
         Invoice.objects.filter(pk=invoice.pk).update(pdf_status=InvoicePdfStatus.FAILED)
+
+
+def _queue_invoice_email(attempt):
+    """Queue the job for an attempt that is already on record, so that a lost job cannot vanish."""
+    try:
+        send_invoice_email_task.delay(str(attempt.invoice_id), attempt.recipient, str(attempt.pk))
+    except Exception:
+        email_attempts.fail_unsent(attempt.pk, "The email could not be queued.")
+        raise
 
 
 class InvoiceViewSet(
@@ -470,7 +483,14 @@ class InvoiceViewSet(
 
         participant_count = zev.participants.for_billing_period(period_start, period_end).count()
 
-        generate_zev_invoices_task.delay(str(zev.id), str(period_start), str(period_end))
+        run = InvoiceGenerationRun.objects.create(
+            zev=zev, period_start=period_start, period_end=period_end, alive_until=queued_deadline(),
+        )
+        try:
+            generate_zev_invoices_task.delay(str(zev.id), str(period_start), str(period_end), str(run.pk))
+        except Exception:
+            run.delete()
+            raise
         _record_invoice_event(
             request=request,
             action_type="invoice.generate_all",
@@ -634,7 +654,7 @@ class InvoiceViewSet(
                 invoice=invoice,
             )
             return Response({"error": "No email address available."}, status=status.HTTP_400_BAD_REQUEST)
-        send_invoice_email_task.delay(str(invoice.pk), recipient)
+        _queue_invoice_email(email_attempts.replace(invoice, recipient))
         _record_invoice_event(
             request=request,
             action_type="invoice.send_email",
@@ -970,6 +990,10 @@ class InvoiceViewSet(
                 invoice=invoice,
                 metadata={"email_log_id": str(email_log.id), "recipient": email_log.recipient},
             )
+            if email_log.pk != email_log.latest_id:
+                raise email_attempts.EmailAttemptOutdated
+            if email_log.status == EmailLog.Status.PENDING and email_log.send_started_at:
+                raise email_attempts.EmailInProgress
             return Response({"error": reason}, status=status.HTTP_400_BAD_REQUEST)
 
         # The privacy sweep blanks the recipient of old logs; there is nobody to retry to.
@@ -979,7 +1003,7 @@ class InvoiceViewSet(
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        send_invoice_email_task.delay(str(invoice.pk), email_log.recipient)
+        _queue_invoice_email(email_attempts.replace_failed(email_log))
         _record_invoice_event(
             request=request,
             action_type="invoice.retry_email",
@@ -1059,32 +1083,44 @@ class InvoiceViewSet(
     @action(detail=False, methods=["post"], url_path="send-all",
             permission_classes=[IsAuthenticated, HasZevAccess])
     def send_all(self, request):
-        """Queue emails for all approved invoices in a ZEV period."""
+        """Queue emails for all approved invoices in a ZEV period, except those that may have arrived."""
         _zev, invoices, error = self._get_period_invoices(request)
         if error:
             return error
 
-        approved = list(invoices.filter(status=InvoiceStatus.APPROVED, participant__anonymized_at__isnull=True))
-        queued = 0
+        approved = invoices.filter(
+            status=InvoiceStatus.APPROVED, participant__anonymized_at__isnull=True,
+        ).prefetch_related(None)
+        queued = []
         skipped = 0
+        unconfirmed = 0
         for invoice in approved:
             recipient = invoice.participant.email
             if not recipient:
                 skipped += 1
                 continue
-            send_invoice_email_task.delay(str(invoice.pk), recipient)
-            queued += 1
+            attempt = email_attempts.replace_unless_delivered(invoice, recipient)
+            if attempt is None:
+                unconfirmed += 1
+                continue
+            _queue_invoice_email(attempt)
+            queued.append(str(invoice.pk))
         _record_invoice_event(
             request=request,
             action_type="invoice.send_all",
-            summary=f"Queued {queued} invoice emails in batch; skipped {skipped}.",
+            summary=(
+                f"Queued {len(queued)} invoice emails in batch; skipped {skipped} without an address"
+                f" and {unconfirmed} that may have arrived already."
+            ),
             status=AuditEventStatus.QUEUED,
             target_type="zev.Zev",
             target_id=str(_zev.id),
             target_display=_zev.name,
-            metadata={"queued": queued, "skipped": skipped},
+            metadata={"queued": len(queued), "skipped": skipped, "unconfirmed": unconfirmed},
         )
-        return Response({"queued": queued, "skipped": skipped})
+        return Response({
+            "queued": len(queued), "skipped": skipped, "unconfirmed": unconfirmed, "invoice_ids": queued,
+        })
 
     @action(detail=False, methods=["post"], url_path="generate-pdfs-all",
             permission_classes=[IsAuthenticated, HasZevAccess])
@@ -1097,9 +1133,7 @@ class InvoiceViewSet(
         invoice_count = invoices.count()
         # Marked before the task is queued: the worker may start rendering the
         # moment it is, and it must not find rows it is about to overwrite.
-        Invoice.objects.filter(pk__in=invoices.values("pk")).update(
-            pdf_status=InvoicePdfStatus.PENDING,
-        )
+        Invoice.objects.filter(pk__in=invoices.values("pk")).update(**pending_pdf())
         generate_zev_pdfs_task.delay(
             str(_zev.id),
             str(request.data["period_start"]),
@@ -1211,7 +1245,7 @@ class CreditViewSet(ZevScopedQuerySetMixin, mixins.ListModelMixin, mixins.Retrie
                 {"error": "This ZEV is disabled. Ask an admin to re-enable it first."},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-        Credit.objects.filter(pk=credit.pk).update(pdf_status=InvoicePdfStatus.PENDING)
+        Credit.objects.filter(pk=credit.pk).update(**pending_pdf())
         try:
             generate_credit_pdf_task.delay(str(credit.pk))
         except Exception:

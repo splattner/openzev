@@ -1,7 +1,7 @@
 """Period-wide invoice actions and retries of individual email deliveries."""
 
 import logging
-from datetime import date
+from datetime import date, timedelta
 from io import BytesIO
 from unittest import mock
 from uuid import UUID
@@ -9,11 +9,13 @@ from zipfile import ZipFile
 
 import pytest
 from django.core.files.base import ContentFile
+from django.utils import timezone
 from rest_framework.test import APIClient
 
 from audit.models import AuditEvent, AuditEventStatus
 from config.logging import Event, SafeFormatter
-from invoices.models import EmailLog, InvoiceStatus
+from invoices import email_attempts
+from invoices.models import EmailLog, Invoice, InvoiceGenerationRun, InvoiceStatus
 from testing.factories import AdminFactory, InvoiceFactory, OwnerFactory, ParticipantFactory, ZevFactory
 from testing.helpers import authenticate
 
@@ -90,8 +92,103 @@ class TestInvoiceBatchActions:
             response = client.post("/api/v1/invoices/invoices/send-all/", _period_payload(zev), format="json")
 
         assert response.status_code == 200
-        assert response.data == {"queued": 1, "skipped": 1}
-        delay.assert_called_once_with(str(approved_with_email.pk), "with-email@example.com")
+        assert response.data == {
+            "queued": 1, "skipped": 1, "unconfirmed": 0, "invoice_ids": [str(approved_with_email.pk)],
+        }
+        attempt = EmailLog.objects.get()
+        delay.assert_called_once_with(str(approved_with_email.pk), "with-email@example.com", str(attempt.pk))
+
+    def test_send_all_leaves_out_invoices_whose_email_may_have_arrived(self):
+        owner = OwnerFactory()
+        zev = ZevFactory(owner=owner)
+        now = timezone.now()
+        invoices, logs = {}, {}
+        for name, log in {
+            "unknown": {"status": EmailLog.Status.UNKNOWN},
+            "sending": {"send_started_at": now},
+            # The worker died before it could mark the invoice as sent.
+            "sent": {"status": EmailLog.Status.SENT, "sent_at": now},
+            "draft": {"status": EmailLog.Status.SENT, "sent_at": now - timedelta(days=2)},
+            "waiting": {},
+            "failed": {"status": EmailLog.Status.FAILED},
+        }.items():
+            invoices[name] = _invoice(
+                ParticipantFactory(zev=zev, email=f"{name}@example.com"), status=InvoiceStatus.APPROVED,
+            )
+            logs[name] = EmailLog.objects.create(**{
+                "invoice": invoices[name], "recipient": f"{name}@example.com", "subject": "Invoice",
+                "pending_until": now + timedelta(minutes=5), **log,
+            })
+        Invoice.objects.update(approved_at=now - timedelta(days=1))
+
+        with mock.patch("invoices.views.send_invoice_email_task.delay") as delay:
+            response = _owner_client(owner).post(
+                "/api/v1/invoices/invoices/send-all/", _period_payload(zev), format="json",
+            )
+
+        due = {str(invoices[name].pk) for name in ("draft", "waiting", "failed")}
+        assert (response.data["queued"], response.data["skipped"], response.data["unconfirmed"]) == (3, 0, 3)
+        assert set(response.data["invoice_ids"]) == {call.args[0] for call in delay.call_args_list} == due
+        # The new job replaces the one still in the queue instead of adding to it.
+        logs["waiting"].refresh_from_db()
+        assert (logs["waiting"].status, logs["waiting"].error_code) == ("failed", "replaced")
+
+    @pytest.mark.parametrize("outcome", ["sending", "sent", "unknown"])
+    def test_send_all_skips_an_attempt_claimed_during_replacement(self, outcome):
+        owner = OwnerFactory()
+        zev = ZevFactory(owner=owner)
+        busy, other = [_invoice(ParticipantFactory(zev=zev), status=InvoiceStatus.APPROVED) for _ in range(2)]
+        attempt = email_attempts.replace(busy, busy.participant.email)
+        unclaimed = email_attempts._unclaimed
+
+        def claim_before_update(**lookup):
+            if lookup.get("invoice") == busy:
+                assert email_attempts.claim(attempt.pk, subject="Invoice")
+                if outcome == "sent":
+                    EmailLog.objects.filter(pk=attempt.pk).update(status=EmailLog.Status.SENT, sent_at=timezone.now())
+                elif outcome == "unknown":
+                    email_attempts.lose_track(attempt.pk, "Lost connection")
+            return unclaimed(**lookup)
+
+        with (
+            mock.patch.object(email_attempts, "_unclaimed", side_effect=claim_before_update),
+            mock.patch("invoices.views.send_invoice_email_task.delay") as delay,
+        ):
+            response = _owner_client(owner).post(
+                "/api/v1/invoices/invoices/send-all/", _period_payload(zev), format="json",
+            )
+
+        assert response.status_code == 200
+        assert response.data == {"queued": 1, "skipped": 0, "unconfirmed": 1, "invoice_ids": [str(other.pk)]}
+        delay.assert_called_once()
+        assert EmailLog.objects.get(invoice=busy).send_started_at is not None
+        event = AuditEvent.objects.get(action_type="invoice.send_all")
+        assert event.status == AuditEventStatus.QUEUED
+        assert event.metadata_json == {"queued": 1, "skipped": 0, "unconfirmed": 1}
+
+    @pytest.mark.parametrize("meanwhile", ["delivery unknown", "sent"])
+    def test_send_all_looks_again_before_it_queues_each_invoice(self, meanwhile):
+        """An invoice at the end of a long batch can change while the others are queued."""
+        owner = OwnerFactory()
+        zev = ZevFactory(owner=owner)
+        invoices = [_invoice(ParticipantFactory(zev=zev), status=InvoiceStatus.APPROVED) for _ in range(2)]
+
+        def change_the_other(invoice_id, *_args):
+            other = next(invoice for invoice in invoices if str(invoice.pk) != invoice_id)
+            if meanwhile == "sent":
+                Invoice.objects.filter(pk=other.pk).update(status=InvoiceStatus.SENT)
+            else:
+                EmailLog.objects.create(
+                    invoice=other, recipient="p@example.com", subject="Invoice", status=EmailLog.Status.UNKNOWN,
+                )
+
+        with mock.patch("invoices.views.send_invoice_email_task.delay", side_effect=change_the_other) as delay:
+            response = _owner_client(owner).post(
+                "/api/v1/invoices/invoices/send-all/", _period_payload(zev), format="json",
+            )
+
+        delay.assert_called_once()
+        assert (response.data["queued"], response.data["unconfirmed"]) == (1, 1)
 
     def test_batch_actions_reject_other_owners_zev(self):
         owner = OwnerFactory()
@@ -208,7 +305,20 @@ class TestInvoiceBatchActions:
             "queued": True,
             "participant_count": 2,
         }
-        delay.assert_called_once_with(str(zev.id), "2026-01-01", "2026-01-31")
+        run = InvoiceGenerationRun.objects.get()
+        assert (run.zev_id, run.period_start, run.period_end) == (zev.pk, date(2026, 1, 1), date(2026, 1, 31))
+        delay.assert_called_once_with(str(zev.id), "2026-01-01", "2026-01-31", str(run.pk))
+
+    def test_generate_all_leaves_no_run_behind_when_nothing_was_queued(self):
+        owner = OwnerFactory()
+        zev = ZevFactory(owner=owner)
+        ParticipantFactory(zev=zev)
+        with mock.patch("invoices.views.generate_zev_invoices_task.delay", side_effect=RuntimeError("no broker")):
+            with pytest.raises(RuntimeError, match="no broker"):
+                _owner_client(owner).post(
+                    "/api/v1/invoices/invoices/generate-all/", _period_payload(zev), format="json",
+                )
+        assert not InvoiceGenerationRun.objects.exists()
 
     def test_generate_all_rejects_other_owners_zev(self):
         owner = OwnerFactory()
@@ -251,7 +361,7 @@ class TestBulkGenerationTasks:
         with mock.patch("invoices.engine.generate_invoices_for_zev", return_value=([], [])) as engine:
             generate_zev_invoices_task(str(zev.id), "2026-01-01", "2026-01-31")
 
-        engine.assert_called_once_with(zev, date(2026, 1, 1), date(2026, 1, 31))
+        engine.assert_called_once_with(zev, date(2026, 1, 1), date(2026, 1, 31), on_progress=mock.ANY)
 
     def test_generate_zev_pdfs_task_renders_period_invoices(self):
         from invoices.tasks import generate_zev_pdfs_task
@@ -848,7 +958,54 @@ class TestInvoiceSendEmailAction:
             response = _owner_client(owner).post(f"/api/v1/invoices/invoices/{invoice.pk}/send-email/")
 
         assert response.status_code == 200
-        delay.assert_called_once_with(str(invoice.pk), participant.email)
+        attempt = EmailLog.objects.get()
+        assert (attempt.status, attempt.recipient) == (EmailLog.Status.PENDING, participant.email)
+        delay.assert_called_once_with(str(invoice.pk), participant.email, str(attempt.pk))
+
+    def test_send_email_waits_while_an_attempt_is_at_the_mail_server(self):
+        owner = OwnerFactory()
+        invoice = _invoice(ParticipantFactory(zev=ZevFactory(owner=owner)), status=InvoiceStatus.APPROVED)
+        attempt = EmailLog.objects.create(
+            invoice=invoice, recipient="p@example.com", subject="Invoice",
+            send_started_at=timezone.now(), pending_until=timezone.now() + timedelta(minutes=5),
+        )
+        client = _owner_client(owner)
+
+        with mock.patch("invoices.views.send_invoice_email_task.delay") as delay:
+            responses = [
+                client.post(f"/api/v1/invoices/invoices/{invoice.pk}/send-email/"),
+                client.post(f"/api/v1/invoices/invoices/{invoice.pk}/retry-email/{attempt.pk}/"),
+            ]
+
+        for response in responses:
+            assert response.status_code == 409
+            assert response.json()["code"] == "email_in_progress"
+        delay.assert_not_called()
+        assert EmailLog.objects.get() == attempt
+
+    def test_a_person_may_send_again_when_delivery_is_unknown(self):
+        owner = OwnerFactory()
+        participant = ParticipantFactory(zev=ZevFactory(owner=owner))
+        invoice = _invoice(participant, status=InvoiceStatus.APPROVED)
+        lost = EmailLog.objects.create(
+            invoice=invoice, recipient=participant.email, subject="Invoice", status=EmailLog.Status.UNKNOWN,
+        )
+
+        with mock.patch("invoices.views.send_invoice_email_task.delay") as delay:
+            response = _owner_client(owner).post(f"/api/v1/invoices/invoices/{invoice.pk}/send-email/")
+
+        assert response.status_code == 200
+        delay.assert_called_once()
+        lost.refresh_from_db()
+        assert lost.status == EmailLog.Status.UNKNOWN
+
+    def test_a_broker_outage_marks_the_attempt_failed(self):
+        owner = OwnerFactory()
+        invoice = _invoice(ParticipantFactory(zev=ZevFactory(owner=owner)), status=InvoiceStatus.APPROVED)
+        with mock.patch("invoices.views.send_invoice_email_task.delay", side_effect=RuntimeError("no broker")):
+            with pytest.raises(RuntimeError, match="no broker"):
+                _owner_client(owner).post(f"/api/v1/invoices/invoices/{invoice.pk}/send-email/")
+        assert EmailLog.objects.get().status == EmailLog.Status.FAILED
 
 
 class TestInvoiceRetryEmailAction:
@@ -870,7 +1027,7 @@ class TestInvoiceRetryEmailAction:
         with mock.patch("invoices.views.send_invoice_email_task.delay") as delay:
             response = _owner_client(owner).post(f"/api/v1/invoices/invoices/{invoice.pk}/retry-email/{first.pk}/")
 
-        assert response.status_code == 400
+        assert response.status_code == (409 if new_status else 400)
         delay.assert_not_called()
         _assert_denied(invoice, "invoice.retry_email")
 
@@ -931,7 +1088,25 @@ class TestInvoiceRetryEmailAction:
 
         assert response.status_code == 200
         assert response.data["detail"] == "Email retry queued for failed@example.com."
-        delay.assert_called_once_with(str(invoice.pk), "failed@example.com")
+        attempt = EmailLog.objects.exclude(pk=email_log.pk).get()
+        delay.assert_called_once_with(str(invoice.pk), "failed@example.com", str(attempt.pk))
+
+    @pytest.mark.parametrize("newer", [EmailLog.Status.UNKNOWN, EmailLog.Status.SENT, EmailLog.Status.FAILED])
+    def test_retry_email_refuses_an_attempt_that_is_no_longer_the_newest(self, newer):
+        owner = OwnerFactory()
+        invoice = _invoice(ParticipantFactory(zev=ZevFactory(owner=owner)), status=InvoiceStatus.APPROVED)
+        old, _newer = (
+            EmailLog.objects.create(invoice=invoice, recipient="p@example.com", subject="Invoice", status=status)
+            for status in (EmailLog.Status.FAILED, newer)
+        )
+
+        with mock.patch("invoices.views.send_invoice_email_task.delay") as delay:
+            response = _owner_client(owner).post(f"/api/v1/invoices/invoices/{invoice.pk}/retry-email/{old.pk}/")
+
+        assert response.status_code == 409
+        assert response.json()["code"] == "email_attempt_outdated"
+        delay.assert_not_called()
+        assert EmailLog.objects.count() == 2
 
     def test_retry_email_refuses_a_log_whose_recipient_was_swept(self):
         owner = OwnerFactory()

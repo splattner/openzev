@@ -47,7 +47,7 @@ class InvoiceReadingImpactSerializer(serializers.ModelSerializer):
 class EmailLogSerializer(serializers.ModelSerializer):
     class Meta:
         model = EmailLog
-        fields = "__all__"
+        exclude = ["pending_until"]
         read_only_fields = ["id", "created_at"]
 
 
@@ -199,7 +199,8 @@ class InvoiceListSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Invoice
-        fields = "__all__"
+        # Internal to the recovery sweep; pdf_status is what clients act on.
+        exclude = ["pdf_pending_until"]
         read_only_fields = [
             "id",
             "invoice_number",
