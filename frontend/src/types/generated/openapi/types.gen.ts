@@ -7,6 +7,7 @@ export type ClientOptions = {
 /**
  * * `energy` - By energy
  * * `percentage_of_energy` - Percentage of energy tariffs
+ * * `fixed_share` - Fixed producer share
  * * `monthly_fee` - Monthly fee
  * * `yearly_fee` - Yearly fee
  * * `per_metering_point_monthly_fee` - Per metering point monthly fee
@@ -14,7 +15,7 @@ export type ClientOptions = {
  * * `shared_monthly_fee` - Shared monthly fee (split across participants)
  * * `shared_yearly_fee` - Shared yearly fee (split across participants)
  */
-export type BillingModeEnum = 'energy' | 'percentage_of_energy' | 'monthly_fee' | 'yearly_fee' | 'per_metering_point_monthly_fee' | 'per_metering_point_yearly_fee' | 'shared_monthly_fee' | 'shared_yearly_fee';
+export type BillingModeEnum = 'energy' | 'percentage_of_energy' | 'fixed_share' | 'monthly_fee' | 'yearly_fee' | 'per_metering_point_monthly_fee' | 'per_metering_point_yearly_fee' | 'shared_monthly_fee' | 'shared_yearly_fee';
 
 export type BlankEnum = '';
 
@@ -155,6 +156,11 @@ export type FeedInPricingModeEnum = 'floor' | 'statutory_premium';
  * * `add_on` - Add-on
  */
 export type FeedInRoleEnum = 'base' | 'add_on';
+
+export type FixedShareSummary = {
+    price_chf_per_kwh: string | null;
+    reference_date: string;
+};
 
 /**
  * A band sent along with a new tariff: same fields, no tariff or id.
@@ -366,6 +372,12 @@ export type PatchedTariffUpdateRequest = {
     billing_mode?: BillingModeEnum;
     energy_type?: EnergyTypeEnum | BlankEnum | NullEnum;
     fixed_price_chf?: string | null;
+    /**
+     * Producer share of the grid minus feed-in price gap, in percent.
+     */
+    producer_share_percent?: string | null;
+    include_feed_in_add_ons?: boolean;
+    local_zero_floor?: boolean;
     split_key?: SplitKeyEnum;
     valid_from?: string;
     valid_to?: string | null;
@@ -426,11 +438,18 @@ export type Tariff = {
     readonly periods: Array<TariffPeriod>;
     readonly dynamic_price_summary: DynamicPriceSummary | null;
     readonly percentage_base_summary: PercentageBaseSummary | null;
+    readonly fixed_share_summary: FixedShareSummary | null;
     name: string;
     category: TariffCategory;
     billing_mode: BillingModeEnum;
     energy_type: EnergyTypeEnum | BlankEnum | NullEnum;
     fixed_price_chf: string | null;
+    /**
+     * Producer share of the grid minus feed-in price gap, in percent.
+     */
+    producer_share_percent: string | null;
+    include_feed_in_add_ons: boolean;
+    local_zero_floor: boolean;
     split_key: SplitKeyEnum;
     valid_from: string;
     valid_to: string | null;
@@ -578,6 +597,12 @@ export type TariffRequest = {
     billing_mode?: BillingModeEnum;
     energy_type?: EnergyTypeEnum | BlankEnum | NullEnum;
     fixed_price_chf?: string | null;
+    /**
+     * Producer share of the grid minus feed-in price gap, in percent.
+     */
+    producer_share_percent?: string | null;
+    include_feed_in_add_ons?: boolean;
+    local_zero_floor?: boolean;
     split_key?: SplitKeyEnum;
     valid_from: string;
     valid_to?: string | null;
@@ -627,6 +652,12 @@ export type TariffUpdateRequest = {
     billing_mode?: BillingModeEnum;
     energy_type?: EnergyTypeEnum | BlankEnum | NullEnum;
     fixed_price_chf?: string | null;
+    /**
+     * Producer share of the grid minus feed-in price gap, in percent.
+     */
+    producer_share_percent?: string | null;
+    include_feed_in_add_ons?: boolean;
+    local_zero_floor?: boolean;
     split_key?: SplitKeyEnum;
     valid_from: string;
     valid_to?: string | null;

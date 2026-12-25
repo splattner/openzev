@@ -39,6 +39,9 @@ const bandKey = (period: TariffPeriod) => [
 export function versionDeltas(series: TariffSeries, from: TariffVersion, to: TariffVersion): VersionDeltas {
     const none: VersionDeltas = { version: null, bands: new Map() }
     if (from.dynamic_source || to.dynamic_source) return none
+    if (series.billing_mode === 'fixed_share') {
+        return { ...none, version: delta(Number(from.producer_share_percent), Number(to.producer_share_percent), 'points') }
+    }
     if (series.billing_mode === 'energy' || series.billing_mode === 'percentage_of_energy') {
         const percentage = series.billing_mode === 'percentage_of_energy'
         const before = new Map(from.periods.map((period) => [bandKey(period), period]))

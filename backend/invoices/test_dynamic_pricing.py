@@ -23,6 +23,7 @@ from tariffs.dynamic.vse_v1 import PricePoint
 from tariffs.models import (
     BillingMode, EnergyType, FeedInPricingMode, FeedInRole, PeriodType, Tariff, TariffCategory, TariffPeriod,
 )
+from tariffs.price_feed.prices import price_slots
 from tariffs.pricing import DynamicSeries
 from testing import factories
 from testing.helpers import clear_vat_rates
@@ -809,3 +810,42 @@ def test_add_on_feed_in_tariff_credits_beside_the_premium(premium_invoice_inputs
 
     # The premium line is unchanged; HKN adds 18.11 kWh x 0.01 = 0.1811 on the same kWh.
     assert sorted(invoice.items.values_list("total_chf", flat=True)) == [Decimal("-0.19"), Decimal("-0.18")]
+
+
+def test_all_local_fixed_share_waits_for_both_publications_across_quarters(premium_invoice_inputs):
+    producer, premium = premium_invoice_inputs
+    buyer = factories.ParticipantFactory(zev=producer.zev)
+    meter = factories.MeteringPointFactory(zev=buyer.zev)
+    factories.MeteringPointAssignmentFactory(metering_point=meter, participant=buyer)
+    for reading in SPEC_READINGS:
+        MeterReading.objects.create(
+            metering_point=meter, timestamp=reading.ts, direction=ReadingDirection.IN, energy_kwh=Decimal(reading.kwh),
+        )
+    factories.flat_tariff(buyer.zev, energy_type=EnergyType.GRID, price=".276")
+    addon = factories.TariffFactory(zev=buyer.zev, energy_type=EnergyType.FEED_IN, feed_in_role=FeedInRole.ADD_ON)
+    factories.TariffPeriodFactory(tariff=addon, price_chf_per_kwh=Decimal(".02"))
+    factories.TariffFactory(
+        zev=buyer.zev, billing_mode=BillingMode.FIXED_SHARE, producer_share_percent=Decimal("50"), include_feed_in_add_ons=True,
+    )
+    preflight_invoice_generation(buyer.zev, *PERIOD)
+    invoice = generate_invoice(buyer, *PERIOD)
+    expected = sum(Decimal(r.kwh) * (Decimal(".276") + Decimal(r.rate) + Decimal(".02")) / 2 for r in SPEC_READINGS)
+    assert invoice.items.get().total_chf == expected.quantize(Decimal(".01"))
+    assert set(invoice.dynamic_evidence.values_list("source_id", flat=True)) == {
+        premium.dynamic_source_id, premium.rmp_source_id,
+    }
+
+    def local_prices():
+        return [price for _, _, price in price_slots(
+            buyer.zev, "local", "excl", QUARTER_BOUNDARY - timedelta(minutes=15),
+            QUARTER_BOUNDARY + timedelta(minutes=15),
+        )]
+
+    assert local_prices() == [Decimal(".20255"), Decimal(".19235")]
+    DynamicPricePoint.objects.filter(source=premium.rmp_source, valid_from=QUARTER_BOUNDARY).delete()
+    assert local_prices() == [Decimal(".20255"), None]
+    for path in BILLING_PATHS:
+        with pytest.raises(QuarterlyRmpMissingError) as exc:
+            bill(path, buyer)
+        assert exc.value.missing_at == QUARTER_BOUNDARY
+    assert buyer.invoices.get().pk == invoice.pk

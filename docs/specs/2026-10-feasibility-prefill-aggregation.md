@@ -32,6 +32,13 @@ each flat grid tariff that bears input VAT (`tariffs.pricing.bears_input_vat`) i
 multiplied by `1 + rate`, the `VatRate` active today, as the invoice engine does
 (#1173). Other VAT modes use the net prices.
 
+For an active [fixed share](2026-12-fixed-share-local.md), use today’s
+duration-weighted local energy mean including both inputs, rounded to
+five decimals. Return null if the day lacks complete prices. Other local
+fees remain separate. The planning model still requires non-negative
+prices. Keep a negative estimate visible, hide old results and prompt for
+a non-negative assumption. A zero price permits calculation.
+
 ## Participant history
 
 For participants active today, fetch distinct participant/meter pairs, clearing

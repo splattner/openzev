@@ -69,7 +69,8 @@ function render(element: ReactElement, sources: DynamicTariffSource[] | undefine
 
 /** The field whose label reads `key`, the translation key under the identity `t`. */
 function field(container: HTMLElement, key: string) {
-    return [...container.querySelectorAll('label')].find((label) => label.querySelector('span')?.textContent === key)
+    return [...container.querySelectorAll('label')].find((label) =>
+        [...label.querySelectorAll('span')].some((span) => span.textContent === key))
 }
 function control<T extends Element>(container: HTMLElement, key: string, selector: string): T {
     const element = field(container, key)?.querySelector<T>(selector)
@@ -143,11 +144,11 @@ async function tariffForm(sources: DynamicTariffSource[] | undefined, tariff: Ta
 }
 
 describe('TariffForm: statutory premium', () => {
-    it('hides the premium and add-on options without an enabled market source', async () => {
+    it('allows add-ons independently of the premium release gate', async () => {
         const { container } = await tariffForm([operator, disabledMarket, pv, hydro])
         expect(options(control(container, 'pages.tariffs.form.dynamicSource', 'select')).map(([id]) => id)).not.toContain(market.id)
         expect(field(container, 'pages.tariffs.form.feedInPricingMode')).toBeUndefined()
-        expect(field(container, 'pages.tariffs.form.feedInRole')).toBeUndefined()
+        expect(field(container, 'pages.tariffs.form.feedInRole')).toBeDefined()
         expect(field(container, 'pages.tariffs.form.minimumPrice')).toBeDefined()
     })
 
@@ -275,7 +276,7 @@ describe('TariffForm: statutory premium', () => {
 async function versionForm(sources: DynamicTariffSource[] | undefined, from: TariffVersion, kind: 'new-version' | 'duplicate' = 'new-version') {
     const onSubmitNewVersion = vi.fn()
     const onSubmitDuplicate = vi.fn()
-    const series: TariffSeries = { zev: 'z', name: from.name, category: 'energy', billing_mode: 'energy', energy_type: 'feed_in',
+    const series: TariffSeries = { zev: 'z', name: from.name, category: 'energy', billing_mode: from.billing_mode, energy_type: from.energy_type,
         version_count: 1, active_version_id: from.id, gaps: [], versions: [from] }
     const { container, client } = await render(createElement(TariffVersionForm, {
         dialog: { kind, series, source: from }, settings, isPending: false, onCancel: vi.fn(), onDirtyChange: vi.fn(),
@@ -422,14 +423,14 @@ describe('TariffVersionForm: statutory premium', () => {
         expect(payload).not.toHaveProperty('dynamic_source')
     })
 
-    it('leaves the version form as it was before BFE’s market price exists', async () => {
+    it('offers the role on ordinary feed-in versions', async () => {
         const { container, onSubmitNewVersion } = await versionForm([operator, pv], version())
         expect(field(container, 'pages.tariffs.form.feedInPricingMode')).toBeUndefined()
-        expect(field(container, 'pages.tariffs.form.feedInRole')).toBeUndefined()
+        expect(field(container, 'pages.tariffs.form.feedInRole')).toBeDefined()
         await submit(container)
 
         expect(onSubmitNewVersion).toHaveBeenCalledOnce()
-        expect(Object.keys(onSubmitNewVersion.mock.calls[0][1]).sort()).toEqual(['minimum_price_chf_per_kwh', 'valid_from'])
+        expect(Object.keys(onSubmitNewVersion.mock.calls[0][1]).sort()).toEqual(['feed_in_role', 'minimum_price_chf_per_kwh', 'valid_from'])
     })
 })
 
@@ -583,4 +584,69 @@ describe('Feed-in settlement', () => {
         expect(control<HTMLInputElement>(container, 'pages.tariffs.form.statutoryMinimum', 'input').value).toBe('')
     })
 
+})
+
+describe('Local fixed share', () => {
+    const local = version({
+        billing_mode: 'fixed_share', energy_type: 'local', dynamic_source: null,
+        producer_share_percent: '12.34', local_zero_floor: true,
+    })
+
+    it('starts at the midpoint and submits only local pricing inputs', async () => {
+        const { container, onSubmit } = await tariffForm([], null)
+        await act(async () => setInputValue(control(container, 'pages.tariffs.form.name', 'input'), 'Solar'))
+        await choose(control(container, 'pages.tariffs.form.billingMode', 'select'), 'fixed_share')
+        const share = control<HTMLInputElement>(container, 'pages.tariffs.form.producerShare', 'input')
+        expect(share.value).toBe('50')
+        const addOns = control<HTMLInputElement>(container, 'pages.tariffs.form.includeAddOns', 'input')
+        expect(addOns.checked).toBe(false)
+        await act(async () => addOns.click())
+        expect(field(container, 'pages.tariffs.form.initialPercentage')).toBeUndefined()
+        expect(field(container, 'pages.tariffs.form.dynamicSource')).toBeUndefined()
+        await act(async () => {
+            setInputValue(share, '100.01')
+            share.dispatchEvent(new Event('invalid', { cancelable: true }))
+        })
+        expect(container.textContent).toContain('pages.tariffs.form.shareError')
+        await submit(container)
+        expect(onSubmit).not.toHaveBeenCalled()
+        await act(async () => setInputValue(share, '0'))
+        await submit(container)
+        expect(onSubmit.mock.calls[0][0]).toMatchObject({
+            billing_mode: 'fixed_share', energy_type: 'local', producer_share_percent: '0',
+            include_feed_in_add_ons: true, local_zero_floor: false, dynamic_source: null, fixed_price_chf: null,
+        })
+    })
+
+    it('corrects the saved floor without losing a fractional share', async () => {
+        const { container, onSubmit } = await tariffForm([], local)
+        const floor = control<HTMLInputElement>(container, 'pages.tariffs.form.localFloor', 'input')
+        expect(floor.checked).toBe(true)
+        await act(async () => floor.click())
+        await submit(container)
+        expect(onSubmit.mock.calls[0][0]).toMatchObject({ local_zero_floor: false })
+        expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('producer_share_percent')
+        expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('include_feed_in_add_ons')
+    })
+
+    it('leaves a concurrent floor change alone when correcting the share', async () => {
+        const { container, onSubmit } = await tariffForm([], local)
+        await act(async () => setInputValue(control(container, 'pages.tariffs.form.producerShare', 'input'), '25'))
+        await submit(container)
+        expect(onSubmit.mock.calls[0][0]).toMatchObject({ producer_share_percent: '25' })
+        expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('local_zero_floor')
+    })
+
+    it.each(['new-version', 'duplicate'] as const)('copies and edits the share for %s', async kind => {
+        const { container, onSubmitNewVersion, onSubmitDuplicate } = await versionForm([], local, kind)
+        if (kind === 'duplicate') await act(async () => setInputValue(control(container, 'pages.tariffs.form.name', 'input'), 'Copy'))
+        await act(async () => control<HTMLInputElement>(container, 'pages.tariffs.form.includeAddOns', 'input').click())
+        await act(async () => setInputValue(control(container, 'pages.tariffs.form.producerShare', 'input'), '25'))
+        await submit(container)
+        const payload = (kind === 'duplicate' ? onSubmitDuplicate : onSubmitNewVersion).mock.calls[0][1]
+        expect(payload).toMatchObject({ producer_share_percent: '25', include_feed_in_add_ons: true })
+        expect(payload).not.toHaveProperty('local_zero_floor')
+        expect(payload).not.toHaveProperty('periods')
+        expect(payload).not.toHaveProperty('fixed_price_chf')
+    })
 })

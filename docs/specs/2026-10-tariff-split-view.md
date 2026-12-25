@@ -235,6 +235,19 @@ a gap in another.
 
 ## 7. Forms, saving and errors
 
+[Fixed producer share](2026-12-fixed-share-local.md) appears under Energy.
+The creation form sets local automatically and suggests 50%. Correction,
+scheduling and duplication use the same share, add-on and floor controls.
+The add-on checkbox defaults to off and covers all active feed-in supplements.
+Forms submit only changed pricing fields so omitted settings follow
+the locked source. Native range and precision errors use the same translated
+message as form validation. In inclusive mode, when there is a fixed-share
+series, the page explains that its daily mean uses input VAT on grid costs.
+Version cards show the share, add-ons and floor when enabled, and the representative
+day’s price or its unavailability. History and price changes track the
+configured share in percent and percentage points. For ordinary feed-in
+energy, the role selector remains available without a premium source.
+
 Reference spec §8 applies: validate on submit then on correction, field errors by
 the field, a persistent `Notice` for non-field failures, visible pending state
 with values readable, no duplicate submission, retained form on failure. A

@@ -180,8 +180,9 @@ timestamp, then summed, in both the dashboard and the annual report.
   `period_end <= Dec 31`, excluding `CANCELLED`, grouped by participant, each
   group passed to `compute_savings` (the annual statement's function, same
   invoice filter). That function returns `null` unless local and grid kWh and
-  CHF are all positive and the average local rate is below the average grid
-  rate. Otherwise it returns strings:
+  the grid CHF are positive, there is a local purchase, and the average local
+  rate is below the average grid rate. Producer credits do not count as
+  purchases. Free or negatively priced local energy does. Otherwise it returns strings:
   `{local_kwh, local_chf, local_rp, grid_rp, hypothetical_chf, saved_chf}`,
   where `hypothetical_chf = local_kwh × grid_rp / 100` and
   `saved_chf = hypothetical_chf − local_chf`.

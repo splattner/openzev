@@ -8,7 +8,7 @@ export type PriceUnit = 'chf_per_kwh' | 'chf' | 'percent'
  * Use positional band-N keys for custom prices, with display names in bandLabels. Avoid dots in
  * keys because Recharts interprets them as property paths.
  */
-export type BandKey = 'flat' | 'high' | 'low' | 'amount' | 'effective' | `band-${number}`
+export type BandKey = 'flat' | 'high' | 'low' | 'amount' | 'producer' | 'effective' | `band-${number}`
 
 type PriceHistoryPoint = {
     /** Boundary as an epoch millisecond value, so the x-axis can be proportional. */
@@ -111,6 +111,12 @@ export function buildPriceHistory(
     const versions = [...series.versions].sort(byValidFrom)
     const gaps = series.gaps.map((gap) => ({ from: ms(gap.start), to: ms(gap.end) }))
 
+    if (series.billing_mode === 'fixed_share') {
+        return {
+            unit: 'percent', bands: ['producer'], bandLabels: {}, derived: false, gaps,
+            points: assemble(versions, ['producer'], today, version => ({ producer: num(version.producer_share_percent) })),
+        }
+    }
     if (series.billing_mode === 'percentage_of_energy') {
         const { bands, bandLabels, points } = percentagePoints(versions, allSeries, today)
         return {

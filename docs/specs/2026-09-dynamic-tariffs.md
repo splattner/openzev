@@ -422,6 +422,7 @@ to the resolver. All of the resolver's price lookups read from `price_at`:
 |---|---|
 | `TariffResolver.rates`, energy tariffs | Direct consumption and local-sale credits at a reading |
 | `TariffResolver.rates`, percentage base | Sum the grid tariff rates for the same reading interval when the percentage band charges a non-zero rate |
+| `TariffResolver.price_at`, [fixed share](2026-12-fixed-share-local.md) | Resolve direct grid, one feed-in base and any enabled feed-in add-ons for every local trade, including when there is no export or grid purchase. Preflight uses the same rates and whole-reading checks. |
 | `TariffResolver.feed_in_rates(required=True)` | Export compensation and any local-sale comparison for the same reading |
 | `TariffResolver.feed_in_rates(required=False)` | Informational feed-in value for local-only sales |
 
@@ -510,6 +511,9 @@ under source locks. Invalid dynamic configurations, including legacy refund
 links, use `code=invalid_dynamic_tariff`.
 
 ### 9.3 Readiness coverage
+
+Fixed share adds [its own codes](2026-12-fixed-share-local.md#errors) to
+`price_issues`. Failures of its dynamic inputs keep the codes above.
 
 `backend/invoices/readiness.py`. The predicate that decides whether a tariff
 is "priced" on a given day now branches on `tariff.dynamic_source_id`:
@@ -607,7 +611,10 @@ An empty grid base yields `"0"` in the API. A missing dynamic price yields null.
 
 List and series read price points at most once per source across all reference
 dates. Overlapping windows are merged and gaps between disjoint windows are
-excluded from the query.
+excluded from the query. The same batch includes fixed-share reference days
+and any quarterly reference prices. A fixed-share mean always requires
+complete coverage of the stated day, even when the underlying feed-in
+summary uses the last published quarter.
 
 Invoices still use exact interval prices. A month's dynamic readings accumulate
 into one line, whose derived `unit_price_chf` is the consumption-weighted

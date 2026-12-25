@@ -1,4 +1,4 @@
-import type { BfeRmpTechnology, DynamicTariffSource, DynamicTariffType, FeedInRole, Tariff } from '../../types/api'
+import type { BfeRmpTechnology, DynamicTariffSource, DynamicTariffType, Tariff } from '../../types/api'
 
 /** BFE's two published series — see docs/adr/0018-dynamic-tariff-price-series.md. */
 export const BFE_RMP_URLS: Record<'quarterly' | 'monthly', string> = {
@@ -53,14 +53,14 @@ function availableMarketPrice(source: DynamicTariffSource, currentSourceId?: str
 
 /** Keep the saved and draft choices visible if the source list changes mid-edit. */
 export function feedInChoices(
-  sources: DynamicTariffSource[], premium: boolean, role: FeedInRole,
+  sources: DynamicTariffSource[], premium: boolean,
   original?: Tariff, retainedSourceId?: string | null,
 ) {
   const marketSources = sources.filter(source => availableMarketPrice(source, retainedSourceId))
   return {
     marketSources,
     offersPremium: marketSources.length > 0 || premium || original?.feed_in_pricing_mode === 'statutory_premium',
-    offersRole: !premium && (marketSources.length > 0 || role === 'add_on' || original?.feed_in_role === 'add_on'),
+    offersRole: !premium,
   }
 }
 

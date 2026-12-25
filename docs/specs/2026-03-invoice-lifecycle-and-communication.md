@@ -67,7 +67,7 @@ lifecycle from scratch.
 | `total_grid_kwh` | `Decimal(12,4)` | Computed by engine |
 | `total_feed_in_kwh` | `Decimal(12,4)` | Computed by engine |
 | `total_local_sold_kwh` | `Decimal(12,4)` | Energy the producer sold locally, computed by engine; feeds the annual report's producer uplift (`2026-09-annual-zev-report.md`) |
-| `local_sale_chf` | `Decimal(10,2)` | What the invoice credited for those kWh (positive), computed by engine |
+| `local_sale_chf` | `Decimal(10,2)` | Signed proceeds from the local sale, computed by the engine |
 | `local_sale_feed_in_chf` | `Decimal(10,2)` (nullable) | What the same kWh would have earned at the feed-in tariff, interval by interval; null when it cannot be priced and on invoices issued before the field existed. Not shown on any invoice screen or PDF |
 | `subtotal_chf` | `Decimal(10,2)` | Sum of line-item totals |
 | `vat_rate` | `Decimal(5,4)` | VAT fraction (e.g. `0.0810`) |
@@ -185,6 +185,7 @@ Archive transfers preserve it. A duplicate on the same account rejects the impor
 | `unit_price_chf` | `Decimal(13,5)` | Price per unit (wide enough for a one-off charge's flat line) |
 | `total_chf` | `Decimal(10,2)` | `quantity × unit_price`, rounded |
 | `sort_order` | `PositiveSmallIntegerField` | Display ordering |
+| `is_local_sale` | Nullable Boolean | Internal direction on local lines since migration 0037. True for personal and shared producer credits, false for purchases, null for historical or non-local items. Excluded from the REST serializer. |
 | `charge_revision` | Nullable UUID | Billing revision for a one-off charge. Absent for legacy lines and other items. |
 
 Ordering: `["sort_order", "item_type", "description", "id"]`.
@@ -705,6 +706,12 @@ coverage runs against PostgreSQL only (§13, `test_workflow.py`).
 
 #### Annual statement / financial summary downloads (frontend location)
 
+The financial summary uses `InvoiceItem.sold` to separate sales and
+purchases at negative or zero prices. Proceeds negate the invoice line total.
+For invoices with a stored direction, sold and purchased kWh come from the
+invoice totals, so a separate levy does not count a kWh twice. Older items
+without direction count as sales if their total is negative.
+
 Reports follow [access-grants §7.8](2026-10-zev-access-grants.md#78-reports-self-service-invoicesviews_reportspy),
 including strict ZEV selection for participant self-service.
 
@@ -954,6 +961,8 @@ prices and the exact reference point for the Zurich quarter. Readiness
 distinguishes an open quarter missing both prices from a gap in either
 series. It checks stored data only. See the [dynamic tariff spec](2026-09-dynamic-tariffs.md) §9.3.
 Percentage tariffs need applicable bands and a priced grid tariff.
+`price_issues` also carries the [fixed-share codes](2026-12-fixed-share-local.md#errors),
+checked for every day even without shared energy.
 The step also counts days with a statutory premium overlap. It reports the
 first `premium_overlap` (`tariff_name`, `other_name`, `overlap_from`) and
 `missing_feed_in_bands` (tariff name) in `detail_data`.
@@ -1491,7 +1500,7 @@ The invoice PDF template receives:
 |---|---|
 | `invoice` | Invoice model instance |
 | `vat_rate_percent` | `invoice.vat_rate × 100` as a `Decimal`; formatted to one decimal place in the VAT label |
-| `producer_credit_chf` | Signed `subtotal_chf − vat_base_chf − pass_through_chf`, or `None` for a zero difference or null base. Includes feed-in only when excluded from the stored base (#969). If either adjustment is nonzero, show the stored supplies subtotal, VAT if applicable, then pass-through expenses and the producer balance (omit zero rows). For a positive balance that includes feed-in, `tr.producer_credit` reads “Producer settlement”. Otherwise retain the original label. Without adjustments show the ordinary subtotal and any VAT |
+| `producer_credit_chf` | Signed `subtotal_chf − vat_base_chf − pass_through_chf`, or `None` for a zero difference or null base. Includes feed-in only when excluded from the stored base (#969). If either adjustment is nonzero, show the stored supplies subtotal, VAT if applicable, then pass-through expenses and the producer balance (omit zero rows). For a positive balance that includes feed-in or a marked local sale, `tr.producer_credit` reads “Producer settlement”. Otherwise retain the original label. Without adjustments show the ordinary subtotal and any VAT |
 | `grouped_items` | Items grouped by `TariffCategory` (energy → grid_fees → levies → metering → other), each with category subtotal |
 | `pass_through_chf` | `invoice.pass_through_chf` or `None`; listed after the VAT as `tr.pass_through`, and `producer_credit_chf` excludes it (#924) |
 | `issuer` | The invoice's issuer copy (§3.1a) |
@@ -1621,10 +1630,12 @@ of the tariffs-and-billing-engine spec).
 Computes how much the participant saved by consuming local ZEV energy vs grid:
 
 - `local_kwh`, `grid_kwh` from invoice totals.
-- `avg_local_rp` = total local CHF / local kWh × 100 (Rappen per kWh).
+- `avg_local_rp` = local purchases CHF / local kWh × 100 (Rappen per kWh). Producer credits (`InvoiceItem.sold`) are excluded.
 - `avg_grid_rp` = total grid CHF / grid kWh × 100.
-- Returns `None` if: no local energy, no grid energy, local rate ≥ grid rate, or either total is ≤ 0.
-- Otherwise: `saved_chf = local_kwh × (avg_grid_rp - avg_local_rp) / 100`.
+- Returns `None` if: no local energy or purchase line, no grid energy, grid total ≤ 0, or local rate ≥ grid rate.
+- Otherwise: `saved_chf = local_kwh × (avg_grid_rp - avg_local_rp) / 100`. A zero or negative local cost counts. The bar stops at 100%.
+
+`pdf_stats.local_savings` computes these figures for the invoice, the annual statement and the annual ZEV report.
 
 The card compares the billed cost of local solar energy with the cost of the
 same kWh at the average grid rate. Saved templates can still use
@@ -1701,7 +1712,7 @@ Read-only fields include `id`, `invoice_number`, `reference_type`, `payment_refe
 
 ### 9.2 InvoiceItemSerializer
 
-Strips legacy period suffixes from `description` and omits the internal `charge_revision`.
+Strips legacy period suffixes from `description` and omits the internal `charge_revision` and `is_local_sale` fields.
 
 ### 9.3 Input serializers
 

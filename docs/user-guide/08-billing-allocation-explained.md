@@ -76,9 +76,15 @@ Once energy is allocated, tariffs are applied per energy type:
 
 | Energy Type | Tariff Applied | Price |
 | --- | --- | --- |
-| Local energy | Local tariff (HT/NT by hour) | e.g., 0.10–0.12 CHF/kWh |
+| Local energy | Local tariff, for example HT/NT or fixed producer share | e.g., 0.10–0.12 CHF/kWh |
 | Grid energy | Grid tariff (HT/NT by hour) | e.g., 0.18–0.28 CHF/kWh |
 | Exported production | Feed-in rate or [percentage of the grid price](07-tariff-configuration.md#percentage-of-energy-tariff) | e.g., 0.08 CHF/kWh |
+
+With a [fixed producer share](07-tariff-configuration.md#fixed-producer-share),
+the local price is the feed-in price, including add-ons if the tariff counts them,
+plus the producer’s share of the gap to the grid price. Buyers pay and producers
+receive the same price in each interval. Invoice lines show the average weighted by
+their own kWh, so two participants can see different averages.
 
 **Continuing the example:**
 

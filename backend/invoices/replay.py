@@ -6,7 +6,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from uuid import UUID
 
-from tariffs.models import BillingMode, EnergyType, Tariff
+from tariffs.models import ENERGY_BILLING_MODES, BillingMode, EnergyType, Tariff
 from tariffs.pricing import is_active_during
 from zev.models import Participant
 
@@ -63,10 +63,17 @@ def consumption_replay(participant: Participant, start: date, end: date) -> dict
     zev = participant.zev
     tariffs = [
         tariff for tariff in Tariff.objects.filter(
-            zev=zev, billing_mode__in=[BillingMode.ENERGY, BillingMode.PERCENTAGE_OF_ENERGY],
-            energy_type__in=[EnergyType.LOCAL, EnergyType.GRID],
+            zev=zev, billing_mode__in=ENERGY_BILLING_MODES,
         ).select_related("dynamic_source", "rmp_source").prefetch_related("periods")
         if is_active_during(tariff, start, end)
+    ]
+    # An export-only source must not block a purchase simulation.
+    fixed = [t for t in tariffs if t.billing_mode == BillingMode.FIXED_SHARE]
+    tariffs = [
+        t for t in tariffs if t.energy_type != EnergyType.FEED_IN or any(
+            t.is_feed_in_reference_for(f) and is_active_during(t, max(start, f.valid_from), min(end, f.valid_to or end))
+            for f in fixed
+        )
     ]
     engine._validate_billing_readings(zev, start, end, [t for t in tariffs if t.dynamic_source_id], tariffs)
     context = engine.InvoiceGenerationContext.build(zev, start, end)

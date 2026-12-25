@@ -45,6 +45,15 @@ function isNonNegativeNumber(value: string): boolean {
   return !Number.isNaN(n) && n >= 0
 }
 
+function activePriceField(mode: InternalEnergyPriceMode) {
+  return mode === 'absolute' ? 'internal_energy_price_chf_per_kwh' : 'internal_energy_price_pct_of_retail'
+}
+
+export function hasNegativePrice(values: FeasibilityFormValues): boolean {
+  return [values.retail_price_chf_per_kwh, values.feed_in_price_chf_per_kwh, values[activePriceField(values.internal_energy_price_mode)]]
+    .some(value => Number(value) < 0)
+}
+
 function isPercentage(value: string): boolean {
   if (value.trim() === '') return false
   const n = Number(value)
@@ -69,8 +78,8 @@ export const feasibilityFormSchema = z.object({
   retail_price_chf_per_kwh: z.string().refine(isNonNegativeNumber),
   feed_in_price_chf_per_kwh: z.string().refine(isNonNegativeNumber),
   internal_energy_price_mode: z.enum(['absolute', 'percentage_of_retail']),
-  internal_energy_price_chf_per_kwh: z.string().refine(isNonNegativeNumber),
-  internal_energy_price_pct_of_retail: z.string().refine(isNonNegativeNumber),
+  internal_energy_price_chf_per_kwh: z.string(),
+  internal_energy_price_pct_of_retail: z.string(),
   annual_opex_chf: z.string().refine(isNonNegativeNumber),
   capex_chf: z.string().refine(isNonNegativeNumber),
   horizon_years: z.string().refine((v) => {
@@ -78,7 +87,7 @@ export const feasibilityFormSchema = z.object({
     return Number.isInteger(n) && n >= 1 && n <= 50
   }),
   discount_rate_pct: z.string().refine(isPercentage),
-})
+}).refine(values => isNonNegativeNumber(values[activePriceField(values.internal_energy_price_mode)]))
 
 // Illustrative starting values plus Swiss planning-stage defaults mirroring
 // backend/feasibility/defaults.py. Kept in sync manually — these only seed

@@ -406,7 +406,11 @@ export function TariffsPage() {
 
     const actions = selectedZevId && seriesQuery.isSuccess ? (
         <div className="tariff-page-actions">
-            {selectedZev?.vat_mode === 'inclusive' && <p className="muted m-0">{t('pages.tariffs.vatInclusiveNotice')}</p>}
+            {selectedZev?.vat_mode === 'inclusive' && (
+                <p className="muted m-0">{allSeries.some(series => series.billing_mode === 'fixed_share')
+                    ? t('pages.tariffs.fixedShareVat')
+                    : t('pages.tariffs.vatInclusiveNotice')}</p>
+            )}
             <div className="actions-row actions-row-wrap actions-row-end">
                 <TariffActions
                     onOpenCreateTariff={createTariff}

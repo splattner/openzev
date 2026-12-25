@@ -93,7 +93,7 @@ These answer the open questions of #1117.
 | Question | Decision | Why |
 |---|---|---|
 | Fixed fees | Not part of the per-kWh total. Shown in a separate block with their own history, in their own unit (CHF per month or per year), with scope (participant / per metering point / community). Shared fees show the **community** amount and the `split_key`; no per-participant share. No assumed kWh. | A per-kWh sum plus an assumed consumption is a number nobody entered and nobody is billed. |
-| Which energy and category | The user picks the **energy type**. Every `energy` and `percentage_of_energy` tariff of that type is summed, whatever its category (energy, grid fees, levies, metering), grouped into category subtotals. Types are never mixed. Feed-in is its own view with the credit's own sign. | Mirrors how the engine bills a flow (`tariffs.energy(energy_type, day)`), and a participant with local energy has a different price than one without. |
+| Which energy and category | The user picks the **energy type**. Every `energy`, `fixed_share` and `percentage_of_energy` tariff of that type is summed, whatever its category (energy, grid fees, levies, metering), grouped into category subtotals. Types are never mixed. Feed-in is its own view with the credit's own sign. | Mirrors how the engine bills a flow (`tariffs.energy(energy_type, day)`), and a participant with local energy has a different price than one without. |
 | Time of use | **One line per band.** The summed price is resolved at every time of the week and year; times with the same combination of bands are one *slot*, and each slot is a line (§5.3). | The user's choice. A flat "the price" would hide HT/NT and seasons. |
 | Net and gross | The backend uses `vat_mode` and the daily `VatRate` (§5.5). `not_registered` has one series. `registered` adds VAT to consumption and fixed fees and leaves feed-in unchanged. `inclusive` grosses only the input-VAT-bearing tariffs. | Matches participant billing, including the feed-in exclusion in billing spec §4.8. |
 | Percentage tariffs | Priced as `percentage × grid base` where the base is the sum of the grid tariffs' bands **at the same slot**. | The engine resolves the grid base per timestamp (`_price_energy`); the existing chart's representative-price shortcut is not repeated here. |
@@ -117,7 +117,7 @@ engine), `tariffs/pricing.py` (billing spec §4.4: `is_active`, `is_active_durin
 
 For `energy_type = X` and the ZEV:
 
-- **Displayed set:** tariffs with `billing_mode` in `{energy, percentage_of_energy}`
+- **Displayed set:** tariffs with `billing_mode` in `{energy, percentage_of_energy, fixed_share}`
   and `energy_type == X`, without `dynamic_source`. Dynamic tariffs of type X are
   priced separately (§5.4a).
 - **Base set:** if the displayed set contains a `percentage_of_energy` tariff, the
@@ -136,7 +136,7 @@ the engine.
 
 - `from` defaults to the earliest `valid_from` of the tariffs of the requested
   energy type; `to` to the latest end among them, where an open-ended version
-  ends at `max(today, its valid_from)` (drawn to today, as `terminalBoundary`
+  (or one ending on the placeholder 9999-12-31) ends at `max(today, its valid_from)` (drawn to today, as `terminalBoundary`
   does in the existing chart, and to a scheduled change when that lies later).
   Both are inclusive; `from > to` is a 400. Without any tariff of the type there
   are no intervals, however long the range.
@@ -202,7 +202,15 @@ For a slot, each displayed tariff contributes its resolved band:
   interval**, of their resolved band prices in this slot (the engine's
   `net_base`). A percentage tariff with a 0 % band contributes 0 and does not
   resolve a base, as in the engine.
-- A tariff active in the interval with no bands contributes nothing and is
+- [Fixed share](2026-12-fixed-share-local.md) uses the single feed-in base,
+  active feed-in add-ons when enabled, and direct grid components. Their validity and band edges shape the local
+  chart. Static inputs resolve once per band combination. Fetched inputs
+  split at month boundaries and use actual Swiss calendar durations per
+  slot. Resolve the inputs once per slot for both net and inclusive prices.
+  Interpolate and floor each price before averaging. A missing or ambiguous
+  input anywhere withholds the interval’s slots and reports `fixed_share_unavailable`. The local component
+  has no band or grid percentage. Fetched coverage is complete or unavailable.
+- A band-priced tariff active in the interval with no bands contributes nothing and is
   reported as `incomplete` (`no_bands`), the same condition readiness flags.
 
 `net` of the slot is the exact sum of the components' `net`.
@@ -336,6 +344,7 @@ active but cannot be priced here:
 | `dynamic_no_data` | a dynamic tariff with no fetched price in some slot of the interval; it is left out of that slot |
 | `dynamic_base` | a percentage tariff in a slot whose dynamic grid base has no fetched price; it is left out of that slot |
 | `no_bands` | the tariff has no bands |
+| `fixed_share_unavailable` | a required local pricing input is missing or ambiguous, so the interval has no slots |
 
 A tariff reported as `dynamic_no_data`, `dynamic_base` or `no_bands` is left out of
 the sum. A non-empty `incomplete` also makes the
@@ -533,7 +542,7 @@ export interface TariffProgressionRule {
 export interface TariffProgressionComponent {
     tariff_id: string
     name: string
-    billing_mode: 'energy' | 'percentage_of_energy'
+    billing_mode: 'energy' | 'percentage_of_energy' | 'fixed_share'
     band_period_id: string
     net: string
     gross: string | null

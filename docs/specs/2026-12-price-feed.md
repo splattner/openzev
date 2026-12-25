@@ -55,7 +55,12 @@ Both GETs take `component=grid|local|feed_in` (default grid) and `vat=incl|excl`
 `tariffs.price_feed.prices.price_slots` reads only per-kWh tariff versions overlapping the civil days of the request, with prefetched bands, source configuration, one bounded price point query per linked source and applicable VAT rates. No provider calls, asynchronous jobs or meter lookups.
 
 1. Select the versions active on the slot's Swiss date. Sum **all** matching `energy` and `percentage_of_energy` tariffs for that energy type across categories, including per-kWh fees, levies, metering and export add-ons. Exclude fixed, shared and one-off amounts. Use Decimal arithmetic without invoice rounding. Feed-in keeps the tariff sign.
-2. Resolve static prices and percentage bands by `resolve_band`. For a nonzero share, use all active grid `energy` tariffs across categories as the base, never another percentage. A zero share needs no base.
+   Include [fixed share](2026-12-fixed-share-local.md) for local slots.
+   Resolve all direct grid prices and the single feed-in base, including
+   zero percentage bands. Include active feed-in add-ons in that reference
+   only if the local version opts in. Split at band edges on
+   either side and omit the slot if a required price is unavailable.
+2. Resolve static prices and percentage bands by `resolve_band`. For a nonzero share, use all active grid `energy` tariffs across categories as the base, never another percentage. A zero percentage band needs no base when billed independently. Both fixed-share endpoints require both inputs.
 3. `price_at` applies stored VSE/BFE prices, contractual floors and statutory premium rules. For each required source, look up the whole underlying quarter hour even at clipped bounds. Exactly one point may intersect it and must cover it fully. Overlap invalidates only affected quarters. A premium also requires confirmation and an exact quarterly reference. No estimated or previous-quarter substitutions. Missing applicable tariffs, missing bands, required bases or points, or invalid dynamic settings make the dependent slot unavailable. A published zero and negative prices remain valid.
 4. Excluding VAT uses entered rates. Including VAT follows [tariff progression](2026-11-tariff-progression.md) using `daily_vat_rate` and the shared `gross_price`. In not_registered mode the entered prices are final. Registered mode grosses consumption and leaves exports at net. Inclusive mode applies `with_input_vat` to bearing tariffs and `percentage_base` to choose the net or gross grid base before applying the share. An invoice can use a different period-end rate.
 

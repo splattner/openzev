@@ -54,6 +54,7 @@ def model_validation_error(exc, *, serializer=None):
                 key: params[key]
                 for key in (
                     "name",
+                    "other",
                     "date",
                     "months",
                     "billing_mode",

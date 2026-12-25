@@ -3,6 +3,8 @@ import {
   applyPrefillToFormValues,
   convertedInternalPriceForMode,
   defaultFeasibilityFormValues,
+  feasibilityFormSchema,
+  hasNegativePrice,
   mapFormValuesToPayload,
   resolveAnnualProductionKwh,
   resolveInternalEnergyPriceChf,
@@ -202,6 +204,18 @@ describe('feasibility form mapping', () => {
       feed_in_price_chf_per_kwh: null,
       internal_energy_price_chf_per_kwh: '0.18000',
     }
+
+    it('blocks a negative local estimate until corrected and accepts a floored zero', () => {
+      const values = applyPrefillToFormValues(
+        { ...prefill, internal_energy_price_chf_per_kwh: '-0.10000' }, defaultFeasibilityFormValues,
+      )
+      expect(hasNegativePrice(values)).toBe(true)
+      expect(feasibilityFormSchema.safeParse(values).success).toBe(false)
+      const zero = { ...values, internal_energy_price_chf_per_kwh: '0.00000' }
+      expect(hasNegativePrice(zero)).toBe(false)
+      expect(feasibilityFormSchema.safeParse(zero).success).toBe(true)
+      expect(mapFormValuesToPayload(zero).internal_energy_price_chf_per_kwh).toBe('0.00000')
+    })
 
     it('switches to participant mode with one row per participant', () => {
       const result = applyPrefillToFormValues(prefill, defaultFeasibilityFormValues)

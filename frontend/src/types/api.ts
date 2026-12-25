@@ -1351,7 +1351,7 @@ export type TariffGap = TariffSeries['gaps'][number]
 /** How the ZEV treats VAT; it decides whether a progression has a gross value. */
 export type TariffProgressionVatMode = 'not_registered' | 'registered' | 'inclusive'
 export type TariffProgressionEnergyType = 'grid' | 'local' | 'feed_in'
-export type TariffProgressionIncompleteReason = 'dynamic_partial' | 'dynamic_no_data' | 'dynamic_base' | 'no_bands'
+export type TariffProgressionIncompleteReason = 'dynamic_partial' | 'dynamic_no_data' | 'dynamic_base' | 'no_bands' | 'fixed_share_unavailable'
 
 /** When a line applies: months, weekdays (0 = Monday) and windows (`from > to` wraps midnight). */
 export interface TariffProgressionRule {
@@ -1363,7 +1363,7 @@ export interface TariffProgressionRule {
 export interface TariffProgressionComponent {
     tariff_id: string
     name: string
-    billing_mode: 'energy' | 'percentage_of_energy'
+    billing_mode: 'energy' | 'percentage_of_energy' | 'fixed_share'
     /** Null for a dynamic tariff, which has no bands. */
     band_period_id: string | null
     net: string
@@ -1438,6 +1438,9 @@ export interface TariffProgression {
  * the source version's, which is what a pure validity shift wants.
  */
 export interface TariffVersionInput {
+    producer_share_percent?: string
+    include_feed_in_add_ons?: boolean
+    local_zero_floor?: boolean
     valid_from: string
     /** Set the BFE market price when switching a feed-in tariff to the premium. */
     dynamic_source?: string
@@ -1858,6 +1861,7 @@ export interface ReadinessStepDetailData {
     ranges?: Array<{ from: string; to: string }>
     more_ranges?: number
     price_issues?: Array<'tariff_missing' | 'dynamic_price_gap' | 'quarterly_rmp_missing' | 'bfe_publication_pending'
+        | 'fixed_share_feed_in_missing' | 'fixed_share_add_on_missing' | 'fixed_share_grid_missing' | 'fixed_share_local_overlap' | 'fixed_share_feed_in_overlap'
         | 'premium_reading_resolution' | 'premium_settlement_required'>
     premium_overlap?: { tariff_name: string; other_name: string; overlap_from: string }
     missing_feed_in_bands?: string

@@ -15,50 +15,57 @@ from allocation.windows import AssignmentWindows
 from metering.analytics import _participant_names
 
 
-def _build_savings_data(invoice, tr: dict) -> dict | None:
-    """Compute how much the participant saved by consuming local ZEV energy vs grid.
+def local_savings(invoices) -> dict[str, float] | None:
+    """Compare local purchases with their cost at the average grid rate.
 
-    Returns a dict with display-ready strings, or None if savings cannot be computed
-    (e.g. no local energy, no grid energy, or local rate >= grid rate).
+    Free and negatively priced local energy counts. Returns ``None`` without local and
+    grid purchases to compare, or when local energy was not cheaper.
     """
     from .models import InvoiceItem
 
-    local_kwh = float(invoice.total_local_kwh)
-    grid_kwh = float(invoice.total_grid_kwh)
-
+    local_kwh = float(sum(invoice.total_local_kwh for invoice in invoices))
+    grid_kwh = float(sum(invoice.total_grid_kwh for invoice in invoices))
     if local_kwh <= 0 or grid_kwh <= 0:
         return None
 
-    items = list(invoice.items.all())
-    local_items = [i for i in items if i.item_type == InvoiceItem.ItemType.LOCAL_ENERGY]
-    grid_items = [i for i in items if i.item_type == InvoiceItem.ItemType.GRID_ENERGY]
-
-    local_chf = sum(float(i.total_chf) for i in local_items)
-    grid_chf = sum(float(i.total_chf) for i in grid_items)
-
-    if local_chf <= 0 or grid_chf <= 0:
+    items = [item for invoice in invoices for item in invoice.items.all()]
+    purchases = [i for i in items if i.item_type == InvoiceItem.ItemType.LOCAL_ENERGY and not i.sold]
+    grid_chf = sum(float(i.total_chf) for i in items if i.item_type == InvoiceItem.ItemType.GRID_ENERGY)
+    if not purchases or grid_chf <= 0:
         return None
 
-    avg_local_rp = local_chf / local_kwh * 100
-    avg_grid_rp = grid_chf / grid_kwh * 100
+    local_chf = sum(float(i.total_chf) for i in purchases)
+    local_rp = local_chf / local_kwh * 100
+    grid_rp = grid_chf / grid_kwh * 100
+    if local_rp >= grid_rp:
+        return None
 
-    if avg_local_rp >= avg_grid_rp:
-        return None  # no savings (local tariff not cheaper than grid)
-
-    hypothetical_chf = local_kwh * avg_grid_rp / 100
-    saved_chf = hypothetical_chf - local_chf
-    savings_bar_pct = round(saved_chf / hypothetical_chf * 100, 1) if hypothetical_chf > 0 else 0
-    bar_pct = round(100 - savings_bar_pct, 1)
-
+    hypothetical_chf = local_kwh * grid_rp / 100
     return {
-        "local_kwh": f"{local_kwh:.2f}",
-        "local_chf": f"{local_chf:.2f}",
-        "local_rp": f"{avg_local_rp:.2f}",
-        "grid_rp": f"{avg_grid_rp:.2f}",
-        "saved_rp": f"{avg_grid_rp - avg_local_rp:.2f}",
-        "hypothetical_chf": f"{hypothetical_chf:.2f}",
-        "saved_chf": f"{saved_chf:.2f}",
-        "bar_pct": str(bar_pct),
+        "local_kwh": local_kwh,
+        "local_chf": local_chf,
+        "local_rp": local_rp,
+        "grid_rp": grid_rp,
+        "hypothetical_chf": hypothetical_chf,
+        "saved_chf": hypothetical_chf - local_chf,
+    }
+
+
+def format_savings(savings: dict[str, float]) -> dict[str, str]:
+    return {key: f"{value:.2f}" for key, value in savings.items()}
+
+
+def _build_savings_data(invoice, tr: dict) -> dict | None:
+    """Display-ready savings of one invoice, with the shares of the savings bar."""
+    savings = local_savings([invoice])
+    if savings is None:
+        return None
+    # A negative local price saves more than the grid cost. The bar stops at its full width.
+    savings_bar_pct = min(round(savings["saved_chf"] / savings["hypothetical_chf"] * 100, 1), 100.0)
+    return {
+        **format_savings(savings),
+        "saved_rp": f"{savings['grid_rp'] - savings['local_rp']:.2f}",
+        "bar_pct": str(round(100 - savings_bar_pct, 1)),
         "savings_bar_pct": str(savings_bar_pct),
     }
 

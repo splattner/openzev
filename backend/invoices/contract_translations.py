@@ -10,6 +10,12 @@ a size where the logic stays readable.
 
 CONTRACT_TRANSLATIONS: dict[str, dict] = {
     "de": {
+        "fixed_share_info": "Der lokale Preis wird für jedes Intervall mit dem vereinbarten Produzentenanteil berechnet. Bei umgekehrter Preisdifferenz oder einer Untergrenze von null kann er über dem Netzpreis liegen. Die Berechnung begrenzt ihn nicht. Massgebende Obergrenzen sind separat zu prüfen.",
+        "fixed_share_vat": {
+            "inclusive": "Der Netzpreis enthält die anfallende Vorsteuer.",
+            "registered": "Der Preis ist netto. Die MWST kommt auf der Rechnung hinzu.",
+            "not_registered": "Es wird keine MWST aufgeschlagen.",
+        },
         "contract_title": "Teilnahmevertrag vZEV",
         "parties_title": "Vertragsparteien",
         "participant_label": 'Teilnehmer am vZEV (nachfolgend «vZEV-Teilnehmer» genannt)',
@@ -390,6 +396,12 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         ),
     },
     "fr": {
+        "fixed_share_info": "Le prix local est calculé pour chaque intervalle avec la part du producteur convenue. Un écart inversé ou un plancher à zéro peut le porter au-dessus du prix du réseau. Le calcul n’applique aucun plafond. Les limites applicables doivent être vérifiées séparément.",
+        "fixed_share_vat": {
+            "inclusive": "Le prix du réseau inclut la TVA en amont applicable.",
+            "registered": "Le prix est hors TVA. La TVA est ajoutée sur la facture.",
+            "not_registered": "Aucune TVA n’est ajoutée.",
+        },
         "contract_title": "Contrat de participation vZEV",
         "parties_title": "Parties contractantes",
         "participant_label": "Participant au vZEV (ci-après «participant vZEV»)",
@@ -759,6 +771,12 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         ),
     },
     "it": {
+        "fixed_share_info": "Il prezzo locale è calcolato per ogni intervallo con la quota del produttore concordata. Una differenza invertita o un limite minimo di zero può portarlo sopra il prezzo di rete. Il calcolo non applica alcun tetto. I limiti applicabili vanno verificati separatamente.",
+        "fixed_share_vat": {
+            "inclusive": "Il prezzo di rete include l’IVA a monte applicabile.",
+            "registered": "Il prezzo è al netto dell’IVA, che viene aggiunta in fattura.",
+            "not_registered": "Non viene aggiunta alcuna IVA.",
+        },
         "contract_title": "Contratto di partecipazione ZEV virtuale",
         "parties_title": "Parti contraenti",
         "participant_label": "Partecipante al vZEV (di seguito «partecipante vZEV»)",
@@ -1127,6 +1145,12 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         ),
     },
     "en": {
+        "fixed_share_info": "The local price is calculated for each interval from the agreed producer share. A reversed price gap or a zero floor can put it above the grid price. The calculation applies no cap. Applicable limits must be checked separately.",
+        "fixed_share_vat": {
+            "inclusive": "The grid price includes applicable input VAT.",
+            "registered": "The rate excludes VAT. VAT is added on the invoice.",
+            "not_registered": "No VAT is added.",
+        },
         "contract_title": "vZEV Participation Agreement",
         "parties_title": "Contracting Parties",
         "participant_label": 'Participant in the vZEV (hereinafter "vZEV Participant")',

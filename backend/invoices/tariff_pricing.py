@@ -1,10 +1,12 @@
 """Tariff band rows and footnotes for printed documents."""
 
+from datetime import date
 from decimal import Decimal
 
 from tariffs.display_pricing import GridBaseSummary
 
 from .band_labels import band_description, band_recurrence
+from .dates import format_date_value
 
 
 def percentage_band_rows(tariff, grid_base: GridBaseSummary, band_tr: dict) -> list[dict]:
@@ -39,3 +41,62 @@ def grid_base_is_multiband(grid_tariffs) -> bool:
         not tariff.dynamic_source_id and len(list(tariff.periods.all())) > 1
         for tariff in grid_tariffs
     )
+
+
+_FIXED_SHARE = {
+    "de": {
+        "formula": "Produzentenanteil · Einspeisung + {share}% × (Netz − Einspeisung)",
+        "add_ons": "Einspeisung inkl. Zuschlägen",
+        "floor": "mindestens 0",
+        "invoice_average": "mengengewichtetes Mittel",
+        "daily_mean": "Tagesmittel am {date}",
+        "unavailable": "Tagesmittel nicht verfügbar",
+    },
+    "fr": {
+        "formula": "Part du producteur · injection + {share}% × (réseau − injection)",
+        "add_ons": "injection avec suppléments",
+        "floor": "minimum 0",
+        "invoice_average": "moyenne pondérée par les kWh",
+        "daily_mean": "Moyenne du {date}",
+        "unavailable": "Moyenne journalière indisponible",
+    },
+    "it": {
+        "formula": "Quota del produttore · immissione + {share}% × (rete − immissione)",
+        "add_ons": "immissione con supplementi",
+        "floor": "minimo 0",
+        "invoice_average": "media ponderata per kWh",
+        "daily_mean": "Media del {date}",
+        "unavailable": "Media giornaliera non disponibile",
+    },
+    "en": {
+        "formula": "Producer share · feed-in + {share}% × (grid − feed-in)",
+        "add_ons": "feed-in includes add-ons",
+        "floor": "minimum 0",
+        "invoice_average": "kWh-weighted average",
+        "daily_mean": "Daily mean on {date}",
+        "unavailable": "Daily mean unavailable",
+    },
+}
+
+
+def fixed_share_label(tariff, lang: str, *, invoice: bool = False) -> str:
+    text = _FIXED_SHARE.get(lang, _FIXED_SHARE["de"])
+    parts = [text["formula"].format(share=f"{tariff.producer_share_percent:.2f}")]
+    if tariff.include_feed_in_add_ons:
+        parts.append(text["add_ons"])
+    if tariff.local_zero_floor:
+        parts.append(text["floor"])
+    if invoice:
+        parts.append(text["invoice_average"])
+    return " · ".join(parts)
+
+
+def fixed_share_row(tariff, summary: dict, date_pattern: str) -> tuple[str, str, str | None]:
+    """The formula, a dated note and the daily mean in Rp./kWh, or ``None`` when it is unavailable."""
+    lang = tariff.zev.invoice_language
+    text = _FIXED_SHARE.get(lang, _FIXED_SHARE["de"])
+    label, price = fixed_share_label(tariff, lang), summary["price_chf_per_kwh"]
+    if price is None:
+        return label, text["unavailable"], None
+    day = format_date_value(date.fromisoformat(summary["reference_date"]), date_pattern)
+    return label, text["daily_mean"].format(date=day), f"{Decimal(price) * 100:.3f}"

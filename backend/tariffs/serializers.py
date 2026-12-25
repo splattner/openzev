@@ -153,6 +153,11 @@ class DynamicPriceSummarySerializer(serializers.Serializer):
     premium_chf_per_kwh = serializers.CharField(allow_null=True, help_text="Quarterly premium included in the average.")
 
 
+class FixedShareSummarySerializer(serializers.Serializer):
+    price_chf_per_kwh = serializers.CharField(allow_null=True)
+    reference_date = serializers.DateField()
+
+
 class PercentageBaseSummarySerializer(serializers.Serializer):
     price_chf_per_kwh = serializers.CharField(allow_null=True)
     dynamic_status = serializers.ChoiceField(choices=DYNAMIC_PRICE_COVERAGE, allow_null=True)
@@ -172,6 +177,7 @@ class TariffSerializer(TariffValidationMixin, serializers.ModelSerializer):
     periods = TariffPeriodSerializer(many=True, read_only=True)
     dynamic_price_summary = serializers.SerializerMethodField()
     percentage_base_summary = serializers.SerializerMethodField()
+    fixed_share_summary = serializers.SerializerMethodField()
     # A tariff may start without bands. Readiness flags missing coverage.
     initial_percentage = serializers.DecimalField(
         max_digits=5, decimal_places=2, min_value=0, write_only=True, required=False,
@@ -189,12 +195,13 @@ class TariffSerializer(TariffValidationMixin, serializers.ModelSerializer):
         if batch is not None:
             return batch
 
-        tariffs = [obj]
-        if obj.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY:
-            tariffs.extend(Tariff.objects.filter(
-                zev_id=obj.zev_id, billing_mode=BillingMode.ENERGY, energy_type=EnergyType.GRID,
-            ).prefetch_related("periods"))
-        return build_tariff_display_summaries(tariffs, as_of=timezone.localdate())
+        return build_tariff_display_summaries([obj], as_of=timezone.localdate(), partial=True)
+
+    @extend_schema_field(FixedShareSummarySerializer(allow_null=True))
+    def get_fixed_share_summary(self, obj):
+        if obj.billing_mode == BillingMode.FIXED_SHARE:
+            return self._display_summaries(obj).fixed_shares[obj.pk]
+        return None
 
     @extend_schema_field(PercentageBaseSummarySerializer(allow_null=True))
     def get_percentage_base_summary(self, obj):
@@ -332,6 +339,11 @@ class TariffSerializer(TariffValidationMixin, serializers.ModelSerializer):
             attrs["fixed_price_chf"] = None
             attrs["minimum_price_chf_per_kwh"] = None
 
+        elif billing_mode == BillingMode.FIXED_SHARE:
+            if self.initial_data.get("periods"):
+                raise serializers.ValidationError({"periods": error_detail(
+                    "Fixed share has no bands.", "bands_energy_only",
+                )})
         else:
             # Fixed-fee billing modes
             if fixed_price_chf in (None, ""):

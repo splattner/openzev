@@ -1,9 +1,10 @@
 import uuid
+from itertools import pairwise
 from datetime import date
 from decimal import Decimal
 from django.conf import settings
 from django.core.exceptions import ValidationError
-from django.core.validators import MinValueValidator
+from django.core.validators import MaxValueValidator, MinValueValidator
 from django.db import connection, models, transaction
 from django.db.models import Q
 from zev.models import Zev
@@ -91,6 +92,7 @@ class TariffCategory(models.TextChoices):
 class BillingMode(models.TextChoices):
     ENERGY = "energy", "By energy"
     PERCENTAGE_OF_ENERGY = "percentage_of_energy", "Percentage of energy tariffs"
+    FIXED_SHARE = "fixed_share", "Fixed producer share"
     MONTHLY_FEE = "monthly_fee", "Monthly fee"
     YEARLY_FEE = "yearly_fee", "Yearly fee"
     PER_METERING_POINT_MONTHLY_FEE = "per_metering_point_monthly_fee", "Per metering point monthly fee"
@@ -100,6 +102,9 @@ class BillingMode(models.TextChoices):
     # divided by the number of participants active in each billed month.
     SHARED_MONTHLY_FEE = "shared_monthly_fee", "Shared monthly fee (split across participants)"
     SHARED_YEARLY_FEE = "shared_yearly_fee", "Shared yearly fee (split across participants)"
+
+
+ENERGY_BILLING_MODES = (BillingMode.ENERGY, BillingMode.PERCENTAGE_OF_ENERGY, BillingMode.FIXED_SHARE)
 
 
 class PeriodType(models.TextChoices):
@@ -194,6 +199,13 @@ class Tariff(models.Model):
     billing_mode = models.CharField(max_length=40, choices=BillingMode.choices, default=BillingMode.ENERGY)
     energy_type = models.CharField(max_length=20, choices=EnergyType.choices, null=True, blank=True)
     fixed_price_chf = models.DecimalField(max_digits=10, decimal_places=2, null=True, blank=True)
+    producer_share_percent = models.DecimalField(
+        max_digits=5, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(0), MaxValueValidator(100)],
+        help_text="Producer share of the grid minus feed-in price gap, in percent.",
+    )
+    include_feed_in_add_ons = models.BooleanField(default=False)
+    local_zero_floor = models.BooleanField(default=False)
     split_key = models.CharField(max_length=10, choices=SplitKey.choices, default=SplitKey.EQUAL)
     valid_from = models.DateField()
     valid_to = models.DateField(null=True, blank=True)
@@ -259,6 +271,18 @@ class Tariff(models.Model):
         if self.billing_mode in {BillingMode.ENERGY, BillingMode.PERCENTAGE_OF_ENERGY} and not self.energy_type:
             errors["energy_type"] = model_error(
                 "Energy-based tariffs require an energy type.", "energy_type_required"
+            )
+
+        if self.billing_mode == BillingMode.FIXED_SHARE:
+            if self.category != TariffCategory.ENERGY or self.energy_type != EnergyType.LOCAL:
+                errors["billing_mode"] = model_error("Fixed share requires local energy.", "fixed_share_local_only")
+            if self.producer_share_percent is None:
+                errors["producer_share_percent"] = model_error("Enter the producer share.", "producer_share_required")
+            if self.fixed_price_chf is not None:
+                errors["fixed_price_chf"] = model_error("Remove the fixed price.", "fixed_share_price")
+        elif self.producer_share_percent is not None or self.include_feed_in_add_ons or self.local_zero_floor:
+            errors["billing_mode"] = model_error(
+                "The producer share, feed-in supplement option and zero floor require fixed share pricing.", "fixed_share_only",
             )
 
         if self.category == TariffCategory.OTHER:
@@ -327,7 +351,7 @@ class Tariff(models.Model):
         # one category — grid fees are Netznutzung *and* SDL, levies are the
         # Netzzuschlag *and* the cantonal charge — and the engine is built to
         # accumulate them into separate invoice lines. So overlapping windows
-        # are only rejected for tariffs sharing a *name*, which is the case that
+        # are only rejected here for tariffs sharing a *name*, which is the case that
         # is almost certainly a mistake: a new seasonal version created without
         # closing the previous one, which would double-bill every participant.
         if self.zev_id and self.name and self.valid_from:
@@ -365,8 +389,52 @@ class Tariff(models.Model):
         for field, message in self._base_feed_in_overlap_errors().items():
             errors.setdefault(field, message)
 
+        if not errors and self.zev_id and self.valid_from:
+            self._check_fixed_share_overlap()
         if errors:
             raise ValidationError(errors)
+
+    def is_grid_component(self):
+        return self.billing_mode == BillingMode.ENERGY and self.energy_type == EnergyType.GRID
+
+    def is_local_energy_base(self):
+        return (self.energy_type == EnergyType.LOCAL and self.category == TariffCategory.ENERGY
+                and self.billing_mode in ENERGY_BILLING_MODES)
+
+    def _check_fixed_share_overlap(self):
+        """Check the days this write affects. Feed-in bases may still overlap outside fixed share."""
+        if not (self.is_local_energy_base() or self.is_feed_in_base()):
+            return
+        others = active_during(
+            Tariff.objects.filter(zev_id=self.zev_id, billing_mode__in=ENERGY_BILLING_MODES)
+            .exclude(pk=self.pk), self.valid_from, self.valid_to or date.max,
+        ).order_by("valid_from", "name", "pk")
+        fixed = self.billing_mode == BillingMode.FIXED_SHARE
+        if self.is_local_energy_base():
+            local = others.filter(category=TariffCategory.ENERGY, energy_type=EnergyType.LOCAL)
+            conflict = (local if fixed else local.filter(billing_mode=BillingMode.FIXED_SHARE)).first()
+            if conflict:
+                raise ValidationError({"valid_from": model_error(
+                    f'End the overlapping local energy tariff "{conflict.name}" before using fixed share.',
+                    "fixed_share_local_overlap", name=conflict.name, date=max(self.valid_from, conflict.valid_from).isoformat(),
+                )})
+            if not fixed:
+                return
+        windows = [self] if fixed else list(others.filter(billing_mode=BillingMode.FIXED_SHARE))
+        if not windows:
+            return
+        bases = [t for t in others.filter(energy_type=EnergyType.FEED_IN) if t.is_feed_in_base()]
+        # Ordered by start inside one window: if any two overlap, an adjacent pair does too.
+        pairs = pairwise(bases) if fixed else ((self, other) for other in bases)
+        for first, second in pairs:
+            for window in windows:
+                start = max(first.valid_from, second.valid_from, window.valid_from)
+                if start <= min(t.valid_to or date.max for t in (first, second, window)):
+                    raise ValidationError({"valid_from": model_error(
+                        f'Fixed share needs one feed-in base. "{first.name}" and "{second.name}" overlap. '
+                        'Change their dates or mark eligible supplements as add-ons.',
+                        "fixed_share_feed_in_overlap", name=first.name, other=second.name, date=start.isoformat(),
+                    )})
 
     def _dynamic_source_errors(self) -> dict[str, ValidationError]:
         """Check that a fetched series can actually price this tariff.
@@ -470,6 +538,12 @@ class Tariff(models.Model):
             self.billing_mode in {BillingMode.ENERGY, BillingMode.PERCENTAGE_OF_ENERGY}
             and self.energy_type == EnergyType.FEED_IN
             and self.feed_in_role == FeedInRole.BASE
+        )
+
+    def is_feed_in_reference_for(self, local: "Tariff") -> bool:
+        """Eligible feed-in payment for this local tariff version, before date filtering."""
+        return self.is_feed_in_base() or (
+            local.include_feed_in_add_ons and self._is_feed_in_energy() and self.feed_in_role == FeedInRole.ADD_ON
         )
 
     def _feed_in_role_errors(self) -> dict[str, ValidationError]:
@@ -622,6 +696,8 @@ class TariffPeriod(models.Model):
 
         if self.tariff_id:
             billing_mode = self.tariff.billing_mode
+            if billing_mode == BillingMode.FIXED_SHARE:
+                raise ValidationError({"tariff": model_error("Fixed share has no bands.", "bands_energy_only")})
             if billing_mode == BillingMode.ENERGY:
                 errors = {}
                 if self.price_chf_per_kwh is None:

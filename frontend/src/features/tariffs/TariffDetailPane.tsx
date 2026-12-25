@@ -463,6 +463,9 @@ export function TariffDetailPane({
                     </div>
                 )}
 
+                {series.billing_mode === 'fixed_share' && (
+                    <p className="muted">{t('pages.tariffs.form.shareHint')} {t('pages.tariffs.form.shareBounds')}</p>
+                )}
                 {inForceAndNext.map(versionCard)}
 
                 {pastVersions.length > 0 && (

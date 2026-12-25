@@ -8,6 +8,7 @@ same category with two different words.
 
 TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
     "de": {
+        "fixed_share_vat": "Beim festen Produzentenanteil enthält der Netzpreis im Tagesmittel bereits die anfallende Vorsteuer. Die Netzkomponenten sind netto ausgewiesen.",
         "document_label": "Tarifübersicht",
         "all_versions": "Alle Versionen",
         "vat_label": "MWST",
@@ -69,6 +70,7 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         ),
         "billing_modes": {
             "energy": "Nach Energie",
+            "fixed_share": "Lokale Energie",
             "percentage_of_energy": "Prozentsatz der Energietarife",
             "monthly_fee": "Monatliche Gebühr",
             "yearly_fee": "Jahresgebühr",
@@ -79,6 +81,7 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         },
     },
     "fr": {
+        "fixed_share_vat": "Pour la part fixe du producteur, le prix du réseau utilisé dans la moyenne journalière inclut déjà la TVA en amont applicable. Les composantes du réseau sont indiquées hors TVA.",
         "document_label": "Aperçu des tarifs",
         "all_versions": "Toutes les versions",
         "vat_label": "TVA",
@@ -143,6 +146,7 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         ),
         "billing_modes": {
             "energy": "Selon l'énergie",
+            "fixed_share": "Énergie locale",
             "percentage_of_energy": "Pourcentage des tarifs d'énergie",
             "monthly_fee": "Redevance mensuelle",
             "yearly_fee": "Redevance annuelle",
@@ -153,6 +157,7 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         },
     },
     "it": {
+        "fixed_share_vat": "Per la quota fissa del produttore, il prezzo di rete usato nella media giornaliera include già l’IVA a monte applicabile. Le componenti di rete sono indicate al netto dell’IVA.",
         "document_label": "Panoramica tariffe",
         "all_versions": "Tutte le versioni",
         "vat_label": "IVA",
@@ -217,6 +222,7 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         ),
         "billing_modes": {
             "energy": "Per energia",
+            "fixed_share": "Energia locale",
             "percentage_of_energy": "Percentuale delle tariffe energetiche",
             "monthly_fee": "Tariffa mensile",
             "yearly_fee": "Tariffa annuale",
@@ -227,6 +233,7 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         },
     },
     "en": {
+        "fixed_share_vat": "Fixed-share daily means already include applicable input VAT in the grid price. Grid components are shown net.",
         "document_label": "Tariff overview",
         "all_versions": "All versions",
         "vat_label": "VAT",
@@ -289,6 +296,7 @@ TARIFF_OVERVIEW_TRANSLATIONS: dict[str, dict] = {
         ),
         "billing_modes": {
             "energy": "By energy",
+            "fixed_share": "Local energy",
             "percentage_of_energy": "Percentage of energy tariffs",
             "monthly_fee": "Monthly fee",
             "yearly_fee": "Yearly fee",

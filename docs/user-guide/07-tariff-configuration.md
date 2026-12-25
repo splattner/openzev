@@ -18,7 +18,7 @@ Each tariff has:
 - a **Category** — `Energy`, `Grid Fees`, `Levies` or `Metering Tariff`
   (groups the lines on the invoice)
 - a **Billing mode** — per kWh (*By energy*), a *Percentage of energy
-  tariffs*, or a fixed fee (monthly, yearly, per metering point, or shared
+  tariffs*, a *fixed producer share* for local energy, or a fixed fee (monthly, yearly, per metering point, or shared
   across the community)
 - for per-kWh tariffs, an **Energy type** — which energy it prices:
   - **Local** — energy supplied within the community (solar)
@@ -135,13 +135,13 @@ and the selection as they were.
    > version** rather than editing or creating a second tariff — see
    > [Tariff Versions](#tariff-versions).
 
-4. Configure pricing: the fixed amount for a fee, the **initial percentage**
+4. Configure the [fixed producer share](#fixed-producer-share), the fixed amount for a fee, the **initial percentage**
    for a percentage tariff (the tariff starts with one flat band at that
    percentage — you can split it into time-of-use bands afterwards, see
    [Percentage of Energy Tariff](#percentage-of-energy-tariff)), or — for a
    per-kWh tariff — a [dynamic price source](#dynamic-tariffs) if it has one
 
-5. For a per-kWh tariff without a dynamic source, add its **Price bands** right in
+5. For a **By energy** tariff without a dynamic source, add its **Price bands** right in
    the form: **Add price band**, enter price, times, weekdays and months, then
    **Keep price band**. You can edit or remove a band before saving, and the form
    warns about hours without a band while you build the list (see
@@ -372,7 +372,8 @@ generation checks the price for each reading.
 openZEV checks the unrounded energy shares before it queues a batch.
 Even when total production matches consumption, a participant can have
 a small grid share that needs a price but rounds to zero on the invoice.
-A missing feed-in price blocks billing only if a participant exports energy.
+A missing feed-in price blocks billing for exports. Fixed-share pricing also
+requires the feed-in base whenever local energy is shared, even without exports.
 
 ### Feed-in at the BFE reference market price
 
@@ -647,6 +648,36 @@ Local Energy Tariff "Summer Local"
 ├─ HT (06:00–22:00): CHF 0.10/kWh
 ├─ NT (22:00–06:00): CHF 0.05/kWh
 ```
+
+### Fixed producer share
+
+A fixed share splits the difference between the grid price and the feed-in price
+in every interval with shared energy. With grid at 27.6 Rp/kWh and feed-in at
+8 Rp/kWh, a **50%** share gives 8 + 9.8 = **17.8 Rp/kWh**. Zero percent is the
+feed-in price, 100% the grid price.
+
+1. Keep one feed-in tariff as the base. Mark separate payments such as HKN as
+   **Add-on** and end any other overlapping feed-in base.
+2. End the previous local energy tariff the day before the switch. Then create a
+   **New Tariff** under **Energy**, choose **Fixed producer share** and enter the
+   producer’s share, with up to two decimal places.
+3. Turn on **Include feed-in add-ons in the reference price** if the producer
+   gives up those payments by selling locally. A 2 Rp/kWh HKN payment then raises
+   the local price in the example to **18.8 Rp/kWh**. Every active add-on counts and
+   needs a price. Payments for exported energy do not change.
+4. Leave **Floor the local price at zero** off to allow negative prices.
+
+To change these settings later, use **Schedule price change**.
+
+The grid price includes direct per-kWh grid fees and levies, and input VAT if your
+ZEV bills with VAT included. If feed-in costs more than grid energy, or the floor
+applies, local energy can cost more than grid energy. OpenZEV applies no cap,
+so check the limits that apply to your community.
+
+The tariff list shows the average for the day named, and only if the whole day has
+prices. Invoices use the kWh of each interval. Check **Overview** for missing
+prices: both inputs are required even if nothing is exported, and quarterly BFE
+prices can delay a monthly bill until after quarter-end.
 
 ### Grid Energy Tariff
 

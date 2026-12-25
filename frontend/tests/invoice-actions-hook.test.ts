@@ -214,6 +214,7 @@ describe('useInvoiceActions hook', () => {
     ['dynamic_reading_price_change', 'dynamicReadingPriceChange'],
     ['dynamic_reading_interval_invalid', 'dynamicReadingOutsideWindow'],
     ['dynamic_price_overlap', 'dynamicPriceOverlap'],
+    ['fixed_share_grid_missing', 'fixedShareProblem'],
   ])(
     'shows structured %s failures for single and bulk generation', (code, message) => {
       const { Harness, getResult } = createHarness()
@@ -229,6 +230,7 @@ describe('useInvoiceActions hook', () => {
         dynamic_reading_price_change: { reading_at: '2026-05-01T00:00:00Z', price_changed_at: '2026-05-01T00:15:00Z' },
         dynamic_reading_interval_invalid: { reading_at: '2026-05-01T00:00:00Z', reason: 'outside_billing_window' },
         dynamic_price_overlap: { overlap_at: '2026-05-01T00:15:00Z' },
+        fixed_share_grid_missing: { missing_at: '2026-05-01T00:15:00Z' },
       }
       const error = { isAxiosError: true, response: { data: { code, tariff_name: 'Grid', ...fields[code] } } }
       for (const mutation of [getResult()!.generateMutation, getResult()!.generateAllMutation]) {

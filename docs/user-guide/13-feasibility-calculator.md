@@ -64,6 +64,12 @@ Select a ZEV you can view under **Prefill from a real ZEV** and click **Load**. 
 - **Self-consumption rate** — the calculator confirms the rate when it can derive it from readings.
 - **Tariffs** — from the ZEV's currently active tariffs: retail as the full all-in price (energy + grid fees + levies, including percentage-based levies), the feed-in tariff, and the internal price (including local prices configured as a percentage of the grid price).
 
+For fixed-share pricing, the internal price is today’s time average when
+the full day is available. Check the date and price before using it as an
+annual estimate. If a price is negative, the calculator hides the previous
+results. Enter a non-negative planning value to continue. This does not
+change your tariff or invoices.
+
 Anything it cannot determine keeps the calculator's own default, so you can fill it in yourself.
 
 ## Reading the results

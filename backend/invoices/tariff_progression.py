@@ -23,10 +23,11 @@ from django.utils import timezone
 from accounts.models import VatRate
 from allocation.validity import period_start_dt, period_window, wall_clock
 from tariffs.dynamic.models import DynamicPricePoint
-from tariffs.models import BillingMode, EnergyType, TariffCategory
+from tariffs.dynamic.pricing import load_display_series
+from tariffs.models import ENERGY_BILLING_MODES, BillingMode, EnergyType, TariffCategory
+from tariffs.price_feed.prices import published_series, resolved_slots, slot_pricer
 from tariffs.periods import resolve_band
 from tariffs.pricing import (
-    DynamicSeries,
     daily_vat_rate,
     floored,
     gross_price,
@@ -58,8 +59,6 @@ _HUNDRED = Decimal("100")
 #: A non-leap year in which every month holds every weekday at least four times,
 #: so each (month, weekday) pair has a real date to resolve bands on.
 _REFERENCE_YEAR = 2025
-
-_ENERGY_MODES = frozenset({BillingMode.ENERGY, BillingMode.PERCENTAGE_OF_ENERGY})
 
 #: Fixed-fee billing modes: (unit, scope). ``community`` fees are what the whole
 #: community pays, divided between participants by ``split_key``.
@@ -218,14 +217,14 @@ class _DynamicMeans:
     price as missing while that quarter's reference price is.
     """
 
-    def __init__(self, tariffs, bounds, cells):
+    def __init__(self, tariffs, bounds, cells, shared_sources):
         self._cells = cells
         self._bounds = bounds
         self._stats: dict[tuple, dict[int, list]] = defaultdict(dict)
         self._expected: dict[int, dict[int, int]] = {}
-        self._load(tariffs)
+        self._load(tariffs, shared_sources)
 
-    def _load(self, tariffs) -> None:
+    def _load(self, tariffs, shared_sources) -> None:
         if not tariffs or not self._bounds:
             return
         starts = [start for start, _end in self._bounds]
@@ -238,10 +237,9 @@ class _DynamicMeans:
             ]))
         first_day, last_day = starts[0], self._bounds[-1][1]
         window_start, window_end = period_window(first_day, last_day)
-        reference_series = {
-            source_id: DynamicSeries.load(source_id, start=window_start, end=window_end)
-            for source_id in {t.rmp_source_id for t in tariffs if is_statutory_premium(t)}
-        }
+        reference_series = load_display_series({
+            t.rmp_source_id: [(window_start, window_end)] for t in tariffs if is_statutory_premium(t)
+        })
         premiums: dict[tuple, Decimal | None] = {}
 
         def rate(tariff, price: Decimal, day: date) -> Decimal | None:
@@ -261,9 +259,12 @@ class _DynamicMeans:
         for source_id, priced in by_source.items():
             # By overlap, not by start: a quarterly price began before the range it still covers.
             # One query per source, so no row carries (and parses) the source's UUID.
-            rows = DynamicPricePoint.objects.filter(
-                source_id=source_id, valid_from__lt=window_end, valid_to__gt=window_start,
-            ).values_list("valid_from", "valid_to", "price_chf_per_kwh").iterator(chunk_size=5000)
+            if source_id in shared_sources:
+                rows = shared_sources[source_id].points
+            else:
+                rows = DynamicPricePoint.objects.filter(
+                    source_id=source_id, valid_from__lt=window_end, valid_to__gt=window_start,
+                ).values_list("valid_from", "valid_to", "price_chf_per_kwh").iterator(chunk_size=5000)
             for valid_from, valid_to, price in rows:
                 begin = wall_clock(valid_from).replace(tzinfo=None)
                 finish = wall_clock(valid_to).replace(tzinfo=None)
@@ -372,8 +373,9 @@ def _default_range(typed, today: date) -> tuple[date, date]:
         return today, today
     start = min(tariff.valid_from for tariff in typed)
     # An open-ended version is drawn up to today, as the single-tariff chart does.
+    # 9999-12-31 is the usual placeholder for "no end".
     end = max(
-        tariff.valid_to if tariff.valid_to is not None else max(today, tariff.valid_from)
+        max(today, tariff.valid_from) if tariff.valid_to in (None, date.max) else tariff.valid_to
         for tariff in typed
     )
     return start, max(start, end)
@@ -426,10 +428,10 @@ def build_progression(
             periods_cache[tariff.pk] = list(tariff.periods.all())
         return periods_cache[tariff.pk]
 
-    typed = [t for t in tariffs if t.billing_mode in _ENERGY_MODES and t.energy_type == energy_type]
+    typed = [t for t in tariffs if t.billing_mode in ENERGY_BILLING_MODES and t.energy_type == energy_type]
     displayed = [t for t in typed if not t.dynamic_source_id]
     dynamic_typed = [t for t in typed if t.dynamic_source_id]
-    grid = [t for t in tariffs if t.billing_mode == BillingMode.ENERGY and t.energy_type == EnergyType.GRID]
+    grid = [t for t in tariffs if t.is_grid_component()]
     grid_static = [t for t in grid if not t.dynamic_source_id]
     grid_dynamic = [t for t in grid if t.dynamic_source_id]
 
@@ -440,7 +442,16 @@ def build_progression(
     def overlaps_range(tariff) -> bool:
         return is_active_during(tariff, range_from, range_to)
 
-    expected = {t.category for t in displayed if periods_of(t) and overlaps_range(t)}
+    fixed = [t for t in displayed if t.billing_mode == BillingMode.FIXED_SHARE and overlaps_range(t)]
+    dependencies = [
+        t for t in tariffs if any(
+            (t.is_grid_component() or t.is_feed_in_reference_for(f))
+            and is_active_during(t, max(f.valid_from, range_from), min(f.valid_to or range_to, range_to))
+            for f in fixed
+        )
+    ]
+    fetched = [t for t in dependencies if t.dynamic_source_id]
+    expected = {t.category for t in displayed if (periods_of(t) or t in fixed) and overlaps_range(t)}
     expected |= {t.category for t in dynamic_typed if overlaps_range(t)}
     expected_categories = [c for c in _CATEGORY_ORDER if c in expected]
     # A category is only *missing* inside its own span, like a gap between the
@@ -454,21 +465,21 @@ def build_progression(
         )
 
     has_percentage = any(t.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY for t in displayed)
-    shaping_pool = displayed + ([t for t in grid_static if t not in displayed] if has_percentage else [])
-    cells = _Cells(shaping_pool, periods_of)
+    shaping_pool = displayed + dependencies + (grid_static if has_percentage else [])
+    cells = _Cells(dict.fromkeys(shaping_pool), periods_of)
     # Dynamic tariffs that price this view: its own, and the grid base of a percentage tariff.
     dynamic_pool = dynamic_typed + [g for g in (grid_dynamic if has_percentage else []) if g not in dynamic_typed]
 
     # Breakpoints: wherever a tariff that matters starts or stops, or the VAT rate changes.
     boundaries = {range_from}
-    for tariff in typed + (grid if has_percentage else []):
+    for tariff in typed + dependencies + (grid if has_percentage else []):
         boundaries.add(tariff.valid_from)
-        if tariff.valid_to is not None:
+        if tariff.valid_to is not None and tariff.valid_to < range_to:
             boundaries.add(tariff.valid_to + timedelta(days=1))
     if with_vat:
         boundaries |= _vat_boundaries(rates)
     # A fetched series is averaged per calendar month while it is in force.
-    for tariff in dynamic_pool:
+    for tariff in dynamic_pool + fetched:
         first = max(range_from, tariff.valid_from)
         last = min(range_to, tariff.valid_to) if tariff.valid_to else range_to
         boundaries.update(_month_starts(first, last))
@@ -478,13 +489,22 @@ def build_progression(
         (start, starts[position + 1] - timedelta(days=1) if position + 1 < len(starts) else range_to)
         for position, start in enumerate(starts)
     ]
-    dynamic = _DynamicMeans(dynamic_pool, bounds, cells)
+    # A percentage tariff and a fixed share can reference the same grid history.
+    # Keep the existing streaming path for sources needed by only the ordinary chart.
+    shared_sources = {}
+    series = {}
+    if fetched:
+        start, end = period_window(range_from, range_to)
+        shared = {t.dynamic_source_id for t in fetched} & {t.dynamic_source_id for t in dynamic_pool}
+        shared_sources = load_display_series({pk: [(start, end)] for pk in shared})
+        series = published_series(fetched, start, end, rows_by_source=shared_sources)
+    dynamic = _DynamicMeans(dynamic_pool, bounds, cells, shared_sources)
 
     intervals = [
         _interval(
             position, start, end, vat_mode=vat_mode, rates=rates, cells=cells, periods_of=periods_of,
             displayed=displayed, dynamic_typed=dynamic_typed, grid_static=grid_static,
-            grid_dynamic=grid_dynamic, dynamic=dynamic, spans=spans,
+            grid_dynamic=grid_dynamic, dynamic=dynamic, spans=spans, dependencies=dependencies, series=series,
         )
         for position, (start, end) in enumerate(bounds)
     ]
@@ -508,7 +528,7 @@ def build_progression(
 
 
 def _interval(position, start, end, *, vat_mode, rates, cells, periods_of, displayed, dynamic_typed,
-              grid_static, grid_dynamic, dynamic, spans) -> dict:
+              grid_static, grid_dynamic, dynamic, spans, dependencies, series) -> dict:
     with_vat = vat_mode != VatMode.NOT_REGISTERED
     rate = daily_vat_rate(rates, start) if with_vat else Decimal("0")
 
@@ -525,19 +545,32 @@ def _interval(position, start, end, *, vat_mode, rates, cells, periods_of, displ
         if c in spans and c not in present and spans[c][0] < start and end < spans[c][1]
     ]
 
-    shaping = list({t.pk: t for t in [*energy, *percentage, *base]}.values())
+    fixed = next((t for t in active if t.billing_mode == BillingMode.FIXED_SHARE), None)
+    inputs = [
+        t for t in dependencies if is_active(t, start) and (t.is_grid_component() or t.is_feed_in_reference_for(fixed))
+    ] if fixed else []
+    static_inputs = [t for t in inputs if not t.dynamic_source_id and periods_of(t)]
+    shaping = list({t.pk: t for t in [*energy, *percentage, *base, *static_inputs]}.values())
     flags: dict = {}
     base_blocked: set = set()
     slots = []
-    if energy or percentage or active_dynamic:
+    if energy or percentage or active_dynamic or fixed:
         groups: dict[tuple, list[int]] = defaultdict(list)
         for index in range(len(cells.cells)):
             groups[tuple(cells.band(t, index).pk for t in shaping)].append(index)
         if len(groups) > MAX_SLOTS_PER_INTERVAL:
             raise TooManyBands(f"{len(groups)} bands between {start} and {end}")
-        for indices in groups.values():
+        fixed_prices = {}
+        if fixed:
+            inputs += [t for t in active + active_dynamic if t.is_local_energy_base()]
+            fixed_prices = _fixed_share_means(fixed, inputs, groups, cells, start, end, vat_mode, rates, series)
+            if not fixed_prices:
+                flags[fixed.pk] = "fixed_share_unavailable"
+        for key, indices in groups.items():
+            if fixed and key not in fixed_prices:
+                continue
             slots.append(_slot(
-                indices, cells=cells, shaping=shaping, energy=energy, percentage=percentage,
+                indices, derived=fixed_prices.get(key), cells=cells, shaping=shaping, energy=energy, percentage=percentage,
                 base=base, dynamic_energy=active_dynamic, base_dynamic=base_dynamic,
                 dynamic=dynamic, position=position, flags=flags, base_blocked=base_blocked,
                 vat_mode=vat_mode, rate=rate,
@@ -548,11 +581,11 @@ def _interval(position, start, end, *, vat_mode, rates, cells, periods_of, displ
 
     incomplete = [
         {"tariff_id": str(t.pk), "name": t.name, "reason": flags[t.pk]}
-        for t in {t.pk: t for t in [*active_dynamic, *base_dynamic]}.values() if t.pk in flags
+        for t in {t.pk: t for t in [*active_dynamic, *base_dynamic, *active]}.values() if t.pk in flags
     ]
     incomplete += [
         {"tariff_id": str(t.pk), "name": t.name, "reason": "no_bands"}
-        for t in active if not periods_of(t)
+        for t in active if not periods_of(t) and t.billing_mode != BillingMode.FIXED_SHARE
     ]
     incomplete += [
         {"tariff_id": str(t.pk), "name": t.name, "reason": "dynamic_base"}
@@ -569,7 +602,47 @@ def _interval(position, start, end, *, vat_mode, rates, cells, periods_of, displ
     }
 
 
-def _slot(indices, *, cells, shaping, energy, percentage, base, dynamic_energy, base_dynamic,
+def _fixed_share_means(fixed, inputs, groups, cells, start, end, vat_mode, rates, series):
+    """Interpolate and floor before averaging. Withhold the interval on any gap."""
+    if not any(t.dynamic_source_id for t in inputs):
+        # A static band's price is constant throughout its group. Resolve one
+        # representative wall time, including for seasonal and weekend bands.
+        result = {}
+        price_at_slot = slot_pricer(
+            inputs, EnergyType.LOCAL, {}, vat_mode, daily_vat_rate(rates, start), set(),
+        )
+        for key, indices in groups.items():
+            month, weekday, part = cells.cells[indices[0]]
+            prices = price_at_slot(datetime.combine(_REFERENCE_DATES[month, weekday], cells.starts[part]))
+            if prices is None:
+                return {}
+            net, billed = prices
+            result[key] = _Component(fixed, None, net, billed if vat_mode != VatMode.NOT_REGISTERED else None)
+        return result
+
+    by_cell = {index: key for key, indices in groups.items() for index in indices}
+    totals = defaultdict(lambda: [Decimal(0), Decimal(0), 0])
+    for begin, finish, prices in resolved_slots(
+        inputs, EnergyType.LOCAL, vat_mode, rates, *period_window(start, end),
+        split_at=cells.starts, series=series,
+    ):
+        if prices is None:
+            return {}
+        local = wall_clock(begin)
+        cell = cells.index(local.month, local.weekday(), cells.part_of(local.time()))
+        seconds = int((finish - begin).total_seconds())
+        entry = totals[by_cell[cell]]
+        entry[0] += prices[0] * seconds
+        entry[1] += prices[1] * seconds
+        entry[2] += seconds
+    result = {}
+    for key, (net, billed, seconds) in totals.items():
+        gross = billed / seconds if vat_mode != VatMode.NOT_REGISTERED else None
+        result[key] = _Component(fixed, None, net / seconds, gross, None, _ONE)
+    return result
+
+
+def _slot(indices, *, derived, cells, shaping, energy, percentage, base, dynamic_energy, base_dynamic,
           dynamic, position, flags, base_blocked, vat_mode, rate) -> dict:
     first = indices[0]
     bands = {t.pk: cells.band(t, first) for t in shaping}
@@ -600,7 +673,7 @@ def _slot(indices, *, cells, shaping, energy, percentage, base, dynamic_energy, 
             if gross_base is not None:
                 gross_base += with_input_vat(grid_tariff, mean, rate)
 
-    components = []
+    components = [derived] if derived else []
     for tariff in energy:
         net = _d(bands[tariff.pk].price_chf_per_kwh)
         components.append(_Component(tariff, bands[tariff.pk], net, gross_price(vat_mode, tariff, net, rate)))

@@ -2,6 +2,10 @@
 
 openZEV supplies current and forecast electricity prices to external tools. Each token reads prices for **one community**. It cannot read meters or change settings.
 
+For a [fixed producer share](07-tariff-configuration.md#fixed-producer-share),
+`component=local` needs the grid price, the base feed-in price and any add-ons the
+tariff includes. An unpublished quarter can leave the local forecast empty.
+
 ## Connect a device
 
 1. Ask an administrator to enable **price_feed_enabled** under **Platform → Settings → Functions**. This lets members of **every enabled community** issue tokens.
