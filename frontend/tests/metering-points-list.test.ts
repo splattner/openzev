@@ -196,19 +196,19 @@ describe('MeteringPointsList', () => {
         expect(holder(0).querySelector('.button-outline')).toBeNull()
         expect(holder(1).querySelector('.button-outline')).not.toBeNull()
         expect(holder(2).textContent).toContain('Anna Consumer')
-        expect(holder(2).textContent).toContain('+1')
+        expect(holder(2).textContent).toContain('Ben Consumer')
     })
 
-    it('names building tables and exposes all column headers and detail spans', () => {
+    it('names building tables and aligns each holder and validity period under two headers', () => {
         const view = render({ points })
         const table = view.querySelector('table')!
         const heading = view.querySelector('h2')!
         expect(table.getAttribute('aria-labelledby')).toBe(heading.id)
-        expect(Array.from(table.querySelectorAll('th')).map((cell) => cell.getAttribute('scope'))).toEqual(['col', 'col', 'col', 'col'])
+        expect(table.querySelectorAll('th[scope="col"]')).toHaveLength(7)
         expect(table.querySelector('thead')!.getAttribute('aria-hidden')).toBeNull()
-        expect(table.querySelector('.metering-point-row')!.children).toHaveLength(4)
-        act(() => table.querySelector<HTMLButtonElement>('.metering-point-expand')!.click())
-        expect(table.querySelector('.metering-point-detail')!.getAttribute('colspan')).toBe('4')
+        expect(table.querySelector('.metering-point-row')!.children).toHaveLength(6)
+        expect(table.querySelector('.metering-point-holder')!.getAttribute('colspan')).toBe('2')
+        expect(table.querySelector('.metering-holder-validity')!.textContent).toContain('pages.meteringPoints.since')
     })
 
     it('keeps IDs and holders as text and places the named building-edit icon before Add', () => {
@@ -229,39 +229,24 @@ describe('MeteringPointsList', () => {
         expect(add.textContent).toBe('pages.meteringPoints.buildings.addMeteringPoint')
         act(() => add.click())
         expect(addPoint).toHaveBeenCalledWith(expect.objectContaining({ id: 'b1' }))
-        expect(view.querySelector('.metering-point-detail')).toBeNull()
+        expect(view.querySelector('.detail-pane')).toBeNull()
     })
 
-    it('keeps the row quiet: no Active badge, and the details are closed', () => {
+    it('leaves one static row per meter with no disclosure or checkboxes', () => {
         const view = render({ points })
-        expect(view.querySelector('.badge-success')).toBeNull()
-        expect(view.querySelector('.metering-point-detail')).toBeNull()
+        expect(view.querySelector('.badge-success, input[type="checkbox"], .disclosure-toggle')).toBeNull()
+        act(() => view.querySelector<HTMLElement>('.metering-point-subtitle')!.click())
+        expect(view.querySelectorAll('tbody tr')).toHaveLength(points.length)
+        expect(view.querySelector('.detail-pane')).toBeNull()
     })
 
-    it('opens a row in place with its participants and measurement, and closes it again', () => {
-        const view = render({ points })
-        const toggle = view.querySelector<HTMLButtonElement>('.metering-point-expand')!
-        expect(toggle.getAttribute('aria-expanded')).toBe('false')
-        act(() => toggle.click())
-        expect(toggle.getAttribute('aria-expanded')).toBe('true')
-        const detail = view.querySelector('.metering-point-detail')!
-        expect(detail.textContent).toContain('pages.meteringPoints.detail.participants')
-        expect(detail.textContent).toContain('pages.meteringPoints.detail.measurement')
-        expect(detail.textContent).not.toContain('pages.meteringPoints.detail.location')
-        expect(detail.textContent).toContain('Anna Consumer')
-        act(() => toggle.click())
-        expect(view.querySelector('.metering-point-detail')).toBeNull()
-    })
-
-    it('opens a row when its blank area is clicked, but not when a control in it is', () => {
-        const view = render({ points })
-        const row = view.querySelector<HTMLElement>('.metering-point-row')!
-        act(() => row.querySelector<HTMLElement>('.metering-point-subtitle')!.click())
-        expect(view.querySelector('.metering-point-detail')).not.toBeNull()
-        act(() => row.querySelector<HTMLElement>('.metering-point-subtitle')!.click())
-        expect(view.querySelector('.metering-point-detail')).toBeNull()
-        act(() => row.querySelector<HTMLElement>('a')!.click())
-        expect(view.querySelector('.metering-point-detail')).toBeNull()
+    it.each(['2026-09-01T10:00:00Z', null])('shows both reading columns, quality and count inline with first reading %s', first => {
+        const view = render({ points: [point('m1', { first_reading_at: first })], groups: null })
+        const row = view.querySelector('tbody')!
+        expect(row.querySelector('.metering-point-last time')?.getAttribute('datetime')).toBe('2026-10-01T10:00:00Z')
+        expect(row.querySelector('.metering-point-first time')?.getAttribute('datetime') ?? null).toBe(first)
+        expect(row.querySelector('.metering-point-quality a')?.getAttribute('href')).toBe('/metering-data?metering_point=m1&tab=quality')
+        expect(row.querySelector('.metering-point-quality .muted')?.textContent).toBe('pages.meteringPoints.readings:10')
     })
 
     it('shows a holder who has not started yet with an Upcoming badge, and no Assign button', () => {
@@ -272,20 +257,39 @@ describe('MeteringPointsList', () => {
         const holder = view.querySelectorAll('.metering-point-card')[1].querySelector('.metering-point-holder')!
         expect(holder.textContent).toContain('Ben Consumer')
         expect(holder.textContent).toContain('pages.meteringPoints.assignmentState.upcoming')
-        expect(holder.querySelector('button')).toBeNull()
+        expect(holder.querySelector('.button-outline')).toBeNull()
+        expect(holder.querySelectorAll('.metering-assignment-actions button')).toHaveLength(2)
     })
 
-    it('counts the assignments that ended behind the current holder', () => {
+    it('shows one previous holder and its own edit and remove menu inline', async () => {
+        const edit = vi.fn()
+        const confirm = vi.fn()
+        const remove = vi.fn()
+        const past = assignment('a5', 'm1', 'p2', { valid_from: '2019-01-01', valid_to: '2019-12-31', allocation_mode: 'community' })
         const view = render({
-            points,
-            assignmentsByMeteringPoint: new Map([['m1', [
-                assignment('a1', 'm1', 'p1'),
-                assignment('a5', 'm1', 'p2', { valid_from: '2019-01-01', valid_to: '2020-12-31' }),
-            ]]]),
+            points: [point('m1')], groups: null, onOpenEditAssignment: edit, confirm, onDeleteAssignment: remove,
+            assignmentsByMeteringPoint: new Map([['m1', [past, assignment('a1', 'm1', 'p1')]]]),
         })
-        const holder = view.querySelectorAll('.metering-point-card')[0].querySelector('.metering-point-holder')!
-        expect(holder.textContent).toContain('Anna Consumer')
-        expect(holder.textContent).toContain('pages.meteringPoints.earlierAssignments:1')
+        const holder = view.querySelector('.metering-point-holder')!
+        expect(holder.querySelector('.metering-holder-name')!.textContent).toBe('Anna Consumer')
+        expect(holder.querySelector('.metering-history-link')).toBeNull()
+        const previous = holder.querySelector('.metering-previous')!
+        expect(previous.textContent).toContain('Ben Consumer')
+        expect(previous.textContent).toContain('pages.meteringPoints.communityBadge')
+        expect(previous.textContent).toContain('2019-01-01 – 2019-12-31')
+        const choose = async (action: string) => {
+            act(() => previous.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')!.click())
+            await waitForCondition(() => !!document.querySelector('[role="menuitem"]'), 'previous assignment menu')
+            act(() => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+                .find(button => button.textContent?.includes(action))!.click())
+        }
+        await choose('editAssignTitle')
+        expect(edit).toHaveBeenCalledExactlyOnceWith(past)
+        await waitForCondition(() => !document.querySelector('[role="menuitem"]'), 'closed menu')
+        await choose('removeAssignTitle')
+        expect(remove).not.toHaveBeenCalled()
+        confirm.mock.calls[0][0].onConfirm()
+        expect(remove).toHaveBeenCalledExactlyOnceWith('a5')
     })
 
     it('marks an inactive row with a neutral badge and keeps its details available', () => {
@@ -295,9 +299,9 @@ describe('MeteringPointsList', () => {
         expect(row.querySelectorAll('.badge')).toHaveLength(1)
         const holder = view.querySelector('.metering-point-holder')!
         expect(holder.querySelector('button')).toBeNull()
-        expect(holder.textContent).toBe('—')
-        act(() => row.querySelector<HTMLButtonElement>('.metering-point-expand')!.click())
-        expect(view.querySelector('.metering-point-detail')).not.toBeNull()
+        expect(holder.querySelector('[aria-hidden]')!.textContent).toBe('—')
+        expect(holder.querySelector('.visually-hidden')!.textContent).toBe('pages.meteringPoints.noAssignments')
+        expect(row.querySelector('.metering-point-last time')).not.toBeNull()
     })
 
     it('protects reading history and archived assignments, and asks first otherwise', async () => {
@@ -341,17 +345,16 @@ describe('MeteringPointsList', () => {
         const confirm = vi.fn()
         const remove = vi.fn()
         const view = render({ points: [point('m3')], groups: null, confirm, onDeleteAssignment: remove })
-        act(() => view.querySelector<HTMLButtonElement>('.metering-point-expand')!.click())
-        const detail = view.querySelector('.metering-point-detail')!
-        expect(detail.querySelector('[aria-haspopup="menu"]')).toBeNull()
-        const removeButtons = detail.querySelectorAll<HTMLButtonElement>('.metering-assignment-actions .button-danger')
+        const holder = view.querySelector('.metering-point-holder')!
+        expect(holder.querySelector('[aria-haspopup="menu"]')).toBeNull()
+        const removeButtons = holder.querySelectorAll<HTMLButtonElement>('.metering-assignment-actions .button-danger')
         expect(removeButtons).toHaveLength(2)
         expect(Array.from(removeButtons, button => button.textContent)).toEqual(['', ''])
         expect(Array.from(removeButtons, button => button.getAttribute('aria-label'))).toEqual([
             'pages.meteringPoints.removeAssignmentFor:Anna Consumer',
             'pages.meteringPoints.removeAssignmentFor:Ben Consumer',
         ])
-        expect(Array.from(detail.querySelectorAll('.metering-assignment-actions'), group =>
+        expect(Array.from(holder.querySelectorAll('.metering-assignment-actions'), group =>
             Array.from(group.querySelectorAll('button svg'), icon => icon.getAttribute('data-icon')),
         )).toEqual([['pen', 'trash'], ['pen', 'trash']])
         act(() => removeButtons[1].click())
@@ -370,7 +373,7 @@ describe('MeteringPointsList', () => {
                 assignment('older', 'm1', 'p1', { valid_from: '2021-01-01', valid_to: '2021-12-31' }),
             ]]]),
         })
-        act(() => view.querySelector<HTMLButtonElement>('.metering-point-expand')!.click())
+        act(() => view.querySelector<HTMLButtonElement>('.metering-history-link')!.click())
         act(() => view.querySelectorAll<HTMLButtonElement>('.metering-assignment-actions .button-danger')[1].click())
         const options = confirm.mock.calls[0][0]
         expect(options.message).toContain(JSON.stringify({ name: 'Anna Consumer', meterId: 'm1', from: '2021-01-01', to: '2021-12-31' }))
@@ -379,32 +382,93 @@ describe('MeteringPointsList', () => {
         expect(remove).toHaveBeenCalledExactlyOnceWith('older')
     })
 
-    it('offers a viewer neither an Assign button, a menu nor assignment controls', () => {
-        const view = render({ points, readOnly: true })
-        expect(view.querySelector('.metering-point-holder .button-outline')).toBeNull()
-        expect(view.querySelector('.metering-point-actions [aria-haspopup="menu"]')).toBeNull()
-        act(() => view.querySelector<HTMLButtonElement>('.metering-point-expand')!.click())
-        expect(view.querySelector('.metering-point-detail')).not.toBeNull()
-        expect(view.querySelector('.metering-point-detail')!.textContent).not.toContain('pages.meteringPoints.detail.addAssignment')
-    })
-
-    it('does not open the row when the click ends a text selection', () => {
-        const selection = vi.spyOn(window, 'getSelection').mockReturnValue({ toString: () => 'CH-1' } as Selection)
-        try {
-            const view = render({ points })
-            act(() => view.querySelector<HTMLElement>('.metering-point-subtitle')!.click())
-            expect(view.querySelector('.metering-point-detail')).toBeNull()
-        } finally {
-            selection.mockRestore()
+    it('searches 20 ended periods by name and year, newest first, without duplicating the current assignment', () => {
+        const past = Array.from({ length: 20 }, (_, index) => assignment(String(index), 'm1', 'p2', {
+            valid_from: `${1980 + index * 2}-01-01`, valid_to: `${1981 + index * 2}-12-31`,
+        }))
+        const edit = vi.fn()
+        const view = render({
+            points: [point('m1')], groups: null, onOpenEditAssignment: edit,
+            assignmentsByMeteringPoint: new Map([['m1', [...past, assignment('current', 'm1', 'p1')]]]),
+            participantNameById: new Map([...names, ['p2', 'René Müller']]),
+        })
+        const trigger = view.querySelector<HTMLButtonElement>('.metering-history-link')!
+        expect(trigger.textContent).toContain('history.button:20')
+        expect(view.textContent).not.toContain('René')
+        act(() => trigger.click())
+        const pane = view.querySelector('.detail-pane')!
+        expect(pane.querySelector('h2')).toBe(document.activeElement)
+        expect(pane.querySelectorAll('li')).toHaveLength(20)
+        expect(pane.querySelector('li')?.textContent).toContain('2018-01-01')
+        expect(pane.textContent).not.toContain('Anna Consumer')
+        const input = pane.querySelector('input')!
+        function search(text: string) {
+            act(() => {
+                Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, text)
+                input.dispatchEvent(new Event('input', { bubbles: true }))
+            })
         }
+        // The year being typed already narrows the list: 2000 to 2009 are covered by five entries.
+        search('200')
+        expect(pane.querySelectorAll('li')).toHaveLength(5)
+        search('rene MULLER 2007')
+        expect(pane.querySelectorAll('li')).toHaveLength(1)
+        act(() => pane.querySelector<HTMLButtonElement>('li button')!.click())
+        expect(edit).toHaveBeenCalledWith(past[13])
+        search('2024')
+        expect(pane.querySelectorAll('li')).toHaveLength(0)
+        expect(pane.textContent).toContain('history.empty')
+        const escape = () => act(() => { input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })) })
+        escape()
+        expect(input.value).toBe('')
+        expect(pane.querySelectorAll('li')).toHaveLength(20)
+        escape()
+        expect(view.querySelector('.detail-pane')).toBeNull()
+        expect(document.activeElement).toBe(trigger)
     })
 
-    it('labels participant tables with three columns', () => {
+    it('finds a multi-year assignment by a year inside its period', () => {
+        const view = render({
+            points: [point('m1')], groups: null,
+            assignmentsByMeteringPoint: new Map([['m1', [
+                assignment('long', 'm1', 'p1', { valid_from: '2010-07-01', valid_to: '2014-06-30' }),
+                assignment('short', 'm1', 'p2', { valid_from: '2015-01-01', valid_to: '2015-12-31' }),
+            ]]]),
+        })
+        act(() => view.querySelector<HTMLButtonElement>('.metering-history-link')!.click())
+        const input = view.querySelector<HTMLInputElement>('.detail-pane input')!
+        act(() => {
+            Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, '2012')
+            input.dispatchEvent(new Event('input', { bubbles: true }))
+        })
+        expect(Array.from(view.querySelectorAll('.detail-pane li strong'), name => name.textContent)).toEqual(['Anna Consumer'])
+    })
+
+    it.each([true, false])('keeps read-only and anonymised assignments visible without actions (viewer=%s)', readOnly => {
+        const old = assignment('old', 'm1', 'p1', { valid_to: '2019-01-01', valid_from: '2018-01-01',
+            participant_anonymized_at: readOnly ? null : '2020-01-01T00:00:00Z' })
+        const view = render({ points, readOnly, assignmentsByMeteringPoint: new Map([
+            ['m1', [old]],
+            ['m2', [{ ...old, id: 'other', metering_point: 'm2' }, { ...old, id: 'older', metering_point: 'm2',
+                valid_from: '2017-01-01', valid_to: '2017-12-31' }]],
+        ]) })
+        if (readOnly) {
+            expect(view.querySelector('.metering-point-holder .button-outline')).toBeNull()
+            expect(view.querySelector('.metering-point-actions [aria-haspopup="menu"]')).toBeNull()
+        }
+        expect(view.querySelector('.metering-previous')?.textContent).toContain('2019-01-01')
+        expect(view.querySelector('.metering-previous button')).toBeNull()
+        act(() => view.querySelector<HTMLButtonElement>('.metering-history-link')!.click())
+        expect(view.querySelector('.detail-pane')?.textContent).toContain('2019-01-01')
+        expect(view.querySelector('.metering-assignment-actions')).toBeNull()
+    })
+
+    it('shows participants the five measurement and meter columns without assignments or history', () => {
         const participant = render({ points, isManagedScope: false, groups: null })
         expect(participant.querySelector('table')!.getAttribute('aria-label')).toBe('pages.meteringPoints.title')
-        expect(participant.querySelectorAll('th')).toHaveLength(3)
-        act(() => participant.querySelector<HTMLButtonElement>('.metering-point-expand')!.click())
-        expect(participant.querySelector('.metering-point-detail')!.getAttribute('colspan')).toBe('3')
+        expect(participant.querySelectorAll('th')).toHaveLength(5)
+        expect(participant.querySelector('.metering-point-holder, .metering-history-link')).toBeNull()
+        expect(participant.querySelector('.metering-point-first')).not.toBeNull()
     })
 
     it('shows no status dot or building health summary', () => {
@@ -418,9 +482,8 @@ describe('MeteringPointsList', () => {
         const view = render({ points: [point('m1')], groups: null, isManagedScope: false,
             healthByMeteringPoint: new Map([['m1', 'yellow']]),
         })
-        expect(view.querySelector('.metering-point-last .issue-text')?.textContent).toContain('pages.meteringPoints.health.yellow')
+        expect(view.querySelector('.metering-point-quality .issue-text')?.textContent).toContain('pages.meteringPoints.health.yellow')
         expect(view.querySelector('.metering-warning-key')?.textContent).toContain('common.needsAttention')
-        act(() => view.querySelector<HTMLButtonElement>('.metering-point-expand')!.click())
         expect(view.querySelector('a[href*="tab=quality"]')).toBeNull()
         expect(view.querySelector('a[href*="/metering/chart"]')).not.toBeNull()
     })
@@ -443,7 +506,7 @@ describe('MeteringPointsList', () => {
         expect(view.querySelector('.metering-point-id-main .dot')).toBeNull()
         if (expected) {
             if (health !== 'green' && health !== 'unknown') {
-                const issue = view.querySelector<HTMLAnchorElement>('.metering-point-last .issue-text')!
+                const issue = view.querySelector<HTMLAnchorElement>('.metering-point-quality .issue-text')!
                 expect(issue.textContent).toContain(`pages.meteringPoints.health.${health === 'no_data' ? 'noReadings' : health}`)
                 expect(issue.getAttribute('href')).toBe('/metering-data?metering_point=m1&tab=quality')
                 expect(issue.getAttribute('aria-label')).toContain('m1')
@@ -511,8 +574,7 @@ describe('MeteringPointsList', () => {
         expect(view.querySelector('.metering-point-holder .button-outline')).toBeNull()
         expect(view.querySelector('.metering-holder-name button')).toBeNull()
         expect(view.textContent).toContain('pages.meteringPoints.assignmentsUnavailable')
-        act(() => view.querySelector<HTMLButtonElement>('.metering-point-expand')!.click())
-        expect(view.querySelector('.metering-point-detail')!.textContent).not.toContain('pages.meteringPoints.detail.addAssignment')
+        expect(view.querySelector('.metering-history-link, .metering-assignment-actions')).toBeNull()
     })
 
     it('targets the single current assignment from the point menu', async () => {

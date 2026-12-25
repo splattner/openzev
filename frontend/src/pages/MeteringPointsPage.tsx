@@ -284,7 +284,7 @@ function MeteringPointsView({ canWrite, canDeleteData }: { canWrite: boolean; ca
                     <MeteringPointsList
                         settings={settings}
                         meteringPoints={meteringPoints}
-                        selection={bulk}
+                        selection={bulk?.selecting ? bulk : undefined}
                         sort={sort}
                         onChangeSort={setSort}
                         assignmentsAvailable={assignmentsQuery.data !== undefined}

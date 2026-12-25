@@ -1,14 +1,13 @@
 import { ActionTooltip } from '../../components/ActionTooltip'
-import { IconActionButton } from '../../components/IconActionButton'
-import { useMemo } from 'react'
+import { type ReactNode, useMemo } from 'react'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import {
   faBolt,
   faChartLine,
+  faClockRotateLeft,
   faDatabase,
   faEllipsis,
   faPen,
-  faPlus,
   faRightLeft,
   faSolarPanel,
   faTrash,
@@ -20,12 +19,9 @@ import { useTranslation } from 'react-i18next'
 import { ActionMenu, type ActionMenuItem } from '../../components/ActionMenu'
 import { Badge } from '../../components/Badge'
 import { IssueText } from '../../components/IssueText'
-import { MeterAssignmentDetails } from '../../components/MeterAssignmentDetails'
-import { RowExpansionButton, toggleOnRowClick } from '../../components/RowExpansionButton'
+import { toggleOnRowClick } from '../../components/RowExpansionButton'
 import { formatDateTime, formatShortDate } from '../../lib/appSettings'
-import { formatBusinessIsoDate } from '../../lib/dates'
 import { assignmentStateSortOrder, getAssignmentState } from '../../lib/meteringPoints'
-import { formatNumber } from '../../lib/numbers'
 import type { AppSettings, MeteringPoint, MeteringPointAssignment } from '../../types/api'
 import type { MeteringPointSelection } from './useMeteringPointBulk'
 import { meteringPointNeedsAttention, type MeteringPointHealth } from './useMeteringPointForms'
@@ -48,7 +44,7 @@ type MeteringPointRowProps = {
   point: MeteringPoint
   selection?: MeteringPointSelection
   assignments: MeteringPointAssignment[]
-  participantNameById: Map<string, string>
+  nameOf: (assignment: MeteringPointAssignment) => string
   settings: AppSettings
   todayIso: string
   health: MeteringPointHealth
@@ -57,8 +53,10 @@ type MeteringPointRowProps = {
   isManagedScope: boolean
   readOnly: boolean
   canDeleteData: boolean
-  expanded: boolean
-  onToggle: () => void
+  historyOpen: boolean
+  onHistory: () => void
+  canEditAssignment: (assignment: MeteringPointAssignment) => boolean
+  renderAssignmentActions: (assignment: MeteringPointAssignment) => ReactNode
   deleteMeteringPointPending: boolean
   deleteAssignmentPending: boolean
   dialogLoading: boolean
@@ -68,21 +66,16 @@ type MeteringPointRowProps = {
   onOpenDeleteDataModal: (point: MeteringPoint) => void
   onOpenEditAssignment: (assignment: MeteringPointAssignment) => void
   onDeleteMeteringPoint: (id: string) => void
-  onDeleteAssignment: (id: string) => void
+  onRemoveAssignment: (assignment: MeteringPointAssignment) => void
   /** The roof planes of a producing point, for the production forecast. */
   onOpenPlanes?: (point: MeteringPoint) => void
 }
 
-/**
- * One metering point as a line of facts — ID, type, holder, last reading — that
- * opens in place to its participants, measurement and location. Badges are for
- * what is unusual about the meter itself; named issues appear in their relevant columns.
- */
 export function MeteringPointRow({
   point,
   selection,
   assignments,
-  participantNameById,
+  nameOf,
   settings,
   todayIso,
   health,
@@ -91,8 +84,10 @@ export function MeteringPointRow({
   isManagedScope,
   readOnly,
   canDeleteData,
-  expanded,
-  onToggle,
+  historyOpen,
+  onHistory,
+  canEditAssignment,
+  renderAssignmentActions,
   deleteMeteringPointPending,
   deleteAssignmentPending,
   dialogLoading,
@@ -102,16 +97,16 @@ export function MeteringPointRow({
   onOpenDeleteDataModal,
   onOpenEditAssignment,
   onDeleteMeteringPoint,
-  onDeleteAssignment,
+  onRemoveAssignment,
   onOpenPlanes,
 }: MeteringPointRowProps) {
   const { t } = useTranslation()
-  const actionsId = `metering-point-actions-${point.id}`
+  const historyId = `meter-history-${point.id}`
   const canWrite = isManagedScope && !readOnly
-  const nameOf = (assignment: MeteringPointAssignment) => participantNameById.get(assignment.participant) ?? assignment.participant
+  const selected = historyOpen || selection?.selected.has(point.id)
 
   const sortedAssignments = useMemo(
-    () => [...assignments].sort((left, right) => {
+    () => assignments.filter(item => getAssignmentState(item, todayIso) !== 'ended').sort((left, right) => {
       const stateDelta = assignmentStateSortOrder(getAssignmentState(left, todayIso))
         - assignmentStateSortOrder(getAssignmentState(right, todayIso))
       return stateDelta || right.valid_from.localeCompare(left.valid_from)
@@ -119,43 +114,35 @@ export function MeteringPointRow({
     [assignments, todayIso],
   )
   const current = sortedAssignments.filter((assignment) => getAssignmentState(assignment, todayIso) === 'current')
-  const upcoming = sortedAssignments.filter((assignment) => getAssignmentState(assignment, todayIso) === 'upcoming')
-  const earlierCount = sortedAssignments.length - current.length - upcoming.length
+  const earlierCount = assignments.length - sortedAssignments.length
+  const previous = earlierCount === 1 ? assignments.find(item => getAssignmentState(item, todayIso) === 'ended') : undefined
   const hasArchivedAssignment = assignments.some(assignment => assignment.participant_anonymized_at)
 
   const typeLabel = t(`pages.meteringPoints.meterTypes.${point.meter_type}`)
   const location = point.location_description?.trim() ?? ''
-  const lastReadingDate = point.last_reading_at ? formatShortDate(formatBusinessIsoDate(new Date(point.last_reading_at)), settings) : null
   const needsAttention = meteringPointNeedsAttention(point, health, holderLess)
   const showDataIssue = needsAttention && health !== 'green' && health !== 'unknown'
   // Participants can inspect their own readings, but the quality tab is management-only.
-  const qualityLink = isManagedScope ? `/metering-data?metering_point=${point.id}&tab=quality` : undefined
+  const qualityLink = isManagedScope && !selection ? `/metering-data?metering_point=${point.id}&tab=quality` : undefined
   const dataIssueLabel = t(health === 'no_data' ? 'pages.meteringPoints.health.noReadings' : `pages.meteringPoints.health.${health}`)
 
-  function confirmRemoveAssignment(assignment: MeteringPointAssignment) {
-    confirm({
-      title: t('pages.meteringPoints.removeAssignTitle'),
-      message: t('pages.meteringPoints.removeAssignMessage', {
-        name: nameOf(assignment),
-        meterId: point.meter_id,
-        from: formatShortDate(assignment.valid_from, settings),
-        to: assignment.valid_to ? formatShortDate(assignment.valid_to, settings) : t('pages.meteringPoints.openEnded'),
-      }),
-      confirmText: t('pages.meteringPoints.removeAssignConfirm'),
-      isDangerous: true,
-      onConfirm: () => onDeleteAssignment(assignment.id),
-    })
-  }
-
-  function handleEditPoint() {
-    // Restore to the menu trigger, since its item disappears when the editor opens.
-    document.getElementById(actionsId)?.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')?.focus()
-    onOpenEditMeteringPoint(point)
-  }
-
-  function handleEditCurrentAssignment() {
-    document.getElementById(actionsId)?.querySelector<HTMLButtonElement>('[aria-haspopup="menu"]')?.focus()
-    onOpenEditAssignment(current[0])
+  function assignmentMenuItems(assignment: MeteringPointAssignment, section?: string): ActionMenuItem[] {
+    if (!canEditAssignment(assignment)) return []
+    return [{
+      key: 'edit-assignment',
+      label: t('pages.meteringPoints.editAssignTitle'),
+      section,
+      icon: <FontAwesomeIcon icon={faPen} fixedWidth />,
+      onClick: () => onOpenEditAssignment(assignment),
+    }, {
+      key: 'remove-assignment',
+      label: t('pages.meteringPoints.removeAssignTitle'),
+      section,
+      icon: <FontAwesomeIcon icon={faTrash} fixedWidth />,
+      danger: true,
+      disabled: deleteAssignmentPending || dialogLoading,
+      onClick: () => onRemoveAssignment(assignment),
+    }]
   }
 
   const chartLabel = t('pages.meteringPoints.chartFor', { meterId: point.meter_id })
@@ -170,23 +157,7 @@ export function MeteringPointRow({
       icon: <FontAwesomeIcon icon={faUserPlus} fixedWidth />,
       onClick: () => onOpenCreateAssignModal(point.id),
     })
-    if (assignmentsAvailable && current.length === 1 && !current[0].participant_anonymized_at) {
-      pointMenuItems.push({
-        key: 'edit-assignment',
-        label: t('pages.meteringPoints.editAssignTitle'),
-        section: assignmentSection,
-        icon: <FontAwesomeIcon icon={faPen} fixedWidth />,
-        onClick: handleEditCurrentAssignment,
-      }, {
-        key: 'remove-assignment',
-        label: t('pages.meteringPoints.removeAssignTitle'),
-        section: assignmentSection,
-        icon: <FontAwesomeIcon icon={faTrash} fixedWidth />,
-        danger: true,
-        disabled: deleteAssignmentPending || dialogLoading,
-        onClick: () => confirmRemoveAssignment(current[0]),
-      })
-    }
+    if (current.length === 1) pointMenuItems.push(...assignmentMenuItems(current[0], assignmentSection))
     if (onOpenPlanes) pointMenuItems.push({
       key: 'planes',
       section: pointSection,
@@ -199,7 +170,7 @@ export function MeteringPointRow({
       section: pointSection,
       label: t('common.edit'),
       icon: <FontAwesomeIcon icon={faPen} fixedWidth />,
-      onClick: handleEditPoint,
+      onClick: () => onOpenEditMeteringPoint(point),
     })
     if (canDeleteData) {
       pointMenuItems.push({
@@ -235,40 +206,51 @@ export function MeteringPointRow({
     })
   }
 
+  function renderAssignment(assignment: MeteringPointAssignment) {
+    const state = getAssignmentState(assignment, todayIso)
+    const upcoming = state === 'upcoming'
+    const ended = state === 'ended'
+    const start = formatShortDate(assignment.valid_from, settings)
+    const name = nameOf(assignment)
+    const menu = ended ? assignmentMenuItems(assignment) : []
+    return (
+      <div
+        key={assignment.id}
+        className={`metering-holder-entry${ended ? ' metering-previous muted' : ''}`}
+        id={ended ? historyId : undefined}
+        tabIndex={ended ? -1 : undefined}
+      >
+        <div className="metering-holder-person">
+          <div className="metering-holder-identity">
+            {ended ? (
+              <span><span className="visually-hidden">{t('pages.meteringPoints.assignmentState.ended')} </span>{name}</span>
+            ) : <strong className="metering-holder-name">{name}</strong>}
+            {upcoming && <Badge status="upcoming" domain="assignment">{t('pages.meteringPoints.assignmentState.upcoming')}</Badge>}
+            {assignment.allocation_mode === 'community' && <Badge tone="tag">{t('pages.meteringPoints.communityBadge')}</Badge>}
+            {!ended && (upcoming || current.length > 1) && renderAssignmentActions(assignment)}
+          </div>
+          {menu.length > 0 && (
+            <ActionMenu
+              label={t('pages.meteringPoints.history.actions', { name, meterId: point.meter_id })}
+              icon={<FontAwesomeIcon icon={faEllipsis} fixedWidth />}
+              iconOnly
+              items={menu}
+            />
+          )}
+        </div>
+        <span className="metering-holder-validity">
+          {assignment.valid_to
+            ? <>{start} – {formatShortDate(assignment.valid_to, settings)}</>
+            : t(upcoming ? 'pages.meteringPoints.fromDate' : 'pages.meteringPoints.since', { date: start })}
+        </span>
+      </div>
+    )
+  }
+
   function renderHolder() {
     if (!assignmentsAvailable) return <span className="muted">{t('pages.meteringPoints.assignmentsUnavailable')}</span>
-    if (current.length > 0) {
-      return (
-        <>
-          <strong className="metering-holder-name">
-            {nameOf(current[0])}
-          </strong>
-          {current.length > 1 && <span className="metering-holder-more">+{current.length - 1}</span>}
-          <span className="muted metering-holder-since">
-            {t('pages.meteringPoints.since', { date: formatShortDate(current[0].valid_from, settings) })}
-          </span>
-          {current[0].allocation_mode === 'community' && (
-            <Badge tone="tag">{t('pages.meteringPoints.communityBadge')}</Badge>
-          )}
-          {earlierCount > 0 && (
-            <span className="muted metering-holder-since">{t('pages.meteringPoints.earlierAssignments', { count: earlierCount })}</span>
-          )}
-        </>
-      )
-    }
-    if (upcoming.length > 0) {
-      return (
-        <>
-          <strong className="metering-holder-name">{nameOf(upcoming[0])}</strong>
-          <Badge status="upcoming" domain="assignment">{t('pages.meteringPoints.assignmentState.upcoming')}</Badge>
-          <span className="muted metering-holder-since">
-            {t('pages.meteringPoints.fromDate', { date: formatShortDate(upcoming[0].valid_from, settings) })}
-          </span>
-        </>
-      )
-    }
-    // Nobody holds it: the one place a row asks for action.
-    if (canWrite && point.is_active) {
+    if (sortedAssignments.length) return sortedAssignments.map(renderAssignment)
+    if (canWrite && point.is_active && !selection) {
       return (
         <button
           className="button button-outline button-compact"
@@ -280,58 +262,98 @@ export function MeteringPointRow({
         </button>
       )
     }
-    return <span className="muted" aria-label={t('pages.meteringPoints.noAssignments')}>—</span>
+    return renderDash(t('pages.meteringPoints.noAssignments'))
   }
 
-  const detailId = `metering-point-detail-${point.id}`
+  function renderDash(label: string) {
+    return <span className="muted"><span aria-hidden="true">—</span><span className="visually-hidden">{label}</span></span>
+  }
+
+  function reading(value: string | null, label: string) {
+    const [date, time] = value ? formatDateTime(value, settings).split(' ') : []
+    return (
+      <>
+        <span className="metering-fact-label" aria-hidden="true">{label}</span>
+        {value ? (
+          <time dateTime={value}>{date} <span className="muted">{time}</span></time>
+        ) : renderDash(t('pages.meteringPoints.neverReceivedData'))}
+      </>
+    )
+  }
+
+  const qualityLabel = t(`pages.meteringPoints.health.${health}`)
 
   return (
-    <tbody role="rowgroup" className={`metering-point-card${expanded ? ' is-expanded' : ''}`}>
-      <tr role="row" className={`metering-point-row${point.is_active ? '' : ' is-inactive'}`} onClick={toggleOnRowClick(onToggle)}>
+    <tbody role="rowgroup" className="metering-point-card">
+      <tr
+        role="row"
+        className={`metering-point-row${point.is_active ? '' : ' is-inactive'}${selected ? ' is-selected' : ''}${selection ? ' is-selecting' : ''}`}
+        onClick={selection ? toggleOnRowClick(() => selection.toggle(point.id)) : undefined}
+      >
         <td role="cell" className="metering-point-title">
+          {canWrite && selection && (
+            <label className="checkbox-target">
+              <input
+                type="checkbox"
+                aria-label={t('pages.meteringPoints.bulk.select', { meterId: point.meter_id })}
+                checked={selection.selected.has(point.id)}
+                disabled={selection.isPending}
+                onChange={() => selection.toggle(point.id)}
+              />
+            </label>
+          )}
+          <span className="metering-point-type" role="img" aria-label={typeLabel} title={typeLabel}>
+            <FontAwesomeIcon icon={METER_TYPE_ICON[point.meter_type]} fixedWidth />
+          </span>
           <div className="metering-point-id">
-            <span className="metering-point-id-main">
-              {canWrite && selection && (
-                <label className="checkbox-target">
-                  <input
-                    type="checkbox"
-                    aria-label={t('pages.meteringPoints.bulk.select', { meterId: point.meter_id })}
-                    checked={selection.selected.has(point.id)}
-                    disabled={selection.isPending}
-                    onChange={() => selection.toggle(point.id)}
-                  />
-                </label>
-              )}
-              <span className="metering-point-type" role="img" aria-label={typeLabel} title={typeLabel}>
-                <FontAwesomeIcon icon={METER_TYPE_ICON[point.meter_type]} fixedWidth />
-              </span>
-              <strong>{point.meter_id}</strong>
-            </span>
-            {point.secondary_meter_id && (
-              <span className="muted">{t('pages.meteringPoints.secondaryId', { id: point.secondary_meter_id })}</span>
-            )}
+            <span className="metering-point-id-main"><strong>{point.meter_id}</strong></span>
             {!point.is_active && <Badge tone="neutral">{t('pages.meteringPoints.inactive')}</Badge>}
-            {/* The flag the manager sets, as plain text: a classification is not a pill (UI patterns §10.1). */}
             {point.has_behind_meter_generation && <span className="muted">{t('behindMeter.badge')}</span>}
+            {(location || point.secondary_meter_id) && (
+              <span className="muted metering-point-subtitle">
+                {location}{location && point.secondary_meter_id && ' · '}
+                {point.secondary_meter_id && <span title={t('pages.meteringPoints.secondaryId', { id: point.secondary_meter_id })}>{point.secondary_meter_id}</span>}
+              </span>
+            )}
           </div>
-          {location && <span className="muted metering-point-subtitle">{location}</span>}
         </td>
         {isManagedScope && (
-          <td role="cell" className="metering-point-holder">
+          <td role="cell" colSpan={2} className="metering-point-holder">
             {needsAttention && holderLess && (
               <IssueText
                 title={t('pages.meteringPoints.holderLessHint')}
-                onClick={canWrite && assignmentsAvailable ? () => onOpenCreateAssignModal(point.id) : undefined}
+                onClick={canWrite && assignmentsAvailable && !selection ? () => onOpenCreateAssignModal(point.id) : undefined}
               >
                 {t('pages.meteringPoints.holderLessBadge')}
               </IssueText>
             )}
             {renderHolder()}
+            {assignmentsAvailable && previous && renderAssignment(previous)}
+            {assignmentsAvailable && earlierCount > 1 && (
+              <button
+                type="button"
+                className="button button-compact button-ghost metering-history-link"
+                id={historyId}
+                onClick={onHistory}
+                disabled={!!selection}
+                aria-expanded={historyOpen}
+              >
+                <FontAwesomeIcon icon={faClockRotateLeft} fixedWidth />
+                {t('pages.meteringPoints.history.button', { count: earlierCount })}
+                <span className="visually-hidden"> {point.meter_id}</span>
+              </button>
+            )}
           </td>
         )}
-        <td role="cell" className="metering-point-last muted">
-          {!(showDataIssue && health === 'no_data') && <span>{lastReadingDate ?? t('pages.meteringPoints.never')}</span>}
-          {showDataIssue && (
+        <td role="cell" className="metering-point-last">
+          {reading(point.last_reading_at, t('pages.meteringPoints.columns.lastReading'))}
+        </td>
+        <td role="cell" className="metering-point-first">
+          {reading(point.first_reading_at, t('pages.meteringPoints.columns.firstReading'))}
+        </td>
+        <td role="cell" className="metering-point-quality">
+          <span className="metering-fact-label" aria-hidden="true">{t('pages.meteringPoints.columns.dataQuality')}</span>
+          {showDataIssue ? (
             <IssueText
               tone={health === 'red' ? 'error' : 'warning'}
               to={qualityLink}
@@ -340,19 +362,26 @@ export function MeteringPointRow({
             >
               {dataIssueLabel}
             </IssueText>
+          ) : qualityLink ? (
+            <Link to={qualityLink} title={t('pages.meteringPoints.health.linkHint')}>{qualityLabel}</Link>
+          ) : qualityLabel}
+          {point.reading_count > 0 && (
+            <span className="muted">{t('pages.meteringPoints.readings', { count: point.reading_count })}</span>
           )}
         </td>
-        <td id={actionsId} role="cell" className="metering-point-actions">
-          <ActionTooltip label={chartLabel}>
-            <Link
-              className="button button-secondary button-compact button-icon"
-              to={`/metering/chart?metering_point=${point.id}`}
-              aria-label={chartLabel}
-            >
-              <FontAwesomeIcon icon={faChartLine} fixedWidth />
-            </Link>
-          </ActionTooltip>
-          {canWrite && (
+        <td role="cell" className="metering-point-actions">
+          {!selection && (
+            <ActionTooltip label={chartLabel}>
+              <Link
+                className="button button-secondary button-compact button-icon"
+                to={`/metering/chart?metering_point=${point.id}`}
+                aria-label={chartLabel}
+              >
+                <FontAwesomeIcon icon={faChartLine} fixedWidth />
+              </Link>
+            </ActionTooltip>
+          )}
+          {canWrite && !selection && (
             <ActionMenu
               label={t('pages.meteringPoints.moreActionsFor', { meterId: point.meter_id })}
               icon={<FontAwesomeIcon icon={faEllipsis} fixedWidth />}
@@ -360,111 +389,8 @@ export function MeteringPointRow({
               items={pointMenuItems}
             />
           )}
-          <RowExpansionButton
-            className="metering-point-expand"
-            expanded={expanded}
-            detailId={detailId}
-            label={t(expanded ? 'pages.meteringPoints.detail.hide' : 'pages.meteringPoints.detail.show', { meterId: point.meter_id })}
-            onToggle={onToggle}
-          />
         </td>
       </tr>
-
-      {expanded && (
-        <tr className="metering-point-detail-row" role="row">
-          <td role="cell" colSpan={isManagedScope ? 4 : 3} className="metering-point-detail" id={detailId}>
-          <div className={`metering-detail-grid${isManagedScope ? ' metering-detail-grid-participants' : ''}`}>
-            {isManagedScope && (
-              <section className="metering-detail-card metering-detail-participants">
-                <header>
-                  <h4>{t('pages.meteringPoints.detail.participants')}</h4>
-                  {canWrite && assignmentsAvailable && (
-                    <button type="button" className="button button-secondary button-compact" onClick={() => onOpenCreateAssignModal(point.id)}>
-                      <FontAwesomeIcon icon={faPlus} fixedWidth />
-                      {t('pages.meteringPoints.detail.addAssignment')}
-                    </button>
-                  )}
-                </header>
-                {sortedAssignments.length === 0 ? (
-                  <p className="muted metering-no-assignments">{t(assignmentsAvailable ? 'pages.meteringPoints.noAssignments' : 'pages.meteringPoints.assignmentsUnavailable')}</p>
-                ) : (
-                  <ul className="metering-assignment-list">
-                    {sortedAssignments.map((assignment) => {
-                      const state = getAssignmentState(assignment, todayIso)
-                      return (
-                        <li key={assignment.id} className={`metering-assignment-row${state === 'ended' ? ' is-ended' : ''}`}>
-                          <MeterAssignmentDetails assignment={assignment} state={state} settings={settings}>
-                            <strong>{nameOf(assignment)}</strong>
-                          </MeterAssignmentDetails>
-                          {canWrite && assignmentsAvailable && !assignment.participant_anonymized_at && (
-                            <div className="metering-assignment-actions">
-                              <IconActionButton
-                                  label={t('common.editNamed', { name: nameOf(assignment) })}
-                              onClick={() => onOpenEditAssignment(assignment)}
-                              >
-                              <FontAwesomeIcon icon={faPen} fixedWidth />
-                              </IconActionButton>
-                              <IconActionButton
-                                  label={t('pages.meteringPoints.removeAssignmentFor', { name: nameOf(assignment) })} danger
-                              disabled={deleteAssignmentPending || dialogLoading}
-                              onClick={() => confirmRemoveAssignment(assignment)}
-                              >
-                              <FontAwesomeIcon icon={faTrash} fixedWidth />
-                              </IconActionButton>
-                            </div>
-                          )}
-                        </li>
-                      )
-                    })}
-                  </ul>
-                )}
-              </section>
-            )}
-
-            <section className="metering-detail-card">
-              <header><h4>{t('pages.meteringPoints.detail.measurement')}</h4></header>
-              <dl className="metering-detail-facts">
-                <div>
-                  <dt>{t('pages.meteringPoints.detail.lastReading')}</dt>
-                  <dd>{point.last_reading_at ? formatDateTime(point.last_reading_at, settings) : t('pages.meteringPoints.neverReceivedData')}</dd>
-                </div>
-                {point.first_reading_at && (
-                  <div>
-                    <dt>{t('pages.meteringPoints.detail.firstReading')}</dt>
-                    <dd>{formatDateTime(point.first_reading_at, settings)}</dd>
-                  </div>
-                )}
-                <div>
-                  <dt>{t('pages.meteringPoints.detail.readings')}</dt>
-                  <dd>{formatNumber(point.reading_count, { maxDecimals: 0 })}</dd>
-                </div>
-                <div>
-                  <dt>{t('pages.meteringPoints.detail.dataQuality')}</dt>
-                  <dd>
-                    {!qualityLink ? t(`pages.meteringPoints.health.${health}`) : health === 'yellow' || health === 'red' ? (
-                      <IssueText
-                        tone={health === 'red' ? 'error' : 'warning'}
-                        to={qualityLink}
-                        title={t('pages.meteringPoints.health.linkHint')}
-                      >
-                        {t(`pages.meteringPoints.health.${health}`)}
-                      </IssueText>
-                    ) : (
-                      <Link
-                        to={qualityLink}
-                        title={t('pages.meteringPoints.health.linkHint')}
-                      >
-                        {t(`pages.meteringPoints.health.${health}`)}
-                      </Link>
-                    )}
-                  </dd>
-                </div>
-              </dl>
-            </section>
-          </div>
-          </td>
-        </tr>
-      )}
     </tbody>
   )
 }

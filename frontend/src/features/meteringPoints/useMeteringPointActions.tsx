@@ -217,6 +217,7 @@ export function useMeteringPointActions({
 
     function writeFilterParam(key: string, value: string, isDefault: boolean) {
         updateParams(params => {
+            if (key !== METERING_POINT_SORT_KEY) params.delete('history')
             if (isDefault) params.delete(key)
             else params.set(key, value)
         })
@@ -891,7 +892,14 @@ export function useMeteringPointActions({
         filteredAssignmentsByMeteringPoint,
         meteringPoints,
         groups,
-        bulk: canManageInventory ? bulk : undefined,
+        bulk: canManageInventory ? {
+            ...bulk,
+            startSelection: () => {
+                // Selection hides the history pane. Do not let it reopen on Cancel.
+                if (searchParams.has('history')) updateParams(params => params.delete('history'))
+                bulk.startSelection()
+            },
+        } : undefined,
         inventoryExport,
         activeCount,
         inactiveCount,

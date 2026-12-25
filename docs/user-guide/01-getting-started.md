@@ -670,6 +670,10 @@ between them.
 
 - Compare **ZEV STWEG Sonnenhof** (quarterly billing, VAT included) with
   **ZEV Sonnenfirma AG** (monthly billing, itemised tariff bands and shared fees).
+- In Sonnenhof, open **Metering Points** as a manager. Flat 3
+  (`CH-DEMO-CONS-0004`) shows its previous tenant in the row. Choose
+  **History (20)** on the workshop meter (`CH-DEMO-CONS-0006`) to search
+  its earlier rentals.
 - Open **Data quality** to find a 12-day gap on a Sonnenhof meter. The demo
   skips the gap if those days would overlap a billed period.
 - Sign in as Anna and open **My documents** to see her invoices and annual statement.

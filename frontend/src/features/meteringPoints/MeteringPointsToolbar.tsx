@@ -1,7 +1,8 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faBuilding, faDownload, faPlus, faToggleOff, faToggleOn, faXmark } from '@fortawesome/free-solid-svg-icons'
-import type { Ref } from 'react'
+import { faBuilding, faDownload, faEllipsis, faListCheck, faPlus, faToggleOff, faToggleOn, faXmark } from '@fortawesome/free-solid-svg-icons'
+import { useCallback, useEffect, useRef, type Ref } from 'react'
 import { useTranslation } from 'react-i18next'
+import { ActionMenu } from '../../components/ActionMenu'
 import { FilterTabs, type FilterTab } from '../../components/FilterTabs'
 import { IconActionButton } from '../../components/IconActionButton'
 import { Notice } from '../../components/Notice'
@@ -49,6 +50,9 @@ type MeteringPointsToolbarProps = {
   inventoryExport?: InventoryExport
 }
 
+/** Finds the menu trigger again, to return focus once selection ends. */
+const INVENTORY_MENU = 'metering-inventory'
+
 const SORT_OPTIONS: Array<{ value: MeteringPointSort; labelKey: string }> = [
   { value: 'meter_id', labelKey: 'pages.meteringPoints.sort.meterId' },
   { value: 'holder', labelKey: 'pages.meteringPoints.columns.holder' },
@@ -84,6 +88,26 @@ export function MeteringPointsToolbar({
   inventoryExport,
 }: MeteringPointsToolbarProps) {
   const { t } = useTranslation()
+  const toolbar = useRef<HTMLElement>(null)
+  const selectAll = useRef<HTMLInputElement>(null)
+  const selecting = !!bulk?.selecting
+  useEffect(() => {
+    if (selecting) selectAll.current?.focus()
+  }, [selecting])
+  const cancelSelection = useCallback(() => {
+    bulk?.cancelSelection()
+    toolbar.current?.querySelector<HTMLElement>(`[data-action-key="${INVENTORY_MENU}"]`)?.focus()
+  }, [bulk])
+  useEffect(() => {
+    if (!bulk?.selecting || bulk.isPending) return
+    function onEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[aria-modal="true"], [role="menu"]')) return
+      if (event.target instanceof HTMLInputElement && event.target.type === 'search' && event.target.value) return
+      cancelSelection()
+    }
+    document.addEventListener('keydown', onEscape)
+    return () => document.removeEventListener('keydown', onEscape)
+  }, [bulk, cancelSelection])
   const selectionStatus = bulk?.isPending
     ? t('common.processing')
     : bulk?.selected.size ? t('pages.meteringPoints.bulk.selected', { count: bulk.selected.size }) : null
@@ -105,7 +129,7 @@ export function MeteringPointsToolbar({
   const showTypeTabs = typeFilter !== 'all' || typeTabs.filter((tab) => tab.value !== 'all' && tab.count > 0).length > 1
 
   return (
-    <section className="page-toolbar metering-toolbar">
+    <section ref={toolbar} className="page-toolbar metering-toolbar">
       <Toolbar
         actions={
           canCreate ? (
@@ -120,6 +144,34 @@ export function MeteringPointsToolbar({
                 <FontAwesomeIcon icon={faPlus} fixedWidth />
                 {t('pages.meteringPoints.newMeteringPoint')}
               </button>
+              {bulk && totalCount > 0 && (
+                <ActionMenu
+                  label={t('pages.meteringPoints.moreActions')}
+                  icon={<FontAwesomeIcon icon={faEllipsis} fixedWidth />}
+                  iconOnly
+                  compact={false}
+                  actionKey={INVENTORY_MENU}
+                  items={[
+                    {
+                      key: 'select',
+                      label: t('pages.meteringPoints.bulk.start'),
+                      icon: <FontAwesomeIcon icon={faListCheck} fixedWidth />,
+                      onClick: bulk.startSelection,
+                      disabled: bulk.selecting || filteredCount === 0,
+                    },
+                    {
+                      key: 'export',
+                      label: t('pages.meteringPoints.bulk.export'),
+                      icon: <FontAwesomeIcon icon={faDownload} fixedWidth />,
+                      onClick: () => { if (inventoryExport?.status === 'ready') inventoryExport.download() },
+                      disabled: bulk.isPending || inventoryExport?.status !== 'ready',
+                      hint: inventoryExport?.status === 'loading'
+                        ? t('common.loading')
+                        : inventoryExport?.status === 'unavailable' ? t('pages.meteringPoints.bulk.exportUnavailable') : undefined,
+                    },
+                  ]}
+                />
+              )}
             </div>
           ) : null
         }
@@ -164,18 +216,11 @@ export function MeteringPointsToolbar({
         )}
       </div>}
 
-      {bulk && inventoryExport && (
+      {bulk?.selecting && (
         <Toolbar actions={(
-          <button
-            className="button button-secondary button-compact"
-            type="button"
-            disabled={bulk.isPending || inventoryExport.status !== 'ready'}
-            aria-busy={inventoryExport.status === 'loading'}
-            onClick={inventoryExport.status === 'ready' ? inventoryExport.download : undefined}
-          >
-            <FontAwesomeIcon icon={faDownload} fixedWidth />
-            {t('pages.meteringPoints.bulk.export')}
-            {inventoryExport.status === 'loading' && <span role="status">{t('common.loading')}</span>}
+          <button type="button" className="button button-secondary button-compact" disabled={bulk.isPending} onClick={cancelSelection}>
+            <FontAwesomeIcon icon={faXmark} fixedWidth />
+            {t('common.cancel')}
           </button>
         )}>
           <div className="actions-row actions-row-wrap">
@@ -183,8 +228,11 @@ export function MeteringPointsToolbar({
               <input
                 type="checkbox"
                 checked={bulk.allSelected}
-                ref={input => { if (input) input.indeterminate = !bulk.allSelected && bulk.selected.size > 0 }}
-                disabled={bulk.isPending}
+                ref={input => {
+                  selectAll.current = input
+                  if (input) input.indeterminate = !bulk.allSelected && bulk.selected.size > 0
+                }}
+                disabled={bulk.isPending || filteredCount === 0}
                 onChange={bulk.toggleAll}
               />
               {t('pages.meteringPoints.bulk.selectAll')}

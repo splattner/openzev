@@ -6,7 +6,7 @@
 - Type: Change
 - Owners: Core maintainers
 - Created: 2026-10-15
-- Updated: 2026-12-06
+- Updated: 2026-12-24
 - Target Release: Ongoing reference; tariff pilot first, then the phases in §11
 - Related Issues: n/a
 - Related ADRs: [0040](../adr/0040-overlay-and-disclosure-pattern-rules.md), [0032](../adr/0032-one-visual-language-for-screen-and-documents.md)
@@ -269,12 +269,15 @@ every adopter shares.
   Opening from the list adds one history step; switching record or version in
   the open pane replaces it; viewing/editing mode adds none.
 
+**Metering Points** shows one ended assignment in the row and opens the pane
+for two or more ([rules](2026-03-metering-point-management.md#frontend)).
+
 ### 6.3 Disclosure
 
 | Shape | Use | Implementation |
 |---|---|---|
 | Section disclosure | Substantial secondary content in a sheet or form: history, technical detail, a field reference; short content that fits stays visible (§10.3 rule 3) | `Disclosure` (native `details/summary`), usually closed |
-| Row expansion | Supplementary information best read beneath its row (such as a substantial assignment history); not short content that fits inline (§10.3 rule 3) | A named button with `aria-expanded` and `aria-controls`; independent state per row (`MeteringPointRow` is the reference) |
+| Row expansion | Supplementary information best read beneath its row (such as a substantial assignment history); not short content that fits inline (§10.3 rule 3) | A named button with `aria-expanded` and `aria-controls`; independent state per row (`ParticipantCardsSection` is the reference) |
 | Show more | A deliberately shortened list | A `button-ghost` toggle that says what it reveals, with a count only if useful |
 
 Actions alone do not force a row expansion into a pane: assignment rows already
@@ -332,9 +335,10 @@ region named by its title, the close button, Escape while focus is inside, no
 green, as the tariff pane has it) and `styles/components/detail-pane.css` holds
 `.detail-split` (the list and pane grid, `data-layout` wide/narrow and
 `data-pane` open/closed) and `.detail-pane*`. The tariff pane, the audit
-event pane (`AuditEventPane`) and the energy source pane (`SourcePane`, below) all use them; each page measures its own split
+event pane (`AuditEventPane`), energy source pane (`SourcePane`, below) and
+earlier assignments pane (`MeteringAssignmentHistory`) all use them. Each page measures its own split
 with `useMinWidth` and chooses its breakpoint (tariffs 62rem, the audit log
-72rem, because its table needs more room). Focus placement, return and scroll
+72rem, because its table needs more room, assignment history 58rem). Focus placement, return and scroll
 restoration stay in each page, since what to return to differs; extract them if
 a third consumer repeats them. The audit log drops its ZEV, category and action
 columns while the pane is open beside it. **Energy source pane.** On `/me/metering-points` the metering point cards are the
@@ -349,6 +353,9 @@ in three pages, now one hook for the sources (`useSourcePane`). The managers' di
 The managers' **Energy data** tab of the ZEV settings is the fourth adopter (a list of
 sources with the same pane; `useSourcePane` is the extracted hook): the community's
 sources moved there from the metering-point list, which no longer carries energy data.
+Assignment history keeps its own `useAssignmentHistory`: a removal can close the pane, and focus
+then goes to the assignment that is left in the row. Sharing the remaining URL and scroll handling
+with `useSourcePane` is open.
 
 The metering-gaps drawer became a
 `FormModal` (`MeteringGapsModal`, size `xs`): it opens from a table row with no

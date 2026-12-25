@@ -1,11 +1,21 @@
 import { state, client, container, render, renderRoute } from './meteringPointHarness'
-import { act } from 'react'
+import { act, createElement } from 'react'
 import { onlineManager } from '@tanstack/react-query'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { queryKeys } from '../src/lib/api/queryKeys'
 import { todayBusinessIso } from '../src/lib/dates'
 import type { Building } from '../src/types/api'
+import type { ActionMenuItem } from '../src/components/ActionMenu'
 import { waitForCondition } from './helpers/waitForCondition'
+
+// The menu opens a popup; here its items are laid out where they can be found. The real menu has its own test.
+vi.mock('../src/components/ActionMenu', () => ({
+    ActionMenu: ({ items, actionKey }: { items: ActionMenuItem[]; actionKey?: string }) =>
+        createElement('div', { 'data-action-key': actionKey, tabIndex: -1 },
+            ...items.map(item => createElement('button', {
+                key: item.key, type: 'button', disabled: item.disabled, title: item.hint, onClick: item.onClick,
+            }, item.label))),
+}))
 
 function building(id: string, name: string, count: number): Building {
     return {
@@ -30,25 +40,50 @@ describe('metering point inventory actions', () => {
     beforeEach(async () => {
         state.points.mockResolvedValue(points)
         await act(async () => { await state.actions!.meteringPointsQuery.refetch() })
-        await waitForCondition(() => rows().length === 4 && state.actions!.inventoryExport?.status === 'ready', 'scoped inventory')
+        await waitForCondition(() => container.querySelectorAll('.metering-point-row').length === 4 && state.actions!.inventoryExport?.status === 'ready', 'scoped inventory')
     })
     const all = () => container.querySelector<HTMLInputElement>('.metering-toolbar input[type="checkbox"]')!
     const rows = () => Array.from(container.querySelectorAll<HTMLInputElement>('.metering-point-row input[type="checkbox"]'))
     const button = (action: string) => Array.from(container.querySelectorAll<HTMLButtonElement>('.metering-toolbar button'))
         .find(item => item.textContent?.startsWith('pages.meteringPoints.bulk.' + action))
+    const menu = () => container.querySelector('[data-action-key="metering-inventory"]')
     const submit = () => container.querySelector<HTMLButtonElement>('[role="dialog"] .button-primary')!
     const dialog = () => container.querySelector('[role="dialog"]')
-    const selectAll = () => act(() => all().click())
+    function selectAll() {
+        if (!all()) act(() => button('start')!.click())
+        act(() => all().click())
+    }
     const deactivate = () => act(() => button('deactivate')!.click())
 
-    it('names each checkbox, keeps details closed and drops hidden selections on filter and history changes', async () => {
+    it('enters selection explicitly and clears the selection on Escape or Cancel', () => {
+        expect(rows()).toHaveLength(0)
+        expect(all()).toBeNull()
+        act(() => button('start')!.click())
+        expect(document.activeElement).toBe(all())
+        expect(button('start')!.disabled).toBe(true)
+        expect(container.querySelector('.metering-point-title .metering-point-type')).not.toBeNull()
+        act(() => container.querySelector<HTMLElement>('.metering-point-title')!.click())
+        expect(rows()[0].checked).toBe(true)
+        expect(container.querySelectorAll('.metering-point-row.is-selected')).toHaveLength(1)
+        act(() => document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })))
+        expect(rows()).toHaveLength(0)
+        expect(document.activeElement).toBe(menu())
+        selectAll()
+        act(() => container.querySelector<HTMLButtonElement>('.metering-toolbar button:has([data-icon="xmark"])')!.click())
+        expect(state.actions!.bulk!.selected.size).toBe(0)
+        expect(all()).toBeNull()
+        expect(document.activeElement).toBe(menu())
+    })
+
+    it('names each checkbox and drops hidden selections on filter and history changes', async () => {
+        act(() => button('start')!.click())
         expect(button('deactivate')).toBeUndefined()
         expect(all().labels?.[0].textContent).toContain('bulk.selectAll')
         expect(rows()[0].getAttribute('aria-label')).toContain('A-1')
         // The hit area around the tick must select the meter without opening its row.
         act(() => rows()[0].labels![0].click())
         expect(rows()[0].checked).toBe(true)
-        expect(container.querySelector('.metering-point-detail')).toBeNull()
+        expect(container.querySelectorAll('.metering-point-row.is-selected')).toHaveLength(1)
         expect(all().indeterminate).toBe(true)
         expect(button('activate')).toBeUndefined()
         selectAll()
@@ -68,8 +103,9 @@ describe('metering point inventory actions', () => {
         expect(rows().map(row => row.checked)).toEqual([true, false, true, false])
         expect(all().indeterminate).toBe(true)
         act(() => state.actions!.setSearchTerm('no matches'))
-        expect(all()).toBeNull()
-        expect(button('export')).toBeUndefined()
+        expect(all().checked).toBe(false)
+        expect(all().disabled).toBe(true)
+        expect(button('export')!.disabled).toBe(true)
         act(() => state.actions!.clearFilters())
         expect(rows().some(row => row.checked)).toBe(false)
     })
@@ -161,6 +197,7 @@ describe('metering point inventory actions', () => {
         })
         await waitForCondition(() => !!state.actions!.groups && !!container.textContent?.includes('René'), 'grouped list with names')
         act(() => state.navigate!('/metering/points?view=active&type=consumption&search=hall&sort=-meter_id'))
+        act(() => button('start')!.click())
         act(() => rows()[1].click())
         act(() => button('export')!.click())
         const [blob, filename] = state.download.mock.calls[0]
@@ -190,7 +227,7 @@ describe('metering point inventory actions', () => {
         })
         await waitForCondition(() => !!container.textContent?.includes('Müller AG'), 'organisation holder')
         act(() => state.actions!.setSearchTerm('Müller'))
-        expect(rows()).toHaveLength(1)
+        expect(container.querySelectorAll('.metering-point-row')).toHaveLength(1)
         act(() => button('export')!.click())
         expect(await state.download.mock.calls[0][0].text()).toContain('A-1,consumption,true,Hall,Müller AG,2000-01-01,,personal')
     })
@@ -213,7 +250,7 @@ describe('metering point inventory actions', () => {
         state.settingsLoading = true
         await render()
         expect(button('export')!.disabled).toBe(true)
-        expect(button('export')!.getAttribute('aria-busy')).toBe('true')
+        expect(button('export')!.title).toBe('common.loading')
         state.settingsLoading = false
         await render()
         expect(button('export')!.disabled).toBe(false)
@@ -259,6 +296,7 @@ describe('metering point inventory actions', () => {
         expect(all()).toBeNull()
         expect(rows()).toEqual([])
         expect(button('export')).toBeUndefined()
+        expect(button('start')).toBeUndefined()
         expect(state.actions!.inventoryExport).toBeUndefined()
         expect(state.actions!.bulk).toBeUndefined()
         const retained = stale.inventoryExport
@@ -328,7 +366,7 @@ describe('metering point inventory actions', () => {
         state.zevId = '43'
         await renderRoute()
         await act(async () => { onlineManager.setOnline(true); await client.resumePausedMutations() })
-        await waitForCondition(() => rows().length === 1, 'new community inventory')
+        await waitForCondition(() => container.querySelectorAll('.metering-point-row').length === 1, 'new community inventory')
         expect(state.write).not.toHaveBeenCalled()
         expect(state.toast).not.toHaveBeenCalled()
         expect(rows().some(row => row.checked)).toBe(false)

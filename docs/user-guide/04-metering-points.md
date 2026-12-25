@@ -26,9 +26,8 @@ warnings, not just severe errors. **Needs attention** includes active points
 with no readings, confirmed data gaps, or readings without a current assignment.
 Unavailable quality or assignment information is not counted as a confirmed problem;
 loading and retry notices explain when results may be incomplete. This view covers
-active inventory, not billing readiness. Connected-source warnings remain visible
-on rows and are handled separately. Data issues appear as named red or amber text in
-**Last reading**; underlined issue labels open their data-quality view. A missing current
+active inventory, not billing readiness. Data issues appear as named red or amber text in
+**Data quality**. Choose the underlined status to inspect the issue. A missing current
 assignment is marked in **Assignment**. These mark the same points counted
 under **Needs attention**, while point IDs remain plain text.
 
@@ -53,7 +52,7 @@ If a refresh fails, the last loaded list and any open form stay available.
 Use **Retry** in the warning to refresh the list.
 
 Inactive metering points use a grey row and a grey **Inactive** pill. Their
-actions and details remain available:
+actions remain available:
 
 ![Inactive metering point](screenshots/04c-metering-point-inactive.png)
 
@@ -62,10 +61,11 @@ actions and details remain available:
 Managers and admins can update meters and export the selected community’s
 inventory. In a disabled community only admins can do this.
 
-1. Filter the list. Tick the box beside a meter ID to select it without
-   opening the row. **Select all visible meters** works across buildings.
+1. Filter the list, open the **…** menu beside **New Metering Point** and choose **Select**
+   to show checkboxes. Tick the box beside a meter ID or click the row.
+   **Select all visible meters** works across buildings.
    A dash means only some visible meters are selected. Hiding a row removes
-   it from the selection.
+   it from the selection. **Cancel** or Escape clears the selection and hides the boxes.
 2. Choose **Activate** or **Deactivate**. Check the count and confirm.
    Meters already in the requested state are skipped.
 3. If updates fail, review the reasons beside the meter IDs. Successful changes
@@ -74,8 +74,8 @@ inventory. In a disabled community only admins can do this.
 Inactive meters drop out of live data and production forecasts. Assignments
 and billing stay unchanged. To stop billing, [end the assignment](#decommissioning-a-meter).
 
-**Export CSV** downloads every visible meter in list order, regardless of
-selection. It includes ID, type, status, location, current holder, assignment
+**Export CSV**, in the same **…** menu, downloads every visible meter in list
+order, regardless of selection. It includes ID, type, status, location, current holder, assignment
 dates and allocation mode. Use **Retry** if required data could not load.
 
 If Excel shows one column, import via **Data → From Text/CSV** and select
@@ -279,7 +279,7 @@ the metering points list — visible on the common-area meter in the
 ### Switching a meter to Community
 
 1. Go to **Metering Points**
-2. Open the meter's details (click its row) and click **Edit** on its assignment
+2. Choose **⋯ → Edit Assignment** on the meter
 3. Set **Allocation** to `Community`
 4. Click **Save Assignment**
 
@@ -325,42 +325,33 @@ message to open **Data quality**. Participants see the message as plain text.
 
 ## What a Metering Point Row Shows
 
-Each meter on the **Metering Points** page is one row that shows, at a glance
-(the data health of a meter is in its details, below):
+Each row shows the meter ID, type, location and any secondary ID. The legend
+below the list explains the type icons and the **Needs attention** triangle.
+You can copy the ID and participant names from the row.
 
-- The **meter ID**, an icon for its **type**, its **location** within the building
-  (or "No location set"). A legend below the list names the icons: a bolt is
-  *Consumption*, a solar panel *Production*, left-right arrows *Bidirectional*
-  (only the types you have are listed). When a warning appears, the same
-  legend explains the triangle as **Needs attention**.
-- Labels only for what is unusual: **Inactive** (grey pill), **No current assignment** (the meter
-  has readings but nobody is assigned to it), **Surplus metering** when
-  [Generation behind the meter](#generation-behind-the-meter) is ticked, and the
-  status of a connected energy data source when it needs attention
-- The **assignment** — the participant assigned today, with the start date,
-  a **Community** badge for a shared meter, and "+1" when several participants
-  hold it. A meter nobody holds shows **Assign participant**; click it to set the
-  assignment's validity window.
-- The **last reading** date, or "Never"
+**Last reading** and **First reading** give the date and time. A dash means
+there is no reading to show. **Data quality** shows the status for the last
+30 complete days (`Healthy`, `Data gaps`, `Data at risk`, `No readings` or
+`Unavailable`) and how many readings the meter has in total. Admins, managers and
+viewers can choose the status to inspect the meter’s data quality.
+Use **Chart** to see the readings over time.
 
-Select **Chart** to open the metering point's full reading history. Use **⋯** for **Assign participant**, **Edit**, **Delete data** (admins) and
-**Delete**. With exactly one current assignment, the menu also offers editing or removing
-that assignment. Point IDs and participant names are selectable text.
-Viewers see no editing controls.
+**Assignment** and **Validity** show who holds the meter now and who will
+take it over next. **Community** marks a shared assignment. Participants
+see their meter readings without the assignment columns.
 
-Click a row, or the arrow at its end, to open its details in place:
+If there is one previous assignment, its holder and dates appear directly
+in the row. For two or more, choose **History** to see past holders, most
+recent first. Search by name or year: `2024` finds every assignment that
+covered part of 2024. On narrow screens the history takes the place of the
+list. Use **Close** or browser Back to return to the meter.
 
-- **Assignments** — every assignment, current first, with its validity window
-  and its state (*Upcoming* or *Ended* for the others). Use **Add assignment**,
-  the pencil (**Edit**) or bin (**Remove**). The removal confirmation shows the participant, point and dates,
-  then deletes the record. When a tenant moves out, use **Edit** to set an end date
-  and retain the assignment history.
-- **Measurement** — last and first reading, how many readings there are, and the
-  **data-health** badge (`Healthy`, `Data gaps`, `Data at risk`, `No data yet` or `Unavailable`,
-  based on the last 30 complete days up to yesterday); click it to open the
-  metering point's data-quality view. A connected energy data source shows its
-  status here too.
-
+Managers and admins can use **⋯ → Assign participant** to add an assignment,
+or **⋯ → Edit Assignment** to change the current one. A previous assignment
+shown in the row has its own **⋯** menu. Upcoming assignments and entries
+in **History** have pencil and bin buttons. **Remove Assignment**
+asks you to confirm the participant, meter and dates before deleting the record.
+When a tenant moves out, set an end date to preserve their history.
 
 ## Meter Maintenance
 
@@ -374,7 +365,7 @@ Click a row, or the arrow at its end, to open its details in place:
 
 A secondary ID that collides with another meter's primary or secondary ID
 is rejected with a field error — the conflicting value is named, nothing is
-saved. Clearing the field removes the secondary ID. The meter card shows a
+saved. Clearing the field removes the secondary ID. The meter row shows a
 set secondary ID, and search matches it as well as the primary ID.
 
 > **Warning:** Changing an ID changes which imported readings match the point.
@@ -398,8 +389,7 @@ remove that assignment or delete the meter, even if it has no readings.
 
 To stop billing a meter:
 
-1. Open the meter's details (click its row) and click **Edit** on its current
-   assignment
+1. Choose **⋯ → Edit Assignment** on the meter
 2. Set **Valid To** to the last day it should be billed
 3. Click **Save Assignment**
 

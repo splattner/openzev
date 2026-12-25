@@ -274,7 +274,16 @@ async function healthyPoint() {
 describe('metering status availability', () => {
     it('retains an assignment after failed removal, reports the error and allows retry', async () => {
         await healthyPoint()
-        act(() => container.querySelector<HTMLButtonElement>('.metering-point-expand')!.click())
+        const earlier = { id: 'a41', metering_point: 'mp42', participant: 'p41', valid_from: '2019-01-01', valid_to: '2019-12-31' }
+        state.assignments.mockResolvedValue([earlier])
+        act(() => {
+            client.setQueryData(queryKeys.metering.pointAssignments(), [
+                earlier,
+                { id: 'a42', metering_point: 'mp42', participant: 'p42', valid_from: '2020-01-01', valid_to: '2021-01-01' },
+            ])
+        })
+        await waitForCondition(() => !!container.querySelector('.metering-history-link'), 'assignment history')
+        act(() => container.querySelector<HTMLButtonElement>('.metering-history-link')!.click())
         const remove = () => container.querySelector<HTMLButtonElement>('.metering-assignment-actions .button-danger')!
         act(() => remove().click())
         act(() => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(button => button.textContent === 'common.cancel')!.click())
@@ -283,12 +292,37 @@ describe('metering status availability', () => {
         act(() => remove().click())
         act(() => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(button => button.textContent === 'pages.meteringPoints.removeAssignConfirm')!.click())
         await waitForCondition(() => state.actions!.deleteAssignMutation.isError, 'failed removal')
-        expect(container.querySelectorAll('.metering-assignment-row')).toHaveLength(1)
+        expect(container.querySelectorAll('.metering-assignment-row')).toHaveLength(2)
         expect(state.toast).toHaveBeenCalledWith(expect.any(String), 'error')
         act(() => remove().click())
         act(() => Array.from(document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')).find(button => button.textContent === 'pages.meteringPoints.removeAssignConfirm')!.click())
         await waitForCondition(() => container.querySelectorAll('.metering-assignment-row').length === 0, 'successful removal')
+        expect(container.querySelector('.metering-history-link, .detail-pane')).toBeNull()
+        expect(container.querySelector('.metering-previous')?.textContent).toContain('p41')
+        expect(document.activeElement).toBe(container.querySelector('.metering-previous'))
+        expect(state.url).not.toContain('history=')
         expect(state.write.mock.calls).toEqual([['a42'], ['a42']])
+    })
+    it('opens a linked history in the attention view once the delayed quality response shows the meter', async () => {
+        await healthyPoint()
+        let resolve!: (value: unknown) => void
+        state.quality.mockImplementation(() => new Promise(done => { resolve = done }))
+        act(() => {
+            // mp41 has no readings, so the view already lists it while mp42 is still unknown.
+            client.setQueryData(queryKeys.metering.points('42'), [['mp41', 0], ['mp42', 10]].map(([id, readings]) => ({
+                id, zev: '42', meter_id: id, meter_type: 'consumption', is_active: true, reading_count: readings,
+            })))
+            client.setQueryData(queryKeys.metering.pointAssignments(), ['2018', '2019'].map(year => (
+                { id: year, metering_point: 'mp42', participant: 'p42', valid_from: `${year}-01-01`, valid_to: `${year}-12-31` }
+            )).concat({ id: 'now', metering_point: 'mp42', participant: 'p42', valid_from: '2020-01-01', valid_to: null as never }))
+            void client.resetQueries({ queryKey: ['metering', 'quality-status'] })
+        })
+        act(() => state.navigate!('/metering/points?view=attention&history=mp42'))
+        await waitForCondition(() => container.querySelectorAll('.metering-point-row').length === 1, 'unconfirmed attention view')
+        expect(container.querySelector('.detail-pane')).toBeNull()
+        await act(async () => resolve({ metering_points: [{ id: 'mp42', severity: 'yellow' }] }))
+        await waitForCondition(() => !!container.querySelector('.detail-pane'), 'linked history')
+        expect(state.url).toContain('history=mp42')
     })
     it('checks incomplete quality only for the selected community', async () => {
         await healthyPoint()

@@ -29,6 +29,7 @@ from zev.management.commands.seed_demo import (
 )
 from inbox.models import DeliveredDocument
 from invoices.models import ContractIssue, Credit, EmailLog, Invoice, InvoiceReadingImpact, InvoiceStatus
+from invoices.readiness import compute_readiness_many
 from metering.models import ImportLog, MeterReading, QuarantinedReading, ReadingDirection, ReadingResolution
 from tariffs.dynamic.models import DynamicPricePoint, DynamicTariffSource
 from tariffs.models import BillingMode, PeriodType, Tariff
@@ -3026,6 +3027,24 @@ class SeedDemoReseedTests(SeedDemoWindow, TestCase):
 				.values_list("participant", "valid_to")
 			)
 			self.assertEqual(windows, [(maria_participation.pk, date(year, 3, 31)), (robin.pk, None)])
+
+		with self.subTest("the workshop keeps 20 earlier rentals and Anna's current assignment"):
+			workshop = MeteringPoint.objects.get(zev=flagship, meter_id="CH-DEMO-CONS-0006")
+			rentals = list(workshop.assignments.order_by("valid_from").select_related("participant__user"))
+			self.assertEqual(len(rentals), 21)
+			self.assertEqual(rentals[-1].participant.user.email, "anna@openzev.local")
+			self.assertEqual(rentals[-1].valid_from, self.END.replace(day=1))
+			self.assertIsNone(rentals[-1].valid_to)
+			for earlier, later in zip(rentals, rentals[1:]):
+				self.assertGreaterEqual(earlier.valid_from, earlier.participant.valid_from)
+				self.assertEqual(earlier.valid_to, later.valid_from - timedelta(days=1))
+				self.assertNotEqual(earlier.participant, later.participant)
+
+		with self.subTest("readings and assignments cover each other throughout the settled year"):
+			for period in compute_readiness_many(flagship, [date(year, month, 1) for month in (1, 4, 7, 10)]):
+				steps = {step["key"]: step for step in period["steps"]}
+				self.assertEqual(steps["metering"]["status"], "ok", steps["metering"])
+				self.assertEqual(steps["assignments"]["status"], "ok", steps["assignments"])
 
 		with self.subTest("Maria reads her own invoice from the inbox and nothing else"):
 			client = APIClient()
