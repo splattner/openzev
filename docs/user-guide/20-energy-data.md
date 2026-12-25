@@ -5,6 +5,8 @@ records surplus feed-in and grid draw. It misses the solar energy you use
 directly. Connect Solar Manager or send readings from your own system to
 see production, consumption, self-consumption and self-sufficiency.
 
+![Statistics of your own system](screenshots/24-energy-data-dashboard.png)
+
 !!! note "Statistics only"
     openZEV uses the grid operator’s meter readings for billing. Missing or
     incorrect values from your own system cannot change an invoice.

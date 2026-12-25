@@ -1,5 +1,7 @@
 # ZEV Setup and Configuration
 
+![ZEV settings](screenshots/06-zev-settings.png)
+
 ## What is a ZEV?
 
 A ZEV or vZEV is a self-consumption community under Swiss energy law:
@@ -92,8 +94,6 @@ Admins can create a ZEV together with a new responsible-person account in a sing
   [Audit Logs](14-admin-console.md#audit-logs))
 - **Export / transfer** — whole-ZEV export archive (see
   [ZEV Export and Import](17-zev-transfer.md))
-
-![ZEV settings](screenshots/06-zev-settings.png)
 
 One save bar serves the General, Billing & payment and Documents & e-mails
 tabs. A dot on a tab marks unsaved edits, and the bar names the tabs that hold

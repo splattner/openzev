@@ -5,6 +5,8 @@
 The manager **Overview** lists open billing periods oldest first. Each card
 shows the next action and any warnings.
 
+![Manager Overview](screenshots/02-dashboard.png)
+
 - **Gold** flags corrected readings, data gaps, outdated drafts, charges
   without a recipient, overdue payments and participant validity issues.
 - **Red** flags failed deliveries, tariff or pricing issues, unassigned readings and
@@ -125,6 +127,8 @@ Switching communities clears an unavailable year. If the selected type has no
 matches, use **All** or **Clear filter** to show all types. On a phone the tabs
 wrap above the document cards.
 
+![Participant My documents](screenshots/08l-my-documents.png)
+
 An **invoice** row shows its total and, where a credit note was set against it,
 the amount due beneath it, and whether payment is **due**, **overdue** or
 **paid**. A **credit note** row shows its amount, what is left of it, and where it
@@ -134,8 +138,6 @@ change. An invoice appears once it has been sent (drafts and approved invoices
 that haven't gone out yet stay with the operator), a credit note once its PDF
 exists. There is no separate page for one invoice: the PDF carries the details,
 and an old link to an invoice or to the former **My invoices** page takes a participant here.
-
-![Participant My documents](screenshots/08l-my-documents.png)
 
 - A document is a **copy of what was delivered**. Opening an invoice here shows
   the document you were sent, even if the invoice PDF was regenerated later.
@@ -195,6 +197,8 @@ billing hub. Its tabs are routes — each is directly linkable:
 - **Emails** (`/billing/emails`) — filter approved, sent and paid invoices by
   delivery status, [view attempts](#email-history) and retry failed deliveries.
 
+![Email delivery and retries](screenshots/08e-billing-emails.png)
+
 What the community has delivered to its participants has its own sidebar entry,
 **Documents** (see [Delivered documents](#delivered-documents)).
 
@@ -212,12 +216,10 @@ billing interval keep their exact entries after a switch, so a January monthly
 invoice stays reachable next to its Jan–Mar quarter.
 
 The former `/billing/periods` bookmark redirects to Overview (see the
-Manager Overview screenshot in [Getting Started](01-getting-started.md)).
+[screenshot above](#billing-work-by-period-overview)).
 
 The card action opens the workflow that needs attention, such as metering
 quality or tariffs. **Open invoices** opens that period's invoices.
-
-![Email delivery and retries](screenshots/08e-billing-emails.png)
 
 If an approved invoice shows **Delivery unknown**, choose **Review delivery**
 and [check whether it arrived](10-email-configuration.md#delivery-unknown)
@@ -285,6 +287,8 @@ The command bar at the top of the tab shows:
 - On the right, the period's **batch actions** (see
   [Row and Batch Actions](#row-and-batch-actions)).
 
+![Invoice period overview](screenshots/08-invoices.png)
+
 A range that is not one whole billing period of the community (for example
 from an old bookmark, or an invoice's month after the community switched to
 quarterly billing) shows its dates with a warning badge, **Not a billing
@@ -322,8 +326,6 @@ contains the end of the previous one (September in a monthly community becomes
 July – September in a quarterly one, and back), and a period before the
 community's start falls back to the default. A failed refresh retains the loaded period rows with
 **Retry**.
-
-![Invoice period overview](screenshots/08-invoices.png)
 
 ### Period Overview Table
 
@@ -555,6 +557,8 @@ Click the underlined invoice number in the **Participant** column to view the in
 Use **Copy** beside **Payment reference** to match a payment. It removes spaces
 and keeps leading zeros. In the PDF, the reference appears only on the QR slip.
 
+![Invoice detail page](screenshots/08b-invoice-detail.png)
+
 The detail page also offers the next invoice action: **Approve** for a draft,
 then **Send email** for an approved invoice. Only one workflow step is offered
 at a time, aligned to the right like the correction action; sent invoices keep **Mark Paid** in the payments card. While email
@@ -565,8 +569,6 @@ actions; opening the PDF remains available.
 
 If a stored PDF cannot be loaded, **Retry** loads it again without regenerating
 the invoice. Read-only users receive no instruction to generate a document.
-
-![Invoice detail page](screenshots/08b-invoice-detail.png)
 
 The page header names the invoice and, next to the recipient and the billing
 period, its current **status** as plain text: draft and **Partly paid** in dark
@@ -727,6 +729,8 @@ as paid** and books only what is still open.
 To record an amount or a payment date, choose **Record payment** from the row's
 **More** menu or from the invoice's **Payments** card:
 
+![Record payment dialog](screenshots/08h-record-payment-dialog.png)
+
 1. Enter the amount (it starts at the outstanding amount and can't exceed it),
    the date it was paid (not in the future) and, optionally, a note such as the
    bank reference.
@@ -735,8 +739,6 @@ To record an amount or a payment date, choose **Record payment** from the row's
 While a payment saves, payment actions are disabled in the table or card you used,
 even if you close the dialog. After saving, invoice detail shows the updated payments,
 balance and status.
-
-![Record payment dialog](screenshots/08h-record-payment-dialog.png)
 
 A payment short of the total leaves the invoice **Partly paid**: its status
 label says so, and the payment step in the period table shows it as under way.
@@ -771,11 +773,11 @@ and click **Correct invoice** in the **Credit notes** card, then choose:
   received and not yet credited) and leaves the invoice as it is. Use it for a
   reduction that applies to the whole invoice.
 
+![Correct invoice dialog](screenshots/08i-correct-invoice-dialog.png)
+
 Partial credits allocate VAT across the whole invoice. A pass-through-only
 invoice yields a credit with no VAT. To correct particular charges on a mixed
 invoice, reverse it, correct the billing inputs and generate a replacement.
-
-![Correct invoice dialog](screenshots/08i-correct-invoice-dialog.png)
 
 Enter a **reason**; it is printed on the credit note. Credit notes have their
 own numbers (prefix **CN** by default, changeable in the community settings
@@ -869,6 +871,8 @@ Deletion is permanent; the invoice is removed from the database.
 Open **Reports** (`/reports`) and select a year at the top of the page. The
 default is the last completed year.
 
+![Reports page](screenshots/23-reports.png)
+
 **Admins, managers and viewers** see the selected ZEV's annual report first:
 
 - **Key figures** — the year's **self-consumption rate** (share of the ZEV's
@@ -930,8 +934,6 @@ Below the report, under **Annual documents**:
   for all participants. Download it when ready. You can return after
   reloading; links expire after 24 hours. Partial exports include an
   `omitted.txt` listing statements that could not be generated.
-
-![Reports page](screenshots/23-reports.png)
 
 **Participants:** Open **Annual statement** (`/me/statement`) to read the annual
 statement your community **issued** to you, or select the **Tax Overview** tab for

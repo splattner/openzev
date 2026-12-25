@@ -6,6 +6,8 @@ openZEV shares the available solar energy in proportion to each participant’s
 consumption in the same reading interval. The grid supplies the rest.
 An interval can be 15 minutes, an hour or a day.
 
+![Energy balance: how solar and grid energy reach the participants](screenshots/02c-energy-balance.png)
+
 ## Inputs for One Invoice
 
 For each interval in the billing period, openZEV totals consumption (`IN`)
