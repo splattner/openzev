@@ -2438,7 +2438,7 @@ prior readings for that community, including rows outside the new seed window.
 | `test_access_regression.py` | 2 | 17 | #761: pins what an account with one relationship sees and may change (lists, cross-ZEV detail, reports, dashboard, statements, MCP, main writes); unchanged by the per-ZEV rewrite |
 | `test_access.py` | 5 | 29 | Access grants, relationship helpers, manager availability, creator grants and migration 0031 (§4) |
 | `test_access_api.py` | 3 | 44 | Grant lifecycle, last-manager checks, invitations, membership reporting and independent sign-in |
-| `test_teams.py` | 1 | 30 | #961 team consent, governance, grants, roles, login protection, notices, self-removal and revocation |
+| `test_teams.py` | 1 | 33 | #961 team consent, governance, grants, roles, login protection, notices, self-removal, revocation and audit attribution |
 | `test_manager_concurrency.py` | 0 | 68 | PostgreSQL concurrency contract and regressions: access-grants §7.1 and §13 |
 | `test_access_scoping.py` | 4 | 14 | #761: viewers read what managers read and write nothing (`ViewerWriteRouterWalkTests` tries every unsafe route); accounts with several relationships get the union; former participants keep sent invoices only |
 | `test_write_scoping.py` | 5 | 19 | Write scoping: foreign create refused, move-via-PATCH refused, legit writes and admin bypass still work, audit retained; DELETE on a ZEV is `405` for every role, since the only supported removal path is disable then purge |

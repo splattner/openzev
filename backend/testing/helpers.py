@@ -9,6 +9,7 @@ which avoids an extra HTTP round-trip through the login endpoint.
 from __future__ import annotations
 
 from contextlib import contextmanager
+from unittest.mock import patch
 
 from django.conf import settings as dj_settings
 from django.test import override_settings
@@ -16,7 +17,7 @@ from rest_framework_simplejwt.tokens import RefreshToken
 
 from accounts.jwt_utils import SESSION_CLAIM
 from accounts.models import User, UserRole, VatRate
-from zev.access import grant_manager
+from zev.access import bump_generation, grant_manager
 from zev.models import Participant, Zev
 
 
@@ -61,6 +62,20 @@ def zev_manager(zev):
         return grant.user
     managers = access.role_managers(zev)
     return managers[0][0] if managers else None
+
+
+@contextmanager
+def invalidate_during_grant_lookup(invalidate=bump_generation):
+    """Invalidate the access cache between the grant and role queries."""
+    from zev.access import role_holdings
+
+    def lookup(user, day=None):
+        invalidate()
+        return role_holdings(user, day)
+
+    with patch("zev.access.role_holdings", side_effect=lookup) as roles:
+        yield
+        roles.assert_called()
 
 
 def make_named_participant(zev, name, valid_from, valid_to=None) -> Participant:

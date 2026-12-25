@@ -14,7 +14,7 @@ from accounts.models import ApiKey, User, UserRole
 from audit.models import AuditEvent
 from notifications.recipients import manager_accounts
 from tariffs.models import PriceFeedToken
-from testing.helpers import authenticate, create_managed_zev, make_user
+from testing.helpers import authenticate, create_managed_zev, invalidate_during_grant_lookup, make_user
 
 from . import access
 from .models import Participant, Party, Team, TeamAccessOffer, TeamMembership, ZevAccessGrant
@@ -339,6 +339,37 @@ class TeamTests(TestCase):
         self.assertEqual(self.lead_api.delete(member).status_code, 204)
         self.assertTrue(access.can_view(self.staff, self.zev))
         self.assertTrue(ZevAccessGrant.objects.filter(pk=direct.pk).exists())
+
+    def test_audit_keeps_team_on_cache_invalidation(self):
+        self.grant()
+        with invalidate_during_grant_lookup():
+            self.add(self.staff.email)
+
+        event = AuditEvent.objects.get(action_type="team.add", zev=self.zev)
+        self.assertEqual(event.actor_user, self.lead)
+        self.assertEqual([path["team"] for path in event.metadata_json["via_teams"]], [str(self.team.pk)])
+
+    def test_grant_deleted_during_audit_is_absent_on_next_check(self):
+        grant = ZevAccessGrant.objects.create(team=self.team, zev=self.zev, role="viewer")
+        with invalidate_during_grant_lookup(grant.delete):
+            paths = access.audit_teams(self.lead, self.zev)
+
+        self.assertEqual([path["team"] for path in paths], [str(self.team.pk)])
+        self.assertFalse(access.can_view(self.lead, self.zev))
+
+    def test_audit_keeps_team_role_across_midnight(self):
+        party = Party.objects.create(zev=self.zev, kind="organisation", organisation_name="Office", team=self.team)
+        assign_role(self.zev, party, "representative", self.today, valid_to=self.today)
+        with patch("zev.access._today", return_value=self.today) as today:
+            def midnight():
+                today.return_value = self.today + timedelta(days=1)
+
+            with invalidate_during_grant_lookup(midnight):
+                paths = access.audit_teams(self.lead, self.zev)
+            self.assertEqual(
+                [(path["team"], path["party_role"]) for path in paths], [(str(self.team.pk), "representative")],
+            )
+            self.assertFalse(access.can_view(self.lead, self.zev))
 
     def test_audit_failure_rolls_back_membership_and_promotion(self):
         mail.outbox.clear()
