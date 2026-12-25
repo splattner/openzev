@@ -287,8 +287,10 @@ addresses. Delivery is attempted once: a failure is logged and the bell remains.
 
 ### 7.2 Rendering and links
 
-`frontend/src/lib/notifications.ts` holds `notificationText(t, notification)` (key
-`notifications.types.<type>` with the payload as interpolation values) and `notificationLink(notification)`:
+`frontend/src/lib/notifications.ts` holds `notificationText(t, notification, settings?)` (key
+`notifications.types.<type>` with the payload as interpolation values; `period_start`, `period_end`,
+`first_day` and `last_day` follow the platform's short date format when they hold a date, so `null`
+stays `null`) and `notificationLink(notification)`:
 
 | `target_type` | Link |
 |---|---|
@@ -363,7 +365,7 @@ this UI knows how to render (§4.2).
 - `tests/notification-bell.test.ts`: badge count and accessible name, empty state, mark read and navigate,
   no second mark for a read one, mark all read, community name only across communities, Escape.
 - `tests/api-notifications.test.ts` checks the query string with `unread` true, false and omitted.
-- `tests/notifications.test.ts`, `tests/route-guard-matrix.test.ts`: translation keys,
+- `tests/notifications.test.ts`, `tests/route-guard-matrix.test.ts`: translation keys, payloads, date formats, unknown type fallback,
   links, community switching, denied targets and the retry when communities fail to load.
 - `tests/metering-alert-sign-in.test.ts`: a signed-out alert link opens the right community and dates
   after password and OAuth sign-in without saving the community as the account preference.

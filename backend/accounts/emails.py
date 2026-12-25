@@ -21,7 +21,7 @@ _TEAM_NOTICES = {
         "Sie wurden einem openZEV-Team hinzugefügt",
         "Sie wurden dem Team «{name}» hinzugefügt und haben jetzt dessen Zugriffsrechte auf die ZEVs.",
         "Sie wurden auf allen Geräten abgemeldet. Bisherige API-Schlüssel, Preisfeed-Token und Anmeldelinks "
-        "für Teilnehmende sind ungültig.",
+        "für Teilnehmer sind ungültig.",
         "Unter Konto → Teams können Sie das Team prüfen oder verlassen. Falls Sie dies nicht erwartet haben, "
         "wenden Sie sich an die Administration.",
     ),
