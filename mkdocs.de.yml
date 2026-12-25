@@ -1,0 +1,73 @@
+# Deutsche Ausgabe des Benutzerhandbuchs, veröffentlicht unter
+# https://www.openzev.ch/docs/de/ durch .github/workflows/publish-site.yml.
+# Die Kapitel liegen in docs/user-guide/de/ und teilen sich assets/ sowie
+# screenshots/ (bereits auf de-CH) mit der englischen Ausgabe.
+#
+#   pip install -r scripts/site/requirements-docs.txt
+#   mkdocs serve -f mkdocs.de.yml            # Vorschau auf http://127.0.0.1:8000/docs/de/
+#   mkdocs build -f mkdocs.de.yml --strict   # was CI ausführt
+INHERIT: mkdocs.yml
+
+site_name: openZEV Dokumentation
+site_url: https://www.openzev.ch/docs/de/
+site_description: Benutzerhandbuch für openZEV, Open-Source-Software für die Abrechnung von ZEV und vZEV in der Schweiz.
+site_dir: build/site-docs-de
+
+exclude_docs: |
+  /*.md
+
+theme:
+  language: de
+  palette:
+    - media: "(prefers-color-scheme: light)"
+      scheme: default
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-night
+        name: Zu dunklem Modus wechseln
+    - media: "(prefers-color-scheme: dark)"
+      scheme: slate
+      primary: custom
+      accent: custom
+      toggle:
+        icon: material/weather-sunny
+        name: Zu hellem Modus wechseln
+
+plugins:
+  - search:
+      lang: de
+
+nav:
+  - Startseite: de/README.md
+  - Erste Schritte:
+      - Erste Schritte: de/01-getting-started.md
+      - Rollen und Berechtigungen: de/11-roles-and-permissions.md
+      - Benachrichtigungen: de/22-notifications.md
+  - Planung:
+      - vZEV-Wirtschaftlichkeitsrechner: de/13-feasibility-calculator.md
+  - ZEV einrichten:
+      - ZEV-Einrichtung und Konfiguration: de/02-zev-setup.md
+      - Teilnehmer verwalten: de/03-participant-management.md
+      - Messpunkte: de/04-metering-points.md
+  - Betrieb:
+      - Messdaten importieren: de/05-metering-import.md
+      - Messdatenanalyse: de/06-metering-analysis.md
+      - Eigene Energiedaten: de/20-energy-data.md
+      - Tarifkonfiguration: de/07-tariff-configuration.md
+  - Abrechnung und Rechnungen:
+      - So funktionieren Energieaufteilung und Abrechnung: de/08-billing-allocation-explained.md
+      - Rechnungsverwaltung: de/09-invoice-management.md
+      - E-Mail-Konfiguration: de/10-email-configuration.md
+  - Verwaltung:
+      - Plattformverwaltung: de/14-admin-console.md
+      - ZEV-Export und -Import: de/17-zev-transfer.md
+      - Sicherungen: de/18-backups.md
+  - Automatisierung:
+      - API-Schlüssel: de/16-api-keys.md
+      - KI-Assistenten (MCP): de/19-ai-assistants.md
+      - Analysen und Grafana: de/21-analytics-and-grafana.md
+      - Strompreis-Feed: de/23-price-feed.md
+  - Referenz:
+      - Fehlerbehebung: de/12-troubleshooting.md
+      - Glossar: de/15-glossary.md

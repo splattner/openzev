@@ -12,6 +12,7 @@ on:
             - "scripts/site/**"
             - "docs/user-guide/**"
             - "mkdocs.yml"
+            - "mkdocs.de.yml"
             - ".github/workflows/publish-site.yml"
     workflow_call:
     workflow_dispatch:
@@ -56,6 +57,7 @@ jobs:
                   set -euo pipefail
                   pip install -r scripts/site/requirements-docs.txt
                   mkdocs build --strict
+                  mkdocs build -f mkdocs.de.yml --strict
 
             - name: Stage the site
               run: |
@@ -63,6 +65,7 @@ jobs:
                   mkdir _site
                   cp -R source/docs/site/. _site/
                   cp -R source/build/site-docs _site/docs
+                  cp -R source/build/site-docs-de _site/docs/de
                   # The Helm repository: the index and every chart package it lists.
                   cp pages/index.yaml pages/openzev-*.tgz _site/
                   # Keep Jekyll off.

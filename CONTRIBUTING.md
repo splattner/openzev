@@ -165,12 +165,16 @@ Link any spec or ADR you touched in the pull request, using the template in
 ## Documentation
 
 When a change alters what a user sees or does, update the matching chapter in
-`docs/user-guide/` in the same PR. Preview it with:
+`docs/user-guide/` and its German edition in `docs/user-guide/de/` in the same
+PR. Preview them with:
 
 ```bash
 pip install -r scripts/site/requirements-docs.txt
-mkdocs serve            # mkdocs build --strict must pass; CI checks it
+mkdocs serve                    # English
+mkdocs serve -f mkdocs.de.yml   # German
 ```
+
+`mkdocs build --strict` must pass for both configurations; CI checks it.
 
 The README collage is composed by `scripts/readme-collage.py`. Its docstring
 lists the captures it needs.

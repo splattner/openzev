@@ -15,6 +15,8 @@ copyright: openZEV · AGPL-3.0
 
 docs_dir: docs/user-guide
 site_dir: build/site-docs
+exclude_docs: |
+  /de/
 
 theme:
   name: material
@@ -58,6 +60,13 @@ extra_javascript:
 extra:
   homepage: https://www.openzev.ch/
   generator: false
+  alternate:
+    - name: English
+      link: /docs/
+      lang: en
+    - name: Deutsch
+      link: /docs/de/
+      lang: de
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/splattner/openzev
