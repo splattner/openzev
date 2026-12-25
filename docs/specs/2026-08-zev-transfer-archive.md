@@ -329,6 +329,8 @@ optional on import, so an archive written before they existed still imports
 `local_sale_feed_in_chf` (the annual report's producer uplift, `2026-09-annual-zev-report.md`):
 additive, with model defaults, so an older archive imports with zero sales and an unknown
 benchmark, and no format-version bump is needed.
+`INVOICE_FIELDS` carries the printed `invoice_date`, optional with no format-version bump: an older
+archive gets `due_date` − `payment_term_days`, or the import day without a due date.
 `INVOICE_FIELDS` carries `approved_at`, and each invoice nests its `payments`
 (`PAYMENT_FIELDS = ("amount_chf", "paid_on", "note", "source")`; `created_by` is an
 account and does not travel) — #388, SPEC payments-and-credits. Both are optional,
@@ -673,7 +675,9 @@ tariff periods round-trip; invoice items travel (PDFs only when `invoice_pdfs`
 is explicitly selected — see `test_transfer_invoice_pdfs.py`); payments and
 `approved_at` round-trip (`test_payments_and_approval_round_trip`) and an archive
 from before them settles its paid invoices
-(`test_an_archive_from_before_payments_settles_its_paid_invoices`); the counter is
+(`test_an_archive_from_before_payments_settles_its_paid_invoices`); an archive without
+`invoice_date` counts back from the due date
+(`test_an_archive_without_invoice_dates_counts_back_from_the_due_date`); the counter is
 pushed past imported numbering; readings are recorded as an import log;
 importing twice collides on meter ids; a structure-only archive can be imported
 twice; a subset can be imported from a full archive;

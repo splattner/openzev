@@ -268,7 +268,7 @@ The tab has three sections.
 | --- | --- | --- |
 | **Billing interval** | Invoice frequency (see below) | Yes |
 | **Invoice language** | Language for generated PDFs (de/fr/it/en) | Yes |
-| **Payment term (days)** | Days from the issue date until payment is due (default 30, 1–365) | Yes |
+| **Payment term (days)** | Days from the invoice date until payment is due (default 30, 1–365). The invoice date is the day you approve the invoice | Yes |
 | **Invoice-number prefix** | Prefix for invoice numbers (default: `INV`); 1–10 uppercase letters, digits or hyphens | No |
 | **Credit-note-number prefix** | Prefix for credit-note numbers | No |
 | **Itemise price bands on the invoice** | Show each price band of a multi-band tariff as its own line (see [below](#price-bands-on-the-invoice)) | No |

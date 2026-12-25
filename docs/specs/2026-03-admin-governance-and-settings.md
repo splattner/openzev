@@ -144,7 +144,7 @@ The two-factor policy fields `mfa_required`, `mfa_grace_period_days` and `mfa_po
 | `invoice_counter` | PositiveIntegerField | `1` | Next invoice sequence value; read-only via API |
 | `contract_counter` | PositiveIntegerField | `1` | Next participation-contract sequence value; read-only via API |
 | `invoice_language` | CharField(2) | `de` | Choices: `de`, `fr`, `it`, `en` (from `InvoiceLanguage` TextChoices). Used for PDF + contract translation lookups. |
-| `payment_term_days` | PositiveIntegerField | `30` | Days after invoice generation (issue date) until payment is due. Validators: min 1, max 365. The engine uses it to set `Invoice.due_date` at generation. |
+| `payment_term_days` | PositiveIntegerField | `30` | Days from the invoice date until payment is due. Validators: min 1, max 365. See the invoice lifecycle spec §3.1. |
 | `scor_enabled` | BooleanField | true for new ZEVs | Generate SCOR references on new invoices using an ordinary CH/LI account. Migration `zev.0051` sets this to false for existing ZEVs. QR-IBANs always use QRR. |
 | `qr_creditor_number` | CharField(6) | blank | Optional six ASCII digits including leading zeros, supplied by the bank for QRR. |
 | `bank_iban` | CharField(34) | blank | For QR-Rechnung generation; model and API validation normalize whitespace/case and validate the ISO 13616 MOD-97 checksum |

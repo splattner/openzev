@@ -572,8 +572,10 @@ class CreditPdfTests(TestCase):
 
     def test_the_context_names_the_invoice_the_reason_and_the_vat(self):
         credit = self._credit()
+        credit.source_invoice.invoice_date = date(2026, 2, 20)
         context = build_credit_context(credit)
         self.assertIn(credit.source_invoice.invoice_number, context["credit_for_invoice"])
+        self.assertIn("20.02.2026", context["credit_for_invoice"])
         self.assertTrue(context["show_vat"])
         self.assertEqual(context["net_chf"], Decimal("100.00"))
         self.assertEqual(context["credit_number_prefix"], "CN-")
