@@ -127,9 +127,14 @@ export function formatBandSchedule(
     ].filter(Boolean).join(' · ')
 }
 
-export function fixedShareText(t: RateLineTranslate, share: number | string, floor: boolean, addOns: boolean): string {
-    const label = t(floor ? 'pages.tariffs.shareFloored' : 'pages.tariffs.share', { share })
-    return addOns ? `${label} · ${t('pages.tariffs.shareAddOns')}` : label
+export function fixedShareText(
+    t: RateLineTranslate, share: number | string, floor: boolean, addOns: boolean, cap: number,
+): string {
+    return [
+        t(floor ? 'pages.tariffs.shareFloored' : 'pages.tariffs.share', { share }),
+        cap > 0 && t('pages.tariffs.shareCapped', { cap }),
+        addOns && t('pages.tariffs.shareAddOns'),
+    ].filter(Boolean).join(' · ')
 }
 
 /** Display rows for tariff bands, dynamic averages, or fixed fees. */
@@ -147,6 +152,7 @@ export function buildRateLines(
         const price = summary?.price_chf_per_kwh
         const share = fixedShareText(
             t, Number(version.producer_share_percent), version.local_zero_floor, version.include_feed_in_add_ons,
+            Number(version.grid_price_cap_percent),
         )
         const day = price != null && summary
             ? t('pages.tariffs.shareMean', { date: formatDate(summary.reference_date) })

@@ -207,7 +207,7 @@ For a slot, each displayed tariff contributes its resolved band:
   chart. Static inputs resolve once per band combination. Fetched inputs
   split at month boundaries and use actual Swiss calendar durations per
   slot. Resolve the inputs once per slot for both net and inclusive prices.
-  Interpolate and floor each price before averaging. A missing or ambiguous
+  Interpolate, floor and cap each price before averaging. A missing or ambiguous
   input anywhere withholds the interval’s slots and reports `fixed_share_unavailable`. The local component
   has no band or grid percentage. Fetched coverage is complete or unavailable.
 - A band-priced tariff active in the interval with no bands contributes nothing and is

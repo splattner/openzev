@@ -7,13 +7,14 @@
 ## Tariff
 
 `Tariff.billing_mode = fixed_share` applies to category `energy`, type `local`.
-Migration 0026 adds three fields, set per version:
+Migrations 0026 and 0027 add four fields, set per version:
 
 | Field | Rule |
 | --- | --- |
 | `producer_share_percent` | Decimal(5,2), 0–100. Required in this mode, null in others |
 | `include_feed_in_add_ons` | Boolean, default false. True only in this mode |
 | `local_zero_floor` | Boolean, default false. True only in this mode |
+| `grid_price_cap_percent` | Decimal(5,2), 0.01–100, null for no cap. Null in other modes |
 
 The mode has no bands, fixed price or price source. CRUD, `new-version` and
 `duplicate` under `/api/v1/tariffs/tariffs/` accept the fields under the usual
@@ -38,10 +39,13 @@ For each interval with shared energy, in unrounded Decimal CHF/kWh:
   With `include_feed_in_add_ons`, every active feed-in energy tariff with role
   `add_on` (such as HKN) is added. The role decides, not the name.
 - **L = F + (producer_share_percent / 100) × (G − F)**. The optional floor
-  `max(0, L)` comes last.
+  `max(0, L)` comes next.
+- The optional cap comes last: `min(L, G, (grid_price_cap_percent / 100) × G)`. It
+  overrides the floor when G is negative.
 
-The gap keeps its sign. If F exceeds G, or the floor applies, L can exceed G.
-The calculation guarantees neither savings nor legal compliance.
+The gap keeps its sign. Without a cap, L can exceed G if F exceeds G or the floor
+applies. With one, the producer bears the difference, because buyers and producers
+keep the same price. The cap is a price setting, not a check of legal limits.
 
 Both inputs are required even at 0% or 100%, but only for intervals with shared
 energy. A tariff without bands is missing a price, a zero price is valid.
@@ -83,28 +87,33 @@ today within the version’s validity, and `price_chf_per_kwh`. This is the
 time-weighted mean of L over that Swiss day, rounded half up to five places, or null if any
 interval lacks a price. It never falls back to an earlier publication.
 
-- Contract and tariff overview print the formula and the daily mean, or a dash.
-  The contract states that the calculation applies no cap.
+- Contract and tariff overview print the formula, any cap and the daily mean, or a dash.
+  The contract states the chosen cap. Without one it says that no cap applies and
+  leaves out its two usual statements that the local price must not exceed the grid price.
+  With both a floor and a cap, documents and forms say that the cap takes precedence.
 - The price history charts the share. The progression chart shows calculated
   prices and leaves out incomplete intervals.
 - The price feed adds other local per-kWh charges. Feasibility uses today’s mean
   and asks for a non-negative planning value if it is negative.
-- Tariff forms suggest 50%.
+- The form for a new tariff suggests a 50% share and leaves the cap empty.
 
 ## Deployment and recovery
 
 Stop older web and billing workers before the first fixed-share tariff is saved,
-because they cannot price it. Transfer format 17 carries the new fields. Formats
-1–16 still import.
+because they cannot price it. The same goes for the first price cap. Transfer format 17
+carries the first three fields, format 18 the cap. Older formats still import, without a cap.
 
 Migration 0026 refuses to reverse while a fixed-share version exists. Restore a
-backup or convert those versions first. It cannot stop a code-only downgrade.
+backup or convert those versions first. Migration 0027 refuses while any version has a cap, because older
+versions would bill it uncapped. Neither can stop a code-only downgrade.
 Reversing 0037 loses the direction of new invoice lines, not their amounts.
 
 ## Acceptance
 
 With F = 0.080 and G = 0.276, 50% gives 0.178 and 25% gives 0.129. Including a
 0.020 add-on raises the 50% price to 0.188.
+
+With F = 0.30, G = 0.20 and 50%, L is 0.25 without a cap, 0.20 with 100% and 0.16 with 80%.
 
 Backend tests are in `invoices/test_fixed_share.py`, `invoices/test_fixed_share_displays.py`,
 `tariffs/test_fixed_share_api.py` and, for quarterly publication, `invoices/test_dynamic_pricing.py`.

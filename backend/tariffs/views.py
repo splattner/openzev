@@ -139,6 +139,7 @@ def _apply_price_overrides(tariff, data: dict) -> None:
     overrides = [
         'feed_in_pricing_mode', 'rmp_source', 'feed_in_role', 'feed_in_settlement_confirmed', 'dynamic_source',
         'producer_share_percent', 'include_feed_in_add_ons', 'local_zero_floor',
+        'grid_price_cap_percent',
     ]
     for field in overrides:
         if field in data:
@@ -165,6 +166,7 @@ def _copied_pricing(source) -> dict:
         "producer_share_percent": source.producer_share_percent,
         "include_feed_in_add_ons": source.include_feed_in_add_ons,
         "local_zero_floor": source.local_zero_floor,
+        "grid_price_cap_percent": source.grid_price_cap_percent,
     }
 
 

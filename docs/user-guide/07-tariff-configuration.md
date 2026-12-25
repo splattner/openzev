@@ -666,13 +666,23 @@ feed-in price, 100% the grid price.
    the local price in the example to **18.8 Rp/kWh**. Every active add-on counts and
    needs a price. Payments for exported energy do not change.
 4. Leave **Floor the local price at zero** off to allow negative prices.
+5. To limit the local price, enter a **Price cap** as a percentage of the grid price.
+   **100%** keeps this tariff at or below the grid price. Separate local fees come on top.
+   Leave the field empty for no cap.
 
 To change these settings later, use **Schedule price change**.
 
 The grid price includes direct per-kWh grid fees and levies, and input VAT if your
-ZEV bills with VAT included. If feed-in costs more than grid energy, or the floor
-applies, local energy can cost more than grid energy. OpenZEV applies no cap,
-so check the limits that apply to your community.
+ZEV bills with VAT included.
+
+The cap applies in every interval, to what buyers pay and producers receive. With
+feed-in at 30 Rp/kWh, grid at 20 Rp/kWh and a 50% share, the local price is
+25 Rp/kWh without a cap, **20 Rp/kWh** with 100% and **16 Rp/kWh** with 80%. The
+floor can also put the price above the grid price if there is no cap. With both, the
+cap takes precedence, so a negative grid price makes the local price negative too.
+
+The participation contract states your cap, or that there is none. Check separately
+which limits apply to your community.
 
 The tariff list shows the average for the day named, and only if the whole day has
 prices. Invoices use the kWh of each interval. Check **Overview** for missing

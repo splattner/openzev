@@ -1441,6 +1441,7 @@ export interface TariffVersionInput {
     producer_share_percent?: string
     include_feed_in_add_ons?: boolean
     local_zero_floor?: boolean
+    grid_price_cap_percent?: string | null
     valid_from: string
     /** Set the BFE market price when switching a feed-in tariff to the premium. */
     dynamic_source?: string
