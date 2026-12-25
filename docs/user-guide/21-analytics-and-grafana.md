@@ -91,6 +91,8 @@ An API key carries your whole account. For a tool that only needs to draw charts
 create an **analytics token** instead. It can read this one endpoint for one ZEV (or
 one participant of it) and nothing else, expires, and can be revoked on its own.
 
+![Tokens & keys tab with an analytics token](screenshots/16c-account-api-keys.png)
+
 An administrator first switches on **Platform → Settings → Functions → analytics
 tokens**, because a token lets data leave openZEV for wherever the tool runs.
 

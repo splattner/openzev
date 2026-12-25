@@ -79,6 +79,8 @@ period of up to 366 days. If you pay separately for a flat and a parking
 space, for example, choose which **Consumption site** to compare. The
 estimate includes all its personal meters and its share of common meters.
 
+![Savings estimate at CHF 0.32 per kWh comparing the recorded ZEV mix, grid purchases and 20 extra percentage points of local energy](screenshots/02f-participant-savings.png)
+
 1. Choose the **Price without the ZEV**. Check the suggested price and
    year, or choose **My own price**. If no reference matches the location
    and period, enter the price directly. Include variable grid charges,
@@ -89,10 +91,8 @@ estimate includes all its personal meters and its share of common meters.
 3. Select **Estimate savings**. After changing the dates or a field,
    select **Estimate savings** again.
 
-![Savings estimate at CHF 0.32 per kWh comparing the recorded ZEV mix, grid purchases and 20 extra percentage points of local energy](screenshots/02f-participant-savings.png)
-
 Each row shows one month. For longer periods, the last row shows the total.
-In this example the estimated cost with the ZEV is CHF 230.93. Buying the same electricity
+In the example above, the estimated cost with the ZEV is CHF 230.93. Buying the same electricity
 at the grid rate would have cost CHF 292.20, so you saved **CHF 61.27**.
 With more local energy the estimated cost falls to CHF 213.50, an additional
 saving of **CHF 17.43**. A negative saving means higher costs.
