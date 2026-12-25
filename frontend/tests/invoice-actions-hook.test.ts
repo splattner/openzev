@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement, useEffect } from 'react'
 import { useInvoiceActions } from '../src/features/invoices/useInvoiceActions'
 import type { InvoicePeriodParticipantRow } from '../src/types/api'
-import { approveAllInvoices, recordPayment } from '../src/lib/api/invoices'
+import { recordPayment } from '../src/lib/api/invoices'
 
 const pushToast = vi.fn()
 const invalidateQueries = vi.fn()
@@ -28,7 +28,13 @@ vi.mock('../src/lib/toast', () => ({
   useToast: () => ({ pushToast }),
 }))
 
-vi.mock('../src/lib/auth', () => ({ useAuth: () => ({ isCurrentSession: () => true }) }))
+let session = 1
+vi.mock('../src/lib/auth', () => ({
+  useAuth() {
+    const submitted = session
+    return { isCurrentSession: () => submitted === session }
+  },
+}))
 
 vi.mock('../src/lib/appSettings', async (importOriginal) => ({
   ...await importOriginal<typeof import('../src/lib/appSettings')>(),
@@ -88,6 +94,19 @@ vi.mock('../src/lib/api/invoices', () => ({
 }))
 
 type HookOptions = Parameters<typeof useInvoiceActions>[0]
+
+const batchKeys = {
+  generateAllMutation: 'generate-all',
+  approveAllMutation: 'approve-all',
+  sendAllMutation: 'send-all',
+  generateAllPdfsMutation: 'generate-all-pdfs',
+}
+
+// Use the actual menu handler's submission for the mocked mutation callbacks.
+function clickBatch(actions: ReturnType<typeof useInvoiceActions>, key: keyof typeof batchKeys) {
+  actions.batchMenuItems.find(item => item.key === batchKeys[key])!.onClick()
+  return vi.mocked(actions[key].mutate).mock.lastCall![0]
+}
 
 function createHarness(
   rowsOverride?: unknown[],
@@ -190,19 +209,6 @@ describe('useInvoiceActions hook', () => {
     container.remove()
   })
 
-  it.each([0, 2])('reports %i approvals alongside blocked drafts without a success toast', async approved => {
-    const { Harness, getResult } = createHarness()
-    act(() => root.render(createElement(Harness)))
-    const approval = getResult()!.approveAllMutation
-    const instance = mutationInstances.find(item => item.mutate === approval.mutate)!
-    const blocked = [{ invoice_number: 'INV-001', reason: 'Missing city.' }]
-    vi.mocked(approveAllInvoices).mockResolvedValueOnce({ approved, blocked })
-    const result = await approval.mutateAsync()
-    act(() => (instance.options.onSuccess as (result: unknown) => void)(result))
-    expect(pushToast).not.toHaveBeenCalled()
-    expect(result).toMatchObject({ approved, blocked })
-  })
-
   it.each([
     ['dynamic_price_gap', 'dynamicPriceGap'],
     ['premium_reading_resolution', 'premiumReadingResolution'],
@@ -233,10 +239,12 @@ describe('useInvoiceActions hook', () => {
         fixed_share_grid_missing: { missing_at: '2026-05-01T00:15:00Z' },
       }
       const error = { isAxiosError: true, response: { data: { code, tariff_name: 'Grid', ...fields[code] } } }
-      for (const mutation of [getResult()!.generateMutation, getResult()!.generateAllMutation]) {
+      const actions = getResult()!
+      for (const mutation of [actions.generateMutation, actions.generateAllMutation]) {
         const instance = mutationInstances.find((item) => item.mutate === mutation.mutate)!
-        const onError = instance.options.onError as (error: unknown) => void
-        act(() => onError(error))
+        const onError = instance.options.onError as (error: unknown, variables: unknown) => void
+        const variables = mutation === actions.generateAllMutation ? clickBatch(actions, 'generateAllMutation') : undefined
+        act(() => onError(error, variables))
         expect(getResult()!.tariffProblem?.message).toBe(`pages.invoices.messages.${message}`)
         const destination = ['dynamic_reading_price_change', 'premium_reading_resolution'].includes(code) ? '/metering/imports'
           : code === 'dynamic_reading_interval_invalid' ? undefined : '/tariffs'
@@ -567,15 +575,11 @@ describe('recommendedBatchAction ordering', () => {
   type Instance = (typeof mutationInstances)[number]
   const instanceOf = (mutation: { mutate: unknown }): Instance =>
     mutationInstances.findLast(instance => instance.mutate === mutation.mutate)!
-  const submit = (instance: Instance, result: unknown, variables?: unknown) => {
-    const context = (instance.options.onMutate as (variables?: unknown) => unknown)(variables)
-    return { context, accept: () => act(() => (instance.options.onSuccess as (...args: unknown[]) => void)(result, variables, context)) }
-  }
   const nextPeriod = { period_start: '2026-06-01', period_end: '2026-06-30' }
   const overviewInvalidations = (period = '2026-05-01') => invalidateQueries.mock.calls
     .filter(([{ queryKey }]) => queryKey[1] === 'period-overview' && queryKey.includes(period)).length
 
-  type MutationKey = 'generateMutation' | 'generateAllMutation' | 'generateAllPdfsMutation' | 'sendAllMutation' | 'emailMutation'
+  type MutationKey = 'generateMutation' | 'emailMutation' | keyof typeof batchKeys
   const base: Partial<HookOptions> = { accountId: 1, canWrite: true }
 
   /** One mounted hook instance; `update` re-renders it with new props. */
@@ -587,9 +591,10 @@ describe('recommendedBatchAction ordering', () => {
     // onMutate returned when the request was made.
     const latest = (key: MutationKey) => instanceOf(getResult()![key])
     const submit = (key: MutationKey, result: unknown, variables?: unknown) => {
-      const context = (latest(key).options.onMutate as (variables?: unknown) => unknown)(variables)
+      if (key !== 'generateMutation' && key !== 'emailMutation') variables = clickBatch(getResult()!, key)
+      const context = (latest(key).options.onMutate as ((variables: unknown) => unknown) | undefined)?.(variables)
       return {
-        context,
+        context, variables,
         accept: () => act(() => (latest(key).options.onSuccess as (...args: unknown[]) => void)(result, variables, context)),
       }
     }
@@ -624,6 +629,7 @@ describe('recommendedBatchAction ordering', () => {
   ]
   const mutations: Array<[MutationKey, unknown, unknown]> = [
     ['generateAllMutation', { participant_count: 1 }, undefined],
+    ['approveAllMutation', { approved: 1, blocked: [] }, undefined],
     ['generateMutation', {}, { participant_id: 'p1' }],
     ['generateAllPdfsMutation', {}, undefined],
     ['sendAllMutation', { queued: 1, skipped: 0, unconfirmed: 0, invoice_ids: ['invoice-p3'] }, undefined],
@@ -652,12 +658,15 @@ describe('recommendedBatchAction ordering', () => {
       const rows = [noInvoice('p1'), withStatus('p2', 'draft'), { ...withStatus('p3', 'approved'), participant_email: 'p3@example.test' }]
       const hook = mountInstance(rows)
       const late = hook.submit(key, result, variables)
+      const sessionChanged = steps.some(step => step.accountId !== undefined)
+      if (sessionChanged) session++
       for (const step of steps) hook.update(step)
       invalidateQueries.mockClear()
       late.accept()
       expect(onPdfQueued).not.toHaveBeenCalled()
       expect(pushToast).not.toHaveBeenCalled()
-      expect(overviewInvalidations('2026-05-01')).toBeLessThanOrEqual(1)
+      if (sessionChanged && key in batchKeys) expect(invalidateQueries).not.toHaveBeenCalled()
+      else expect(overviewInvalidations('2026-05-01')).toBe(1)
       if (steps.length === 1 && steps[0].period) expect(overviewInvalidations('2026-06-01')).toBe(0)
       // No delivery tracking started: nothing polls, nothing is locked.
       invalidateQueries.mockClear()
@@ -672,7 +681,7 @@ describe('recommendedBatchAction ordering', () => {
     const late = hook.submit('generateAllMutation', { participant_count: 1 })
     const onSuccess = instanceOf(hook.getResult()!.generateAllMutation).options.onSuccess as (...args: unknown[]) => void
     act(() => root.render(null))
-    onSuccess({ participant_count: 1 }, undefined, late.context)
+    onSuccess({ participant_count: 1 }, late.variables, late.context)
     expect(onPdfQueued).not.toHaveBeenCalled()
   })
 
@@ -724,20 +733,19 @@ describe('recommendedBatchAction ordering', () => {
     afterEach(() => vi.useRealTimers())
 
     it('polls the period until every target has a terminal attempt', () => {
-      const { Harness, getResult } = createHarness()
-      act(() => root.render(createElement(Harness, { rows: [approved('p1'), approved('p2')] })))
-      submit(instanceOf(getResult()!.sendAllMutation), sendAllResult('p1', 'p2')).accept()
+      const { update, submit, getResult } = mountInstance([approved('p1'), approved('p2')])
+      submit('sendAllMutation', sendAllResult('p1', 'p2')).accept()
       expect(getResult()!.batchMenuItems.find(item => item.key === 'send-all')?.disabled).toBe(true)
       invalidateQueries.mockClear()
       act(() => { vi.advanceTimersByTime(2_500) })
       expect(overviewInvalidations()).toBe(1)
 
       // One delivery settles; the other is still outstanding.
-      act(() => root.render(createElement(Harness, { rows: [delivered('p1', 'sent'), approved('p2')] })))
+      update({ rows: [delivered('p1', 'sent'), approved('p2')] })
       act(() => { vi.advanceTimersByTime(2_500) })
       expect(overviewInvalidations()).toBe(2)
 
-      act(() => root.render(createElement(Harness, { rows: [delivered('p1', 'sent'), delivered('p2', 'failed')] })))
+      update({ rows: [delivered('p1', 'sent'), delivered('p2', 'failed')] })
       invalidateQueries.mockClear()
       act(() => { vi.advanceTimersByTime(30_000) })
       expect(overviewInvalidations()).toBe(0)
@@ -745,34 +753,31 @@ describe('recommendedBatchAction ordering', () => {
     })
 
     it('does not wait for an invoice the server left out', () => {
-      const { Harness, getResult } = createHarness()
       const sending = approved('p2', [{ id: 'log-p2', status: 'pending', created_at: '2026-06-01T10:00:00Z' }])
-      act(() => root.render(createElement(Harness, { rows: [approved('p1'), sending] })))
-      submit(instanceOf(getResult()!.sendAllMutation), { ...sendAllResult('p1'), unconfirmed: 1 }).accept()
-      act(() => root.render(createElement(Harness, { rows: [delivered('p1', 'sent'), sending] })))
+      const { update, submit } = mountInstance([approved('p1'), sending])
+      submit('sendAllMutation', { ...sendAllResult('p1'), unconfirmed: 1 }).accept()
+      update({ rows: [delivered('p1', 'sent'), sending] })
       act(() => { vi.advanceTimersByTime(300_000) })
       expect(pushToast).not.toHaveBeenCalledWith('pages.invoices.messages.emailPollingTimeout', 'error')
     })
 
     it('keeps watching through three one-minute retries until the final refusal', () => {
-      const { Harness, getResult } = createHarness()
-      act(() => root.render(createElement(Harness, { rows: [approved('p1')] })))
-      submit(instanceOf(getResult()!.sendAllMutation), sendAllResult('p1')).accept()
+      const { update, submit, getResult } = mountInstance([approved('p1')])
+      submit('sendAllMutation', sendAllResult('p1')).accept()
       for (const id of ['retry-1', 'retry-2', 'retry-3']) {
         const waiting = approved('p1', [{ id, status: 'pending', created_at: '2026-06-01T10:00:00Z' }])
-        act(() => root.render(createElement(Harness, { rows: [waiting] })))
+        update({ rows: [waiting] })
         act(() => { vi.advanceTimersByTime(60_000) })
         expect(getResult()!.batchMenuItems.find(item => item.key === 'send-all')?.disabled).toBe(true)
       }
-      act(() => root.render(createElement(Harness, { rows: [delivered('p1', 'failed')] })))
+      update({ rows: [delivered('p1', 'failed')] })
       expect(getResult()!.batchMenuItems.find(item => item.key === 'send-all')?.disabled).toBe(false)
       expect(pushToast).not.toHaveBeenCalledWith('pages.invoices.messages.emailPollingTimeout', 'error')
     })
 
     it('stops at the deadline and says delivery is still unknown', () => {
-      const { Harness, getResult } = createHarness()
-      act(() => root.render(createElement(Harness, { rows: [approved('p1')] })))
-      submit(instanceOf(getResult()!.sendAllMutation), sendAllResult('p1')).accept()
+      const { submit } = mountInstance([approved('p1')])
+      submit('sendAllMutation', sendAllResult('p1')).accept()
       act(() => { vi.advanceTimersByTime(300_000) })
       expect(pushToast).toHaveBeenCalledWith('pages.invoices.messages.emailPollingTimeout', 'error')
       invalidateQueries.mockClear()

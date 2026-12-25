@@ -33,6 +33,7 @@ import {
 } from '../lib/zevForm'
 import { setZevUnsavedDraftGuard } from '../lib/zevUnsavedGuard'
 import { useToast } from '../lib/toast'
+import { useWriteScope } from '../lib/useWriteScope'
 import { AuditLogsPage } from './AdminAuditLogsPage'
 import { NotFoundPage } from './NotFoundPage'
 import type { Zev, ZevInput } from '../types/api'
@@ -109,7 +110,7 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
     const { navigateTab, updateParams, searchParams } = usePageNavigation()
     const queryClient = useQueryClient()
     const { pushToast } = useToast()
-    const { user } = useAuth()
+    const { user, isCurrentSession } = useAuth()
     const { settings } = useAppSettings()
     const { selectedZev, selectedZevId } = useManagedZev()
     const { dialog, confirm, handleConfirm, handleCancel, isLoading: dialogLoading } = useConfirmDialog()
@@ -286,25 +287,38 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
         focusDraftField(field)
     }, [tab, controlsReadOnly, draftIsSelected, fieldErrors])
 
-    const disableMutation = useMutation({
-        mutationFn: () => disableZev(selectedZevId),
-        onSuccess: () => {
-            pushToast(t('pages.zevSettings.lifecycle.disableSuccess'), 'success')
-            void queryClient.invalidateQueries({ queryKey: queryKeys.zev.list() })
-        },
-        onError: (mutationError) =>
-            pushToast(formatApiError(mutationError, t('pages.zevSettings.lifecycle.disableFailed')), 'error'),
-    })
+    const { scope, isCurrent, assertWritable } = useWriteScope({
+        selectedZevId,
+        accountId: user?.id,
+        canWrite: canWriteSelectedCommunity,
+        scopeKey: isDisabled ? 'enable' : 'disable',
+    }, t('common.error'))
+    const lifecycle = { scope, isCurrentSession }
 
-    const enableMutation = useMutation({
-        mutationFn: () => enableZev(selectedZevId),
-        onSuccess: () => {
-            pushToast(t('pages.zevSettings.lifecycle.enableSuccess'), 'success')
-            void queryClient.invalidateQueries({ queryKey: queryKeys.zev.list() })
-        },
-        onError: (mutationError) =>
-            pushToast(formatApiError(mutationError, t('pages.zevSettings.lifecycle.enableFailed')), 'error'),
-    })
+    function lifecycleOptions(change: (id: string) => Promise<Zev>, success: string, failure: string) {
+        return {
+            mutationFn: (submitted: typeof lifecycle) => {
+                assertWritable(submitted.scope)
+                if (!submitted.isCurrentSession()) throw new Error(t('common.error'))
+                return change(submitted.scope.selectedZevId)
+            },
+            onSuccess: (_saved: Zev, submitted: typeof lifecycle) => {
+                if (!submitted.isCurrentSession()) return
+                // Refreshing the list revokes a manager's write scope after disabling.
+                if (isCurrent(submitted.scope)) pushToast(success, 'success')
+                void queryClient.invalidateQueries({ queryKey: queryKeys.zev.list() })
+            },
+            onError: (error: unknown, submitted: typeof lifecycle) => {
+                if (submitted.isCurrentSession() && isCurrent(submitted.scope)) {
+                    pushToast(formatApiError(error, failure), 'error')
+                }
+            },
+        }
+    }
+    const disableMutation = useMutation(lifecycleOptions(disableZev,
+        t('pages.zevSettings.lifecycle.disableSuccess'), t('pages.zevSettings.lifecycle.disableFailed')))
+    const enableMutation = useMutation(lifecycleOptions(enableZev,
+        t('pages.zevSettings.lifecycle.enableSuccess'), t('pages.zevSettings.lifecycle.enableFailed')))
 
     /** Validate the whole draft, jump to the first invalid field, else save. */
     function attemptSave() {
@@ -389,7 +403,7 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
                             className="button button-secondary button-compact"
                             type="button"
                             disabled={enableMutation.isPending}
-                            onClick={() => enableMutation.mutate()}
+                            onClick={() => enableMutation.mutate(lifecycle)}
                         >
                             <FontAwesomeIcon icon={faPlay} fixedWidth />
                             {t('pages.zevSettings.lifecycle.enableAction')}
@@ -554,7 +568,7 @@ function ZevSettingsPage({ tab = 'general' }: { tab?: ZevSettingsTab }) {
                                         message: `${t('pages.zevSettings.lifecycle.disableQuestion', { name: selectedZev.name })} ${disableConsequences}`,
                                         confirmText: t('pages.zevSettings.lifecycle.disableConfirm'),
                                         isDangerous: true,
-                                        onConfirm: () => disableMutation.mutate(),
+                                        onConfirm: () => disableMutation.mutate(lifecycle),
                                     })}
                                 >
                                     <FontAwesomeIcon icon={faBan} fixedWidth />

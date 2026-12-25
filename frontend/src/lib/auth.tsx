@@ -167,9 +167,19 @@ export function AuthProvider({ children, bootUser }: { children: ReactNode; boot
                     throw new Error('Only admins can impersonate participants.')
                 }
                 invalidateSessionRequests()
+                const version = sessionVersion.current
                 await resetQueryCache()
-                await impersonateParticipantRequest(participantUserId)
-                await loadCurrentUser()
+                try {
+                    await impersonateParticipantRequest(participantUserId)
+                } finally {
+                    // Even a refused switch retired the admin's previous session guard.
+                    if (version === sessionVersion.current) {
+                        await loadCurrentUser().catch(error => {
+                            if (version === sessionVersion.current) setUser(null)
+                            throw error
+                        })
+                    }
+                }
             },
             async stopImpersonation() {
                 invalidateSessionRequests()

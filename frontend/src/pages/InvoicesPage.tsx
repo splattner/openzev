@@ -162,7 +162,7 @@ export function InvoicesContent() {
         deleteMutation,
         paymentPending,
         recordPayment,
-        downloadAllPdfsMutation,
+        downloadPdfs,
         anyBatchPending,
         invoiceChangesPending,
         rowCounts,
@@ -265,7 +265,7 @@ export function InvoicesContent() {
                         menuItems={batchItems}
                         pdfCount={rowCounts.pdfs}
                         anyBatchPending={anyBatchPending}
-                        onDownloadAll={() => downloadAllPdfsMutation.mutate()}
+                        onDownloadAll={downloadPdfs}
                         lineDownload={lines?.state === 'ready' ? {
                             onClick: () => downloadInvoiceLines(lines),
                             disabled: linesDisabled,
