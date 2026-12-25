@@ -4,6 +4,8 @@ Admins can open **Platform** in the sidebar. These pages apply across communitie
 To resume work in a community, choose **Overview → ZEVs → Manage**.
 openZEV remembers your previous selection.
 
+![Admin dashboard](screenshots/10-admin-dashboard.png)
+
 - **Overview** (`/admin`) — Overview · ZEVs · Invoices · Dynamic prices · Audit Logs · System health
 - **Accounts** (`/admin/accounts`) — Users · Tokens & keys
 - **Templates** (`/admin/templates`) — PDF templates · Email templates
@@ -36,6 +38,8 @@ and the bin is **Delete** where deletion is offered. Use **⋯** for more action
 ### Creating a ZEV (with Responsible Person Wizard)
 
 Create a ZEV and assign a new or existing account to manage it.
+
+![Admin ZEV management](screenshots/15-admin-zevs.png)
 
 1. Click **New ZEV**
 2. **Step 1** — fill in ZEV details (name, start date, type, billing interval, etc.).
@@ -70,8 +74,6 @@ manages it until an admin grants access in **ZEV Settings → People & access**.
 The ZEV list shows each community's **issuer** — whom its invoices and contracts
 are from.
 
-![Admin ZEV management](screenshots/15-admin-zevs.png)
-
 ## Dynamic Price Sources
 
 **Platform → Overview → Dynamic prices** (`/admin/dynamic-sources`) is the
@@ -80,6 +82,8 @@ price series described in [Tariff Configuration](07-tariff-configuration.md#dyna
 A source is **global**: it is not owned by any one ZEV, and any number of
 communities on the same operator product share one fetch, so this console is
 the only place to see and manage all of them at once.
+
+![Admin dynamic price sources](screenshots/17b-admin-dynamic-sources.png)
 
 Use **New source** in the empty list to add the first source. Once a source
 exists, the same action appears above the table. If any fetch failed, a count
@@ -136,8 +140,6 @@ running, and clearing is refused while a non-cancelled invoice was billed
 from a tariff linked to that source — the fetched prices are that invoice's
 supporting evidence and openZEV does not let you remove it out from under
 one.
-
-![Admin dynamic price sources](screenshots/17b-admin-dynamic-sources.png)
 
 <span id="system-settings"></span>
 
@@ -369,6 +371,8 @@ send the invoice again instead.
 **Platform → Overview → System health** (`/admin/health`) shows a read-only
 snapshot of platform infrastructure:
 
+![System health](screenshots/10b-admin-health.png)
+
 - **Database** — engine (PostgreSQL/SQLite) and size; `degraded` if the probe
   fails
 - **Celery** — workers responding to a ping and messages waiting in the
@@ -383,8 +387,6 @@ snapshot of platform infrastructure:
 
 The snapshot is taken when the tab is opened (no auto-refresh). Probes are
 best-effort — a failing probe never breaks the page.
-
-![System health](screenshots/10b-admin-health.png)
 
 ### Critical job alerts
 

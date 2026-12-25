@@ -10,14 +10,14 @@ of the physical meter that supplies its readings:
 - Records readings at regular intervals (typically every 15 minutes)
 - Forms the basis for invoice calculations
 
+![Metering points page](screenshots/04-metering-points.png)
+
 A single participant can be assigned multiple metering points (e.g., PV on roof + home consumption).
 
 Every metering point also belongs to a **building**, the site where it is — see
 [Buildings](#buildings). The metering point's own
 location text says which unit within the building it measures. The page groups
 the metering points by building and, with several buildings, the toolbar offers a **Building** filter.
-
-![Metering points page](screenshots/04-metering-points.png)
 
 The tabs above the list count the metering points and show one view at a time:
 **All**, **Active**, **Inactive**, **Needs attention** and **Unassigned** (no participant today);
@@ -222,6 +222,8 @@ Date validity is defined on the **metering point assignment** to a participant:
 - **Valid From:** Assignment start date (e.g., 2026-01-01)
 - **Valid To:** Assignment end date (optional; leave blank for ongoing)
 
+![Assign participant modal](screenshots/04b-metering-points-assign.png)
+
 Assignment validity affects:
 - Which participant is associated with the meter at a given date
 - Whether imported readings can be attributed for billing
@@ -232,8 +234,6 @@ community or write access changes. A failed refresh of the same community
 keeps your draft open. Disabling the community also closes managers' dialogs.
 Switching communities does not cancel a submitted save; check its
 original community for the result.
-
-![Assign participant modal](screenshots/04b-metering-points-assign.png)
 
 ### Example Validity Scenarios
 

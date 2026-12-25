@@ -4,6 +4,8 @@ Use an API key to call openZEV from a script without storing your password or
 refreshing a session token. Each key has its own name in the audit log and can
 be revoked independently.
 
+![Account API keys tab](screenshots/16c-account-api-keys.png)
+
 !!! note "Tokens & keys"
     **Account → Tokens & keys** lists API keys, [price feed tokens](23-price-feed.md),
     [analytics tokens](21-analytics-and-grafana.md#analytics-tokens)
@@ -12,8 +14,6 @@ be revoked independently.
     Select a type to filter the list. **All** or **Clear filter** restores it.
 
 ## Creating a key
-
-![Account API keys tab](screenshots/16c-account-api-keys.png)
 
 1. Open **Account → Tokens & keys**.
 2. Choose **New API key**.

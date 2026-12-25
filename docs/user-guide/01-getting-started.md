@@ -1,5 +1,7 @@
 # Getting Started with openZEV
 
+![Manager Overview](screenshots/02-dashboard.png)
+
 ## Choose an Installation
 
 | You want to… | Use | Section |
@@ -724,6 +726,8 @@ pages look the same, just without data.
 3. Managers land on **Overview** and participants on their personal dashboard.
    Unlinked guest accounts see an explanation and a link to **Account settings**.
 
+![Login page](screenshots/01-login.png)
+
 To set up your own community, select **Create account** if
 [self-registration](02-zev-setup.md#option-a-self-registration) is enabled.
 If you received an invitation, open the emailed link and set your password
@@ -741,8 +745,6 @@ the **Language**, open **Account** or choose **Logout**. The menu also shows
 the openZEV version and links to the source code. This browser remembers
 your choice of language. Invoice and contract PDFs use the community’s
 **Invoice language**.
-
-![Login page](screenshots/01-login.png)
 
 Select the community name above the page title to switch communities.
 A check mark identifies the current community. **Viewer (read only)** indicates limited
@@ -784,8 +786,6 @@ If logged in as a community's manager:
 - Go to **Reports** for the annual report (self-consumption, self-sufficiency, participant savings), annual statements, and tax overviews
 - Go to **Documents** to see what has been delivered to participants, and to issue or upload documents
 - If you are also a participant (or hold a metering point yourself), the **Personal** block of the menu has **My metering points** and **My documents**
-
-![Manager Overview](screenshots/02-dashboard.png)
 
 **Overview** lists [billing work by period](09-invoice-management.md#billing-work-by-period-overview),
 oldest first.
@@ -831,13 +831,13 @@ Sign in as Anna or Ben.
 - **My documents** lists delivered documents, including invoices with their amounts and payment status.
 - **Annual statement** shows the yearly statement and financial summary your community issued to you
 
+![Participant Dashboard](screenshots/02b-participant-dashboard.png)
+
 Both receive a tariff overview and a notice. Anna also receives invoice
 PDFs and an annual statement. Ben’s invoices have no PDFs, so they do
 not appear in **My documents**.
 
 If the consumption profile fails to load, select **Retry**.
-
-![Participant Dashboard](screenshots/02b-participant-dashboard.png)
 
 Your consumption cards, chart and energy flow include personal-meter
 consumption and your weighted community-meter share, even without a personal

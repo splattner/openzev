@@ -5,6 +5,8 @@
 - **CSV or Excel** — Upload the file and check the column mapping and preview. openZEV writes readings only after you confirm.
 - **SDAT-CH** — openZEV imports the ebIX XML file immediately. If it skips any data or encounters an error, the import protocol opens automatically.
 
+![Imports page](screenshots/09-imports.png)
+
 Every import has a protocol in the import history. Switching communities or losing write
 access resets the wizard and closes delete and overwrite confirmations. An import or
 deletion already underway can finish in the original community without affecting dialogs
@@ -13,8 +15,6 @@ in the new one.
 A disabled ZEV is read-only for its managers: CSV preview remains available, but
 CSV/Excel and SDAT-CH imports are rejected until an administrator re-enables
 the ZEV. Administrators may still import into a disabled ZEV.
-
-![Imports page](screenshots/09-imports.png)
 
 ## CSV/Excel Import
 
@@ -163,6 +163,8 @@ A changed SDAT reading becomes a CSV correction that future SDAT imports cannot 
 
 Choose **Open protocol** (the eye icon) in the history table. Press **Escape** to close it.
 
+![SDAT-CH import protocol with the structured correction outcome](screenshots/09b-import-protocol.png)
+
 The **Import Protocol** shows totals
 (**Total rows / Imported rows / Skipped rows**), an informational
 **Notes** section (e.g. overwrite counts), and a **Skipped row reasons**
@@ -179,8 +181,6 @@ values are a subset of the created/overwritten rows, not extra energy. Each
 finding carries its stable cause plus the source meter, block/document,
 delivery and position needed to resolve it, and the delivery identity
 (delivery ID, creation, sender/receiver) is shown for traceability.
-
-![SDAT-CH import protocol with the structured correction outcome](screenshots/09b-import-protocol.png)
 
 Duplicate handling: the same metering point + timestamp + direction is stored
 once. Fully existing daily rows show a non-blocking preview notice, so a file

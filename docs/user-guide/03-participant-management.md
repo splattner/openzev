@@ -12,6 +12,8 @@ Meter assignments determine which readings count towards their invoices.
 As a manager, open **Participants** in the community you want to edit.
 If the list fails to load, select **Retry**. A failed refresh keeps your selection and draft.
 
+![The participant form for an organisation](screenshots/03c-participant-organisation.png)
+
 Save before switching communities. Switching or losing write access closes
 forms and confirmations. A pending save can finish in the original community
 without closing a new draft elsewhere.
@@ -45,8 +47,6 @@ without closing a new draft elsewhere.
    See [Allocation Weight](#allocation-weight) below.
 
 5. Click **Save Participant**
-
-![The participant form for an organisation](screenshots/03c-participant-organisation.png)
 
 **Same person or organisation as** (at the top of the form) adds a second
 participation of someone already in the community — for example after a move
@@ -228,6 +228,8 @@ It is used for:
 - Shared fees whose split key is set to *By allocation weight*
   (see [Tariff Configuration](07-tariff-configuration.md#how-a-shared-fee-is-split))
 
+![Allocation weight on the participant form](screenshots/03b-participant-allocation-weight.png)
+
 It is a **plain relative number, not a percentage.** Weights of `1`, `1`, `2`
 mean the third participant carries twice what each of the others does — the
 shares work out as 25 % / 25 % / 50 %. Weights of `10`, `10`, `20` give
@@ -243,8 +245,6 @@ anything in particular.
 The default is `1`. Leave the field empty when adding a participant and every
 member shares common costs equally — the behaviour you get if you never touch
 this setting at all.
-
-![Allocation weight on the participant form](screenshots/03b-participant-allocation-weight.png)
 
 The **Allocation weight** column shows each current participant's share by
 allocation weight today, with the weight and the total below it. For example,

@@ -6,6 +6,8 @@ openZEV sends invoice emails in the background. Each community can customize the
 subject and body. openZEV records delivery attempts and failures and automatically
 retries failed sends up to three times.
 
+![Email delivery and retries](screenshots/08e-billing-emails.png)
+
 ## SMTP Configuration (Environment Variables)
 
 Email delivery is configured entirely through environment variables in your `.env` file (or Docker environment). There is no admin UI for SMTP settings.
@@ -75,6 +77,8 @@ community templates.
 ## Email Templates
 
 Managers customize invoice emails under **ZEV Settings → Documents & emails**.
+
+![Document and email settings](screenshots/06c-zev-documents-settings.png)
 
 Admins set the platform defaults in **Platform → Templates → Email templates**.
 Six other templates apply across the platform. They cover onboarding, email

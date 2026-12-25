@@ -69,7 +69,7 @@ rest:
         value_template: "{{ value_json.price | default(none) if value_json is defined else none }}"
 ```
 
-1. Reload RESTful entities or restart Home Assistant. Check **Developer tools → States** for a numeric `sensor.openzev_grid_price` with unit `CHF/kWh`.
+1. Reload RESTful entities or restart Home Assistant. Check **Settings → Tools → States** (**Developer tools → States** in older versions) for a numeric `sensor.openzev_grid_price` with unit `CHF/kWh`.
 2. In **Settings → Dashboards → Energy**, open **Electricity** and add or edit a grid connection. Select your existing kWh meter under **Energy imported from grid**.
 3. Under **Cost tracking**, choose **Use an entity with current price** and select the new **openZEV grid price** sensor. Save.
 4. For export, add a second REST entry with `component=feed_in`, a different name and a unique ID. Choose it for the grid export price.
