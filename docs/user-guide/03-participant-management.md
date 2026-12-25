@@ -80,6 +80,40 @@ accents. If only another tab has matches, choose **Show ended** or **Show
 current and upcoming** to keep your search. **Clear filters** returns to
 the default list, or **Ended** if all memberships have ended.
 
+## Importing participants from CSV
+
+Managers and administrators can add up to 100 participants at once.
+
+1. In **Participants**, check the community name and select **Import CSV**.
+2. Select **Download example CSV** and replace the sample rows. Keep the
+   column names. You can remove optional columns you don't need.
+3. Choose your file and select **Preview**. This creates nothing. Rows with
+   errors come first. Correct them in your file and choose it again.
+4. Check the email addresses. Anyone with an account under one of them gains
+   access to that participation. Tick the box and select **Create participants**
+   within 15 minutes.
+
+| Columns | What to enter |
+|---|---|
+| `email`, `valid_from` | Required. Dates like `2026-01-31` or `31.01.2026`. |
+| `kind`, `last_name`, `first_name`, `organisation_name` | A person needs `last_name`. For an organisation, set `kind` to `organisation` and enter `organisation_name`. The other names are then its contact person. |
+| `valid_to` | Optional end date. Leave blank for ongoing membership. |
+| `title`, `name_addition` | Optional title (`mr`, `mrs`, `ms`, `dr` or `prof`) and second name line. |
+| `phone`, `address_line1`, `address_line2`, `postal_code`, `city`, `notes` | Optional contact details, billing address and internal notes. |
+
+In Excel, save the file as **CSV UTF-8**. Format phone numbers and postal codes
+as text to keep leading zeros. The file can be up to 256 KiB.
+
+Either all rows are imported or none. New addresses get an account without a
+password, and no invitations are sent. If an address belongs to an account with
+its own login, an administrator must import it.
+
+An email and start date can appear only once per community. For an intentional
+second participation, use **New Participant** and **Same person or organisation
+as**. If the connection drops during the import, check the list before trying
+again. Then [assign metering points](04-metering-points.md) and
+[send onboarding links](#onboarding-email).
+
 ## Exporting participant data
 
 Administrators and managers can prepare a ZIP for one membership. Only

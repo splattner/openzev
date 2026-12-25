@@ -1,5 +1,5 @@
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faPlus } from '@fortawesome/free-solid-svg-icons'
+import { faFileImport, faPlus } from '@fortawesome/free-solid-svg-icons'
 import type { Ref } from 'react'
 import { useTranslation } from 'react-i18next'
 import { FilterTabs } from '../../components/FilterTabs'
@@ -20,6 +20,7 @@ type ParticipantToolbarProps = {
   onSearchTermChange: (value: string) => void
   onReadinessFilterChange: (value: ParticipantReadinessFilter) => void
   onOpenCreateModal: () => void
+  onOpenImport?: () => void
   readOnly?: boolean
 }
 
@@ -34,6 +35,7 @@ export function ParticipantToolbar({
   onSearchTermChange,
   onReadinessFilterChange,
   onOpenCreateModal,
+  onOpenImport,
   readOnly = false,
 }: ParticipantToolbarProps) {
   const { t } = useTranslation()
@@ -42,10 +44,18 @@ export function ParticipantToolbar({
     <section className="page-toolbar participant-toolbar">
       <Toolbar
         actions={!readOnly ? (
-          <button className="button button-primary" type="button" onClick={onOpenCreateModal}>
-            <FontAwesomeIcon icon={faPlus} fixedWidth />
-            {t('pages.participants.newParticipant')}
-          </button>
+          <>
+            {onOpenImport && (
+              <button className="button button-secondary" type="button" onClick={onOpenImport}>
+                <FontAwesomeIcon icon={faFileImport} fixedWidth />
+                {t('pages.participants.csv.action')}
+              </button>
+            )}
+            <button className="button button-primary" type="button" onClick={onOpenCreateModal}>
+              <FontAwesomeIcon icon={faPlus} fixedWidth />
+              {t('pages.participants.newParticipant')}
+            </button>
+          </>
         ) : null}
       >
         <div className="list-filters">

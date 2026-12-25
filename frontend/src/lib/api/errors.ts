@@ -25,6 +25,15 @@ function fallbackText(key: 'requestFailed' | 'validation'): string {
 export function translateApiError(data: unknown, t: Translate): string | undefined {
   if (!isApiError(data)) return
   switch (data.code) {
+    case 'participant_csv_stale':
+      return t('pages.participants.csv.stale')
+    case 'participant_csv_invalid': {
+      const reason = data.params?.reason
+      if (typeof reason !== 'string') return
+      return t(`pages.participants.csv.errors.${reason}`, {
+        line: data.params?.line, field: data.params?.field, defaultValue: t('pages.participants.csv.failed'),
+      })
+    }
     case 'invalid_credentials':
       return t('auth.invalid')
     case 'registration_unavailable':

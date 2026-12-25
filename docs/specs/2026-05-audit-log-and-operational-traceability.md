@@ -507,6 +507,14 @@ record delivery outcomes after committing access/token changes; those audit fail
 cannot roll back the earlier commit. Other manual workflow audit boundaries remain
 follow-up work unless their feature spec defines an atomic transaction.
 
+A confirmed [participant CSV import](2026-03-community-and-access.md#821-participant-csv-import)
+writes `participant.create` for each new participant, as single creation does,
+and one `participant.import` event (category `participant`, target
+`zev.ParticipantImport`, random batch UUID) with the created count. They share
+the request ID and commit with the participants. The batch event holds no file
+name, CSV values, account matches or token. Its UUID stops a confirmed preview
+from being used again.
+
 [Participant anonymisation](2026-12-participant-retention.md) records
 `participant.anonymize` (category `participant`, target `zev.Participant`)
 inside the transaction that removes the contact and revokes access. The target

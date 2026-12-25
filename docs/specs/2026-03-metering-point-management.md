@@ -665,7 +665,9 @@ meter filters. `NoMatches` provides the reset when no rows match. Reset and
 recovery return focus to search.
 
 Empty inventories omit search and reserve creation guidance and actions for
-writers. The empty participant list links to metering points. Unfiltered
+writers. The empty participant list links to metering points. Both the empty
+list and participant toolbar offer [CSV import](2026-03-community-and-access.md#821-participant-csv-import)
+to writers in an enabled community. Unfiltered
 meter lists keep empty building headers. Without groups, writers can create
 a meter, add a building or open Participants. A filtered bookmark with no
 meters offers only **Clear filters** and focuses the main content on reset.

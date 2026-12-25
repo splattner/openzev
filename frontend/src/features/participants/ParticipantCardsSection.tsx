@@ -10,6 +10,7 @@ import {
     faEllipsis,
     faEnvelope,
     faFileZipper,
+    faFileImport,
     faLink,
     faLinkSlash,
     faLocationDot,
@@ -54,6 +55,7 @@ type ParticipantCardsSectionProps = {
     filteredParticipants: ParticipantCardEntry[]
     settings: AppSettings
     onOpenCreateModal: () => void
+    onOpenImport?: () => void
     onClearFilters: () => void
     /** Set when the default view is empty only because every participation has ended. */
     onShowEnded?: () => void
@@ -148,6 +150,7 @@ export function ParticipantCardsSection({
     filteredParticipants,
     settings,
     onOpenCreateModal,
+    onOpenImport,
     onClearFilters,
     onShowEnded,
     showMatches,
@@ -210,6 +213,12 @@ export function ParticipantCardsSection({
                         variant: 'primary' as const,
                         icon: faPlus,
                     }]),
+                    ...(!readOnly && onOpenImport ? [{
+                        labelKey: 'pages.participants.csv.action',
+                        onClick: onOpenImport,
+                        variant: 'secondary' as const,
+                        icon: faFileImport,
+                    }] : []),
                     { labelKey: 'pages.participants.emptyState.meteringPointsAction', to: '/metering/points', variant: 'secondary' },
                 ]}
             />

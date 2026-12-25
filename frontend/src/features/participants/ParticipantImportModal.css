@@ -1,0 +1,46 @@
+.participant-csv {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  overflow-wrap: anywhere;
+}
+
+.participant-csv input[type="file"] {
+  max-width: 100%;
+}
+
+.participant-csv-rows {
+  max-height: 35vh;
+  margin: 0;
+  padding: 0;
+  overflow: auto;
+  list-style: none;
+  border: 1px solid var(--border-default);
+  border-radius: var(--radius-sm);
+}
+
+.participant-csv-rows li {
+  padding: 0.75rem;
+}
+
+.participant-csv-rows li + li {
+  border-top: 1px solid var(--border-default);
+}
+
+.participant-csv-summary,
+.participant-csv-rows dl > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.25rem 1rem;
+}
+
+.participant-csv-rows dd {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.participant-csv-error {
+  margin-top: 0.25rem;
+  color: var(--danger-700);
+}

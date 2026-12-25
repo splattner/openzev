@@ -153,7 +153,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Generation behind the meter on bidirectional / production metering points (excluded from local share) | `shipped` | — | [spec](specs/2026-09-behind-the-meter-generation.md) |
 | Community-allocated metering points (common-area meter split by `allocation_weight`) | `shipped` | — | [spec](specs/2026-08-shared-metering-points.md), #387 |
 | `MeteringPointAssignment` CRUD with overlap/containment validation | `shipped` | — | [spec](specs/2026-03-metering-point-management.md) |
-| Bulk participant import from CSV | `idea` | `medium` | Useful when onboarding large ZEVs; reduces manual data entry |
+| Bulk participant import from CSV | `shipped` | — | [Create-only CSV preview and confirmation](specs/2026-03-community-and-access.md#821-participant-csv-import) |
 | Participant move between ZEVs | `idea` | `low` | Complex; requires data migration of assignments and readings |
 | ZEV merge (combine two ZEVs into one) | `idea` | `low` | Rare edge case; needs dedicated spec |
 | Participant onboarding through an operator-sent sign-in link | `shipped` | — | The link signs the participant in without an initial password. [spec](specs/2026-09-participant-onboarding-link.md), #712 |

@@ -131,7 +131,7 @@ class AuthEndpointThrottleTests(TestCase):
 @mock.patch.object(ImportThrottle, "THROTTLE_RATES", {"import": "3/hour"})
 @mock.patch.object(TransferArchiveThrottle, "THROTTLE_RATES", {"transfer_import": "3/hour"})
 class UploadEndpointThrottleTests(TestCase):
-    """Metering imports and transfer archives are capped per user.
+    """Metering and participant imports and transfer archives are capped per user.
 
     Unlike the auth endpoints these need an authenticated request — DRF checks
     permissions before throttles, so an anonymous 401/403 would never reach
@@ -162,6 +162,10 @@ class UploadEndpointThrottleTests(TestCase):
         for _ in range(4):
             self.client.post(IMPORT_CSV, format="multipart")
         self.assertEqual(self.client.post(IMPORT_CSV, format="multipart").status_code, 429)
+        # Participant imports share the import budget.
+        for action in ("preview", "confirm"):
+            url = f"/api/v1/zev/participants/import-{action}/"
+            self.assertEqual(self.client.post(url, format="multipart").status_code, 429)
         # Exhausting the import budget leaves the archive budget untouched.
         self.assertNotEqual(self.client.post(INSPECT_ARCHIVE, format="multipart").status_code, 429)
 

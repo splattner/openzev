@@ -11,6 +11,7 @@ import {
     ParticipantOnboardingNotice,
     type ParticipantOnboardingNoticeData,
 } from '../features/participants/ParticipantOnboardingNotice'
+import { ParticipantImportModal } from '../features/participants/ParticipantImportModal'
 import { ParticipantFormModal } from '../features/participants/ParticipantFormModal'
 import { useParticipantAccountLinking } from '../features/participants/useParticipantAccountLinking'
 import { BuildingsMap } from '../features/participants/BuildingsMap'
@@ -96,6 +97,9 @@ export function ParticipantsPage() {
     })
     const [editingId, setEditingId] = useState<string | null>(null)
     const [showModal, setShowModal] = useState(false)
+    const [importScope, setImportScope] = useState<typeof scope | null>(null)
+    const canImport = canWriteSelectedCommunity && selectedZev?.id === selectedZevId && !selectedZev?.disabled_at
+    const openImport = canImport ? () => setImportScope(scope) : undefined
     const [exportId, setExportId] = useState<string | null>(null)
     const [searchTerm, setSearchTerm] = useState('')
     const searchRef = useRef<HTMLInputElement>(null)
@@ -289,6 +293,7 @@ export function ParticipantsPage() {
     useLayoutEffect(() => {
         setShowModal(false)
         setExportId(null)
+        setImportScope(null)
         setEditingId(null)
         setModalFocusField(null)
         setOnboardingNotice(null)
@@ -544,7 +549,17 @@ export function ParticipantsPage() {
                     onSearchTermChange={setSearchTerm}
                     onReadinessFilterChange={setReadinessFilter}
                     onOpenCreateModal={openCreateModal}
+                    onOpenImport={openImport}
                     readOnly={!canWriteSelectedCommunity}
+                />
+            )}
+
+            {canImport && importScope === scope && selectedZev && (
+                <ParticipantImportModal
+                    zev={selectedZev}
+                    isCurrent={() => isCurrent(scope) && isCurrentSession()}
+                    sessionActive={isCurrentSession}
+                    onClose={() => setImportScope(null)}
                 />
             )}
 
@@ -590,6 +605,7 @@ export function ParticipantsPage() {
                 filteredParticipants={filteredParticipants}
                 settings={settings}
                 onOpenCreateModal={openCreateModal}
+                onOpenImport={openImport}
                 onClearFilters={clearFilters}
                 showMatches={matchingView && {
                     labelKey: matchingView === 'active' ? 'pages.participants.noResults.showActive' : 'pages.participants.noCurrent.showEnded',
