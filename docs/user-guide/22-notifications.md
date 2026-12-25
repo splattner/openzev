@@ -4,6 +4,8 @@ The bell at the top right shows your unread count. Select it to see recent
 notifications. Invoice alerts omit amounts. Document alerts can show the
 title entered by the sender.
 
+![Open notification bell](screenshots/19-notifications.png)
+
 ## What you are told
 
 The bell reports events. For current issues such as missing prices or readings,
