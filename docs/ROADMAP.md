@@ -97,7 +97,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Invoice run reject + auto-recalculate workflow | `idea` | `medium` | Would rebuild a whole run after an operator corrects its configuration. Individual invoice review and replacement are available for late meter-data corrections. |
 | Vacant unit auto-billing to ZEV responsible | `idea` | `medium` | When no participant assignment exists for a unit in a period, bill the ZEV owner automatically (PVshare parity) |
 | 2027 feed-in remuneration with spot price and minimum-remuneration premium | `in-progress` | `high` | Calculation, tariff forms and safeguards are in place. Activation requires the official BFE market-price importer and a reconciled sample settlement. [Issue #804](https://github.com/splattner/openzev/issues/804), [release criteria](specs/2026-11-feed-in-spot-premium.md#53-release-gate) |
-| LEG (Lokale Elektrizitätsgemeinschaft) billing model | `planned` | `high` | The draft uses reconciled per-member quantities from the grid operator to bill energy exchanged within the LEG. Network charges and external supply are settled separately. Open decisions cover settlement-data conformance and delivery, tax and contract sign-off, and the billing architecture. [spec](specs/2026-06-leg-billing-model.md) |
+| LEG (Lokale Elektrizitätsgemeinschaft) billing model | `planned` | `high` | Start with a manually approved monthly kWh import using grid-operator allocations. Build with synthetic data, then verify with a pilot partner before production use. Decide storage and locking before implementation. Financial release depends on the supply model, tax and contract review requirements, and evidence for each delivery route. [spec](specs/2026-06-leg-billing-model.md) |
 
 ---
 
