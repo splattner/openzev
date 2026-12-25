@@ -61,6 +61,11 @@ export async function expectCheckboxGeometry(checkbox: Locator) {
   expect(target, `Missing or undersized label for ${checkbox}`).toBeGreaterThanOrEqual(24)
 }
 
+/** Chromium hides the scrollbar but leaves its gutter, for example beside the impersonation banner. */
+export async function hideScrollbarGutter(page: Page) {
+  await page.addStyleTag({ content: 'html { scrollbar-width: none; }' })
+}
+
 /** Navigate, then wait for network idle, webfonts and no visible loading placeholder. */
 export async function navigateTo(page: Page, urlPath: string) {
   await page.goto(urlPath, { waitUntil: 'networkidle' })

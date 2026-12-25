@@ -4,6 +4,8 @@ Estimate the costs and savings of a proposed vZEV and see how they split
 between producers and consumers. You can start without meter readings.
 The calculator leaves your ZEV unchanged.
 
+![Feasibility calculator with inputs and results](screenshots/18-feasibility-calculator.png)
+
 ## Who can use it and how to open it
 
 - Available in the sidebar to **admins**, **managers** and **viewers**.
