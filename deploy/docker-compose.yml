@@ -17,7 +17,7 @@
 # they exit while the database is not ready or not yet migrated. A configuration
 # error repeats in `docker compose logs app` until it is fixed.
 x-openzev: &openzev
-  image: ghcr.io/splattner/openzev-fullstack:${OPENZEV_VERSION:-v1.32.0} # x-release-please-version
+  image: ghcr.io/splattner/openzev-fullstack:${OPENZEV_VERSION:-v1.33.0} # x-release-please-version
   restart: unless-stopped
   env_file:
     - .env
