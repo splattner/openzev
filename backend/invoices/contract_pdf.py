@@ -13,7 +13,7 @@ from django.utils import timezone
 
 from accounts.models import AppSettings, VatRate
 from .band_labels import band_description
-from .contract_translations import CONTRACT_TRANSLATIONS
+from .contract_translations import CONTRACT_TRANSLATIONS, promise_grid_limit
 from .dates import format_date_value
 from .document_parties import issuer_context
 from .pdf_render import render_pdf
@@ -32,11 +32,11 @@ def _build_local_tariff_display(zev, tr: dict, date_pattern: str, as_of: date) -
     """Return a list of display rows for all active local energy tariffs of the ZEV.
 
     Each row: {"name", "rate_rp", "rate_description", "pct", "unit",
-    "valid_from", "valid_to", "validity", "notes", "rate_note"}. For percentage-of-energy
-    tariffs the effective price is computed from the active GRID energy tariffs
-    and the calculation formula is included; unit is empty when no grid base
-    price exists (a bare percentage for no static base, or a dash for unavailable
-    dynamic prices). rate_note describes the dynamic summary's coverage. validity is the
+    "valid_from", "valid_to", "validity", "notes", "rate_note"}, plus "fixed_share" and "cap"
+    for a fixed producer share. For percentage-of-energy tariffs the effective price is
+    computed from the active GRID energy tariffs and the calculation formula is included;
+    unit is empty when no grid base price exists (a bare percentage for no static base, or a
+    dash for unavailable dynamic prices). rate_note describes the dynamic summary's coverage. validity is the
     formatted validity span (open-ended tariffs render via tr["tariff_valid_open"]);
     notes forwards Tariff.notes so a configured reference product can be
     printed in clause 5. Tariffs are filtered against ``as_of`` so a re-download
@@ -81,6 +81,7 @@ def _build_local_tariff_display(zev, tr: dict, date_pattern: str, as_of: date) -
             rows.append({
                 **base_row, "rate_rp": amount or tr["tariff_none"], "rate_description": label,
                 "pct": None, "unit": rp_unit if amount else "", "rate_note": note, "fixed_share": True,
+                "cap": tariff.grid_price_cap_percent,
             })
             continue
         if tariff.billing_mode == BillingMode.PERCENTAGE_OF_ENERGY:
@@ -234,10 +235,15 @@ def _build_contract_context(participant, document_id: str | None = None,
     tariff_rule = None
     tariff_pct_line = None
     tariff_reference_product = None
+    can_exceed_grid = False
     if first_tariff_row:
         if first_tariff_row.get("fixed_share"):
             tariff_rule = f'{first_tariff_row["rate_description"]}. {tr["fixed_share_vat"][zev.vat_mode]}'
-            tr["info_tariff_text"] = tr["fixed_share_info"]
+            if (cap := first_tariff_row["cap"]) is None:
+                can_exceed_grid = True
+                tr["info_tariff_text"] = tr["fixed_share_info"]
+            else:
+                tr["info_tariff_text"] = tr["fixed_share_info_capped"].format(cap=f"{cap:.2f}")
             tariff_pct_line = first_tariff_row["rate_note"]
         elif first_tariff_row["pct"]:
             pct = first_tariff_row["pct"]
@@ -246,6 +252,8 @@ def _build_contract_context(participant, document_id: str | None = None,
         else:
             tariff_rule = tr["clause_tariff_rule_flat"]
         tariff_reference_product = first_tariff_row["notes"] or None
+    if not can_exceed_grid:
+        promise_grid_limit(tr)
 
     # Effective participation start: earliest metering-point assignment start,
     # falling back to the participant's own validity start.

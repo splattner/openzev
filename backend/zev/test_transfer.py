@@ -1215,12 +1215,14 @@ class DynamicTariffTransferTests(TestCase):
             zev=zev, name="Solar", billing_mode=BillingMode.FIXED_SHARE,
             energy_type=EnergyType.LOCAL, valid_from=date(2026, 1, 1),
             producer_share_percent=Decimal("12.34"), include_feed_in_add_ons=True, local_zero_floor=True,
+            grid_price_cap_percent=Decimal("80"),
         )
         result = import_archive(io.BytesIO(export_and_clear(zev)), owner=self.importer)
         restored = Tariff.objects.get(zev_id=result["zev_id"])
         self.assertEqual(restored.producer_share_percent, Decimal("12.34"))
         self.assertTrue(restored.include_feed_in_add_ons)
         self.assertTrue(restored.local_zero_floor)
+        self.assertEqual(restored.grid_price_cap_percent, Decimal("80"))
 
     def _zev_with_dynamic_tariff(self):
         from tariffs.dynamic.models import DynamicTariffSource

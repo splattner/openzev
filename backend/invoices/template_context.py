@@ -10,7 +10,7 @@ request dependency, so they live here rather than in views.py.
 from decimal import Decimal
 
 from .annual_statement import ANNUAL_TRANSLATIONS, _build_monthly_chart_svg
-from .contract_translations import CONTRACT_TRANSLATIONS
+from .contract_translations import CONTRACT_TRANSLATIONS, promise_grid_limit
 from .pdf_translations import CREDIT_TRANSLATIONS, INVOICE_TRANSLATIONS
 
 
@@ -174,6 +174,7 @@ def build_sample_invoice_context() -> dict:
 
 def build_sample_contract_context() -> dict:
     tr = dict(CONTRACT_TRANSLATIONS.get("en", CONTRACT_TRANSLATIONS["de"]))
+    promise_grid_limit(tr)
     tr["privacy_retention_rows"] = list(
         zip(tr["privacy_retention_categories"], tr["privacy_retention_periods"])
     )

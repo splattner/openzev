@@ -589,7 +589,7 @@ describe('Feed-in settlement', () => {
 describe('Local fixed share', () => {
     const local = version({
         billing_mode: 'fixed_share', energy_type: 'local', dynamic_source: null,
-        producer_share_percent: '12.34', local_zero_floor: true,
+        producer_share_percent: '12.34', local_zero_floor: true, grid_price_cap_percent: '80.00',
     })
 
     it('starts at the midpoint and submits only local pricing inputs', async () => {
@@ -615,7 +615,17 @@ describe('Local fixed share', () => {
         expect(onSubmit.mock.calls[0][0]).toMatchObject({
             billing_mode: 'fixed_share', energy_type: 'local', producer_share_percent: '0',
             include_feed_in_add_ons: true, local_zero_floor: false, dynamic_source: null, fixed_price_chf: null,
+            grid_price_cap_percent: null,
         })
+        const cap = control<HTMLInputElement>(container, 'pages.tariffs.form.priceCap', 'input')
+        expect(cap.value).toBe('')
+        await act(async () => setInputValue(cap, '0'))
+        await submit(container)
+        expect(onSubmit).toHaveBeenCalledTimes(1)
+        expect(container.textContent).toContain('pages.tariffs.form.capError')
+        await act(async () => setInputValue(cap, '80'))
+        await submit(container)
+        expect(onSubmit.mock.calls[1][0]).toMatchObject({ grid_price_cap_percent: '80' })
     })
 
     it('corrects the saved floor without losing a fractional share', async () => {
@@ -627,6 +637,7 @@ describe('Local fixed share', () => {
         expect(onSubmit.mock.calls[0][0]).toMatchObject({ local_zero_floor: false })
         expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('producer_share_percent')
         expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('include_feed_in_add_ons')
+        expect(onSubmit.mock.calls[0][0]).not.toHaveProperty('grid_price_cap_percent')
     })
 
     it('leaves a concurrent floor change alone when correcting the share', async () => {
@@ -646,7 +657,25 @@ describe('Local fixed share', () => {
         const payload = (kind === 'duplicate' ? onSubmitDuplicate : onSubmitNewVersion).mock.calls[0][1]
         expect(payload).toMatchObject({ producer_share_percent: '25', include_feed_in_add_ons: true })
         expect(payload).not.toHaveProperty('local_zero_floor')
+        expect(payload).not.toHaveProperty('grid_price_cap_percent')
         expect(payload).not.toHaveProperty('periods')
         expect(payload).not.toHaveProperty('fixed_price_chf')
+    })
+
+    it('checks and removes the cap of a scheduled version', async () => {
+        const { container, onSubmitNewVersion } = await versionForm([], local)
+        const cap = control<HTMLInputElement>(container, 'pages.tariffs.form.priceCap', 'input')
+        expect(cap.value).toBe('80.00')
+        await act(async () => setInputValue(cap, '100.5'))
+        await submit(container)
+        expect(onSubmitNewVersion).not.toHaveBeenCalled()
+        expect(container.textContent).toContain('pages.tariffs.form.capError')
+        await act(async () => setInputValue(cap, ''))
+        expect(container.textContent).not.toContain('pages.tariffs.form.capError')
+        // A browser reports unreadable input such as "80e" as empty and blocks the save.
+        await act(async () => cap.dispatchEvent(new Event('invalid', { cancelable: true })))
+        expect(container.textContent).toContain('pages.tariffs.form.capError')
+        await submit(container)
+        expect(onSubmitNewVersion.mock.calls[0][1]).toMatchObject({ grid_price_cap_percent: null })
     })
 })

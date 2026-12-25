@@ -18,7 +18,7 @@ import {
   MarketSource, MinimumCalculator, MinimumPrice, PricingMode, QuarterlyReference, RemunerationRole, SettlementConfirmation, SourceStatus,
 } from './FeedInFields'
 import { FixedShareFields } from './FixedShareFields'
-import { validProducerShare } from './useTariffForms'
+import { validPriceCap, validProducerShare } from './useTariffForms'
 import { fixedShareText, formatBandApplies, formatBandPrices } from './rateLines'
 import { MONTH_KEYS, WEEKDAY_KEYS, bandsForDisplay } from './recurrence'
 import { validityRange } from './datePresentation'
@@ -78,6 +78,7 @@ function seedFor(dialog: NonNullable<VersionDialog>) {
     producerShare: source.producer_share_percent ?? '50',
     includeAddOns: source.include_feed_in_add_ons ?? false,
     localFloor: source.local_zero_floor ?? false,
+    priceCap: source.grid_price_cap_percent ?? '',
     fixedPrice: source.fixed_price_chf ? String(source.fixed_price_chf) : '',
     minimumPrice: source.minimum_price_chf_per_kwh ? String(source.minimum_price_chf_per_kwh) : '',
     pricingMode,
@@ -115,6 +116,9 @@ export function TariffVersionForm({
   const [producerShare, setProducerShare] = useState(seed.producerShare)
   const [includeAddOns, setIncludeAddOns] = useState(seed.includeAddOns)
   const [localFloor, setLocalFloor] = useState(seed.localFloor)
+  const [priceCap, setPriceCap] = useState(seed.priceCap)
+  // Unreadable input reports an empty value, which would otherwise pass as no cap.
+  const [capInvalid, setCapInvalid] = useState(false)
   const [checkShare, setCheckShare] = useState(false)
   const [fixedPrice, setFixedPrice] = useState(seed.fixedPrice)
   const [minimumPrice, setMinimumPrice] = useState(seed.minimumPrice)
@@ -170,6 +174,7 @@ export function TariffVersionForm({
   const isDirty = validFrom !== seed.validFrom
     || name !== seed.name
     || producerShare !== seed.producerShare || includeAddOns !== seed.includeAddOns || localFloor !== seed.localFloor
+    || priceCap !== seed.priceCap
     || fixedPrice !== seed.fixedPrice
     || minimumPrice !== seed.minimumPrice
     || pricingMode !== seed.pricingMode
@@ -207,6 +212,7 @@ export function TariffVersionForm({
       if (producerShare !== seed.producerShare) payload.producer_share_percent = producerShare
       if (includeAddOns !== seed.includeAddOns) payload.include_feed_in_add_ons = includeAddOns
       if (localFloor !== seed.localFloor) payload.local_zero_floor = localFloor
+      if (priceCap !== seed.priceCap) payload.grid_price_cap_percent = priceCap || null
     }
     if (usesFixedPrice) payload.fixed_price_chf = fixedPrice || null
     if (usesMinimumPrice) payload.minimum_price_chf_per_kwh = minimumPrice || null
@@ -238,8 +244,9 @@ export function TariffVersionForm({
 
   function submit(event: React.FormEvent) {
     event.preventDefault()
-    if (kind !== 'rename' && isFixedShare && !validProducerShare(producerShare)) {
+    if (kind !== 'rename' && isFixedShare && !(validProducerShare(producerShare) && validPriceCap(priceCap))) {
       setCheckShare(true)
+      setCapInvalid(!validPriceCap(priceCap))
       return
     }
     if (blocked || (kind !== 'rename' && isPremium && (!marketSource || !rmpSource || !confirmed))) return
@@ -274,7 +281,7 @@ export function TariffVersionForm({
   const hint = scheduleHint()
   const fixedAmount = Number(fixedPrice)
   const resultingPrices = isFixedShare
-    ? fixedShareText(t, producerShare || '—', localFloor, includeAddOns)
+    ? fixedShareText(t, producerShare ? Number(producerShare) : '—', localFloor, includeAddOns, Number(priceCap))
     : isPercentage
     ? `${periods.map(period => period.percentage || '—').join(' / ')} %`
     : usesPeriods ? formatBandPrices(periods, t) : (fixedPrice.trim() && Number.isFinite(fixedAmount) ? formatChf(fixedAmount) : '—')
@@ -341,7 +348,14 @@ export function TariffVersionForm({
             share={{ value: producerShare, onChange: event => setProducerShare(event.target.value), onInvalid: event => { event.preventDefault(); setCheckShare(true) } }}
             addOns={{ checked: includeAddOns, onChange: event => setIncludeAddOns(event.target.checked) }}
             floor={{ checked: localFloor, onChange: event => setLocalFloor(event.target.checked) }}
-            invalid={checkShare && !validProducerShare(producerShare)} />
+            cap={{
+              value: priceCap,
+              onChange: event => setPriceCap(event.target.value),
+              onInvalid: event => { event.preventDefault(); setCapInvalid(true) },
+              onInput: event => { if (event.currentTarget.validity.valid) setCapInvalid(false) },
+            }}
+            invalid={checkShare && !validProducerShare(producerShare)}
+            capInvalid={capInvalid} />
         )}
 
         {kind !== 'rename' && usesFixedPrice && (

@@ -32,9 +32,12 @@ def test_scope_and_versioned_parameters(zev, owner_client, participant_client):
     validate_json_response(result)
     assert result.data["include_feed_in_add_ons"] is False
     assert result.data["local_zero_floor"] is False
+    assert result.data["grid_price_cap_percent"] is None
     assert result.data["fixed_share_summary"]["price_chf_per_kwh"] is None
     url = f"{ROOT}{result.data['id']}/"
-    saved = owner_client.patch(url, {"local_zero_floor": True, "include_feed_in_add_ons": True}, format="json")
+    saved = owner_client.patch(url, {
+        "local_zero_floor": True, "include_feed_in_add_ons": True, "grid_price_cap_percent": "80",
+    }, format="json")
     assert saved.data["producer_share_percent"] == "50.00"
     version = owner_client.post(url + "new-version/", {
         "valid_from": "2026-07-01", "producer_share_percent": "0.00",
@@ -42,11 +45,13 @@ def test_scope_and_versioned_parameters(zev, owner_client, participant_client):
     assert version.status_code == 201, version.data
     assert version.data["include_feed_in_add_ons"] is True
     assert version.data["local_zero_floor"] is True
+    assert version.data["grid_price_cap_percent"] == "80.00"
     assert version.data["producer_share_percent"] == "0.00"
     assert owner_client.get(url).data["valid_to"] == "2026-06-30"
     conflict = owner_client.post(url + "duplicate/", {"name": "Other", "valid_from": "2026-05-01"}, format="json")
     assert conflict.json()["validation_errors"][0]["params"]["date"] == "2026-05-01"
-    duplicate = {"name": "Other", "valid_from": "2026-08-01", "include_feed_in_add_ons": False}
+    duplicate = {"name": "Other", "valid_from": "2026-08-01", "include_feed_in_add_ons": False,
+                 "grid_price_cap_percent": None}
     assert owner_client.post(url + "duplicate/", duplicate, format="json").status_code == 400
     Tariff.objects.filter(pk=version.data["id"]).update(valid_to=date(2026, 7, 31))
     copied = owner_client.post(url + "duplicate/", duplicate, format="json")
@@ -54,6 +59,7 @@ def test_scope_and_versioned_parameters(zev, owner_client, participant_client):
     assert copied.data["producer_share_percent"] == "50.00"
     assert copied.data["include_feed_in_add_ons"] is False
     assert copied.data["local_zero_floor"] is True
+    assert copied.data["grid_price_cap_percent"] is None
 
 
 @pytest.mark.parametrize("invalid", [
@@ -62,6 +68,8 @@ def test_scope_and_versioned_parameters(zev, owner_client, participant_client):
     {"producer_share_percent": "100.01"}, {"producer_share_percent": "0.001"},
     {"initial_percentage": "10"}, {"initial_periods": [{"period_type": "flat", "price_chf_per_kwh": ".1"}]},
     {"billing_mode": "energy", "producer_share_percent": None, "include_feed_in_add_ons": True},
+    {"billing_mode": "energy", "producer_share_percent": None, "grid_price_cap_percent": "80"},
+    {"grid_price_cap_percent": "0"}, {"grid_price_cap_percent": "100.01"},
     {"billing_mode": "energy"}, {"minimum_price_chf_per_kwh": "0.10"},
 ])
 def test_incompatible_fields_are_rejected(zev, owner_client, invalid):
@@ -134,3 +142,8 @@ def test_disjoint_corrections_preserve_current_values_and_guard_rollback(zev, ow
     assert result.data["producer_share_percent"] == "25.00" and result.data["local_zero_floor"]
     with pytest.raises(IrreversibleError, match="fixed-share"):
         migration.require_no_fixed_shares(apps, connection.schema_editor())
+    migration = import_module("tariffs.migrations.0027_local_price_cap")
+    migration.require_no_price_caps(apps, connection.schema_editor())
+    assert owner_client.patch(url, {"grid_price_cap_percent": "80"}, format="json").status_code == 200
+    with pytest.raises(IrreversibleError, match="price cap"):
+        migration.require_no_price_caps(apps, connection.schema_editor())

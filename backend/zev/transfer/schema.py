@@ -10,6 +10,8 @@ what a v1 archive contains, and a field removed from the API must not silently
 break every archive already sitting on someone's disk.
 """
 
+# Version 18 carries the price cap of a fixed-share local tariff.
+# Version 17 carries its other pricing fields and the sale direction of invoice lines.
 # Version 16 preserves structured payment references and creditor settings.
 # Version 15 carries the anonymisation marker and one-off charge revisions.
 # Older importers must reject it to keep archived participants from being
@@ -37,9 +39,8 @@ break every archive already sitting on someone's disk.
 # provenance. Version 1 remains readable for static exports and legacy
 # adapter-based dynamic descriptors. An archive naming a version that is not
 # listed here is rejected outright rather than imported half-understood.
-# Format 17 carries the fixed-share local pricing parameters.
-FORMAT_VERSION = 17
-SUPPORTED_FORMAT_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17})
+FORMAT_VERSION = 18
+SUPPORTED_FORMAT_VERSIONS = frozenset({1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18})
 
 MANIFEST_NAME = "manifest.json"
 READINGS_DIR = "readings"
@@ -361,6 +362,7 @@ TARIFF_FIELDS = (
     "producer_share_percent",
     "include_feed_in_add_ons",
     "local_zero_floor",
+    "grid_price_cap_percent",
     "feed_in_settlement_confirmed",
     "minimum_price_chf_per_kwh",
     "split_key",
