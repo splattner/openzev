@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { isKnownNotificationType, notificationLink, notificationText } from '../src/lib/notifications'
-import type { Notification } from '../src/types/api'
+import type { AppSettings, Notification } from '../src/types/api'
 
 function make(overrides: Partial<Notification> = {}): Notification {
     return {
@@ -53,6 +53,16 @@ describe('notificationText', () => {
         const t = ((key: string, options?: unknown) => { calls.push([key, options]); return key }) as never
         expect(notificationText(t, make())).toBe('notifications.types.invoice.paid')
         expect(calls[0]).toEqual(['notifications.types.invoice.paid', { invoice_number: 'INV-1' }])
+    })
+
+    it('formats the dates of a period or a range of days', () => {
+        const t = ((_key: string, options?: unknown) => JSON.stringify(options)) as never
+        const values = (payload: Notification['payload'], settings?: AppSettings) =>
+            JSON.parse(notificationText(t, make({ type: 'invoice.sent', payload }), settings))
+        expect(values({ invoice_number: 'INV-1', period_start: '2026-07-01', period_end: '2026-09-30' }))
+            .toEqual({ invoice_number: 'INV-1', period_start: '01.07.2026', period_end: '30.09.2026' })
+        expect(values({ first_day: '2026-07-01', last_day: null }, { date_format_short: 'dd/MM/yyyy' } as AppSettings))
+            .toEqual({ first_day: '01/07/2026', last_day: null })
     })
 
     it('falls back for an unknown type', () => {

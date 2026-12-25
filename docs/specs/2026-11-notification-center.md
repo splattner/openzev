@@ -217,8 +217,10 @@ no page in that direction.
 
 ### 7.2 Rendering and links
 
-`frontend/src/lib/notifications.ts` holds `notificationText(t, notification)` (key
-`notifications.types.<type>` with the payload as interpolation values) and `notificationLink(notification)`:
+`frontend/src/lib/notifications.ts` holds `notificationText(t, notification, settings?)` (key
+`notifications.types.<type>` with the payload as interpolation values; `period_start`, `period_end`,
+`first_day` and `last_day` follow the platform's short date format when they hold a date, so `null`
+stays `null`) and `notificationLink(notification)`:
 
 | `target_type` | Link |
 |---|---|
@@ -287,7 +289,7 @@ this UI knows how to render (§4.2).
 - `tests/notification-bell.test.ts`: badge count and accessible name, empty state, mark read and navigate,
   no second mark for a read one, mark all read, community name only across communities, Escape.
 - `tests/api-notifications.test.ts` checks the query string with `unread` true, false and omitted.
-- `tests/notifications.test.ts`: translation key and payload, links per target, unknown type fallback.
+- `tests/notifications.test.ts`: translation key and payload, date formats, links per target, unknown type fallback.
 - `screenshots/notification-bell-layout.spec.ts`: wrapped scope alignment, desktop and mobile
   placement, mouse and keyboard access, and panel dismissal on Tab and Escape.
 - `npm run lint`, `lint:style`, hex sweep, `test:unit`, `build`; screenshots at desktop and ~400px.

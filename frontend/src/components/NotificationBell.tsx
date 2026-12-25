@@ -133,7 +133,7 @@ export function NotificationBell({ target = null }: { target?: HTMLElement | nul
                                             {notification.read_at === null && (
                                                 <span className="visually-hidden">{t('notifications.unreadMarker')} </span>
                                             )}
-                                            {notificationText(t, notification)}
+                                            {notificationText(t, notification, settings)}
                                         </span>
                                         <span className="notification-item-meta">
                                             {showCommunity && <span>{notification.zev_name} · </span>}

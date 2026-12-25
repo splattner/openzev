@@ -1,5 +1,6 @@
 import type { TFunction } from 'i18next'
-import type { Notification, NotificationType } from '../types/api'
+import type { AppSettings, Notification, NotificationType } from '../types/api'
+import { formatShortDate } from './appSettings'
 
 const KNOWN_TYPES: ReadonlySet<string> = new Set<NotificationType>([
     'invoice.sent',
@@ -17,10 +18,18 @@ export function isKnownNotificationType(type: string): type is NotificationType 
     return KNOWN_TYPES.has(type)
 }
 
-/** The line shown for a notification, in the viewer's language (`notifications.types.*`). */
-export function notificationText(t: TFunction, notification: Notification): string {
+/** Payload fields that hold an ISO date. */
+const DATE_FIELDS = ['period_start', 'period_end', 'first_day', 'last_day']
+
+/** The line shown for a notification, in the viewer's language (`notifications.types.*`) and date format. */
+export function notificationText(t: TFunction, notification: Notification, settings?: AppSettings): string {
     if (!isKnownNotificationType(notification.type)) return t('notifications.types.unknown')
-    return t(`notifications.types.${notification.type}`, { ...notification.payload })
+    const values = { ...notification.payload }
+    for (const field of DATE_FIELDS) {
+        const value = values[field]
+        if (typeof value === 'string') values[field] = formatShortDate(value, settings)
+    }
+    return t(`notifications.types.${notification.type}`, values)
 }
 
 /** Where a notification leads, or null when it has no target this build knows. */
