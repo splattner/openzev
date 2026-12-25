@@ -116,7 +116,7 @@ class RealDocumentTests(SimpleTestCase):
         ])
 
     def test_a_base_and_energy_entry_becomes_two_tariffs(self):
-        """One published tariff, two OpenZEV tariffs: ``Tariff`` carries a
+        """One published tariff, two openZEV tariffs: ``Tariff`` carries a
         single ``billing_mode``, so a fee and a per-kWh price cannot share one."""
         fee = by_name(self.parsed, "Netznutzung Basis (Grundpreis)")
         energy = by_name(self.parsed, "Netznutzung Basis (Arbeitspreis)")
@@ -130,7 +130,7 @@ class RealDocumentTests(SimpleTestCase):
 
     def test_a_three_window_two_price_tariff_maps_onto_HT_and_NT(self):
         """The document prices day, evening and night separately but with only
-        two distinct prices, so it fits OpenZEV's HT/NT pair — the evening and
+        two distinct prices, so it fits openZEV's HT/NT pair — the evening and
         night windows both become NT rows."""
         candidate = by_name(self.parsed, "Netznutzung Leistung (Arbeitspreis)")
 

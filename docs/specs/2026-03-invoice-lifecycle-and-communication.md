@@ -1543,7 +1543,7 @@ A QR-Rechnung SVG is generated from the invoice's copy (§3.1a) when:
 - **Debtor** (recipient copy): same fields — all non-empty.
 
 Skip the slip when `amount_due_chf <= 0`. Otherwise the slip uses that amount.
-OpenZEV requires a street even though the QR standard allows its omission.
+openZEV requires a street even though the QR standard allows its omission.
 Street, postal code and city allow up to 70, 16 and 35 characters respectively.
 For structured references, approval, rendering and email reuse of a stored PDF
 all construct a `qrbill.QRBill` with the matching account and reference.

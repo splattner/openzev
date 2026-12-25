@@ -1,6 +1,6 @@
 # Architecture Decision Records (ADR)
 
-This directory captures key architectural decisions for OpenZEV.
+This directory captures key architectural decisions for openZEV.
 
 ## Index
 

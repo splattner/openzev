@@ -39,7 +39,7 @@ urlpatterns = [
 ]
 
 SCHEMA_SETTINGS = {
-    "DESCRIPTION": "OpenZEV API contract for participant documents, notifications, and tariff management.",
+    "DESCRIPTION": "openZEV API contract for participant documents, notifications, and tariff management.",
     "OAS_VERSION": "3.1.0",
     "COMPONENT_SPLIT_REQUEST": True,
     "ENUM_NAME_OVERRIDES": {

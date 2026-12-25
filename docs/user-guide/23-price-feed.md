@@ -1,6 +1,6 @@
 # Electricity prices for evcc and Home Assistant
 
-OpenZEV supplies current and forecast electricity prices to external tools. Each token reads prices for **one community**. It cannot read meters or change settings.
+openZEV supplies current and forecast electricity prices to external tools. Each token reads prices for **one community**. It cannot read meters or change settings.
 
 ## Connect a device
 
@@ -40,7 +40,7 @@ tariffs:
 
 The `resolution=15m` option requests only full quarters with one price. If the rate changes at 12:05, evcc receives no price for 12:00–12:15. Without this option, shorter intervals can prevent evcc from loading the forecast.
 
-Run `evcc tariff` and compare a published interval with OpenZEV. Both values are in CHF per kWh. Check that the hours you need are present. evcc can load an empty or incomplete forecast without reporting an error. Leave additional taxes and charges off these tariffs to avoid counting them twice.
+Run `evcc tariff` and compare a published interval with openZEV. Both values are in CHF per kWh. Check that the hours you need are present. evcc can load an empty or incomplete forecast without reporting an error. Leave additional taxes and charges off these tariffs to avoid counting them twice.
 
 ## Home Assistant
 
@@ -59,7 +59,7 @@ rest:
       Authorization: !secret openzev_price_header
     scan_interval: 60
     sensor:
-      - name: "OpenZEV grid price"
+      - name: "openZEV grid price"
         unique_id: openzev_grid_price
         unit_of_measurement: "CHF/kWh"
         value_template: "{{ value_json.price | default(none) if value_json is defined else none }}"
@@ -67,12 +67,12 @@ rest:
 
 1. Reload RESTful entities or restart Home Assistant. Check **Developer tools → States** for a numeric `sensor.openzev_grid_price` with unit `CHF/kWh`.
 2. In **Settings → Dashboards → Energy**, open **Electricity** and add or edit a grid connection. Select your existing kWh meter under **Energy imported from grid**.
-3. Under **Cost tracking**, choose **Use an entity with current price** and select the new **OpenZEV grid price** sensor. Save.
+3. Under **Cost tracking**, choose **Use an entity with current price** and select the new **openZEV grid price** sensor. Save.
 4. For export, add a second REST entry with `component=feed_in`, a different name and a unique ID. Choose it for the grid export price.
 
-When OpenZEV returns HTTP 404 for a missing price, the sensor shows `unknown` and Energy may report a non-numeric price until the next successful poll. Keep the one-minute polling interval to stay within the token budget.
+When openZEV returns HTTP 404 for a missing price, the sensor shows `unknown` and Energy may report a non-numeric price until the next successful poll. Keep the one-minute polling interval to stay within the token budget.
 
-A grid price applied to a meter that also records local energy can only estimate your costs. OpenZEV determines the actual split for billing.
+A grid price applied to a meter that also records local energy can only estimate your costs. openZEV determines the actual split for billing.
 
 ## Prices and availability
 

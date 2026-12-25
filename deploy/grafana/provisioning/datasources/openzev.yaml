@@ -1,11 +1,17 @@
-# Grafana datasource for the OpenZEV analytics dataset (Infinity plugin).
+# Grafana datasource for the openZEV analytics dataset (Infinity plugin).
 # Needs: GF_INSTALL_PLUGINS=yesoreyeram-infinity-datasource
 # and OPENZEV_URL (e.g. https://openzev.example.com) plus OPENZEV_ANALYTICS_TOKEN
 # (an `oza_…` token, see docs/user-guide/21-analytics-and-grafana.md) in Grafana's environment.
 apiVersion: 1
 
-datasources:
+# The datasource was named "OpenZEV" before the rename. Grafana refuses to start
+# when a new name reuses an existing uid, so remove the old entry first.
+deleteDatasources:
   - name: OpenZEV
+    orgId: 1
+
+datasources:
+  - name: openZEV
     uid: openzev
     type: yesoreyeram-infinity-datasource
     access: proxy

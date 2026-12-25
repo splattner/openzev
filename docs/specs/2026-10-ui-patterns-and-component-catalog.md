@@ -458,7 +458,7 @@ what is saved at once (#1222):
 - Leaving the hub or switching the community asks with the standard discard dialog
   (`common.unsavedChanges.*`: *Discard changes?*, *Keep editing* / *Discard*, danger style).
 - A tab's name is the hub's own navigation: its sheet does not repeat it as a heading, and the
-  browser tab title names it ("Billing & payment · Settings · Community – OpenZEV"). Captions
+  browser tab title names it ("Billing & payment · Settings · Community – openZEV"). Captions
   (`.form-section-header`) are for named groups of fields inside a sheet.
 
 ### 8.5 Read-only forms

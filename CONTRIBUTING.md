@@ -1,4 +1,4 @@
-# Contributing to OpenZEV
+# Contributing to openZEV
 
 [Open an issue](https://github.com/splattner/openzev/issues) before starting
 large changes so we can agree on the direction. Check the [roadmap](docs/ROADMAP.md)
@@ -53,7 +53,7 @@ python manage.py runserver
 
 On macOS and Windows, Python can detect system proxies. If OAuth sign-in or
 tariff downloads log `proxy_required`, check [`NO_PROXY`](docs/user-guide/01-getting-started.md#outbound-proxies).
-OpenZEV ignores the system bypass list for these requests.
+openZEV ignores the system bypass list for these requests.
 
 Frontend, with the Node version pinned in `.node-version`:
 
@@ -181,14 +181,6 @@ The public landing page in `docs/site/` is generated: edit
 
 The page self-hosts the Latin subsets of [Archivo v25, Inter v21 and IBM Plex Mono v23](https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap)
 with their OFL licences. Check glyph coverage when adding a language.
-Regenerate the logos from `docs/site/assets/` with
-
-```bash
-for size in 132 264 396; do
-  cwebp -z 9 -resize "$size" "$size" logo.png -o "logo-$size.webp"
-done
-```
-
 ### User-guide screenshots
 
 Regenerate only images that would otherwise show outdated UI. Skip captures

@@ -1,8 +1,8 @@
 openapi: 3.1.0
 info:
-  title: OpenZEV API
+  title: openZEV API
   version: 1.0.0
-  description: OpenZEV API contract for participant documents, notifications, and
+  description: openZEV API contract for participant documents, notifications, and
     tariff management.
 paths:
   /api/v1/inbox/documents/:

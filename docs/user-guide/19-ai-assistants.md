@@ -2,9 +2,9 @@
 
 Ask an AI assistant about billing readiness, invoice changes or import
 errors using the [Model Context Protocol](https://modelcontextprotocol.io)
-(MCP). OpenZEV supports read-only queries from clients such as Claude Code,
+(MCP). openZEV supports read-only queries from clients such as Claude Code,
 Claude Desktop, Codex, Cursor and n8n. Tools respect your community permissions
-and OpenZEV records tool calls in the audit log.
+and openZEV records tool calls in the audit log.
 
 ## Privacy note
 
@@ -29,7 +29,7 @@ can tell (`404`, whether or not they are signed in).
 2. Give the key a descriptive name, such as `claude-code-mcp`, and set an expiry.
 3. Tick **Read-only key**. This allows all MCP tools while restricting what
    the key can do elsewhere in the API.
-4. Choose **Create key** and copy the value. OpenZEV shows it only once.
+4. Choose **Create key** and copy the value. openZEV shows it only once.
 
 Only admins and accounts that manage or view a community can use the MCP
 endpoint. A participant's key is refused with `403`.
@@ -110,7 +110,7 @@ its next request. [An admin can also revoke the key](16-api-keys.md#an-administr
 
 ## Audit trail
 
-OpenZEV records the tool, arguments, key prefix and, when available, the
+openZEV records the tool, arguments, key prefix and, when available, the
 community. In the platform audit log, look for **AI assistant query** from
 **AI assistant**. Admins can filter by `mcp.tool.call` under **Technical filters**.
 You can also ask the assistant to check the log with `audit_query`.

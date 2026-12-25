@@ -148,9 +148,9 @@ def send_job_alert(name, reference, timestamp):
         when = datetime.fromtimestamp(timestamp, UTC).isoformat(timespec="seconds")
         window = "24 hours" if name in _SOURCE_ACTIONS else "15 minutes"
         email = EmailMessage(
-            subject=f"[OpenZEV] Job failure in {name}",
+            subject=f"[openZEV] Job failure in {name}",
             body=(
-                f"OpenZEV recorded a failure in {name} at {when}.\n"
+                f"openZEV recorded a failure in {name} at {when}.\n"
                 f"Search the worker logs for task ID {reference}.\n\n"
                 f"{_ACTIONS[name]}\n"
                 f"Other failures of this job type may go unreported by email for {window}. "

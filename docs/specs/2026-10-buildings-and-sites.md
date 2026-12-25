@@ -15,7 +15,7 @@
 
 ## 1. Problem and outcome
 
-OpenZEV knows where an invoice goes (the participant's party address) but not where a meter is
+openZEV knows where an invoice goes (the participant's party address) but not where a meter is
 (ADR 0029, Context). A vZEV's registration with the grid operator lists metering points by
 location, and a vZEV with several landowners cannot say who owns which building.
 

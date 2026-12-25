@@ -316,7 +316,7 @@ No server code beyond §5/§8. Shipped artefacts:
   with root selector `results`. Grafana formats `${__from:date:YYYY-MM-DD}` and
   `${__to:date:YYYY-MM-DD}` in the browser's time zone.
 - User guide chapter `21-analytics-and-grafana.md`: creating a token, the Infinity query settings,
-  the unsupported "Grafana on PostgreSQL" path and why, privacy notes (data leaves OpenZEV).
+  the unsupported "Grafana on PostgreSQL" path and why, privacy notes (data leaves openZEV).
 
 Manual checks confirmed 60 % self-sufficiency (12 of 20 kWh local), one series per participant
 and the hourly local/grid split. With Grafana 13.4.0 and Infinity 4.1.9, only panel 3 requested

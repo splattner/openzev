@@ -21,7 +21,7 @@ tariff. Today that means clicking through the readiness cockpit, invoice detail,
 metering analysis and the audit log, and combining the answers by hand.
 
 Outcome: an admin or ZEV owner can connect an MCP-capable assistant (Claude Code, Claude
-Desktop, Cursor, n8n, …) to their OpenZEV instance with an API key and ask those questions in
+Desktop, Cursor, n8n, …) to their openZEV instance with an API key and ask those questions in
 plain language. The assistant sees exactly what the same user sees in the REST API — nothing
 more — and every tool call is traceable in the audit log.
 
@@ -94,7 +94,7 @@ FeatureFlag.register(
     FeatureFlag.MCP_SERVER_ENABLED,
     default=False,
     description=(
-        "Allow AI assistants to read OpenZEV data through the MCP endpoint (/api/v1/mcp/) "
+        "Allow AI assistants to read openZEV data through the MCP endpoint (/api/v1/mcp/) "
         "using a user's API key. Answers are sent to the assistant's LLM provider, "
         "which may be a third party outside Switzerland."
     ),
@@ -140,7 +140,7 @@ Order of checks on every request:
 
 | Method | Result |
 |---|---|
-| `initialize` | `{"protocolVersion": <negotiated>, "capabilities": {"tools": {"listChanged": false}}, "serverInfo": {"name": "openzev", "title": "OpenZEV", "version": <app version>}, "instructions": <text, §5.5>}` |
+| `initialize` | `{"protocolVersion": <negotiated>, "capabilities": {"tools": {"listChanged": false}}, "serverInfo": {"name": "openzev", "title": "openZEV", "version": <app version>}, "instructions": <text, §5.5>}` |
 | `notifications/initialized` | no response |
 | `ping` | `{}` |
 | `tools/list` | `{"tools": [<tool descriptor>…]}` — no pagination (`nextCursor` omitted) |

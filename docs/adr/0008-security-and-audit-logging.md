@@ -5,7 +5,7 @@
 
 ## Context
 
-OpenZEV handles sensitive operational and billing data (participants, metering readings, invoices, account actions). The platform already enforces role-based access and tenant scoping, and it stores workflow-specific operational logs (for example invoice email attempts and import logs). However, security-sensitive behavior should be documented as a coherent policy to guide future changes.
+openZEV handles sensitive operational and billing data (participants, metering readings, invoices, account actions). The platform already enforces role-based access and tenant scoping, and it stores workflow-specific operational logs (for example invoice email attempts and import logs). However, security-sensitive behavior should be documented as a coherent policy to guide future changes.
 
 ## Decision
 

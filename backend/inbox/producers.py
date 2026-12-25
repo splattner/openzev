@@ -55,7 +55,7 @@ def deliver_sent_invoice(invoice, *, body: bytes | None = None, delivered_at=Non
     ``body`` is the exact bytes that were emailed. Without it the stored PDF is
     used, or a fresh render of the invoice when ``render_missing`` is set and
     there is none (an invoice marked as sent by hand: the operator sent the
-    document outside OpenZEV, so a render is the closest copy). Returns the document, or
+    document outside openZEV, so a render is the closest copy). Returns the document, or
     ``None`` when nothing could be delivered.
     """
     try:

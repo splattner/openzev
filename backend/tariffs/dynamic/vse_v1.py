@@ -27,9 +27,9 @@ TARIFF_TYPES = (
     "feed_in",
 )
 
-# The only unit OpenZEV can bill from a time series. The standard defines 24:
+# The only unit openZEV can bill from a time series. The standard defines 24:
 # energy (CHF_kWh, CHF_kVarh), fixed-per-period (CHF_y … CHF_15min) and demand
-# (CHF_kW_y … CHF_kW_15min). A demand charge needs metered demand, which OpenZEV
+# (CHF_kW_y … CHF_kW_15min). A demand charge needs metered demand, which openZEV
 # does not have (#529); a fixed-per-period charge is already expressible as a
 # static monthly or yearly fee tariff and does not need a time series at all.
 BILLABLE_UNIT = "CHF_kWh"
@@ -146,7 +146,7 @@ def _reject_version_2(component: object, tariff_type: str) -> None:
     if isinstance(component, dict):
         raise DynamicTariffResponseError(
             f"This endpoint answers with schema version 2, where {tariff_type!r} is an "
-            "object rather than a list of prices. OpenZEV reads version 1 only."
+            "object rather than a list of prices. openZEV reads version 1 only."
         )
 
 
@@ -195,7 +195,7 @@ def _dropped_unit_warnings(
         warnings.append(UiNotice.of(
             "series_demand_omitted",
             "The {tariff_type} series also publishes a demand charge ({units}) "
-            "which is not billed: OpenZEV does not meter demand.",
+            "which is not billed: openZEV does not meter demand.",
             tariff_type=tariff_type, units=", ".join(demand),
         ))
     if reactive in units:

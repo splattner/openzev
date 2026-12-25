@@ -34,7 +34,7 @@
 
 .mobile-bar-brand {
   display: inline-flex;
-  align-items: center;
+  align-items: flex-end;
   gap: 0.5rem;
   min-width: 0;
 }
@@ -47,6 +47,8 @@
 .mobile-bar-brand img:last-child {
   width: auto;
   height: 1rem;
+  /* The homes end 48/512 above the mark's lower edge; the p ends level with them. */
+  margin-bottom: calc(1.875rem * 48 / 512);
 }
 
 .sidebar-overlay {

@@ -386,7 +386,7 @@ def read_manifest(archive: zipfile.ZipFile) -> dict:
     try:
         manifest = json.loads(archive.read(MANIFEST_NAME))
     except KeyError as exc:
-        raise ArchiveError("This is not an OpenZEV backup: it has no manifest.") from exc
+        raise ArchiveError("This is not an openZEV backup: it has no manifest.") from exc
     except (ValueError, zipfile.BadZipFile) as exc:
         raise ArchiveError("The backup manifest is unreadable.") from exc
 

@@ -33,4 +33,4 @@ to find delivered documents that have not been withdrawn.
 
 ## How long they are kept
 
-By default, OpenZEV deletes read notifications 30 days after you read them and unread ones after 180 days. See [Platform Administration](14-admin-console.md) for retention settings.
+By default, openZEV deletes read notifications 30 days after you read them and unread ones after 180 days. See [Platform Administration](14-admin-console.md) for retention settings.

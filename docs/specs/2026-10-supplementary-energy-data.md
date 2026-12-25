@@ -18,7 +18,7 @@
 
 A participant whose PV system sits **behind** their grid meter has a metering point that
 records only the surplus fed in (`out`) and the residual grid draw (`in`). Their real
-production and consumption never reach OpenZEV, so every statistic about them is misleading.
+production and consumption never reach openZEV, so every statistic about them is misleading.
 [SPEC-2026-behind-the-meter-generation](2026-09-behind-the-meter-generation.md) (1.21.0) stopped
 the platform from *showing* a wrong self-sufficiency rate for such participants (they see `—`
 and a note). It did not supply the right one. Its out-of-scope list names this feature.
@@ -26,7 +26,7 @@ and a note). It did not supply the right one. Its out-of-scope list names this f
 Many such participants already own a system that measures the missing numbers: Solar Manager,
 Home Assistant, an inverter portal. One real day from a Solar Manager installation (2026-07-01):
 
-| Quantity | Value | Visible in OpenZEV today |
+| Quantity | Value | Visible in openZEV today |
 |---|---|---|
 | Gross production | 48.2 kWh | no |
 | Gross consumption | 12.5 kWh | no |

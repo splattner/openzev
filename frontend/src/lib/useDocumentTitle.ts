@@ -1,7 +1,7 @@
 import { useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 
-/** Set the tab title, "Page · Scope – OpenZEV"; left unchanged on unmount (the next page sets its own). */
+/** Set the tab title, "Page · Scope – openZEV"; left unchanged on unmount (the next page sets its own). */
 export function useDocumentTitle(page?: string, scope?: string) {
     const { t } = useTranslation()
     const app = t('app.title')

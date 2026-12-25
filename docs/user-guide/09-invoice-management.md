@@ -665,9 +665,9 @@ language when available.
 For an invoice with an unrevoked link, managers and admins see a
 **Participant access link** card on the invoice detail page.
 
-- **Printed since** shows when OpenZEV created the link.
+- **Printed since** shows when openZEV created the link.
 - **Last opened** shows the last recorded visit or **Never opened**.
-  OpenZEV records a visit at most once per hour when someone opens the
+  openZEV records a visit at most once per hour when someone opens the
   invoice details. Opening a chart or PDF alone does not count.
 - **Revoke link** disables this link even if the community later switches
   participant access back on.
@@ -677,7 +677,7 @@ For an invoice with an unrevoked link, managers and admins see a
 The link has no automatic expiry. Choose **Revoke link** if the invoice
 went to the wrong address, a copy went missing or the link appeared in a
 shared log. The QR on every copy that uses that link stops working.
-Other invoices keep their links. OpenZEV records the revocation in the
+Other invoices keep their links. openZEV records the revocation in the
 audit log.
 
 After [restoring a community](18-backups.md#what-else-to-know), check for
@@ -693,7 +693,7 @@ sending the new PDF.
 Once an invoice is approved, you can email it to the participant.
 
 1. Click **Send Email** on an approved invoice's row (or **Send all**).
-2. OpenZEV queues the email and checks the result for up to five minutes,
+2. openZEV queues the email and checks the result for up to five minutes,
    including the wait between automatic retries. **Send all** tracks each
    email it queued.
 3. While it waits, the button shows **Sending…** and is disabled.
@@ -802,7 +802,7 @@ VAT amounts for reconciliation. The issued notes retain their recorded figures.
 ### Credit on the next invoice
 
 A credit note is not paid out by default: **the next invoice the participant
-gets deducts it.** When an invoice is generated, OpenZEV sets the participant's
+gets deducts it.** When an invoice is generated, openZEV sets the participant's
 open credit notes against the total, oldest first, **after VAT**. The line
 items, the subtotal, the VAT and the total stay as calculated. The invoice shows
 the credit note ("Credit note CN-00001 applied") and an **Amount due**, which
@@ -838,9 +838,9 @@ records no payment.
 When a participant leaves, or simply wants the money, pay out what is left of an
 open credit note: in the **Credit notes** card of the invoice it was issued for,
 click the refund icon on the credit note, enter the date it was paid out and an
-optional note (for example the bank reference), and confirm. OpenZEV books the
+optional note (for example the bank reference), and confirm. openZEV books the
 whole **remaining** amount as refunded; the credit note then reads **Refunded**.
-The transfer itself happens outside OpenZEV. Credit set against a draft counts
+The transfer itself happens outside openZEV. Credit set against a draft counts
 as used, so it can be refunded only after that draft is deleted or cancelled. A
 credit note shows its status (**Open**, **Used** or **Refunded**), what remains,
 and which invoices it was applied to.

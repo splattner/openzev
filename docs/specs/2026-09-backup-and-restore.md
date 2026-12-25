@@ -789,7 +789,7 @@ write is one transaction.
    - `scope` must be `instance`; a single-community backup is refused.
    - **Migrations** (`restore.check_migrations`): for the apps that own backed-up
      tables, the applied set must equal the archive's. A migration the code does not
-     know → *newer version of OpenZEV* (unsafe direction, refused). One the archive
+     know → *newer version of openZEV* (unsafe direction, refused). One the archive
      has but the database has not applied → *run `migrate`*. One the database has and
      the archive lacks → *schema is newer than the backup*, naming the
      `migrate <app> <migration>` steps back. See deviation 10.

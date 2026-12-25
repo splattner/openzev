@@ -1,10 +1,10 @@
-# Getting Started with OpenZEV
+# Getting Started with openZEV
 
 ## Choose an Installation
 
 | You want to… | Use | Section |
 |---|---|---|
-| Try OpenZEV with sample data | `scripts/start-demo-environment.sh` | [Demo and local development](#demo-and-local-development) |
+| Try openZEV with sample data | `scripts/start-demo-environment.sh` | [Demo and local development](#demo-and-local-development) |
 | Work on the code | `docker-compose.dev.yml` | [Demo and local development](#demo-and-local-development) |
 | Run it for a real community on one server | `docker-compose.yml` from the release | [Production with Docker Compose](#production-with-docker-compose) |
 | Run it on a Synology NAS | Release `docker-compose.yml` in Container Manager | [Synology NAS](#synology-nas-container-manager) |
@@ -64,7 +64,7 @@ demo seed ships well-known passwords.
 ## Production with Docker Compose
 
 Each release ships a ready-made `docker-compose.yml` that runs the published
-OpenZEV images — nothing is built on your server. It starts the application
+openZEV images — nothing is built on your server. It starts the application
 (`app`: nginx serving the frontend and proxying `/api/` to Django/gunicorn in
 the same container), a Celery worker, one Celery Beat scheduler, PostgreSQL and
 Valkey on one host. Only the loopback-bound port `127.0.0.1:8080` is published;
@@ -116,7 +116,7 @@ Fill in every value. The examples below assume the instance is reached at
 | `WEBAUTHN_RP_ID` | `zev.example.ch` | Bare domain for passkeys; changing it later invalidates every registered passkey |
 | `WEBAUTHN_ORIGIN` | `https://zev.example.ch` | Full origin for passkeys |
 | `MFA_ENCRYPTION_KEYS` | *(generated, see below)* | Encrypts two-factor secrets; without it nobody can enrol an authenticator app |
-| `BACKUP_ENCRYPTION_KEYS` | *(generated, see below)* | Encrypts backup archives. In production, OpenZEV refuses to create backups without a key unless you explicitly set `BACKUP_REQUIRE_ENCRYPTION=False` to allow unencrypted backups. See [Backups](18-backups.md). |
+| `BACKUP_ENCRYPTION_KEYS` | *(generated, see below)* | Encrypts backup archives. In production, openZEV refuses to create backups without a key unless you explicitly set `BACKUP_REQUIRE_ENCRYPTION=False` to allow unencrypted backups. See [Backups](18-backups.md). |
 | `INTEGRATION_ENCRYPTION_KEYS` | *(optional, a Fernet key as for `MFA_ENCRYPTION_KEYS`)* | Encrypts the API keys participants enter to connect Solar Manager. Setting it also switches the [own energy data](20-energy-data.md) feature on (an admin can still switch it off); without it only push and file sources work |
 
 **OAuth upgrades:** new accounts need `email_verified: true` unless an admin
@@ -277,7 +277,7 @@ version supports the `unless-stopped` policy.
 
 | Status | Meaning |
 |---|---|
-| `Up … (healthy)` | OpenZEV answers requests and reaches its database |
+| `Up … (healthy)` | openZEV answers requests and reaches its database |
 | `Up … (health: starting)` | Still starting. Large migrations can take several minutes |
 | `Up … (unhealthy)` | Running, but requests fail. Check `docker compose logs app db`. Docker does not restart a container for being unhealthy |
 | `Restarting` | The container keeps exiting, usually because of a configuration error. Check `docker compose logs app` |
@@ -358,7 +358,7 @@ before changing this topology.
 
 > **Keep media private.** The supplied production configuration does not serve
 > `/media/`. Custom proxies and storage must also prevent direct access to
-> invoice files and export ZIPs. OpenZEV serves downloads through the API.
+> invoice files and export ZIPs. openZEV serves downloads through the API.
 > A valid [participant invoice link](02-zev-setup.md#participant-access-from-the-invoice)
 > also lets its holder download that invoice without signing in.
 
@@ -379,7 +379,7 @@ Both application images now omit the MySQL driver.
 **Invoice email recovery.** Before upgrading across `invoices.0036`, let queued
 invoice jobs finish. The first recovery check also looks at older invoices.
 If the latest email log shows a send at or after approval at least 30 minutes
-ago, OpenZEV marks the approved invoice as sent unless the participant is
+ago, openZEV marks the approved invoice as sent unless the participant is
 archived. On first delivery this can add the stored PDF to the participant's
 inbox and notify them. The check never emails the invoice again.
 
@@ -738,7 +738,7 @@ has already been accepted can still finish.
 The interface follows your browser's language (German, French, Italian or
 English). Select your name or initials at the foot of the sidebar to change
 the **Language**, open **Account** or choose **Logout**. The menu also shows
-the OpenZEV version and links to the source code. This browser remembers
+the openZEV version and links to the source code. This browser remembers
 your choice of language. Invoice and contract PDFs use the community’s
 **Invoice language**.
 
@@ -767,7 +767,7 @@ If logged in as admin:
 - View **ZEVs**, **Accounts**, **Invoices**, and **Settings** (regional/VAT)
 - To work inside a community: open **Platform → Overview → ZEVs** and click **Manage** on a row — this selects the ZEV and takes you to its operational Overview. (Under `/admin` pages show **Platform administration** above the title instead of a community.)
 - For keyboard access, open the community name or the account button with Enter or Space, move through the options with the arrow keys (community list) or Tab (account menu), and press Escape to close it. After choosing a community, focus returns to its name. On mobile, Escape closes the navigation drawer and returns focus to its menu button.
-- Once signed in, the first Tab on a page reaches **Skip to main content**, which jumps past the navigation. After you open another page, focus starts at its title; switching tabs or changing filters keeps focus where it was. The browser tab shows the page and the community, e.g. *Billing · Muster ZEV – OpenZEV*.
+- Once signed in, the first Tab on a page reaches **Skip to main content**, which jumps past the navigation. After you open another page, focus starts at its title; switching tabs or changing filters keeps focus where it was. The browser tab shows the page and the community, e.g. *Billing · Muster ZEV – openZEV*.
 
 ### 3. Explore as a Manager
 
@@ -891,7 +891,7 @@ available and press **Enter** or **Go**. **Escape** cancels.
 
 ## API Access
 
-OpenZEV provides a complete REST API for programmatic access. The demo stack
+openZEV provides a complete REST API for programmatic access. The demo stack
 serves it at `http://localhost:8080`, the development stack
 (`docker-compose.dev.yml`) at `http://localhost:8001`, and a production instance
 at your own domain:
@@ -1028,7 +1028,7 @@ See [Troubleshooting](12-troubleshooting.md) for more help.
 
 ## Disclaimer
 
-OpenZEV is self-hosted and comes without warranty. You are responsible for checking imports, calculations and invoices before sending them to participants.
+openZEV is self-hosted and comes without warranty. You are responsible for checking imports, calculations and invoices before sending them to participants.
 
 Before using in production:
 - Test thoroughly with sample data

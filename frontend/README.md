@@ -1,6 +1,6 @@
-# OpenZEV frontend
+# openZEV frontend
 
-React + TypeScript + Vite single-page application for the OpenZEV energy
+React + TypeScript + Vite single-page application for the openZEV energy
 community management platform. See the root `CONTRIBUTING.md` for full-stack setup;
 this file covers frontend-only development.
 

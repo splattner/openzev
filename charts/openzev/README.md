@@ -1,6 +1,6 @@
-# OpenZEV Helm Chart
+# openZEV Helm Chart
 
-Deploy the OpenZEV frontend, backend, Celery worker and Beat scheduler on
+Deploy the openZEV frontend, backend, Celery worker and Beat scheduler on
 Kubernetes. Start with the [example production values](#example-values).
 
 ## Included resources
@@ -274,14 +274,14 @@ worker:
 
 ## Passkeys
 
-Passkeys (WebAuthn) are bound to the domain users open OpenZEV on, so the
+Passkeys (WebAuthn) are bound to the domain users open openZEV on, so the
 relying-party identity must match it:
 
 ```yaml
 webauthn:
   rpId: zev.example.ch          # bare domain: no scheme, no port
   origin: https://zev.example.ch
-  rpName: OpenZEV               # optional, shown by the authenticator
+  rpName: openZEV               # optional, shown by the authenticator
 ```
 
 Left empty, the backend uses `localhost`, which only works for local
@@ -391,7 +391,7 @@ ingress:
       secretName: openzev-tls
 ```
 
-When exposing OpenZEV via a domain, also set Django `ALLOWED_HOSTS`:
+When exposing openZEV via a domain, also set Django `ALLOWED_HOSTS`:
 
 ```yaml
 backend:

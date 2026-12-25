@@ -87,7 +87,7 @@ this action in their own row's menu. To remove someone else, choose
 **Remove member** in their menu. Either action immediately ends access
 through this team in every community. Other access stays in place.
 
-The first time your account requires independent sign-in, OpenZEV signs
+The first time your account requires independent sign-in, openZEV signs
 you out on all devices and revokes existing API keys, [price feed tokens](23-price-feed.md)
 and participant sign-in links. Leaving a team does not restore them.
 
@@ -215,7 +215,7 @@ not tied to any community — a second administrator, a service account, or any
 account you want ready before it is needed. Enter a username, email, first and
 last name, and the platform role, then click **Create account**.
 
-There is no password field: OpenZEV generates one and shows it once, with a
+There is no password field: openZEV generates one and shows it once, with a
 **Copy** button beside it — share it with the account holder however you
 normally would, then select **Saved, remove**. They set their own password the first time they sign in.
 
@@ -285,7 +285,7 @@ Open **More** on an account row for:
   on your own row (use **Sign out other devices** on your account page).
 - **Deactivate** — the account can no longer sign in, and every session it
   holds ends immediately. Its data and history are kept, and you can
-  **Activate** it again later. Not offered on your own row: OpenZEV refuses to
+  **Activate** it again later. Not offered on your own row: openZEV refuses to
   let you deactivate yourself, since it would sign you out with no way back in
   except another administrator.
 - **Delete** — only available for accounts that do not belong to a community; otherwise
@@ -293,7 +293,7 @@ Open **More** on an account row for:
   Unlink the account from its participant first. An account that is a
   community's last manager cannot be deleted either: give someone else manager
   access first. If the account's relationships change while deletion is waiting,
-  OpenZEV refuses the deletion; review its community access and retry.
+  openZEV refuses the deletion; review its community access and retry.
 
 ## Data Privacy and Scoping
 
@@ -318,7 +318,7 @@ Bulk deletion of import history fails if the selection includes a disabled commu
 
 ### Audit Trail
 
-OpenZEV records who performed an action, when it happened and, where available,
+openZEV records who performed an action, when it happened and, where available,
 what changed. Refused and failed actions carry a status label.
 
 - **Platform → Overview → Audit log** shows all events to admins.
@@ -346,7 +346,7 @@ up under **My Account → Security → Two-Factor Authentication**.
 ### Passkeys (no password needed)
 
 A passkey lets you sign in with your fingerprint, face or device PIN — no password. It is
-phishing-resistant: it only works on the real OpenZEV address.
+phishing-resistant: it only works on the real openZEV address.
 
 1. Click **Add a passkey**, give it a name (for example "MacBook Touch ID"), choose **Continue**, and confirm on your device
 2. Add a second one on another device, so a lost phone does not lock you out
@@ -405,7 +405,7 @@ or recover your secrets, and cannot set up a factor on your behalf.
 
 The server needs an encryption key (`MFA_ENCRYPTION_KEYS`) before authenticator apps can be enrolled
 or a requirement can be set, and the passkey domain settings (`WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGIN`)
-must match the address users open OpenZEV on. When the MFA key is missing, the
+must match the address users open openZEV on. When the MFA key is missing, the
 Security settings explain this above the disabled policy controls. See `backend/.env.example` and the Helm chart README.
 
 ## Email Address and Sessions
@@ -416,7 +416,7 @@ Your email address is what you sign in with and where sign-in links are sent, so
 it takes a few extra steps. Under **My Account → Profile → Email address**:
 
 1. Click **Change email** and enter the new address and your **current password**
-2. Open the confirmation link OpenZEV sends to the **new** address (valid for 24 hours)
+2. Open the confirmation link openZEV sends to the **new** address (valid for 24 hours)
 3. Sign in again with the new address — the change signs you out everywhere
 
 The old address is emailed afterwards, so a change you did not make does not go unnoticed. The
@@ -433,7 +433,7 @@ Under **My Account → Security → Sessions**, **Sign out other devices** ends 
 one you are using. Do it if you lost a device or suspect someone else has access. There is no list
 of individual devices — the action always covers all of them.
 
-OpenZEV also emails you whenever how your account is secured changes — a passkey or authenticator
+openZEV also emails you whenever how your account is secured changes — a passkey or authenticator
 app added or removed, recovery codes regenerated, your password changed, or an administrator
 resetting your two-factor authentication or signing you out everywhere. It always goes to your own
 address, says what happened and when, and cannot be turned off — think of it as a smoke detector for

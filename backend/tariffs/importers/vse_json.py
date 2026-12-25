@@ -1,4 +1,4 @@
-"""Map a decoded VSE/AES tariff document to OpenZEV candidates.
+"""Map a decoded VSE/AES tariff document to openZEV candidates.
 
 The OpenAPI schema is normative. Also accept variant spellings in the
 NNMV-CH 2025 Annex 10 example (see ``_parse_iso_or_swiss_date`` and ``_price_of``).
@@ -28,7 +28,7 @@ from tariffs.dynamic.components import certain_components, possible_extra_compon
 from tariffs.periods import ALL_MONTHS, format_number_list
 
 #: A standard entry carrying both a base fee and a per-kWh price becomes *two*
-#: OpenZEV tariffs, because ``Tariff`` has a single ``billing_mode``. The
+#: openZEV tariffs, because ``Tariff`` has a single ``billing_mode``. The
 #: suffix is applied even when only one component is present, so that a
 #: document which grows a base price next year still appends to the same
 #: series instead of forking it under a bare name. These strings end up as
@@ -127,7 +127,7 @@ class ProposedPeriod:
 
 @dataclass
 class Candidate:
-    """One OpenZEV tariff the import would create, with everything a reviewer
+    """One openZEV tariff the import would create, with everything a reviewer
     needs to judge it before it starts pricing invoices."""
 
     #: Stable across a preview/apply round-trip because it is built from the
@@ -323,7 +323,7 @@ def _month_numbers(raw, label: str) -> list[int]:
 
 
 class _Unsupported(Exception):
-    """This entry parses fine but OpenZEV cannot represent it."""
+    """This entry parses fine but openZEV cannot represent it."""
 
 
 @dataclass
@@ -684,7 +684,7 @@ def _dropped_component_warnings(prices: dict) -> list[str]:
     if _has_money(prices.get("power")):
         warnings.append(
             UiNotice(
-                "A power/demand charge (CHF/kW) was published but is not imported: OpenZEV "
+                "A power/demand charge (CHF/kW) was published but is not imported: openZEV "
                 "does not bill demand, and no demand data is metered.",
                 "demand_omitted",
             )
@@ -921,7 +921,7 @@ def _tax_candidates(tax, *, label: str, header: dict, base_key: str, energy_key:
 
 
 def parse_document(payload) -> ParsedDocument:
-    """Map a decoded VSE/AES tariff document onto proposed OpenZEV tariffs.
+    """Map a decoded VSE/AES tariff document onto proposed openZEV tariffs.
 
     Raises ``TariffDocumentError`` only when the document as a whole is
     unusable. A single unreadable entry is reported in ``errors`` and the rest

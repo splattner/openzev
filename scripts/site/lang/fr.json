@@ -12,7 +12,7 @@
   "cta_start": "Démarrer en une commande",
   "cta_source": "Code source sur GitHub",
   "selfhost_b": "Auto-hébergement.",
-  "selfhost_t": "Vous installez OpenZEV sur votre serveur, sans abonnement ni inscription auprès du projet.",
+  "selfhost_t": "Vous installez openZEV sur votre serveur, sans abonnement ni inscription auprès du projet.",
 
   "flow_eyebrow": "Bilan énergétique · communauté de démo · T3 2026",
   "flow_aria": "Flux d’énergie sur un trimestre. Sur 1 888,85 kWh produits sur place, 625,8 kWh sont consommés localement et 1 263,05 kWh sont injectés dans le réseau. 738,9 kWh supplémentaires sont soutirés du réseau, ce qui porte la consommation locale à 1 364,7 kWh et le taux d’autoconsommation à 33,1 pour cent.",
@@ -28,7 +28,7 @@
   "legend_local": "Consommation locale",
   "legend_grid": "Échange avec le réseau",
   "legend_production": "Production",
-  "flow_note": "Dans cet exemple, OpenZEV calcule l’électricité solaire consommée sur place pour chaque quart d’heure avec <code class=\"mono\">min(production, consommation)</code>.",
+  "flow_note": "Dans cet exemple, openZEV calcule l’électricité solaire consommée sur place pour chaque quart d’heure avec <code class=\"mono\">min(production, consommation)</code>.",
 
   "stat1_dt": "Résolution", "stat1_dd": "15 min, 1 h ou 1 jour",
   "stat2_dt": "Documents", "stat2_dd": "PDF/A-3b + QR-facture",
@@ -37,7 +37,7 @@
 
   "features_eyebrow": "Ce qu’il fait",
   "features_title": "Mesures, tarifs, facturation, documents",
-  "features_lede": "OpenZEV applique les tarifs et les affectations des points de mesure en vigueur pendant la période facturée. Chaque facture détaille le calcul du montant dû.",
+  "features_lede": "openZEV applique les tarifs et les affectations des points de mesure en vigueur pendant la période facturée. Chaque facture détaille le calcul du montant dû.",
 
   "f1_eyebrow": "Mesures &amp; imports",
   "f1_title": "CSV, Excel et SDAT-CH",
@@ -57,7 +57,7 @@
 
   "f3_eyebrow": "Documents",
   "f3_title": "Factures, décomptes et contrats",
-  "f3_text": "Validez et envoyez les factures PDF/A-3b avec section de paiement QR, puis enregistrez les paiements. Les factures annulées gardent leur numéro. OpenZEV conserve aussi les décomptes annuels et les contrats de participation émis.",
+  "f3_text": "Validez et envoyez les factures PDF/A-3b avec section de paiement QR, puis enregistrez les paiements. Les factures annulées gardent leur numéro. openZEV conserve aussi les décomptes annuels et les contrats de participation émis.",
 
   "f4_eyebrow": "Communauté",
   "f4_title": "Accès et déménagements",
@@ -81,7 +81,7 @@
   "s1_eyebrow": "Aperçu",
   "s1_title": "Périodes de facturation, les plus anciennes d’abord",
   "s1_text": "Chaque période indique l’action qu’elle demande, pour que vous commenciez par le travail à faire au lieu de le chercher. La période qui collecte encore des données le dit simplement.",
-  "s1_alt": "Écran d’aperçu d’OpenZEV listant les périodes de facturation par statut, chacune avec sa prochaine action (interface en anglais)",
+  "s1_alt": "Écran d’aperçu d’openZEV listant les périodes de facturation par statut, chacune avec sa prochaine action (interface en anglais)",
 
   "s2_eyebrow": "Bilan énergétique",
   "s2_title": "Où est réellement passé le solaire.",
@@ -99,7 +99,7 @@
   "s4_alt": "Détail d’un tarif avec historique des versions, graphique de l’évolution des prix et tarifs heures pleines et creuses (interface en anglais)",
 
   "qs_eyebrow": "Démarrage rapide",
-  "qs_title": "Trois façons de lancer OpenZEV",
+  "qs_title": "Trois façons de lancer openZEV",
   "qs_lede": "La démo construit les images localement. Le fichier Compose de la version publiée et le chart Helm utilisent des images préconstruites.",
 
   "p1_eyebrow": "Essayer",
@@ -131,7 +131,7 @@
   "st7_dd": "l’exécuter, le modifier, l’héberger. Si vous proposez une version modifiée à d’autres via un réseau, ils reçoivent aussi le code source.",
 
   "note_title": "Avant d’envoyer votre première facture",
-  "note_p1": "J’ai créé OpenZEV pour gérer mon propre RCP et je le partage tel quel, sans garantie. Il vous appartient de vérifier les imports, les tarifs et les factures avant l’envoi.",
+  "note_p1": "J’ai créé openZEV pour gérer mon propre RCP et je le partage tel quel, sans garantie. Il vous appartient de vérifier les imports, les tarifs et les factures avant l’envoi.",
   "note_p2": "J’utilise l’IA pour m’aider à rédiger le code, les spécifications, les décisions d’architecture et le guide. Ce projet me permet d’apprendre et d’expérimenter tout en gérant un RCP.",
 
   "foot_source": "Code source",

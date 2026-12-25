@@ -457,7 +457,7 @@ origin the browser sees:
 
 ```python
 WEBAUTHN_RP_ID   = env("WEBAUTHN_RP_ID", default="localhost")        # e.g. "zev.example.ch"
-WEBAUTHN_RP_NAME = env("WEBAUTHN_RP_NAME", default="OpenZEV")
+WEBAUTHN_RP_NAME = env("WEBAUTHN_RP_NAME", default="openZEV")
 WEBAUTHN_ORIGIN  = env("WEBAUTHN_ORIGIN", default="http://localhost:5173")
 ```
 

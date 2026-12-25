@@ -118,7 +118,7 @@ and **H4** both use 4,500 kWh per year. H3 assumes electric water heating
 and H4 assumes a tumble dryer without electric water heating. The estimate
 uses your recorded purchases even if the example uses more or less.
 
-OpenZEV suggests **H4** when available. Choose **My own price** for your
+openZEV suggests **H4** when available. Choose **My own price** for your
 actual rate. Only profiles covering the entire period appear. Each month
 uses its year's rate, including VAT and excluding fixed, metering and
 capacity fees. The rates shown are rounded for readability.
@@ -326,7 +326,7 @@ and period. The collapsed section is hidden when the list is empty:
 | **Current accepted reading** | The current accepted value for the same interval, or **No accepted reading**. An accepted `0.0000` is shown as zero, not as missing |
 | **Delivery purpose** | Billing energy (`E88`) or information-only delivery (`C38`); quality is shown separately |
 | **Source** | Delivery and document identities, where available, and when the delivery was created |
-| **Recorded** | When OpenZEV created the held record; retained when a later delivery updates it |
+| **Recorded** | When openZEV created the held record; retained when a later delivery updates it |
 
 Held values never count toward the accepted consumption, feed-in or billing
 totals, and a held value does not replace an accepted reading for the same
@@ -417,7 +417,7 @@ days). Open **Data gaps** to see 6 January as partial and 7 January as missing.
 A bidirectional meter can report one value per interval, with the direction
 changing as the flow reverses. When both directions have a reading at the
 same time on a day, each direction needs its full count for that day. If
-only one direction appears all day, OpenZEV cannot tell whether another
+only one direction appears all day, openZEV cannot tell whether another
 stream was expected. Check the original file if you expect both.
 
 **Hourly CSV imports** stored with a 15-minute interval appear as partial

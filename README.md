@@ -1,4 +1,4 @@
-# OpenZEV
+# openZEV
 
 [![Release](https://img.shields.io/github/v/release/splattner/openzev?filter=v*&label=release&color=2f7a4d)](https://github.com/splattner/openzev/releases)
 [![Build](https://img.shields.io/github/actions/workflow/status/splattner/openzev/container-build.yml?branch=main&label=build)](https://github.com/splattner/openzev/actions/workflows/container-build.yml)
@@ -6,9 +6,9 @@
 
 **Open-source billing software for Swiss ZEV and vZEV energy communities.**
 
-![OpenZEV: overview, energy balance, billing and tariffs](docs/readme-collage.png)
+![openZEV: overview, energy balance, billing and tariffs](docs/readme-collage.png)
 
-OpenZEV calculates each household’s share of local solar energy and grid electricity. I built it to bill my own ZEV and published it under AGPL-3.0.
+openZEV calculates each household’s share of local solar energy and grid electricity. I built it to bill my own ZEV and published it under AGPL-3.0.
 
 ## Features
 
@@ -18,7 +18,7 @@ OpenZEV calculates each household’s share of local solar energy and grid elect
 - **Documents** — Generate PDF/A-3b invoices with Swiss QR-bills, annual statements and participation contracts.
 - **Invoice tracking** — Approve invoices, send them by email and record payments. Check delivery history and retry failed sends.
 - **Planning** — Estimate savings, payback and return on investment before starting a community.
-- **Administration** — Use OpenZEV in German, French, Italian or English. Review the audit log, back up your instance, transfer a ZEV or connect scripts and AI assistants through API keys and MCP.
+- **Administration** — Use openZEV in German, French, Italian or English. Review the audit log, back up your instance, transfer a ZEV or connect scripts and AI assistants through API keys and MCP.
 
 ## Quick start
 
@@ -62,7 +62,7 @@ Production requires a PostgreSQL `DATABASE_URL`. The supplied Compose files set 
 
 ## Disclaimer
 
-OpenZEV comes without warranty. You are responsible for checking imports, calculations and invoices before sending them to participants.
+openZEV comes without warranty. You are responsible for checking imports, calculations and invoices before sending them to participants.
 
 I use AI to help write the code, specifications, architecture decisions and user guide. The project lets me learn and experiment while running my own ZEV.
 

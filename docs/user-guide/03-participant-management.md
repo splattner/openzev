@@ -235,7 +235,7 @@ exactly the same result. There is no requirement that weights add up to
 anything in particular.
 
 > **Not a Wertquote.** The allocation weight is not the legal value quota
-> under Art. 712e ZGB, and OpenZEV does not treat it as one. If your community
+> under Art. 712e ZGB, and openZEV does not treat it as one. If your community
 > has agreed to bill common-area costs by value quota, you may enter those
 > figures as weights — but that is your decision, recorded here as a plain
 > number.
@@ -319,7 +319,7 @@ membership leaves the former participant's access to past documents in place.
 ### Deleting an entry made by mistake
 
 Use **⋯ → Delete** only for an entry created by mistake. This permanently
-removes the membership. The contact and login account remain. OpenZEV refuses
+removes the membership. The contact and login account remain. openZEV refuses
 to delete a membership with any invoice (even a draft or a cancelled invoice),
 credit, meter assignment, personal energy source, issued contract or inbox
 document. A charge also prevents deletion if it names the participant or
@@ -334,7 +334,7 @@ assignments for that membership. [Some records still identify the person](#parti
 1. Wait until the day after **Valid To**. End each assignment within the membership dates.
 2. Finish billing. Paid invoices must cover personal and shared meter assignments
    and recurring fees. Cancelling a draft leaves those dates open.
-   OpenZEV applies open credits when it generates the final invoice. If a balance remains,
+   openZEV applies open credits when it generates the final invoice. If a balance remains,
    pay it out and [record the refund](09-invoice-management.md#refunding-a-credit-note).
 3. Check [one-off charges](07-tariff-configuration.md#one-off-charges).
    A share rounded to CHF 0.00 needs no invoice. Each positive share needs
@@ -345,12 +345,12 @@ assignments for that membership. [Some records still identify the person](#parti
 5. Open **Participants → Ended** and choose **⋯ → Remove contact details**.
    Read the warning, type the displayed name and confirm.
 
-The row shows **Archived**, a date and a short identifier. OpenZEV clears
+The row shows **Archived**, a date and a short identifier. openZEV clears
 membership notes, unlinks the account and revokes invitation and invoice links.
 Personal energy sources are disconnected. Access through this membership ends,
 including inbox access. Separate roles, grants and other memberships still work.
 
-OpenZEV cancels pending participant data ZIPs for this membership and blocks
+openZEV cancels pending participant data ZIPs for this membership and blocks
 new requests and downloads, including those by administrators. It deletes
 finished ZIPs after saving the change and retries failed deletions.
 Downloads already underway may finish.
@@ -375,10 +375,10 @@ How often invoices go out depends on your ZEV's
 
 Review what remains before responding to a request to erase personal data.
 
-- OpenZEV replaces the name, address and other contact fields with an identifier
+- openZEV replaces the name, address and other contact fields with an identifier
   and clears the contact notes when only this membership uses the contact.
   If another membership, a dated role or a separate account link uses it,
-  OpenZEV keeps the contact and gives this membership its own placeholder.
+  openZEV keeps the contact and gives this membership its own placeholder.
   The login account and its details remain.
 - Membership dates, weights, meter assignments and readings preserve the basis
   for historical calculations. Invoices, credits, payments and their recorded
@@ -389,7 +389,7 @@ Review what remains before responding to a request to erase personal data.
   messages, annual exports, backups and copies already downloaded or sent
   may still contain names.
 
-OpenZEV does not decide which records you must keep or for how long. Review
+openZEV does not decide which records you must keep or for how long. Review
 these remaining records and any separate access rights under your own policy.
 
 ## Troubleshooting

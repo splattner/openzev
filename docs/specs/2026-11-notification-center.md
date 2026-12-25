@@ -15,7 +15,7 @@
 
 ## 1. Problem and outcome
 
-Things happen in OpenZEV that the people involved only learn about by looking: new metering data arrives,
+Things happen in openZEV that the people involved only learn about by looking: new metering data arrives,
 an invoice is sent or paid, an import fails. Participants have to come back and check. Managers have the
 readiness/attention cockpit (`2026-03-invoice-lifecycle-and-communication.md` §5.6a), which shows what is
 wrong *now* but not what *happened* since they last looked. Email covers some of this, nothing in the web UI does.

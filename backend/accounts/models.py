@@ -35,7 +35,7 @@ class UserRole(models.TextChoices):
 
 class OpenZevUserManager(UserManager):
     def create_superuser(self, username, email=None, password=None, **extra_fields):
-        # Keep Django superuser flags and OpenZEV role in sync.
+        # Keep Django superuser flags and openZEV role in sync.
         extra_fields.setdefault("role", UserRole.ADMIN)
         if extra_fields.get("role") != UserRole.ADMIN:
             raise ValueError("Superuser must have role='admin'.")
@@ -878,7 +878,7 @@ FeatureFlag.register(
     FeatureFlag.MCP_SERVER_ENABLED,
     default=False,
     description=(
-        "Allow AI assistants to read OpenZEV data through the MCP endpoint (/api/v1/mcp/) "
+        "Allow AI assistants to read openZEV data through the MCP endpoint (/api/v1/mcp/) "
         "using a user's API key. Answers are sent to the assistant's LLM provider, "
         "which may be a third party outside Switzerland."
     ),
@@ -897,7 +897,7 @@ FeatureFlag.register(
     description=(
         "Let managers and participants create read-only analytics tokens, so tools such as "
         "Grafana can read their metering data from /api/v1/analytics/series/. The data leaves "
-        "OpenZEV to wherever that tool runs."
+        "openZEV to wherever that tool runs."
     ),
 )
 

@@ -34,12 +34,12 @@ test('the skip link is the first tab stop and moves to the main content', async 
 test('navigation focuses the new page title and names the browser tab', async ({ page }) => {
   await mockApi(page, { role: 'manager', populated: true })
   await page.goto('/tariffs')
-  await expect(page).toHaveTitle('Tariff components · Tariffs · Review ZEV – OpenZEV')
+  await expect(page).toHaveTitle('Tariff components · Tariffs · Review ZEV – openZEV')
   const participants = page.locator('aside').getByRole('link', { name: 'Participants' })
   await participants.focus()
   await page.keyboard.press('Enter')
   await expectHeadingFocused(page, 'Participants')
-  await expect(page).toHaveTitle('Participants · Review ZEV – OpenZEV')
+  await expect(page).toHaveTitle('Participants · Review ZEV – openZEV')
 
   // A page whose module is still loading receives focus once it arrives.
   let release!: () => void
@@ -167,7 +167,7 @@ test('the chart names the selected community for a participant with several memb
   })
   await page.goto('/metering/chart')
   await expect(page.locator('main .eyebrow')).toHaveText('Second ZEV')
-  await expect(page).toHaveTitle('Metering Data · Second ZEV – OpenZEV')
+  await expect(page).toHaveTitle('Metering Data · Second ZEV – openZEV')
   // Loading the page directly leaves focus alone.
   await expect(page.locator('main h1')).not.toBeFocused()
 })

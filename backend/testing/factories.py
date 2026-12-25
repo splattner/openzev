@@ -1,4 +1,4 @@
-"""Create related OpenZEV test records with factory_boy.
+"""Create related openZEV test records with factory_boy.
 
 ParticipantFactory creates a ZEV and owner unless you supply a ZEV.
 To assign a meter to the participant::

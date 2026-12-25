@@ -28,7 +28,7 @@ from config.logging import Event
 logger = logging.getLogger(__name__)
 
 NOMINATIM_SEARCH_URL = "https://nominatim.openstreetmap.org/search"
-USER_AGENT = f"OpenZEV/1.0 (+{settings.FRONTEND_URL})"
+USER_AGENT = f"openZEV/1.0 (+{settings.FRONTEND_URL})"
 REQUEST_TIMEOUT_SECONDS = 10
 
 # A geocode result is only accepted as a building if Nominatim tags it as

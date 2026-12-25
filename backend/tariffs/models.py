@@ -152,7 +152,7 @@ class SourceComponent(models.TextChoices):
     """Which price of a published tariff entry a tariff was imported from.
 
     One entry in an Art. 7b document carries several prices, and each becomes
-    its own OpenZEV tariff because ``Tariff`` holds a single ``billing_mode``.
+    its own openZEV tariff because ``Tariff`` holds a single ``billing_mode``.
     Which one a tariff came from was previously recorded only as a suffix on
     its name — a derived string that a rename, on either side, silently
     detaches from the component it names.

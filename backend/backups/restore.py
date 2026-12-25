@@ -105,8 +105,8 @@ def check_migrations(manifest: dict) -> None:
     unknown = sorted(f"{app}.{name}" for app, names in archived.items() for name in names if (app, name) not in known)
     if unknown:
         raise RestoreError(
-            "This backup was taken by a newer version of OpenZEV than this one: it contains "
-            f"migrations this code does not have ({_sample(unknown)}). Upgrade OpenZEV first."
+            "This backup was taken by a newer version of openZEV than this one: it contains "
+            f"migrations this code does not have ({_sample(unknown)}). Upgrade openZEV first."
         )
 
     behind = sorted(f"{app}.{n}" for app, names in archived.items() for n in names - current.get(app, set()))
@@ -378,7 +378,7 @@ def _restore_media(
     """Copy each invoice PDF back into storage under the exact name the database holds.
 
     Only names an ``Invoice`` row actually references are written, and each is
-    re-checked as a safe relative path: the archive is trusted to be an OpenZEV
+    re-checked as a safe relative path: the archive is trusted to be an openZEV
     backup, not to name where files go.
     """
     for entry in manifest["zevs"]:

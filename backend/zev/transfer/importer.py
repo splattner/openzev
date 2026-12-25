@@ -283,7 +283,7 @@ def read_manifest(archive):
     manifest = _load_json_document(
         archive,
         MANIFEST_NAME,
-        missing_message=f"This ZIP file is not an OpenZEV export: it has no {MANIFEST_NAME}.",
+        missing_message=f"This ZIP file is not an openZEV export: it has no {MANIFEST_NAME}.",
     )
     if not isinstance(manifest, dict):
         raise ArchiveError(f"{MANIFEST_NAME} must contain a JSON object.")

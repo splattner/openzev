@@ -24,7 +24,7 @@
 
 ## 1. Problem and outcome
 
-OpenZEV decides what an account may do from one platform-wide `User.role`
+openZEV decides what an account may do from one platform-wide `User.role`
 (`admin` / `zev_owner` / `participant` / `guest`) and two single-valued
 relations: `Zev.owner` (the one account allowed to manage a ZEV) and
 `Participant.user`. That cannot express:

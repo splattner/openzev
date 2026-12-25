@@ -202,7 +202,7 @@ def _read_magic(src: BinaryIO) -> bytes | None:
     if magic.startswith(b"OZBK"):
         # ZIP readers can skip arbitrary leading bytes. Never fall back to
         # treating an unknown envelope version as a plaintext archive.
-        raise BackupEnvelopeError("Unsupported encrypted OpenZEV backup version.")
+        raise BackupEnvelopeError("Unsupported encrypted openZEV backup version.")
     return None
 
 
@@ -270,7 +270,7 @@ def decrypt_stream(src: BinaryIO, dst: BinaryIO) -> str:
     """
     magic = _read_magic(src)
     if magic is None:
-        raise BackupEnvelopeError("This file is not an encrypted OpenZEV backup.")
+        raise BackupEnvelopeError("This file is not an encrypted openZEV backup.")
     raw_length = _read_exactly(src, 4)
     (header_length,) = struct.unpack(">I", raw_length)
     if not 0 < header_length <= _MAX_HEADER_BYTES:

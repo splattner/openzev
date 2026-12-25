@@ -18,7 +18,7 @@ This spec defines the settlement contract for the statutory 2027 Swiss feed-in r
 
 ## 1. Problem and outcome
 
-From 1 January 2027, the Swiss statutory fallback for renewable electricity uses the Swiss day-ahead spot price at export. Eligible plants below 150 kW earn an additional *Minimalvergütungsprämie* when their technology's quarterly reference market price (RMP) falls below their minimum. A producer's realised rate can stay negative. OpenZEV's existing `max(price, minimum)` floor remains available for agreements and the transitional rule (§4.3).
+From 1 January 2027, the Swiss statutory fallback for renewable electricity uses the Swiss day-ahead spot price at export. Eligible plants below 150 kW earn an additional *Minimalvergütungsprämie* when their technology's quarterly reference market price (RMP) falls below their minimum. A producer's realised rate can stay negative. openZEV's existing `max(price, minimum)` floor remains available for agreements and the transitional rule (§4.3).
 
 A manager can apply one `spot + premium(quarter)` tariff to compatible exports when the grid operator (DSO) pays the ZEV by agreement and the producers agree to the internal allocation (§8). The calculation uses BFE's quarterly publication of both series. Final billing awaits §5.3.
 
@@ -95,7 +95,7 @@ AS 2026 298 moves the existing minimums unchanged into Art. 12a (S2, S6).
 | Hydro | lit. d | `0.12000` |
 | Other technologies, or ≥ 150 kW | — | None (no premium) |
 
-For PV, `P` is the installed generator's **standardised front-side DC peak power in kWp** (Art. 13(1) EnV, S3, S22 §1.1). Inverter AC ratings and export limits serve other purposes. Hydro uses mean gross mechanical power (Art. 13(2)). At exactly 30 kWp the self-consumption threshold is 6 Rp./kWh and the full-export threshold is 6.2 Rp./kWh. Exactly 150 kW earns no premium. Apply these thresholds per recognised plant (§8). OpenZEV takes a configured minimum and cannot infer plant identity or capacity from a list of meters.
+For PV, `P` is the installed generator's **standardised front-side DC peak power in kWp** (Art. 13(1) EnV, S3, S22 §1.1). Inverter AC ratings and export limits serve other purposes. Hydro uses mean gross mechanical power (Art. 13(2)). At exactly 30 kWp the self-consumption threshold is 6 Rp./kWh and the full-export threshold is 6.2 Rp./kWh. Exactly 150 kW earns no premium. Apply these thresholds per recognised plant (§8). openZEV takes a configured minimum and cannot infer plant identity or capacity from a list of meters.
 
 ### 4.3 Eligibility, transition, and quarter timing
 
@@ -107,7 +107,7 @@ For PV, `P` is the installed generator's **standardised front-side DC peak power
 
 ### 5.1 BFE market prices for billing
 
-BFE identifies the Swiss EPEX day-ahead price for each quarter-hour and quotes net prices. Its publication policy targets noon by the tenth working day after quarter-end, subject to data quality. Confirm the first market-price release date separately (S21). S19 describes quarterly CHF publication alongside the RMP. VSE and Groupe E expect CHF/MWh (S25, S26). If confirmed by BFE, divide by 1,000 for CHF/kWh. OpenZEV performs no exchange-rate conversion.
+BFE identifies the Swiss EPEX day-ahead price for each quarter-hour and quotes net prices. Its publication policy targets noon by the tenth working day after quarter-end, subject to data quality. Confirm the first market-price release date separately (S21). S19 describes quarterly CHF publication alongside the RMP. VSE and Groupe E expect CHF/MWh (S25, S26). If confirmed by BFE, divide by 1,000 for CHF/kWh. openZEV performs no exchange-rate conversion.
 
 The [BFE-DS-0020 catalogue](https://api.i14y.admin.ch/api/public/v1/datasets?datasetIdentifier=BFE-DS-0020) and S21 link the reference series. No verified market-price file or schema was found on 12 December. The official URL, format, timestamp convention, units, precision, retained history and correction process remain open (O2). Keep the RMP CSV (S7) separate from the interval prices.
 
@@ -133,7 +133,7 @@ Every imported quarter must cover the exact half-open Zurich calendar quarter wi
 
 ### 6.1 Applicable rule and base-remuneration guard
 
-| Situation | Rule | OpenZEV |
+| Situation | Rule | openZEV |
 |---|---|---|
 | Eligible plant under the 2027 fallback with suitable metering and agreed ZEV settlement | Spot + premium (§6.2) | `statutory_premium` with explicit confirmation |
 | Existing plant still covered by Art. 80c | Quarterly RMP, at least the minimum | `bfe_rmp` + floor (#720) |
@@ -141,7 +141,7 @@ Every imported quarter must cover the exact half-open Zurich calendar quarter wi
 | Eligible for the spot fallback without a statutory minimum | Spot only | Plain dynamic `feed_in` on the BFE market-price source after Phase C |
 | Direct payment to a producer or incompatible entitlements | Verify each producer's terms | Leave that export outside ZEV-wide premium billing |
 
-**Confirmation.** Whenever managers create, edit, schedule or duplicate a premium tariff, they must confirm that the DSO pays the ZEV by agreement, all covered plants share the premium terms, and the agreed allocation pays each producer once (§8). The API requires `feed_in_settlement_confirmed = true` and reports `premium_settlement_required` if missing or false. Other pricing modes clear it. Recheck the declaration when the agreement, plant composition, metering or allocation changes. This records the operator's declaration. OpenZEV cannot verify the contracts or detect payments outside the application.
+**Confirmation.** Whenever managers create, edit, schedule or duplicate a premium tariff, they must confirm that the DSO pays the ZEV by agreement, all covered plants share the premium terms, and the agreed allocation pays each producer once (§8). The API requires `feed_in_settlement_confirmed = true` and reports `premium_settlement_required` if missing or false. Other pricing modes clear it. Recheck the declaration when the agreement, plant composition, metering or allocation changes. This records the operator's declaration. openZEV cannot verify the contracts or detect payments outside the application.
 
 **One base remuneration per day.** The billing engine credits direct and percentage feed-in tariffs. Even a 0% band or a tariff without bands counts for overlap checks. A premium tariff is always the `base`. While it is active, no other `base` may overlap it in the ZEV. End the previous base before switching and mark any compatible supplement such as HKN as `add_on`. Existing tariffs default to `base`. Stacking outside premium periods is unchanged.
 
@@ -182,7 +182,7 @@ credit_total = Σ credit(i), rounded once per line group (§6.3)
 
 Money is rounded once per **line group**, identified by `(tariff_id, bucket)` in `invoices.pricing`. A producer with personal and community production under one feed-in tariff therefore gets two groups (`default` and `shared` buckets), each rounded once. §10 is a single group.
 
-These are OpenZEV precision choices. For 70 kWp with self-consumption, `1.80 / 70` is a repeating decimal. At RMP CHF 0.02000/kWh and 10,000 exported kWh, rounding the minimum to CHF 0.02571/kWh yields CHF 57.10 of premium. Keeping the exact quotient until the premium total gives CHF 57.14. Verify the agreed minimum and the DSO's rounding stage before sign-off (O4). A printed average may already be rounded. For example, S10 shows 4,000 kWh at 6.48 Rp./kWh plus CHF 4.40. Those figures give CHF 263.60, while the example prints CHF 263.56. The discrepancy cannot establish a rounding rule.
+These are openZEV precision choices. For 70 kWp with self-consumption, `1.80 / 70` is a repeating decimal. At RMP CHF 0.02000/kWh and 10,000 exported kWh, rounding the minimum to CHF 0.02571/kWh yields CHF 57.10 of premium. Keeping the exact quotient until the premium total gives CHF 57.14. Verify the agreed minimum and the DSO's rounding stage before sign-off (O4). A printed average may already be rounded. For example, S10 shows 4,000 kWh at 6.48 Rp./kWh plus CHF 4.40. Those figures give CHF 263.60, while the example prints CHF 263.56. The discrepancy cannot establish a rounding rule.
 
 ### 6.4 HKN and VAT
 
@@ -215,7 +215,7 @@ negative rate turns the line into a charge. For `registered` mode, see the
 
 New market-price links require an enabled feed-in source (`market_source_disabled` on `dynamic_source`). This covers creation, relinking, switching into premium mode, moving communities, restoring a tariff and inheriting a source on a new version or duplicate. A correction in the same community may keep its existing link after refresh stops. Disabling refresh leaves historical prices and invoice evidence usable.
 
-**Quarterly source.** Validate `rmp_source` by its existing source identity `(url, api_version, tariff_type, tariff_name)`. Require the quarterly publication URL from S7, `api_version = bfe_rmp`, `tariff_type = feed_in` and the configured technology (`pv` or `wasserkraft`) in `tariff_name`. The technology is the plant's, chosen when the tariff is configured; OpenZEV does not derive it from metering points. At billing time, the RMP point must span the full Zurich calendar quarter containing the reading. A missing point or one with different bounds triggers `quarterly_rmp_missing`.
+**Quarterly source.** Validate `rmp_source` by its existing source identity `(url, api_version, tariff_type, tariff_name)`. Require the quarterly publication URL from S7, `api_version = bfe_rmp`, `tariff_type = feed_in` and the configured technology (`pv` or `wasserkraft`) in `tariff_name`. The technology is the plant's, chosen when the tariff is configured; openZEV does not derive it from metering points. At billing time, the RMP point must span the full Zurich calendar quarter containing the reading. A missing point or one with different bounds triggers `quarterly_rmp_missing`.
 
 `TariffSerializer` exposes the fields above for reading and writing through the existing ZEV-scoped `/api/v1/tariffs/tariffs/` collection and detail endpoints.
 
@@ -278,7 +278,7 @@ Assess each genuine plant using the relevant separate measurements and objective
 
 The law does not prescribe a single split for multiple plants behind one connection. ElCom staff suggest Pronovo's HKN methods by analogy (S22 §1.5). S23 §3.10.5 describes simultaneous internal surpluses, agreed DC capacity shares for eligible PV-only installations without EVS, GMP or HEIV participation, and simultaneous measured net generation. In the last example, 40, 35 and 25 kWh of net production share 20 kWh of measured export as 8, 7 and 5 kWh.
 
-OpenZEV derives export from the physical pool of all ZEV meters. `split_production` allocates local sales proportionally to production and the remainder to export. Both are zero at zero production. Community production uses the existing allocation weights. Unassigned production feeds the pool but receives no invoice credit. Check assignments and that this split fits the agreement. A different DSO allocation or a separate export register can produce different quantities.
+openZEV derives export from the physical pool of all ZEV meters. `split_production` allocates local sales proportionally to production and the remainder to export. Both are zero at zero production. Community production uses the existing allocation weights. Unassigned production feeds the pool but receives no invoice credit. Check assignments and that this split fits the agreement. A different DSO allocation or a separate export register can produce different quantities.
 
 ### 8.3 Sample settlement for release
 
@@ -332,7 +332,7 @@ series. Final invoices require the Phase C importer and release checks (§5.3).
   - The tariff overview PDF prints the quarter in the dates and `Marktpreis + max(0, 6.00 Rp./kWh − Referenzmarktpreis des Quartals)` instead of "mindestens", with its own complete, partial and unavailable footnotes in all four languages.
   - The Tariffs page row reads "Market price + premium CHF 0.0179/kWh, average Q1 2027 (…)", the pane summary adds the formula with the minimum, an unavailable premium rate has its own tooltip, and the price history shows market prices before the premium with a note giving the formula.
   - The participation contract lists only local energy tariffs and the grid base, and invoices bill through `price_at`, so neither needed a change.
-- **E. Reconciliation (follow-up):** Report comparing OpenZEV feed-in credits against the DSO credit note (§8).
+- **E. Reconciliation (follow-up):** Report comparing openZEV feed-in credits against the DSO credit note (§8).
 
 **Historical meter readings.** [#1419](https://github.com/splattner/openzev/pull/1419) addresses interval labels on import. Before enabling premium pricing, compare older CSV and spreadsheet imports with the original profile headers and delivery records. An hourly profile mislabelled as quarter-hourly can pass a resolution check. After the importer fix, re-import affected profiles with the original interval and review affected invoices. Obtain actual 15-minute data for any premium period. Dividing an hourly value by four cannot recover the settlement quantities. Sparse intervals alone do not prove an hourly profile.
 

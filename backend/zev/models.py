@@ -1291,7 +1291,7 @@ class PartyRole(models.TextChoices):
 # Roles held by at most one party on any day.
 SINGLE_HOLDER_ROLES = (PartyRole.ISSUER, PartyRole.REPRESENTATIVE)
 
-# Roles whose holder manages the ZEV in OpenZEV while it holds them (ADR 0028,
+# Roles whose holder manages the ZEV in openZEV while it holds them (ADR 0028,
 # amended): the party's accounts get manager rights, derived in ``zev.access``
 # rather than stored as grants. A landowner gets nothing by its role.
 MANAGING_ROLES = (PartyRole.ISSUER, PartyRole.REPRESENTATIVE)

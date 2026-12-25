@@ -2,7 +2,7 @@
 
 Admins can open **Platform** in the sidebar. These pages apply across communities.
 To resume work in a community, choose **Overview → ZEVs → Manage**.
-OpenZEV remembers your previous selection.
+openZEV remembers your previous selection.
 
 - **Overview** (`/admin`) — Overview · ZEVs · Invoices · Dynamic prices · Audit Logs · System health
 - **Accounts** (`/admin/accounts`) — Users · Tokens & keys
@@ -52,14 +52,14 @@ Create a ZEV and assign a new or existing account to manage it.
 4. **Step 3** — add at least one metering point for the responsible person
 5. **Step 4** — review, then click **Create ZEV**
 
-OpenZEV creates the community, a participant record for the issuer and the listed
+openZEV creates the community, a participant record for the issuer and the listed
 metering points. The issuer’s account can manage the community.
 
 For a **new account**, copy the temporary password shown once at the end and pass it
 to the responsible person. They choose their own password at first sign-in.
 An **existing account** keeps its name and email address and receives no
 temporary password. A pending invitation must still be accepted.
-When OpenZEV first protects an account for management
+When openZEV first protects an account for management
 access, it keeps independent sign-in methods, removes credentials set up through
 participant links, ends sessions and revokes API keys, [price feed tokens](23-price-feed.md)
 and participant sign-in links.
@@ -114,7 +114,7 @@ Each row's menu offers:
 - **Fetch now** / **Fetch available history** — queue an immediate refresh,
   or a backfill of everything the endpoint still has. **Fetch available
   history** only appears when the endpoint supports ranged history requests.
-- **Re-check capabilities** — re-probes the endpoint to correct how OpenZEV
+- **Re-check capabilities** — re-probes the endpoint to correct how openZEV
   talks to it (in particular, whether it supports ranged/history requests)
   without changing the source's URL, protocol version, or billed component.
   Useful if backfill looked unsupported at creation (so **Fetch available
@@ -134,7 +134,7 @@ off the row you are about to affect, which is what actually prevents picking
 the wrong one. Both are refused while a fetch for that source is already
 running, and clearing is refused while a non-cancelled invoice was billed
 from a tariff linked to that source — the fetched prices are that invoice's
-supporting evidence and OpenZEV does not let you remove it out from under
+supporting evidence and openZEV does not let you remove it out from under
 one.
 
 ![Admin dynamic price sources](screenshots/17b-admin-dynamic-sources.png)
@@ -192,7 +192,7 @@ An explicit false claim is always refused, and the option never enables
 email-based matching to an existing account. Users can instead register or
 sign in through email first and link the provider from their account page.
 
-Use the final HTTPS URLs for token and userinfo. OpenZEV refuses redirects,
+Use the final HTTPS URLs for token and userinfo. openZEV refuses redirects,
 checks every address for each endpoint and connects directly to a checked
 address. It verifies the TLS certificate against the provider hostname.
 Production requires public addresses by default.
@@ -241,7 +241,7 @@ safeguards or exceptions.
 
 Enter up to 4,000 characters of plain text per language and choose **Save**.
 Invitations use the reader's language and invoices use the invoice language.
-If a translation is missing, OpenZEV tries English, German, French, then Italian.
+If a translation is missing, openZEV tries English, German, French, then Italian.
 If all fields are empty, readers see that the operator has yet to publish a notice.
 Review each translation via **Privacy notice** in the login footer or account menu.
 
@@ -328,7 +328,7 @@ pending or when nothing matches.
 
 The file includes event, account and community IDs, timestamps, roles and codes.
 It omits names, object IDs, free text, network details, changes and metadata.
-Treat the identifiers as confidential. OpenZEV records each nonempty export
+Treat the identifiers as confidential. openZEV records each nonempty export
 when it prepares the file.
 
 The API provides `GET /api/v1/audit/events/` (list),
@@ -514,7 +514,7 @@ Admins manage system-wide default email templates in **Platform → Templates �
 
 ### Overview
 
-OpenZEV uses eight email templates.
+openZEV uses eight email templates.
 
 | Template | Purpose |
 | --- | --- |
@@ -534,7 +534,7 @@ template replaces all four translations.
 
 The **Sign-in Link Email** is the one template whose recipient never sees a copy
 of anything else you send — it exists only to carry `{link_url}`. If your edit
-uses a placeholder that does not exist, OpenZEV sends the shipped default
+uses a placeholder that does not exist, openZEV sends the shipped default
 instead, so the link always works even when the wording is not yours.
 
 Administrators can edit the default subject and body for each template. Managers can override the invoice-email subject and body independently for their community.
@@ -669,11 +669,11 @@ The backend and frontend both read the same feature flag state.
 | `participant_geocoding_enabled` | `false` | Looks up building outlines on OpenStreetMap for the [participants map](03-participant-management.md#map); sends building addresses to the public Nominatim service |
 | `supplementary_energy_data_enabled` | `true` once `INTEGRATION_ENCRYPTION_KEYS` is set, otherwise `false` | Lets participants with a PV system behind their meter connect their [own energy data](20-energy-data.md) (Solar Manager, push or file) for statistics, never for billing; Solar Manager sources call the vendor's cloud and need `INTEGRATION_ENCRYPTION_KEYS`. Switching it off here stays off, whatever the key |
 | `price_feed_enabled` | `false` | Lets members of every enabled community issue read-only [price feed tokens](23-price-feed.md) for one community. Switching it off blocks creation and use. Existing tokens remain visible and revocable. |
-| `mcp_server_enabled` | `false` | Lets AI assistants read OpenZEV data through the [MCP endpoint](19-ai-assistants.md) using a user's API key; answers are sent to the assistant's LLM provider |
+| `mcp_server_enabled` | `false` | Lets AI assistants read openZEV data through the [MCP endpoint](19-ai-assistants.md) using a user's API key; answers are sent to the assistant's LLM provider |
 
 ### How State Is Resolved
 
-For each flag, OpenZEV resolves the final state in this order:
+For each flag, openZEV resolves the final state in this order:
 
 1. Environment variable `FEATURE_<FLAG_NAME_IN_UPPERCASE>`
 2. Value stored in database (set via Platform → Settings → Functions)
@@ -696,7 +696,7 @@ Each flag has:
 - Description
 - Toggle switch (On/Off)
 
-When you toggle a flag, OpenZEV applies the new value immediately.
+When you toggle a flag, openZEV applies the new value immediately.
 
 ### Environment Variable Override
 
@@ -718,7 +718,7 @@ docker compose restart backend frontend
 
 If `zev_self_registration_enabled` is disabled:
 
-- The login page hides the "New to OpenZEV" panel
+- The login page hides the "New here?" panel
 - The registration button/modal is not shown
 - `POST /api/v1/auth/register/` is blocked by the backend (HTTP 403)
 

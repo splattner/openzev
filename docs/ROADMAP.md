@@ -1,6 +1,6 @@
-# OpenZEV Roadmap
+# openZEV Roadmap
 
-This document tracks shipped features, active work, planned ideas, and deferred items across all parts of the platform. It is the single strategic view of where OpenZEV has been and where it is going.
+This document tracks shipped features, active work, planned ideas, and deferred items across all parts of the platform. It is the single strategic view of where openZEV has been and where it is going.
 
 ## How to use this
 

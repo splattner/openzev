@@ -106,7 +106,7 @@ def vendor_row(stamp: datetime) -> dict:
 
 
 class StubSolarManager:
-    """A local HTTP server that behaves like the parts of ``cloud.solar-manager.ch`` OpenZEV uses.
+    """A local HTTP server that behaves like the parts of ``cloud.solar-manager.ch`` openZEV uses.
 
     Refresh tokens rotate: only the current one is accepted, and each exchange issues the next.
     Set ``range_response`` to a callable ``(request_number) -> (status, headers, body_bytes) | None``

@@ -97,7 +97,7 @@ class SolarManagerClient:
         url = self.base_url + path
         if query:
             url += "?" + urllib.parse.urlencode(query)
-        headers = {"Accept": "application/json", "User-Agent": "OpenZEV/1.0 (+https://github.com/splattner/openzev)"}
+        headers = {"Accept": "application/json", "User-Agent": "openZEV/1.0 (+https://github.com/splattner/openzev)"}
         data = None
         if body is not None:
             data = json.dumps(body).encode("utf-8")

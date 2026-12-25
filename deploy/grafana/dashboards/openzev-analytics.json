@@ -1,6 +1,6 @@
 {
   "uid": "openzev-analytics",
-  "title": "OpenZEV analytics",
+  "title": "openZEV analytics",
   "tags": [
     "openzev"
   ],
@@ -17,7 +17,7 @@
       {
         "name": "baseUrl",
         "type": "constant",
-        "label": "OpenZEV URL",
+        "label": "openZEV URL",
         "query": "https://openzev.example.com",
         "hide": 2,
         "current": {

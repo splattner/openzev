@@ -1,6 +1,6 @@
 # Feature Specifications
 
-This directory contains feature and change specifications used for spec-driven development in OpenZEV.
+This directory contains feature and change specifications used for spec-driven development in openZEV.
 
 The process is inspired by GitHub Spec Kit and adapted to this repository.
 

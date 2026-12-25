@@ -1,6 +1,6 @@
 # API Keys
 
-Use an API key to call OpenZEV from a script without storing your password or
+Use an API key to call openZEV from a script without storing your password or
 refreshing a session token. Each key has its own name in the audit log and can
 be revoked independently.
 
@@ -28,7 +28,7 @@ The key is shown **once**:
 ozv_3f9a1c04b7e2_kR8vN2pQ...
 ```
 
-Copy it now. OpenZEV stores only a hash, so there is no way to show it again —
+Copy it now. openZEV stores only a hash, so there is no way to show it again —
 if you lose it, revoke the key and create a new one.
 
 ## Using a key
@@ -71,7 +71,7 @@ returns unfiltered results. Filter client-side, or narrow by paging.
 Responses are paginated at 50 items (`count`, `next`, `previous`, `results`);
 follow `next` if you expect more.
 
-An API key is also what an AI assistant uses to read your OpenZEV data — see
+An API key is also what an AI assistant uses to read your openZEV data — see
 [Connecting an AI Assistant](19-ai-assistants.md) if you want to ask Claude,
 Cursor or n8n questions about a ZEV instead of calling the API by hand.
 

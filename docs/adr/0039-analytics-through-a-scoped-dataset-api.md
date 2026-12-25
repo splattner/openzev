@@ -8,7 +8,7 @@
 [#1058](https://github.com/splattner/openzev/issues/1058) asks for self-service analytics: managers
 and participants should explore their metering data (self-sufficiency over two years, a load
 duration curve, "when do I use the most energy") without exporting to Excel, and without
-OpenZEV building a BI tool. Two kinds of off-the-shelf tooling suggest themselves, and both
+openZEV building a BI tool. Two kinds of off-the-shelf tooling suggest themselves, and both
 reach for the database:
 
 - **Grafana (or Metabase, Superset) on PostgreSQL.** A database user sees every ZEV. The

@@ -4,7 +4,7 @@
 
 ### Application Won't Start
 
-**Problem:** OpenZEV services don't start or crash on startup.
+**Problem:** openZEV services don't start or crash on startup.
 
 **Diagnosis:**
 ```bash
@@ -116,7 +116,7 @@ to activate the account, use the original verification or invitation email.
 People behind the same office router often share a public IP address and
 the same sign-in and registration limits. When present, the `Retry-After`
 header gives the wait in seconds. If people on different networks hit the
-limit together, OpenZEV may be counting their requests against a proxy's address.
+limit together, openZEV may be counting their requests against a proxy's address.
 
 As a platform admin, compare `ip_address` on recent `auth.login` events
 from different networks in the [audit API](14-admin-console.md#audit-logs).
@@ -280,7 +280,7 @@ directory: use a shared volume, or an S3 destination. See
 
 Use this procedure to move an existing installation between Compose projects
 on the same Docker host. A SQL dump alone leaves invoice PDFs behind. For a
-backup made in OpenZEV, use the [instance restore](18-backups.md#restoring-an-instance)
+backup made in openZEV, use the [instance restore](18-backups.md#restoring-an-instance)
 instead.
 
 These commands assume the stock database, user and named volumes. Run them
@@ -386,7 +386,7 @@ A common cause is the Celery worker not running — check `docker compose logs w
 **Problem:** Import or invoice generation never completes.
 
 If the worker was killed while it was working (often because the server ran out
-of memory), OpenZEV notices by itself. Jobs that had started are marked after
+of memory), openZEV notices by itself. Jobs that had started are marked after
 about half an hour, waiting ones after four hours or longer. Nothing is repeated
 automatically:
 

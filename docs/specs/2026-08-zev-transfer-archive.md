@@ -15,7 +15,7 @@
 
 ## 1. Problem and outcome
 
-A community (ZEV) must be movable between OpenZEV instances as one self-contained
+A community (ZEV) must be movable between openZEV instances as one self-contained
 archive: its settings, participants, metering points and assignments, tariffs,
 meter readings, and billing history. The previous tariff-only JSON transfer is
 replaced — an export with only the Tariffs section selected does what it used to
