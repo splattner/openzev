@@ -31,6 +31,27 @@ def _normalise(recipients: Iterable, audience: str) -> list[tuple]:
     return pairs
 
 
+def _validated_event(type_key, payload):
+    event = EVENTS.get(type_key)
+    if event is None:
+        raise ValueError(f"Unknown notification type {type_key!r}.")
+    extra = set(payload) - event.payload_keys
+    if extra:
+        raise ValueError(f"Notification {type_key!r} does not take payload keys {sorted(extra)}.")
+    return event
+
+
+def record_manager_event(type_key, *, zev, recipient, payload, dedupe_key):
+    """Write inside a producer's transaction when its checkpoint depends on success."""
+    event = _validated_event(type_key, payload)
+    if event.audience != NotificationAudience.MANAGER or not event.coalesce or zev.is_disabled:
+        raise ValueError("Expected a coalescing manager event in an enabled community.")
+    row = _write_one(event, zev, recipient, None, payload, "", dedupe_key, timezone.now())
+    if row is None:
+        raise RuntimeError("Could not record manager notification.")
+    return row
+
+
 def notify(
     type_key: str,
     *,
@@ -47,12 +68,7 @@ def notify(
     and the registry's whitelist is what keeps personal data out of payloads.
     Everything after that is best effort.
     """
-    event = EVENTS.get(type_key)
-    if event is None:
-        raise ValueError(f"Unknown notification type {type_key!r}.")
-    extra = set(payload) - event.payload_keys
-    if extra:
-        raise ValueError(f"Notification {type_key!r} does not take payload keys {sorted(extra)}.")
+    event = _validated_event(type_key, payload)
     pairs = _normalise(recipients, event.audience)
     excluded = {getattr(account, "pk", account) for account in exclude}
     pairs = [(account, participant) for account, participant in pairs if account.pk not in excluded]
@@ -66,17 +82,11 @@ def notify(
 
 
 def _write(event, zev, pairs, payload, target_id, dedupe_key, created_at) -> None:
-    written = []
     for account, participant in pairs:
         try:
-            row = _write_one(event, zev, account, participant, payload, target_id, dedupe_key, created_at)
+            _write_one(event, zev, account, participant, payload, target_id, dedupe_key, created_at)
         except Exception:
             logger.exception("Notification %s for account %s could not be written", event.key, account.pk)
-            continue
-        if row is not None:
-            written.append(row)
-    if written:
-        _deliver(written)
 
 
 def _write_one(event, zev, account, participant, payload, target_id, dedupe_key, created_at):
@@ -112,10 +122,3 @@ def _write_one(event, zev, account, participant, payload, target_id, dedupe_key,
             # A concurrent writer created the unread row first: coalesce into it on the retry.
             continue
     return None
-
-
-def _deliver(notifications: list[Notification]) -> None:
-    """Delivery-channel seam: the in-app row is the only channel today.
-
-    An email (or push) channel hooks in here, so no call site has to change.
-    """

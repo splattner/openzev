@@ -116,7 +116,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Data quality status (green/yellow/red gap detection with gap spans) | `shipped` | — | [spec](specs/2026-03-metering-import-and-quality.md) |
 | Energy flow Sankey chart (ZEV-level production/consumption overview) | `shipped` | — | — |
 | Metering screens rebuilt around problem-finding (whole-ZEV total, raw-data warnings for missing energy, negative values, and duplicate timestamps, severity filters) | `shipped` | — | [release notes 1.12.0](release-notes/1.12.0.md) |
-| Data completeness alerts — notify ZEV owner when metering gap detected | `idea` | `high` | Proactive; prevents invoice blocking surprises |
+| Data completeness alerts for ZEV managers | `in-progress` | `high` | [Daily gap checks and optional email](specs/2026-11-notification-center.md#61-missing-metering-days) |
 | Flag holder-less readings in data-quality status | `shipped` | — | PR #396; unassigned readings surfaced per metering point |
 | Automated SDAT-CH polling / scheduled import from VNB | `idea` | `medium` | Removes manual upload step for SDAT customers |
 | Per-meter daily totals CSV for the selected period | `shipped` | — | Raw Data by Day exports all loaded daily totals for the selected meter and period. The export follows the table's access scope. [PR #1357](https://github.com/splattner/openzev/pull/1357) |

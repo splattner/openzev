@@ -60,3 +60,17 @@ class Notification(models.Model):
 
     def __str__(self):
         return f"{self.type} → {self.recipient_id}"
+
+
+class MeteringAlertState(models.Model):
+    """Last observed gaps and personal email consent for one manager in one ZEV."""
+
+    zev = models.ForeignKey("zev.Zev", on_delete=models.CASCADE)
+    recipient = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE)
+    gaps = models.JSONField(default=dict, blank=True)
+    email_key = models.CharField(max_length=64, blank=True, default="")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["zev", "recipient"], name="one_metering_alert_state_per_manager"),
+        ]

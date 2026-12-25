@@ -3153,6 +3153,7 @@ export type NotificationType =
     | 'document.delivered'
     | 'invoice.paid'
     | 'metering.data'
+    | 'metering.gap'
     | 'import.finished'
     | 'import.failed'
     | 'invoices.generated'
@@ -3164,6 +3165,8 @@ export type Notification = OpenApi.Notification
 export type NotificationAudience = Notification['audience']
 export type NotificationPayload = Notification['payload']
 export type NotificationUnreadCount = OpenApi.NotificationsUnreadCountRetrieveResponse
+export type MeteringAlertEmail = OpenApi.MeteringAlertEmail
+export type MeteringAlertEmailRequest = OpenApi.MeteringAlertEmailRequest
 export type NotificationsReadAll = OpenApi.NotificationsReadAllCreateResponse
 
 /** Additive diagnostics on tariff API errors; legacy field/message trees remain present. */

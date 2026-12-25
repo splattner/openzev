@@ -33,7 +33,7 @@ the cockpit stays the place for current problems and is not duplicated.
 | Model and service | `notifications.Notification`, one `notify()` function, an event registry |
 | API | list (paginated, unread filter), unread count, mark one read, mark all read |
 | Participant events | `invoice.sent`, `invoice.paid`, `metering.data` |
-| Manager events | `import.finished`, `import.failed`, `invoices.generated`, `invoices.generation_failed` |
+| Manager events | `import.finished`, `import.failed`, `invoices.generated`, `invoices.generation_failed`, `metering.gap` with optional email |
 | Frontend | bell and panel in the shell header, polling, one renderer per type through `react-i18next` |
 | Retention | read and unread windows, as a step of the privacy sweep |
 | Backup and transfer | excluded from both the backup archive (`EXCLUDED_MODELS`) and the ZEV transfer archive: notifications are transient |
@@ -41,9 +41,9 @@ the cockpit stays the place for current problems and is not duplicated.
 ### Out of scope
 
 - Every other candidate event in #989 (overdue, cancelled/replaced, annual statement, contract, tariff change,
-  assignment change, security, data gap, period ready, email failed, dynamic price gap, sync failure, new
+  assignment change, security, period ready, email failed, dynamic price gap, sync failure, new
   participant, admin events). The registry makes each a small follow-up.
-- Email, push, SMS or any other channel. `notify()` keeps a delivery seam (`_deliver`), nothing else is built.
+- General email delivery, push and SMS. Only metering gaps have an email opt-in.
 - Real-time delivery (WebSocket/SSE), replies, manager-authored announcements (#862).
 - Per-type muting. The registry carries a `mandatory` flag so that security types can never become mutable
   when preferences arrive.
@@ -76,7 +76,7 @@ Consequences:
   unchanged for every type**, `document.delivered` included. A former participant finds the document in
   *My documents*, not in the bell.
 
-Frontend: the bell renders for every signed-in account in a scoped shell; no `ProtectedRoute` change.
+Frontend: the bell renders for every signed-in account in a scoped shell. The authentication guard preserves metering alert queries for sign-in.
 
 ## 4. Data model
 
@@ -93,7 +93,7 @@ Frontend: the bell renders for every signed-in account in a scoped shell; no `Pr
 | `audience` | char(12) | | `NotificationAudience`: `manager`, `participant` |
 | `type` | char(40) | | a key of the registry, e.g. `invoice.sent` |
 | `payload` | JSON | `{}` | small, ids and the minimum needed to render the line; never amounts or names |
-| `target_type` | char(40) | `""` | `invoice`, `document`, `metering_point`, `import_log`, `period`, or empty |
+| `target_type` | char(40) | `""` | `invoice`, `document`, `metering_point`, `import_log`, `period`, `data_quality`, or empty |
 | `target_id` | char(64) | `""` | id of the target |
 | `dedupe_key` | char(120) | `""` | see §4.2 |
 | `created_at` | datetime | `now` | refreshed when a notification is coalesced |
@@ -120,6 +120,7 @@ the target.
 | `document.delivered` | participant | `document` | `document_id`, `kind`, `title` | once per delivered document: `document.delivered:<document id>` |
 | `invoice.paid` | participant | `invoice` | `invoice_number` | once per invoice: `invoice.paid:<invoice id>` |
 | `metering.data` | participant | `metering_point` | `meter_id`, `first_day`, `last_day` | coalesced per metering point per local day: `metering.data:<metering point id>:<YYYY-MM-DD>` |
+| `metering.gap` | manager | `data_quality` | `period_start`, `period_end`, `missing_days`, `affected_points` | coalesce unread snapshots per manager and community via `metering.gap:<zev id>`, independent of the gap state in §6.1 |
 | `import.finished` | manager | `import_log` | `import_log_id`, `source`, `rows_imported`, `rows_skipped`, `issues` | none |
 | `import.failed` | manager | `import_log` | `import_log_id`, `source`, `rows_skipped`, `issues` | none |
 | `invoices.generated` | manager | `period` | `period_start`, `period_end`, `created`, `failed` | none |
@@ -150,8 +151,7 @@ A `dedupe_key` has two meanings, chosen by the registry's `coalesce` flag:
   raise at once, as programming errors that the tests catch.
 - Disabled ZEVs notify nobody.
 - `exclude` removes accounts, used so that the manager who ran an import is not notified of their own action.
-- Delivery seam: after the rows are written, `notify()` calls `_deliver(notifications)` which today does
-  nothing; a future email channel hooks in there without touching a call site.
+- `notify()` only writes the bell row. The metering gap scan has its own optional email (§6.1).
 
 ### 4.3 Producers (call sites)
 
@@ -163,6 +163,7 @@ A `dedupe_key` has two meanings, chosen by the registry's `coalesce` flag:
 | `metering.data` | `metering.views.ImportView._do_import`, through `notifications.producers.notify_metering_data(log)` | per metering point that received readings of the batch (`MeterReading.import_batch == log.batch_id`); recipients are accounts of participants whose assignment overlaps the covered days. Reversed assignments have no recipients |
 | `import.finished` / `import.failed` | the same place | `import.failed` when no row was imported and the log has errors or `result_status == "rejected"`; otherwise `import.finished` (its `rows_skipped` and `issues` tell a partial failure). The importing account is excluded |
 | `invoices.generated` / `invoices.generation_failed` | `invoices.tasks.generate_zev_invoices_task` | `generated` at the end (with `failed` = participants that failed); `generation_failed` where the task records an aborted batch, or from `invoices.job_recovery` when its worker was killed |
+| `metering.gap` | `notifications.tasks.check_metering_coverage` | New gaps at scan time (§6.1) |
 
 Imports that are not an upload by a person (ZEV transfer archive restore, seeding, backups) do not notify.
 
@@ -170,7 +171,7 @@ Imports that are not an upload by a person (ZEV transfer archive restore, seedin
 
 Router `notifications/urls.py`, mounted at `/api/v1/notifications/` (`config/urls.py`). Permission:
 `IsAuthenticated`. Querysets are built by `notifications.visibility.visible_to(user)`, the one place that
-implements §3. All four endpoints support an optional `?zev=<uuid>` filter and are covered by the
+implements §3. The four bell endpoints support an optional `?zev=<uuid>` filter and are covered by the
 [checked OpenAPI contract](../../backend/openapi.yaml) ([ADR 0056](../adr/0056-generate-api-contract-from-drf.md)).
 
 | Endpoint | Method | Behaviour |
@@ -179,6 +180,15 @@ implements §3. All four endpoints support an optional `?zev=<uuid>` filter and 
 | `/api/v1/notifications/unread-count/` | GET | `{"count": n}`, same visibility rules. Cheap: polled. |
 | `/api/v1/notifications/<id>/read/` | POST | Sets `read_at` if empty; returns the notification. 404 for another account's or an invisible one. |
 | `/api/v1/notifications/read-all/` | POST | Marks every visible unread notification read. Returns `{"updated": n}`. |
+
+The checked contract also includes `GET` and `PUT /api/v1/notifications/metering-email/<zev_id>/`.
+`MeteringAlertEmailSerializer` returns `{"enabled": boolean}` and accepts the same shape
+on PUT. Only the authenticated account via `CookieJWTAuthentication` can set
+its own choice. Impersonation, participant links, disabled communities and
+absence from `managed_zev_ids` give 404, including admins without an explicit
+management relationship. Invalid input or enabling with an invalid account
+address returns 400 with `invalid_metering_alert_email`. This private preference
+and the scan snapshots stay outside the shared community audit stream.
 
 **Serializer `NotificationSerializer`** — `id`, `type`, `audience`, `zev` (id), `zev_name`, `payload`,
 `target_type`, `target_id`, `created_at`, `read_at`; all read-only. `zev_name` is shown so that an account in
@@ -189,7 +199,7 @@ no page in that direction.
 
 ## 6. Async and integration behavior
 
-- No new Celery task for delivery: rows are written in the request or task that raises the event.
+- Bell rows are written in the request or task that raises the event.
 - **Retention** (`privacy/sweep.py`, step `notifications`, `PRIVACY_NOTIFICATION_READ_RETENTION_DAYS` default
   `30`, `PRIVACY_NOTIFICATION_UNREAD_RETENTION_DAYS` default `180`; `0` keeps everything, like the other
   steps). Read rows are deleted when `read_at` is older than the read window; unread rows when `created_at`
@@ -197,6 +207,66 @@ no page in that direction.
 - **Backup** (`backups/registry.py`): `notifications.Notification` is in `EXCLUDED_MODELS`: transient events,
   pruned by the sweep, and a restored one would announce something that happened before the backup.
 - **ZEV transfer archive**: notifications are per-account and not portable, so they are not part of it.
+
+### 6.1 Missing metering days
+
+Celery Beat runs `notifications.tasks.check_metering_coverage` daily at 08:00
+Europe/Zurich. It scans each enabled community in its own transaction and skips
+communities without active managers (`manager_accounts`).
+
+**Missing days.** `missing_dates` looks at the 62 days (`LOOKBACK_DAYS`) that end
+three days ago, but not before the community's start. That leaves two full
+upload days (`GRACE_DAYS`) and still covers a whole month delivered late in the
+next one. Only days when a point is assigned to a
+`Participant.objects.for_billing_period` holder count, within both the assignment
+and the holder's validity. One accepted reading covers its Swiss civil date,
+whatever its direction, value or interval. Partial days raise no alert.
+
+**Awaiting delivery.** Communities import daily, weekly or monthly, so a day
+without readings is not a gap until its data was due. `reportable_gaps` splits
+the missing days at the last day on which any assigned point has a reading.
+
+- Up to that day the data was delivered, so a point without readings has a gap.
+- Later days are pending. Once the oldest is 45 days old (`PENDING_DAYS`), all
+  pending days are reported as an overdue delivery. A monthly import up to the
+  14th of the next month therefore stays quiet. The cost is that a complete
+  standstill is also reported only after 45 days.
+- Points delivered on different schedules can still raise an alert per delivery.
+
+**New gaps.** `has_new_gap` notifies when a point has a missing day that was not
+in the previous snapshot and does not continue the day before. A continuing
+outage, a correction, reading the notice or its expiry repeats nothing. Overdue
+days are stored under `undelivered` instead of the points, so a point that is
+still missing once the delivery arrives raises its own alert.
+
+`MeteringAlertState` holds one row per manager and community:
+
+| Field | Type | Default | Notes |
+|---|---|---|---|
+| `zev`, `recipient` | FK, cascade | | unique together |
+| `gaps` | JSON | `{}` | last snapshot: point UUID or `undelivered` to sorted ISO dates |
+| `email_key` | char(64) | `""` | empty without consent, otherwise the SHA-256 of account ID and address |
+
+The key ties consent to the address in use, so a changed address turns email off
+until the manager opts in again. It does not depend on `SECRET_KEY`, which may be
+rotated at any time (ADR 0021). A new manager gets one summary of the current
+window. The scan deletes the rows of departed or inactive managers, so a returning
+manager opts in again. Backups and transfers exclude the model, consent included.
+
+**Consistency.** The scan locks the community (`select_for_update(no_key=True)`),
+as does the preference endpoint. `record_manager_event` writes the bell row in the
+same transaction as the snapshot, so a failed write leaves the snapshot unchanged
+and the next scan tries again. A failed community is logged with its ID and
+exception class, reported through [job alerts](2026-09-observability-logging-and-metrics.md#61-critical-job-alerts)
+and does not stop the others.
+
+**Email.** With consent, `notifications.tasks.send_metering_alert` runs after
+commit, separate from the scan so that a slow mail server delays no other
+community. `notifications.emails.deliver_metering_alert` rechecks access, consent,
+address and that the notice is still current. It sends one plain-text message in
+the community's invoice language, with dates in the configured short format and a
+`FRONTEND_URL` link. The text and logs never contain names, meter IDs or
+addresses. Delivery is attempted once: a failure is logged and the bell remains.
 
 ## 7. Frontend
 
@@ -209,7 +279,7 @@ no page in that direction.
 - The unread badge uses `--danger-700` fill and `--surface-card` counter text.
 - Panel: a popover with dialog semantics. Moving focus out or clicking outside closes it. Escape
   closes it and returns focus to the bell. Opening it loads `queryKeys.notifications.list()`.
-  Each row shows the notification text and its timestamp. Community names appear when the list spans
+  Each row shows the notification text and its timestamp. Community names appear for gap alerts and when the list spans
   multiple communities. Activating an unread row marks it read and follows its target, when present.
   The panel header offers “Mark all as read”.
 - Mutations invalidate `queryKeys.notifications.all`.
@@ -227,6 +297,7 @@ no page in that direction.
 | `metering_point` | `/me/metering-points` |
 | `import_log` | `/metering/imports` |
 | `period` | `/billing/invoices` |
+| `data_quality` | `/metering/quality?zev=<id>&period_start=<start>&period_end=<end>` for a valid manager gap snapshot. [Select community before mounting](2026-03-community-and-access.md) and consume the ZEV parameter. |
 
 An unknown `type` (for example a newer server) renders `notifications.types.unknown` and no link.
 Strings live in all four locale files (`de`, `en`, `fr`, `it`) under `notifications.*`.
@@ -245,6 +316,7 @@ this UI knows how to render (§4.2).
 
 | Function | Method | Endpoint |
 |---|---|---|
+| `fetchMeteringAlertEmail(zev)`, `updateMeteringAlertEmail(zev, body)` | GET, PUT | `/notifications/metering-email/<zev_id>/` |
 | `fetchNotifications(params)` | GET | `/notifications/` |
 | `fetchUnreadNotificationCount()` | GET | `/notifications/unread-count/` |
 | `markNotificationRead(id)` | POST | `/notifications/<id>/read/` |
@@ -265,6 +337,10 @@ this UI knows how to render (§4.2).
 
 ### Backend — `notifications/`
 
+- `test_metering_alerts.py` replays daily, weekly and monthly deliveries with complete, absent and
+  overdue meters. It also covers grace, DST, validity, query count, manager selection, revocation,
+  opt-in, address and key changes, coalescing, concurrent scans on PostgreSQL, rollback, operator
+  alerts and email redaction.
 - `test_visibility.py`: a manager sees manager notices of their ZEV and not of another; a viewer does not;
   a participant sees their own and not a colleague's; an ended participant link hides older notices and a
   restored one shows them again; a revoked grant hides; a disabled ZEV hides; a manager-and-participant
@@ -287,7 +363,12 @@ this UI knows how to render (§4.2).
 - `tests/notification-bell.test.ts`: badge count and accessible name, empty state, mark read and navigate,
   no second mark for a read one, mark all read, community name only across communities, Escape.
 - `tests/api-notifications.test.ts` checks the query string with `unread` true, false and omitted.
-- `tests/notifications.test.ts`: translation key and payload, links per target, unknown type fallback.
+- `tests/notifications.test.ts`, `tests/route-guard-matrix.test.ts`: translation keys,
+  links, community switching, denied targets and the retry when communities fail to load.
+- `tests/metering-alert-sign-in.test.ts`: a signed-out alert link opens the right community and dates
+  after password and OAuth sign-in without saving the community as the account preference.
+- `tests/metering-alert-preference.test.ts`, `tests/api-notifications.test.ts` and
+  `screenshots/metering-gaps.spec.ts`: loading, saving and failed preference requests, and the layout.
 - `screenshots/notification-bell-layout.spec.ts`: wrapped scope alignment, desktop and mobile
   placement, mouse and keyboard access, and panel dismissal on Tab and Escape.
 - `npm run lint`, `lint:style`, hex sweep, `test:unit`, `build`; screenshots at desktop and ~400px.

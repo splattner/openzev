@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
 import { focusOnMount } from '../lib/useRouteFocus'
 import { useAuth } from '../lib/auth'
+import { consumeOAuthAlert } from '../lib/meteringAlertLogin'
 import { oauthTokenExchange } from '../lib/api/auth'
 import { requestFailureMessage } from '../lib/api/errors'
 import { Notice } from '../components/Notice'
@@ -40,7 +41,7 @@ export function OAuthCallbackPage() {
                 return refreshUser()
             })
             .then(() => {
-                navigate('/', { replace: true })
+                navigate(consumeOAuthAlert(), { replace: true })
             })
             .catch((err) => {
                 const failure = requestFailureMessage(err, t)

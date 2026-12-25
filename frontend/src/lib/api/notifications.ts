@@ -1,4 +1,5 @@
 import type {
+    MeteringAlertEmail, MeteringAlertEmailRequest,
     Notification, NotificationList, NotificationListParams, NotificationsReadAll, NotificationUnreadCount,
 } from '../../types/api'
 import { api } from './client'
@@ -23,4 +24,14 @@ export async function markAllNotificationsRead(zevId?: string): Promise<number> 
         params: zevId ? { zev: zevId } : undefined,
     })
     return data.updated
+}
+
+export async function fetchMeteringAlertEmail(zev: string): Promise<MeteringAlertEmail> {
+    const { data } = await api.get<MeteringAlertEmail>(`/notifications/metering-email/${zev}/`)
+    return data
+}
+
+export async function updateMeteringAlertEmail(zev: string, body: MeteringAlertEmailRequest): Promise<MeteringAlertEmail> {
+    const { data } = await api.put<MeteringAlertEmail>(`/notifications/metering-email/${zev}/`, body)
+    return data
 }

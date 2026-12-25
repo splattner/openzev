@@ -5,6 +5,17 @@ export type ClientOptions = {
 };
 
 /**
+ * API error with a code and fallback message.
+ */
+export type ApiError = {
+    code: string;
+    detail: string;
+    params?: {
+        [key: string]: unknown;
+    };
+};
+
+/**
  * * `energy` - By energy
  * * `percentage_of_energy` - Percentage of energy tariffs
  * * `fixed_share` - Fixed producer share
@@ -263,6 +274,14 @@ export type IssueYearRequest = {
     participant_ids?: Array<string>;
     notify?: boolean;
     year: number;
+};
+
+export type MeteringAlertEmail = {
+    enabled: boolean;
+};
+
+export type MeteringAlertEmailRequest = {
+    enabled: boolean;
 };
 
 export type Notification = {
@@ -1065,6 +1084,42 @@ export type NotificationsReadCreateResponses = {
 };
 
 export type NotificationsReadCreateResponse = NotificationsReadCreateResponses[keyof NotificationsReadCreateResponses];
+
+export type NotificationsMeteringEmailRetrieveData = {
+    body?: never;
+    path: {
+        zev_id: string;
+    };
+    query?: never;
+    url: '/api/v1/notifications/metering-email/{zev_id}/';
+};
+
+export type NotificationsMeteringEmailRetrieveResponses = {
+    200: MeteringAlertEmail;
+};
+
+export type NotificationsMeteringEmailRetrieveResponse = NotificationsMeteringEmailRetrieveResponses[keyof NotificationsMeteringEmailRetrieveResponses];
+
+export type NotificationsMeteringEmailUpdateData = {
+    body: MeteringAlertEmailRequest;
+    path: {
+        zev_id: string;
+    };
+    query?: never;
+    url: '/api/v1/notifications/metering-email/{zev_id}/';
+};
+
+export type NotificationsMeteringEmailUpdateErrors = {
+    400: ApiError;
+};
+
+export type NotificationsMeteringEmailUpdateError = NotificationsMeteringEmailUpdateErrors[keyof NotificationsMeteringEmailUpdateErrors];
+
+export type NotificationsMeteringEmailUpdateResponses = {
+    200: MeteringAlertEmail;
+};
+
+export type NotificationsMeteringEmailUpdateResponse = NotificationsMeteringEmailUpdateResponses[keyof NotificationsMeteringEmailUpdateResponses];
 
 export type NotificationsReadAllCreateData = {
     body?: never;

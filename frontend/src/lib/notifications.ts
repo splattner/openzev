@@ -1,3 +1,4 @@
+import { billingRangeFromParams } from './billingPeriod'
 import type { TFunction } from 'i18next'
 import type { Notification, NotificationType } from '../types/api'
 
@@ -6,6 +7,7 @@ const KNOWN_TYPES: ReadonlySet<string> = new Set<NotificationType>([
     'document.delivered',
     'invoice.paid',
     'metering.data',
+    'metering.gap',
     'import.finished',
     'import.failed',
     'invoices.generated',
@@ -35,6 +37,13 @@ export function notificationLink(notification: Notification): string | null {
             return '/me/documents'
         case 'metering_point':
             return '/me/metering-points'
+        case 'data_quality': {
+            const { period_start, period_end } = notification.payload
+            if (notification.type !== 'metering.gap' || notification.audience !== 'manager' ||
+                typeof period_start !== 'string' || typeof period_end !== 'string' ||
+                !billingRangeFromParams(period_start, period_end)) return null
+            return `/metering/quality?${new URLSearchParams({ zev: notification.zev, period_start, period_end })}`
+        }
         case 'import_log':
             return '/metering/imports'
         case 'period':

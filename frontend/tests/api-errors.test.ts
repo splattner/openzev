@@ -64,6 +64,16 @@ it('says why the server refuses a second email', async () => {
         .toBe('Diese Rechnung wurde seither erneut per E-Mail gesendet. Prüfen Sie zuerst die neueste E-Mail.')
 })
 
+it.each([
+    ['en', 'Check your account email address before enabling these alerts.'],
+    ['de', 'Prüfen Sie zuerst die E-Mail-Adresse in Ihrem Konto.'],
+    ['fr', 'Vérifiez d’abord l’adresse e-mail de votre compte.'],
+    ['it', 'Verifica prima l’indirizzo e-mail del tuo account.'],
+])('explains a refused address for metering alerts in %s', async (language, expected) => {
+    await i18n.changeLanguage(language)
+    expect(formatApiError(failed({ code: 'invalid_metering_alert_email', detail: 'Check your address.' }))).toBe(expected)
+})
+
 it('uses JSON detail for unknown codes and reads legacy error messages', () => {
     const unknown = failed({ code: 'future_code', detail: 'Specific failure.' })
     expect(requestFailureMessage(unknown, i18n.t)).toBeUndefined()

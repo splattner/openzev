@@ -27,6 +27,8 @@ export function translateApiError(data: unknown, t: Translate): string | undefin
   switch (data.code) {
     case 'invalid_credentials':
       return t('auth.invalid')
+    case 'invalid_metering_alert_email':
+      return t('notifications.invalidEmail')
     case 'registration_unavailable':
       return t('apiErrors.registrationUnavailable')
     case 'audit_export_limit_exceeded': {

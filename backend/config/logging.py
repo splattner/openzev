@@ -93,6 +93,8 @@ class Event(StrEnum):
     RESTORE_READ_FAILED = "Could not read backup data"
     RESTORE_CLEANUP_FAILED = "Could not clean up after failed restore"
     RESTORE_ROLLBACK_FAILED = "Could not restore original file after failed restore"
+    METERING_SCAN_FAILED = "Could not check community metering coverage"
+    METERING_MAIL_FAILED = "Could not deliver metering alert"
     READINGS_REJECTED = "Database rejected archived readings"
     SUPPLEMENTARY_REJECTED = "Database rejected archived supplementary readings"
     SOURCE_SETTINGS_KEPT = "Kept existing tariff source settings during import"

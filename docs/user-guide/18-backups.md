@@ -40,6 +40,7 @@ A plain `pg_dump` omits files in the media volume.
 Backups exclude sessions, short-lived login and verification tokens,
 temporary export downloads, notifications, backup destinations, schedules
 and encryption keys. Keep the keys separately so you can restore the archive.
+After a restore, managers turn on [metering alert emails](06-metering-analysis.md#alerts-for-managers) again.
 
 ## Encrypt your backups
 

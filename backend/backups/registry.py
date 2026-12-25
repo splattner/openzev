@@ -186,6 +186,7 @@ EXCLUDED_MODELS: dict[str, str] = {
     "django_celery_beat.PeriodicTask": "tasks recreated by Beat except for the admin-configured backup schedule",
     "django_celery_beat.PeriodicTasks": "scheduler change marker, not data",
     "metering.ProductionForecastPoint": "derived, refetched within hours",
+    "notifications.MeteringAlertState": "transient coverage and email consent must not be replayed on restore",
     "notifications.Notification": "restoring transient notifications would announce old events again",
     # Framework tables.
     "admin.LogEntry": "Django admin history; the audit stream is the record of truth",

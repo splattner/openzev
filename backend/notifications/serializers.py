@@ -22,3 +22,7 @@ class NotificationSerializer(serializers.ModelSerializer):
             "target_type", "target_id", "created_at", "read_at",
         ]
         read_only_fields = fields
+
+
+class MeteringAlertEmailSerializer(serializers.Serializer):
+    enabled = serializers.BooleanField()
