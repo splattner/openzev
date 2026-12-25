@@ -2002,7 +2002,7 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 | Method | URL | Permission | Description |
 |---|---|---|---|
 | POST | `/token/` | AllowAny | JWT login (sets httpOnly cookies `openzev_access` / `openzev_refresh` + `csrftoken` via `get_token`; header `Authorization: Api-Key` is case-insensitive) |
-| POST | `/token/mfa/` | AllowAny | Complete a two-factor login: `{mfa_token, code}` (TOTP or recovery code) → sets the same cookies as `/token/` |
+| POST | `/token/mfa/` | AllowAny | Complete a two-factor login: `{mfa_token, code}` (TOTP or recovery code) → sets the same cookies as `/token/`; `503 totp_unavailable` when the TOTP secret cannot be read |
 | POST | `/passkeys/authenticate/begin/`, `/passkeys/authenticate/complete/` | AllowAny | Passwordless passkey sign-in (user verification required); sets the same cookies as `/token/` |
 | POST | `/token/refresh/` | AllowAny | JWT refresh (reads `openzev_refresh` cookie; CSRF via `CookieJWTAuthentication` + `CsrfViewMiddleware`) |
 | POST | `/register/` | AllowAny | Self-register an account that may set up a ZEV (`may_create_zev`) |
@@ -2018,8 +2018,8 @@ hook still rejects a missing provider. Details: SPEC-2026-10-zev-access-grants �
 | GET / POST | `/users/` | IsAdmin | List users / Create user |
 | GET / PATCH / DELETE | `/users/{id}/` | IsAdmin | User detail (delete blocked if linked, last admin, or a ZEV's last manager) |
 | GET | `/me/mfa/` | IsAuthenticated | Own second-factor status: `{totp, passkeys, recovery_codes_remaining, required, grace_until}` |
-| POST / DELETE | `/me/mfa/totp/` | IsAuthenticated | Begin TOTP enrolment (`{provisioning_uri, secret, qr_svg}`, `503` without `MFA_ENCRYPTION_KEYS`) / remove the device and its recovery codes |
-| POST | `/me/mfa/totp/confirm/` | IsAuthenticated | `{code}` activates the device and returns ten recovery codes once |
+| POST / DELETE | `/me/mfa/totp/` | IsAuthenticated | Begin TOTP enrolment (`{provisioning_uri, secret, qr_svg}`, `503` when `MFA_ENCRYPTION_KEYS` is missing or malformed) / remove the device and its recovery codes |
+| POST | `/me/mfa/totp/confirm/` | IsAuthenticated | `{code}` activates the device and returns ten recovery codes once; `503 totp_setup_unavailable` when the pending secret cannot be read |
 | POST | `/me/mfa/recovery-codes/` | IsAuthenticated | Regenerate the recovery codes (returned once) |
 | GET | `/me/passkeys/` | IsAuthenticated | Own passkeys (`id, name, aaguid, transports, created_at, last_used_at`) |
 | POST | `/me/passkeys/register/begin/`, `/me/passkeys/register/complete/` | IsAuthenticated | Register a passkey (`{credential, name}`); the first factor also returns recovery codes once |
@@ -2364,7 +2364,7 @@ functions and count each parametrized case separately.
 | `test_api_keys.py` | 11 | 83 | Generation, hashing, auth, read-only keys, scope deny-list, audit, throttling, CRUD, admin management; an impersonation session cannot create a key |
 | `test_oauth.py` | 17 | 108 | Connections to validated addresses, TLS hostname preservation, safe proxy refusal diagnostics, private provider opt-in and bounded provider data. Provider configuration, callback guards, verified-email provisioning/linking and MFA claims. Browser-bound state (cross-client, missing/wrong/stale binding, cookie attributes and expiry, in-flight/stale callback isolation, atomic state consumption, correlated error cleanup). Linking-session revocation before/during provider I/O, deleted/unbound state refusal, identity-owner and PostgreSQL competing-link races. Exchange single-use/revocation |
 | `test_passkeys.py` | 9 | 66 | Passkey registration and passwordless sign-in against a software authenticator, MFA policy and grace arithmetic, removal guard, admin reset, RP-ID/origin system checks; registration refused while impersonating |
-| `test_mfa.py` | 6 | 31 | TOTP enrolment/removal/recovery codes, sign-in and MFA entry points, rejection of invalid issuance arguments, per-account throttling and impersonation restrictions |
+| `test_mfa.py` | 7 | 35 | TOTP enrolment/removal/recovery codes, unreadable TOTP secrets, sign-in and MFA entry points, rejection of invalid issuance arguments, per-account throttling and impersonation restrictions |
 | `test_registration_concurrency.py` | — (3 functions) | 7 cases | PostgreSQL cancellation/verification/resend row-lock ordering; SMTP outside transactions; transitions during delivery; late cleanup preserves newer links |
 | `test_cookie_oauth.py` | — (7 module-level test functions) | 7 | Refresh/logout cookie handling; token exchange sets cookies, consumes codes, and stamps `last_login` |
 | `test_impersonation.py` | 6 | 38 | Permissions, audit, cookie round-trip, stop-impersonation; parked identity binding before rotation, unavailable accounts during refresh, and invalid refresh ending only the browser session; credential issuers (API key, TOTP, recovery codes, passkey, OAuth link, password change) refused while impersonating over bearer *and* cookie sessions with nothing written and a `DENIED` `auth.impersonation.refused` event, reads and `PATCH /auth/me/` unaffected, key revocation, refresh, logout and stop allowed |

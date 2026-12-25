@@ -125,6 +125,7 @@ export function ParticipantOnboardingPage() {
                     <button className="button button-primary" type="submit" disabled={mfaLoading}>
                         {mfaLoading ? t('common.loading') : t('auth.submit')}
                     </button>
+                    <Link to="/login" replace className="button button-ghost">{t('auth.oauth.backToLogin')}</Link>
                 </form>}
                 {step === 'welcome' && <>
                     <h1 ref={focusOnMount} tabIndex={-1}>{t('pages.onboarding.welcomeTitle', { zevName })}</h1>

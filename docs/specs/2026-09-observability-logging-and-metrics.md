@@ -52,7 +52,7 @@ Omit unavailable fields and empty objects, except the nginx duration fallback.
 | `http.request.id`, `http.request.method` | Server UUID or client fingerprint, allowlisted method |
 | `http.response.status_code`, `http.response.body.bytes` | Integer status when known, response body size for nginx |
 | `user.id` | Authenticated account ID as a string |
-| `error.type`, `error.code` | Exception class and reviewed reason from `ERROR_CODES` when available. OAuth and tariff requests log `proxy_required` when proxy policy prevents a direct connection. |
+| `error.type`, `error.code` | Exception class and reviewed reason from `ERROR_CODES` when available. OAuth and tariff requests log `proxy_required` when proxy policy prevents a direct connection. `totp-secret-unreadable` and `totp-setup-failed` log `mfa_key_missing`, `mfa_key_invalid` or `mfa_key_mismatch`. |
 | `error.stack_trace` | Innermost six module, function and line locations from `exc_info`, without exception text, chains, paths, locals or source |
 | `openzev.view`, `openzev.zev_id` | Resolved Django URL name and explicit community UUID |
 | `openzev.task_name`, `openzev.task_id`, `openzev.correlation_id` | Registered name, invocation ID and workflow ID during task execution |

@@ -239,7 +239,8 @@ def verify_mfa_code(
     Returns ``(success, method, failure_reason)``: on success ``method`` is
     ``"totp"`` or ``"recovery_code"`` and ``failure_reason`` is ``None``; on
     failure ``method`` is ``None`` and ``failure_reason`` is
-    ``"invalid_code"`` or ``"replayed_code"``.
+    ``"invalid_code"``, ``"replayed_code"`` or one of
+    ``mfa_crypto.KEY_FAILURE_REASONS``.
 
     Dispatches on shape rather than trying both blindly: a TOTP code is
     exactly 6 digits, a recovery code is 10 hex characters (optionally

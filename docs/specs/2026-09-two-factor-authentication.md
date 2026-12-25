@@ -134,14 +134,17 @@ duplicate-secret handling is not worth the surface.
 
 **Key methods**
 
-- `secret` (property) → `str`: decrypts `secret_encrypted` via `MultiFernet.decrypt`. Raises
-  `MfaKeyError` when no configured key can decrypt it.
-- `set_secret(value: str)`: encrypts with the **first** configured key.
-- `verify(code: str) -> bool`: `pyotp.TOTP(secret).verify(code, valid_window=MFA_TOTP_SKEW)`.
-  On success, the matched step must be **strictly greater** than `last_used_step`, and
-  `last_used_step` is written in the same transaction under `SELECT … FOR UPDATE` — so a code
+- `secret` (property) → `str`: decrypts `secret_encrypted` via `MultiFernet.decrypt`. Raises an
+  `MfaCryptoError` (§4.5) when it cannot be read.
+- `check_code(code: str) -> (bool, reason | None)`: verifies a code for sign-in and enrolment, one step
+  early or late (`TOTP_VALID_WINDOW`). The matched step must be **strictly greater** than
+  `last_used_step`, which is written in the same transaction under `SELECT … FOR UPDATE` — so a code
   cannot be replayed inside its own validity window. This mirrors the row-locking approach
   taken for invoice transitions (`2026-03-invoice-lifecycle-and-communication.md` §5.3).
+  An `MfaCryptoError` fails the check with the error's `reason` and logs `totp-secret-unreadable` with
+  that reason as `error.code`.
+- `set_secret(value: str)`: encrypts with the **first** configured key.
+- `verify(code: str) -> bool`: `check_code` without the reason.
 - `is_active` (property) → `bool`: `confirmed_at is not None`.
 
 **Serializer:** `TotpDeviceSerializer` — fields: `id`, `confirmed_at`, `created_at`
@@ -259,7 +262,13 @@ reason `api_keys.py` is:
   `cryptography.fernet.MultiFernet` natively encrypts with the first key and decrypts with any,
   so rotation needs no bespoke logic.
 - `encrypt_secret(value: str) -> bytes` / `decrypt_secret(token: bytes) -> str`.
-- Raises `MfaNotConfigured` when `MFA_ENCRYPTION_KEYS` is empty.
+- Errors share the base class `MfaCryptoError`, whose `reason` goes to logs and audit events:
+
+  | Exception | `reason` | Cause |
+  |---|---|---|
+  | `MfaNotConfigured` | `mfa_key_missing` | `MFA_ENCRYPTION_KEYS` is empty |
+  | `MfaKeyInvalid` (also a `ValueError`) | `mfa_key_invalid` | A key is malformed, which makes the whole list unusable |
+  | `MfaKeyError` | `mfa_key_mismatch` | No configured key opens the secret: a key was dropped too early, the database came from another instance, or the row is damaged |
 
 **When unset.** Enrolment is refused with `503` and a message naming the setting; the policy
 field cannot be set (§4.4). Existing deployments therefore upgrade cleanly — nobody has a factor
@@ -296,7 +305,7 @@ All paths are under `/api/v1/auth/`.
 | Endpoint | Method | Permission | Behaviour |
 |---|---|---|---|
 | `token/` | POST | Public (empty permission classes) | Password step with [coded credential and rate-limit errors](2026-12-api-error-codes.md). Issues a session directly when the account has no factor. With one (TOTP or a passkey): returns `200` with `{"mfa_required": true, "mfa_token": "…", "methods": ["totp", "recovery_code"]}` (`["recovery_code"]` for a passkey-only account) and sets **no** auth cookies |
-| `token/mfa/` | POST | `AllowAny` | `{mfa_token, code}` → sets auth cookies, returns `{"detail": "Login successful."}`. `code` accepts a TOTP code or a recovery code. Rate-limited requests return 429. |
+| `token/mfa/` | POST | `AllowAny` | `{mfa_token, code}` → sets auth cookies, returns `{"detail": "Login successful."}`. `code` accepts a TOTP code or a recovery code. Rate-limited requests return 429, a TOTP code for an unreadable secret 503. |
 | `passkeys/authenticate/begin/` | POST | `AllowAny` | `{email?}` → WebAuthn `PublicKeyCredentialRequestOptions` with `userVerification: "required"`. Challenge cached 5 min |
 | `passkeys/authenticate/complete/` | POST | `AllowAny` | Verifies the assertion, **refusing one whose `uv` flag is false**, → sets auth cookies. **No password involved** (D1, ADR 0020) |
 
@@ -304,6 +313,11 @@ Successful exchanges follow the
 [sign-in audit contract](2026-10-account-creation-and-sign-in.md#6-audit-trail).
 Invalid or expired challenges and rejected codes return `400` and record
 `auth.mfa.challenge_failed` with the reason.
+
+If the server cannot read the TOTP secret (§4.5), a six-digit code returns
+[`503 totp_unavailable`](2026-12-api-error-codes.md) and records the cause as the reason. The response
+does not name the cause. The attempt counts towards `auth_mfa` like any other, and the same challenge
+still takes a recovery code.
 
 `TimestampSigner` signs the account ID, session version, sign-in method, participant
 origin and password-recovery proof using salt `accounts.mfa.challenge`. The challenge
@@ -336,7 +350,10 @@ after successful link sign-in. See
 `grace_until` as an ISO **datetime** (a moment the gate compares with now, not a bare date), which is
 `null` once the user has any factor or when no policy applies. `me/mfa/totp/` POST returns `409`
 while an *active* device exists (remove it first) and `503` naming `MFA_ENCRYPTION_KEYS` when the
-key is unset. `me/mfa/recovery-codes/` POST returns `400` when the user has no factor at all.
+key is unset or malformed, and logs the cause as `totp-setup-failed`. `me/mfa/totp/confirm/` returns
+[`503 totp_setup_unavailable`](2026-12-api-error-codes.md) when the pending secret cannot be read, and
+leaves the device unconfirmed. The cause is logged but, like a wrong code here, not audited.
+`me/mfa/recovery-codes/` POST returns `400` when the user has no factor at all.
 `me/mfa/totp/confirm/` audits `auth.mfa.enrolled` (`method=totp`). None of these endpoints is on
 `ACCOUNTS_API_KEY_ALLOWLIST`, so API keys are refused by default (tested).
 
@@ -425,7 +442,7 @@ All `AuditActionCategory.AUTH`, `target_type = "accounts.User"`, `zev = None` (�
 |---|---|---|---|
 | `auth.login` | SUCCESS | the user | One per completed browser sign-in, with `metadata.method` and MFA details as applicable. See the [sign-in audit contract](2026-10-account-creation-and-sign-in.md#6-audit-trail) |
 | `auth.login_failed` | FAILED | none | **Existing**, unchanged |
-| `auth.mfa.challenge_failed` | FAILED | none | Wrong TOTP or recovery code. `metadata.reason` ∈ `invalid_code` \| `replayed_code` \| `expired_challenge` |
+| `auth.mfa.challenge_failed` | FAILED | none | The second step failed. `metadata.reason` ∈ `invalid_code` \| `replayed_code` \| `expired_challenge` \| `invalid_challenge` \| `mfa_key_missing` \| `mfa_key_invalid` \| `mfa_key_mismatch` (§4.5) |
 | `auth.mfa.enrolled` | SUCCESS | the user | `metadata.method` ∈ `totp` \| `passkey` |
 | `auth.mfa.removed` | SUCCESS | the user | Self-service removal |
 | `auth.mfa.reset` | SUCCESS | the **admin** | Target is the affected user; `metadata.removed` counts what was deleted (D3) |
@@ -491,8 +508,14 @@ single-use by construction and must not outlive the ceremony.
 - The code input uses `inputMode="numeric"`, `autoComplete="one-time-code"`, and
   `maxLength={6}`, so platform OTP autofill works.
 - `LoginPage`, `MagicSignInPage` and `ParticipantOnboardingPage` show a
-  [localized retry message](2026-12-api-error-codes.md) when throttled.
+  [localized retry message](2026-12-api-error-codes.md) when throttled. For an unreadable secret they
+  say that authenticator codes cannot be checked and point to a recovery code, a passkey or an
+  administrator (`auth.mfa.totpUnavailable`). They do not suggest a reset, because restoring the key
+  fixes every account without one. The form stays open for a recovery code.
   Rejected codes retain the authenticator or recovery-code message.
+- The code form of `MagicSignInPage` and `ParticipantOnboardingPage` has no passkey button. It always
+  links to `/login` (`auth.oauth.backToLogin`), where a passkey signs in without the emailed link. The
+  link replaces the history entry, so Back does not reopen the emailed link.
 
 ### 7.2 `AccountProfilePage`
 
@@ -515,7 +538,8 @@ The **Security** tab's two-factor card contains:
   from Add starts `navigator.credentials.create()`, and any new recovery codes
   appear in the existing one-time panel after the dialog closes.
 - **Authenticator app** — status, a "Set up" flow showing the QR (`qr_svg`) alongside the
-  typed secret, and a confirm field.
+  typed secret, and a confirm field. If the pending secret cannot be read, the error says to cancel and
+  start again (`account.mfa.setupUnavailable`) instead of calling the code invalid.
 - **Recovery codes** — remaining count, a regenerate action that asks first, because the codes the
   user saved stop working immediately (`ConfirmDialog`, `account.mfa.regenerateConfirmTitle` /
   `regenerateConfirmMessage`; the page owns it through `TwoFactorSection`'s `onRegenerateCodes`), and a one-time display at the top of
@@ -790,6 +814,15 @@ decision table (`lib/mfaGate.ts`).
 | `test_account_without_a_factor_is_unaffected` | Response byte-identical to today's |
 | `test_challenge_token_cannot_authenticate_a_request` | Presented as a bearer token → 401 |
 
+**`UnreadableTotpSecretTests`** (4 tests), the first and third for a missing, wrong and malformed key:
+
+| Test | Asserts |
+|---|---|
+| `test_sign_in_names_the_problem_and_still_takes_a_recovery_code` | A correct TOTP code → 503 `totp_unavailable`, no cookies, cause logged and audited; then a recovery code completes the same challenge |
+| `test_a_request_without_a_valid_challenge_learns_nothing` | The usual 400 |
+| `test_enrolment_confirmation_names_the_problem` | 503 `totp_setup_unavailable`, cause logged, device unconfirmed, no recovery codes |
+| `test_enrolment_is_refused_with_a_malformed_key` | 503 naming `MFA_ENCRYPTION_KEYS`, cause logged |
+
 **`PasskeyTests`** (7 tests):
 
 | Test | Asserts |
@@ -815,7 +848,7 @@ are covered with the OAuth callback tests.
 | `test_admin_cannot_read_any_secret` | No route exposes it |
 | `test_policy_cannot_be_enabled_without_an_encryption_key` | `ValidationError` from `AppSettings.clean()` |
 
-**`MfaCryptoTests`** (5 tests) — `accounts/test_mfa_crypto.py`:
+**`MfaCryptoTests`** (6 tests) — `accounts/test_mfa_crypto.py`:
 
 | Test | Asserts |
 |---|---|
@@ -824,6 +857,7 @@ are covered with the OAuth callback tests.
 | `test_new_writes_use_the_first_key` | Re-encrypted token fails against the old key alone |
 | `test_rotate_command_re_encrypts_every_device` | All rows decrypt under the new key alone |
 | `test_missing_key_raises_mfa_not_configured` | Explicit exception, not a silent plaintext path |
+| `test_malformed_key_raises_mfa_key_invalid_without_the_key` | Still a `ValueError`, even next to a good key, and the key is not in the message |
 
 **`MfaThrottleTests`** (2 tests): per-account budget on `token/mfa/`; the passkey scope is
 per-IP.

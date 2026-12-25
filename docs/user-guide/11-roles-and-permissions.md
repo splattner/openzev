@@ -403,6 +403,17 @@ administrator: **Platform → Accounts → Users → More → Reset two-factor**
 and all recovery codes for that user, and is recorded in the audit log. An administrator can never see
 or recover your secrets, and cannot set up a factor on your behalf.
 
+If openZEV says that **codes from your authenticator app can't be checked right now**, your code is not
+the problem: the server cannot read your authenticator setup. Stay on that screen and use a recovery
+code, or sign in with a passkey. If you opened an emailed link, choose **Back to sign-in** first to use a
+passkey. Without either, contact an administrator.
+
+> **For operators:** this follows a restore or a key change that left `MFA_ENCRYPTION_KEYS` missing,
+> malformed or without the original key. The backend log says `Could not read authenticator secret` with
+> the cause as its error code: `mfa_key_missing`, `mfa_key_invalid` or `mfa_key_mismatch`. The audit event
+> *Two-factor check failed* has it too. Correct the setting so that it includes the original key, then
+> restart the backend. Reset an account only if its authenticator still can't be read.
+
 The server needs an encryption key (`MFA_ENCRYPTION_KEYS`) before authenticator apps can be enrolled
 or a requirement can be set, and the passkey domain settings (`WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGIN`)
 must match the address users open openZEV on. When the MFA key is missing, the

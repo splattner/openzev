@@ -4,6 +4,7 @@
 the default OAuth exchange must not trigger a second challenge.
 """
 
+import json
 import secrets
 from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone as dt_timezone
@@ -19,6 +20,7 @@ from rest_framework.request import Request
 from rest_framework.test import APIClient, APIRequestFactory
 
 from audit.models import AuditEvent, AuditEventStatus
+from config.logging import SafeFormatter
 from testing.factories import ParticipantFactory
 from testing.helpers import authenticate as auth, make_user
 
@@ -292,6 +294,84 @@ class TotpLoginTests(TestCase):
         resp = bare_client.get(MFA_STATUS_URL)
 
         self.assertEqual(resp.status_code, 401)
+
+
+@override_settings(MFA_ENCRYPTION_KEYS=[TEST_KEY])
+class UnreadableTotpSecretTests(TestCase):
+    """A TOTP secret the configured keys cannot open is reported as such, never as a wrong code."""
+
+    CAUSES = {
+        "mfa_key_missing": [],
+        "mfa_key_mismatch": [Fernet.generate_key().decode()],
+        "mfa_key_invalid": ["malformed", TEST_KEY],
+    }
+
+    def setUp(self):
+        self.client = APIClient()
+        self.user = make_user("unreadable_totp_user", UserRole.USER)
+        auth(self.client, self.user)
+        self.secret = self.client.post(TOTP_DEVICE_URL).data["secret"]
+
+    def assert_reported(self, response, logs, *, code, cause):
+        self.assertEqual(response.status_code, 503)
+        self.assertEqual(set(response.data), {"code", "detail"})
+        self.assertEqual(response.data["code"], code)
+        self.assert_logged(logs, "Could not read authenticator secret", cause)
+
+    def assert_logged(self, logs, message, cause):
+        [record] = logs.records
+        line = json.loads(SafeFormatter("json").format(record))
+        self.assertEqual(line["message"], message)
+        self.assertEqual(line["error"], {"code": cause})
+
+    def test_sign_in_names_the_problem_and_still_takes_a_recovery_code(self):
+        with totp_step(self.secret, 0) as code:
+            recovery_codes = self.client.post(TOTP_CONFIRM_URL, {"code": code}).data["recovery_codes"]
+        for step, (cause, keys) in enumerate(self.CAUSES.items(), start=1):
+            with self.subTest(cause=cause), override_settings(MFA_ENCRYPTION_KEYS=keys):
+                client = APIClient()
+                challenge = client.post(TOKEN_URL, {"username": self.user.username, "password": "pass1234"})
+                mfa_token = challenge.data["mfa_token"]
+
+                with totp_step(self.secret, step) as code, self.assertLogs("accounts.models", "ERROR") as logs:
+                    refused = client.post(MFA_URL, {"mfa_token": mfa_token, "code": code})
+
+                self.assert_reported(refused, logs, code="totp_unavailable", cause=cause)
+                self.assertNotIn("openzev_access", refused.cookies)
+                event = AuditEvent.objects.filter(action_type="auth.mfa.challenge_failed").latest("created_at")
+                self.assertEqual(event.status, AuditEventStatus.FAILED)
+                self.assertEqual(event.target_id, str(self.user.pk))
+                self.assertEqual(event.metadata_json, {"reason": cause})
+
+                recovered = client.post(MFA_URL, {"mfa_token": mfa_token, "code": recovery_codes[step]})
+                self.assertEqual(recovered.status_code, 200)
+                self.assertIn("openzev_access", recovered.cookies)
+
+    @override_settings(MFA_ENCRYPTION_KEYS=[])
+    def test_a_request_without_a_valid_challenge_learns_nothing(self):
+        resp = APIClient().post(MFA_URL, {"mfa_token": "forged", "code": "123456"})
+
+        self.assertEqual(resp.status_code, 400)
+        self.assertEqual(resp.data, {"detail": "Invalid or expired code."})
+
+    def test_enrolment_confirmation_names_the_problem(self):
+        for step, (cause, keys) in enumerate(self.CAUSES.items()):
+            with self.subTest(cause=cause), override_settings(MFA_ENCRYPTION_KEYS=keys):
+                with totp_step(self.secret, step) as code, self.assertLogs("accounts.models", "ERROR") as logs:
+                    resp = self.client.post(TOTP_CONFIRM_URL, {"code": code})
+
+                self.assert_reported(resp, logs, code="totp_setup_unavailable", cause=cause)
+                self.assertIsNone(TotpDevice.objects.get(user=self.user).confirmed_at)
+                self.assertFalse(MfaRecoveryCode.objects.filter(user=self.user).exists())
+
+    @override_settings(MFA_ENCRYPTION_KEYS=CAUSES["mfa_key_invalid"])
+    def test_enrolment_is_refused_with_a_malformed_key(self):
+        with self.assertLogs("accounts.views", "ERROR") as logs:
+            resp = self.client.post(TOTP_DEVICE_URL)
+
+        self.assertEqual(resp.status_code, 503)
+        self.assertIn("MFA_ENCRYPTION_KEYS", resp.data["detail"])
+        self.assert_logged(logs, "Could not start authenticator setup", "mfa_key_invalid")
 
 
 @override_settings(MFA_ENCRYPTION_KEYS=[TEST_KEY])
