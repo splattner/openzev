@@ -1090,8 +1090,8 @@ CI runs `npm run lint`, `npm run lint:style`, `node ../scripts/check-frontend-he
   by hand (53.4 % = 1 − 58.95 / 126.56), the owner chip and panel, the owner table cell and the
   selected-participant card, at 1280 px and 400 px. The 400 px check found the long meter id and the
   action buttons overflowing; fixed. The three user-guide screenshots (`24-energy-data-*`) were
-  captured from that scenario with `npm run shot`; they are **not** part of
-  `npm run screenshots`, because the demo seed has no net-metered participant.
+  captured from that scenario and are not part of `npm run screenshots`; see
+  [how to retake them](../../frontend/screenshots/README.md#energy-data-captures).
 
 ### Acceptance criteria
 

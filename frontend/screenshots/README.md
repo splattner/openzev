@@ -57,6 +57,18 @@ Mixing `localhost` and `127.0.0.1` breaks sign-in.
 For a single release-note image, [`npm run shot`](shot.spec.ts) takes
 `SHOT_NAME` and `SHOT_URL`, skips `capture-data` and defaults to English.
 
+## Energy data captures
+
+`24-energy-data-*` are not in the set, because the demo seed has no net-metered
+participant. To retake them:
+
+1. Mark the meter of the demo participant Robin Muster as bidirectional with
+   generation behind it. Sign in as Robin, because impersonation disables
+   **Connect**.
+2. Capture `/me/metering-points` before connecting a source.
+3. Add a Solar Manager source and matching meter readings. Capture the source
+   pane and the card on `/my-energy?range=week`.
+
 ## Troubleshooting
 
 - **Blank PDFs** — Leave `SCREENSHOT_CHANNEL` unset. The project selects
