@@ -29,6 +29,7 @@ These POSTs under `/api/v1/auth/` declare coded errors in OpenAPI.
 |---|---|---|---|
 | `token/` · `CustomTokenObtainPairView` | Empty permission classes | `password` and either `email` or `username` | 401 `invalid_credentials`, 429 `throttled` |
 | `token/mfa/` · `TokenMfaView` | `AllowAny` | `mfa_token`, `code` | 429 `throttled`, 503 `totp_unavailable` |
+| `me/mfa/totp/` · `TotpDeviceView` | `IsAuthenticated` | None | 503 `totp_not_configured` |
 | `me/mfa/totp/confirm/` · `TotpEnrolConfirmView` | `IsAuthenticated` | `code` | 503 `totp_setup_unavailable` |
 | `register/` · `register` | `AllowAny`, self-registration enabled | `email` | 429 `throttled`, 503 `registration_unavailable` |
 
@@ -52,6 +53,8 @@ Invoice routes are not in the OpenAPI contract yet.
   secret with its [MFA keys](2026-09-two-factor-authentication.md#45-secret-encryption--the-key-and-why-it-is-not-secret_key).
   The status is 503, not 400, because the code was never checked. The response does not name the cause.
   Sign-in returns it only for a valid challenge, so after the first factor.
+- `totp_not_configured` means that setup cannot start because the MFA keys are missing or malformed.
+  Its English `detail` names the setting for API clients. The translated message does not.
 - `RegistrationUnavailable` returns 503 before issuance if the registration
   throttle or mail reservation cache fails. Success responses stay unchanged.
 
@@ -95,5 +98,5 @@ message in en, de, fr and it, and test the endpoint and displayed message.
 | `config/test_api_errors.py` (8 cases) | `test_throttled_wait_matches_rounded_retry_after`, `test_throttled_without_a_wait_omits_retry_parameters`, `test_legacy_validation_errors_keep_their_field_shape`, `test_other_authentication_failures_keep_their_detail`, `test_unhandled_exceptions_still_propagate` and `test_openapi_documents_coded_auth_errors` check the exception boundary and schema. |
 | `invoices/test_batch_actions.py` · `TestInvoiceSendEmailAction` | `test_send_email_waits_while_an_attempt_is_at_the_mail_server` checks the 409 code of both email endpoints. |
 | `invoices/test_batch_actions.py` · `TestInvoiceRetryEmailAction` | `test_retry_email_refuses_an_attempt_that_is_no_longer_the_newest` checks `email_attempt_outdated`. |
-| `api-errors.test.ts` (31 cases), `login-errors.test.ts` (16 cases), `totp-block.test.ts` (3 cases) | Four locales, audit export limit guidance, invoice email conflicts, unreadable authenticators and the recovery code after one, retry validation, unknown and legacy errors, JSON and text fallbacks, MFA and sign-in link throttling, generic password rejection, offline and gateway errors. |
+| `api-errors.test.ts` (35 cases), `login-errors.test.ts` (16 cases), `totp-block.test.ts` (3 cases) | Four locales, audit export limit guidance, invoice email conflicts, unreadable authenticators and the recovery code after one, retry validation, unknown and legacy errors, JSON and text fallbacks, MFA and sign-in link throttling, generic password rejection, offline and gateway errors. |
 | `tariff-errors.test.ts`, `import-diagnostics.test.ts`, `registration-dialog.spec.ts` | Field lists, retry delays, upload and connection errors, registration toast and reopened dialog. |

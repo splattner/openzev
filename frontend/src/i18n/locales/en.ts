@@ -821,6 +821,7 @@ export const en = {
             confirm: 'Confirm and enable',
             invalidCode: 'Invalid code. Check your authenticator app and try again.',
             setupUnavailable: 'Codes from your authenticator app can’t be checked right now. Cancel and start the setup again. If that doesn’t help, contact an administrator.',
+            notConfigured: 'Authenticator apps can’t be set up on this server. Add a passkey instead or contact an administrator.',
             enabledSuccess: 'Two-factor authentication is now enabled.',
             enabledBadge: 'Enabled',
             remove: 'Remove',
@@ -5302,6 +5303,7 @@ export const en = {
                     title: 'Two-factor auth',
                     configured: 'MFA_ENCRYPTION_KEYS is configured',
                     notConfigured: 'MFA_ENCRYPTION_KEYS is not set — enrolment is refused until it is',
+                    malformed: 'MFA_ENCRYPTION_KEYS contains a malformed key — authenticator apps don’t work until it is corrected',
                 },
                 email: {
                     title: 'Email',
@@ -5864,6 +5866,7 @@ export const en = {
             loadError: 'Could not load the policy.',
             description: 'Require every account to hold a passkey or an authenticator app. Users are reminded and, after the grace period, asked to enrol before they can continue.',
             keyMissing: 'Two-factor authentication is not available on this instance: MFA_ENCRYPTION_KEYS is not configured, so a requirement cannot be set.',
+            keyMalformed: 'MFA_ENCRYPTION_KEYS contains a malformed key, so authenticator apps don’t work and a requirement cannot be set. Correct the key on the server and restart the backend.',
             requiredLabel: 'Require two-factor authentication for every account',
             requiredHint: 'Turning it on gives every account the full grace period.',
             graceLabel: 'Grace period (days)',

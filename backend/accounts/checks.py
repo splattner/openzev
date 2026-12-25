@@ -9,6 +9,8 @@ from urllib.parse import urlparse
 from django.conf import settings
 from django.core.checks import Error, Tags, Warning, register
 
+from . import mfa_crypto
+
 LOOPBACK_HOSTS = {"localhost", "127.0.0.1", "[::1]", "::1"}
 
 
@@ -49,7 +51,7 @@ def _is_public_rp_id(value):
 
 @register(Tags.security)
 def mfa_key_configured(app_configs, **kwargs):
-    """Warn when no key is configured for TOTP secret encryption.
+    """Warn when no usable key is configured for TOTP secret encryption.
 
     Not an error: an instance with MFA_ENCRYPTION_KEYS unset just cannot
     enrol anyone in two-factor authentication yet (accounts.mfa_crypto
@@ -57,9 +59,25 @@ def mfa_key_configured(app_configs, **kwargs):
     for a fresh or upgraded deployment. Surfacing it here means `manage.py
     check`, which CI already runs, catches a deployment that meant to
     require MFA but never set the key.
+
+    A malformed key is a warning too: it stops authenticator codes, but recovery
+    codes and passkeys still work, so it must not stop the instance.
     """
-    if settings.MFA_ENCRYPTION_KEYS:
+    problem = mfa_crypto.key_problem()
+    if problem is None:
         return []
+    if problem == mfa_crypto.MfaKeyInvalid.reason:
+        return [
+            Warning(
+                "MFA_ENCRYPTION_KEYS contains a malformed key. Authenticator apps cannot be "
+                "set up or used until it is corrected.",
+                hint=(
+                    "Every comma-separated key must be a Fernet key. Correct the malformed one and "
+                    "keep the others: they may be needed to read existing secrets. See ADR 0021."
+                ),
+                id="accounts.W010",
+            )
+        ]
     return [
         Warning(
             "MFA_ENCRYPTION_KEYS is not configured. Two-factor authentication "

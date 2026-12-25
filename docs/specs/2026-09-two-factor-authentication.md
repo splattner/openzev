@@ -219,7 +219,7 @@ defines promotion, mixed-origin credentials and upgrade behavior.
 | `mfa_required` | `BooleanField` | `False` | Every account must enrol. Replaced the per-role `mfa_required_roles` list in #761 (migration `accounts.0020`: a non-empty list became `True` and restarted the grace period), when roles became per ZEV and a per-role policy had nothing left to key on |
 | `mfa_grace_period_days` | `PositiveIntegerField` | `14` | Days after the requirement is set, or after account creation, before enrolment is enforced |
 
-`clean()` rejects `mfa_required=True` when `MFA_ENCRYPTION_KEYS` is unset (§4.5) — a policy that
+`clean()` rejects `mfa_required=True` when `MFA_ENCRYPTION_KEYS` is unset or malformed (§4.5) — a policy that
 cannot be honoured must not be saveable.
 
 **Serializer:** `AppSettingsSerializer` gains both fields, readable and writable by `admin` only: a
@@ -270,12 +270,19 @@ reason `api_keys.py` is:
   | `MfaKeyInvalid` (also a `ValueError`) | `mfa_key_invalid` | A key is malformed, which makes the whole list unusable |
   | `MfaKeyError` | `mfa_key_mismatch` | No configured key opens the secret: a key was dropped too early, the database came from another instance, or the row is damaged |
 
-**When unset.** Enrolment is refused with `503` and a message naming the setting; the policy
+- `key_problem() -> str | None` returns the `reason` why the keys are unusable, or `None`. The system
+  check, the health probe and the policy validation share it.
+
+**When unset.** Enrolment is refused with `503 totp_not_configured` and a `detail` naming the setting; the policy
 field cannot be set (§4.4). Existing deployments therefore upgrade cleanly — nobody has a factor
 yet — and the first person to try enrolling is told exactly what to configure, rather than
 silently getting a weaker guarantee. A Django system check (`accounts.checks.mfa_key_configured`,
-severity `Warning`) surfaces it in `manage.py check`, which CI already runs, and
+`accounts.W001`, severity `Warning`) surfaces it in `manage.py check`, which CI already runs, and
 `SystemHealthView` reports it as a named condition.
+
+**When malformed.** One malformed key makes the whole list unusable, so the same refusals apply. The
+system check warns with `accounts.W010`, without showing the key. It is not an error, because recovery
+codes and passkeys still work and the instance must start. The health probe is `degraded`.
 
 **Rotation** is a management command, `manage.py rotate_mfa_key`, which re-encrypts every
 `TotpDevice.secret_encrypted` with the first configured key inside one transaction. It is
@@ -289,7 +296,8 @@ TOTP verification requires the shared secret.
 and audit substrate" rather than separate scope: `rotate_mfa_key` records `auth.mfa.key_rotated`
 (`AuditEventSource.MANAGEMENT_COMMAND`, `metadata.devices_reencrypted`) — the one PR-1-scoped
 action that actually happens, so it is the one PR-1-scoped audit event — and
-`SystemHealthView`'s payload gains an `mfa` probe (`{status, encryption_key_configured}`,
+`SystemHealthView`'s payload gains an `mfa` probe
+(`{status, encryption_key_configured, encryption_key_problem}`, the last one true for a malformed key;
 `"unknown"` rather than `"degraded"` when unset, matching how the existing Celery probe treats
 "no broker in dev" as an expected state, not a fault), surfacing the same fact `manage.py check`
 does, in the tab an admin actually looks at day to day.
@@ -349,8 +357,8 @@ after successful link sign-in. See
 **As shipped.** `me/mfa/` returns `required` (the policy is on — for every account since #761) and
 `grace_until` as an ISO **datetime** (a moment the gate compares with now, not a bare date), which is
 `null` once the user has any factor or when no policy applies. `me/mfa/totp/` POST returns `409`
-while an *active* device exists (remove it first) and `503` naming `MFA_ENCRYPTION_KEYS` when the
-key is unset or malformed, and logs the cause as `totp-setup-failed`. `me/mfa/totp/confirm/` returns
+while an *active* device exists (remove it first) and
+[`503 totp_not_configured`](2026-12-api-error-codes.md) when the key is unset or malformed, and logs the cause as `totp-setup-failed`. `me/mfa/totp/confirm/` returns
 [`503 totp_setup_unavailable`](2026-12-api-error-codes.md) when the pending secret cannot be read, and
 leaves the device unconfirmed. The cause is logged but, like a wrong code here, not audited.
 `me/mfa/recovery-codes/` POST returns `400` when the user has no factor at all.
@@ -539,7 +547,8 @@ The **Security** tab's two-factor card contains:
   appear in the existing one-time panel after the dialog closes.
 - **Authenticator app** — status, a "Set up" flow showing the QR (`qr_svg`) alongside the
   typed secret, and a confirm field. If the pending secret cannot be read, the error says to cancel and
-  start again (`account.mfa.setupUnavailable`) instead of calling the code invalid.
+  start again (`account.mfa.setupUnavailable`) instead of calling the code invalid. If setup cannot
+  start, the error suggests a passkey or an administrator (`account.mfa.notConfigured`).
 - **Recovery codes** — remaining count, a regenerate action that asks first, because the codes the
   user saved stop working immediately (`ConfirmDialog`, `account.mfa.regenerateConfirmTitle` /
   `regenerateConfirmMessage`; the page owns it through `TwoFactorSection`'s `onRegenerateCodes`), and a one-time display at the top of
@@ -647,13 +656,13 @@ The existing **Security** area (or a new tab alongside `regional`, `features`, `
 gains a checkbox for `mfa_required` ("Require two-factor authentication for every account") and a
 number input for `mfa_grace_period_days`.
 Both are disabled, with an explanatory hint, when `/auth/system-health/` reports the encryption
-key as unconfigured — mirroring the pattern PR #732 used for the dynamic-source picker — and while
-the admin's settings have not loaded yet (`MfaPolicySection`). The missing-key
-explanation is a plain dark-gold paragraph (`warning-text`, polite `status`),
+key as unconfigured or malformed — mirroring the pattern PR #732 used for the dynamic-source picker — and while
+the admin's settings have not loaded yet (`MfaPolicySection`). The explanation
+(`mfaPolicy.keyMissing` or `mfaPolicy.keyMalformed`) is a plain dark-gold paragraph (`warning-text`, polite `status`),
 above the disabled controls, without a warning banner.
 A failed settings fetch shows a load-error notice only while the policy fields are unavailable.
 Its Retry button refetches `/auth/app-settings/` in place and is disabled with busy feedback during the request.
-After a failed refresh, cached policy values remain editable unless the encryption key is missing.
+After a failed refresh, cached policy values remain editable unless the encryption key is missing or malformed.
 
 ### 7.5 `AdminAccountsPage`
 
@@ -799,7 +808,7 @@ decision table (`lib/mfaGate.ts`).
 | `test_confirm_with_invalid_code_is_refused` | 400, device stays unconfirmed |
 | `test_begin_replaces_an_existing_unconfirmed_device` | Exactly one device row |
 | `test_secret_is_never_serialized_after_enrolment` | No route returns `secret` once confirmed |
-| `test_enrolment_refused_when_encryption_key_unset` | 503 naming `MFA_ENCRYPTION_KEYS` |
+| `test_enrolment_refused_when_encryption_key_unset` | 503 `totp_not_configured` naming `MFA_ENCRYPTION_KEYS` |
 | `test_removal_refused_when_policy_requires_a_factor` | 409 when no passkey remains |
 
 **`TotpLoginTests`** (7 tests):
@@ -821,7 +830,7 @@ decision table (`lib/mfaGate.ts`).
 | `test_sign_in_names_the_problem_and_still_takes_a_recovery_code` | A correct TOTP code → 503 `totp_unavailable`, no cookies, cause logged and audited; then a recovery code completes the same challenge |
 | `test_a_request_without_a_valid_challenge_learns_nothing` | The usual 400 |
 | `test_enrolment_confirmation_names_the_problem` | 503 `totp_setup_unavailable`, cause logged, device unconfirmed, no recovery codes |
-| `test_enrolment_is_refused_with_a_malformed_key` | 503 naming `MFA_ENCRYPTION_KEYS`, cause logged |
+| `test_enrolment_is_refused_with_a_malformed_key` | 503 `totp_not_configured` naming `MFA_ENCRYPTION_KEYS`, cause logged |
 
 **`PasskeyTests`** (7 tests):
 
@@ -846,7 +855,7 @@ are covered with the OAuth callback tests.
 | `test_admin_reset_removes_all_factors_and_audits` | TOTP, passkeys and codes gone; `auth.mfa.reset` with the admin as actor (D3) |
 | `test_non_admin_cannot_reset_another_user` | 403 |
 | `test_admin_cannot_read_any_secret` | No route exposes it |
-| `test_policy_cannot_be_enabled_without_an_encryption_key` | `ValidationError` from `AppSettings.clean()` |
+| `test_policy_cannot_be_enabled_without_a_usable_encryption_key` | 400 and `ValidationError` from `AppSettings.clean()` for a missing and a malformed key |
 
 **`MfaCryptoTests`** (6 tests) — `accounts/test_mfa_crypto.py`:
 

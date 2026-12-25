@@ -12,6 +12,7 @@ from rest_framework.views import APIView
 
 from config.broker_health import probe_celery
 
+from . import mfa_crypto
 from .permissions import IsAdmin
 
 
@@ -44,11 +45,13 @@ def _probe_database() -> dict:
 
 
 def _probe_mfa() -> dict:
-    """An unset key is expected until an instance enables TOTP (ADR 0021)."""
+    """An unset key is expected until an instance enables TOTP (ADR 0021). A malformed one is a fault."""
     configured = bool(settings.MFA_ENCRYPTION_KEYS)
+    malformed = configured and mfa_crypto.key_problem() is not None
     return {
-        "status": "ok" if configured else "unknown",
+        "status": "degraded" if malformed else "ok" if configured else "unknown",
         "encryption_key_configured": configured,
+        "encryption_key_problem": malformed,
     }
 
 

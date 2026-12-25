@@ -5,6 +5,7 @@ from __future__ import annotations
 from unittest.mock import MagicMock
 
 import pytest
+from cryptography.fernet import Fernet
 from django.test import override_settings
 from kombu.exceptions import ChannelError
 
@@ -77,14 +78,20 @@ def test_system_health_mfa_probe_unconfigured_by_default(admin_client):
     not "degraded" — it is an expected state, not a fault (ADR 0021)."""
     response = admin_client.get(URL)
 
-    assert response.json()["mfa"] == {"status": "unknown", "encryption_key_configured": False}
+    assert response.json()["mfa"] == {
+        "status": "unknown", "encryption_key_configured": False, "encryption_key_problem": False,
+    }
 
 
-@override_settings(MFA_ENCRYPTION_KEYS=["dummy-key-for-this-test-only"])
-def test_system_health_mfa_probe_reports_configured_key(admin_client):
-    response = admin_client.get(URL)
+@pytest.mark.parametrize("extra, status, problem", [([], "ok", False), (["malformed"], "degraded", True)])
+def test_system_health_mfa_probe_checks_the_configured_keys(admin_client, extra, status, problem):
+    """One malformed key makes the whole list unusable, even next to a good one."""
+    with override_settings(MFA_ENCRYPTION_KEYS=[Fernet.generate_key().decode(), *extra]):
+        response = admin_client.get(URL)
 
-    assert response.json()["mfa"] == {"status": "ok", "encryption_key_configured": True}
+    assert response.json()["mfa"] == {
+        "status": status, "encryption_key_configured": True, "encryption_key_problem": problem,
+    }
 
 
 def test_system_health_celery_probe_shape_without_broker(admin_client, broker):

@@ -812,6 +812,7 @@ export const de = {
             confirm: 'Bestätigen und aktivieren',
             invalidCode: 'Ungültiger Code. Überprüfen Sie Ihre Authenticator-App und versuchen Sie es erneut.',
             setupUnavailable: 'Codes aus Ihrer Authenticator-App können zurzeit nicht geprüft werden. Brechen Sie ab und beginnen Sie die Einrichtung neu. Wenn das nicht hilft, wenden Sie sich an die Administration.',
+            notConfigured: 'Authenticator-Apps können auf diesem Server nicht eingerichtet werden. Fügen Sie stattdessen einen Passkey hinzu oder wenden Sie sich an die Administration.',
             enabledSuccess: 'Zwei-Faktor-Authentifizierung ist jetzt aktiviert.',
             enabledBadge: 'Aktiv',
             remove: 'Entfernen',
@@ -5291,6 +5292,7 @@ export const de = {
                     title: 'Zwei-Faktor-Auth',
                     configured: 'MFA_ENCRYPTION_KEYS ist konfiguriert',
                     notConfigured: 'MFA_ENCRYPTION_KEYS ist nicht gesetzt — die Registrierung wird verweigert, bis dies erfolgt ist',
+                    malformed: 'MFA_ENCRYPTION_KEYS enthält einen ungültigen Schlüssel — Authenticator-Apps funktionieren nicht, bis er korrigiert ist',
                 },
                 email: {
                     title: 'E-Mail',
@@ -5853,6 +5855,7 @@ export const de = {
             loadError: 'Die Richtlinie konnte nicht geladen werden.',
             description: 'Verlangen Sie für jedes Konto einen Passkey oder eine Authenticator-App. Benutzer werden erinnert und nach der Übergangsfrist zur Einrichtung aufgefordert, bevor sie weiterarbeiten können.',
             keyMissing: 'Zwei-Faktor-Authentifizierung ist auf dieser Instanz nicht verfügbar: MFA_ENCRYPTION_KEYS ist nicht konfiguriert, daher kann keine Pflicht festgelegt werden.',
+            keyMalformed: 'MFA_ENCRYPTION_KEYS enthält einen ungültigen Schlüssel. Deshalb funktionieren Authenticator-Apps nicht und es kann keine Pflicht festgelegt werden. Korrigieren Sie den Schlüssel auf dem Server und starten Sie das Backend neu.',
             requiredLabel: 'Zwei-Faktor-Authentifizierung für jedes Konto verlangen',
             requiredHint: 'Beim Einschalten erhält jedes Konto die volle Übergangsfrist.',
             graceLabel: 'Übergangsfrist (Tage)',

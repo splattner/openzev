@@ -812,6 +812,7 @@ export const it = {
             confirm: 'Conferma e attiva',
             invalidCode: 'Codice non valido. Controlla la tua app di autenticazione e riprova.',
             setupUnavailable: 'Al momento non è possibile verificare i codici della tua app di autenticazione. Annulla e ricomincia la configurazione. Se il problema persiste, contatta un amministratore.',
+            notConfigured: 'Le app di autenticazione non possono essere configurate su questo server. Aggiungi invece una passkey o contatta un amministratore.',
             enabledSuccess: 'L\'autenticazione a due fattori è ora attiva.',
             enabledBadge: 'Attiva',
             remove: 'Rimuovi',
@@ -5291,6 +5292,7 @@ export const it = {
                     title: 'Autenticazione a due fattori',
                     configured: 'MFA_ENCRYPTION_KEYS è configurato',
                     notConfigured: 'MFA_ENCRYPTION_KEYS non è impostato — la registrazione è rifiutata finché non lo sarà',
+                    malformed: 'MFA_ENCRYPTION_KEYS contiene una chiave non valida — le app di autenticazione non funzionano finché non viene corretta',
                 },
                 email: {
                     title: 'E-mail',
@@ -5853,6 +5855,7 @@ export const it = {
             loadError: 'Impossibile caricare il criterio.',
             description: 'Richiedi a ogni account una passkey o un\'app di autenticazione. Gli utenti ricevono un promemoria e, dopo il periodo di tolleranza, devono configurarla prima di poter continuare.',
             keyMissing: 'L\'autenticazione a due fattori non è disponibile su questa istanza: MFA_ENCRYPTION_KEYS non è configurata, quindi non si può imporre un obbligo.',
+            keyMalformed: 'MFA_ENCRYPTION_KEYS contiene una chiave non valida: le app di autenticazione non funzionano e non si può imporre un obbligo. Correggi la chiave sul server e riavvia il backend.',
             requiredLabel: 'Richiedi l\'autenticazione a due fattori per ogni account',
             requiredHint: 'Attivandola, ogni account riceve l\'intero periodo di tolleranza.',
             graceLabel: 'Periodo di tolleranza (giorni)',

@@ -145,6 +145,13 @@ class MfaKeyConfiguredCheckTests(TestCase):
         self.assertEqual(len(warnings), 1)
         self.assertEqual(warnings[0].id, "accounts.W001")
 
+    def test_warns_about_a_malformed_key_without_showing_it(self):
+        with override_settings(MFA_ENCRYPTION_KEYS=[_key(), "malformed-key-value"]):
+            warnings = mfa_key_configured(None)
+
+        self.assertEqual([warning.id for warning in warnings], ["accounts.W010"])
+        self.assertNotIn("malformed-key-value", str(warnings[0]))
+
     def test_silent_when_configured(self):
         with override_settings(MFA_ENCRYPTION_KEYS=[_key()]):
             self.assertEqual(mfa_key_configured(None), [])

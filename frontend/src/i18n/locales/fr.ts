@@ -812,6 +812,7 @@ export const fr = {
             confirm: 'Confirmer et activer',
             invalidCode: 'Code invalide. Vérifiez votre application d\'authentification et réessayez.',
             setupUnavailable: 'Les codes de votre application d’authentification ne peuvent pas être vérifiés pour le moment. Annulez et recommencez la configuration. Si le problème persiste, contactez un administrateur.',
+            notConfigured: 'Les applications d’authentification ne peuvent pas être configurées sur ce serveur. Ajoutez plutôt une clé d’accès ou contactez un administrateur.',
             enabledSuccess: 'L\'authentification à deux facteurs est maintenant activée.',
             enabledBadge: 'Activé',
             remove: 'Supprimer',
@@ -5291,6 +5292,7 @@ export const fr = {
                     title: 'Authentification à deux facteurs',
                     configured: 'MFA_ENCRYPTION_KEYS est configuré',
                     notConfigured: 'MFA_ENCRYPTION_KEYS n\'est pas défini — l\'inscription est refusée jusqu\'à ce qu\'il le soit',
+                    malformed: 'MFA_ENCRYPTION_KEYS contient une clé non valide — les applications d’authentification ne fonctionnent pas tant qu’elle n’est pas corrigée',
                 },
                 email: {
                     title: 'E-mail',
@@ -5853,6 +5855,7 @@ export const fr = {
             loadError: 'Impossible de charger la politique.',
             description: 'Exigez de chaque compte une clé d\'accès ou une application d\'authentification. Les utilisateurs sont avertis puis, après le délai de grâce, invités à s\'inscrire avant de pouvoir continuer.',
             keyMissing: 'L\'authentification à deux facteurs n\'est pas disponible sur cette instance : MFA_ENCRYPTION_KEYS n\'est pas configurée, aucune obligation ne peut donc être définie.',
+            keyMalformed: 'MFA_ENCRYPTION_KEYS contient une clé non valide : les applications d’authentification ne fonctionnent pas et aucune obligation ne peut être définie. Corrigez la clé sur le serveur et redémarrez le backend.',
             requiredLabel: 'Exiger l\'authentification à deux facteurs pour chaque compte',
             requiredHint: 'L\'activer donne à chaque compte le délai de grâce complet.',
             graceLabel: 'Délai de grâce (jours)',

@@ -416,7 +416,7 @@ passkey. Without either, contact an administrator.
 
 The server needs an encryption key (`MFA_ENCRYPTION_KEYS`) before authenticator apps can be enrolled
 or a requirement can be set, and the passkey domain settings (`WEBAUTHN_RP_ID`, `WEBAUTHN_ORIGIN`)
-must match the address users open openZEV on. When the MFA key is missing, the
+must match the address users open openZEV on. When the MFA key is missing or malformed, the
 Security settings explain this above the disabled policy controls. See `backend/.env.example` and the Helm chart README.
 
 ## Email Address and Sessions

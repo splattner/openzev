@@ -62,6 +62,18 @@ it.each([
     }
 })
 
+it.each([
+    ['en', 'Add a passkey instead'],
+    ['de', 'Fügen Sie stattdessen einen Passkey hinzu'],
+    ['fr', 'Ajoutez plutôt une clé d’accès'],
+    ['it', 'Aggiungi invece una passkey'],
+])('does not name the server setting when setup cannot start in %s', async (language, guidance) => {
+    await i18n.changeLanguage(language)
+    const message = formatApiError(failed({ code: 'totp_not_configured', detail: 'MFA_ENCRYPTION_KEYS is missing or invalid.' }))
+    expect(message).toContain(guidance)
+    expect(message).not.toContain('MFA_ENCRYPTION_KEYS')
+})
+
 it('translates credential and registration failures ahead of the English detail', async () => {
     await i18n.changeLanguage('de')
     expect(formatApiError(failed({ code: 'invalid_credentials', detail: 'No active account.' })))

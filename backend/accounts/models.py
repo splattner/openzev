@@ -10,7 +10,6 @@ from asgiref.sync import sync_to_async
 import pyotp
 from pyotp.utils import strings_equal
 
-from django.conf import settings
 from django.contrib.auth.models import AbstractUser, UserManager
 from django.contrib.auth.hashers import check_password, make_password
 from django.core.exceptions import ValidationError
@@ -568,13 +567,12 @@ class AppSettings(models.Model):
         """Return ``required``, or raise ``ValidationError``.
 
         A policy that cannot be honoured must not be saveable: a requirement
-        with no ``MFA_ENCRYPTION_KEYS`` would demand a TOTP fallback the
+        without usable ``MFA_ENCRYPTION_KEYS`` would demand a TOTP fallback the
         instance cannot provide (ADR 0021).
         """
-        if required and not settings.MFA_ENCRYPTION_KEYS:
-            raise ValidationError(
-                "Two-factor authentication cannot be required: MFA_ENCRYPTION_KEYS is not configured."
-            )
+        if required and (problem := mfa_crypto.key_problem()):
+            cause = "contains a malformed key" if problem == mfa_crypto.MfaKeyInvalid.reason else "is not configured"
+            raise ValidationError(f"Two-factor authentication cannot be required: MFA_ENCRYPTION_KEYS {cause}.")
         return bool(required)
 
     def clean(self):
