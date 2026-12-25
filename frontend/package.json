@@ -18,6 +18,7 @@
     "screenshots": "playwright test --config screenshots.config.ts screenshots/capture.spec.ts",
     "shot": "playwright test --config screenshots.config.ts --project=shot",
     "test:browser": "playwright test --config screenshots.config.ts --project=browser",
+    "test:browser:ci": "playwright test --config browser-ci.config.ts --no-deps --workers=2 --trace=retain-on-failure",
     "test:pdf-helpers": "playwright test --config screenshots.config.ts screenshots/pdf-helpers.spec.ts --project=browser --no-deps",
     "lint:style": "stylelint \"src/**/*.css\""
   },

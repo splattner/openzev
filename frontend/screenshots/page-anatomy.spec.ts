@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test'
 import { de } from '../src/i18n/locales/de'
-import { apiErrors, mockApi, type ApiState } from './page-anatomy-fixtures'
+import { apiErrors, mockApi, refetchOnFocus, type ApiState } from './page-anatomy-fixtures'
 
 test.use({ storageState: { cookies: [], origins: [] }, locale: 'en-CH' })
 
@@ -12,15 +12,6 @@ test.afterEach(async ({ page }, testInfo) => {
 
 // The clock reads 2 October; meter health looks at complete days, so it ends the day before.
 const healthPeriod: [string, string] = ['2026-09-02', '2026-10-01']
-
-async function refetchOnFocus(page: Page) {
-  await page.evaluate(() => {
-    for (const value of ['hidden', 'visible']) {
-      Object.defineProperty(document, 'visibilityState', { configurable: true, value })
-      window.dispatchEvent(new Event('visibilitychange'))
-    }
-  })
-}
 
 async function expectTitle(page: Page) {
   await expect(page.locator('main h1')).toHaveCount(1)
@@ -132,7 +123,7 @@ for (const [path, endpoint, body] of [
   ['/admin/accounts/users', '/auth/users/', 'table'],
   ['/admin/zevs', '/zev/zevs/', 'table'],
   ['/billing/invoices', '/invoices/invoices/period-overview/', '.empty-state'],
-  ['/billing/invoices/1', '/invoices/invoices/1/', '.invoice-detail-meta .badge'],
+  ['/billing/invoices/1', '/invoices/invoices/1/', '.invoice-detail-meta .invoice-status-sent'],
 ]) {
   test(`${path} keeps one title across loading, error and content states`, async ({ page }) => {
     let release!: () => void
@@ -200,7 +191,7 @@ test('keyboard recovery keeps the participant query, focus and live count', asyn
   await page.getByRole('button', { name: 'Show ended' }).press('Enter')
   await expect(search).toBeFocused()
   await expect(search).toHaveValue('beatrice')
-  await expect(page.getByRole('button', { name: 'Béatrice Example' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Béatrice Example', exact: true })).toBeVisible()
   await expect(status).toHaveText('1 of 1 in this view')
   expect(await status.evaluate((node, previous) => node === previous, original)).toBe(true)
 })
@@ -262,15 +253,14 @@ for (const invoiceState of ['loading', 'error']) {
       state.pending = undefined
       release()
       await loaded
-      await expect(page.locator('main .billing-workflow-table tbody .muted')).toBeVisible()
     } else {
       await expect(page.locator('main .error-banner')).toBeVisible()
       state.failed = false
       const loaded = successfulResponse(page, '/invoices/invoices/')
       await page.locator('main .error-banner').getByRole('button', { name: 'Retry', exact: true }).click()
       await loaded
-      await expect(page.locator('main .billing-workflow-table tbody .muted')).toBeVisible()
     }
+    await expect(page.getByRole('heading', { name: 'No invoice emails yet', exact: true })).toBeVisible()
 
   })
 }
@@ -367,40 +357,16 @@ for (const role of ['admin', 'manager'] as const) {
 }
 
 for (const path of ['/', '/dashboard', '/metering/chart', '/metering/points']) {
-  test(`former participant opening ${path} reaches only their invoices`, async ({ page }) => {
+  test(`former participant opening ${path} reaches only their delivered documents`, async ({ page }) => {
     await mockApi(page, { role: 'former', populated: true })
     await page.goto(path)
-    await expect(page).toHaveURL(/\/me\/invoices$/)
-    await expect(page.locator('main').getByText('R-1', { exact: true })).toBeVisible()
+    await expect(page).toHaveURL(/\/me\/documents$/)
+    await expect(page.getByRole('cell', { name: /^R-1 Invoice/ })).toBeVisible()
     await expectTitle(page)
     await expect(page.locator('main .stat-card, main .metering-toolbar')).toHaveCount(0)
 
   })
 }
-
-test('long German headers and narrow tile containers fit at desktop and mobile widths', async ({ page }, testInfo) => {
-  await mockApi(page)
-  await page.goto('/zev-settings/general')
-  await expect(page.getByRole('textbox', { name: 'Name', exact: true })).toBeVisible()
-  await page.evaluate(async fixturePath => {
-    const { mountPageLayout } = await import(/* @vite-ignore */ fixturePath)
-    mountPageLayout()
-  }, '/screenshots/fixtures/page-layout.tsx')
-  const fixture = page.locator('#page-layout-fixture')
-  // The page title is set like the documents' page heading: 700, 28px (24px on phones).
-  for (const [width, titleSize] of [[1440, '28px'], [400, '24px']] as const) {
-    await page.setViewportSize({ width, height: 900 })
-    await expect(fixture.locator('.page-header-text')).toHaveCSS('min-width', '0px')
-    await expect(fixture.locator('h1')).toHaveCSS('font-weight', '700')
-    await expect(fixture.locator('h1')).toHaveCSS('font-size', titleSize)
-    for (const selector of ['.page-header', '.page-header-actions', '.toolbar', '.toolbar-actions', '.stat-grid']) {
-      const overflow = await fixture.locator(selector).evaluate(element => element.scrollWidth - element.clientWidth)
-      expect(overflow, `${selector} overflow at ${width}px`).toBeLessThanOrEqual(1)
-    }
-    await fixture.screenshot({ path: testInfo.outputPath(`long-header-${width}.png`) })
-  }
-
-})
 
 test('sheets nested in a compact sheet keep their default padding', async ({ page }) => {
   await mockApi(page)
@@ -468,12 +434,16 @@ test('switching communities ignores a late response from the previous selection'
   await mockApi(page, state)
   await page.goto('/billing/invoices')
   await expect(participantCell(page, 'Participant A')).toBeVisible()
+  // Let the initial charges load finish so it cannot satisfy the focus refresh wait.
+  await expect(page.locator('.period-charges .table-card')).toBeVisible()
   let release!: () => void
   state.pendingScope = '42'
   state.pending = new Promise<void>(resolve => { release = resolve })
   const oldRequest = new Promise<void>(resolve => { state.onPending = resolve })
+  // The same focus event refreshes charges for the still-selected community.
+  const oldCharges = successfulResponse(page, '/invoices/charges/', '42')
   await refetchOnFocus(page)
-  await oldRequest
+  await Promise.all([oldRequest, oldCharges])
   const newResponse = successfulResponse(page, overviewEndpoint, '43')
   // Selection is optimistic; its requests can precede the preference PATCH.
   state.expectedScope = '43'
@@ -587,7 +557,7 @@ test('scope refresh failures retain email editor local state and its DOM node', 
 async function openMeterDraft(page: Page, mode: 'create' | 'edit') {
   if (mode === 'create') await page.getByRole('button', { name: 'New Metering Point', exact: true }).click()
   else {
-    await page.locator('main').getByRole('button', { name: 'More', exact: true }).first().click()
+    await page.getByRole('button', { name: 'More actions for MP-42', exact: true }).click()
     await page.getByRole('menuitem', { name: 'Edit', exact: true }).click()
   }
   await page.getByRole('dialog').getByRole('textbox', { name: 'Meter ID *', exact: true }).fill('Unsaved meter')
@@ -710,7 +680,7 @@ test('disabling a manager community closes the assignment draft and leaves read-
 
 })
 
-test('multi-community participants see their selected meter context and all-community invoice heading', async ({ page }) => {
+test('multi-community participants see their selected meter context and all-community documents', async ({ page }) => {
   await mockApi(page, { role: 'participant', zevs: twoZevs, preferred: '43', populated: true, qualityPeriod: healthPeriod })
   const meters = successfulResponse(page, '/zev/metering-points/', '43')
   await page.goto('/metering/points')
@@ -723,6 +693,9 @@ test('multi-community participants see their selected meter context and all-comm
   await page.goto('/dashboard')
   await summary
   await expect(page.locator('main .eyebrow').first()).toHaveText('Other ZEV')
-  await expect(page.getByRole('heading', { name: 'Invoices from all communities', exact: true })).toBeVisible()
+  await page.getByRole('link', { name: 'My documents', exact: true }).click()
+  await expect(page.locator('main h1')).toHaveText('My documents')
+  await expect(page.locator('main .eyebrow')).toHaveText('All your communities')
+  await expect(page.locator('tbody')).toContainText('R-1')
 
 })

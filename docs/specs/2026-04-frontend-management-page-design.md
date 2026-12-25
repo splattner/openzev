@@ -468,9 +468,9 @@ URL edits preserve the hash). After a pathname change, `useRouteFocus`
 - it is a `REPLACE` before any user input or other navigation — a redirect while
   loading, such as a former participant's `/` → `/me/documents`.
 
-It runs in the shell after the page's own effects. Navigations run as
-transitions, so a lazy page's `h1` is present in the same commit. The `h1` is
-described by the eyebrow (`aria-describedby`), so focus also announces the
+Route focus runs after the page's own effects and waits for the mobile drawer
+to close. Navigations run as transitions, so a lazy page's `h1` is present in
+the same commit. The `h1` is described by the eyebrow (`aria-describedby`), so focus also announces the
 community and any scope note. The skip link also closes an open mobile drawer, then focuses `main`.
 `main` and the page `h1` show no outline when focused programmatically.
 
@@ -753,6 +753,8 @@ These pages define the current management-page reference set.
 
 ### Frontend
 
+- Browser CI runs mocked regressions against the production preview and
+  source fixtures against Vite dev. Seeded tests run separately.
 - Build and type checks: `npm run build`
 - Lint: `npm run lint`
 - `frontend/tests/data-table.test.ts`: zero/one-row headers, accessor sorting,
@@ -771,20 +773,19 @@ These pages define the current management-page reference set.
 - `frontend/tests/form-control-widths.test.ts` checks native sizing and Mantine exclusions.
 - Browser checks cover read-only checkbox alignment (`page-anatomy.spec.ts`),
   row selection and select-all (`metering-points.spec.ts`), and tariff import
-  targets (`import-language.spec.ts`, also run in browser CI).
+  targets (`import-language.spec.ts`).
 - `frontend/screenshots/field-geometry.spec.ts`: real-browser geometry, neutral
   border and label/helper spacing parity, native checkbox sizing, VAT and modal
   fields, calendar/autocomplete interaction above modals, keyboard focus,
   error/success/disabled states, icon insets, multiline height, and 400px layouts
   in English and German. The test-only `fixtures/field-states.tsx` mounts real
-  Mantine components with state props; it adds no product route. Run via
-  `npm run test:browser` against the development stack. Browser checks are
-  local validation; `pr-quality.yml` runs lint, tokens, unit tests and build.
+  Mantine components with state props and adds no product route. This spec
+  needs a seeded development stack and runs locally via `npm run test:browser`.
 - Locale parity: `npx vitest run tests/locale-parity.test.ts` — en/de/fr/it key-structure equality, no empty values, all leaves are strings, interpolation placeholders match
 - Dead i18n keys: `npx vitest run tests/dead-i18n-keys.test.ts` — every locale leaf is still referenced by source or tests
 - Retired scope copy: `npx vitest run tests/retired-scope-copy.test.ts` — prevents retired selection advice from returning.
 - Page primitives: `npx vitest run tests/page-primitives.test.ts` — notice roles, loading/error precedence and fallback text, initial/cached scope failures and retry, toolbar clusters, and toggle markup.
-- Browser behavior: `frontend/screenshots/page-anatomy.spec.ts`, via `npm run test:browser`, covers page states, scope transitions, retained drafts, keyboard filtering and narrow layouts. Fixtures validate scoped requests; removal scenarios explicitly allow old-scope requests during reconciliation, then require the remaining scope. Captured images are manual-review artifacts, not baseline comparisons.
+- Browser behavior: `frontend/screenshots/page-anatomy.spec.ts` covers page states, scope transitions, retained drafts, keyboard filtering and narrow layouts. Fixtures validate scoped requests; removal scenarios explicitly allow old-scope requests during reconciliation, then require the remaining scope. `page-layout.spec.ts` checks long German headers and narrow tile containers. Captures support manual review.
 - Shared pieces (UI patterns phase 2): `frontend/tests/form-modal.test.ts` (size classes, the dirty guard on X, Escape, scrim and footer Cancel, keep/discard, undone change, explicit `dirty`, `beforeunload`, router blocker), `tariff-draft-guard.test.ts` (the router-free and router halves of `useDraftGuard`), `disclosure.test.ts` and `app-tabs.test.ts` (class mapping, keyboard, refs, scrolling and observer cleanup); browser: `screenshots/app-shell.spec.ts` covers tab scrolling, template rows, bell placement and backdrop gutters. `screenshots/dialog-modality.spec.ts` asserts the guard over Mantine select and calendar controls.
 - Meter drafts: `frontend/tests/metering-draft-scope.test.ts` — dialog retention/reset, original-community cache invalidation after remount or navigation, and suppression after account/session cache resets.
 - `frontend/tests/billing-email-history.test.ts` covers scope changes, stale responses, invoice filters, empty states and delayed retries.
@@ -803,11 +804,11 @@ These pages define the current management-page reference set.
   | `billing-period-params.test.ts`, `billing-period-alignment.test.ts` | URL rejection, historical ranges and interval reconciliation |
   | `period-selector-compact.test.ts` | Named periods, accessible chevrons and exact dates |
   | `screenshots/billing-email-history.spec.ts` | Focus, navigation, retry completion and read-only access with a mocked API in CI |
-  | `screenshots/billing-presentation.spec.ts` | Four-language desktop/400px geometry, permissions, batch approval during search, Issues filtering during a PDF retry, long identities with every issue, queued lifetimes, polling and the unfinished-work deadline notice (test-driven fake timers); run locally via `test:browser` |
+  | `screenshots/billing-presentation.spec.ts` | Four-language desktop/400px geometry, permissions, batch approval during search, Issues filtering during a PDF retry, long identities with every issue, queued lifetimes, polling and the unfinished-work deadline notice (test-driven fake timers). |
 
 - Route accessibility: `npx vitest run tests/route-accessibility.test.ts` — skip link first and focusing `main` without a location change, one `main` without the top bar, no focus move on first render, query edits or a loading redirect, focus to the new `h1` after sidebar/in-page navigation, a first navigation that replaces history, Back and alias redirects, and retained focus on routed hub tabs, page-placed focus and open dialogs.
 - Document titles: `npx vitest run tests/document-title.test.ts` — page and scope format from the English templates, the scope note kept out of the title, no reset between pages. `tests/page-anatomy.test.ts` requires every routed page outside the embedded bodies and the `HomePage` dispatcher to render `PageHeader` or call `useDocumentTitle`.
-- Defaults and navigation accessibility in the browser: `frontend/screenshots/defaults-accessibility.spec.ts`, via `npm run test:browser` — skip link as the first tab stop (also from an open 400px drawer), focus and browser title after sidebar, lazy-page and Back navigation, routed Billing tabs keeping focus, 400px drawer navigation, the metering default (viewer total; participant with one, several or no meters) and the selected-community eyebrow for a multi-membership participant; the lazy-page case holds the page module until released. The shared fixture's `meterCount` sets metering points per community.
+- Defaults and navigation accessibility in the browser: `frontend/screenshots/defaults-accessibility.spec.ts` — skip link as the first tab stop (also from an open 400px drawer), focus and browser title after sidebar, lazy-page and Back navigation, routed Billing tabs keeping focus, 400px drawer navigation and focus return on Escape, the metering default (viewer total; participant with one, several or no meters) and the selected-community eyebrow for a multi-membership participant; the lazy-page case holds the page module until released. The shared fixture's `meterCount` sets metering points per community.
 - Raw readings access: `npx vitest run tests/raw-metering-table-access.test.ts` — without assignment access the table neither requests nor uses (cached) assignments, so no holder-dependent zero-consumption flag appears.
 - Retired CSS classes: `npx vitest run tests/retired-css-classes.test.ts` — classes with no rule must not survive in markup
 - Manual verification on the reference pages:

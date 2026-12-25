@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { mockApi, type ApiState } from './page-anatomy-fixtures'
+import { mockApi, refetchOnFocus, type ApiState } from './page-anatomy-fixtures'
 
 test.use({ storageState: { cookies: [], origins: [] }, locale: 'en-CH' })
 
@@ -143,12 +143,7 @@ test('removing the selected community closes gaps from the previous community', 
   // communities reconciles selection without clicking through the modal.
   state.transitionScope = '42'
   state.zevs = [{ id: '43', name: 'Second ZEV' }]
-  await page.evaluate(() => {
-    for (const value of ['hidden', 'visible']) {
-      Object.defineProperty(document, 'visibilityState', { configurable: true, value })
-      window.dispatchEvent(new Event('visibilitychange'))
-    }
-  })
+  await refetchOnFocus(page)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.locator('tbody')).toContainText('CH-GAPS-43')
   await page.getByRole('button', { name: /show gaps/ }).click()
@@ -163,21 +158,15 @@ test('a refetch that drops the selected point closes the dialog for good', async
   await page.route('**/api/v1/metering/readings/data-quality-status/**', route => dropped
     ? route.fulfill({ json: { date_from: '2026-10-01', date_to: '2026-10-31', metering_points: [] } })
     : route.fallback())
-  const refetch = () => page.evaluate(() => {
-    for (const value of ['hidden', 'visible']) {
-      Object.defineProperty(document, 'visibilityState', { configurable: true, value })
-      window.dispatchEvent(new Event('visibilitychange'))
-    }
-  })
   await page.goto('/metering/quality?period_start=2026-10-01&period_end=2026-10-31')
   await page.getByRole('button', { name: /show gaps/ }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
 
   dropped = true
-  await refetch()
+  await refetchOnFocus(page)
   await expect(page.getByRole('dialog')).toHaveCount(0)
   dropped = false
-  await refetch()
+  await refetchOnFocus(page)
   await expect(page.getByRole('button', { name: /show gaps/ })).toBeVisible()
   await expect(page.getByRole('dialog')).toHaveCount(0)
   expect(errors).toEqual([])

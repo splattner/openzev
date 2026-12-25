@@ -1028,8 +1028,9 @@ the raw value instead of being dropped.
 
 `RawMeteringTable` lists one row per day. Opening a day must not widen the
 sheet: columns size to their content, the open day's content uses
-`contain: inline-size`, and day-table headers may hyphenate or wrap. The date
-cell holds a button with `aria-expanded` (and `aria-controls` while open), the
+`contain: inline-size`, and day-table headers may hyphenate or wrap. Even at
+320px the date, both four-digit totals and the reading count fit without
+clipping. The date cell holds a button with `aria-expanded` (and `aria-controls` while open), the
 row-expansion pattern of SPEC-2026-10-ui-patterns §6.3. Days open
 independently; a new meter or period closes them and returns to page 1. Each
 total pairs a slim bar, scaled per direction to the period's largest magnitude
@@ -2303,11 +2304,10 @@ both streams stay locked until the transaction commits.
   `screenshots/metering-quality.spec.ts` exercises desktop/400px interaction,
   keyboard scrolling, paging by arrow and Tab to **Go**, held-only periods and remaining-row empty
   states with mocked APIs, and opens two two-direction days with four-digit
-  totals at 360/500/600/900/1440px (900 leaves a narrow sheet beside the
-  sidebar), requiring that neither page nor card widens, dates and values stay
-  inside their cells, the direction buttons inside the card, and IDs unique.
-  It captures screenshots for manual inspection and checks console errors; it
-  runs via `test:browser`, outside CI.
+  totals at 320/353/360/500/600/900/1440px (900 leaves a narrow sheet beside the
+  sidebar). It checks that the page and card stay within bounds, dates, totals
+  and counts fit their cells, direction buttons stay inside the card, and IDs
+  are unique. It also checks for console errors.
 - Types: `frontend/src/types/api.ts:ImportPreviewResult.missing_meter_ids: string[]` and preview `zevId` required payload in `frontend/src/lib/api/metering.ts:previewCsvImport`.
 - Wizard step 2 (CSV) shows the target ZEV beside the step number. Use four sections in this order.
   1. **File format** groups row format, delimiter, date/time format and time zone above the header checkbox.
@@ -2337,8 +2337,7 @@ both streams stay locked until the transaction commits.
   role-dependent import guidance, and imports
   navigation preserving canonical and legacy periods, query filters and hash.
   Admin, manager and viewer flows are checked at 1440px and 400px with screenshots
-  and console/error assertions. The browser spec is local validation via
-  `test:browser`; it is not run in CI.
+  and console/error assertions.
 - Locale parity: every new `pages.imports.*` leaf exists in `frontend/src/i18n/locales/{en,de,fr,it}.ts` (`selectZevForCsv`, `selectZevFirst`, `previewOutdated`, `overwriteConfirm*`, `preview.missingIdsLabel`, `preview.andMore_one`, `preview.andMore_other`, `wizard.fileSummary*`/`supportedExtensions`/`sizeLimit`/`sample*`/`xlsRejected`/`fileTooLarge`/`*Invalid` config keys, `messages.fixConfigFirst`/`importSuccessWithIssues`, `preview.copy*`/`downloadMissingIds`/`createMetersCta`, `columns.zev`/`importedBy`, `protocol.zev`/`importedBy`/`batchId`/`meter`, `delete.reviewAction`/`visibleImpact`/`readingImpactUnknown`, `delete.bulkDescriptionAll`/`bulkPeriodMessageAll`/`bulkAllMessageAll`, `sdatchNoPreview`, `history.searchFilename`/`filterSource`/`allSources`, `actions.rowActions`, `messages.importTooLarge`/`importThrottled`, `messages.previewLoadedWithIssues_one`/`_other`, `messages.deleteSuccess_one`/`_other`, `messages.deleteSuccessWithHeld_one`/`_other`, `messages.importSdatRejected`, `delete.quarantineProtected`, `protocol.outcome.*`, `protocol.counts.*`, `protocol.issueParam.*`, `protocol.delivery.*`, `protocol.issues`/`issueError`/`issueInfo`, `issues.*` per stable code) — `frontend/tests/locale-parity.test.ts` enforces it; `frontend/tests/dead-i18n-keys.test.ts` guards against orphaned keys (e.g. the retired stacked-confirm `bulkTitle`). Wizard behavior is covered by `frontend/tests/imports-wizard.test.ts` (gating, reset, overwrite confirm, file feedback, config validation including year-less timestamp formats, tab delimiter escape and `%Y-%j` acceptance, and overwrite-warning success, protocol auto-open, bulk-delete armed flow including the all-ZEV copy, history search/filter/sort, row action menu, 413/429 mapping); `FormModal` dialog semantics, Escape, top-most-only Escape for stacked dialogs, top-most-only Tab/Escape traps, Shift+Tab wrap from outside, confirmation focus trap + dialog semantics, focus restoration, and focus stability across re-renders with a fresh `onClose` are covered by `frontend/tests/form-modal.test.ts` and `frontend/tests/modal-stack.test.ts` (inner close returns focus to the outer dialog; background modal stays inert under a confirmation); `importUtils` stamp strictness and the timestamp-format rule are covered by `frontend/tests/imports-samples.test.ts`. The page composes `frontend/src/features/imports/` presentational components (`ImportWizardModal`, `ImportHistoryTable`, `ImportProtocolModal`, `BulkDeleteModal`) with shared config in `importUtils.ts`; repeated layout patterns use shared CSS (`.field-error`, `.list-filters`, `.actions-row`).
 - Build and type checks: `npm run build`
 
