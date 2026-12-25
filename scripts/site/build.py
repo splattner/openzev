@@ -26,6 +26,11 @@ LANGS = {  # code -> (switcher label, og:locale)
     "it": ("IT", "it_CH"),
     "en": ("EN", "en_GB"),
 }
+# Guide edition per page language: path, language, anchors of the two setup sections.
+GUIDE_EN = ("docs/", "en", "production-with-docker-compose", "production-on-kubernetes-helm")
+GUIDES = {
+    "de": ("docs/de/", "de", "produktivbetrieb-mit-docker-compose", "produktivbetrieb-auf-kubernetes-helm"),
+}
 ATTR_KEYS = ("meta_description", "lang_label", "flow_aria")
 PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 
@@ -55,8 +60,13 @@ def render(code: str, template: str, text: dict) -> str:
         switcher.append(
             f'          <a href="{href}" hreflang="{c}" lang="{c}"{current}>{label}</a>'
         )
+    guide, guide_lang, guide_compose, guide_helm = GUIDES.get(code, GUIDE_EN)
     values = {
         **text,
+        "guide": root + guide,
+        "guide_lang": guide_lang,
+        "guide_compose": guide_compose,
+        "guide_helm": guide_helm,
         "lang": code,
         "root": root,
         "base": BASE,
@@ -85,7 +95,7 @@ def main() -> int:
         for key in ATTR_KEYS:
             if '"' in text[key]:
                 raise SystemExit(f'{code}.json: "{key}" is used in an attribute, no double quotes')
-    generated = {"lang", "root", "base", "canonical", "og_locale", "hreflang_links", "lang_switcher"}
+    generated = {"guide", "guide_lang", "guide_compose", "guide_helm", "lang", "root", "base", "canonical", "og_locale", "hreflang_links", "lang_switcher"}
     unused = reference - (used - generated)
     if unused:
         raise SystemExit(f"keys never used by the template: {sorted(unused)}")

@@ -12,7 +12,7 @@ This file gives coding agents the minimum project-specific context needed to wor
 - `docker-compose.yml` — production-like local stack (built frontend behind nginx)
 - `deploy/docker-compose.yml` — the production stack from the published fullstack image; attached to every release (release-please bumps its default image tag, so don't edit that tag by hand)
 - `docs/specs/`, `docs/adr/` — feature specs and architecture decisions
-- `docs/user-guide/` — end-user documentation, also published at https://www.openzev.ch/docs/ (MkDocs Material, `mkdocs.yml`); preview with `pip install -r scripts/site/requirements-docs.txt && mkdocs serve`, and `mkdocs build --strict` must pass (CI checks it)
+- `docs/user-guide/` — end-user documentation, also published at https://www.openzev.ch/docs/ (MkDocs Material, `mkdocs.yml`) and in German from `docs/user-guide/de/` at https://www.openzev.ch/docs/de/ (`mkdocs.de.yml`); preview with `pip install -r scripts/site/requirements-docs.txt && mkdocs serve` (German: add `-f mkdocs.de.yml`), and `mkdocs build --strict` must pass for both (CI checks it)
 - `docs/release-notes/` — hand-written release notes for minor/major releases
 - `docs/site/` — the public landing page (German at the root, plus `fr/`, `it/`, `en/`), **generated**: edit `scripts/site/template.html` and `scripts/site/lang/*.json`, run `python scripts/site/build.py`, and commit the output (the publish workflow checks it is current)
 
@@ -133,7 +133,7 @@ After relevant changes, run what CI runs for the side you touched:
 
 ## Documentation
 
-- **User guide** (`docs/user-guide/`): update the matching chapter when a change alters what a user sees or does. Regenerate only affected screenshots. Reserve the full set for broad visual changes. Inspect each image and commit only intentional changes. Never edit generated images by hand.
+- **User guide** (`docs/user-guide/`): update the matching chapter in both editions (English and `de/`) when a change alters what a user sees or does. German headings carry no `{ #id }`: link to the heading's own slug, so links also work on GitHub. Regenerate only affected screenshots. Reserve the full set for broad visual changes. Inspect each image and commit only intentional changes. Never edit generated images by hand.
 - **Release notes** (`docs/release-notes/`): written for minor and major releases only, using the [release-notes skill](.claude/skills/release-notes/SKILL.md). Don't write them per PR, and never hand-edit `CHANGELOG.md` — release-please regenerates it on every merge.
 
 ## Git and Pull Requests
