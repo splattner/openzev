@@ -45,7 +45,9 @@ def _send_invoice_email(self, invoice_id, recipient_email, email_log_id):
     from accounts.models import AppSettings
     from .document_parties import copy_for_render
     from .models import Invoice, EmailLog, InvoicePdfStatus
-    from .pdf import InvoicePdfSupersededError, save_invoice_pdf, validate_issued_payment, _format_date_value
+    from .pdf import (
+        InvoicePdfSupersededError, pdf_status_guard, save_invoice_pdf, validate_issued_payment, _format_date_value,
+    )
     from .workflow import InvoicePaymentError, record_email_delivery
 
     try:
@@ -129,9 +131,7 @@ def _send_invoice_email(self, invoice_id, recipient_email, email_log_id):
         if skip_if_archived(recheck=True):
             return
         if not invoice.pdf_file:
-            Invoice.objects.filter(
-                pk=invoice.pk, updated_at=invoice.updated_at, status=invoice.status, pdf_file=invoice.pdf_file.name,
-            ).update(pdf_status=InvoicePdfStatus.FAILED)
+            Invoice.objects.filter(pdf_status_guard(invoice)).update(pdf_status=InvoicePdfStatus.FAILED)
         if email_log_id:
             close_attempt(exc.user_message, payment_error=exc.details)
         else:
@@ -330,15 +330,15 @@ def _render_pdfs(invoices, *, run_id=None) -> int:
 
     ``run_id`` names the ``InvoiceGenerationRun`` this render belongs to.
     """
-    from django.db.models import prefetch_related_objects
+    from django.db.models import Q, prefetch_related_objects
 
     from .models import Invoice, InvoicePdfStatus
-    from .pdf import InvoicePdfSupersededError, build_invoice_pdf_period_context, save_invoice_pdf
+    from .pdf import InvoicePdfSupersededError, build_invoice_pdf_period_context, pdf_status_guard, save_invoice_pdf
 
     def set_pdf_status(invoice, pdf_state, pdf_status) -> None:
         """Update only if no workflow change or publication overtook this render."""
         try:
-            Invoice.objects.filter(pk=invoice.pk, **pdf_state).update(pdf_status=pdf_status)
+            Invoice.objects.filter(pdf_state).update(pdf_status=pdf_status)
         except Exception:
             logger.exception(Event.PDF_STATUS_FAILED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
 
@@ -350,10 +350,7 @@ def _render_pdfs(invoices, *, run_id=None) -> int:
     failed_periods = set()
     for invoice in invoices:
         keep_alive()
-        pdf_state = {
-            "updated_at": invoice.updated_at, "pdf_file": invoice.pdf_file.name,
-            "status": invoice.status,
-        }
+        pdf_state = pdf_status_guard(invoice)
         key = (invoice.zev_id, invoice.period_start, invoice.period_end)
         if key in failed_periods:
             failed += 1
@@ -379,7 +376,7 @@ def _render_pdfs(invoices, *, run_id=None) -> int:
             raise
         except (InvoicePdfSupersededError, Invoice.DoesNotExist):
             set_pdf_status(
-                invoice, {**pdf_state, "pdf_status": InvoicePdfStatus.PENDING}, InvoicePdfStatus.NONE,
+                invoice, pdf_state & Q(pdf_status=InvoicePdfStatus.PENDING), InvoicePdfStatus.NONE,
             )
             logger.debug(Event.PDF_SUPERSEDED, extra={"invoice_id": invoice.pk, "zev_id": invoice.zev_id})
         except Exception as exc:

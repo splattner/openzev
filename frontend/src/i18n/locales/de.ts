@@ -2164,6 +2164,7 @@ export const de = {
                     magic_link_requested: 'Rechnungslink angefordert',
                     magic_link_consumed: 'Anmeldung mit Rechnungslink',
                     viewed: 'Rechnung über Link angesehen',
+                    legacy_retired: 'Ältere Rechnungslinks beim Update deaktiviert',
                     revoked: 'Rechnungslink widerrufen',
                 },
                 inbox: {
@@ -4722,7 +4723,7 @@ export const de = {
                 revoke: 'Link widerrufen',
                 revokeTitle: 'Diesen Zugangslink widerrufen?',
                 revokeWarning:
-                    'Der QR-Code auf der bereits versandten Rechnung funktioniert endgültig nicht mehr. Beim nächsten Erstellen dieses PDFs entsteht ein neuer Code — nachgedruckte Rechnungen stimmen dann nicht mehr mit den bereits verschickten überein.',
+                    'Der Teilnehmer-QR-Code wird auf allen bisherigen Kopien dauerhaft ungültig. Für einen neuen Code erstellen Sie das PDF vor dem erneuten Versand der Rechnung neu.',
             },
         },
         guest: {

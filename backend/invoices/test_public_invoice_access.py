@@ -28,7 +28,7 @@ from inbox.producers import deliver_invoice_document
 from metering.models import MeterReading, ReadingDirection
 from testing.helpers import authenticate, make_user
 from testing.public_links import malformed_credentials, malformed_link_bodies, wrong_secret
-from zev.models import MeteringPoint, MeteringPointAssignment
+from zev.models import MeteringPoint, MeteringPointAssignment, ZevAccessGrant, ZevAccessRole
 
 from . import access_tokens
 from .models import InvoiceItem, InvoiceStatus
@@ -109,7 +109,7 @@ class PublicInvoiceAccessTests(PublicInvoiceTestCase):
         self.assertEqual(resp.status_code, 404)
 
     def test_revoked_token_is_404(self):
-        access_tokens.revoke(self.token)
+        access_tokens.revoke_active_for_invoice(self.invoice)
         self.assertEqual(self._get().status_code, 404)
 
     def test_zev_not_opted_in_is_404(self):
@@ -369,7 +369,7 @@ class InvoiceAccessTokenTests(PublicInvoiceTestCase):
         self.assertEqual(again.secret, self.secret, "the link must be reprintable")
 
     def test_revoke_then_mint_produces_a_new_token(self):
-        access_tokens.revoke(self.token)
+        access_tokens.revoke_active_for_invoice(self.invoice)
 
         fresh = access_tokens.get_or_create_for_invoice(self.invoice)
 
@@ -421,6 +421,20 @@ class PublicInvoiceAuditTests(PublicInvoiceTestCase):
         self._get(secret=wrong_secret(self.secret))
 
         self.assertEqual(self._events().count(), 0)
+
+    def test_failed_view_audit_rolls_back_visit_stamp(self):
+        from unittest.mock import patch
+
+        with (
+            patch("invoices.views_public.record_audit_event", side_effect=RuntimeError("audit failed")),
+            self.assertRaisesMessage(RuntimeError, "audit failed"),
+        ):
+            self._get()
+
+        self.token.refresh_from_db()
+        self.assertIsNone(self.token.last_used_at)
+        self.assertEqual(self._get().status_code, 200)
+        self.assertEqual(self._events().count(), 1)
 
 
 class InvoiceAccessQrTests(PublicInvoiceTestCase):
@@ -578,6 +592,18 @@ class MagicLinkTests(PublicInvoiceTestCase):
             with self.subTest(prefix=prefix):
                 self.assertEqual(self._request(prefix=prefix, secret=secret).status_code, 202)
                 self.assertEqual(self._request(prefix=prefix, ip="192.0.2.2").status_code, 429)
+
+    def test_a_revoked_copy_cannot_request_a_sign_in_link(self):
+        from django.core import mail
+
+        from accounts.models import MagicLinkToken
+
+        access_tokens.revoke_active_for_invoice(self.invoice)
+        access_tokens.get_or_create_for_invoice(self.invoice)
+
+        self.assertEqual(self._request().status_code, 202)
+        self.assertFalse(MagicLinkToken.objects.exists())
+        self.assertFalse(mail.outbox)
 
     def test_a_participant_without_an_address_is_still_202(self):
         from django.core import mail
@@ -957,6 +983,11 @@ class PublicInvoiceChartsTests(PublicInvoiceTestCase):
     def test_a_bad_link_gets_nothing(self):
         self.assertEqual(self._charts(secret=wrong_secret(self.secret)).status_code, 404)
 
+    def test_revoked_copy_cannot_read_cached_charts(self):
+        self.assertEqual(self._charts().status_code, 200)
+        access_tokens.revoke_active_for_invoice(self.invoice)
+        self.assertEqual(self._charts().status_code, 404)
+
     def test_zev_not_opted_in_gets_nothing(self):
         self.zev.participant_invoice_access = False
         self.zev.save()
@@ -1062,12 +1093,21 @@ class RevokeAccessLinkTests(PublicInvoiceTestCase):
 
         self.assertIsNone(resp.data["access_link"])
 
+    def test_only_a_successful_response_loads_invoice_items_once(self):
+        self.client.force_authenticate(self.owner)
+        for expected_status, reads in ((200, 1), (404, 0)):
+            with CaptureQueriesContext(connection) as queries:
+                response = self._post_revoke()
+            self.assertEqual(response.status_code, expected_status)
+            self.assertEqual(sum('FROM "invoices_invoiceitem"' in q["sql"] for q in queries), reads)
+
     def test_a_second_revoke_is_404_rather_than_a_silent_no_op(self):
         """Nothing was revoked, so the operator must not be told it was."""
         self.client.force_authenticate(self.owner)
         self._post_revoke()
 
         self.assertEqual(self._post_revoke().status_code, 404)
+        self.assertEqual(AuditEvent.objects.filter(action_type="invoice_link.revoked").count(), 1)
 
     def test_revoking_touches_no_other_invoice(self):
         other = make_invoice(self.zev, self.participant, InvoiceStatus.SENT)
@@ -1079,14 +1119,87 @@ class RevokeAccessLinkTests(PublicInvoiceTestCase):
         other_token.refresh_from_db()
         self.assertIsNone(other_token.revoked_at)
 
-    def test_the_next_render_mints_a_fresh_link(self):
-        """Revoking invalidates the paper already out there, not the feature."""
+    def test_revoking_while_opted_out_survives_reenabling_access(self):
+        self.zev.participant_invoice_access = False
+        self.zev.save()
         self.client.force_authenticate(self.owner)
-        self._post_revoke()
+        self.assertEqual(self._post_revoke().status_code, 200)
+
+        self.zev.participant_invoice_access = True
+        self.zev.save()
+        self.assertEqual(self._get().status_code, 404)
+
+    def test_late_render_cannot_overwrite_the_reissued_qr(self):
+        from unittest.mock import patch
+
+        from .models import Invoice
+        from .pdf import save_invoice_pdf
+
+        self.client.force_authenticate(self.owner)
+        rendered = []
+
+        def render(invoice, **kwargs):
+            link = access_tokens.get_or_create_for_invoice(invoice)
+            rendered.append(link)
+            if len(rendered) == 1:
+                # A new render finishes while the first is still converting
+                # the old QR into PDF bytes.
+                self.assertEqual(self._post_revoke().status_code, 200)
+                save_invoice_pdf(Invoice.objects.get(pk=invoice.pk))
+            return b"%PDF-1.7 " + link.prefix.encode()
+
+        with patch("invoices.pdf.generate_pdf", side_effect=render):
+            save_invoice_pdf(self.invoice)
+
+        self.invoice.refresh_from_db()
+        current = self.invoice.access_tokens.get(revoked_at__isnull=True)
+        self.assertEqual(rendered, [self.token, current, current])
+        self.assertEqual(self.invoice.pdf_file.read(), b"%PDF-1.7 " + current.prefix.encode())
+        self.assertEqual(self._get().status_code, 404)
+
+    def test_the_next_render_mints_a_fresh_link(self):
+        from .pdf import _build_template_context
+
+        self.client.force_authenticate(self.owner)
+        self.assertEqual(self._post_revoke().status_code, 200)
+
+        rendered = _build_template_context(self.invoice)
+
+        fresh = self.invoice.access_tokens.get(revoked_at__isnull=True)
+        self.assertEqual(rendered["access_qr_svg"], access_tokens.qr_svg(fresh))
+        self.assertNotEqual(fresh.prefix, self.token.prefix)
+        self.assertEqual(self._get(fresh.prefix, fresh.secret).status_code, 200)
+        self.assertEqual(self._get().status_code, 404)
+
+    def test_revocation_preserves_the_stored_pdf_and_participant_inbox_copy(self):
+        from django.core.files.base import ContentFile
+
+        from inbox.producers import deliver_invoice_document
+
+        participant_user = make_user("invoice_recipient")
+        self.participant.user = participant_user
+        self.participant.save(update_fields=["user"])
+        delivered = b"%PDF-1.7 sent\n"
+        current = b"%PDF-1.7 current\n"
+        document, _ = deliver_invoice_document(self.invoice, delivered)
+        self.invoice.pdf_file.save("current.pdf", ContentFile(current))
+        self.assertEqual(b"".join(self._get(url=PUBLIC_PDF_URL).streaming_content), delivered)
+
+        manager = APIClient()
+        manager.force_authenticate(self.owner)
+        self.assertEqual(manager.post(REVOKE_URL.format(pk=self.invoice.pk)).status_code, 200)
+        self.assertEqual(self._get(url=PUBLIC_PDF_URL).status_code, 404)
+        stored = manager.get(f"/api/v1/invoices/invoices/{self.invoice.pk}/pdf/")
+        self.assertEqual(b"".join(stored.streaming_content), current)
+        recipient = APIClient()
+        recipient.force_authenticate(participant_user)
+        inbox = recipient.get(f"/api/v1/inbox/documents/{document.pk}/file/")
+        self.assertEqual(b"".join(inbox.streaming_content), delivered)
 
         fresh = access_tokens.get_or_create_for_invoice(self.invoice)
-
-        self.assertNotEqual(fresh.prefix, self.token.prefix)
+        replacement = self._get(fresh.prefix, fresh.secret, url=PUBLIC_PDF_URL)
+        self.assertEqual(b"".join(replacement.streaming_content), delivered)
+        self.assertEqual(self._get(url=PUBLIC_PDF_URL).status_code, 404)
 
     def test_revoking_records_an_audit_event_naming_the_token(self):
         self.client.force_authenticate(self.owner)
@@ -1095,13 +1208,42 @@ class RevokeAccessLinkTests(PublicInvoiceTestCase):
 
         event = AuditEvent.objects.get(action_type="invoice_link.revoked")
         self.assertEqual(event.target_id, str(self.invoice.pk))
-        self.assertEqual(event.metadata_json["token_prefix"], self.token.prefix)
+        self.assertEqual(event.actor_user, self.owner)
+        self.assertEqual(event.zev, self.zev)
+        self.assertEqual(event.metadata_json, {"token_prefix": self.token.prefix})
+        self.assertNotIn(self.secret, event.summary)
+
+    def test_failed_audit_rolls_back_revocation(self):
+        from unittest.mock import patch
+
+        self.client.force_authenticate(self.owner)
+        with (
+            patch("invoices.views.record_audit_event", side_effect=RuntimeError("audit failed")),
+            self.assertRaisesMessage(RuntimeError, "audit failed"),
+        ):
+            self._post_revoke()
+
+        self.assertEqual(self._get().status_code, 200)
+        self.assertFalse(AuditEvent.objects.filter(action_type="invoice_link.revoked").exists())
+
+    def test_a_viewer_cannot_revoke(self):
+        viewer = make_user("revoke_viewer")
+        ZevAccessGrant.objects.create(zev=self.zev, user=viewer, role=ZevAccessRole.VIEWER)
+        self.client.force_authenticate(viewer)
+
+        self.assertEqual(self._post_revoke().status_code, 403)
+        self.assertEqual(self._get().status_code, 200)
+        self.assertFalse(AuditEvent.objects.filter(action_type="invoice_link.revoked").exists())
 
     def test_a_participant_cannot_revoke(self):
         participant_user = make_user("revoke_participant", UserRole.USER)
+        self.participant.user = participant_user
+        self.participant.save(update_fields=["user"])
         self.client.force_authenticate(participant_user)
 
         self.assertEqual(self._post_revoke().status_code, 403)
+        self.assertEqual(self._get().status_code, 200)
+        self.assertFalse(AuditEvent.objects.filter(action_type="invoice_link.revoked").exists())
 
     def test_another_owner_cannot_revoke(self):
         stranger = make_user("revoke_stranger", UserRole.USER)

@@ -404,6 +404,14 @@ non sia archiviata. Alla prima consegna il PDF salvato può così comparire in *
 e il partecipante può ricevere una notifica. Il controllo non invia mai una seconda e-mail con la
 fattura.
 
+**Link stampati sulle fatture.** Prima di `invoices.0040`, blocchi le nuove richieste, sospenda
+le attività pianificate e attenda la conclusione dei processi di fatturazione. Arresti poi i vecchi
+processi web e i worker. Un vecchio worker potrebbe sostituire un nuovo PDF con una copia che
+contiene un codice revocato. L’aggiornamento può disattivare anche i codici sulle ristampe.
+Annullare la migrazione non li riattiva. Cerchi `invoice_link.legacy_retired` nel
+[registro di audit](14-admin-console.md#registro-di-audit) per individuare le fatture per cui
+potrebbe servire un [nuovo PDF](09-invoice-management.md#revoca-di-un-link).
+
 > **Aggiornamento della provenienza delle credenziali.** Se l’aggiornamento include
 > `accounts.0028`/`0029`, segua la [procedura di
 > manutenzione](../../credential-provenance-upgrade.md) al posto dei normali comandi di riavvio

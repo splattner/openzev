@@ -161,22 +161,28 @@ def public_invoice(request, prefix):
         return error
 
     invoice = token.invoice
-    if access_tokens.note_use(token):
-        record_audit_event(
-            action_type="invoice_link.viewed",
-            action_category=AuditActionCategory.INVOICE,
-            status=AuditEventStatus.SUCCESS,
-            source=AuditEventSource.INVOICE_LINK,
-            request=request,
-            zev=invoice.zev,
-            target_type="invoices.Invoice",
-            target_id=str(invoice.pk),
-            target_display=invoice.invoice_number,
-            summary=f"Invoice {invoice.invoice_number} opened from its printed link.",
-            metadata={"token_prefix": token.prefix},
-        )
+    # Preparing the response can open a stored file. Keep it outside the token lock.
+    data = _serialize(invoice)
+    with transaction.atomic():
+        viewed = access_tokens.note_use(token)
+        if viewed is None:
+            return _not_found()
+        if viewed:
+            record_audit_event(
+                action_type="invoice_link.viewed",
+                action_category=AuditActionCategory.INVOICE,
+                status=AuditEventStatus.SUCCESS,
+                source=AuditEventSource.INVOICE_LINK,
+                request=request,
+                zev=invoice.zev,
+                target_type="invoices.Invoice",
+                target_id=str(invoice.pk),
+                target_display=invoice.invoice_number,
+                summary=f"Invoice {invoice.invoice_number} opened from its printed link.",
+                metadata={"token_prefix": token.prefix},
+            )
 
-    return Response(_serialize(invoice))
+    return Response(data)
 
 
 @api_view(["GET"])

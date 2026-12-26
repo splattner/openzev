@@ -688,24 +688,27 @@ Karte **Zugangslink für Teilnehmer**.
 
 - **Gedruckt seit** zeigt, wann openZEV den Link erstellt hat.
 - **Zuletzt geöffnet** zeigt den letzten protokollierten Aufruf oder **Nie geöffnet**. openZEV
-  protokolliert höchstens einen Aufruf pro Stunde beim Öffnen der Rechnungsdetails. Das alleinige
-  Öffnen eines Diagramms oder PDFs zählt nicht.
-- **Link widerrufen** deaktiviert diesen Link, auch wenn die Gemeinschaft den Teilnehmer-Zugang
-  später wieder einschaltet.
+  protokolliert höchstens einen Aufruf pro Stunde, auch wenn Sie den Link selbst öffnen.
+  Das alleinige Öffnen eines Diagramms oder PDFs zählt nicht.
+- **Link widerrufen** deaktiviert den Teilnehmer-QR-Code auf allen Kopien dieser Rechnung,
+  auch wenn die Gemeinschaft den Teilnehmer-Zugang später wieder einschaltet.
 
 ### Link widerrufen
 
 Der Link läuft nicht automatisch ab. Wählen Sie **Link widerrufen**, wenn die Rechnung an die
-falsche Adresse ging, eine Kopie verloren ging oder der Link in einem geteilten Log erschien. Der
-QR-Code auf jeder Kopie mit diesem Link funktioniert dann nicht mehr. Andere Rechnungen behalten
-ihre Links. openZEV protokolliert den Widerruf im Audit-Log.
+falsche Adresse ging, eine Kopie verloren ging oder der Link in einem geteilten Log erschien.
+Andere Rechnungen behalten ihre Links. openZEV protokolliert den Widerruf im
+[Audit-Log](14-admin-console.md#audit-logs). Sie können das gespeicherte PDF weiterhin
+herunterladen. Der Teilnehmer kann die zugestellte Kopie nach der Anmeldung unter
+**Meine Dokumente** öffnen.
 
 Prüfen Sie nach der
 [Wiederherstellung einer Gemeinschaft](18-backups.md#was-sie-sonst-noch-wissen-sollten) die Links,
 die zum Sicherungszeitpunkt aktiv waren. Widerrufen Sie gefährdete Links erneut.
 
-Benötigt der Teilnehmer einen Ersatz, generieren Sie das PDF bei aktiviertem Teilnehmer-Zugang neu.
-Prüfen Sie, dass es einen neuen Code trägt, bevor Sie es versenden.
+Beim erneuten Versand des gespeicherten PDFs senden Sie den alten Code mit. Soll der Teilnehmer
+weiter Zugang haben, erstellen Sie das PDF bei aktiviertem Teilnehmer-Zugang neu und senden
+Sie die neue Kopie.
 
 ## Rechnungen per E-Mail versenden
 

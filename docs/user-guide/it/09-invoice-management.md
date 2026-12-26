@@ -719,24 +719,26 @@ scheda **Link di accesso per i partecipanti**.
 
 - **Stampato dal** indica quando openZEV ha creato il link.
 - **Ultima apertura** indica la data dell’ultima visita registrata oppure **Mai aperto**. openZEV
-  registra al massimo una visita all’ora quando qualcuno apre il dettaglio della fattura.
+  registra al massimo una visita all’ora. Anche l’apertura del link da parte sua conta come visita.
   L’apertura del solo grafico o PDF non conta come visita.
-- **Revoca il link** disattiva definitivamente il link, anche se la comunità riattiva in seguito
-  l’accesso per i partecipanti.
+- **Revoca il link** disattiva il codice QR del partecipante su tutte le copie stampate di questa
+  fattura, anche se la comunità riattiva in seguito l’accesso per i partecipanti.
 
 ### Revoca di un link
 
 Il link non scade. Scelga **Revoca il link** se la fattura è stata recapitata all’indirizzo
-sbagliato, se una copia è andata persa o se il link è finito in un registro condiviso. Il codice
-QR smette di funzionare su tutte le copie che usano quel link. I link delle altre fatture restano
-validi. openZEV annota la revoca nel registro di audit.
+sbagliato, se una copia è andata persa o se il link è finito in un registro condiviso.
+I link delle altre fatture restano validi. openZEV annota la revoca nel
+[registro di audit](14-admin-console.md#registro-di-audit). Il PDF salvato resta disponibile per
+il download. Dopo aver effettuato l’accesso, il partecipante può ancora aprire la copia ricevuta
+in **I miei documenti**.
 
 Dopo il [ripristino di una comunità](18-backups.md#altre-informazioni-utili), controlli i link
 attivi al momento del backup. Revochi nuovamente quelli a cui potrebbero aver avuto accesso
 persone non autorizzate.
 
-Se il partecipante ha bisogno di un nuovo link, abiliti l’accesso per i partecipanti e rigeneri il
-PDF. Prima di inviarlo verifichi che contenga un nuovo codice.
+Se invia di nuovo il PDF salvato, la copia contiene il vecchio codice. Se il partecipante deve
+mantenere l’accesso, rigeneri il PDF con l’accesso per i partecipanti attivo e invii la nuova copia.
 
 ## Invio delle fatture per e-mail
 

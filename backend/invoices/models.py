@@ -1369,6 +1369,12 @@ class InvoiceAccessToken(models.Model):
 
     class Meta:
         ordering = ["-created_at", "id"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["invoice"], condition=models.Q(revoked_at__isnull=True),
+                name="one_unrevoked_access_token_per_invoice",
+            ),
+        ]
 
     def __str__(self):
         return f"{self.prefix} ({self.invoice.invoice_number})"

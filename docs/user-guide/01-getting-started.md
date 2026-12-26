@@ -397,6 +397,13 @@ ago, openZEV marks the approved invoice as sent unless the participant is
 archived. On first delivery this can add the stored PDF to the participant's
 inbox and notify them. The check never emails the invoice again.
 
+**Printed invoice links.** Before `invoices.0040`, pause traffic and scheduled
+jobs, let invoice jobs finish and stop the old web and worker processes.
+An old worker could overwrite a new PDF with a revoked code.
+The upgrade can disable codes even on reprints. A rollback leaves them disabled.
+Search the [audit log](14-admin-console.md#audit-logs) for `invoice_link.legacy_retired`
+to find invoices that may need [replacement PDFs](09-invoice-management.md#revoking-a-link).
+
 > **Credential-provenance upgrade:** when upgrading across `accounts.0028`/`0029`,
 > use the [maintenance rollout](../credential-provenance-upgrade.md) instead of
 > the ordinary restart commands below. Old and new authentication workers must not overlap.

@@ -701,6 +701,7 @@ coverage runs against PostgreSQL only (§13, `test_workflow.py`).
 | Method | URL | Permission | Description |
 |---|---|---|---|
 | `POST` | `/invoices/{id}/generate-pdf/` | `HasZevAccess` | Returns `{pdf_url}` on success, `400` for a payment slip error, `409` if superseded twice, `404` if deleted mid-render, `500` for other rendering or storage failures (§8.1) |
+| `POST` | `/invoices/{id}/revoke-access/` | `IsAuthenticated`, `HasZevAccess` | [Revoke all printed links](2026-09-participant-invoice-access.md#56-revoking-a-printed-link) and return the invoice with `access_link: null`, or `404` if none was active. |
 | `POST` | `/invoices/{id}/send-email/` | `HasZevAccess` | Queue email to participant (optional `email` override); returns `{detail}`; `409` `{code: "email_in_progress", detail}` while an earlier attempt is at the mail server (§7.2); `400` (audited `DENIED` `invoice.send_email`) unless the invoice is `approved` or `sent` |
 | `POST` | `/invoices/{id}/retry-email/{email_log_id}/` | `HasZevAccess` | Queue the latest attempt again at its original address if it failed (§7.3). Returns `409` for `email_in_progress` or `email_attempt_outdated` |
 | `POST` | `/invoices/approve-all/` | `HasZevAccess` | Approves eligible drafts for `zev_id`, `period_start`, `period_end`. Returns `approved` (count) and, only for payment failures, `blocked: [{invoice_number, reason, code, …}]` (§8.4). Concurrent changes or deletions are skipped. The period page shows the approved count and localized reasons for blocked drafts together. Audit event `invoice.approve_all` records both counts. |
@@ -1201,6 +1202,7 @@ emptiness renders only after a successful list result.
 | Correct an invoice (credit note) | Yes | Yes | No (HTTP 404) | No |
 | Read credit notes | Yes | Yes | Yes | Own only |
 | Generate PDF / send email / retry email | Yes | Yes | No | No |
+| Revoke participant invoice link | Yes | Yes, including disabled ZEVs | No | No |
 | Delete | Any status without payments or credit notes | Never-approved draft/cancelled without payments or credit notes, enabled ZEV | No | No |
 | PDF template read/write | Yes | No (HTTP 403) | No | No |
 | Contract PDF template read/write | Yes | No (HTTP 403) | No | No |
@@ -1428,8 +1430,11 @@ The `participant_magic_link`, `zev_access_invitation`, `zev_access_granted` and 
    Storage may add a collision suffix. This lets the [participant ZIP](2026-12-participant-data-export.md)
    distinguish a local render from an imported or legacy original.
    Download names still use invoice numbers.
-   `save_invoice_pdf()` publishes only while the row's status and
-   `issuer`/`recipient` copies still match the render, updating `pdf_file`,
+   `save_invoice_pdf()` publishes only while the row's status, previous
+   file name and `issuer`/`recipient` copies still match the render.
+   This prevents a slow render with a revoked QR from replacing a newly
+   issued PDF. Publication and status updates treat null and empty file
+   names as the same absent file. A successful publication updates `pdf_file`,
    `pdf_status = ready`, and `updated_at` together. Other rendered data is
    outside this guard. Rejected output is deleted and retried once; another
    conflict raises `InvoicePdfSupersededError` (`409` from `generate-pdf`).
@@ -2027,7 +2032,7 @@ visibility, restored access, and strict selection with a second membership.
 |---|---|---|
 | `test_document_parties.py` | `CopyContentTests`, `FreezeTests`, `BatchApprovalTests`, `BackfillMigrationTests` (10) | §3.1a: copy content (owner row or ZEV name), a draft follows today's data and stores it, approval freezes it (PDF context and QR bill unchanged after the owner, IBAN and participant move), a missing copy is filled once, a render racing an approval keeps the approved copy, live fields still reachable, `approve-all` writes it, the migration backfill |
 | `test_payment_reference.py` | Structured payment references | Draft warnings, allocation, validation, creditor changes, legacy invoices, QR payloads and slip-only references in both layouts and all four languages, nonpositive amounts, mixed approval, readiness, delivery and API fields |
-| `test_pdf_approval.py` | Function-based regressions | §3.1a/§8.1: approval invalidation, frozen PDF/QR values, email attachment selection, rollback, missing-PDF/manual-send lifecycle, concurrent publication/failure handling, clearing superseded pending renders, and batch query budget; real PostgreSQL row-lock coverage |
+| `test_pdf_approval.py` | Function-based regressions | §3.1a/§8.1: approval invalidation, frozen PDF/QR values, email attachment selection, rollback, missing-PDF/manual-send lifecycle, first batch render and failure status, concurrent publication/failure handling, clearing superseded pending renders, and batch query budget; real PostgreSQL row-lock coverage |
 | `test_invoice_list_filter.py` | `InvoiceStatusFilterTests`, `InvoiceStatusFilterScopingTests` | §5.1 list filters, including repeated and comma-separated statuses, whitespace, empty values, validation, pagination, and role and `zev_id` scoping for both `status` and `invoice_id` |
 | `test_invoice_list_filter.py` | `InvoiceParticipantAndPeriodFilterTests` | §5.1: `?participant_id=` narrows to that participant and composes with `?status=`, cannot widen an owner's scope, malformed UUID → 400; `?period_from=`/`?period_to=` narrow by period overlap (either alone, both together), malformed date → 400 |
 | `test_participant_invoice_visibility.py` | `ParticipantInvoiceVisibilityTests`, `ParticipantAnnualStatementSentOnlyTests` | §6.1 (#861): participant list shows only sent/paid/cancelled-after-sending invoices, owner list unnarrowed, unsent invoices 404 on detail and `/pdf`, a `sent`/`paid` row without `sent_at` stays visible; `sent_only=True` leaves unsent invoices out of the annual statement, default keeps every issued invoice (approved and sent, not the draft), participant download passes `sent_only=True` and owner download `False` |
@@ -2069,6 +2074,9 @@ visibility, restored access, and strict selection with a second membership.
 | `test_template_admin.py` | `TemplateAdminPermissionTests` (10), `EmailTemplateAdminTests` (4), `TemplateFieldCatalogEndpointTests` (5), plus PDF admin/preview/override/download coverage | §5.7/§7.4: declarative permissions and mutation audits; admin email reads, owner invoice-email read only, with `?language=` selecting the shipped default; participant/unauthenticated read denials (`403`/`401`, no audit event); participant mutation denials (`403`, recorded as `DENIED`); CRUD validation; `fields` on single-template GET responses, and reduced PATCH/DELETE responses |
 | `test_public_invoice_access.py` | `MagicLinkTemplateTests` | §7.4: language-specific shipped magic-link defaults, one global override for every language, and invalid-placeholder fallback |
 | `test_public_invoice_access.py` | `InvoiceAccessTokenTests`, `PublicInvoiceAccessTests`, `MagicLinkTests` | [Public invoice access](2026-09-participant-invoice-access.md#5-api-contracts) credential validation, uniform errors and request limits |
+| `test_public_invoice_access.py` | `RevokeAccessLinkTests` (15) | §5.4 permissions, invoice scope, opt-out, fresh QR codes, concurrent publication, stored and delivered PDF access, repeat requests and audit rollback |
+| `test_access_token_migration.py` | `LegacyInvoiceLinkTests` (8) | §5.4 batched cleanup, replay, scoped audit, log privacy, partial uniqueness and legacy revocation |
+| `test_access_token_race.py` | 12 PostgreSQL tests | §5.4 concurrent mints, revocations during response preparation and visit recording, credit notes, restore, anonymisation, grant removal and demotion |
 | `test_public_invoice_access.py` | `PublicInvoicePdfTests` | Public PDF availability and fallback, no rendering, invalid secret refusal and sanitized filenames on public and authenticated downloads |
 | `../zev/test_onboarding.py` | `OnboardingTokenServiceTests`, `SendOnboardingLinkServiceTests` | §7.4: participant-onboarding token/link generation and the send service contract |
 | `test_pdfa.py` | `RenderPdfVariantTests`, `InvoicePdfaTests` | §8.1: `render_pdf` emits PDF/A-3b (XMP `pdfaid` + OutputIntent); generated invoice PDFs are PDF/A |

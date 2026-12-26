@@ -445,6 +445,15 @@ Löschung wieder her. Der Audit-Verlauf bleibt erhalten, und die Daten anderer G
 unangetastet. Lesen Sie zuerst, [wie Konten behandelt werden](#wie-konten-behandelt-werden), wenn
 die Gemeinschaft einen Rechnungssteller oder eine Vertretung hat.
 
+Wenn die Sicherung vor `invoices.0040` erstellt wurde, verwenden Sie eine separate
+Installation der ursprünglichen Version. Wenn Sie die gemeinsame Datenbank zurücksetzen,
+können gedruckte Links anderer Gemeinschaften ungültig werden. Klären Sie in der
+Vorschau fehlende oder mehrdeutige Kontozuordnungen und ergänzen Sie fehlende
+Preisquellen mit den ursprünglichen IDs. Stellen Sie die Gemeinschaft wieder her,
+aktualisieren Sie die Installation und sichern Sie die Gemeinschaft erneut.
+Prüfen Sie die Zuordnungen auch auf dem Zielsystem, damit Teilnehmer den Zugang
+zu **Meine Dokumente** behalten.
+
 Die Wiederherstellung leert den SDAT-Eingang dieser Gemeinschaft und widerruft ihre SDAT-Mandate.
 Andere Gemeinschaften behalten ihren Eingang und ihre Mandate. Bitten Sie den Betreiber, die
 Mandate zu erneuern und alle Lieferungen erneut anzufordern, deren Messwerte nach der
@@ -548,6 +557,7 @@ die *Ihre Bestätigung erfordern*. `--from` kann auch eine `s3://`-Adresse sein,
 | Meldung enthält | Bedeutung | Was zu tun ist |
 |---|---|---|
 | *does not contain that community* | Die Sicherung enthält andere Gemeinschaften | Wählen Sie eine andere Sicherung |
+| *predates invoice link cleanup* | Eine erneute Bereinigung kann gedruckte Links anderer Gemeinschaften deaktivieren | [Aktualisieren Sie die Sicherung separat](#eine-gemeinschaft-wiederherstellen) und prüfen Sie vor der erneuten Sicherung die Zuordnungen. |
 | *would delete or roll back N issued record(s)* | Versandte oder bezahlte Rechnungen, ausgestellte Verträge oder zugestellte Dokumente gingen verloren | Lesen Sie die Liste in der Prüfung; fahren Sie nur fort, wenn Sie das wirklich möchten |
 | *cannot be overridden* | Siehe Schritt 2 oben | Beheben Sie das Problem und prüfen Sie erneut |
 | *safety backup failed* | Die Sicherheitssicherung konnte nicht geschrieben werden | Korrigieren Sie das Ziel (**Testen** unter Ziele); es wurde nichts wiederhergestellt |
