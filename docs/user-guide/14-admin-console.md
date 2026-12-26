@@ -675,7 +675,7 @@ The backend and frontend both read the same feature flag state.
 | Flag name | Default | Purpose |
 | --- | --- | --- |
 | `zev_self_registration_enabled` | `true` | Allows self-registration (setting up one's own ZEV) from the login page |
-| `feasibility_calculator_enabled` | `false` | Shows the [feasibility calculator](13-feasibility-calculator.md) to admins and managers |
+| `feasibility_calculator_enabled` | `false` | Shows the [feasibility calculator](13-feasibility-calculator.md) to admins, managers and viewers |
 | `participant_geocoding_enabled` | `false` | Looks up building outlines on OpenStreetMap for the [participants map](03-participant-management.md#map); sends building addresses to the public Nominatim service |
 | `supplementary_energy_data_enabled` | `true` once `INTEGRATION_ENCRYPTION_KEYS` is set, otherwise `false` | Lets participants with a PV system behind their meter connect their [own energy data](20-energy-data.md) (Solar Manager, push or file) for statistics, never for billing; Solar Manager sources call the vendor's cloud and need `INTEGRATION_ENCRYPTION_KEYS`. Switching it off here stays off, whatever the key |
 | `price_feed_enabled` | `false` | Lets members of every enabled community issue read-only [price feed tokens](23-price-feed.md) for one community. Switching it off blocks creation and use. Existing tokens remain visible and revocable. |

@@ -10,13 +10,11 @@ RCP.
 
 - Disponibile nella barra laterale di **amministratori**, **gestori** e **utenti con accesso in
   lettura**.
-- Apra **Fattibilità** nella barra laterale. Il calcolatore funziona anche senza un RCP esistente.
+- Apra **Fattibilità** nella barra laterale. Può inserire uno scenario senza caricare i dati
+  di un RCP esistente.
 - La funzione è **disattivata per impostazione predefinita**. Se la voce non compare, un
   amministratore può attivarla in **Piattaforma → Impostazioni → Funzioni**
   (`feasibility_calculator_enabled`).
-
-Se la verifica della disponibilità non riesce, scelga **Riprova**. Se invece compare un messaggio
-che indica che la funzione è disattivata, il calcolatore non è disponibile in questa istanza.
 
 ## Scenario di riferimento
 
@@ -27,22 +25,18 @@ attuale netto (VAN) si basa sul confronto tra il RCPv e questo scenario.
 
 ## Inserimento dello scenario
 
-Sugli schermi grandi i campi da compilare si trovano a sinistra dei risultati. Sugli schermi
-stretti i risultati compaiono sotto i campi. Inserisca i dati nelle tre sezioni seguenti. I
-risultati si aggiornano man mano che digita.
-
 ### Impianto ed energia
-
-In alto può scegliere tra **Aggregato** e **Partecipanti**.
 
 - **Aggregato** — un totale per tutta la comunità:
   - **Produzione fotovoltaica annua** — inserisca direttamente i kWh oppure scelga **da kWp** e
     indichi la potenza installata e la resa specifica (in Svizzera circa 850–1050 kWh/kWp/anno, a
     seconda dell’orientamento e dell’ubicazione).
   - **Consumo annuo** — il totale di tutti i partecipanti.
-- **Partecipanti** — aggiunga una riga con il nome per ogni produttore, consumatore o persona che
-  produce e consuma energia (prosumer). Nel calcolo dei totali rientrano solo le righe con un nome.
-  I risultati sono suddivisi per partecipante.
+- **Partecipanti** — se un partecipante non produce o non consuma energia, inserisca zero
+  nel campo corrispondente. Un campo vuoto in una riga con un nome interrompe il calcolo.
+  - Se cancella l’ultimo nome, ritrova i totali precedenti e l’unità scelta (kWh o kWp).
+  - I nomi uguali sono numerati in ordine di inserimento. I numeri restano invariati quando
+    ordina la tabella.
 - **Tasso di autoconsumo** — quota della produzione consumata sul posto nel momento in cui viene
   prodotta. È il fattore che incide maggiormente sul risultato. I valori tipici vanno dal 30 al 70%.
   Con la precompilazione descritta sotto è possibile ricavare il tasso dalle letture effettive.
@@ -70,14 +64,14 @@ All’interno del RCPv il prezzo dell’energia locale non comprende costi di re
   del RCPv.
 - **Orizzonte (anni)** e **Tasso di sconto (%)** — servono a calcolare il VAN.
 
-## Precompilazione con i dati di un RCP esistente
+## Precompilazione con i dati di un RCP
 
-In **Precompila con i dati di un RCP esistente** selezioni un RCP a cui ha accesso e faccia
-clic su **Carica**. Prima di basarsi sui risultati, verifichi le stime seguenti.
+Per la precompilazione occorre avere accesso a un RCP. Il caricamento sostituisce le righe
+dei partecipanti nello scenario.
 
-- **Partecipanti** — per ogni membro attivo compare una riga con la stima della produzione e del
-  consumo in base alle letture storiche. Se mancano le letture, il calcolatore lo segnala e usa una
-  stima indicativa predefinita.
+- **Partecipanti** — il calcolatore stima la produzione e il consumo annui di ogni membro attivo
+  in base alle letture. Il messaggio di conferma indica per quanti membri il calcolatore ha
+  usato valori predefiniti in mancanza di letture.
 - **Tasso di autoconsumo** — il calcolatore conferma il tasso se riesce a ricavarlo dalle letture.
 - **Tariffe** — il prezzo complessivo del prelievo dalla rete comprende l’energia, i costi di
   utilizzazione della rete e i tributi, anche in percentuale. Per le tariffe locali e di immissione
@@ -91,7 +85,8 @@ Verifichi se questi prezzi sono adatti alla sua stima annua.
 
 Se non riesce a determinare il tasso di autoconsumo o un prezzo, il calcolatore mantiene il valore
 già presente nel relativo campo. Se il prezzo interno resta espresso in percentuale, si adegua
-al nuovo prezzo di prelievo dalla rete. Anche un prezzo pari a zero è un prezzo disponibile.
+al nuovo prezzo di prelievo dalla rete. Se il RCP fornisce un prezzo interno, anche pari a zero,
+il calcolatore passa alla modalità CHF/kWh.
 
 Per prezzi negativi o pari o superiori a 1’000 CHF/kWh, il calcolatore nasconde i risultati
 finché non modifica la stima o la percentuale. Le tariffe e le fatture restano invariate.
@@ -118,8 +113,8 @@ proporzione alla propria quota di consumo.
 
 ### Flusso energetico
 
-In modalità **Partecipanti** un diagramma di Sankey illustra i flussi dai produttori ai consumatori.
-Distingue la produzione locale totale, l’autoconsumo, l’immissione in rete e il prelievo dalla rete.
+Il diagramma compare se almeno una riga con un nome indica una produzione o un consumo
+superiore a zero. Mostra l’autoconsumo, l’immissione in rete e il prelievo dalla rete.
 
 ### Grafici
 

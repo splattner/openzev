@@ -681,7 +681,7 @@ Backend und Frontend lesen denselben Feature-Flag-Status.
 | Flag-Name | Standard | Zweck |
 | --- | --- | --- |
 | `zev_self_registration_enabled` | `true` | Erlaubt Selbstregistrierung (eigenen ZEV gründen) auf der Anmeldeseite |
-| `feasibility_calculator_enabled` | `false` | Zeigt Admins und Verwaltern den [Wirtschaftlichkeitsrechner](13-feasibility-calculator.md) |
+| `feasibility_calculator_enabled` | `false` | Zeigt den [Wirtschaftlichkeitsrechner](13-feasibility-calculator.md) für die Rollen Admin, Verwaltung und Einsicht |
 | `participant_geocoding_enabled` | `false` | Sucht Gebäudeumrisse auf OpenStreetMap für die [Teilnehmer-Karte](03-participant-management.md#karte); sendet Gebäudeadressen an den öffentlichen Nominatim-Dienst |
 | `supplementary_energy_data_enabled` | `true` sobald `INTEGRATION_ENCRYPTION_KEYS` gesetzt ist, sonst `false` | Erlaubt Teilnehmern mit PV-Anlage hinter dem Zähler, ihre [eigenen Energiedaten](20-energy-data.md) zu verbinden (Solar Manager, Push oder Datei) — nur für Statistiken, nie für die Abrechnung; Solar-Manager-Quellen rufen die Hersteller-Cloud auf und benötigen `INTEGRATION_ENCRYPTION_KEYS`. Hier ausgeschaltet bleibt es unabhängig vom Schlüssel aus |
 | `price_feed_enabled` | `false` | Erlaubt Mitgliedern jeder aktiven Gemeinschaft, schreibgeschützte [Strompreis-Feed-Tokens](23-price-feed.md) für eine Gemeinschaft auszustellen. Ausschalten blockiert Erstellung und Nutzung. Bestehende Tokens bleiben sichtbar und widerrufbar. |
