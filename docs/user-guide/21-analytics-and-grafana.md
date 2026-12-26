@@ -88,7 +88,7 @@ Add `&format=csv` for a CSV file, for example to open in a spreadsheet.
 | `granularity` | `15min`, `hour`, `day` (default), `week`, `month`, `year` |
 | `group_by` | `metering_point` (default), `participant`, `zev` |
 | `direction` | `in` or `out`; both when omitted |
-| `participant`, `metering_point` | only these rows (ids) |
+| `participant`, `metering_point` | Filter by participant or metering point UUID. The metering point UUID differs from the meter ID returned in the results. |
 
 ## Analytics tokens
 

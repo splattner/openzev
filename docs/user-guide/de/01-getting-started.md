@@ -1170,7 +1170,8 @@ Wenn Sie als Verwaltung einer Gemeinschaft angemeldet sind:
 - Öffnen Sie [**Energiebilanz → Analyse**](06-metering-analysis.md#analyse) zur Untersuchung von
   Veränderungen beim Netzbezug und um zu sehen, wann der ZEV Energie eingespeist hat
 - Öffnen Sie **Einstellungen**, um die Parameter Ihrer Gemeinschaft zu konfigurieren (Allgemein ·
-  Personen & Zugang · Abrechnung & Zahlung · Dokumente & E-Mails · Audit-Log · Export / Transfer)
+  Personen & Zugang · Abrechnung & Zahlung · Dokumente & E-Mails · Energiedaten (falls aktiviert) ·
+  Audit-Log · Export / Transfer)
 - Öffnen Sie **Teilnehmer**, um die Mitgliederliste anzuzeigen
 - Öffnen Sie **Messpunkte**, um die Zähler der Teilnehmer zu sehen
 - Öffnen Sie **Messdaten** für Verbrauchsdiagramme, Datenqualität und Import-Verlauf

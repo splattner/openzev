@@ -44,7 +44,7 @@ can turn it off under **Platform → Settings → Functions**).
 
 **Step 2: Verify your email**
 
-1. Open the verification email ("Verify your openZEV account")
+1. Open the verification email. The default subject is “Verify your openZEV account”, or its translation if you use openZEV in French or Italian. An administrator can change the subject.
 2. Click the verification link (valid for 24 hours)
 3. openZEV takes you to **Set your password**. If it reports an incomplete
    link, open the original link directly from the email.

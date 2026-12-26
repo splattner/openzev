@@ -567,7 +567,7 @@ Take a backup of the current state first if there is any chance you want it.
 
 | Message says | What it means | What to do |
 |---|---|---|
-| *not a backup* | It is a community transfer archive, not a backup | Import it from the community's settings instead |
+| *not a backup* | It is a community transfer archive, not a backup | Under **Platform → Overview → ZEVs**, click [**Import ZEV**](17-zev-transfer.md#importing). |
 | *single community* | It is a backup of one community | Whole-instance restore needs an instance backup; restore that community from **Backup → Restore a community** instead |
 | *newer version of openZEV* | The backup was taken by a newer release than this one | Upgrade openZEV, then restore |
 | *has not applied migrations* | The database structure is older than the backup's | Run `python manage.py migrate` or the Compose `migrate` job |

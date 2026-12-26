@@ -83,10 +83,11 @@ Sobald die Energie aufgeteilt ist, werden die Tarife je Energietyp angewendet:
 | Eingespeiste Produktion | Einspeisetarif oder [Prozentsatz des Netzpreises](07-tariff-configuration.md#prozentsatz-der-energietarife) | z. B. 0.08 CHF/kWh |
 
 Bei einem [festen Produzentenanteil](07-tariff-configuration.md#fester-produzentenanteil) entspricht
-der Lokalpreis dem Einspeisepreis (mit Zuschlägen, falls der Tarif sie einbezieht) plus dem Anteil
-des Produzenten an der Differenz zum Netzpreis. Ist im Tarif eine Preisobergrenze festgelegt,
-begrenzt sie den so berechneten Lokalpreis. Käufer zahlen und Produzenten erhalten in jedem
-Intervall denselben Preis. Rechnungszeilen zeigen den nach den eigenen kWh gewichteten Durchschnitt.
+der Lokalpreis zunächst dem Einspeisereferenzpreis plus dem Produzentenanteil mal (Netzpreis minus
+Einspeisereferenzpreis). Je nach Einstellung enthält der Referenzpreis auch Zuschläge. Je Intervall
+wendet openZEV zuerst die optionale Untergrenze von null und dann die optionale Obergrenze an.
+Bei diesem Tarif zahlen Käufer und erhalten Produzenten vor separaten Gebühren denselben Preis.
+Rechnungszeilen zeigen den nach den eigenen kWh gewichteten Durchschnitt.
 Zwei Teilnehmer können deshalb unterschiedliche Durchschnitte sehen.
 
 **Fortsetzung des Beispiels:**
@@ -117,7 +118,7 @@ als Gutschriften.
 | Gebühr gilt für | Monatstarif | Jahrestarif |
 | --- | --- | --- |
 | Jeden Teilnehmer | `monthly_fee` | `yearly_fee` |
-| Jeden aktiven Messpunkt | `per_metering_point_monthly_fee` | `per_metering_point_yearly_fee` |
+| Jeden im abrechenbaren Teil des Monats zugewiesenen Messpunkt | `per_metering_point_monthly_fee` | `per_metering_point_yearly_fee` |
 | Die ganze Gemeinschaft, gleichmässig oder nach Gewicht | `shared_monthly_fee` | `shared_yearly_fee` |
 
 **Beispiel:** ZEV mit 3 Teilnehmern, jeweils 1 Zähler
@@ -149,9 +150,9 @@ zahlt niemand die Gebühr dieses Monats.
 | Dave (Austritt 31. Jan) | 20.00 | — | — | 20.00 |
 | **Eingezogen** | 60.00 | 60.00 | 60.00 | **180.00** |
 
-Dave erhält weiterhin eine Rechnung für die Periode — jeder, der irgendwann darin aktiv war, erhält
-eine — und zahlt für den einen Monat seiner Mitgliedschaft. Januar wird durch drei geteilt, weil
-Dave da war; Februar und März durch drei, weil Carol ihn ersetzt hat.
+Dave erhält eine Rechnung für Januar, seinen einzigen Mitgliedsmonat, sofern seine Mitgliedschaft
+nicht archiviert wurde. Die Gebühr wird jeden Monat auf drei Personen verteilt. Ab Februar tritt
+Carol an Daves Stelle.
 
 Geht der Betrag nicht glatt auf, rundet openZEV den Anteil auf jeder Rechnung einzeln auf den
 nächsten Rappen. Dadurch nimmt die Gemeinschaft einige Rappen mehr oder weniger ein. Bei CHF 100
@@ -160,8 +161,9 @@ und 3 Teilnehmern sind es je CHF 33.33 (Total CHF 99.99), bei 6 Teilnehmern je C
 [Rundung und MWST](#rundung-und-mwst) unten.
 
 Eine geteilte Gebühr kann auch nach **Zuteilungsgewicht** statt pro Kopf aufgeteilt werden — siehe
-[Aufteilungsschlüssel](07-tariff-configuration.md#wie-eine-geteilte-gebühr-aufgeteilt-wird). Die
-monatliche Logik oben ist identisch; nur der Nenner ändert sich.
+[Aufteilungsschlüssel](07-tariff-configuration.md#wie-eine-geteilte-gebühr-aufgeteilt-wird).
+Multiplizieren Sie für jeden Monat die Gebühr mit dem Gewicht des Teilnehmers und teilen Sie das
+Ergebnis durch die Summe der Gewichte aller in diesem Monat beteiligten Teilnehmer.
 
 ## Gemeinschaftszähler (Allgemeinstrom)
 
@@ -194,10 +196,10 @@ Gemeinschaftsenergie nutzt das **Datum** des Messwerts, nicht den Monat. Wer am 
 eintritt, zahlt nichts für Allgemeinstrom vom 15. Februar, und der Anteil austretender Mitglieder
 endet an ihrem Austrittsdatum.
 
-> **Gebühren zählen pro Monat, Energie pro Tag.** Eine Messpunktgebühr auf einem Gemeinschaftszähler
-> ist eine Monatsgebühr; wer *irgendwann* im Monat Mitglied war, teilt sie mit.
-> Gemeinschafts-*Energie* ist tagesgenau. Das ist dieselbe Unterscheidung wie zwischen persönlichen
-> Gebühren und persönlicher Energie.
+> **Messpunktgebühren werden monatlich berechnet.** Der aktuelle Status des Messpunkts spielt keine
+> Rolle. Bei mehreren Zuweisungen im abrechenbaren Teil des Monats bestimmt diejenige mit dem
+> spätesten Beginn, wer die Gebühr zahlt und ob sie aufgeteilt wird. Für die Energie bestimmt openZEV
+> anhand des Schweizer Datums des Messwerts, wer an der Aufteilung der kWh je Intervall teilnimmt.
 
 ### Produktion wird symmetrisch geteilt
 
@@ -217,8 +219,9 @@ doppelt abgerechnet.
 **Genauigkeit:**
 - Energiemengen: 4 Nachkommastellen (0.0001 kWh), kaufmännisch (half-up) gerundet
 - Einheitspreise: 5 Nachkommastellen (z. B. 0.12345 CHF/kWh)
-- Positionssummen: Auf 2 Nachkommastellen gerundet (CHF 0.01)
-- Zwischensumme Rechnung: Auf 2 Nachkommastellen gerundet
+- Positionsbeträge: openZEV rundet die Summe je Tarif und Positionsart auf Rappen und verteilt
+  Rundungsdifferenzen auf die Tarifperioden.
+- Die Zwischensumme ist die Summe der Positionsbeträge.
 
 **MWST** richtet sich nach der [MWST-Behandlung](02-zev-setup.md#mwst-konfiguration) des ZEV.
 
@@ -248,16 +251,18 @@ flowchart TD
   A[Rechnungserstellung starten] --> B[IN/OUT-Messwerte der Teilnehmer in der Periode laden]
   B --> C[ZEV-Gesamtwerte IN/OUT je Zeitstempel laden]
   C --> D[Aktive Tarife + Tarifperioden laden]
-  D --> E[Für jeden IN-Zeitstempel des Teilnehmers]
+  D --> E[Für jedes Verbrauchs- oder Produktionsintervall]
   E --> F[Lokalen Pool berechnen = min ZEV-Produktion, ZEV-Verbrauch]
   F --> G[Lokalen Anteil proportional zuweisen]
   G --> H[Verbleibenden Netzbezug berechnen]
   H --> I[Lokal-/Netztarife zum Zeitstempel anwenden]
   I --> J[Lokalverkäufe gutschreiben und Einspeisung zum Einspeisetarif bewerten]
   J --> K[Fixgebührentarife nach Monats-/Messpunktregeln anwenden]
-  K --> L[Positionssummen + Zwischensumme runden]
+  K --> P[Zusatzkosten nach Datum aufteilen]
+  P --> L[Beträge runden und Rundungsdifferenzen auf Positionen verteilen]
   L --> M[MWST gemäss MWST-Behandlung des ZEV anwenden]
-  M --> N[Rechnung + Positionen erstellen]
+  M --> Q[Optionale Schlussrundung anwenden]
+  Q --> N[Rechnung + Positionen erstellen]
   N --> O[Ende]
 ```
 

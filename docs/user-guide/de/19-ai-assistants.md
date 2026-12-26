@@ -67,9 +67,12 @@ erwarten einen JSON-Block mit dem Namen des Servers:
 
 ### n8n
 
-Fügen Sie einen Node **MCP Client** hinzu, setzen Sie **Endpoint** auf
-`https://your-openzev.example.com/api/v1/mcp/` und **Authentication** auf Header-Zugangsdaten:
+Fügen Sie einen Node **MCP Client** hinzu. Wählen Sie unter **Server Transport** die Option
+*Streamable HTTP*. Geben Sie unter **MCP Endpoint URL** `https://your-openzev.example.com/api/v1/mcp/`
+ein. Wählen Sie unter **Authentication** die Authentifizierung per Header mit dem Wert
 `Authorization: Bearer ozv_3f9a1c04b7e2_kR8vN2pQ...`.
+
+Die Bezeichnungen können je nach n8n-Version variieren.
 
 ## Was Sie fragen können
 
@@ -78,7 +81,7 @@ Stellen Sie Ihre Frage in Alltagssprache. Der Assistent kann diese Werkzeuge ver
 | Werkzeug | Beantwortet |
 | --- | --- |
 | `list_zevs` | Welche ZEVs kann ich sehen? (zuerst aufrufen, um die ID eines ZEV zu erhalten) |
-| `list_participants` | Wer gehört seit wann zu diesem ZEV, und welche Messpunkte sind zugewiesen? (nur Namen und Daten — keine E-Mail-Adresse, Telefonnummer, Adresse oder IBAN) |
+| `list_participants` | Wer gehört seit wann zu diesem ZEV, und welche Messpunkte sind zugewiesen? Das Werkzeug liefert Namen, Zeiträume, Teilnehmer-IDs, Zuweisungen, Zähler-IDs und Zählertypen. Es zeigt auch, ob ein Konto besteht und wie weit die Einrichtung fortgeschritten ist. E-Mail-Adressen, Postadressen, Telefonnummern und IBANs bleiben ausgeschlossen. |
 | `period_readiness` | Lässt sich diese Abrechnungsperiode verrechnen, und was steht dem im Weg? |
 | `find_invoices` | Welche Rechnungen passen zu dieser Person, Periode oder diesem Status? |
 | `explain_invoice` | Eine Rechnung in ihre Positionen aufschlüsseln und mit der vorherigen Rechnung derselben Person vergleichen |

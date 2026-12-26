@@ -19,7 +19,7 @@ ZEV.
 | Spalte | Bedeutung |
 | --- | --- |
 | `bucket_start` | Beginn des Intervalls, Schweizer Zeit mit Offset (`2026-06-10T12:00:00+02:00`) |
-| `metering_point` | Messpunkt-ID (nur bei Gruppierung nach Messpunkt) |
+| `metering_point` | Messpunkt-ID (`meter_id`, nur bei Gruppierung nach Messpunkt) |
 | `participant`, `participant_id` | Wem die Energie zugerechnet wird |
 | `direction` | `in` ist Verbrauch, `out` ist Produktion |
 | `total_kwh` | Energie im Intervall |
@@ -89,7 +89,7 @@ Mit `&format=csv` erhalten Sie eine CSV-Datei, zum Beispiel für eine Tabellenka
 | `granularity` | `15min`, `hour`, `day` (Standard), `week`, `month`, `year` |
 | `group_by` | `metering_point` (Standard), `participant`, `zev` |
 | `direction` | `in` oder `out`; ohne Angabe beide |
-| `participant`, `metering_point` | nur diese Zeilen (IDs) |
+| `participant`, `metering_point` | Nach UUID des Teilnehmers oder des Messpunkts filtern. Die UUID des Messpunkts unterscheidet sich von der Messpunkt-ID (`meter_id`) im Ergebnis. |
 
 ## Analyse-Tokens
 

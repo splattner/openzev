@@ -14,8 +14,9 @@ To transfer only tariffs, select **Tariffs**.
   metering points, tariffs and charges); tick readings and invoices for a full copy
   including billing history, and invoice PDFs too if you need the original
   issued documents rather than a reprint.
-- **Starting a new community from an existing one** — export the tariffs and the
-  metering-point layout, import them, then add participants by hand.
+- **Starting a new community from an existing one** — export the tariffs,
+  import them, then add participants and metering points by hand. To transfer
+  metering points and assignments, include participants in the export.
 
 An import creates a **new ZEV** with new internal identifiers. Bookmarks,
 audit log entries and references in other systems still point to the original.
@@ -190,9 +191,9 @@ different instance.
 
 ### Format versions
 
-Every archive records the format version it was written with. An archive from a
-newer openZEV than the one you are importing into is **refused outright** rather
-than partially understood:
+Every archive records its format version. If the target instance does not
+support that format version, openZEV rejects the entire archive. For example,
+an older instance that can read only version 1 might report the following.
 
 ```
 Unsupported archive format version 2. This instance reads version(s): 1.
@@ -261,11 +262,12 @@ reference point, a three-meter community with four months of 15-minute data —
 34,848 readings — produces a 180 KB archive in about a second, and imports in
 about seven.
 
-A large community with several years of data will take proportionally longer, and
-the export runs while your browser waits. If you are moving something very large
-and the request times out, split the export into separate archives — the
-structure sections are the default, readings can be exported afterwards — and
-import them as separate steps.
+The more meters and years of readings a community has, the longer the export
+takes. Keep the page open until the export finishes. If the request times out,
+ask your administrator to check the server and proxy timeouts before retrying.
+
+> **Each import creates a new ZEV.** You cannot add to a community by importing
+> several archives in succession. Reusing meter IDs blocks the next import.
 
 ## Related
 

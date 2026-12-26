@@ -499,7 +499,7 @@ You can import daily, weekly or monthly:
   openZEV assumes that the import is still to come. It reports the delivery as
   overdue after 45 days.
 
-The check covers about two months. It counts only days when the point was
+The check covers up to 62 days. It counts only days when the point was
 assigned to a billable participant. The table above can therefore show more
 gaps. It also shows partial days, which raise no alert because one reading
 covers a day. Check **Data Quality** for partial days before billing.

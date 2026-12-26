@@ -1144,7 +1144,7 @@ If logged in as a community's manager:
 - Go to **Overview** for setup guidance and billing work grouped by period
 - Go to **Energy balance** to analyse production, consumption, self-consumption, and grid exchange for a period
 - Open [**Energy balance → Analysis**](06-metering-analysis.md#analysis) to investigate changes in grid use and see when the ZEV exported energy
-- Go to **Settings** to configure your community parameters (General · People & access · Billing & payment · Documents & emails · Audit log · Export/transfer)
+- Go to **Settings** to configure your community parameters (General · People & access · Billing & payment · Documents & emails · Energy data (when enabled) · Audit log · Export/transfer)
 - Go to **Participants** to view member list
 - Go to **Metering Points** to see participant meters
 - Go to **Metering** for consumption charts, data quality, and import history

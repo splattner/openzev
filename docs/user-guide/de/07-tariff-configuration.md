@@ -213,9 +213,9 @@ gespeichert wird und die Aktualisierung im nächsten Jahr mit einem Klick geling
 
 ### Ihre Auswahl mit ElCom vergleichen
 
-Die Vorschau vergleicht die ausgewählten Ansätze mit dem
-[ElCom-Standardprodukt H4](https://energy.ld.admin.ch/elcom/electricityprice) für Ihren
-Netzbetreiber und Ihre Gemeinde. Monatliche Grundpreise werden auf 4'500 kWh pro Jahr verteilt.
+Die Vorschau vergleicht Ihre Auswahl mit dem [von der ElCom veröffentlichten Preis](https://energy.ld.admin.ch/elcom/electricityprice)
+des Standardprodukts Ihres Netzbetreibers für das Verbrauchsprofil H4 in Ihrer Gemeinde.
+Monatliche Grundpreise werden auf 4'500 kWh pro Jahr verteilt.
 Beide Preise sind ohne MWST und Messung.
 
 Die Zuschlagsprüfung vergleicht Energie- und Netzkosten ohne regionale Abgaben. Eine Lücke nahe dem
@@ -248,8 +248,8 @@ Auswahlfeld **Verrechnet als**, und die Wahl liegt bei Ihnen:
 | Verrechnet als | Wann richtig |
 | --- | --- |
 | **Monatsgebühr, auf die Teilnehmer aufgeteilt** *(Standard)* | Der übliche ZEV: Der Betreiber stellt den Anschluss der Gemeinschaft einmal in Rechnung, und die Gebühr wird auf die Teilnehmer aufgeteilt |
-| **Monatliche Gebühr** | Ein vZEV, dessen Teilnehmer jeweils einen eigenen Vertrag mit dem Betreiber haben |
-| **Monatliche Gebühr pro Messpunkt** | Eine Gebühr pro Zähler — typischerweise eine Messgebühr |
+| **Monatliche Gebühr** | Jeder Teilnehmer zahlt den vollen Betrag, etwa für individuelle Verwaltungskosten |
+| **Monatliche Gebühr pro Messpunkt** | Eine Gebühr pro Messpunkt — typischerweise eine Messgebühr |
 
 Wählt man dies falsch, wird derselbe Anschluss mehrfach abgerechnet; das Auswahlfeld rät daher nie
 über den Standard hinaus.
@@ -260,7 +260,7 @@ Wählt man dies falsch, wird derselbe Anschluss mehrfach abgerechnet; das Auswah
 | --- | --- | --- |
 | **Neu** | In dieser Gemeinschaft existiert noch nichts Vergleichbares | Ja |
 | **Neue Version** | Sie haben diesen Tarif bereits; das Dokument enthält einen späteren Preis. Siehe [Tarifversionen](#tarifversionen) | Ja |
-| **Bereits importiert** | Zu diesem Datum startet bereits eine Version — Sie haben dieses Dokument schon importiert | Nein |
+| **Bereits importiert** | Zu diesem Datum beginnt bereits eine Version, etwa aus einem früheren Import | Nein |
 | **Namenskonflikt** | Ein Tarif dieses Namens existiert, meint aber etwas anderes (andere Kategorie oder Energietyp), was sich nicht automatisch zusammenführen lässt | Nein |
 | **Nicht unterstützt** | Der Eintrag lässt sich nicht abbilden — die Zeile nennt den Grund | Nein |
 
@@ -379,10 +379,9 @@ einem Tooltip zum Referenzfenster. Er ist über die letzten 30 Tage innerhalb de
 nach Intervalldauer gewichtet — kein Fixpreis, worauf Vertrag und Tarifübersicht in einer Fussnote
 hinweisen.
 
-Der BFE-Referenzmarktpreis (unten) veröffentlicht einen Preis pro *Quartal* und erst Wochen nach
-Quartalsende, sodass seine letzten 30 Tage immer leer wären. Für diese Quellenart endet das Fenster
-am letzten vollständig veröffentlichten Tag statt heute; die Referenzdaten neben der Zahl zeigen den
-abgedeckten Zeitraum.
+Für die Quartalsreihe veröffentlicht das BFE den Referenzmarktpreis spätestens am zehnten Arbeitstag
+nach Quartalsende um 12 Uhr. Der 30-Tage-Durchschnitt endet am letzten Tag mit vollständigen
+Preisen. Die Daten neben dem Durchschnitt zeigen den abgedeckten Zeitraum.
 
 Für die
 [Einspeisung mit gesetzlicher Prämie](#einspeisung-mit-gesetzlicher-prämie)
@@ -442,10 +441,10 @@ Referenzdurchschnitt mit `min. CHF 0.080/kWh` daneben (bis zu fünf Nachkommaste
 der Preisverlauf-Hinweis zeigt das Minimum genauso), und die Tarifübersichts-PDF druckt den Satz
 zusammen mit dem garantierten Minimum.
 
-- **Ein Quartal kann erst abgerechnet werden, nachdem das BFE es veröffentlicht hat** — rund zehn
-  Arbeitstage nach Quartalsende. Bis dahin gilt die Periode als unbepreist: Die Bereitschaft nennt
-  die Tage und die Rechnungserstellung verweigert, statt auf das Minimum zurückzufallen und einen
-  Produzenten zu tief zu vergüten, falls der Referenzpreis später höher liegt.
+- **Bei der Quartalsreihe warten Sie mit der Abrechnung, bis das BFE den Quartalspreis veröffentlicht
+  hat.** Bis dahin zeigt die Vorprüfung die betroffenen Tage an und openZEV blockiert die
+  Rechnungserstellung. Eine vorläufige Abrechnung zum Minimum könnte Produzenten benachteiligen,
+  wenn der Referenzpreis höher ausfällt.
 - Das Minimum ist Teil einer Tarif-*Version*. Eine Neuverhandlung bedeutet eine neue Version ab dem
   Änderungsdatum, genau wie bei jedem anderen Preis.
 - Die Zahlen sind offene Bundesdaten (`Opendata BY`). Eine Weiterverwendung ausserhalb von openZEV —
@@ -460,8 +459,8 @@ zusammen mit dem garantierten Minimum.
 > Referenzmarktpreise und Prognosen können die Viertelstundenpreise nicht ersetzen.
 
 Verwenden Sie den vereinbarten Tarif, falls Netzbetreiber und Produzent einen Satz festgelegt haben.
-Die gesetzliche Rückfalllösung ab 2027 nutzt den Marktpreis zum Zeitpunkt der Einspeisung.
-Bestehende Anlagen ohne Smart Meter behalten den
+Ohne Vereinbarung gilt ab 1. Januar 2027 der Schweizer Day-Ahead-Marktpreis für das jeweilige
+Einspeiseintervall. Anlagen ohne intelligentes Messsystem am 1. Januar 2027 behalten den
 [vierteljährlichen Referenzpreis mit Minimum](#einspeisung-zum-bfe-referenzmarktpreis) bis zum
 Zählereinbau, längstens bis 31. Dezember 2027.
 
@@ -472,8 +471,9 @@ Betreiber direkt an einen Produzenten, würde eine Gutschrift hier doppelt verg�
 
 Bei **Marktpreis plus gesetzliche Prämie** erhält jedes 15-Minuten-Intervall seinen eigenen
 Marktpreis plus dieselbe Prämie pro kWh über das gesamte Quartal. Die Prämie ist die gesetzliche
-Minimalvergütung abzüglich des Quartals-Referenzpreises, mindestens null. Halten Sie allfällige
-vereinbarte Zuschläge getrennt von der Minimalvergütung.
+Minimalvergütung abzüglich des Quartals-Referenzpreises, mindestens null. Sie wird nach Quartalsende
+berechnet und garantiert das Minimum nicht für jede Viertelstunde. Halten Sie allfällige vereinbarte
+Zuschläge getrennt von der Minimalvergütung.
 
 ![Beispiel-Solar-Einspeisetarif mit BFE-Marktpreis, Quartalsreferenz Solar und Minimalvergütung](../screenshots/07h-tariff-feed-in-premium.png)
 
@@ -654,8 +654,8 @@ aufbewahrt werden müssen; ein Betreiber veröffentlicht diese Historie möglich
 
 > **Tipp:** Importieren Sie Preise genau wie veröffentlicht — sie sind ohne MWST. Zahlt Ihre
 > Gemeinschaft MWST, die sie nicht als Vorsteuer abziehen kann, stellen Sie die MWST-Behandlung in
-> den [ZEV-Einstellungen](02-zev-setup.md#mwst-konfiguration) ein, statt Tarifpreise von Hand
-> anzupassen; ein erneuter Import würde dies rückgängig machen.
+> den [ZEV-Einstellungen](02-zev-setup.md#mwst-konfiguration) ein. So vermeiden Sie manuelle
+> Anpassungen bei jeder neu importierten Version.
 
 ### Prüfungen ausgehender URLs
 
@@ -711,8 +711,8 @@ Einspeisepreis, 100 % dem Netzpreis.
 
 Um diese Einstellungen später zu ändern, nutzen Sie **Preisänderung planen**.
 
-Der Netzpreis umfasst direkte Netznutzungsgebühren und Abgaben pro kWh sowie die Vorsteuer, wenn Ihr
-ZEV inklusive MWST abrechnet.
+Der Netzpreis umfasst direkte Netznutzungsgebühren, Abgaben und Messkosten pro kWh sowie die
+Vorsteuer, wenn Ihr ZEV inklusive MWST abrechnet.
 
 Die Obergrenze gilt in jedem Intervall sowohl für den Preis, den Käufer zahlen, als auch für die
 Vergütung, die Produzenten erhalten. Bei einem Einspeisepreis von 30 Rp./kWh, einem Netzpreis von
@@ -744,7 +744,8 @@ Netztarif «Netz 2026»
 
 ### Einspeisetarif
 
-Vergütet Produktion der Teilnehmer, die in Gemeinschaft/Netz zurückgespeist wird.
+Der Einspeisetarif vergütet den ins öffentliche Netz eingespeisten Überschuss. Für Verkäufe an
+andere Teilnehmer des ZEV gilt der Lokaltarif.
 
 Oft tiefer als der Lokaltarif (fördert den Eigenverbrauch der eigenen Produktion).
 
@@ -759,15 +760,16 @@ Einspeisetarif «Solargutschrift»
 Ein Prozenttarif leitet seinen Preis von anderen aktiven Tarifen ab, statt einen festen CHF/kWh-Satz
 festzulegen.
 
-Statt eines Preises setzen Sie einen **Prozentsatz** (0–100 %). Während der Abrechnung ermittelt
-openZEV zu jedem Zeitstempel die Summe aller aktiven **Netzenergietarife** und multipliziert sie mit
-dem Prozentsatz, um den effektiven Preis pro kWh zu berechnen.
+Geben Sie einen **Prozentsatz** (0–100 %) ein. openZEV summiert für jedes Intervall die gültigen
+Netztarife pro kWh einschliesslich Netznutzung, Abgaben und Messkosten pro kWh. Fixgebühren und
+andere Prozenttarife bleiben unberücksichtigt. Der Prozentsatz dieser Summe ergibt den Preis pro kWh.
 
-Rechnet die Gemeinschaft die MWST in ihre Preise ein, wird der
-Prozentsatz vom Netzpreis **mit** MWST genommen — also dem Preis, den ein Teilnehmer sonst zahlen
-würde: 65 % eines Nettonetzpreises von CHF 0.2000/kWh berechnen also CHF 0.1405/kWh, nicht CHF
-0.1300/kWh. Die lokale Zeile selbst erhält keine zusätzliche MWST, und die Rechnungszeile zeigt die
-Basis mit MWST (z. B. «65 % von CHF 0.2162/kWh»).
+Rechnet die Gemeinschaft die Vorsteuer in die Preise ein, verwendet ein Lokaltarif der Kategorie
+**Energie** den Netzpreis inklusive MWST. Bei 8,1 % MWST und einem Nettonetzpreis von CHF 0.2000/kWh
+ergeben 65 % somit CHF 0.1405/kWh statt CHF 0.1300/kWh. Die Rechnung zeigt die Basis mit MWST
+(z. B. «65 % von CHF 0.2162/kWh»). Auf die Lokalenergie kommt keine weitere MWST. Fällt auf den
+Prozenttarif selbst Vorsteuer an, wendet openZEV den Prozentsatz auf den Nettopreis an und schlägt
+die Vorsteuer einmal auf.
 
 Bei **Einspeisung** ergeben 50 % eines Netzpreises von CHF 0.20/kWh bei 10 eingespeisten kWh eine
 Gutschrift von CHF 1.00. Netzpreis und Prozentperiode jedes Messwerts gelten für persönliche
@@ -793,9 +795,10 @@ Prämientarif überschneiden. Passen Sie die Gültigkeitsdaten bei einer Übersc
 - **Anfänglicher Prozentsatz** — Der Start-Prozentsatz (z. B. 50 %), nur beim Erstellen abgefragt
 
 Beim Speichern wird der Tarif mit einer Einheitstarif-Prozentperiode angelegt. Wie ein kWh-Tarif
-lässt sich ein Prozenttarif in mehrere **zeitabhängige Tarifperioden** aufteilen — öffnen Sie seinen
-Eintrag und nutzen **Tarifperiode hinzufügen** für eine Hoch-/Nieder- oder benannte Periode, diesmal
-mit einem **Prozentsatz** statt eines CHF/kWh-Preises. Ein Lokalstrom-Aufschlag, der mittags
+lässt sich ein Prozenttarif in mehrere **zeitabhängige Tarifperioden** aufteilen. Ändern Sie die erste
+Periode auf das erste Zeitfenster und wählen Sie für die übrigen **Tarifperiode hinzufügen**. Prüfen
+Sie, dass kein Einheitstarif mehr den ganzen Tag abdeckt. Geben Sie jeweils einen **Prozentsatz**
+statt eines CHF/kWh-Preises ein. Ein Lokalstrom-Aufschlag, der mittags
 günstiger und morgens/abends teurer ist, lässt sich etwa als drei Perioden (00:00–10:00 zu 90 %,
 10:00–16:00 zu 60 %, 16:00–00:00 zu 90 %) statt eines einzelnen Satzes abbilden — siehe
 [Tarifperioden](#tarifperioden) zum Zusammenspiel von Perioden, Wochentagen und Monaten; alles dort
@@ -843,11 +846,11 @@ Startet der Tarif am 16. Januar, zahlt es nichts.
 
 - **Monatliche Gebühr** — CHF X pro Monat und Mitglied
 - **Jahresgebühr auf Monatsbasis** — CHF X pro Jahr und Mitglied, monatlich zu CHF X/12 abgerechnet
-- **Monatliche Gebühr pro Messpunkt** — CHF Y pro aktivem Zähler und Monat. Ein
+- **Monatliche Gebühr pro Messpunkt** — CHF Y pro zugewiesenem Messpunkt und Monat. Ein
   [Gemeinschaftsmesspunkt](04-metering-points.md#geteilte-allgemeinstrom-messpunkte) wird einmal
   belastet und nach Zuteilungsgewicht auf die Gemeinschaft aufgeteilt, statt seinem Inhaber allein
   belastet zu werden.
-- **Jahresgebühr pro Messpunkt auf Monatsbasis** — CHF Y pro aktivem Zähler und Jahr, in monatlichen
+- **Jahresgebühr pro Messpunkt auf Monatsbasis** — CHF Y pro zugewiesenem Messpunkt und Jahr, in monatlichen
   Raten (CHF Y/12) abgerechnet. Aufgeteilt wie die monatliche Variante.
 - **Monatsgebühr, auf die Teilnehmer aufgeteilt** — CHF X pro Monat für die *gesamte Gemeinschaft*,
   aufgeteilt auf die Teilnehmer
@@ -868,10 +871,10 @@ Verwenden Sie eine geteilte Gebühr für Kosten, die die Gemeinschaft **gemeinsa
 Hauswartvertrag, eine Versicherungsprämie, die eigene ZEV-Verwaltung — statt für Kosten, die dem
 Verbrauch oder den Zählern einer einzelnen Person zugeordnet sind.
 
-> **Der eingegebene Preis bedeutet hier etwas anderes.** Bei jeder anderen Fixgebühr ist der Betrag
-> das, was *ein Teilnehmer* zahlt. Bei einer geteilten Gebühr ist es das, was die **gesamte
-> Gemeinschaft** zahlt. Wer CHF 20 eingibt und «pro Person» meint, belastet die Gemeinschaft mit CHF
-> 20 insgesamt, nicht mit CHF 20 pro Person.
+> **Geben Sie bei geteilten Gebühren den Gesamtbetrag für den ZEV ein.** Monats- und Jahresgebühren
+> gelten pro Teilnehmer, Messpunktgebühren pro zugewiesenem Messpunkt. Bei einer geteilten
+> Monatsgebühr von CHF 20 zahlt der ganze ZEV zusammen CHF 20. Für CHF 20 pro Person und Monat
+> wählen Sie **Monatliche Gebühr**.
 
 #### Wie eine geteilte Gebühr aufgeteilt wird
 
@@ -898,7 +901,7 @@ Hauswartvertrag nach Wohnfläche statt pro Kopf.
 
 Bleiben alle Teilnehmer beim Standardgewicht `1`, ergeben beide Schlüssel exakt dieselben Beträge.
 
-> **Ein Wechsel des Schlüssels verändert die Beträge.** Das Auswahlfeld erscheint nur bei den beiden
+> **Ein Wechsel des Schlüssels kann die Beträge verändern.** Das Auswahlfeld erscheint nur bei den beiden
 > geteilten Modi, und die Änderung wird samt den übrigen Tarifänderungen im Audit-Log protokolliert.
 > Generieren Sie Entwurfsrechnungen neu, um sie anzuwenden.
 
@@ -1068,12 +1071,11 @@ ab. Haben Sie Änderungen vorgenommen, können Sie weiter bearbeiten oder sie ve
 
 ### Preisverlauf (Einzeltarif)
 
-Sobald ein Tarif **mehr als eine Version** besitzt, zeigt sein Detailbereich auch die
-Preisentwicklung als Diagramm; öffnen Sie **Verlauf**, um es zu sehen.
+Der **Verlauf** erscheint, sobald eine Version abgelaufen ist. Hat der Tarif mehrere Versionen,
+öffnen Sie den **Verlauf** im Detailbereich, um das Diagramm zu sehen.
 
-- Die Linie ist **stufenförmig**, nicht schräg — ein Preis gilt für sein gesamtes Fenster und
-  springt dann. Eine schräge Linie würde eine schleichende Änderung zwischen zwei Januaren
-  vortäuschen.
+- Bei Tarifperioden mit festem Preis ist die Linie **stufenförmig**. Der Preis bleibt während
+  der gesamten Gültigkeitsdauer einer Version konstant.
 - HT und NT sind **getrennte Linien**, sodass Sie die Spreizung erkennen.
 - Der Tooltip zeigt gespeicherte Periodenpreise auf drei bis fünf Nachkommastellen, genau wie der
   Detailbereich (z. B. `CHF 0.295/kWh`).
@@ -1113,8 +1115,8 @@ denselben Preisregeln wie Rechnungen.
   den zugrunde liegenden Netzpreis.
 - **Fehlendes ist markiert.** Ein Abschnitt mit einer Lücke in einer Kategorie (nichts gültig
   zwischen zwei Versionen) oder einem hier nicht bepreisbaren Tarif wird rot schattiert und unter
-  dem Diagramm erklärt, da die Summe dort **zu tief** ist. Eine Kategorie, die erst später startet
-  oder eingestellt wurde, ist keine Lücke.
+  dem Diagramm erklärt. Die angezeigte Summe kann vom tatsächlichen Preis abweichen. Eine Kategorie,
+  die erst später startet oder eingestellt wurde, ist keine Lücke.
 - **Dynamische Tarife fliessen als Monatsdurchschnitt ein.** Ein dynamischer Tarif hat einen
   abgerufenen Preis alle 15 Minuten oder jede Stunde statt fester Perioden; daher nutzt der
   Preisverlauf den **Durchschnitt der abgerufenen Preise pro Linie und Monat**. Die Tagestabelle
@@ -1122,8 +1124,7 @@ denselben Preisregeln wie Rechnungen.
   und über das Abgerufene gemittelt; ein Monat ganz ohne Preise wird markiert und ausgelassen. Ein
   auf einem dynamischen Netzpreis basierender Prozenttarif nutzt seinen Anteil dieses Durchschnitts.
   Ein für eine ganze Periode gültiger Preis wie ein Quartals-Referenzmarktpreis gilt für jeden Monat
-  der Periode. Eine noch nicht veröffentlichte Periode (das neueste Quartal erscheint Wochen nach
-  Quartalsende) wird ohne abgerufene Preise angezeigt.
+  der Periode. Bis zur Veröffentlichung erscheint der Preis als fehlend.
 - **Fixgebühren sind separat.** Monatliche, jährliche, Messpunkt- und geteilte Gebühren sind nicht
   pro kWh und stehen daher mit eigener Einheit darunter, ohne zum Preis addiert zu werden. Eine
   geteilte Gebühr zeigt, was die **gesamte Gemeinschaft** zahlt (aufgeteilt nach Kopfzahl oder
@@ -1135,8 +1136,8 @@ Datumsbereich grenzt Diagramm und Fixgebühren ein.
 ### Umbenennen
 
 Umbenennen gilt für den **gesamten Tarif**, nicht für eine einzelne Version — der Name hält die
-Versionen zusammen; das Umbenennen einer einzelnen würde ihn in zwei unverbundene Tarife spalten. **Umbenennen**
-steht oben im Detailbereich und nennt die Anzahl betroffener Versionen.
+Versionen zusammen. Das Umbenennen einer einzelnen würde ihn in zwei unverbundene Tarife spalten.
+Klicken Sie oben im Detailbereich auf **Umbenennen**, um die Anzahl betroffener Versionen zu sehen.
 
 ### Duplizieren
 
@@ -1166,7 +1167,7 @@ Beim Speichern eines Tarifs prüft openZEV:
 | **Eine Grund-Einspeisevergütung mit Prämie** | Ein Tarif mit [gesetzlicher Prämie](#einspeisung-mit-gesetzlicher-prämie) darf einen Einspeisezuschlag überlappen, aber keinen anderen Grund-Einspeisetarif. |
 | **Versionen stimmen in ihrer Identität überein** | Alle Versionen eines Namens teilen Kategorie, Abrechnungsmodus und Energietyp |
 | **Preisformat** | Numerisch, bis zu 5 Nachkommastellen (z. B. `0.12345` CHF/kWh) |
-| **Pflichtfelder** | Name, Typ, Gültigkeitsdauer, Preise |
+| **Pflichtfelder** | Name, Kategorie, Abrechnungsmodus, Startdatum und modusspezifische Felder. Bei einem kWh-Tarif ohne dynamische Quelle braucht es eine Tarifperiode, damit ein Preis gilt. |
 
 Schlägt die Validierung fehl, sehen Sie eine klare Fehlermeldung. Korrigieren und erneut versuchen.
 
@@ -1194,7 +1195,7 @@ openZEV behandelt Tarife mit **demselben Namen** als Versionen desselben Tarifs.
 ```
 ✗ Lokalenergie   2026-01-01 → (offen)     ← alte Version, nie beendet
   Lokalenergie   2026-04-01 → (offen)     ← neue Version
-    Beide gelten. Allen Teilnehmern wird doppelt verrechnet.
+    Überschneidung abgelehnt, da beide Versionen dieselbe Energie verrechnen würden.
 
 ✓ Lokalenergie   2026-01-01 → 2026-03-31  ← automatisch beendet
   Lokalenergie   2026-04-01 → (offen)
@@ -1224,12 +1225,11 @@ Tariffehler erscheinen, wo unterstützt, in Ihrer gewählten Sprache. Ungültige
 mit ihrer Nummer genannt, und fehlgeschlagene Speicherungen behalten Ihre Eingaben. Auch Fehler auf
 der Seite **Preisverlauf** nutzen, wo unterstützt, Ihre gewählte Sprache.
 
-Bearbeiten Sie **künftige** Tarife frei:
+Klicken Sie auf den Tarif, um seinen Detailbereich zu öffnen.
 
-1. Klicken Sie auf den Tarif, um seinen Detailbereich zu öffnen
-2. Klicken Sie auf der Karte der Version auf **Bearbeiten**
-3. Ändern Sie Preise, Perioden oder Gültigkeitsdaten
-4. Klicken Sie auf **Speichern**
+- Für einen festen kWh-Preis oder die Zeiten klicken Sie auf den Stift der betreffenden Tarifperiode.
+- Für Gültigkeitsdaten oder Notizen klicken Sie auf der Karte der Version auf **Bearbeiten**.
+  Ändern Sie die Felder und klicken Sie auf **Speichern**.
 
 Änderungen gelten **nur für neue Rechnungen**. Vergangene Rechnungen behalten ihre ursprünglichen
 Tarife.
@@ -1249,15 +1249,14 @@ separaten Tarif an. Der Cursor startet im ersten Feld, und **Notizen** ist ein m
 
 ### Tarif deaktivieren
 
-Setzen Sie **Gültig bis**, um ihn aus künftigen Rechnungen auszuschliessen:
+Prüfen Sie neben der aktuellen Version auch die geplanten Versionen.
 
 1. Klicken Sie auf den Tarif, um seinen Detailbereich zu öffnen
 2. Klicken Sie auf der Karte der Version auf **Bearbeiten**
-3. Setzen Sie **Gültig bis** auf heute oder das letzte Verwendungsdatum
+3. Setzen Sie **Gültig bis** auf den letzten Tag, an dem der Tarif gelten soll
 4. Klicken Sie auf **Speichern**
 
-> **Wichtig:** Löschen Sie einen Tarif niemals — setzen Sie immer **Gültig bis**. Dies bewahrt den
-> Prüfpfad der Rechnungen.
+> **Wichtig.** Bewahren Sie bereits abgerechnete Versionen auf, damit die Abrechnung nachvollziehbar bleibt.
 
 **Diese Version löschen** kann eine Lücke hinterlassen und zu fehlenden Belastungen oder
 Gutschriften führen. Reservieren Sie diese Aktion für eine versehentlich angelegte, nie abgerechnete
@@ -1384,7 +1383,7 @@ leicht über dem Gesamtbetrag liegt. Ein auf null gerundeter Anteil entfällt.
 | Behandlung | Verwendung | Wirkung bei MWST-pflichtiger Gemeinschaft |
 | --- | --- | --- |
 | **Steuerbar** (Standard) | Eigene Leistung oder Kosten | Teil der MWST-Basis: MWST kommt oben drauf |
-| **Durchlaufend** | Auslage im Namen des Teilnehmers, zum Selbstkostenpreis weitergegeben | Der ZEV schlägt keine MWST auf |
+| **Durchlaufend** | Auslage im Namen und auf Rechnung des Teilnehmers, separat zum Selbstkostenpreis weitergegeben | Der ZEV schlägt keine MWST auf |
 
 > **Prüfen Sie mit Ihrer Steuerberatung**, ob Kosten wirklich als durchlaufender Posten gelten,
 > bevor Sie die Option nutzen. openZEV wendet Ihre Wahl an, beurteilt sie aber nicht.

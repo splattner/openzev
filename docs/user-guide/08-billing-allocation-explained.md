@@ -83,10 +83,11 @@ Once energy is allocated, tariffs are applied per energy type:
 | Exported production | Feed-in rate or [percentage of the grid price](07-tariff-configuration.md#percentage-of-energy-tariff) | e.g., 0.08 CHF/kWh |
 
 With a [fixed producer share](07-tariff-configuration.md#fixed-producer-share),
-the local price is the feed-in price, including add-ons if the tariff counts them,
-plus the producer’s share of the gap to the grid price, limited by the tariff’s
-price cap if it has one. Buyers pay and producers
-receive the same price in each interval. Invoice lines show the average weighted by
+the local price starts at the reference feed-in price plus the producer’s share
+times (grid price − reference feed-in price). Include add-ons if configured.
+For each interval, openZEV applies the optional floor of zero, then the optional cap.
+For this tariff, buyers pay and producers receive the same price before separate
+charges. Invoice lines show the average weighted by
 their own kWh, so two participants can see different averages.
 
 **Continuing the example:**
@@ -117,7 +118,7 @@ Negative prices appear as credits.
 | Fee applies to | Monthly tariff | Yearly tariff |
 | --- | --- | --- |
 | Each participant | `monthly_fee` | `yearly_fee` |
-| Each active metering point | `per_metering_point_monthly_fee` | `per_metering_point_yearly_fee` |
+| Each metering point assigned during the billable part of the month | `per_metering_point_monthly_fee` | `per_metering_point_yearly_fee` |
 | The whole community, split equally or by weight | `shared_monthly_fee` | `shared_yearly_fee` |
 
 **Example:** ZEV with 3 participants, each with 1 meter
@@ -149,10 +150,9 @@ If nobody is eligible, nobody pays that month's fee.
 | Dave (leaves Jan 31) | 20.00 | — | — | 20.00 |
 | **Collected** | 60.00 | 60.00 | 60.00 | **180.00** |
 
-Dave still receives an invoice for the period — anyone active at any point in it
-does — and pays for the single month he was a member of. January is divided
-three ways because Dave was there; February and March are divided three ways
-because Carol has replaced him.
+Dave receives an invoice for January, his only month of membership, assuming his
+participation has not been archived. The fee is divided three ways in each month,
+with Carol replacing Dave from February.
 
 If the amount does not divide evenly, each invoice rounds to the centime on its
 own, so the community may collect a few centimes less or more: CHF 100 across 3
@@ -162,7 +162,8 @@ each and collects CHF 100.02. See
 
 A shared fee can also be divided by **allocation weight** instead of per head —
 see [Split key](07-tariff-configuration.md#how-a-shared-fee-is-split). The
-month-by-month logic above is identical; only the denominator changes.
+monthly share is the fee multiplied by the participant’s weight and divided by
+the sum of all eligible participants’ weights for that month.
 
 ## Common-Area (Community) Metering Points
 
@@ -197,11 +198,11 @@ Community energy uses the reading's **date**, not the month. A participant who
 joins on 16 February pays nothing towards common-area energy measured on
 15 February, and a leaver's share stops on their leave date.
 
-> **Fees work per month, energy per day.** A per-metering-point fee on a
-> community meter is a monthly charge, so anyone who was a member for *any*
-> part of the month shares it. Community *energy* is date-accurate. This is the
-> same distinction that already applies to personal fees versus personal
-> energy.
+> **Metering-point fees are monthly.** The current status of the point is irrelevant.
+> If assignments change, the last assignment to start among those overlapping the
+> billable part of the month determines who pays the fee and whether it is shared.
+> For energy, openZEV uses the Swiss date of the reading to determine eligibility
+> and divides each interval’s kWh among the eligible participants.
 
 ### Production is shared symmetrically
 
@@ -221,8 +222,9 @@ nothing is billed twice.
 **Precision:**
 - Energy quantities: 4 decimals (0.0001 kWh), rounded half-up
 - Unit prices: 5 decimals (e.g., 0.12345 CHF/kWh)
-- Line item totals: Rounded to 2 decimals (CHF 0.01)
-- Invoice subtotal: Rounded to 2 decimals
+- Line amounts: openZEV rounds the total for each tariff and item type to the
+  centime and distributes any rounding differences across price bands.
+- The invoice subtotal is the sum of the lines.
 
 **VAT** depends on the ZEV's [VAT treatment](02-zev-setup.md#vat-configuration).
 
@@ -252,16 +254,18 @@ flowchart TD
   A[Start invoice generation] --> B[Load participant IN/OUT readings in period]
   B --> C[Load ZEV total IN/OUT per timestamp]
   C --> D[Load active tariffs + price bands]
-  D --> E[For each participant IN reading timestamp]
+  D --> E[For each consumption or production interval]
   E --> F[Compute local pool = min ZEV production, ZEV consumption]
   F --> G[Allocate participant local share proportionally]
   G --> H[Compute participant grid remainder]
   H --> I[Apply local/grid energy tariffs at timestamp]
   I --> J[Credit local sales and price exports at feed-in tariffs]
   J --> K[Apply fixed-fee tariffs by month / metering point rules]
-  K --> L[Round item totals + subtotal]
+  K --> P[Allocate additional charges by date]
+  P --> L[Round amounts and distribute rounding differences across lines]
   L --> M[Apply VAT per the ZEV's VAT treatment]
-  M --> N[Create invoice + line items]
+  M --> Q[Apply optional final rounding]
+  Q --> N[Create invoice + line items]
   N --> O[End]
 ```
 

@@ -196,7 +196,7 @@ Link any spec or ADR you touched in the pull request, using the template in
 
 ## Documentation
 
-Update the matching chapter in `docs/user-guide/` and its German (`de/`) and
+Update the matching chapter in `docs/user-guide/` and its German (`de/`), French (`fr/`) and
 Italian (`it/`) editions in the same PR when a change makes the guide wrong or
 users need to know something the screen doesn't tell them: prerequisites,
 consequences, limits, reasons or the order of steps across pages. Don't describe
@@ -208,7 +208,7 @@ sentence or two): what it does, who it's for and when to use it. Name it in the
 words people would search for.
 
 Finish the English text before translating it. German uses "Sie" and Swiss
-spelling (no "ß"); Italian uses the formal imperative ("Selezioni", "Apra").
+spelling (no "ß"); French uses "vous"; Italian uses the formal imperative ("Selezioni", "Apra").
 
 Preview the guide with:
 
@@ -216,10 +216,11 @@ Preview the guide with:
 pip install -r scripts/site/requirements-docs.txt
 mkdocs serve                    # English
 mkdocs serve -f mkdocs.de.yml   # German
+mkdocs serve -f mkdocs.fr.yml   # French
 mkdocs serve -f mkdocs.it.yml   # Italian
 ```
 
-`mkdocs build --strict` must pass for all three configurations; CI checks it.
+`mkdocs build --strict` must pass for all four configurations; CI checks it.
 
 The README collage is composed by `scripts/readme-collage.py`. Its docstring
 lists the captures it needs.

@@ -8,7 +8,7 @@ openZEV remembers your previous selection.
 
 - **Overview** (`/admin`) — Overview · ZEVs · Invoices · Dynamic prices · Audit Logs · System health
 - **Accounts** (`/admin/accounts`) — Users · Tokens & keys
-- **Templates** (`/admin/templates`) — PDF templates · Email templates
+- **Templates** (`/admin/templates`) — PDF · Email
 - **Settings** (`/admin/system-settings`) — Regional Settings · Functions · OAuth · Security · Privacy · VAT · Backup
 
 The existing `/admin/zevs` and `/admin/invoices` addresses open their matching
@@ -465,7 +465,7 @@ API keys.
   Credential owners create their own credentials. The older API key routes
   redirect here.
 
-> **Security:** API keys grant the same access as the owning account. Treat them
+> **Security:** API keys grant at most the access of the owning account. Treat them
 > like passwords, and revoke unused or exposed keys promptly.
 
 ## VAT Settings
@@ -489,12 +489,12 @@ the invoice period's end date.
 2. An admin configures the applicable VAT rate(s) in **Platform → Settings → VAT**
 3. When invoices are generated, the system looks up the rate active on the invoice period's end date
 
-A ZEV that is *Not VAT-registered* is billed without VAT. If no VAT rate is
-active for an invoice period, VAT defaults to **0%** in every mode.
+Invoices for a ZEV that is *Not VAT-registered* have no separate VAT line. If no rate applies on
+the last day of the billing period, openZEV uses **0%** in every mode.
 
 ## Invoice PDF Templates
 
-Admins can manage the HTML/CSS template used for invoice PDF generation in **Platform → Templates → PDF templates** (`/admin/templates/pdf`).
+Admins can manage the HTML/CSS template used for invoice PDF generation in **Platform → Templates → PDF** (`/admin/templates/pdf`).
 
 ![PDF templates](screenshots/14-admin-pdf-templates.png)
 
@@ -553,7 +553,7 @@ Reset the template to the default or use the following rows.
 
 ## Email Templates
 
-Admins manage system-wide default email templates in **Platform → Templates → Email templates** (`/admin/templates/email`).
+Admins manage system-wide default email templates in **Platform → Templates → Email** (`/admin/templates/email`).
 
 > **Note:** Managers can also customize email templates for their own ZEV in **ZEV Settings → Documents & emails**. See [ZEV Setup](02-zev-setup.md#email-templates) for per-ZEV customization, and [Email Configuration](10-email-configuration.md) for SMTP setup and delivery tracking.
 
@@ -574,14 +574,14 @@ openZEV uses eight email templates.
 
 Invoice emails, sign-in links, access emails and document notifications use the community’s
 invoice language by default. Team invitations use the sender’s app language. Participant
-invitations and registration verification emails use Italian when the sender uses openZEV in
-Italian and English otherwise.
+invitations and registration verification emails use French or Italian when the sender uses
+openZEV in that language and English otherwise.
 
 If you change only the subject of a built-in template, the English body also becomes
-the default for every language.
+the default for every language. A custom template replaces all translations of that message.
 
 Password resets, email changes and security notices use the requester’s app language
-(Italian or English fallback). These notices have fixed text.
+(French or Italian, otherwise English). These notices have fixed text.
 
 The **Sign-in Link Email** is the one template whose recipient never sees a copy
 of anything else you send — it exists only to carry `{link_url}`. If your edit
@@ -592,8 +592,8 @@ Administrators can edit the default subject and body for each template. Managers
 
 ### Accessing Email Templates
 
-1. Navigate to **Platform → Templates → Email templates**
-2. The page displays eight tabs — one per template type
+1. Navigate to **Platform → Templates → Email**
+2. The email row has eight tabs — one per template type
 
 ![Admin Email Templates](screenshots/14b-admin-email-templates.png)
 

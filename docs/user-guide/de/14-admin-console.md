@@ -9,7 +9,7 @@ gemeinschaftsübergreifend. Um in einer Gemeinschaft weiterzuarbeiten, wählen S
 - **Übersicht** (`/admin`) — Übersicht · ZEVs · Rechnungen · Dynamische Preise · Audit-Logs ·
   Systemintegrität
 - **Konten** (`/admin/accounts`) — Benutzer · Token & Schlüssel
-- **Vorlagen** (`/admin/templates`) — PDF-Vorlagen · E-Mail-Vorlagen
+- **Vorlagen** (`/admin/templates`) — PDF · E-Mail
 - **Einstellungen** (`/admin/system-settings`) — Regionale Einstellungen · Funktionen · OAuth ·
   Sicherheit · Datenschutz · MWST · Datensicherung
 
@@ -450,7 +450,7 @@ benutzerbezogene API-Schlüssel.
   zurücksetzen** die Liste wieder her. Nur die Inhaber erstellen ihre eigenen Zugangsdaten. Ältere
   API-Schlüssel-Routen leiten hierher weiter.
 
-> **Sicherheit:** API-Schlüssel gewähren denselben Zugriff wie das zugehörige Konto. Behandeln Sie
+> **Sicherheit:** API-Schlüssel gewähren höchstens die Berechtigungen des zugehörigen Kontos. Behandeln Sie
 > sie wie Passwörter und widerrufen Sie ungenutzte oder offengelegte Schlüssel umgehend.
 
 ## MWST-Einstellungen
@@ -474,12 +474,12 @@ gültigen Satz.
 2. Ein Admin konfiguriert die gültigen MWST-Sätze unter **Plattform → Einstellungen → MWST**
 3. Bei der Rechnungserstellung sucht das System den am Periodenenddatum aktiven Satz heraus
 
-Ein *nicht MWST-pflichtiger* ZEV wird ohne MWST abgerechnet. Ist kein Satz aktiv, gilt in jedem
-Modus standardmässig **0 %**.
+Bei einem *nicht MWST-pflichtigen* ZEV weisen Rechnungen keine separate MWST aus. Gilt am letzten Tag
+der Abrechnungsperiode kein Satz, verwendet openZEV in jedem Modus **0 %**.
 
 ## Rechnungs-PDF-Vorlagen
 
-Admins verwalten HTML-/CSS-Vorlagen für Rechnungs-PDFs unter **Plattform → Vorlagen → PDF-Vorlagen**
+Admins verwalten HTML-/CSS-Vorlagen für Rechnungs-PDFs unter **Plattform → Vorlagen → PDF**
 (`/admin/templates/pdf`).
 
 ![PDF-Vorlagen](../screenshots/14-admin-pdf-templates.png)
@@ -547,8 +547,7 @@ die Vorlage zurück oder nutzen Sie folgende Zeilen:
 
 ## E-Mail-Vorlagen
 
-Admins verwalten systemweite Standard-E-Mail-Vorlagen unter **Plattform → Vorlagen →
-E-Mail-Vorlagen** (`/admin/templates/email`).
+Admins verwalten systemweite Standard-E-Mail-Vorlagen unter **Plattform → Vorlagen → E-Mail** (`/admin/templates/email`).
 
 > **Hinweis:** Verwalter können E-Mail-Vorlagen auch für ihren eigenen ZEV unter **ZEV-Einstellungen
 > → Dokumente & E-Mails** anpassen. Siehe [ZEV-Einrichtung](02-zev-setup.md#e-mail-vorlagen) für
@@ -573,13 +572,13 @@ openZEV nutzt acht E-Mail-Vorlagen.
 Rechnungs-E-Mails, Anmeldelinks, Zugangs- und Dokumentenmitteilungen verwenden standardmässig
 die Rechnungssprache der Gemeinschaft. Teameinladungen verwenden die in openZEV gewählte
 Sprache des Absenders. Einladungen zur Teilnahme und Bestätigungsanfragen bei der Registrierung
-sind bei italienischer Oberfläche auf Italienisch, sonst auf Englisch.
+sind bei französischer oder italienischer Oberfläche in dieser Sprache, sonst auf Englisch.
 
 Ändern Sie bei einer Standardvorlage nur den Betreff, wird auch der englische Text
-zum Standard für alle Sprachen.
+zum Standard für alle Sprachen. Eigene Vorlagen ersetzen alle Übersetzungen der jeweiligen Nachricht.
 
 Beim Zurücksetzen des Passworts, bei Änderungen der E-Mail-Adresse und für Sicherheitshinweise
-gilt die Sprache der Person, die den Vorgang auslöst (Italienisch, sonst Englisch).
+gilt die Sprache der Person, die den Vorgang auslöst (Französisch oder Italienisch, sonst Englisch).
 Diese Texte sind vorgegeben.
 
 Die **Anmeldelink-E-Mail** ist die einzige Vorlage, deren Empfänger sonst keine Kopie erhält — sie
@@ -591,8 +590,8 @@ der Rechnungs-E-Mail unabhängig voneinander für ihre Gemeinschaft überschreib
 
 ### E-Mail-Vorlagen aufrufen
 
-1. Öffnen Sie **Plattform → Vorlagen → E-Mail-Vorlagen**
-2. Die Seite zeigt acht Tabs — einen pro Vorlagentyp
+1. Öffnen Sie **Plattform → Vorlagen → E-Mail**
+2. Die Zeile **E-Mail** zeigt acht Tabs — einen pro Vorlagentyp
 
 ![Admin E-Mail-Vorlagen](../screenshots/14b-admin-email-templates.png)
 

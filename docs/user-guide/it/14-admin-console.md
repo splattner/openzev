@@ -605,14 +605,17 @@ openZEV usa otto modelli di e-mail.
 Per impostazione predefinita, le e-mail con la fattura o il link di accesso, l’invito e l’avviso
 relativi all’accesso alla comunità e la notifica di consegna di un documento usano la lingua di
 fatturazione della comunità. Gli inviti al team usano la lingua scelta dal mittente in openZEV.
-Gli inviti ai partecipanti e le e-mail di verifica della registrazione sono in italiano se chi
-avvia l’operazione usa openZEV in italiano, altrimenti in inglese.
+Gli inviti ai partecipanti e le e-mail di verifica della registrazione sono in francese o in
+italiano se chi avvia l’operazione usa openZEV in una di queste lingue, altrimenti in inglese.
+L’editor mostra il modello predefinito in inglese. Un modello personalizzato
+sostituisce tutte le traduzioni del messaggio.
 
 Se modifica solo l’oggetto di un modello predefinito, anche il testo inglese
 diventa quello predefinito per tutte le lingue.
 
 Anche le e-mail per reimpostare la password, quelle relative al cambio di indirizzo e-mail e gli
-avvisi di sicurezza seguono la lingua di chi avvia l’operazione (italiano, altrimenti inglese).
+avvisi di sicurezza seguono la lingua di chi avvia l’operazione (francese o italiano, altrimenti
+inglese).
 Questi testi non sono personalizzabili.
 
 L’**E-mail con link di accesso** serve unicamente a trasmettere `{link_url}`. Il destinatario non

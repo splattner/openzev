@@ -18,7 +18,7 @@ be revoked independently.
 1. Open **Account → Tokens & keys**.
 2. Choose **New API key**.
 3. Name the script or task, for example `nightly consumption export`.
-4. Pick an expiry. The default is one year.
+4. Choose 30 days, 90 days, one year (the default) or no expiry.
 5. Tick **Read-only key** if the script only reads (see below).
 6. Choose **Create key**.
 7. Confirm your identity with an existing passkey or your password and any requested
@@ -42,7 +42,8 @@ curl -H "Authorization: Api-Key ozv_3f9a1c04b7e2_kR8vN2pQ..." \
      https://your-openzev.example.com/api/v1/zev/zevs/
 ```
 
-A full working example — the ZEVs you can see, and the invoices for one of them:
+This example requires an account with access to invoices for the first ZEV listed.
+Participants receive invoice copies in their inbox.
 
 ```bash
 #!/usr/bin/env bash
@@ -65,13 +66,11 @@ api "invoices/invoices/" \
       '.results[] | select(.zev == $zev) | "\(.invoice_number)  \(.status)  CHF \(.total_chf)"'
 ```
 
-Note the filtering happens in `jq`, not in the query string. The list endpoints
-return everything your account can see and **ignore unknown query parameters**
-rather than rejecting them — so `?zev_id=...` looks like it works and silently
-returns unfiltered results. Filter client-side, or narrow by paging.
+The example lists the first page of accessible ZEVs and uses `jq` to filter the first page of invoices
+locally. To filter invoices for the first ZEV on the server, use `api "invoices/invoices/?zev_id=$ZEV_ID"`.
 
-Responses are paginated at 50 items (`count`, `next`, `previous`, `results`);
-follow `next` if you expect more.
+Each page contains up to 50 items (`count`, `next`, `previous`, `results`). Follow `next` until it is
+`null` to retrieve every page.
 
 An API key is also what an AI assistant uses to read your openZEV data — see
 [Connecting an AI Assistant](19-ai-assistants.md) if you want to ask Claude,
@@ -105,9 +104,8 @@ Swagger UI if your operator has turned it on: third-party scripts there could us
 
 ## What a key can and cannot do
 
-A key **acts with your permissions**. A participant's key sees only that
-participant's data; a manager's key sees the ZEVs they have access to. Creating a key never
-grants access you did not already have.
+An API key can access at most the data and operations allowed for your account. Some operations
+require an interactive session.
 
 ### Read-only keys
 
@@ -142,7 +140,7 @@ The rule behind the list: a key may not touch credentials or sessions. That is
 what keeps a leaked key a revocable credential rather than a permanent account
 takeover.
 
-Reading is still open where it is useful — `GET auth/me/` works for any key.
+Reading is still open where it is useful — `GET auth/me/` works for any valid key.
 `GET auth/users/` is the instance-wide user list and is restricted to admin
 keys; a non-admin key is refused there.
 
@@ -165,17 +163,16 @@ before retrying. If both are absent, use your script's usual retry delay.
 
 ## Expiry
 
-Every key shows its expiry in the list, and is flagged **Expires soon** for the
-last 14 days. A key past its expiry is refused with `401` exactly as a revoked
-one is.
+The list shows the expiry date or indicates that a key never expires. **Expires soon** appears
+during the last 14 days. Expired and revoked keys both return `401`.
 
 There is no automatic renewal: create a new key, switch the script over, then
 revoke the old one. Doing it in that order means no gap.
 
 ## Revoking a key
 
-Choose **Revoke** next to the key. It takes effect on the **next request** —
-nothing is cached, so there is no window in which a revoked key still works.
+Check when the key was last used in the list. Choose **Revoke** next to the key and confirm.
+Revocation takes effect on the **next request**.
 
 Revoke a key when:
 
@@ -185,8 +182,7 @@ Revoke a key when:
 - somebody with access to it leaves
 
 Revocation cannot be undone. Any script still using the key starts failing with
-`401` immediately, so make sure you know what uses it first — the **last used**
-column is the quickest way to tell whether anything still does.
+`401` immediately.
 
 ### An administrator can revoke your key
 
