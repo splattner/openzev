@@ -7,12 +7,20 @@ URL at build time instead of changing the Markdown.
 
 Each translated build drops its language prefix from the page URLs so that
 /docs/<language>/<chapter>/ mirrors /docs/<chapter>/.
+
+After rendering, check links from the landing pages against the actual handbook
+URLs and heading IDs of each edition.
 """
 
+import logging
 import posixpath
 import re
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urljoin, urlsplit
 from xml.sax.saxutils import escape
+
+log = logging.getLogger("mkdocs.hooks.landing_pages")
 
 GITHUB_BLOB = "https://github.com/splattner/openzev/blob/main/"
 DOCS_DIR = "docs/user-guide"
@@ -65,3 +73,47 @@ def on_page_context(context, page, config, nav):
             encoding="utf-8",
         )
     return context
+
+
+class _Page(HTMLParser):
+    def __init__(self, path: Path):
+        super().__init__()
+        self.links = set()
+        self.ids = set()
+        self.feed(path.read_text(encoding="utf-8"))
+        self.close()
+
+    def handle_starttag(self, tag, attrs):
+        attributes = dict(attrs)
+        if tag == "a" and attributes.get("href"):
+            self.links.add(attributes["href"])
+        if attributes.get("id"):
+            self.ids.add(attributes["id"])
+
+
+def on_post_build(config):
+    # MkDocs checks links between chapters, but the landing pages are built separately.
+    site = Path(config.docs_dir).parent / "site"
+    # /docs/ also contains the translations, which their own builds check.
+    editions = {
+        urljoin(config.site_url, alternate.get("home", alternate["link"]))
+        for alternate in config.extra["alternate"]
+    }
+    nested = tuple(url for url in editions if url != config.site_url and url.startswith(config.site_url))
+    targets = set()
+    for page in site.rglob("index.html"):
+        base = urljoin(config.site_url, "/" + page.relative_to(site).as_posix())
+        for href in _Page(page).links:
+            url = urljoin(base, href)
+            if url.startswith(config.site_url) and not url.startswith(nested):
+                targets.add(url.removeprefix(config.site_url))
+
+    chapters = {}
+    for target in sorted(targets):
+        link = urlsplit(target)
+        chapter = Path(config.site_dir) / link.path / "index.html"
+        if chapter not in chapters:
+            chapters[chapter] = _Page(chapter).ids if chapter.is_file() else None
+        ids = chapters[chapter]
+        if ids is None or (link.fragment and link.fragment not in ids):
+            log.warning("Broken handbook link on the landing pages: %s%s", config.site_url, target)

@@ -204,8 +204,9 @@ lists the captures it needs.
 The public landing pages in `docs/site/` use `scripts/site/template.html`
 and plain text in `scripts/site/lang/*.json`. Run `python scripts/site/build.py`
 and commit the four pages, robots file and sitemap. Publishing adds the handbook
-and its own sitemap under `/docs/`. Check chapter links against the published
-handbook when previewing the landing pages alone.
+and its own sitemap under `/docs/`. The strict MkDocs builds check the generated
+pages’ handbook links against the rendered chapters and heading IDs. Regenerate
+the landing pages before checking a changed link.
 
 The pages self-host the Latin subsets of [Inter v21](https://fonts.google.com/specimen/Inter)
 and [Newsreader v26](https://fonts.google.com/specimen/Newsreader) with their OFL
