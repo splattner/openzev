@@ -132,13 +132,11 @@ export function InvoicePdfCell({ invoice, pending = false, keepExistingDuringPen
 /** Minimal action a standalone button renders: no menu key or section. */
 export type InvoiceButtonAction = Pick<ActionMenuItem, 'label' | 'icon' | 'onClick' | 'disabled' | 'danger'>
 
-/** `secondary` outlines the button where a page-level primary action leads. */
-export type InvoiceButtonVariant = 'primary' | 'secondary'
-
+/** The detail action is solid. Rows use a compact outline below the batch action. */
 export function InvoiceActionButton({ action, compact = true, variant = 'primary' }: {
     action: InvoiceButtonAction
     compact?: boolean
-    variant?: InvoiceButtonVariant
+    variant?: 'primary' | 'outline'
 }) {
     return (
         <button
@@ -154,15 +152,14 @@ export function InvoiceActionButton({ action, compact = true, variant = 'primary
 }
 
 /** Eligibility and read-only restrictions remain with the caller. */
-export function InvoiceRowActions({ primary, menuItems = [], variant }: {
+export function InvoiceRowActions({ primary, menuItems = [] }: {
     primary?: InvoiceButtonAction | null
     menuItems?: ActionMenuItem[]
-    variant?: InvoiceButtonVariant
 }) {
     const { t } = useTranslation()
     return (
         <div className="invoice-row-actions">
-            {primary && <InvoiceActionButton action={primary} variant={variant} />}
+            {primary && <InvoiceActionButton action={primary} variant="outline" />}
             {menuItems.length > 0 && (
                 <ActionMenu
                     label={t('pages.invoices.moreActions')}

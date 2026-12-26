@@ -37,7 +37,7 @@ function BreakdownList({ rows, more }: StepBreakdown) {
     )
 }
 
-export function BillingPeriodCard({ entry }: { entry: PeriodCardEntry }) {
+export function BillingPeriodCard({ entry, readOnly = false }: { entry: PeriodCardEntry; readOnly?: boolean }) {
     const { t } = useTranslation()
     const headingId = useId()
     const rangeId = useId()
@@ -59,11 +59,15 @@ export function BillingPeriodCard({ entry }: { entry: PeriodCardEntry }) {
     function actionLabel() {
         if (primary?.link && readiness) {
             if (primary.key === 'approved' || primary.key === 'charges') return t('pages.overview.cards.reviewInvoices')
-            const issues = primary.detail_data?.price_issues
-            if (issues?.includes('premium_reading_resolution')) return t('pages.invoices.messages.importReadings')
-            if (issues?.length) return t('pages.invoices.emptyState.tariffsAction')
-            // Nothing is waiting to be sent: a person has to settle the unknown deliveries first.
             if (primary.key === 'sent' && primary.count === 0 && unconfirmed) return t('pages.overview.cards.reviewDelivery')
+            const issues = primary.detail_data?.price_issues
+            if (issues?.includes('premium_reading_resolution')) return t(readOnly ? 'nav.meteringImportsTab' : 'pages.invoices.messages.importReadings')
+            if (readOnly) {
+                if (primary.key === 'metering' || primary.key === 'assignments') return t('nav.meteringDataQuality')
+                if (primary.key === 'tariffs') return t('nav.tariffs')
+                return t('pages.billingPeriods.openInvoices')
+            }
+            if (issues?.length) return t('pages.invoices.emptyState.tariffsAction')
             return t(`pages.dashboard.cockpit.nextActionLabels.${readiness.next_action}`)
         }
         if (overdue) return t('pages.overview.cards.viewPayments')
@@ -98,9 +102,6 @@ export function BillingPeriodCard({ entry }: { entry: PeriodCardEntry }) {
             </header>
             <div className="overview-period-work">
                 {detail && primary && !(primary.key === 'paid' && overdue) ? <p className={`overview-period-lead ${stepSeverityClass(primary)}`}>{detail}</p> : null}
-                {!detail && primary && readiness && !(primary.key === 'sent' && (failed || unconfirmed)) ? (
-                    <p className="overview-period-lead">{t(`pages.dashboard.cockpit.nextActionLabels.${readiness.next_action}`)}</p>
-                ) : null}
                 {overdue > 0 && <p className="overview-period-lead overview-period-caution">{t('pages.overview.cards.overdue', { count: overdue })}</p>}
                 {failed > 0 && <p className="overview-period-lead overview-period-issue">{t('pages.overview.cards.failed', { count: failed })}</p>}
                 {unconfirmed > 0 && <p className="overview-period-lead overview-period-caution">{t('pages.overview.cards.unconfirmed', { count: unconfirmed })}</p>}

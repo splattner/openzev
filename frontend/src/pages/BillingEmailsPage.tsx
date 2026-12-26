@@ -3,6 +3,7 @@ import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
 import { faEnvelope } from '@fortawesome/free-solid-svg-icons'
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 import { getLatestEmailLog } from '../features/invoices/emailLogs'
@@ -119,6 +120,7 @@ function BillingEmailsContent() {
     const { searchParams, updateParams } = usePageNavigation()
     const invoiceId = searchParams.get('invoice_id')?.toLowerCase() ?? null
     const [filter, setFilter] = useState<EmailFilter>('all')
+    const statusSelect = useRef<HTMLSelectElement>(null)
     const [historyId, setHistoryId] = useState<string | null>(null)
     const opener = useRef<HTMLButtonElement>(null)
     const { user } = useAuth()
@@ -198,6 +200,20 @@ function BillingEmailsContent() {
     } else if (deadline && row?.last_email_status === 'failed') {
         historyFeedback = <p role="status">{t('pages.billingEmails.retryQueued')}</p>
     }
+    // A different status filter can hide every history link mentioned in a notice.
+    function revealStatus(status: 'failed' | 'unknown') {
+        if (invoiceId !== null || filter === 'all' || filter === status) return null
+        return (
+            <button type="button" className="button button-secondary button-compact" onClick={() => {
+                // Commit the new value before keyboard focus moves to the selector.
+                flushSync(() => setFilter(status))
+                statusSelect.current?.focus()
+            }}>
+                {t(status === 'failed' ? 'pages.billingEmails.showFailed' : 'pages.billingEmails.showUnknown')}
+            </button>
+        )
+    }
+
     const content = deliveryInvoices.length === 0 ? (
         invoiceId !== null
             ? <EmptyState titleKey="pages.billingEmails.invoiceUnavailable" />
@@ -206,17 +222,22 @@ function BillingEmailsContent() {
         <div className="page-stack issue-scope">
             {deliveryInvoices.some(invoice => deadlineFor(invoice) === 0) && timeoutNotice}
             {invoiceId === null && deliveryInvoices.some(invoice => statusFor(invoice) === 'failed') && (
-                <Notice tone="error" role="status">{t('pages.billingEmails.failedBanner')}</Notice>
+                <Notice tone="error" role="status" actions={revealStatus('failed')}>{t('pages.billingEmails.failedBanner')}</Notice>
             )}
 
-            {deliveryInvoices.some(isDeliveryUnknown) && <Notice tone="warning">{t('pages.billingEmails.unknownBanner')}</Notice>}
+            {deliveryInvoices.some(isDeliveryUnknown) && (
+                <Notice tone="warning" actions={revealStatus('unknown')}>
+                    {t('pages.billingEmails.unknownBanner')}
+                    {canWriteSelectedCommunity && ` ${t('pages.billingEmails.checkBeforeResending')}`}
+                </Notice>
+            )}
 
             {invoiceId === null && (
                 <section className="filter-bar">
                     <div className="filter-bar-fields">
                         <label>
                             <span>{t('pages.billingEmails.filter')}</span>
-                            <select value={filter} onChange={(event) => setFilter(event.target.value as EmailFilter)}>
+                            <select ref={statusSelect} value={filter} onChange={(event) => setFilter(event.target.value as EmailFilter)}>
                                 {FILTERABLE.map((value) => (
                                     <option key={value} value={value}>
                                         {t(`pages.billingEmails.filters.${value}`)}

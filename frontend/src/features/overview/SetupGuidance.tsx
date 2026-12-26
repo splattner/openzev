@@ -1,5 +1,3 @@
-import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faCircle, faCircleCheck } from '@fortawesome/free-solid-svg-icons'
 import { Link } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import type { ReadinessResponse, ReadinessSetupBlock } from '../../types/api'
@@ -7,12 +5,15 @@ import { Notice } from '../../components/Notice'
 import { PageSkeleton } from '../../components/PageSkeleton'
 
 /** Assignment, billing-settings and issuer warnings, rendered beside period work. */
-function SetupWarnings({ setup }: { setup: ReadinessSetupBlock | null | undefined }) {
+function SetupWarnings({ setup, readOnly }: { setup: ReadinessSetupBlock | null | undefined; readOnly: boolean }) {
     const { t } = useTranslation()
     if (!setup) return null
     const [meterMessage, meterAction] = setup.metering_points
         ? ['pages.dashboard.cockpit.setupIncomplete', 'pages.dashboard.cockpit.setupAssignLink']
         : ['common.noMeteringPoints', 'pages.dashboard.cockpit.setupMeteringPoints']
+    const issuerMessage = setup.issuer_missing === 'address'
+        ? 'pages.dashboard.cockpit.setupIssuerAddress'
+        : 'pages.dashboard.cockpit.setupIssuer'
     const meterLink = setup.complete ? null : setup.assignment_link
     const ibanLink = setup.billing_settings_complete ? null : setup.billing_settings_link
     const issuerLink = setup.issuer_complete ? null : setup.issuer_link
@@ -22,7 +23,7 @@ function SetupWarnings({ setup }: { setup: ReadinessSetupBlock | null | undefine
             {meterLink ? (
                 <p className="warning-banner">
                     {t(meterMessage)}{' '}
-                    <Link to={meterLink}>{t(meterAction)}</Link>
+                    <Link to={meterLink}>{t(readOnly ? 'nav.meteringPoints' : meterAction)}</Link>
                 </p>
             ) : null}
             {ibanLink ? (
@@ -35,9 +36,7 @@ function SetupWarnings({ setup }: { setup: ReadinessSetupBlock | null | undefine
             ) : null}
             {issuerLink ? (
                 <p className="warning-banner">
-                    {t(setup.issuer_missing === 'address'
-                        ? 'pages.dashboard.cockpit.setupIssuerAddress'
-                        : 'pages.dashboard.cockpit.setupIssuer')}{' '}
+                    {t(issuerMessage)}{' '}
                     <Link to={issuerLink}>
                         {t('pages.dashboard.cockpit.setupIssuerLink')}
                     </Link>
@@ -47,36 +46,34 @@ function SetupWarnings({ setup }: { setup: ReadinessSetupBlock | null | undefine
     )
 }
 
-function SetupChecklist({ setup }: { setup: NonNullable<ReadinessResponse['setup']> }) {
+function SetupChecklist({ setup, readOnly }: { setup: NonNullable<ReadinessResponse['setup']>; readOnly: boolean }) {
+    const { t } = useTranslation()
+    function step(complete: boolean, to: string, label: string, action: string) {
+        return (
+            <li>
+                <Link to={to}>
+                    <span className="muted">{t(complete ? 'pages.dashboard.cockpit.setupDone' : 'pages.dashboard.cockpit.setupTodo')} </span>
+                    <span>{t(complete || readOnly ? label : action)}</span>
+                </Link>
+            </li>
+        )
+    }
     return (
         <ul className="setup-guidance-list">
-            <SetupStep complete={setup.participants > 0} to="/participants" labelKey="pages.dashboard.cockpit.setupParticipants" />
-            <SetupStep complete={setup.metering_points > 0} to="/metering/points" labelKey="pages.dashboard.cockpit.setupMeteringPoints" />
-            <SetupStep complete={setup.tariffs > 0} to="/tariffs" labelKey="pages.dashboard.cockpit.setupTariffs" />
-            <SetupStep complete={setup.settings_complete} to="/zev-settings/billing" labelKey="pages.dashboard.cockpit.setupSettings" />
+            {step(setup.participants > 0, '/participants', 'nav.participants', 'pages.dashboard.cockpit.setupParticipants')}
+            {step(setup.metering_points > 0, '/metering/points', 'nav.meteringPoints', 'pages.dashboard.cockpit.setupMeteringPoints')}
+            {step(setup.tariffs > 0, '/tariffs', 'nav.tariffs', 'pages.dashboard.cockpit.setupTariffs')}
+            {step(setup.settings_complete, '/zev-settings/billing', 'pages.dashboard.cockpit.setupIbanLink', 'pages.dashboard.cockpit.setupSettings')}
         </ul>
-    )
-}
-
-function SetupStep({ complete, to, labelKey }: { complete: boolean; to: string; labelKey: string }) {
-    const { t } = useTranslation()
-    return (
-        <li data-complete={complete}>
-            <Link to={to}>
-                <FontAwesomeIcon icon={complete ? faCircleCheck : faCircle} fixedWidth className="setup-guidance-icon" />
-                <span>
-                    <span className="visually-hidden">{t(complete ? 'pages.dashboard.cockpit.setupDone' : 'pages.dashboard.cockpit.setupTodo')} </span>
-                    {t(labelKey)}
-                </span>
-            </Link>
-        </li>
     )
 }
 
 /** First-run guidance and setup warnings for the manager Overview. */
 export function SetupGuidance({
     readinessQuery,
+    readOnly = false,
 }: {
+    readOnly?: boolean
     readinessQuery: { isLoading: boolean; isError: boolean; data?: ReadinessResponse; isFetching?: boolean; refetch: () => unknown }
 }) {
     const { t } = useTranslation()
@@ -87,22 +84,22 @@ export function SetupGuidance({
         return <Notice tone="error" onRetry={() => void readinessQuery.refetch()} isRetrying={readinessQuery.isFetching}>{t('pages.dashboard.cockpit.failed')}</Notice>
     }
 
-    if (readiness.period) return <SetupWarnings setup={readiness.setup} />
+    if (readiness.period) return <SetupWarnings setup={readiness.setup} readOnly={readOnly} />
 
     if (readiness.awaiting_first_period || !readiness.setup) {
         return (
             <section className="card">
                 <h2>{t('pages.dashboard.cockpit.title')}</h2>
                 <p className="muted">{t('pages.dashboard.cockpit.awaitingFirstPeriod')}</p>
-                <SetupWarnings setup={readiness.setup} />
+                <SetupWarnings setup={readiness.setup} readOnly={readOnly} />
             </section>
         )
     }
 
     return (
         <section className="card">
-            <h2>{t('pages.dashboard.cockpit.firstRunTitle')}</h2>
-            <SetupChecklist setup={readiness.setup} />
+            <h2>{t(readOnly ? 'nav.setupGroup' : 'pages.dashboard.cockpit.firstRunTitle')}</h2>
+            <SetupChecklist setup={readiness.setup} readOnly={readOnly} />
         </section>
     )
 }

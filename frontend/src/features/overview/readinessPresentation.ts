@@ -33,7 +33,7 @@ export function stepDetailText(step: ReadinessStep, t: TFunction, format = (date
                 const problems: string[] = []
                 const overlap = step.detail_data?.premium_overlap
                 if (overlap) {
-                    problems.push(t('pages.invoices.messages.premiumBaseOverlap', {
+                    problems.push(d('premiumBaseOverlap', {
                         tariff: overlap.tariff_name,
                         other: overlap.other_name,
                         timestamp: format(overlap.overlap_from),

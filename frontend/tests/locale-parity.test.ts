@@ -104,4 +104,12 @@ describe('locale parity and integrity', () => {
     expect(fr.nav.energyBalance).toBe('Bilan énergétique')
     expect(itLocale.nav.energyBalance).toBe('Bilancio energetico')
   })
+
+  it('keeps the visible refund label in the accessible name before the credit number', () => {
+    for (const locale of [en, de, fr, itLocale]) {
+      const { refund, refundTitle } = locale.pages.invoiceDetail.credits
+      expect(refund.startsWith(refundTitle)).toBe(true)
+      expect(refund).toContain('{{number}}')
+    }
+  })
 })

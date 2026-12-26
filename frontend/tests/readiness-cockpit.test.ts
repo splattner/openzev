@@ -163,20 +163,30 @@ describe('SetupGuidance (manager start page)', () => {
             }),
         )
         expect(page.text()).toContain('pages.dashboard.cockpit.firstRunTitle')
-        expect(page.text()).toContain('pages.dashboard.cockpit.setupParticipants')
-        expect(page.text()).toContain('pages.dashboard.cockpit.setupMeteringPoints')
-        expect(page.text()).toContain('pages.dashboard.cockpit.setupTariffs')
-        expect(page.container.querySelector('a[href="/zev-settings/billing"]')?.closest('li')?.getAttribute('data-complete')).toBe('false')
-        // Each step's link names its progress; the icon is decorative.
+        expect(page.container.querySelector('a[href="/zev-settings/billing"]')?.textContent).toContain('setupSettings')
+        // Progress is visible next to each link.
         const steps = Array.from(page.container.querySelectorAll('.setup-guidance-list li'))
         expect(steps.map((step) => step.querySelector('a')?.textContent)).toEqual([
-            'pages.dashboard.cockpit.setupDone pages.dashboard.cockpit.setupParticipants',
+            'pages.dashboard.cockpit.setupDone nav.participants',
             'pages.dashboard.cockpit.setupTodo pages.dashboard.cockpit.setupMeteringPoints',
             'pages.dashboard.cockpit.setupTodo pages.dashboard.cockpit.setupTariffs',
             'pages.dashboard.cockpit.setupTodo pages.dashboard.cockpit.setupSettings',
         ])
-        expect(steps.every((step) => step.querySelector('svg')?.getAttribute('aria-hidden') === 'true')).toBe(true)
-        expect(page.text()).not.toMatch(/[✓○]/)
+        expect(page.container.querySelector('.setup-guidance-list .visually-hidden, .setup-guidance-list svg')).toBeNull()
+        page.unmount()
+    })
+
+    it('links viewers to the setup records without asking them to make changes', () => {
+        const page = render(createElement(SetupGuidance, {
+            readOnly: true,
+            readinessQuery: { refetch: vi.fn(), isLoading: false, isError: false, data: {
+                zev_id: '1', period: null, steps: [], next_action: 'none',
+                setup: { participants: 1, metering_points: 0, tariffs: 0, settings_complete: false },
+            } },
+        }))
+        expect(page.container.querySelector('a[href="/metering/points"]')?.textContent).toContain('nav.meteringPoints')
+        expect(page.container.querySelector('a[href="/zev-settings/billing"]')?.textContent).toContain('setupIbanLink')
+        expect(page.text()).not.toMatch(/firstRunTitle|setupParticipants|setupMeteringPoints|setupTariffs|setupSettings/)
         page.unmount()
     })
 

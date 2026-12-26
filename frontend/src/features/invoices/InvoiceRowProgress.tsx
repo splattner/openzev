@@ -4,7 +4,6 @@ import {
     faChartColumn,
     faClipboardCheck,
     faEnvelope,
-    faLink,
     faMoneyBillWave,
     faReceipt,
     faTriangleExclamation,
@@ -54,7 +53,6 @@ export function InvoiceRowProgress({ row, period, work }: InvoiceRowProgressProp
         const covering = row.generation_eligibility
         return (
             <span className="invoice-progress-covered" title={t('pages.invoices.covered.hint')}>
-                <FontAwesomeIcon icon={faLink} fixedWidth aria-hidden="true" />
                 {t('pages.invoices.covered.label')}{' '}
                 {covering?.invoice_id && covering.invoice_number ? (
                     <InvoiceLink

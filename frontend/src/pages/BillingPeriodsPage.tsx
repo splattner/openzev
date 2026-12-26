@@ -9,6 +9,7 @@ import { attentionText } from '../features/overview/readinessPresentation'
 import { formatShortDate, useAppSettings } from '../lib/appSettings'
 import { fetchReadinessList } from '../lib/api/readiness'
 import { queryKeys } from '../lib/api/queryKeys'
+import { useCommunityAccess } from '../lib/communityAccess'
 import { useManagedZev } from '../lib/managedZev'
 import type { AttentionItem } from '../types/api'
 import { Notice } from '../components/Notice'
@@ -19,6 +20,7 @@ type AttentionQuery = { data?: AttentionItem[]; isLoading: boolean; isError: boo
 export function BillingPeriodsPage({ attentionQuery }: { attentionQuery?: AttentionQuery } = {}) {
     const { t } = useTranslation()
     const { settings } = useAppSettings()
+    const { canWriteSelectedCommunity } = useCommunityAccess()
     const { selectedZevId } = useManagedZev()
     const periodsQuery = useQuery({
         queryKey: queryKeys.invoices.readinessList(selectedZevId || undefined),
@@ -54,7 +56,7 @@ export function BillingPeriodsPage({ attentionQuery }: { attentionQuery?: Attent
                 <section aria-labelledby="overview-period-work-title">
                     <h2 className="eyebrow overview-period-section-title" id="overview-period-work-title">{t('pages.overview.cards.workTitle')}</h2>
                     <div className="overview-period-grid">
-                        {open.map((entry) => <BillingPeriodCard key={`${selectedZevId}/${periodKey(entry.period)}`} entry={entry} />)}
+                        {open.map((entry) => <BillingPeriodCard key={`${selectedZevId}/${periodKey(entry.period)}`} entry={entry} readOnly={!canWriteSelectedCommunity} />)}
                     </div>
                 </section>
             ) : loaded && completed.length > 0 && community.length === 0 ? (

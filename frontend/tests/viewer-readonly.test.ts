@@ -54,7 +54,10 @@ describe('viewer read-only controls', () => {
 
     it('invoices: setup actions are offered only to writers', async () => {
         const viewer = await render(createElement(InvoicesEmptyState, { canManage: false }))
-        expect(viewer.querySelector('a, button')).toBeNull()
+        expect(viewer.querySelector('button')).toBeNull()
+        expect([...viewer.querySelectorAll('a')].map(link => [link.textContent, link.getAttribute('href')]))
+            .toEqual([['nav.participants', '/participants']])
+        expect(has(viewer, 'pages.invoices.emptyState.participantsAction')).toBe(false)
         const manager = await render(createElement(InvoicesEmptyState, { canManage: true }))
         expect([...manager.querySelectorAll('a')].map(link => link.getAttribute('href'))).toEqual([
             '/participants', '/metering/points', '/tariffs',

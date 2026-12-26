@@ -699,7 +699,10 @@ adjustment), the `backups` restore tests (credits are removed before their invoi
 
 `creditableChf` (received less credited); `canCorrectInvoice` (paid, or sent with payments, for a
 manager; not for a viewer, an unpaid, cancelled, payout or fully credited invoice);
-`InvoiceCreditsCard` lists the credit notes with the PDF action, offers **Generate PDF** where the
+`InvoiceCreditsCard` lists the credit notes with a PDF icon named for the credit
+note and a visible **Refund credit note** button when refunding is allowed.
+The accessible name starts with the visible label and includes the credit number.
+It offers **Generate PDF** where the
 server allows it, stays hidden with nothing to show or
 do, and issues a partial credit through the dialog (reason trimmed, amount capped, `correctInvoice`
 called); `InvoicePaymentsCard` offers removing a payment only while no credit note exists.

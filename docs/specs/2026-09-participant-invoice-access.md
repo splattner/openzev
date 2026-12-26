@@ -490,8 +490,16 @@ paying the wrong thing is the only failure here that costs money.
   it on a `magic_link_available` flag, but the endpoint answers 202 either way
   by design, so a flag would have been a second, weaker answer to the question
   the 202 refuses.
-- A 404 shows "Invoice link unavailable" and suggests checking the QR code or
-  contacting the issuer.
+- A connection failure, rate limit or server error during a refresh keeps the
+  loaded invoice visible with a warning and **Retry** in the document language.
+  Initial failures offer **Retry** in the app language. A rate limit includes
+  the server’s wait time when available. A paused request shows an offline
+  notice until reconnection. A failed manual retry restores lost button focus.
+- A 404 from either the invoice or charts request replaces the cached invoice
+  with `null`. A chart 404 cancels any pending detail query for that link.
+  Other chart errors leave the invoice readable. Missing credentials and
+  unavailable links show **Invoice link unavailable** without invoice details
+  or an invoice retry, even if the next refresh fails.
 
 **No app chrome.** The page must not mount the authenticated `Layout`: a reader
 here has no ZEV switcher, no nav, and no session, and showing the shell of an
@@ -700,6 +708,7 @@ For revocation, migration and PostgreSQL concurrency tests see the
 
 - `public-invoice.test.ts` checks the secret in the detail and PDF query strings and 404 handling.
 - `public-invoice-page.test.ts` checks that `has_pdf` controls the link while the invoice stays visible.
+  It covers retry focus, reconnect, throttling and revocation during concurrent invoice and chart requests.
 
 ### Production images
 

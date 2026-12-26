@@ -31,16 +31,27 @@ afterEach(() => {
     cleanup.splice(0).forEach((fn) => fn())
     document.documentElement.lang = savedLang
 })
-function render(entry: Parameters<typeof BillingPeriodCard>[0]['entry']) {
+function render(entry: Parameters<typeof BillingPeriodCard>[0]['entry'], readOnly = false) {
     const container = document.createElement('div')
     document.body.append(container)
     const root = createRoot(container)
-    act(() => root.render(createElement(MemoryRouter, null, createElement(BillingPeriodCard, { entry }))))
+    act(() => root.render(createElement(MemoryRouter, null, createElement(BillingPeriodCard, { entry, readOnly }))))
     cleanup.push(() => { act(() => root.unmount()); container.remove() })
     return container
 }
 
 describe('Overview period cards', () => {
+    it('keeps the period link for viewers without offering to generate invoices', () => {
+        const readiness = period()
+        const link = '/billing/invoices?period_start=2026-06-01&period_end=2026-06-30'
+        readiness.next_action = 'generate'
+        readiness.steps = [{ key: 'generated', status: 'todo', count: 0, total: 2, link }]
+        const card = render({ period: readiness.period, readiness, alerts: [] }, true)
+        expect(card.querySelector('a.button')?.getAttribute('href')).toBe(link)
+        expect(card.querySelector('a.button')?.textContent).toBe('pages.billingPeriods.openInvoices')
+        expect(card.textContent).not.toContain('nextActionLabels.generate')
+    })
+
     it('leads to an invoice whose email may have arrived', () => {
         const card = render({ period: period().period, alerts: [alert('email_unconfirmed')] })
         expect(card.querySelector('.overview-period-caution')?.textContent).toBe('pages.overview.cards.unconfirmed:1')
@@ -49,19 +60,25 @@ describe('Overview period cards', () => {
         expect(card.textContent).toContain('pages.overview.cards.reviewDelivery')
     })
 
-    it('does not offer to send an invoice whose email may have arrived', () => {
+    it.each([
+        { role: 'viewer', readOnly: true, pendingAction: 'pages.billingPeriods.openInvoices' },
+        { role: 'writer', readOnly: false, pendingAction: 'pages.dashboard.cockpit.nextActionLabels.send' },
+    ])('offers delivery review to a $role when no other invoice awaits sending', ({ readOnly, pendingAction }) => {
         const readiness = period()
         readiness.next_action = 'send'
-        readiness.steps = [{ key: 'sent', status: 'todo', count: 0, total: 1, unconfirmed: 1, link: '/billing/invoices' }]
-        const card = render({ period: readiness.period, readiness, alerts: [alert('email_unconfirmed')] })
+        const delivery = alert('email_unconfirmed')
+        readiness.steps = [{ key: 'sent', status: 'todo', count: 0, total: 1, unconfirmed: 1, link: delivery.link }]
+        const entry = { period: readiness.period, readiness, alerts: [delivery] }
+        const card = render(entry, readOnly)
         expect(card.querySelector('a.button')?.textContent).toBe('pages.overview.cards.reviewDelivery')
+        expect(card.querySelector('a.button')?.getAttribute('href')).toBe(delivery.link)
         expect(card.textContent).toContain('pages.overview.cards.unconfirmed:1')
         expect(card.textContent).not.toContain('nextActionLabels.send')
 
-        // Another invoice still waits to be sent: that remains the period's next step.
+        // Only writers get a send prompt when another invoice awaits sending.
         readiness.steps[0].count = 1
-        expect(render({ period: readiness.period, readiness, alerts: [alert('email_unconfirmed')] })
-            .querySelector('a.button')?.textContent).toBe('pages.dashboard.cockpit.nextActionLabels.send')
+        readiness.steps[0].total = 2
+        expect(render(entry, readOnly).querySelector('a.button')?.textContent).toBe(pendingAction)
     })
 
     it('links to imports first and keeps the missing reference visible', () => {
@@ -85,7 +102,7 @@ describe('Overview period cards', () => {
     it.each<[NonNullable<ReadinessStep['detail_data']>, string]>([
         [{ price_issues: ['quarterly_rmp_missing'] }, 'pages.dashboard.cockpit.stepDetails.priceIssues.quarterly_rmp_missing'],
         [{ premium_overlap: { tariff_name: 'Premium', other_name: 'Export', overlap_from: '2026-06-01' } },
-            'pages.invoices.messages.premiumBaseOverlap'],
+            'pages.dashboard.cockpit.stepDetails.premiumBaseOverlap'],
         [{ missing_feed_in_bands: 'Export' }, 'pages.dashboard.cockpit.stepDetails.missingFeedInBands'],
     ])('keeps the specific tariff reason without a total or ranges for %o', (detail_data, message) => {
         const readiness = period()
@@ -93,6 +110,20 @@ describe('Overview period cards', () => {
         readiness.steps = [{ key: 'tariffs', status: 'warn', count: 1, detail_data, link: '/tariffs' }]
         const card = render({ period: readiness.period, readiness, alerts: [] })
         expect(card.querySelector('.overview-period-lead')?.textContent).toBe(message)
+        expect(card.querySelector('a[href="/tariffs"]')).not.toBeNull()
+    })
+
+    it.each(['primary', 'secondary'])('describes a %s tariff overlap to viewers without asking for edits', (position) => {
+        const readiness = period()
+        readiness.next_action = position === 'primary' ? 'fix_tariffs' : 'fix_metering'
+        readiness.steps = [{
+            key: 'tariffs', status: 'warn', count: 1, link: '/tariffs',
+            detail_data: { premium_overlap: { tariff_name: 'Premium', other_name: 'Export', overlap_from: '2026-06-01' } },
+        }]
+        if (position === 'secondary') readiness.steps.unshift({ key: 'metering', status: 'warn', count: 1, link: '/metering/quality' })
+        const card = render({ period: readiness.period, readiness, alerts: [] }, true)
+        expect(card.textContent).toContain('pages.dashboard.cockpit.stepDetails.premiumBaseOverlap')
+        expect(card.textContent).not.toContain('pages.invoices.messages.premiumBaseOverlap')
         expect(card.querySelector('a[href="/tariffs"]')).not.toBeNull()
     })
 

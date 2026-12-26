@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MemoryRouter, useNavigate, useLocation } from 'react-router-dom'
 import { queryKeys } from '../src/lib/api/queryKeys'
 
-const scope = vi.hoisted(() => ({ id: 'z1' }))
+const scope = vi.hoisted(() => ({ id: 'z1', relation: 'manager' }))
 const api = vi.hoisted(() => ({
     list: vi.fn(),
     retry: vi.fn(),
@@ -19,7 +19,7 @@ vi.mock('react-i18next', () => ({ useTranslation: () => ({ t: (key: string) => k
 vi.mock('../src/lib/managedZev', () => {
     const context = { useManagedZev: () => ({
         selectedZevId: scope.id, selectedZev: { id: scope.id, name: 'ZEV', start_date: '2025-01-01', billing_interval: 'monthly' },
-        relation: 'manager',
+        relation: scope.relation,
     }) }
     return { ...context, useOptionalManagedZev: context.useManagedZev }
 })
@@ -69,6 +69,7 @@ afterEach(() => cleanups.splice(0).forEach((cleanup) => cleanup()))
 beforeEach(() => {
     vi.clearAllMocks()
     scope.id = 'z1'
+    scope.relation = 'manager'
     api.readiness.mockResolvedValue([])
     api.attention.mockResolvedValue([])
     api.overview.mockResolvedValue({ rows: [] })
@@ -259,6 +260,39 @@ describe('Billing hub interactions', () => {
         expect(container.querySelector('tbody')?.textContent).not.toContain('SENT')
         await act(async () => { select.value = 'sent'; select.dispatchEvent(new Event('change', { bubbles: true })) })
         expect(container.textContent).toContain('pages.billingEmails.failedBanner')
+        const reveal = container.querySelector<HTMLButtonElement>('.error-banner button')!
+        expect(reveal.textContent).toBe('pages.billingEmails.showFailed')
+        const onFocus = vi.fn(() => select.value)
+        select.addEventListener('focus', onFocus)
+        await act(async () => reveal.click())
+        expect(document.activeElement).toBe(select)
+        expect(onFocus).toHaveReturnedWith('failed')
+        expect(select.value).toBe('failed')
+        expect(container.querySelector('tbody')?.textContent).toContain('FAILED')
+        expect(container.querySelector('.error-banner button')).toBeNull()
+    })
+
+    it('lets a viewer reveal unconfirmed deliveries without suggesting a resend', async () => {
+        scope.relation = 'viewer'
+        api.list.mockResolvedValue([
+            { id: '1', invoice_number: 'UNKNOWN', status: 'approved', last_email_status: 'unknown' },
+            { id: '2', invoice_number: 'SENT', status: 'sent', last_email_status: 'sent' },
+        ])
+        const { container } = await mount(BillingEmailsPage)
+        const select = container.querySelector('select')!
+        await act(async () => { select.value = 'sent'; select.dispatchEvent(new Event('change', { bubbles: true })) })
+        expect(container.textContent).toContain('pages.billingEmails.unknownBanner')
+        expect(container.textContent).not.toContain('checkBeforeResending')
+        const reveal = container.querySelector<HTMLButtonElement>('.warning-banner button')!
+        expect(reveal.textContent).toBe('pages.billingEmails.showUnknown')
+        const onFocus = vi.fn(() => select.value)
+        select.addEventListener('focus', onFocus)
+        await act(async () => reveal.click())
+        expect(onFocus).toHaveReturnedWith('unknown')
+        expect(document.activeElement).toBe(select)
+        expect(container.querySelector('tbody')?.textContent).toContain('UNKNOWN')
+        expect(container.querySelector('tbody')?.textContent).not.toContain('SENT')
+        expect(container.querySelector('.warning-banner button')).toBeNull()
     })
 
     it('opens the delivery history on the email page, including paid invoices', async () => {

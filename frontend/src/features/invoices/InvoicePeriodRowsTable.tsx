@@ -1,7 +1,7 @@
 import { ResponsiveTableHead, SortableHeader, useTableSorting } from '../../components/tableSorting'
 import { useTranslation } from 'react-i18next'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
-import { faBuilding, faSpinner } from '@fortawesome/free-solid-svg-icons'
+import { faSpinner } from '@fortawesome/free-solid-svg-icons'
 import type { ActionMenuItem } from '../../components/ActionMenu'
 import { InvoiceAmount, InvoiceLink, InvoiceRowActions, InvoiceTotal } from '../../components/InvoicePresentation'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
@@ -77,15 +77,10 @@ export function InvoicePeriodRowsTable({
                 <tr key={row.participant_id} role="row">
                   <td role="cell" className="invoice-row-who">
                     <span className="invoice-row-name">
-                      {row.participant_kind === 'organisation' && (
-                        <FontAwesomeIcon
-                          icon={faBuilding}
-                          fixedWidth
-                          title={t('pages.participants.kind.organisation')}
-                          className="invoice-row-kind"
-                        />
-                      )}
                       <strong>{row.participant_name}</strong>
+                      {row.participant_kind === 'organisation' && (
+                        <span className="muted">{t('pages.participants.kind.organisation')}</span>
+                      )}
                       {row.participant_name_addition && (
                         <span className="muted">{row.participant_name_addition}</span>
                       )}
@@ -140,7 +135,7 @@ export function InvoicePeriodRowsTable({
                     {live ? <InvoiceTotal invoice={live} /> : <InvoiceAmount value={null} />}
                   </td>
                   <td role="cell" className="invoice-actions-cell">
-                    <InvoiceRowActions primary={getPrimaryRowAction(row)} menuItems={getRowMenuItems(row)} variant="secondary" />
+                    <InvoiceRowActions primary={getPrimaryRowAction(row)} menuItems={getRowMenuItems(row)} />
                   </td>
                 </tr>
               )
@@ -148,7 +143,7 @@ export function InvoicePeriodRowsTable({
           </tbody>
         </table>
       </div>
-      <InvoiceProgressLegend />
+      {rows.some(row => invoiceRowProgress(row) !== null) && <InvoiceProgressLegend />}
     </>
   )
 }
