@@ -218,20 +218,21 @@ svg {
   stroke-linecap: round;
   stroke-linejoin: round;
 }
-.shot::after, .toolbar button::after {
-  content: attr(aria-label);
+.expand span, .toolbar button::after {
   display: none;
   position: absolute;
+  z-index: 1;
+  top: 100%;
+  right: 0;
   background: var(--ink);
   color: var(--paper);
   padding: .4rem .7rem;
   font: 400 .9rem/1.4 Inter, sans-serif;
   width: max-content;
-  max-width: 100%;
-  bottom: calc(100% + 1.5rem);
-  right: 0;
+  max-width: min(72vw, 16rem);
 }
-.shot:focus-visible::after, .shot:has(.expand:hover)::after,
+.shot:not(.dismissed):focus-visible .expand span,
+.shot:not(.dismissed) .expand:hover span,
 .toolbar button:hover::after, .toolbar button:focus-visible::after { display: block; }
 
 .section-intro, .install {
@@ -297,7 +298,11 @@ dialog {
   border: 0;
 }
 dialog::backdrop { background: rgb(5 24 14 / .82); }
-dialog[open] { display: flex; flex-direction: column; }
+dialog[open] {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+}
 .toolbar {
   display: flex;
   align-items: center;
@@ -305,21 +310,33 @@ dialog[open] { display: flex; flex-direction: column; }
   padding: .85rem;
   font-size: .9375rem;
 }
-.toolbar span { flex: 1; }
+.toolbar span { flex: 1; overflow-wrap: anywhere; }
 .toolbar button { position: relative; flex: none; cursor: pointer; }
 .toolbar button::after {
-  top: calc(100% + .3rem);
-  bottom: auto;
+  content: attr(aria-label);
   max-width: 45vw;
-  z-index: 1;
 }
 .toolbar button[hidden], .magnified .plus { display: none; }
-.viewport { overflow: auto; overscroll-behavior: contain; background: white; }
+.viewport { overflow: auto; overscroll-behavior: contain; background: var(--wash); }
+.viewport:has(img:not([hidden])) { background: white; }
 .viewport:focus-visible { outline-offset: -4px; }
-.viewport img { display: block; margin: auto; }
+.viewport img:not([hidden]) { display: block; margin: auto; }
 dialog:not(.magnified) img {
-  max-width: 95vw;
-  max-height: 74dvh;
+  max-width: 100%;
+  max-height: 100%;
+}
+.viewport [role="status"] { padding: 1rem; }
+.retry {
+  margin: 0 1rem 1rem;
+  padding: .5rem .8rem;
+  border: 1px solid;
+  background: var(--paper);
+  color: var(--link);
+  font: inherit;
+  cursor: pointer;
+}
+@media (max-height: 22rem) {
+  .toolbar { padding: .5rem; }
 }
 
 /* Keep these ranges paired with the picture sources in the template. */

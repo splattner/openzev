@@ -107,12 +107,12 @@
   </div>
 
   <figure class="balance" id="screens">
-    <a class="shot" href="../assets/screens/fr-flow.png" aria-label="Voir le diagramme des flux d’énergie en taille réelle" aria-describedby="flow-caption">
+    <a class="shot" href="../assets/screens/fr-flow.png" aria-labelledby="flow-open" aria-describedby="flow-caption flow-detail" data-caption="Flux d’énergie à Sonnenhof">
       <picture>
         <source media="(max-width: 70rem)" srcset="../assets/screens/fr-balance.png" width="706" height="712">
-        <img src="../assets/screens/fr-flow.png" width="2198" height="1050" alt="Bilan énergétique du RCP Sonnenhof avec l’autoconsommation, l’injection et les prélèvements sur le réseau" fetchpriority="high">
+        <img id="flow-detail" src="../assets/screens/fr-flow.png" width="2198" height="1050" alt="Sur les 4 954,9 kWh d’électricité solaire produits, le RCP Sonnenhof a consommé 1 929,3 kWh sur place et injecté 3 025,6 kWh dans le réseau. Il a aussi prélevé 2 188,9 kWh sur le réseau." fetchpriority="high">
       </picture>
-      <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+      <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="flow-open">Voir le diagramme des flux d’énergie en taille réelle</span></span>
     </a>
     <figcaption id="flow-caption">De juillet à septembre 2026, les participants du RCP fictif Sonnenhof ont consommé 38,9 % de leur production solaire. Le reste a été injecté dans le réseau.</figcaption>
   </figure>
@@ -161,12 +161,12 @@
             <a href="../docs/07-tariff-configuration/#tariff-versions" hreflang="en">Planifier un changement de tarif</a>
           </div>
         </div>
-        <a class="shot history" href="../assets/screens/fr-tariff.png" aria-label="Voir l’historique des tarifs en taille réelle">
+        <a class="shot history" href="../assets/screens/fr-tariff.png" aria-labelledby="tariff-open" aria-describedby="tariff-detail" data-caption="Historique des tarifs">
           <picture>
             <source media="(width <= 32rem), (52rem < width <= 68rem)" srcset="../assets/screens/fr-history.png" width="662" height="948">
-            <img src="../assets/screens/fr-tariff.png" width="1004" height="822" alt="Évolution du haut et du bas tarif en francs par kilowattheure et périodes tarifaires précédentes" loading="lazy">
+            <img id="tariff-detail" src="../assets/screens/fr-tariff.png" width="1004" height="822" alt="Évolution du haut et du bas tarif en francs par kilowattheure et périodes tarifaires précédentes" loading="lazy">
           </picture>
-          <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+          <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="tariff-open">Voir l’historique des tarifs en taille réelle</span></span>
         </a>
       </li>
       <li class="illustrated">
@@ -181,12 +181,12 @@
             <a href="../docs/09-invoice-management/#recording-payments" hreflang="en">Enregistrer un paiement</a>
           </div>
         </div>
-        <a class="shot payment" href="../assets/screens/fr-payments.png" aria-label="Voir le détail du paiement en taille réelle">
+        <a class="shot payment" href="../assets/screens/fr-payments.png" aria-labelledby="payment-open" aria-describedby="payment-detail" data-caption="Paiement partiel">
           <picture>
             <source media="(width <= 36rem), (52rem < width <= 74rem)" srcset="../assets/screens/fr-receipt.png" width="716" height="360">
-            <img src="../assets/screens/fr-payments.png" width="1238" height="394" alt="Après un paiement partiel de CHF 127.94, le solde de cette facture s’élève à CHF 127.95" loading="lazy">
+            <img id="payment-detail" src="../assets/screens/fr-payments.png" width="1238" height="394" alt="Après un paiement partiel de CHF 127.94, le solde de cette facture s’élève à CHF 127.95" loading="lazy">
           </picture>
-          <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+          <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="payment-open">Voir le détail du paiement en taille réelle</span></span>
         </a>
       </li>
     </ol>
@@ -234,15 +234,18 @@
 
 <dialog aria-labelledby="viewer-caption">
   <div class="toolbar">
-    <span id="viewer-caption"></span>
+    <span id="viewer-caption" tabindex="-1" autofocus></span>
     <button type="button" class="zoom" aria-label="Agrandir" data-zoom="Agrandir" data-fit="Ajuster à la fenêtre">
       <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6"/><path class="plus" d="M10 7v6"/></svg>
     </button>
-    <button type="button" class="close" aria-label="Fermer" autofocus>
+    <button type="button" class="close" aria-label="Fermer">
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></svg>
     </button>
   </div>
-  <div class="viewport" role="region" aria-labelledby="viewer-caption"></div>
+  <div class="viewport" role="region" aria-labelledby="viewer-caption">
+    <p role="status" data-loading="Chargement de l’image…" data-error="Impossible de charger l’image."></p>
+    <button type="button" class="retry" hidden>Réessayer</button>
+  </div>
 </dialog>
 </body>
 </html>

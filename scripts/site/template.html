@@ -75,12 +75,12 @@
   </div>
 
   <figure class="balance" id="screens">
-    <a class="shot" href="{{flow_src}}" aria-label="{{flow_open}}" aria-describedby="flow-caption">
+    <a class="shot" href="{{flow_src}}" aria-labelledby="flow-open" aria-describedby="flow-caption flow-detail" data-caption="{{flow_title}}">
       <picture>
         <source media="(max-width: 70rem)" srcset="{{balance_src}}" {{balance_size}}>
-        <img src="{{flow_src}}" {{flow_size}} alt="{{flow_alt}}" fetchpriority="high">
+        <img id="flow-detail" src="{{flow_src}}" {{flow_size}} alt="{{flow_alt}}" fetchpriority="high">
       </picture>
-      <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+      <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="flow-open">{{flow_open}}</span></span>
     </a>
     <figcaption id="flow-caption">{{flow_caption}}</figcaption>
   </figure>
@@ -129,12 +129,12 @@
             <a href="{{guide}}07-tariff-configuration/#{{guide_versions}}" hreflang="{{guide_lang}}">{{versions_link}}</a>
           </div>
         </div>
-        <a class="shot history" href="{{tariff_src}}" aria-label="{{tariff_open}}">
+        <a class="shot history" href="{{tariff_src}}" aria-labelledby="tariff-open" aria-describedby="tariff-detail" data-caption="{{tariff_title}}">
           <picture>
             <source media="(width <= 32rem), (52rem < width <= 68rem)" srcset="{{history_src}}" {{history_size}}>
-            <img src="{{tariff_src}}" {{tariff_size}} alt="{{tariff_alt}}" loading="lazy">
+            <img id="tariff-detail" src="{{tariff_src}}" {{tariff_size}} alt="{{tariff_alt}}" loading="lazy">
           </picture>
-          <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+          <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="tariff-open">{{tariff_open}}</span></span>
         </a>
       </li>
       <li class="illustrated">
@@ -149,12 +149,12 @@
             <a href="{{guide}}09-invoice-management/#{{guide_payment}}" hreflang="{{guide_lang}}">{{payment_link}}</a>
           </div>
         </div>
-        <a class="shot payment" href="{{payments_src}}" aria-label="{{payment_open}}">
+        <a class="shot payment" href="{{payments_src}}" aria-labelledby="payment-open" aria-describedby="payment-detail" data-caption="{{payment_title}}">
           <picture>
             <source media="(width <= 36rem), (52rem < width <= 74rem)" srcset="{{receipt_src}}" {{receipt_size}}>
-            <img src="{{payments_src}}" {{payments_size}} alt="{{payment_alt}}" loading="lazy">
+            <img id="payment-detail" src="{{payments_src}}" {{payments_size}} alt="{{payment_alt}}" loading="lazy">
           </picture>
-          <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+          <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="payment-open">{{payment_open}}</span></span>
         </a>
       </li>
     </ol>
@@ -202,15 +202,18 @@
 
 <dialog aria-labelledby="viewer-caption">
   <div class="toolbar">
-    <span id="viewer-caption"></span>
+    <span id="viewer-caption" tabindex="-1" autofocus></span>
     <button type="button" class="zoom" aria-label="{{zoom}}" data-zoom="{{zoom}}" data-fit="{{fit}}">
       <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6"/><path class="plus" d="M10 7v6"/></svg>
     </button>
-    <button type="button" class="close" aria-label="{{close}}" autofocus>
+    <button type="button" class="close" aria-label="{{close}}">
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></svg>
     </button>
   </div>
-  <div class="viewport" role="region" aria-labelledby="viewer-caption"></div>
+  <div class="viewport" role="region" aria-labelledby="viewer-caption">
+    <p role="status" data-loading="{{loading}}" data-error="{{load_error}}"></p>
+    <button type="button" class="retry" hidden>{{retry}}</button>
+  </div>
 </dialog>
 </body>
 </html>

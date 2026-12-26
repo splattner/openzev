@@ -107,12 +107,12 @@
   </div>
 
   <figure class="balance" id="screens">
-    <a class="shot" href="../assets/screens/en-flow.png" aria-label="View the full-size energy flow diagram" aria-describedby="flow-caption">
+    <a class="shot" href="../assets/screens/en-flow.png" aria-labelledby="flow-open" aria-describedby="flow-caption flow-detail" data-caption="Energy flow at Sonnenhof">
       <picture>
         <source media="(max-width: 70rem)" srcset="../assets/screens/en-balance.png" width="706" height="616">
-        <img src="../assets/screens/en-flow.png" width="2198" height="1048" alt="Energy balance for the Sonnenhof ZEV showing self-consumption, exports and grid imports" fetchpriority="high">
+        <img id="flow-detail" src="../assets/screens/en-flow.png" width="2198" height="1048" alt="Sonnenhof generated 4,954.9 kWh of solar electricity, used 1,929.3 kWh on site and exported 3,025.6 kWh. It drew another 2,188.9 kWh from the grid." fetchpriority="high">
       </picture>
-      <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+      <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="flow-open">View the full-size energy flow diagram</span></span>
     </a>
     <figcaption id="flow-caption">From July to September 2026, the Sonnenhof demo community used 38.9% of the solar electricity it generated. The rest went to the grid.</figcaption>
   </figure>
@@ -161,12 +161,12 @@
             <a href="../docs/07-tariff-configuration/#tariff-versions" hreflang="en">Schedule a tariff change</a>
           </div>
         </div>
-        <a class="shot history" href="../assets/screens/en-tariff.png" aria-label="View the full-size tariff history">
+        <a class="shot history" href="../assets/screens/en-tariff.png" aria-labelledby="tariff-open" aria-describedby="tariff-detail" data-caption="Tariff history">
           <picture>
             <source media="(width <= 32rem), (52rem < width <= 68rem)" srcset="../assets/screens/en-history.png" width="662" height="948">
-            <img src="../assets/screens/en-tariff.png" width="1004" height="824" alt="Peak and off-peak prices in Swiss francs per kilowatt-hour, with previous tariff periods" loading="lazy">
+            <img id="tariff-detail" src="../assets/screens/en-tariff.png" width="1004" height="824" alt="Peak and off-peak prices in Swiss francs per kilowatt-hour, with previous tariff periods" loading="lazy">
           </picture>
-          <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+          <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="tariff-open">View the full-size tariff history</span></span>
         </a>
       </li>
       <li class="illustrated">
@@ -181,12 +181,12 @@
             <a href="../docs/09-invoice-management/#recording-payments" hreflang="en">Record a payment</a>
           </div>
         </div>
-        <a class="shot payment" href="../assets/screens/en-payments.png" aria-label="View the full-size payment details">
+        <a class="shot payment" href="../assets/screens/en-payments.png" aria-labelledby="payment-open" aria-describedby="payment-detail" data-caption="Partial payment">
           <picture>
             <source media="(width <= 36rem), (52rem < width <= 74rem)" srcset="../assets/screens/en-receipt.png" width="716" height="408">
-            <img src="../assets/screens/en-payments.png" width="1238" height="394" alt="A partial payment of CHF 127.94 leaves CHF 127.95 outstanding on this invoice" loading="lazy">
+            <img id="payment-detail" src="../assets/screens/en-payments.png" width="1238" height="394" alt="A partial payment of CHF 127.94 leaves CHF 127.95 outstanding on this invoice" loading="lazy">
           </picture>
-          <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+          <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg><span id="payment-open">View the full-size payment details</span></span>
         </a>
       </li>
     </ol>
@@ -234,15 +234,18 @@
 
 <dialog aria-labelledby="viewer-caption">
   <div class="toolbar">
-    <span id="viewer-caption"></span>
+    <span id="viewer-caption" tabindex="-1" autofocus></span>
     <button type="button" class="zoom" aria-label="Zoom in" data-zoom="Zoom in" data-fit="Fit to window">
       <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6"/><path class="plus" d="M10 7v6"/></svg>
     </button>
-    <button type="button" class="close" aria-label="Close" autofocus>
+    <button type="button" class="close" aria-label="Close">
       <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></svg>
     </button>
   </div>
-  <div class="viewport" role="region" aria-labelledby="viewer-caption"></div>
+  <div class="viewport" role="region" aria-labelledby="viewer-caption">
+    <p role="status" data-loading="Loading image…" data-error="The image couldn’t be loaded."></p>
+    <button type="button" class="retry" hidden>Try again</button>
+  </div>
 </dialog>
 </body>
 </html>

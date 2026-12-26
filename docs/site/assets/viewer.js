@@ -1,11 +1,25 @@
-// Keep the original links for browsers without modal dialogs and for new tabs.
 const viewer = document.querySelector('dialog')
+const shots = document.querySelectorAll('.shot')
+for (const link of shots) {
+  link.addEventListener('blur', () => link.classList.remove('dismissed'))
+  link.addEventListener('mouseleave', () => link.classList.remove('dismissed'))
+}
+document.addEventListener('keydown', event => {
+  if (event.key !== 'Escape' || viewer.open) return
+  for (const link of shots) {
+    if (link.matches(':hover, :focus')) link.classList.add('dismissed')
+  }
+})
+
+// Keep the original links for browsers without modal dialogs and for new tabs.
 if (viewer.showModal) {
   const viewport = viewer.querySelector('.viewport')
   const caption = viewer.querySelector('#viewer-caption')
   const zoom = viewer.querySelector('.zoom')
+  const close = viewer.querySelector('.close')
+  const status = viewer.querySelector('[role="status"]')
+  const retry = viewer.querySelector('.retry')
   const image = new Image()
-  image.alt = '' // The dialog caption provides the full description.
   viewport.append(image)
 
   function setZoom(magnified) {
@@ -16,12 +30,36 @@ if (viewer.showModal) {
   }
 
   function updateZoom() {
-    if (!viewer.open) return
+    if (!viewer.open || image.hidden) return
     zoom.hidden = !viewer.classList.contains('magnified') &&
       image.naturalWidth <= image.width && image.naturalHeight <= image.height
   }
 
-  image.onload = updateZoom
+  function loadImage(src) {
+    // Browsers may paint the last successfully loaded image until the new one arrives.
+    image.hidden = true
+    viewer.style.width = ''
+    zoom.hidden = true
+    retry.hidden = true
+    status.textContent = status.dataset.loading
+    image.src = src
+  }
+
+  image.onload = () => {
+    status.textContent = ''
+    // Firefox can size the scrollable grid to the toolbar alone. CSS caps this to the viewport.
+    viewer.style.width = image.naturalWidth + 'px'
+    image.hidden = false
+    updateZoom()
+  }
+  image.onerror = () => {
+    status.textContent = status.dataset.error
+    retry.hidden = false
+  }
+  retry.addEventListener('click', () => {
+    caption.focus()
+    loadImage(image.src)
+  })
   window.addEventListener('resize', () => {
     if (viewer.open) {
       setZoom(false)
@@ -29,18 +67,18 @@ if (viewer.showModal) {
     }
   })
 
-  document.querySelectorAll('.shot').forEach(link => {
+  for (const link of shots) {
     link.setAttribute('aria-haspopup', 'dialog')
     link.addEventListener('click', event => {
       if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return
       event.preventDefault()
-      caption.textContent = link.querySelector('img').alt
-      image.src = link.href
+      caption.textContent = link.dataset.caption
+      image.alt = link.querySelector('img').alt
+      loadImage(link.href)
       setZoom(false)
       viewer.showModal()
-      updateZoom()
     })
-  })
+  }
 
   zoom.addEventListener('click', () => {
     const magnified = !viewer.classList.contains('magnified')
@@ -48,7 +86,7 @@ if (viewer.showModal) {
     if (magnified) viewport.focus()
     updateZoom()
   })
-  viewer.querySelector('.close').addEventListener('click', () => viewer.close())
+  close.addEventListener('click', () => viewer.close())
   viewer.addEventListener('click', event => {
     if (event.target === viewer) viewer.close()
   })
