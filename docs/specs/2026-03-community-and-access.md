@@ -1706,7 +1706,8 @@ expiry without requiring email; revoke retires the token. Independent accounts
 receive `own_login_required`; unlinked managing parties receive `login_setup_required`.
 Eligibility and account lifecycle are specified in
 [onboarding §4](2026-09-participant-onboarding-link.md#no-link-signs-in-an-account-with-its-own-login).
-Public consumption rechecks eligibility before issuing auth cookies.
+[Public consumption](2026-09-participant-onboarding-link.md#5-api-contracts)
+validates credentials before lookup and rechecks eligibility before issuing auth cookies.
 
 
 ---

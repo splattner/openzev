@@ -34,8 +34,7 @@ export function PublicInvoicePage() {
         // Only the app language's dictionary is loaded at boot; `getFixedT` below needs the document's.
         queryFn: () => fetchPublicInvoice(prefix, secret).then((invoice) => i18n.loadLanguages(invoice.language).then(() => invoice)),
         enabled: Boolean(prefix && secret),
-        // A bad link does not become good by asking again, and every failure
-        // here is a 404 rather than a transient error.
+        // Retrying cannot fix an invalid link.
         retry: false,
     })
 
@@ -64,9 +63,7 @@ export function PublicInvoicePage() {
     const [linkRequested, setLinkRequested] = useState(false)
     const magicLink = useMutation({
         mutationFn: () => requestMagicLink(prefix, secret),
-        // The backend answers 202 whatever happens, so there is no failure to
-        // distinguish and nothing to report differently. Showing one outcome
-        // is not a simplification here — it is the design.
+        // Keep the same acknowledgement regardless of delivery or throttling.
         onSettled: () => setLinkRequested(true),
     })
 

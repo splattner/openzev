@@ -19,6 +19,8 @@ from django.core.exceptions import ValidationError
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
+from accounts import public_links
+
 from .models import Participant, ParticipantOnboardingToken
 
 PREFIX_BYTES = 8
@@ -104,7 +106,7 @@ def public_url(token: ParticipantOnboardingToken) -> str:
     return f"{base}/join/{token.prefix}?s={quote(token.secret, safe='')}"
 
 
-def resolve(prefix: str, secret: str) -> ParticipantOnboardingToken | None:
+def resolve(prefix: object, secret: object) -> ParticipantOnboardingToken | None:
     """The active token for ``prefix`` whose secret matches, else ``None``.
 
     Every failure looks the same, for the same reason
@@ -114,7 +116,7 @@ def resolve(prefix: str, secret: str) -> ParticipantOnboardingToken | None:
     those, or the link would tell its bearer something about the community's
     current state.
     """
-    if not prefix or not secret:
+    if not public_links.valid_prefix(prefix) or not public_links.valid_secret(secret):
         return None
 
     token = (
@@ -123,10 +125,9 @@ def resolve(prefix: str, secret: str) -> ParticipantOnboardingToken | None:
         .filter(prefix=prefix, revoked_at__isnull=True, participant__anonymized_at__isnull=True)
         .first()
     )
-    if token is None:
+    if token is None or not public_links.valid_secret(token.secret):
         return None
-    # Compare first: checking the secret before expiry keeps wrong-secret
-    # and expired links indistinguishable by timing.
+    # Check the secret before evaluating expiry.
     if not hmac.compare_digest(token.secret, secret):
         return None
     if token.is_expired or token.participant.zev.disabled_at is not None:

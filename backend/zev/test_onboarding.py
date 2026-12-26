@@ -16,6 +16,7 @@ from rest_framework.test import APIClient
 from accounts.models import User, UserRole
 from audit.models import AuditEvent, AuditEventSource, AuditEventStatus
 from testing.helpers import authenticate as auth, create_managed_zev, invalidate_during_grant_lookup, make_user
+from testing.public_links import malformed_credentials, malformed_link_bodies, wrong_secret
 
 from . import onboarding
 from invoices.models import EmailTemplate
@@ -46,8 +47,22 @@ class OnboardingTokenServiceTests(TestCase):
     def test_resolve_rejects_wrong_secret(self):
         token = onboarding.get_or_create_for_participant(self.participant)
 
-        self.assertIsNone(onboarding.resolve(token.prefix, "wrong-secret"))
+        self.assertIsNone(onboarding.resolve(token.prefix, wrong_secret(token.secret)))
         self.assertIsNotNone(onboarding.resolve(token.prefix, token.secret))
+
+    def test_malformed_credentials_are_rejected_before_lookup(self):
+        token = onboarding.get_or_create_for_participant(self.participant)
+        with self.assertNumQueries(0):
+            for prefix, secret in malformed_credentials(token.prefix, token.secret):
+                with self.subTest(prefix=prefix, secret=secret):
+                    self.assertIsNone(onboarding.resolve(prefix, secret))
+
+    def test_malformed_stored_secret_is_rejected(self):
+        token = onboarding.get_or_create_for_participant(self.participant)
+        secret = token.secret
+        token.secret = "é" * 43
+        token.save(update_fields=["secret"])
+        self.assertIsNone(onboarding.resolve(token.prefix, secret))
 
     def test_resolve_rejects_a_revoked_token(self):
         token = onboarding.get_or_create_for_participant(self.participant)
@@ -241,10 +256,25 @@ class OnboardingConsumeViewTests(TestCase):
 
     def test_wrong_secret_is_a_404(self):
         resp = self.client.post(
-            self.CONSUME_URL, {"prefix": self.token.prefix, "s": "not-it"}, format="json",
+            self.CONSUME_URL, {"prefix": self.token.prefix, "s": wrong_secret(self.token.secret)}, format="json",
         )
 
         self.assertEqual(resp.status_code, 404)
+
+    def test_malformed_links_return_404_without_account_or_session(self):
+        for case, body in malformed_link_bodies(self.token.prefix, self.token.secret):
+            with self.subTest(case=case):
+                response = self.client.post(self.CONSUME_URL, body, format="json")
+                self.assertEqual(response.status_code, 404)
+                self.assertEqual(response.json(), {"detail": "This link is not valid."})
+                self.assertNotIn("openzev_access", response.cookies)
+                self.assertNotIn("openzev_refresh", response.cookies)
+
+        self.participant.refresh_from_db()
+        self.token.refresh_from_db()
+        self.assertIsNone(self.participant.user_id)
+        self.assertIsNone(self.token.last_used_at)
+        self.assertFalse(AuditEvent.objects.filter(action_type="participant_onboarding.consumed").exists())
 
     def test_revoked_link_is_a_404(self):
         onboarding.revoke(self.token)

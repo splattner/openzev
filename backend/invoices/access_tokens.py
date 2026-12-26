@@ -12,6 +12,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
+from accounts import public_links
 from zev.models import Participant
 
 from .models import InvoiceAccessToken
@@ -64,14 +65,14 @@ def public_url(token: InvoiceAccessToken) -> str:
     return f"{base}/i/{token.prefix}?s={quote(token.secret, safe='')}"
 
 
-def resolve(prefix: str, secret: str) -> InvoiceAccessToken | None:
+def resolve(prefix: object, secret: object) -> InvoiceAccessToken | None:
     """The active token for ``prefix`` whose secret matches, else ``None``.
 
     Return the same result for invalid credentials, disabled access and
     anonymised participants. The public views keep those cases indistinguishable
     within each endpoint (404 for reads, 202 for sign-in link requests).
     """
-    if not prefix or not secret:
+    if not public_links.valid_prefix(prefix) or not public_links.valid_secret(secret):
         return None
 
     token = (
@@ -80,10 +81,8 @@ def resolve(prefix: str, secret: str) -> InvoiceAccessToken | None:
         .filter(prefix=prefix, revoked_at__isnull=True, invoice__participant__anonymized_at__isnull=True)
         .first()
     )
-    if token is None:
+    if token is None or not public_links.valid_secret(token.secret):
         return None
-    # Constant time: the comparison is against a stored secret either way, and
-    # a timing signal would leak it a byte at a time.
     if not hmac.compare_digest(token.secret, secret):
         return None
     if not token.invoice.zev.participant_invoice_access:
