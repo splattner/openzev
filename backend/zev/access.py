@@ -11,7 +11,7 @@ account's own relationships, so callers filtering by ID must handle admins
 separately.
 
 The per-user cache expires on the next Swiss civil date (ADR 0026) or when
-a grant, participant, party, role, team or membership change increments
+a grant, participant, party, role, team or membership change replaces
 the process generation (see ``ZevConfig.ready``).
 ``invalidate`` clears one user's cache directly.
 """
@@ -34,13 +34,15 @@ from .locks import lock_participant_links
 from .models import MANAGING_ROLES, Participant, Party, Team, TeamMembership, Zev, ZevAccessGrant, ZevAccessRole, ZevPartyRole
 
 _CACHE_ATTR = "_zev_access_cache"
-_generation = 0
+_generation = object()
 
 
 def bump_generation(**_kwargs) -> None:
     """Invalidate cached access decisions in this process."""
     global _generation
-    _generation += 1
+    # A read-modify-write counter can publish the same generation twice
+    # under concurrent saves. Only identity matters to a cached decision.
+    _generation = object()
 
 
 def _today() -> date:
@@ -49,9 +51,10 @@ def _today() -> date:
 
 def _memo(user) -> dict:
     today = _today()
+    generation = _generation
     memo = getattr(user, _CACHE_ATTR, None)
-    if memo is None or memo["day"] != today or memo["generation"] != _generation:
-        memo = {"day": today, "generation": _generation}
+    if memo is None or memo["day"] != today or memo["generation"] is not generation:
+        memo = {"day": today, "generation": generation}
         setattr(user, _CACHE_ATTR, memo)
     return memo
 

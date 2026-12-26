@@ -2508,7 +2508,7 @@ prior readings for that community, including rows outside the new seed window.
 |---|---|---|---|
 | `test_scoping.py` | 1 | 4 | `ZevScopedQuerySetMixin` read scoping (admin, grant, participant link, manager-only resource) |
 | `test_access_regression.py` | 2 | 17 | #761: pins what an account with one relationship sees and may change (lists, cross-ZEV detail, reports, dashboard, statements, MCP, main writes); unchanged by the per-ZEV rewrite |
-| `test_access.py` | 5 | 29 | Access grants, relationship helpers, manager availability, creator grants and migration 0031 (§4) |
+| `test_access.py` | 5 | 30 | Access grants, relationship helpers, overlapping cache invalidations, manager availability, creator grants and migration 0031 (§4) |
 | `test_access_api.py` | 3 | 44 | Grant lifecycle, last-manager checks, invitations, membership reporting and independent sign-in |
 | `test_teams.py` | 1 | 33 | #961 team consent, governance, grants, roles, login protection, notices, self-removal, revocation and audit attribution |
 | `test_manager_concurrency.py` | 0 | 68 | PostgreSQL concurrency contract and regressions: access-grants §7.1 and §13 |
