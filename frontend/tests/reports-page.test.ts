@@ -5,6 +5,7 @@ import { act } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { MantineProvider } from '@mantine/core'
 import { MemoryRouter } from 'react-router-dom'
+import { setInputValue } from './helpers/render'
 import { flush } from './pdf-test-utils'
 
 vi.mock('react-i18next', () => ({
@@ -13,6 +14,13 @@ vi.mock('react-i18next', () => ({
 
 const mockAuth = vi.fn()
 const mockManagedZev = vi.fn()
+
+vi.mock('../src/components/CivilDateInput', () => ({
+    CivilDateInput: ({ value, onChange }: { value: string; onChange: (date: string) => void }) =>
+        createElement('input', {
+            type: 'date', value, onChange: (event: React.ChangeEvent<HTMLInputElement>) => onChange(event.target.value),
+        }),
+}))
 
 vi.mock('../src/lib/auth', () => ({
     useAuth: () => mockAuth(),
@@ -24,6 +32,7 @@ vi.mock('../src/lib/managedZev', () => ({
 }))
 
 vi.mock('../src/lib/api/invoices', () => ({
+    downloadAncillaryCosts: vi.fn(),
     downloadAnnualStatement: vi.fn(() => Promise.resolve(new Blob())),
     downloadFinancialSummary: vi.fn(() => Promise.resolve(new Blob())),
     fetchAnnualReport: vi.fn(),
@@ -83,7 +92,7 @@ function mockOwner({ selectedZevId, selectedZev, managedZevs }: {
     selectedZev?: { id: string; name: string } | null
     managedZevs: Array<{ id: string; name?: string }>
 }) {
-    mockAuth.mockReturnValue({ user: { id: 1, role: 'admin' } })
+    mockAuth.mockReturnValue({ user: { id: 1, role: 'admin' }, isCurrentSession: () => true })
     mockManagedZev.mockReturnValue({ selectedZevId, selectedZev, managedZevs, isLoading: false, isError: false, refetch: vi.fn() })
 }
 
@@ -118,7 +127,7 @@ describe('ReportsPage role branches', () => {
         vi.mocked(invoicesApi.fetchAnnualReport).mockResolvedValue(makeReport())
     })
 
-    it('owner with valid ZEV renders the annual report and both yearly documents', async () => {
+    it('owner with valid ZEV renders the annual report and all three yearly documents', async () => {
         mockOwner({
             selectedZevId: 'zev-1',
             selectedZev: { id: 'zev-1', name: 'Demo' },
@@ -131,6 +140,7 @@ describe('ReportsPage role branches', () => {
         expect(container.textContent).toContain('pages.reports.title')
         expect(container.textContent).toContain('pages.reports.financialSummary.ownerDescription')
         expect(container.textContent).toContain('pages.reports.financialSummary.download')
+        expect(container.textContent).toContain('pages.reports.ancillary.download')
         expect(container.textContent).toContain('pages.reports.annualReport.stats.selfConsumptionRate')
         expect(container.textContent).toContain('pages.reports.documentsTitle')
         expect(container.textContent).toContain('pages.reports.annualStatement.ownerDescription')
@@ -149,6 +159,55 @@ describe('ReportsPage role branches', () => {
         expect(button).toBeTruthy()
         await click(button!)
         expect(invoicesApi.downloadFinancialSummary).toHaveBeenCalledWith({ year: new Date().getFullYear() - 1, zev_id: 'zev-1' })
+        unmount()
+    })
+
+    it('retries a failed workbook download and discards a late response after switching ZEV', async () => {
+        const select = (id: string) => mockOwner({
+            selectedZevId: id, selectedZev: { id, name: id }, managedZevs: [{ id: 'one' }, { id: 'two' }],
+        })
+        select('one')
+        const { container, rerender, unmount } = renderReportsPage()
+        await waitForReport(container)
+        const download = vi.mocked(invoicesApi.downloadAncillaryCosts)
+        const pending = Promise.withResolvers<Blob>()
+        download.mockRejectedValueOnce(new Error()).mockReturnValueOnce(pending.promise)
+        const button = () => findButton(container, 'pages.reports.ancillary.download')!
+        await click(button())
+        expect(container.textContent).toContain('pages.reports.ancillary.error')
+        await click(button())
+        const [params, signal] = download.mock.calls[1]
+        expect(params).toEqual({ zev_id: 'one', year: new Date().getFullYear() - 1 })
+        select('two')
+        rerender()
+        await act(async () => pending.resolve(new Blob()))
+        expect(signal.aborted).toBe(true)
+        expect(downloadBlob).not.toHaveBeenCalled()
+        expect(button().disabled).toBe(false)
+        unmount()
+    })
+
+    it('exports a custom property year and aborts when the dates change', async () => {
+        const community = { id: 'one', name: 'Demo' }
+        mockOwner({ selectedZevId: community.id, selectedZev: community, managedZevs: [community] })
+        const { container, unmount } = renderReportsPage()
+        await waitForReport(container)
+        const pending = Promise.withResolvers<Blob>()
+        const download = vi.mocked(invoicesApi.downloadAncillaryCosts).mockReturnValueOnce(pending.promise)
+        const button = findButton(container, 'pages.reports.ancillary.download')!
+        const card = button.closest('section')!
+        act(() => card.querySelector<HTMLInputElement>('input[type=checkbox]')!.click())
+        const [from, to] = card.querySelectorAll<HTMLInputElement>('input[type=date]')
+        act(() => setInputValue(from, '2025-07-01'))
+        act(() => setInputValue(to, '2026-06-30'))
+        await click(button)
+        const [params, signal] = download.mock.calls[0]
+        expect(params).toEqual({ zev_id: 'one', period_start: '2025-07-01', period_end: '2026-06-30' })
+        act(() => setInputValue(to, '2026-07-31'))
+        await act(async () => pending.resolve(new Blob()))
+        expect(signal.aborted).toBe(true)
+        expect(downloadBlob).not.toHaveBeenCalled()
+        expect(button.disabled).toBe(false)
         unmount()
     })
 

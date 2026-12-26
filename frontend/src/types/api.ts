@@ -2618,6 +2618,11 @@ export type SavingsEstimate = {
 
 export type MeteringDashboardSummary = ZevOwnerDashboardSummary | ParticipantDashboardSummary
 
+export type AncillaryCostsParams = { zev_id: string } & (
+    | { year: number; period_start?: never; period_end?: never }
+    | { year?: never; period_start: string; period_end: string }
+)
+
 /** A ZEV's energy balance over a period, with the two rates derived from it. Rates are percentages (one decimal), null when undefined. */
 export interface AnnualReportBalance {
     produced_kwh: number

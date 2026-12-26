@@ -446,6 +446,31 @@ Se la generazione delle fatture supera il tempo previsto o la panoramica segnala
 scelga **Riprova**. Non appena la panoramica aggiornata contiene tutte le posizioni, può esportare
 le fatture attuali del periodo anche se alcune fatture sostitutive non sono mai state generate.
 
+### Esportazione dell’elettricità fatturata in Excel
+
+Gli amministratori, i gestori e gli utenti con accesso in lettura possono scaricare **Elettricità
+(XLSX)** in **Rapporti → Documenti annuali**. Usi l’anno selezionato oppure scelga **Periodo
+personalizzato**, ad esempio dal 1° luglio al 30 giugno. Per il periodo di fatturazione attuale
+passi da **Fatturazione → Fatture**. Se il pulsante non è visibile, apra **Altre azioni di gruppo**.
+La cartella di lavoro riguarda sempre l’intera comunità, indipendentemente dai filtri.
+
+- **Elettricità fatturata** comprende anche vendite, immissione e costi aggiuntivi. Non addebiti una
+  seconda volta gli importi già fatturati separatamente. Confronti le assegnazioni e le
+  denominazioni attuali dei contatori con i contratti di locazione. Prima di usare i totali,
+  verifichi le fatture sovrapposte e la riga **Di cui non assegnato**. In presenza di più contatori
+  di consumo, di un contatore sostituito durante il periodo di fatturazione, di lacune o di
+  assegnazioni in conflitto, l’intero importo resta unito e va attribuito manualmente. Un contatore
+  di produzione separato non ha questo effetto: i suoi ricavi e i suoi costi fissi figurano nella riga del
+  contatore di consumo.
+- Filtri **Periodi** in base alle date di fatturazione. Contano solo le fatture intere, emesse e non
+  annullate. Una fattura a cavallo di due anni è esclusa da entrambi i totali annuali. Per
+  includerla, scelga un intervallo che la comprenda per intero. I filtri non modificano i totali.
+- In **Riconciliazione** verifichi le fatture escluse e le note di credito. Una nota di credito di
+  CHF 15 riduce la fattura originaria da CHF 100 a CHF 85, anche se viene emessa più tardi. Nel
+  periodo successivo compare con importo zero. Le note di credito modificano solo gli importi in
+  CHF. I pagamenti e i rimborsi non cambiano i costi fatturati. Conservi il file usato per la
+  chiusura, così potrà confrontarlo con correzioni e annullamenti successivi.
+
 ## Generazione delle fatture
 
 1. Selezioni il periodo di fatturazione desiderato.
@@ -948,6 +973,9 @@ Sotto il rapporto trova la sezione **Documenti annuali**.
 
 - **Panoramica fiscale** — scarichi la panoramica fiscale annuale del RCP per i produttori in
   formato PDF.
+- **Elettricità fatturata** — scarichi la
+  [cartella di lavoro Excel](#esportazione-dellelettricità-fatturata-in-excel) per un anno o un
+  periodo personalizzato.
 - **Conteggio annuale** — prepari un archivio ZIP con i conteggi annuali di tutti i partecipanti al
   RCP selezionato. Lo scarichi appena è pronto. Può tornare anche dopo aver ricaricato la pagina. I
   link scadono dopo 24 ore. In caso di esportazione parziale, il file `omitted.txt` elenca i

@@ -722,16 +722,18 @@ The single-document endpoints below are consumed from the **/reports** route
 (`frontend/src/pages/ReportsPage.tsx`) — the owner/admin Reports view;
 participants reach the same page (participant branch) via **/me/statement**
 in the sidebar. The whole-ZEV ZIP is produced asynchronously and lives on
-the same page's owner/admin branch, under **Annual documents** next to the
-tax overview (`AnnualStatementsExportCard`; the former Billing tab
-**/billing/statements** redirects to **/reports**): the frontend creates an
-export job, polls its status, and downloads the artifact when it completes
+the page's community branch under **Annual documents** with the tax overview
+and [billed electricity costs workbook](#billed-electricity-costs-workbook). The former Billing
+tab **/billing/statements** redirects to **/reports**. For the ZIP,
+`AnnualStatementsExportCard` creates an export job, polls its status and
+downloads the artifact when it completes
 (§8.1, ADR 0017). The [annual report CSV downloads](2026-09-annual-zev-report.md#section-csv-downloads)
 need no export job.
 
 | Method | URL | Permission | Frontend usage |
 |---|---|---|---|
 | `GET` | `/invoices/invoices/annual-statement/` | Authenticated (participant sees own, admin/owner ZEV-scoped) | `downloadAnnualStatement({year}, signal?)` (no `zev_id`, backend scopes by participant) behind the participant Annual Statement tab; owners/admins supply `participant_id` + `zev_id`, which this page does not do. The participant's own download calls `generate_annual_statement_pdf(..., sent_only=True)`, so its invoice table and totals count only invoices already sent to them (§6.1); an owner/admin-requested statement and the whole-ZEV export keep every billed invoice — issued (`approved_at` set or status approved/sent/paid) and not cancelled (`invoices.models.billed_invoices`, the same rule the financial summary and the annual report use; #388) |
+| `GET` | `/invoices/invoices/ancillary-costs/` | Community read access | `downloadAncillaryCosts(params, signal)` for a year or explicit date range |
 | `GET` | `/invoices/invoices/financial-summary/` | Authenticated (optional `zev_id` / `participant_id`) | `downloadFinancialSummary({year}, signal?)` behind the participant Tax Overview tab; manager card passes `zev_id` |
 
 `ParticipantYearDocuments` shows Annual Statement (generated on entry) and Tax
@@ -902,6 +904,54 @@ Use the [annual report CSV helpers](2026-09-annual-zev-report.md#section-csv-dow
 for UTF-8 with BOM, comma separation, quoting and CRLF. Apply `csvText` to
 invoice numbers, participant names, descriptions and units. Preserve signed
 decimal strings verbatim, including trailing zeros and the decimal point.
+
+#### Billed electricity costs workbook
+
+`AncillaryCostsView` serves `GET /api/v1/invoices/invoices/ancillary-costs/`
+with `IsAuthenticated`, `HasZevAccess` and read access to the specified ZEV
+(including disabled communities). Require `zev_id` and either `year` or
+`period_start` and `period_end` (inclusive Swiss dates, YYYY-MM-DD, up to
+1,830 days). Support 1900–9998. Return 400 for missing, mixed, reversed or
+invalid selections, 404 for an unknown or malformed ID and 403 without access.
+Return a private, no-store XLSX attachment named `ancillary-costs-{start}-{end}-{zev_id}.xlsx`.
+
+`ancillary_costs.load_documents` reads the community's invoices, credits and
+assignments together (PostgreSQL repeatable read when opening the transaction).
+`ancillary_workbook` renders three sheets in `Zev.invoice_language` (de/fr/it/en,
+fallback de). Use Decimal sums, numeric CHF (2 places) and kWh (4), literal IDs
+and names, and totals for all rows independent of filters. A blank row separates
+the totals from the data, because LibreOffice extends a filter over adjoining rows.
+
+- **Billed electricity costs** groups by participation and continuous personal
+  assignment, including inactive points. Clip to membership and selection,
+  merging adjacent windows on the same point. Ignore production-only points
+  when the member also has a consumption or bidirectional point in the bill's
+  period. That row then includes the production revenue and fees. Require one
+  remaining point covering the membership within the bill, and no conflicting
+  holder or mode on any of the member's points. Otherwise keep
+  the whole amount together by participation, reason and candidate points.
+  Show the unallocated subtotal, flag both sides of overlapping bills and
+  identify partial totals with excluded bill count and face value.
+- **Periods** groups again by billed date pair. Count only whole issued,
+  uncancelled bills using `billed_invoices`. Preserve invoice kWh, signed
+  purchases, sales, feed-in, one-offs (fee/other/flat), other fees and discounts,
+  subtotal residual, added VAT, rounding and recorded total. Embedded VAT is
+  informational where recorded. Subtract each linked adjustment's net, VAT,
+  rounding and gross from the source period once, without inventing kWh or tariffs.
+- **Reconciliation** lists each overlapping issued invoice or draft and linked
+  credit once, with stored recipient, document date, source, face amount and
+  contribution. Drafts, issued cancellations, crossing bills, their credits and
+  reversals contribute zero. Also disclose credits issued in range with no source
+  or a source outside it at zero. Applied credit, payments, refunds and current
+  credit balances affect settlement only.
+
+`AncillaryCostsCard` defaults to the Reports year and accepts a custom range.
+`InvoicesContent` offers the selected period through `InvoiceBatchActions`,
+in the menu or beside the other downloads when there is no menu. A `role="status"`
+text outside the menu shows a running download, since the menu closes on click.
+Both pages use `useAncillaryCostsDownload`
+and `downloadAncillaryCosts(params: AncillaryCostsParams, signal)`. Abort on
+account, community or date changes, discard stale results and allow retry.
 
 ### 5.6 Dashboard
 
@@ -1143,7 +1193,7 @@ emptiness renders only after a successful list result.
 | Action | `admin` | manager | viewer | `participant` |
 |---|---|---|---|---|
 | List / read | Yes | Yes (the ZEV) | Yes (the ZEV) | Yes (own invoices, once sent — §6.1) |
-| Period overview, invoice lines CSV, readiness, download PDFs (ZIP) | Yes | Yes | Yes | No |
+| Period overview, invoice lines CSV, billed electricity costs XLSX, readiness, download PDFs (ZIP) | Yes | Yes | Yes | No |
 | Generate | Yes | Yes | No | No |
 | Approve / mark-sent / mark-paid / cancel | Yes | Yes | No (HTTP 403/404) | No (HTTP 403) |
 | List payments | Yes | Yes | Yes | No (HTTP 403; the invoice shows `paid_chf`/`outstanding_chf` only) |
@@ -1962,6 +2012,12 @@ the cockpit readiness and attention caches.
 
 ### Backend (invoice tests other than PDF)
 
+`test_ancillary_costs.py` reopens exported workbooks (27 cases in 17 functions).
+It covers turnover, meter replacements, separate production points, changes of allocation mode, unresolved
+assignments, missing names and lines, adjustments in both periods, cancellations,
+mixed VAT, rounding, signed amounts, overlaps, custom and crossing periods,
+transaction isolation, four languages, safe cells, permissions and date limits.
+
 `test_disabled_zev_reports.py` covers `test_report_visibility` (20 cases),
 `test_self_service_without_ids_returns_after_reenable` (2), and
 `test_explicit_zev_never_falls_back_to_another_membership` (12): role/state
@@ -2034,6 +2090,12 @@ visibility, restored access, and strict selection with a second membership.
 ### Frontend
 
 - Invoice action button visibility by role and status
+- Five workbook download tests, one case each
+    - `api-reports.test.ts` — `requests the ancillary workbook as a blob with its exact range and abort signal`
+    - `reports-page.test.ts` — `exports a custom property year and aborts when the dates change`
+    - `reports-page.test.ts` — `retries a failed workbook download and discards a late response after switching ZEV`
+    - `invoices-page-filters.test.ts` — `downloads the selected period for viewers independently of available CSV lines` covers the error notice and a successful retry.
+    - `invoices-page-filters.test.ts` — `shows a workbook download started from the menu until it ends`
 - `invoice-lines-csv.test.ts` and `invoices-page-filters.test.ts` cover the
   [CSV format, scope and availability](#invoice-lines-csv).
 - `invoices-page-writes.test.ts` covers single approval from period and detail across navigation and session changes.

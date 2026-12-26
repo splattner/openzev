@@ -5016,6 +5016,15 @@ export const en = {
                 expired: 'This download link has expired. Prepare a new export to download current data.',
                 error: 'Failed to generate annual statement. Please try again.',
             },
+            ancillary: {
+                title: 'Billed electricity costs',
+                description: 'Invoices and credits for property management. Bills crossing the selected dates are listed separately.',
+                download: 'Electricity costs (XLSX)',
+                error: 'Download failed.',
+                custom: 'Custom period',
+                from: 'From',
+                to: 'To',
+            },
             documentsTitle: 'Annual documents',
             annualReport: {
                 title: 'Annual report {{year}}',

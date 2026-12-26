@@ -1,6 +1,6 @@
 import MockAdapter from 'axios-mock-adapter'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { downloadAnnualStatement, downloadFinancialSummary } from '../src/lib/api/invoices'
+import { downloadAncillaryCosts, downloadAnnualStatement, downloadFinancialSummary } from '../src/lib/api/invoices'
 import { api } from '../src/lib/api/client'
 
 describe('reports api helpers', () => {
@@ -12,6 +12,19 @@ describe('reports api helpers', () => {
 
   afterEach(() => {
     apiMock.restore()
+  })
+
+  it('requests the ancillary workbook as a blob with its exact range and abort signal', async () => {
+    const blob = new Blob(['xlsx'])
+    const params = { zev_id: 'abc', period_start: '2026-01-01', period_end: '2026-03-31' }
+    const { signal } = new AbortController()
+    apiMock.onGet('/invoices/invoices/ancillary-costs/').reply(config => {
+      expect(config.params).toEqual(params)
+      expect(config.responseType).toBe('blob')
+      expect(config.signal).toBe(signal)
+      return [200, blob]
+    })
+    expect(await downloadAncillaryCosts(params, signal)).toBe(blob)
   })
 
   it('returns the annual-statement blob for a bare year without a signal', async () => {

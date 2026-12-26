@@ -1,5 +1,6 @@
 import { isAxiosError } from 'axios'
 import type {
+  AncillaryCostsParams,
   AnnualReport,
   BatchApprovalResult,
   CorrectInvoiceResponse,
@@ -120,6 +121,11 @@ export async function downloadAnnualStatement(params: {
 
 export async function fetchAnnualReport(params: { zev_id: string; year: number }): Promise<AnnualReport> {
   const { data } = await api.get<AnnualReport>('/invoices/invoices/annual-report/', { params })
+  return data
+}
+
+export async function downloadAncillaryCosts(params: AncillaryCostsParams, signal: AbortSignal): Promise<Blob> {
+  const { data } = await api.get<Blob>('/invoices/invoices/ancillary-costs/', { params, responseType: 'blob', signal })
   return data
 }
 

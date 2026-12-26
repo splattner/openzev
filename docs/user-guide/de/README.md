@@ -34,7 +34,8 @@
 - **[So funktionieren Energieaufteilung und Abrechnung](08-billing-allocation-explained.md)** —
   Nachvollziehen, wie jeder Messwert in eine Rechnung einfliesst
 - **[Rechnungsverwaltung](09-invoice-management.md)** — Lebenszyklus, PDF-Erstellung,
-  Nachverfolgung, Zugangslinks für Teilnehmer und Jahresberichte (Jahresabrechnung, Steuerübersicht)
+  Nachverfolgung, Zugangslinks für Teilnehmer, verrechnete Stromkosten, Jahresabrechnungen und
+  Steuerübersichten
 - **[E-Mail-Konfiguration](10-email-configuration.md)** — Vorlagen, Versand und erneuter Versand
 
 ## Verwaltung

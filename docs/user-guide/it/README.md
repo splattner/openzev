@@ -37,7 +37,8 @@ in italiano.
 - **[Ripartizione dell’energia e fatturazione](08-billing-allocation-explained.md)** — Come ogni
   lettura del contatore contribuisce all’importo della fattura
 - **[Gestione delle fatture](09-invoice-management.md)** — Ciclo di vita, generazione dei PDF,
-  monitoraggio, link di accesso per i partecipanti e rapporti annuali (conteggi e panoramiche fiscali)
+  monitoraggio, link di accesso per i partecipanti, elettricità fatturata, conteggi annuali e
+  panoramiche fiscali
 - **[Configurazione della posta elettronica](10-email-configuration.md)** — Modelli, consegna e nuovi
   tentativi di invio
 

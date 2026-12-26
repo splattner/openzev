@@ -826,7 +826,8 @@ Dopo l’accesso come gestore, nella barra laterale trova le pagine seguenti.
 - In **Fatturazione** genera e gestisce le fatture, controlla l’esito degli invii per e-mail e può
   ripeterli.
 - In **Rapporti** trova il rapporto annuale (autoconsumo, autosufficienza, risparmio dei
-  partecipanti), i conteggi annuali e le panoramiche fiscali.
+  partecipanti), l’[elettricità fatturata](09-invoice-management.md#esportazione-dellelettricità-fatturata-in-excel),
+  i conteggi annuali e le panoramiche fiscali.
 - In **Documenti** vede quali documenti sono stati consegnati ai partecipanti e può emetterne o
   caricarne altri.
 - Se è anche partecipante o titolare di un punto di misura, nella sezione **Personale** del menu

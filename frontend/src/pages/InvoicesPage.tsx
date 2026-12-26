@@ -32,6 +32,7 @@ import { createSearch } from '../lib/search'
 import { filterInvoiceRows, searchInvoiceRows, type InvoiceRowFilter } from '../features/invoices/invoiceRowFilters'
 import { fetchInvoicePeriodOverview } from '../lib/api/invoices'
 import { queryKeys } from '../lib/api/queryKeys'
+import { useAncillaryCostsDownload } from '../features/reports/useAncillaryCostsDownload'
 import { useAuth } from '../lib/auth'
 import { useManagedZev } from '../lib/managedZev'
 import { repeatedParties } from '../lib/participantFormat'
@@ -221,6 +222,9 @@ export function InvoicesContent() {
     const showBatchActions = isManagedScope && rows.length > 0
         && Boolean(batchAction || batchItems.length || rowCounts.pdfs || lines?.state === 'ready')
 
+    const workbook = useAncillaryCostsDownload({ zev_id: selectedZevId, ...period })
+    const canExport = isManagedScope && selectedZevId && periodReady
+
     // Search and status affect visible rows only. Batch actions use the full period.
     const repeatedPartyIds = repeatedParties(rows.map(row => row.party_id))
     const search = createSearch(searchTerm)
@@ -259,13 +263,18 @@ export function InvoicesContent() {
                     compact
                 />
 
-                {showBatchActions && (
+                {(showBatchActions || canExport) && (
                     <InvoiceBatchActions
                         recommendedAction={batchAction}
                         menuItems={batchItems}
                         pdfCount={rowCounts.pdfs}
                         anyBatchPending={anyBatchPending}
                         onDownloadAll={downloadPdfs}
+                        workbookDownload={canExport ? {
+                            onClick: workbook.download,
+                            disabled: workbook.busy || invoiceChangesPending || generationPending,
+                            busy: workbook.busy,
+                        } : undefined}
                         lineDownload={lines?.state === 'ready' ? {
                             onClick: () => downloadInvoiceLines(lines),
                             disabled: linesDisabled,
@@ -274,6 +283,7 @@ export function InvoicesContent() {
                 )}
             </div>
 
+            {workbook.error && <Notice tone="error">{workbook.error}</Notice>}
             {lines?.state === 'incomplete' && (
                 <Notice tone="warning" onRetry={retryOverview} isRetrying={periodOverviewQuery.isFetching}>
                     {t('pages.invoices.batch.linesIncomplete')}

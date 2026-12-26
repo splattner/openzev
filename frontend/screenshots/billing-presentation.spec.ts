@@ -279,7 +279,8 @@ for (const scope of ['viewer', 'disabled-manager'] as const) {
     await expect(page.getByRole('button', { name: 'Review conflict', exact: true })).toHaveCount(1)
     await expect(page.locator('.invoice-row-issues').getByText('Invoice R-1 blocks generation', { exact: true })).toBeVisible()
     await expect(page.getByText('CH-MISSING (3 missing days)')).toBeVisible()
-    await expect(page.locator('main .invoice-batch-actions button')).toHaveCount(1)
+    await expect(page.locator('main .invoice-batch-actions button')).toHaveCount(2)
+    await expect(page.getByRole('button', { name: 'Electricity costs (XLSX)', exact: true })).toBeEnabled()
     await expect(page.getByRole('button', { name: 'Download all PDFs (1)', exact: true })).toBeEnabled()
     await expect(page.locator('.invoice-batch-actions, .invoice-row-actions').getByRole('button', { name: /Generate|Approve|Send/ })).toHaveCount(0)
     // Filtering stays available to read-only accounts.

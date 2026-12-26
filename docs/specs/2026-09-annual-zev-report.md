@@ -35,8 +35,8 @@ ZEV-wide picture.
 2. both rates month by month, with the previous year as dashed lines;
 3. a table of each participant's consumption, ZEV coverage, and savings;
 
-followed by **Annual documents**: the tax overview PDF and the
-annual-statement ZIP, which moved here from Billing.
+followed by **Annual documents** with the tax overview PDF, billed
+electricity costs workbook and annual-statement ZIP.
 
 Energy figures use the Energy balance dashboard's definitions, implemented
 through SQL aggregation; savings reuse the annual statement's calculation, so
@@ -77,7 +77,7 @@ the report agrees with both.
   unknown or malformed id → `404 {"error": "ZEV not found."}`, a ZEV outside
   the caller's read access → `403 {"error": "Permission denied."}`.
 - Frontend: `/reports` stays open to any authenticated user. The report and
-  both document cards render on the admin/manager/viewer branch, gated by
+  all three document cards render on the admin/manager/viewer branch, gated by
   the [ScopeGuard contract](2026-04-frontend-management-page-design.md#41-shared-components).
   Participant views render their own document tabs.
 - `/billing/statements` is now `<AliasNavigate to="/reports" />` without a
@@ -239,8 +239,10 @@ Order when `isZevScopedRole && hasValidZev`:
    overview downloads or the ZIP card reports busy (`zipBusy` via
    `onBusyChange`).
 2. `<AnnualReportSection zevId={selectedZevId} year={selectedYear} />`
-3. `<h3>{t('pages.reports.documentsTitle')}</h3>` and a `grid grid-2` holding
-   the tax overview `YearDownloadCard` and `AnnualStatementsExportCard`.
+3. `<h3>{t('pages.reports.documentsTitle')}</h3>` and a `grid grid-3` holding
+   the tax overview `YearDownloadCard`, [`AncillaryCostsCard`](2026-03-invoice-lifecycle-and-communication.md#billed-electricity-costs-workbook)
+   for the selected ZEV with an optional custom period, and `AnnualStatementsExportCard`. Changing
+   the selection cancels a pending workbook download.
 
 The `pages.reports.ownerComing` placeholder card and its keys are gone.
 
@@ -479,7 +481,7 @@ selected-producer exports, mixed personal/community energy and separate ZEV pool
 ### Frontend
 
 - `tests/reports-page.test.ts`: the owner test now asserts the report, the
-  documents heading, and both document cards. The `ReportsPage annual
+  documents heading, and all three document cards. The `ReportsPage annual
   report` block covers the request parameters; rates, previous-year
   hint, savings, table rows, `—` for rows without savings, and the footer
   total; the no-data empty state with documents still available, its
