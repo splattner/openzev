@@ -761,8 +761,7 @@ class ZevSerializer(BankIbanValidationMixin, serializers.ModelSerializer):
     invoice_prefix = serializers.CharField(required=False, allow_blank=True, max_length=10, trim_whitespace=False)
 
     def validate_invoice_prefix(self, value):
-        # The settings form PATCHes every field; a legacy prefix that predates
-        # the pattern must not block saving something unrelated.
+        # Clients that resend an unchanged legacy prefix can still save unrelated fields.
         if self.instance is not None and value == self.instance.invoice_prefix:
             return value
         try:

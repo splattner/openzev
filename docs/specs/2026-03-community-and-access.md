@@ -1517,17 +1517,26 @@ The shared `.dialog-actions` footer wraps its buttons on narrow screens.
 1. Enter ZEV details.
 2. Enter payment details and choose the responsible person. “Existing account”
    lists non-admin accounts from `GET /auth/users/` and hides the username,
-   name and email fields shown for “New person” (#1009).
+   name and email fields shown for “New person” (#1009). The account list
+   offers Retry on failure and keeps cached choices on refresh errors. A paused
+   lookup resumes on reconnect. Without selectable accounts the wizard explains
+   how to continue with “New person”. Entering an IBAN marks address line 1,
+   postal code and city as required. Next checks the account selection or the
+   new person's name and email together with payment details. It shows all
+   errors inline and focuses the first invalid field. Clearing the IBAN
+   removes only the payment errors.
 3. Edit meter IDs, types and location descriptions inline. The list starts
-   with one empty row. Adding a row focuses its meter ID. At least one row
-   must remain. “Next” requires nonblank, unique IDs after trimming whitespace.
+   with one empty row. Adding a row focuses its meter ID. With two or more
+   rows, removal focuses the next ID (the previous one for the last row). “Next” requires nonblank, unique IDs after trimming whitespace.
    A banner summarizes errors and each missing or repeated ID is flagged in place.
-4. Review the entries and create the ZEV.
+4. Review the entries and create the ZEV. Creation blocks Back, dismissal and duplicate
+   submission while pending. Offline submissions queue no write. Failures
+   keep the review open for retry.
 
 The confirmation screen shows a new owner’s username with a Copy
 button and the temporary password in `SecretReveal`. For an existing account
 it shows the username and confirms that no temporary password was created.
-“Done” closes the wizard.
+The confirmation stays open if the list refresh fails. “Done” closes the wizard.
 
 **Endpoint:** `POST /api/v1/zev/zevs/create-with-owner/` (admin only)
 
@@ -1627,7 +1636,8 @@ setup. Creates a ZEV + owner Participant in one step.
 
 **Payload:** `ZevSerializer` — the same optional bank fields as the wizard,
 including `bank_name` / `bank_iban`. The authenticated signup create-ZEV card collects
-the owner participant's creditor address and payment details together. It
+the payment details first, followed by the owner participant's creditor
+address. Entering an IBAN marks the required address fields. The form
 normalizes and validates non-empty IBANs before submission and sends `""` when
 left blank. The address is sent as `owner_address_line1`,
 `owner_address_line2`, `owner_postal_code`, and `owner_city`; it is copied to
@@ -1876,7 +1886,7 @@ reaches every ZEV-scope route and sees its pages read-only
 | `/admin/email-templates` | `admin` | alias → `/admin/templates/email` |
 | `/participants` | ZEV scope | `ParticipantsPage` |
 | `/zev-settings` | ZEV scope | `ZevSettingsTabRoute` → `ZevSettingsPage` (General tab) |
-| `/zev-settings/:tab` (`general` · `people` · `billing` · `documents` · `audit` · `export`; `parties` and `access` redirect to `people`) | ZEV scope | `ZevSettingsTabRoute` → `ZevSettingsPage tab=…` (people tab: roles and people, each with its access on its row, SPEC-2026-10-zev-parties §8.3; audit tab embeds `AuditLogsPage scope="owner"`; export tab keeps the transfer archive) |
+| `/zev-settings/:tab` (`general` · `people` · `billing` · `documents` · `energy` · `audit` · `export`; `parties` and `access` redirect to `people`) | ZEV scope | `ZevSettingsTabRoute` → `ZevSettingsPage tab=…` (people tab: roles and people, each with its access on its row, SPEC-2026-10-zev-parties §8.3; audit tab embeds `AuditLogsPage scope="owner"`; export tab keeps the transfer archive) |
 | `/audit-logs` | ZEV scope | alias → `/zev-settings/audit` (owner-scoped log in the settings hub) |
 | `/metering/points` | ZEV scope, `participant` | `MeteringPointsPage` (read-only for participants, no nav entry; former participants redirect home) |
 | `/metering-points` | ZEV scope, `participant` | alias → `/metering/points` |
@@ -1919,10 +1929,14 @@ shows the result on the Security tab, and removes callback query parameters.
 Unverified mailbox refusals have a specific message; revoked authorization uses
 the generic OAuth error (`account-oauth-feedback.test.ts`, 3 cases).
 
-The Security tab's `LinkedAccountsCard` shows a failed provider load as an
-error `Notice` with retry (`account.providersLoadError`), and
-`account.noProviders` (which says an administrator can set one up) only after
-an empty response (`linked-accounts-card.test.ts`, 3 cases).
+Sign-in and the Security tab's `LinkedAccountsCard` offer Retry if the
+provider list fails to load (`account.providersLoadError`). The card shows
+`account.noProviders` only after an empty response. Link and Unlink actions
+wait for the linked accounts, with their own Retry on a failed lookup
+(`account.linkedAccountsLoadError`). A paused lookup without data shows
+`common.offlineLoad`. Refresh errors leave cached data visible. During impersonation
+Retry remains available while Link and Unlink are disabled
+(`linked-accounts-card.test.ts`, 6 cases).
 
 Legacy admin routes `/admin/settings/regional`, `/admin/settings/vat`,
 `/admin/features`, and `/admin/oauth` redirect into tabs on
@@ -2668,15 +2682,10 @@ prior readings for that community, including rows outside the new seed window.
   failure; late identity responses are ignored after logout, restoration, or
   expiry. The route integration test checks `/login`, the translated recovery
   toast, and absence of logout or another identity fetch.
-- `frontend/tests/zev-create-wizard.test.ts` (11 tests) — the admin creation
-  wizard sends `bank_iban` + `bank_name` to `createZevWithOwner` (echoed on the
-  step-4 review) and `""` for both when left blank (review shows `–`); rejects
-  an invalid IBAN and an IBAN without recipient address on step 2; on step 3
-  keeps typed meter IDs when advancing, deletes the right row, flags only the
-  row without a meter ID (all rows stay visible), and rejects a duplicate
-  meter ID. The tests also check Edit and Manage order, the account ID sent
-  for an existing owner, its omission for a new person and the confirmation
-  screen for an existing account.
+- `frontend/tests/zev-create-wizard.test.ts` (15 tests) covers Edit and Manage
+  order, payment fields and inline validation, meter editing and validation,
+  new and existing owners, account lookup and creation retries, offline
+  behavior, pending actions and the confirmation after a failed refresh.
 - `frontend/screenshots/admin-form-grid.spec.ts` checks that all three French
   wizard actions fit the second step at 360 px without horizontal scrolling.
   At 400 px it checks for overflow from the second step through review.

@@ -15,6 +15,7 @@ import { ActionMenu, type ActionMenuItem } from '../../components/ActionMenu'
 import { ConfirmDialog, consumeReportedError, useConfirmDialog } from '../../components/ConfirmDialog'
 import { Disclosure } from '../../components/Disclosure'
 import { EmptyState } from '../../components/EmptyState'
+import { IconActionButton } from '../../components/IconActionButton'
 import { IssueLegend, IssueText } from '../../components/IssueText'
 import { PageState } from '../../components/PageState'
 import {
@@ -437,15 +438,12 @@ export function ZevPartiesSection({ zevId, canManage, communityName, sharedTeam,
                                         actions: (
                                             <>
                                                 {editable && (
-                                                    <button
-                                                        type="button"
-                                                        className="button button-secondary button-compact"
-                                                        aria-label={t('common.edit')}
-                                                        title={t('common.edit')}
+                                                    <IconActionButton
+                                                        label={t('common.editNamed', { name: party.display_name })}
                                                         onClick={() => { setEditingParty(party); setPartyModalOpen(true) }}
                                                     >
                                                         <FontAwesomeIcon icon={faPen} fixedWidth />
-                                                    </button>
+                                                    </IconActionButton>
                                                 )}
                                                 {described.primary}
                                                 <RowMenu items={menuItems} />

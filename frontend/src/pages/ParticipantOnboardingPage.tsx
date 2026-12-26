@@ -80,7 +80,7 @@ export function ParticipantOnboardingPage() {
                     {error
                         ? <Notice tone="error">{error}</Notice>
                         : <p className="muted">{t('pages.onboarding.errorBody')}</p>}
-                    {error && <Link to="/login" replace className="button button-outline">{t('auth.oauth.backToLogin')}</Link>}
+                    <Link to="/login" replace className="button button-outline">{t('auth.oauth.backToLogin')}</Link>
                 </>}
                 {step === 'mfa-required' && challenge && (
                     <MfaChallengeForm challenge={challenge} prompt={t('pages.onboarding.mfaPrompt')}>

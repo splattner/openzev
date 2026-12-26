@@ -136,10 +136,11 @@ al momento del collegamento. Copi il **token push** prima di selezionare **Fatto
 openZEV lo mostra **una sola volta**. Usi gli indirizzi riportati di seguito per inviare i dati.
 Con **Fatto** chiude la finestra e apre la nuova fonte. openZEV memorizza solo un hash del token.
 Se lo perde, ne emetta uno nuovo con **Nuovo token push**. Il precedente cessa immediatamente di
-funzionare. In **Account → Token e chiavi** trova anche la data di emissione e quella dell’ultimo
-utilizzo. Da lì può emettere un nuovo token o revocare quello esistente. La revoca riguarda solo
-il token. La fonte e le sue letture restano disponibili, ma il dispositivo non può più inviare dati
-finché non riceve un nuovo token.
+funzionare.
+
+In **Account → Token e chiavi** può emettere un nuovo token o revocare quello esistente.
+La revoca conserva la fonte e le sue letture. Per inviare di nuovo i dati, il dispositivo
+deve ricevere un nuovo token.
 
 Invii le letture del contatore con una richiesta HTTP `POST`.
 

@@ -117,9 +117,9 @@ script — choose **Own system / file** when you connect. You get a **push token
 shown **once**: copy it before you select **Done**. Use the addresses below it to send
 data. **Done** closes the window and opens the new source. openZEV stores only a hash, so if you lose
 it you issue a new one (**New push token**), which stops the old one at once.
-The token also appears under **Account → Tokens & keys** with when it was issued and last
-used; there you can issue a new one or revoke it. Revoking drops only the token: the source
-and its readings stay, and the device is rejected until you issue a new token.
+
+Under **Account → Tokens & keys**, you can issue a replacement or revoke the token.
+Revoking it keeps the source and its readings. The device needs a new token to send data again.
 
 Send readings with an HTTP `POST`:
 

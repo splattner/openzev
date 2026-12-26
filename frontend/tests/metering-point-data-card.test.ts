@@ -17,6 +17,7 @@ vi.mock('../src/components/ActionMenu', () => ({
             ...items.map((entry) => createElement('button', { key: entry.key, type: 'button', disabled: entry.disabled, 'data-danger': entry.danger ? 'true' : undefined, onClick: entry.onClick }, entry.label))),
 }))
 
+vi.mock('../src/lib/live', () => ({ useLiveEnabled: () => ({ data: true }) }))
 vi.mock('react-i18next', () => ({
     useTranslation: () => ({ t: (key: string, options?: Record<string, unknown>) => (options ? `${key}${JSON.stringify(options)}` : key) }),
 }))

@@ -3,19 +3,20 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Skeleton } from '@mantine/core'
 import { useReducedMotion } from '@mantine/hooks'
 import { useTranslation } from 'react-i18next'
-import { Notice } from '../../components/Notice'
+import { QueryErrorNotice } from '../../components/Notice'
 import { deleteSocialAccount, fetchOAuthProviders, fetchSocialAccounts, oauthLinkInitiate } from '../../lib/api/auth'
 import { queryKeys } from '../../lib/api/queryKeys'
 import { formatShortDate, useAppSettings } from '../../lib/appSettings'
 import { useToast } from '../../lib/toast'
 
 interface Props {
+    readOnly: boolean
     /** Asks the page to confirm before unlinking (it owns the dialog). */
     onUnlink: (options: { provider: string; onConfirm: () => void }) => void
 }
 
 /** External sign-in providers (OAuth) linked to this account. */
-export function LinkedAccountsCard({ onUnlink }: Props) {
+export function LinkedAccountsCard({ onUnlink, readOnly }: Props) {
     const { t } = useTranslation()
     const { settings } = useAppSettings()
     const animate = !useReducedMotion()
@@ -46,12 +47,17 @@ export function LinkedAccountsCard({ onUnlink }: Props) {
         }
     }
 
+    const providers = oauthProvidersQuery.data ?? []
+    const linkedAccounts = socialAccountsQuery.data
+    const lookup = oauthProvidersQuery.data === undefined ? oauthProvidersQuery
+        : providers.length > 0 && linkedAccounts === undefined ? socialAccountsQuery : null
+
     return (
         <div className="card">
             <h2>{t('account.linkedAccountsSection')}</h2>
-            <p className="muted mb-15">{t('account.linkedAccountsDescription')}</p>
 
-            {oauthProvidersQuery.isLoading && (
+            {lookup?.isPaused && <p role="status" className="muted">{t('common.offlineLoad')}</p>}
+            {lookup?.isLoading && (
                 <div style={{ display: 'grid', gap: '0.5rem' }}>
                     <Skeleton className="skeleton-block" animate={animate} height={14} width="60%" />
                     <Skeleton className="skeleton-block" animate={animate} height={14} width="40%" />
@@ -59,24 +65,25 @@ export function LinkedAccountsCard({ onUnlink }: Props) {
             )}
 
             {oauthProvidersQuery.isError && (
-                <Notice tone="error" onRetry={() => void oauthProvidersQuery.refetch()} isRetrying={oauthProvidersQuery.isFetching}>
-                    {t('account.providersLoadError')}
-                </Notice>
+                <QueryErrorNotice query={oauthProvidersQuery} messageKey="account.providersLoadError" />
             )}
 
             {oauthProvidersQuery.isSuccess && oauthProvidersQuery.data.length === 0 && (
                 <p className="muted">{t('account.noProviders')}</p>
             )}
 
-            {(oauthProvidersQuery.data ?? []).map((provider) => {
-                const linked = (socialAccountsQuery.data ?? []).find((sa) => sa.provider_name === provider.name)
+            {providers.length > 0 && socialAccountsQuery.isError && (
+                <QueryErrorNotice query={socialAccountsQuery} messageKey="account.linkedAccountsLoadError" />
+            )}
+
+            {linkedAccounts && providers.map((provider) => {
+                const linked = linkedAccounts.find((sa) => sa.provider_name === provider.name)
                 return (
                     <div
                         key={provider.name}
+                        className="actions-row actions-row-wrap actions-row-between"
                         style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
+                            overflowWrap: 'anywhere',
                             padding: '0.75rem 0',
                             borderBottom: '1px solid var(--border)',
                         }}
@@ -93,7 +100,7 @@ export function LinkedAccountsCard({ onUnlink }: Props) {
                             <button
                                 type="button"
                                 className="button button-danger button-compact"
-                                disabled={unlinkMutation.isPending}
+                                disabled={readOnly || unlinkMutation.isPending}
                                 onClick={() =>
                                     onUnlink({ provider: provider.display_name, onConfirm: () => unlinkMutation.mutate(linked.id) })
                                 }
@@ -104,7 +111,7 @@ export function LinkedAccountsCard({ onUnlink }: Props) {
                             <button
                                 type="button"
                                 className="button button-secondary button-compact"
-                                disabled={linkingProvider !== null}
+                                disabled={readOnly || linkingProvider !== null}
                                 onClick={() => void handleLink(provider.name)}
                             >
                                 {linkingProvider === provider.name

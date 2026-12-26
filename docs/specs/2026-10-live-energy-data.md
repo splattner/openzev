@@ -967,8 +967,10 @@ Shipped in PR 3b; Solar Manager live arrived with PR 4 and the forecast with PR 
   Solar Manager or forecast.solar source that can sync, or **Reconnect** when the key no longer works or the source is
   disconnected. The menu, in sections: *Connection* (**Test**, **Replace key**, **Import CSV**, **New push token**,
   **Revoke token**, **Disconnect**), *Data* (the capability switches) and *End* (**Delete data**, **Remove source**, in
-  red); all of them confirm. **New push token** is shown once in `PushTokenPanel` with the endpoints of everything the
-  source provides. The capability switches
+  red); all of them confirm. **New push token** is shown once in `PushTokenPanel`. In the panel and in
+  technical details, `PushEndpoints` shows CSV for history and JSON for live only when the live feature is
+  enabled. It explains when a live-only source is unavailable. Retrying a failed live check keeps the
+  token and any history instructions visible. The capability switches
   on the same connection: **Also send live data with this source** (confirm with the live consent,
   `PATCH {provides_live: true, consent: true}`, only a push source on a live-eligible point whose live
   slot is free), **Stop live data** (`PATCH {provides_live: false}`) and, for history,

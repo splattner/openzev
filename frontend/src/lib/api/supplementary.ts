@@ -1,5 +1,6 @@
 import type {
   EligibleMeteringPoint,
+  RotatedPushToken,
   SupplementaryIngestResult,
   SupplementarySource,
   SupplementarySourceCreated,
@@ -95,8 +96,8 @@ export async function syncSupplementarySource(id: string): Promise<{ queued: boo
   return data
 }
 
-export async function rotateSupplementaryPushToken(id: string): Promise<{ push_token: string; push_token_prefix: string }> {
-  const { data } = await api.post<{ push_token: string; push_token_prefix: string }>(`${BASE}${id}/rotate-push-token/`)
+export async function rotateSupplementaryPushToken(id: string): Promise<RotatedPushToken> {
+  const { data } = await api.post<RotatedPushToken>(`${BASE}${id}/rotate-push-token/`)
   return data
 }
 

@@ -48,6 +48,23 @@ async function mountLogin() {
     return { container, mock }
 }
 
+it('offers retry when the sign-in providers fail to load and keeps the typed address', async () => {
+    const mock = mockSignedOutSession()
+    mock.onGet('/auth/registration-enabled/').reply(200, { enabled: false })
+    mock.onGet('/auth/oauth/providers/').replyOnce(503)
+    mock.onGet('/auth/oauth/providers/').reply(200, [{ id: 1, name: 'test', display_name: 'Test ID', enabled: true }])
+    const { container } = await renderWithProviders(
+        createElement(AuthProvider, null, createElement(ToastProvider, null, createElement(LoginPage))), cleanups,
+    )
+    await waitForCondition(() => !!container.querySelector('[role="alert"] button'), 'provider retry')
+    const email = container.querySelector<HTMLInputElement>('input[name="email"]')!
+    act(() => setInputValue(email, 'test@example.com'))
+    await act(async () => container.querySelector<HTMLButtonElement>('[role="alert"] button')!.click())
+    await waitForCondition(() => !!container.textContent?.includes('Test ID'), 'provider button')
+    expect(email.value).toBe('test@example.com')
+    expect(mock.history.post.some(request => request.url === '/auth/token/')).toBe(false)
+})
+
 async function submit(container: HTMLElement) {
     await act(async () => {
         container.querySelector('form')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }))

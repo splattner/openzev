@@ -112,7 +112,6 @@ export function PasswordCard() {
                         name="oldPassword"
                         value={form.oldPassword}
                         onChange={handleChange}
-                        placeholder={t('account.enterCurrentPassword')}
                         required
                         autoComplete="current-password"
                     />
@@ -125,7 +124,6 @@ export function PasswordCard() {
                         name="newPassword"
                         value={form.newPassword}
                         onChange={handleChange}
-                        placeholder={t('account.enterNewPassword')}
                         required
                         autoComplete="new-password"
                     />
@@ -139,7 +137,6 @@ export function PasswordCard() {
                         name="confirmPassword"
                         value={form.confirmPassword}
                         onChange={handleChange}
-                        placeholder={t('account.reenterNewPassword')}
                         required
                         autoComplete="new-password"
                     />

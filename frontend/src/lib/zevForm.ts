@@ -1,3 +1,5 @@
+import type { QueryClient } from '@tanstack/react-query'
+import { queryKeys } from './api/queryKeys'
 import { todayBusinessIso } from './dates'
 import { isValidIban } from './iban'
 import type { Zev, ZevInput } from '../types/api'
@@ -82,7 +84,25 @@ export function isZevFormDirty(draft: ZevInput, baseline: ZevInput): boolean {
     return false
 }
 
-/** Editable draft fields that can fail validation, in tab order. */
+/** Keep concurrent edits to unrelated fields. A typed operator name must also clear any saved ElCom id. */
+export function changedZevFields(draft: ZevInput, baseline: ZevInput): Partial<ZevInput> {
+    const changes = Object.fromEntries(
+        Object.entries(draft).filter(([key, value]) => value !== baseline[key as keyof ZevInput]),
+    )
+    if ('grid_operator' in changes || 'grid_operator_elcom_id' in changes) {
+        changes.grid_operator = draft.grid_operator
+        changes.grid_operator_elcom_id = draft.grid_operator_elcom_id ?? null
+    }
+    return changes
+}
+
+/** Keep the saved state visible if the following list refresh fails. */
+export function cacheSavedZev(queryClient: QueryClient, saved: Zev) {
+    queryClient.setQueryData<Zev[]>(queryKeys.zev.list(), rows =>
+        rows?.map(row => row.id === saved.id ? saved : row),
+    )
+}
+
 /** The tabs holding at least one changed field, in tab order. */
 export function dirtyZevTabs(draft: ZevInput, baseline: ZevInput): ZevSettingsTab[] {
     const tabs = new Set<ZevSettingsTab>()

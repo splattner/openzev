@@ -6,7 +6,7 @@ import { AppFooter } from '../components/AppFooter'
 import { SolarVillage } from '../components/SolarVillage'
 import { FormModal } from '../components/FormModal'
 import { FormModalFooter } from '../components/FormModalFooter'
-import { Notice } from '../components/Notice'
+import { Notice, QueryErrorNotice } from '../components/Notice'
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom'
 import { useTranslation } from 'react-i18next'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
@@ -320,6 +320,10 @@ export function LoginPage() {
                         <button className="button button-primary" type="submit" disabled={loading}>
                             {loading ? t('common.loading') : t('auth.submit')}
                         </button>
+
+                        {oauthProvidersQuery.isError && (
+                            <QueryErrorNotice query={oauthProvidersQuery} messageKey="account.providersLoadError" />
+                        )}
 
                         {(passkeySupported || oauthProviders.length > 0) && (
                             <>

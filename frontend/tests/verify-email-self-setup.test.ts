@@ -202,6 +202,15 @@ async function createCommunity(fields: Record<string, string>) {
             setInputValue(container.querySelector<HTMLInputElement>(`input[name="${name}"]`)!, value)
         }
     })
+    const iban = container.querySelector<HTMLInputElement>('input[name="bank_iban"]')!
+    const address = container.querySelector<HTMLInputElement>('input[name="owner_address_line1"]')!
+    expect(iban.compareDocumentPosition(address) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    for (const name of ['owner_address_line1', 'owner_postal_code', 'owner_city']) {
+        const input = container.querySelector<HTMLInputElement>(`input[name="${name}"]`)!
+        expect(input.required).toBe(Boolean(fields.bank_iban))
+        expect(input.closest('label')?.textContent?.includes('common.required')).toBe(input.required)
+    }
+    expect(container.querySelector<HTMLInputElement>('input[name="owner_address_line2"]')!.required).toBe(false)
     await act(async () => container.querySelector<HTMLButtonElement>('button[type="submit"]')!.click())
     expect(createSelfSetupZevMock).toHaveBeenCalledTimes(1)
     return createSelfSetupZevMock.mock.calls[0][0]

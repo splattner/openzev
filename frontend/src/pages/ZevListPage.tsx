@@ -1,6 +1,6 @@
 import { IconActionButton } from '../components/IconActionButton'
 import { SortableHeader, useTableSorting } from '../components/tableSorting'
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { onlineManager, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { FontAwesomeIcon } from '@fortawesome/react-fontawesome'
@@ -39,14 +39,16 @@ import { useTranslation } from 'react-i18next'
 import { Badge } from '../components/Badge'
 import { todayBusinessIso } from '../lib/dates'
 import { isValidIban, normalizeIban } from '../lib/iban'
-import { focusZevField, getDefaultZevForm, mapZevToForm, parseZevFieldErrors, validateZevForm } from '../lib/zevForm'
+import { cacheSavedZev, changedZevFields, focusZevField, getDefaultZevForm, mapZevToForm, parseZevFieldErrors, validateZevForm } from '../lib/zevForm'
 import { BILLING_INTERVAL_OPTIONS, METER_TYPE_OPTIONS, ZEV_TYPE_OPTIONS } from '../lib/options'
 import { TITLE_KEYS } from '../lib/participantTitle'
 import type { OwnerMeteringPointInput, Zev, ZevInput, ZevWizardInput, ZevWizardResult } from '../types/api'
 import { GridOperatorField } from '../features/zev/GridOperatorField'
 import { GridOperatorSuggestion } from '../features/zev/GridOperatorSuggestion'
 import { PageHeader } from '../components/PageHeader'
-import { Notice } from '../components/Notice'
+import { FormFieldError } from '../components/FormFieldError'
+import { useFormErrors } from '../components/useFormErrors'
+import { Notice, QueryErrorNotice } from '../components/Notice'
 import { FormModalCancelButton, FormModalFooter } from '../components/FormModalFooter'
 import { IssueLegend, IssueText } from '../components/IssueText'
 
@@ -121,12 +123,11 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
 
     const { data, isLoading, isError, isFetching, refetch } = useQuery({ queryKey: queryKeys.zev.list(), queryFn: fetchZevs })
 
-    const [editingId, setEditingId] = useState<string | null>(null)
+    const [editing, setEditing] = useState<Zev | null>(null)
     const [editForm, setEditForm] = useState<ZevInput>(getDefaultZevForm())
     const [createForm, setCreateForm] = useState<ZevWizardInput>(defaultCreateForm)
     const [wizardStep, setWizardStep] = useState<WizardStep>(1)
     const [ownerMode, setOwnerMode] = useState<'new' | 'existing'>('new')
-    const [showEditModal, setShowEditModal] = useState(false)
     const [showCreateModal, setShowCreateModal] = useState(false)
     const [showImportModal, setShowImportModal] = useState(false)
     const [editFieldErrors, setEditFieldErrors] = useState<Record<string, string>>({})
@@ -139,6 +140,9 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
     const [showMeteringPointErrors, setShowMeteringPointErrors] = useState(false)
     const [focusMeteringPointKey, setFocusMeteringPointKey] = useState<string | null>(null)
     const createSubmittedRef = useRef(false)
+    const ownerErrors = useFormErrors()
+    const ownerEmailInput = useRef<HTMLInputElement>(null)
+    const recipientAddressRequired = Boolean(createForm.bank_iban?.trim())
     const accountsQuery = useQuery({
         queryKey: queryKeys.auth.users(),
         queryFn: fetchUsers,
@@ -146,6 +150,8 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
     })
     // Admins cannot own a ZEV. The server also checks sign-in and invitation status.
     const ownerAccounts = (accountsQuery.data ?? []).filter((account) => account.role !== 'admin')
+    const choosingAccount = wizardStep === 2 && ownerMode === 'existing'
+    const noAccountToChoose = choosingAccount && !ownerAccounts.length
     const selectedOwnerAccount = ownerAccounts.find((account) => account.id === createForm.owner.account)
     const ownerName = ownerMode === 'existing' && selectedOwnerAccount
         ? accountDisplayName(selectedOwnerAccount)
@@ -161,14 +167,22 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
             setWizardStep(5)
             void queryClient.invalidateQueries({ queryKey: queryKeys.zev.list() })
         },
-        onError: (error) => setCreateError(formatApiError(error, t('pages.zevs.messages.createFailed'))),
+        onError: (error) => {
+            createSubmittedRef.current = false
+            setCreateError(formatApiError(error, t('pages.zevs.messages.createFailed')))
+        },
     })
+
+    function applySavedZev(saved: Zev) {
+        cacheSavedZev(queryClient, saved)
+        void queryClient.invalidateQueries({ queryKey: queryKeys.zev.list() })
+    }
 
     const updateMutation = useMutation({
         mutationFn: ({ id, payload }: { id: string; payload: Partial<ZevInput> }) => updateZev(id, payload),
-        onSuccess: (_saved, variables) => {
+        onSuccess: (saved, variables) => {
+            applySavedZev(saved)
             closeEditModal()
-            void queryClient.invalidateQueries({ queryKey: queryKeys.zev.list() })
             void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.readiness(variables.id) })
             void queryClient.invalidateQueries({ queryKey: queryKeys.invoices.readinessList(variables.id) })
         },
@@ -187,23 +201,20 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
 
     const disableMutation = useMutation({
         mutationFn: (id: string) => disableZev(id),
-        onSuccess: () => {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.zev.list() })
-        },
+        onSuccess: applySavedZev,
         onError: (error) => pushToast(formatApiError(error, t('pages.zevs.disableFailed')), 'error'),
     })
 
     const enableMutation = useMutation({
         mutationFn: enableZev,
-        onSuccess: () => {
-            void queryClient.invalidateQueries({ queryKey: queryKeys.zev.list() })
-        },
+        onSuccess: applySavedZev,
         onError: (error) => pushToast(formatApiError(error, t('pages.zevs.enableFailed')), 'error'),
     })
 
     const purgeMutation = useMutation({
         mutationFn: ({ id, confirmation }: { id: string; confirmation: string }) => purgeZev(id, confirmation),
-        onSuccess: () => {
+        onSuccess: (_, { id }) => {
+            queryClient.setQueryData<Zev[]>(queryKeys.zev.list(), rows => rows?.filter(row => row.id !== id))
             void queryClient.invalidateQueries({ queryKey: queryKeys.zev.list() })
         },
         onError: (error) => pushToast(formatApiError(error, t('pages.zevs.purgeFailed')), 'error'),
@@ -221,11 +232,10 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
     }
 
     function startEdit(zev: Zev) {
-        setEditingId(zev.id)
+        setEditing(zev)
         setEditFieldErrors({})
         setEditForm(mapZevToForm(zev))
         setEditError(null)
-        setShowEditModal(true)
     }
 
     function openCreateModal() {
@@ -241,13 +251,13 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
     }
 
     function closeEditModal() {
-        setShowEditModal(false)
-        setEditingId(null)
+        setEditing(null)
         setEditForm(getDefaultZevForm())
         setEditError(null)
     }
 
     function closeCreateModal() {
+        ownerErrors.reset()
         setShowCreateModal(false)
         setCreateError(null)
         setWizardStep(1)
@@ -270,7 +280,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
 
     function submitEdit(event: FormEvent<HTMLFormElement>) {
         event.preventDefault()
-        if (!editingId || updateMutation.isPending) return
+        if (!editing || updateMutation.isPending) return
         setEditError(null)
         const errors = validateZevForm(editForm)
         if (errors.length) {
@@ -279,38 +289,41 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
             focusZevField(errors[0].field)
             return
         }
-        updateMutation.mutate({ id: editingId, payload: editForm })
+        if (!onlineManager.isOnline()) return setEditError(t('common.offlineSave'))
+        // Diff against the row we opened, even if the list refreshed while editing.
+        updateMutation.mutate({ id: editing.id, payload: changedZevFields(editForm, mapZevToForm(editing)) })
     }
 
-    function validateWizardStep(step: WizardStep, form: ZevWizardInput = createForm): string | null {
-        if (step === 1) {
-            if (!form.name.trim()) return t('pages.zevs.validation.zevNameRequired')
-            if (!form.start_date) return t('pages.zevs.validation.startDateRequired')
+    function validateOwner() {
+        const errors: Record<string, string> = {}
+        const { owner, bank_iban } = createForm
+        if (ownerMode === 'existing') {
+            if (!selectedOwnerAccount) errors.account = t('pages.zevs.validation.ownerAccountRequired')
+        } else {
+            if (!owner.first_name.trim()) errors.first_name = t('pages.zevs.validation.ownerFirstNameRequired')
+            if (!owner.last_name.trim()) errors.last_name = t('pages.zevs.validation.ownerLastNameRequired')
+            if (!owner.email.trim()) errors.email = t('pages.zevs.validation.ownerEmailRequired')
+            else if (ownerEmailInput.current?.validity.typeMismatch) errors.email = t('account.emailChange.invalidEmail')
         }
+        if (recipientAddressRequired) {
+            if (!isValidIban(bank_iban ?? '')) errors.bank_iban = t('pages.zevs.validation.invalidIban')
+            if (!owner.address_line1?.trim()) errors.address_line1 = t('pages.zevs.validation.ownerAddressRequiredForIban')
+            if (!owner.postal_code?.trim()) errors.postal_code = t('pages.zevs.validation.ownerPostalCodeRequiredForIban')
+            if (!owner.city?.trim()) errors.city = t('pages.zevs.validation.ownerCityRequiredForIban')
+        }
+        ownerErrors.setFieldErrors(errors)
+        return Object.keys(errors).length === 0
+    }
 
-        if (step === 2) {
-            if (ownerMode === 'existing') {
-                if (!form.owner.account) return t('pages.zevs.validation.ownerAccountRequired')
-            } else {
-                if (!form.owner.first_name.trim()) return t('pages.zevs.validation.ownerFirstNameRequired')
-                if (!form.owner.last_name.trim()) return t('pages.zevs.validation.ownerLastNameRequired')
-                if (!form.owner.email.trim()) return t('pages.zevs.validation.ownerEmailRequired')
-            }
-            if (form.bank_iban?.trim() && !isValidIban(form.bank_iban)) return t('pages.zevs.validation.invalidIban')
-            if (form.bank_iban?.trim() && !form.owner.address_line1?.trim()) {
-                return t('pages.zevs.validation.ownerAddressRequiredForIban')
-            }
-            if (form.bank_iban?.trim() && !form.owner.postal_code?.trim()) {
-                return t('pages.zevs.validation.ownerPostalCodeRequiredForIban')
-            }
-            if (form.bank_iban?.trim() && !form.owner.city?.trim()) {
-                return t('pages.zevs.validation.ownerCityRequiredForIban')
-            }
+    function validateWizardStep(step: WizardStep): string | null {
+        if (step === 1) {
+            if (!createForm.name.trim()) return t('pages.zevs.validation.zevNameRequired')
+            if (!createForm.start_date) return t('pages.zevs.validation.startDateRequired')
         }
 
         if (step === 3) {
-            if (!form.metering_points.length) return t('pages.zevs.validation.meteringPointRequired')
-            const errors = Object.values(getMeteringPointErrors(form.metering_points))
+            if (!createForm.metering_points.length) return t('pages.zevs.validation.meteringPointRequired')
+            const errors = Object.values(getMeteringPointErrors(createForm.metering_points))
             if (errors.includes('missing')) return t('pages.zevs.validation.meterIdRequired')
             if (errors.includes('duplicate')) return t('pages.zevs.validation.meterIdDuplicate')
         }
@@ -326,10 +339,40 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
             return
         }
         setCreateError(null)
+        if (wizardStep === 2 && !validateOwner()) return
         setWizardStep((wizardStep < 4 ? wizardStep + 1 : wizardStep) as WizardStep)
     }
 
+    function ownerField(
+        name: 'first_name' | 'last_name' | 'email' | 'address_line1' | 'address_line2' | 'postal_code' | 'city',
+        label: string,
+        required: boolean,
+        maxLength?: number,
+    ) {
+        const field = ownerErrors.field(name)
+        return (
+            <label>
+                <span>{label}{required && ` ${t('common.required')}`}</span>
+                <input
+                    name={name}
+                    type={name === 'email' ? 'email' : 'text'}
+                    ref={name === 'email' ? ownerEmailInput : undefined}
+                    required={required}
+                    maxLength={maxLength}
+                    value={createForm.owner[name] ?? ''}
+                    {...field.controlProps}
+                    onChange={({ target: { value } }) => {
+                        ownerErrors.clearField(name)
+                        setCreateForm(previous => ({ ...previous, owner: { ...previous.owner, [name]: value } }))
+                    }}
+                />
+                <FormFieldError {...field} />
+            </label>
+        )
+    }
+
     function goToPreviousStep() {
+        ownerErrors.reset()
         setCreateError(null)
         setWizardStep((previous) => (previous > 1 ? (previous - 1) as WizardStep : previous))
     }
@@ -340,7 +383,9 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
 
     function handleCreateZev() {
         if (wizardStep !== 4 || createSubmittedRef.current || createMutation.isPending) return
+        if (!onlineManager.isOnline()) return setCreateError(t('common.offlineSave'))
         createSubmittedRef.current = true
+        setCreateError(null)
         createMutation.mutate({
             ...createForm,
             bank_iban: normalizeIban(createForm.bank_iban ?? ''),
@@ -380,6 +425,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
             ...previous,
             metering_points: previous.metering_points.filter((_, pointIndex) => pointIndex !== index),
         }))
+        setFocusMeteringPointKey(meteringPointKeys[index + 1] ?? meteringPointKeys[index - 1])
         setMeteringPointKeys((previous) => previous.filter((existingKey) => existingKey !== key))
     }
 
@@ -411,13 +457,16 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                 <PageSkeleton variant="table" />
             </div>
         )
-    if (isError) return (
+    if (isError && !data) return (
         <div className="page-stack">
             {header}
             <Notice tone="error" onRetry={() => void refetch()} isRetrying={isFetching}>{t('common.error')}</Notice>
         </div>
     )
 
+    const reviewMeters = wizardStep !== 4 ? [] : createForm.metering_points.map((point) =>
+        `${point.meter_id} · ${t(METER_TYPE_OPTIONS.find((option) => option.value === point.meter_type)?.labelKey ?? point.meter_type)}`,
+    )
     const reviewIban = createForm.bank_iban?.trim() || '–'
     const reviewBankName = createForm.bank_name?.trim()
     const reviewRecipientAddress = [
@@ -431,6 +480,9 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
     return (
         <div className="page-stack issue-scope">
             {header}
+            {isError && (
+                <Notice tone="warning" onRetry={() => void refetch()} isRetrying={isFetching}>{t('common.refreshError')}</Notice>
+            )}
 
             <div className="actions-row actions-row-gap-lg mb-1">
                 {isAdmin ? (
@@ -460,8 +512,8 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                 }}
             />
 
-            <FormModal isOpen={showCreateModal} title={wizardStep === 5 ? t('pages.zevs.wizard.titleDone') : t('pages.zevs.wizard.titleStep', { step: wizardStep })} onClose={closeCreateModal} size="lg" dirty={wizardStep === 5 ? false : undefined}>
-                <form onSubmit={submitCreate} className="form-grid">
+            <FormModal isOpen={showCreateModal} title={wizardStep === 5 ? t('pages.zevs.wizard.titleDone') : t('pages.zevs.wizard.titleStep', { step: wizardStep })} onClose={closeCreateModal} size="lg" saving={createMutation.isPending} dirty={wizardStep === 5 ? false : undefined}>
+                <form id={ownerErrors.formId} onSubmit={submitCreate} className="form-grid">
                     {wizardStep === 1 && (
                         <>
                             <div className="card wizard-step-intro grid-span-full">
@@ -542,22 +594,38 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                             </div>
                             <div className="grid-span-full actions-row-wrap wizard-owner-modes" role="radiogroup" aria-label={t('pages.zevs.wizard.ownerModeLabel')}>
                                 <label className="actions-row">
-                                    <input type="radio" name="owner_mode" checked={ownerMode === 'new'} onChange={() => setOwnerMode('new')} />
+                                    <input type="radio" name="owner_mode" checked={ownerMode === 'new'} onChange={() => { ownerErrors.reset(); setOwnerMode('new') }} />
                                     <span>{t('pages.zevs.wizard.ownerModeNew')}</span>
                                 </label>
                                 <label className="actions-row">
-                                    <input type="radio" name="owner_mode" checked={ownerMode === 'existing'} onChange={() => setOwnerMode('existing')} />
+                                    <input type="radio" name="owner_mode" checked={ownerMode === 'existing'} onChange={() => { ownerErrors.reset(); setOwnerMode('existing') }} />
                                     <span>{t('pages.zevs.wizard.ownerModeExisting')}</span>
                                 </label>
                             </div>
-                            {ownerMode === 'existing' && (
+                            {choosingAccount && accountsQuery.isError && (
+                                <div className="grid-span-full">
+                                    <QueryErrorNotice query={accountsQuery} messageKey="pages.accounts.loadFailed" />
+                                </div>
+                            )}
+                            {noAccountToChoose && accountsQuery.isPaused && (
+                                <p role="status" className="grid-span-full muted m-0">{t('common.offlineLoad')}</p>
+                            )}
+                            {noAccountToChoose && accountsQuery.isSuccess && !accountsQuery.isPaused && (
+                                <p className="grid-span-full muted m-0">{t('pages.zevs.wizard.noOwnerAccounts')}</p>
+                            )}
+                            {choosingAccount && (accountsQuery.isLoading || ownerAccounts.length > 0) && (
                                 <label className="grid-span-full">
-                                    <span>{t('pages.zevs.wizard.ownerAccount')}</span>
+                                    <span>{t('pages.zevs.wizard.ownerAccount')} {t('common.required')}</span>
                                     <select
                                         name="owner_account"
                                         value={createForm.owner.account ?? ''}
                                         disabled={accountsQuery.isLoading}
-                                        onChange={(event) => setCreateForm((previous) => ({ ...previous, owner: { ...previous.owner, account: event.target.value ? Number(event.target.value) : undefined } }))}
+                                        required
+                                        {...ownerErrors.field('account').controlProps}
+                                        onChange={({ target: { value } }) => {
+                                            ownerErrors.clearField('account')
+                                            setCreateForm(previous => ({ ...previous, owner: { ...previous.owner, account: value ? Number(value) : undefined } }))
+                                        }}
                                     >
                                         <option value="">{t('pages.zevs.wizard.ownerAccountPlaceholder')}</option>
                                         {ownerAccounts.map((account) => (
@@ -566,6 +634,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                                             </option>
                                         ))}
                                     </select>
+                                    <FormFieldError {...ownerErrors.field('account')} />
                                     <small className="muted">{t('pages.zevs.wizard.ownerAccountHint')}</small>
                                 </label>
                             )}
@@ -584,39 +653,14 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                                         <span>{t('pages.zevs.form.usernameOptional')}</span>
                                         <input value={createForm.owner.username ?? ''} onChange={(event) => setCreateForm((previous) => ({ ...previous, owner: { ...previous.owner, username: event.target.value } }))} />
                                     </label>
-                                    <label>
-                                        <span>{t('pages.zevs.form.firstName')}</span>
-                                        <input name="first_name" value={createForm.owner.first_name} onChange={(event) => setCreateForm((previous) => ({ ...previous, owner: { ...previous.owner, first_name: event.target.value } }))} required />
-                                    </label>
-                                    <label>
-                                        <span>{t('pages.zevs.form.lastName')}</span>
-                                        <input name="last_name" value={createForm.owner.last_name} onChange={(event) => setCreateForm((previous) => ({ ...previous, owner: { ...previous.owner, last_name: event.target.value } }))} required />
-                                    </label>
-                                    <label>
-                                        <span>{t('pages.zevs.form.email')}</span>
-                                        <input name="email" type="email" value={createForm.owner.email} onChange={(event) => setCreateForm((previous) => ({ ...previous, owner: { ...previous.owner, email: event.target.value } }))} required />
-                                    </label>
+                                    {ownerField('first_name', t('pages.zevs.form.firstName'), true)}
+                                    {ownerField('last_name', t('pages.zevs.form.lastName'), true)}
+                                    {ownerField('email', t('pages.zevs.form.email'), true)}
                                 </>
                             )}
                             <label>
                                 <span>{t('pages.zevs.form.phone')}</span>
                                 <input value={createForm.owner.phone ?? ''} onChange={(event) => setCreateForm((previous) => ({ ...previous, owner: { ...previous.owner, phone: event.target.value } }))} />
-                            </label>
-                            <label>
-                                <span>{t('pages.zevs.form.addressLine1')}</span>
-                                <input name="address_line1" value={createForm.owner.address_line1 ?? ''} maxLength={200} onChange={(event) => setCreateForm((previous) => ({ ...previous, owner: { ...previous.owner, address_line1: event.target.value } }))} />
-                            </label>
-                            <label>
-                                <span>{t('pages.zevs.form.addressLine2')}</span>
-                                <input name="address_line2" value={createForm.owner.address_line2 ?? ''} maxLength={200} onChange={(event) => setCreateForm((previous) => ({ ...previous, owner: { ...previous.owner, address_line2: event.target.value } }))} />
-                            </label>
-                            <label>
-                                <span>{t('pages.zevs.form.postalCode')}</span>
-                                <input name="postal_code" value={createForm.owner.postal_code ?? ''} maxLength={10} onChange={(event) => setCreateForm((previous) => ({ ...previous, owner: { ...previous.owner, postal_code: event.target.value } }))} />
-                            </label>
-                            <label>
-                                <span>{t('pages.zevs.form.city')}</span>
-                                <input name="city" value={createForm.owner.city ?? ''} maxLength={100} onChange={(event) => setCreateForm((previous) => ({ ...previous, owner: { ...previous.owner, city: event.target.value } }))} />
                             </label>
                             <div className="grid-span-full payment-recipient-section">
                                 <strong>{t('pages.zevs.form.paymentRecipientHeader')}</strong>
@@ -637,13 +681,27 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                                             name="bank_iban"
                                             value={createForm.bank_iban ?? ''}
                                             maxLength={34}
-                                            onChange={(event) => setCreateForm((previous) => ({ ...previous, bank_iban: event.target.value }))}
-                                            onBlur={(event) => setCreateForm((previous) => ({ ...previous, bank_iban: normalizeIban(event.target.value) }))}
+                                            {...ownerErrors.field('bank_iban').controlProps}
+                                            onChange={({ target: { value } }) => {
+                                                ownerErrors.clearField('bank_iban')
+                                                if (!value.trim()) {
+                                                    ownerErrors.clearField('address_line1')
+                                                    ownerErrors.clearField('postal_code')
+                                                    ownerErrors.clearField('city')
+                                                }
+                                                setCreateForm(previous => ({ ...previous, bank_iban: value }))
+                                            }}
+                                            onBlur={({ target: { value } }) => setCreateForm(previous => ({ ...previous, bank_iban: normalizeIban(value) }))}
                                         />
+                                        <FormFieldError {...ownerErrors.field('bank_iban')} />
                                     </label>
                                 </div>
                                 <small className="muted">{t('pages.zevs.form.bankIbanHint')}</small>
                             </div>
+                            {ownerField('address_line1', t('pages.zevs.form.addressLine1'), recipientAddressRequired, 200)}
+                            {ownerField('address_line2', t('pages.zevs.form.addressLine2'), false, 200)}
+                            {ownerField('postal_code', t('pages.zevs.form.postalCode'), recipientAddressRequired, 10)}
+                            {ownerField('city', t('pages.zevs.form.city'), recipientAddressRequired, 100)}
                         </>
                     )}
 
@@ -664,13 +722,14 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                                         <li key={key} className="wizard-metering-point" data-testid="wizard-metering-point-row">
                                             <div className="wizard-metering-point-header">
                                                 <strong>{t('pages.zevs.wizard.meteringPointNumber', { number: index + 1 })}</strong>
-                                                <IconActionButton
-                                                    label={t('pages.zevs.wizard.removeMeteringPoint', { number: index + 1 })} danger
-                                                    onClick={() => removeMeteringPoint(key)}
-                                                    disabled={createForm.metering_points.length === 1}
-                                                >
-                                                    <FontAwesomeIcon icon={faTrash} fixedWidth />
-                                                </IconActionButton>
+                                                {createForm.metering_points.length > 1 && (
+                                                    <IconActionButton
+                                                        label={t('pages.zevs.wizard.removeMeteringPoint', { number: index + 1 })} danger
+                                                        onClick={() => removeMeteringPoint(key)}
+                                                    >
+                                                        <FontAwesomeIcon icon={faTrash} fixedWidth />
+                                                    </IconActionButton>
+                                                )}
                                             </div>
                                             <div className="wizard-metering-point-fields aligned-fields">
                                                 <label>
@@ -734,14 +793,12 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                             <p><strong>{t('pages.zevs.wizard.reviewOwner')}</strong> {ownerName} ({ownerEmail})</p>
                             <p><strong>{t('pages.zevs.wizard.reviewPaymentRecipient')}</strong> {ownerName}{reviewRecipientAddress ? ` · ${reviewRecipientAddress}` : ''}</p>
                             <p><strong>{t('pages.zevs.wizard.reviewBillingInterval')}</strong> {t(reviewBillingInterval?.labelKey ?? 'pages.zevs.billingIntervals.monthly')}</p>
-                            <p><strong>{t('pages.zevs.wizard.reviewMeteringPoints')}</strong> {createForm.metering_points.length}</p>
-                            <ul>
-                                {createForm.metering_points.map((point, index) => (
-                                    <li key={meteringPointKeys[index] ?? `${index}-${point.meter_id}`}>
-                                        {point.meter_id} · {t(METER_TYPE_OPTIONS.find((option) => option.value === point.meter_type)?.labelKey ?? point.meter_type)}
-                                    </li>
-                                ))}
-                            </ul>
+                            <p><strong>{t('pages.zevs.wizard.reviewMeteringPoints')}</strong> {reviewMeters.length === 1 ? reviewMeters[0] : reviewMeters.length}</p>
+                            {reviewMeters.length > 1 && (
+                                <ul>
+                                    {reviewMeters.map((meter, index) => <li key={meteringPointKeys[index]}>{meter}</li>)}
+                                </ul>
+                            )}
                             <p><strong>{t('pages.zevs.wizard.reviewIban')}</strong> {reviewIban}{reviewBankName ? ` (${reviewBankName})` : ''}</p>
                             <p className="muted wizard-review-hint">{t('pages.zevs.wizard.reviewHint')}</p>
                         </div>
@@ -782,13 +839,13 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                             <FormModalCancelButton onCancel={closeCreateModal} icon={<FontAwesomeIcon icon={faXmark} fixedWidth />} />
                         )}
                         {wizardStep > 1 && wizardStep < 5 && (
-                            <button className="button button-secondary" type="button" onClick={goToPreviousStep}>
+                            <button className="button button-secondary" type="button" onClick={goToPreviousStep} disabled={createMutation.isPending}>
                                 <FontAwesomeIcon icon={faArrowLeft} fixedWidth />
                                 {t('pages.zevs.wizard.back')}
                             </button>
                         )}
-                        {wizardStep < 4 && (
-                            <button key="next" className="button button-primary" type="button" onClick={goToNextStep}>
+                        {wizardStep < 4 && (!noAccountToChoose || accountsQuery.isLoading) && (
+                            <button key="next" className="button button-primary" type="button" onClick={goToNextStep} disabled={noAccountToChoose}>
                                 <FontAwesomeIcon icon={faArrowRight} fixedWidth />
                                 {t('pages.zevs.wizard.next')}
                             </button>
@@ -809,12 +866,12 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
                 </form>
             </FormModal>
 
-            <FormModal isOpen={showEditModal} title={t('pages.zevs.editModalTitle')} onClose={closeEditModal} size="lg" saving={updateMutation.isPending}>
+            <FormModal isOpen={!!editing} title={t('pages.zevs.editModalTitle')} onClose={closeEditModal} size="lg" saving={updateMutation.isPending}>
                 <form onSubmit={submitEdit} className="page-stack" aria-busy={updateMutation.isPending}>
                     <section className="card page-stack">
                         <ZevGeneralSettingsFields
                             form={editForm}
-                            zevId={editingId ?? undefined}
+                            zevId={editing?.id}
                             readOnly={updateMutation.isPending}
                             fieldErrors={editFieldErrors}
                             onChange={updateEditForm}
@@ -859,7 +916,7 @@ export function ZevListPage({ embedded = false }: { embedded?: boolean }) {
             )}
 
             {!data || data.length === 0 ? (
-                <EmptyState
+                !isError && <EmptyState
                     titleKey="pages.zevs.emptyState.title"
                     descriptionKey="pages.zevs.emptyState.description"
                     actions={

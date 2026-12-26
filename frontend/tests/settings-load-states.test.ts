@@ -91,7 +91,7 @@ describe('Two-factor section', () => {
     it('shows a skeleton while loading, then says the status could not be loaded instead of loading forever', async () => {
         let fail!: (error: Error) => void
         authApi.fetchMfaStatus.mockReturnValueOnce(new Promise((_, reject) => { fail = reject }))
-        const props = { onRemoveTotp: vi.fn(), onRemovePasskey: vi.fn() }
+        const props = { readOnly: true, onRemoveTotp: vi.fn(), onRemovePasskey: vi.fn(), onRegenerateCodes: vi.fn() }
         const { container } = await renderWithProviders(createElement(TwoFactorSection, props), cleanups)
 
         expect(container.querySelector('.skeleton-block')).not.toBeNull()
@@ -102,5 +102,6 @@ describe('Two-factor section', () => {
         expect(alertIn(container)!.textContent).toContain('account.mfa.loadError')
         expect(container.querySelector('.skeleton-block')).toBeNull()
         expect(alertIn(container)!.querySelector('button')!.textContent).toBe('common.retry')
+        expect(alertIn(container)!.querySelector('button')!.matches(':disabled')).toBe(false)
     })
 })

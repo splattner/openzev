@@ -65,11 +65,10 @@ alle **Impostazioni account**. Non occorre riaprire il link nell’e-mail.
    - **NPA** — numero postale d’avviamento del punto di allacciamento (facoltativo). Serve a
      suggerire il gestore di rete in base al registro ufficiale dell’ElCom.
    - **Gestore di rete** — nome del gestore (facoltativo)
-   - **Beneficiario e coordinate bancarie** — l’indirizzo del beneficiario figura sulla QR-fattura
-     come indirizzo del creditore.
    - **Nome della banca** — banca presso cui è aperto il conto (facoltativo).
    - **IBAN per la QR-fattura** — conto su cui i partecipanti versano gli importi dovuti
      (facoltativo, ma necessario per la sezione pagamento della QR-fattura).
+   - **Indirizzo del beneficiario** — figura come indirizzo del creditore sulla QR-fattura.
 2. Faccia clic su **Crea RCP e termina**.
 3. Si apre la panoramica. Ora è l’emittente e il gestore del nuovo RCP.
 

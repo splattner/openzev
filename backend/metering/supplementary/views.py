@@ -470,7 +470,12 @@ class SupplementarySourceViewSet(
                 request, "rotate_push_token", source,
                 f"Issued a new push token for the energy data source of {source.display_name}.",
             )
-        return Response({"push_token": token, "push_token_prefix": source.push_token_prefix})
+        return Response({
+            "push_token": token,
+            "push_token_prefix": source.push_token_prefix,
+            "provides_history": source.provides_history,
+            "provides_live": source.provides_live,
+        })
 
     @action(detail=True, methods=["post"], url_path="revoke-push-token")
     def revoke_push_token(self, request, pk=None):

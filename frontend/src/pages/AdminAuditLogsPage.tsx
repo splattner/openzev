@@ -17,6 +17,7 @@ import { AuditEventPane } from '../features/audit/AuditEventPane'
 import { useAuditExport } from '../features/audit/useAuditExport'
 import type { AuditActionCategory, AuditEventFilters, AuditEventStatus } from '../types/api'
 import { auditActionLabel, auditActorLabel, auditTargetLabel } from '../features/audit/auditEventText'
+import { IconActionButton } from '../components/IconActionButton'
 import { Disclosure } from '../components/Disclosure'
 import { EmptyState } from '../components/EmptyState'
 import { PageHeader } from '../components/PageHeader'
@@ -348,16 +349,14 @@ export function AuditLogsPage({ scope, embedded = false }: AuditLogsPageProps & 
                                 {t('pages.auditLogs.actions.clearFilters')}
                             </button>
                         )}
-                        <button
-                            type="button"
-                            className="button button-secondary button-icon"
+                        <IconActionButton
+                            label={t('pages.auditLogs.actions.refresh')}
+                            compact={false}
                             disabled={!canFetchAudit}
                             onClick={refreshEvents}
-                            aria-label={t('pages.auditLogs.actions.refresh')}
-                            title={t('pages.auditLogs.actions.refresh')}
                         >
                             <FontAwesomeIcon icon={faRotate} fixedWidth />
-                        </button>
+                        </IconActionButton>
                         <button
                             type="button"
                             className="button button-secondary"

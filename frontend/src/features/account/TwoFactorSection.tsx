@@ -14,6 +14,7 @@ import { RecoveryCodesNotice } from './RecoveryCodesNotice'
 import { TotpBlock } from './TotpBlock'
 
 interface Props {
+    readOnly: boolean
     onRemoveTotp: (onConfirm: () => void) => void
     onRemovePasskey: (passkey: Passkey, onConfirm: () => void) => void
     onRegenerateCodes: (onConfirm: () => void) => void
@@ -24,7 +25,7 @@ interface Props {
  * recovery codes together, because recovery codes belong to the account, not
  * to one factor. Spec 2026-09-two-factor-authentication.md §7.2.
  */
-export function TwoFactorSection({ onRemoveTotp, onRemovePasskey, onRegenerateCodes }: Props) {
+export function TwoFactorSection({ readOnly, onRemoveTotp, onRemovePasskey, onRegenerateCodes }: Props) {
     const { t } = useTranslation()
     const { pushToast } = useToast()
     const queryClient = useQueryClient()
@@ -62,38 +63,40 @@ export function TwoFactorSection({ onRemoveTotp, onRemovePasskey, onRegenerateCo
     const protectedAccount = Boolean(status.totp?.confirmed_at) || status.passkeys.length > 0
 
     return (
-        <div className="card">
-            <h2>{t('account.mfa.section')}</h2>
+        <fieldset className="dialog-fieldset" disabled={readOnly}>
+            <div className="card">
+                <h2>{t('account.mfa.section')}</h2>
 
-            {status.required && !protectedAccount && (
-                <div className="warning-banner mb-1" role="status">
-                    {status.grace_until
-                        ? t('account.mfa.requiredUntil', { date: formatDateTime(status.grace_until, settings) })
-                        : t('account.mfa.required')}
-                </div>
-            )}
+                {status.required && !protectedAccount && (
+                    <div className="warning-banner mb-1" role="status">
+                        {status.grace_until
+                            ? t('account.mfa.requiredUntil', { date: formatDateTime(status.grace_until, settings) })
+                            : t('account.mfa.required')}
+                    </div>
+                )}
 
-            {freshCodes && <RecoveryCodesNotice codes={freshCodes} onDismiss={() => setFreshCodes(null)} />}
+                {freshCodes && <RecoveryCodesNotice codes={freshCodes} onDismiss={() => setFreshCodes(null)} />}
 
-            <PasskeysBlock passkeys={status.passkeys} onRecoveryCodes={setFreshCodes} onRemove={onRemovePasskey} />
-            <TotpBlock device={status.totp} onRecoveryCodes={setFreshCodes} onRemove={onRemoveTotp} />
+                <PasskeysBlock passkeys={status.passkeys} onRecoveryCodes={setFreshCodes} onRemove={onRemovePasskey} />
+                <TotpBlock device={status.totp} onRecoveryCodes={setFreshCodes} onRemove={onRemoveTotp} />
 
-            {protectedAccount && (
-                <div style={{ borderTop: '1px solid var(--border)', paddingTop: '1rem' }}>
-                    <strong>{t('account.mfa.recoveryCodesTitle')}</strong>
-                    <p className="muted">
-                        {t('account.mfa.recoveryCodesRemaining', { count: status.recovery_codes_remaining })}
-                    </p>
-                    <button
-                        type="button"
-                        className="button button-secondary"
-                        disabled={regenerateMutation.isPending}
-                        onClick={() => onRegenerateCodes(() => regenerateMutation.mutate())}
-                    >
-                        {regenerateMutation.isPending ? t('common.saving') : t('account.mfa.regenerateCodes')}
-                    </button>
-                </div>
-            )}
-        </div>
+                {protectedAccount && (
+                    <div style={{ borderTop: '1px solid var(--border)', paddingTop: '1rem' }}>
+                        <strong>{t('account.mfa.recoveryCodesTitle')}</strong>
+                        <p className="muted">
+                            {t('account.mfa.recoveryCodesRemaining', { count: status.recovery_codes_remaining })}
+                        </p>
+                        <button
+                            type="button"
+                            className="button button-secondary"
+                            disabled={regenerateMutation.isPending}
+                            onClick={() => onRegenerateCodes(() => regenerateMutation.mutate())}
+                        >
+                            {regenerateMutation.isPending ? t('common.saving') : t('account.mfa.regenerateCodes')}
+                        </button>
+                    </div>
+                )}
+            </div>
+        </fieldset>
     )
 }

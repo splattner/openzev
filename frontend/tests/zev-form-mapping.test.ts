@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dirtyZevTabs, getDefaultZevForm, mapZevToForm } from '../src/lib/zevForm'
+import { changedZevFields, dirtyZevTabs, getDefaultZevForm, mapZevToForm } from '../src/lib/zevForm'
 import type { Zev } from '../src/types/api'
 
 function zev(overrides: Partial<Zev> = {}): Zev {
@@ -47,6 +47,15 @@ describe('zev form mapping', () => {
     expect(mapZevToForm(zev({ invoice_rounding: 'five_rappen' })).invoice_rounding).toBe('five_rappen')
     expect(mapZevToForm(zev()).invoice_rounding).toBe('none')
     expect(getDefaultZevForm().invoice_rounding).toBe('none')
+  })
+
+  it('sends both parts of the operator selection, including a null id for free text', () => {
+    const saved = mapZevToForm(zev({ grid_operator: 'Utility', grid_operator_elcom_id: null }))
+    expect(changedZevFields({ ...saved, grid_operator: 'Local' }, saved))
+      .toEqual({ grid_operator: 'Local', grid_operator_elcom_id: null })
+    expect(changedZevFields({ ...saved, grid_operator_elcom_id: 42 }, saved))
+      .toEqual({ grid_operator: 'Utility', grid_operator_elcom_id: 42 })
+    expect(changedZevFields({ ...saved, name: 'Renamed' }, saved)).toEqual({ name: 'Renamed' })
   })
 
   it('names the tabs that hold unsaved edits, in tab order', () => {

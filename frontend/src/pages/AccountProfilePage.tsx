@@ -103,10 +103,13 @@ export function AccountProfilePage() {
                 </AppTabs.Panel>
 
                 <AppTabs.Panel value="security">
-                    <fieldset className="form-grid" disabled={isImpersonating} aria-label={t('account.tabs.security')} style={{ gap: '2rem', maxWidth: '1000px', alignItems: 'start' }}>
+                    <fieldset className="form-grid" aria-label={t('account.tabs.security')} style={{ gap: '2rem', maxWidth: '1000px', alignItems: 'start' }}>
                         <div style={{ display: 'grid', gap: '2rem' }}>
-                            <PasswordCard />
+                            <fieldset className="dialog-fieldset" disabled={isImpersonating}>
+                                <PasswordCard />
+                            </fieldset>
                             <LinkedAccountsCard
+                                readOnly={isImpersonating}
                                 onUnlink={({ provider, onConfirm }) =>
                                     confirm({
                                         title: t('account.unlinkConfirmTitle'),
@@ -117,19 +120,22 @@ export function AccountProfilePage() {
                                     })
                                 }
                             />
-                            <SessionsCard
-                                onRevoke={(onConfirm) =>
-                                    confirm({
-                                        title: t('account.sessions.confirmTitle'),
-                                        message: t('account.sessions.confirmMessage'),
-                                        confirmText: t('account.sessions.signOutOthers'),
-                                        isDangerous: true,
-                                        onConfirm,
-                                    })
-                                }
-                            />
+                            <fieldset className="dialog-fieldset" disabled={isImpersonating}>
+                                <SessionsCard
+                                    onRevoke={(onConfirm) =>
+                                        confirm({
+                                            title: t('account.sessions.confirmTitle'),
+                                            message: t('account.sessions.confirmMessage'),
+                                            confirmText: t('account.sessions.signOutOthers'),
+                                            isDangerous: true,
+                                            onConfirm,
+                                        })
+                                    }
+                                />
+                            </fieldset>
                         </div>
                         <TwoFactorSection
+                            readOnly={isImpersonating}
                             onRemoveTotp={(onConfirm) =>
                                 confirm({
                                     title: t('account.mfa.removeConfirmTitle'),

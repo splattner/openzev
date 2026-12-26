@@ -5,8 +5,10 @@ import { act } from 'react'
 import { MemoryRouter } from 'react-router-dom'
 import { MantineProvider } from '@mantine/core'
 import { ToastProvider } from '../src/lib/toast'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { onlineManager, QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ZevListPage } from '../src/pages/ZevListPage'
+import { setInputValue as changeInput } from './helpers/render'
+import { waitForCondition } from './helpers/waitForCondition'
 import type { Zev } from '../src/types/api'
 
 /** Admin ZEV creation wizard — bank fields. */
@@ -47,10 +49,11 @@ const ZEV = {
     billing_interval: 'monthly',
 } as Zev
 
+const fetchZevsMock = vi.fn(() => Promise.resolve([ZEV]))
 const createZevWithOwnerMock = vi.fn()
 vi.mock('../src/lib/api/zev', async (importOriginal) => ({
     ...(await importOriginal<Record<string, unknown>>()),
-    fetchZevs: () => Promise.resolve([ZEV]),
+    fetchZevs: () => fetchZevsMock(),
     fetchParticipants: () => Promise.resolve([]),
     fetchGridOperators: () => Promise.resolve({ operators: [], source: '', cube: '', licence: '', period: '', fetched_on: '' }),
     createZevWithOwner: (...args: unknown[]) => createZevWithOwnerMock(...args),
@@ -79,10 +82,12 @@ vi.mock('../src/components/ConfirmDialog', () => ({
     }),
 }))
 
-/** React 19 tracks input values, so assignments must go through the native setter. */
+beforeEach(() => {
+    fetchZevsMock.mockReset()
+})
+
 function setInputValue(input: HTMLInputElement, value: string) {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value)
-    input.dispatchEvent(new Event('input', { bubbles: true }))
+    act(() => changeInput(input, value))
 }
 
 async function flush() {
@@ -222,10 +227,13 @@ describe('ZevListPage creation wizard — bank fields', () => {
             setInputValue(container.querySelector<HTMLInputElement>('input[name="city"]')!, 'Zurich')
             const ibanInput = container.querySelector<HTMLInputElement>('input[name="bank_iban"]')!
             const bankNameInput = container.querySelector<HTMLInputElement>('input[name="bank_name"]')!
-            expect(ibanInput).not.toBe(null)
-            expect(bankNameInput).not.toBe(null)
+            const address = container.querySelector<HTMLInputElement>('input[name="address_line1"]')!
+            expect(ibanInput.compareDocumentPosition(address) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+            expect(address.required).toBe(false)
             setInputValue(ibanInput, 'CH93 0076 2011 6238 5295 7')
             setInputValue(bankNameInput, 'Demo Bank')
+            await flush()
+            expect(address.required).toBe(true)
             await act(async () => {
                 clickButton(container, 'pages.zevs.wizard.next').click()
             })
@@ -294,6 +302,32 @@ describe('ZevListPage creation wizard — bank fields', () => {
         }
     })
 
+    it('reports identity and address errors together and clears only the IBAN requirements', async () => {
+        const { container, root } = await renderZevListPage()
+        try {
+            await act(async () => clickButton(container, 'pages.zevs.newZev').click())
+            await fillRequiredStepOneInputs(container)
+            const next = () => act(async () => clickButton(container, 'pages.zevs.wizard.next').click())
+            await next()
+            const field = (name: string) => container.querySelector<HTMLInputElement>(`input[name="${name}"]`)!
+            setInputValue(field('email'), 'invalid')
+            setInputValue(field('bank_iban'), 'CH9300762011623852957')
+            await next()
+            expect(document.activeElement).toBe(field('first_name'))
+            expect(field('first_name').closest('label')?.textContent).toContain('common.required')
+            expect(field('email').closest('label')?.textContent).toContain('account.emailChange.invalidEmail')
+            expect(container.querySelectorAll('[aria-invalid="true"]')).toHaveLength(6)
+            setInputValue(field('bank_iban'), '')
+            expect(field('city').hasAttribute('aria-invalid')).toBe(false)
+            expect(container.querySelectorAll('[aria-invalid="true"]')).toHaveLength(3)
+            await fillRequiredOwnerInputs(container)
+            expect(container.querySelector('[aria-invalid="true"]')).toBeNull()
+        } finally {
+            act(() => root.unmount())
+            container.remove()
+        }
+    })
+
     it('rejects an invalid IBAN on the owner step and does not advance', async () => {
         const { container, root } = await renderZevListPage()
         try {
@@ -307,9 +341,9 @@ describe('ZevListPage creation wizard — bank fields', () => {
             setInputValue(container.querySelector<HTMLInputElement>('input[name="bank_iban"]')!, 'not-an-iban')
             await act(async () => { clickButton(container, 'pages.zevs.wizard.next').click() })
             await flush()
-            const errorText = Array.from(container.querySelectorAll('.error-banner, [data-testid="error"]')).map((el) => el.textContent).join('\n')
-            expect(errorText || Array.from(container.querySelectorAll('.card, p, div')).map((el) => el.textContent).join('\n')).toContain('pages.zevs.validation.invalidIban')
-            expect(container.querySelector<HTMLInputElement>('input[name="bank_iban"]')).not.toBe(null)
+            const iban = container.querySelector('input[name="bank_iban"]')
+            expect(document.activeElement).toBe(iban)
+            expect(iban?.closest('label')?.textContent).toContain('pages.zevs.validation.invalidIban')
             expect(createZevWithOwnerMock).not.toHaveBeenCalled()
         } finally {
             act(() => root.unmount())
@@ -327,9 +361,14 @@ describe('ZevListPage creation wizard — bank fields', () => {
             setInputValue(container.querySelector<HTMLInputElement>('input[name="bank_iban"]')!, 'CH9300762011623852957')
             await act(async () => { clickButton(container, 'pages.zevs.wizard.next').click() })
             await flush()
-            const errorText = Array.from(container.querySelectorAll('.error-banner, [data-testid="error"]')).map((el) => el.textContent).join('\n')
-            const fullText = errorText || Array.from(container.querySelectorAll('.card, p, div')).map((el) => el.textContent).join('\n')
-            expect(fullText).toMatch(/pages\.zevs\.validation\.ownerAddressRequiredForIban|pages\.zevs\.validation\.ownerPostalCodeRequiredForIban|pages\.zevs\.validation\.ownerCityRequiredForIban/)
+            const address = container.querySelector<HTMLInputElement>('input[name="address_line1"]')!
+            expect(document.activeElement).toBe(address)
+            expect(address.closest('label')?.textContent).toContain('pages.zevs.validation.ownerAddressRequiredForIban')
+            expect(container.querySelectorAll('[aria-invalid="true"]')).toHaveLength(3)
+            setInputValue(address, 'Example 1')
+            expect(address.hasAttribute('aria-invalid')).toBe(false)
+            setInputValue(container.querySelector<HTMLInputElement>('input[name="bank_iban"]')!, '')
+            expect(container.querySelector('[aria-invalid="true"]')).toBeNull()
             expect(createZevWithOwnerMock).not.toHaveBeenCalled()
         } finally {
             act(() => root.unmount())
@@ -361,6 +400,7 @@ describe('ZevListPage creation wizard — bank fields', () => {
             )
             if (!review) throw new Error('review card not found')
             expect(review.textContent).toContain('METER-NEW')
+            expect(review.querySelector('ul')).toBeNull()
             expect(createZevWithOwnerMock).not.toHaveBeenCalled() // still review step (next created below)
             await act(async () => { clickButton(container, 'pages.zevs.wizard.createZev').click() })
             await flush()
@@ -389,6 +429,7 @@ describe('ZevListPage creation wizard — bank fields', () => {
             const review = Array.from(container.querySelectorAll('.card')).find((card) =>
                 card.textContent?.includes('pages.zevs.wizard.reviewMeteringPoints'),
             )
+            expect(review?.querySelectorAll('li')).toHaveLength(2)
             expect(review?.textContent).toContain('METER-A')
             expect(review?.textContent).toContain('METER-B')
             await act(async () => { clickButton(container, 'pages.zevs.wizard.back').click() })
@@ -406,8 +447,8 @@ describe('ZevListPage creation wizard — bank fields', () => {
             await act(async () => { deleteButtons[0].click() })
             await flush()
             expect(meterIdInputs(container).map((input) => input.value)).toEqual(['METER-B'])
-            const remaining = container.querySelector<HTMLButtonElement>('[aria-label="pages.zevs.wizard.removeMeteringPoint:1"]')!
-            expect(remaining.disabled).toBe(true)
+            expect(container.querySelector('[aria-label^="pages.zevs.wizard.removeMeteringPoint"]')).toBeNull()
+            expect(document.activeElement).toBe(meterIdInputs(container)[0])
         } finally {
             act(() => root.unmount())
             container.remove()
@@ -485,6 +526,46 @@ describe('ZevListPage creation wizard — existing account as owner', () => {
         ])
     })
 
+    it('explains an offline account lookup and resumes it after reconnecting', async () => {
+        const { container, root } = await renderZevListPage()
+        try {
+            await act(async () => clickButton(container, 'pages.zevs.newZev').click())
+            await fillRequiredStepOneInputs(container)
+            await act(async () => clickButton(container, 'pages.zevs.wizard.next').click())
+            onlineManager.setOnline(false)
+            await act(async () => container.querySelectorAll<HTMLInputElement>('input[name="owner_mode"]')[1].click())
+            expect(container.textContent).toContain('common.offlineLoad')
+            expect(fetchUsersMock).not.toHaveBeenCalled()
+            await act(async () => onlineManager.setOnline(true))
+            await waitForCondition(() => !!container.textContent?.includes('Erika Muster'), 'account options')
+            expect(container.textContent).not.toContain('common.offlineLoad')
+            expect(clickButton(container, 'pages.zevs.wizard.next').disabled).toBe(false)
+        } finally {
+            onlineManager.setOnline(true)
+            act(() => root.unmount())
+            container.remove()
+        }
+    })
+
+    it('can retry a failed account lookup without leaving the owner step', async () => {
+        fetchUsersMock.mockRejectedValueOnce(new Error('offline'))
+        const { container, root } = await renderZevListPage()
+        try {
+            await act(async () => clickButton(container, 'pages.zevs.newZev').click())
+            await fillRequiredStepOneInputs(container)
+            await act(async () => clickButton(container, 'pages.zevs.wizard.next').click())
+            await act(async () => container.querySelectorAll<HTMLInputElement>('input[name="owner_mode"]')[1].click())
+            await waitForCondition(() => !!container.textContent?.includes('pages.accounts.loadFailed'), 'account lookup error')
+            expect(container.querySelector('[name="owner_account"]')).toBeNull()
+            await act(async () => clickButton(container, 'common.retry').click())
+            await waitForCondition(() => !!container.textContent?.includes('Erika Muster'), 'account options')
+            expect(container.textContent).not.toContain('pages.accounts.loadFailed')
+        } finally {
+            act(() => root.unmount())
+            container.remove()
+        }
+    })
+
     it('sends the chosen account without new-person identity and shows no temporary password', async () => {
         createZevWithOwnerMock.mockResolvedValue({
             zev: { id: 'z-new', name: 'Existing ZEV' },
@@ -510,7 +591,8 @@ describe('ZevListPage creation wizard — existing account as owner', () => {
 
             // An account must be chosen before moving on.
             await act(async () => { clickButton(container, 'pages.zevs.wizard.next').click() })
-            expect(container.textContent).toContain('pages.zevs.validation.ownerAccountRequired')
+            expect(document.activeElement).toBe(select)
+            expect(select.closest('label')?.textContent).toContain('pages.zevs.validation.ownerAccountRequired')
 
             await act(async () => {
                 Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value')!.set!.call(select, '7')
@@ -535,7 +617,29 @@ describe('ZevListPage creation wizard — existing account as owner', () => {
         }
     })
 
-    it('sends no account id for a new person', async () => {
+    it('keeps the review editable and queues no creation when submitted offline', async () => {
+        const { container, root } = await renderZevListPage()
+        try {
+            await act(async () => clickButton(container, 'pages.zevs.newZev').click())
+            await fillRequiredStepOneInputs(container)
+            await walkToReview(container)
+            onlineManager.setOnline(false)
+            await act(async () => clickButton(container, 'pages.zevs.wizard.createZev').click())
+            expect(container.textContent).toContain('common.offlineSave')
+            expect(clickButton(container, 'pages.zevs.wizard.back').disabled).toBe(false)
+            expect(clickButton(container, 'common.cancel').disabled).toBe(false)
+            await act(async () => onlineManager.setOnline(true))
+            expect(createZevWithOwnerMock).not.toHaveBeenCalled()
+        } finally {
+            onlineManager.setOnline(true)
+            act(() => root.unmount())
+            container.remove()
+        }
+    })
+
+    it('keeps review open during creation and lets a failed request retry with the same new person', async () => {
+        let reject!: (error: Error) => void
+        createZevWithOwnerMock.mockReturnValueOnce(new Promise((_, fail) => { reject = fail }))
         createZevWithOwnerMock.mockResolvedValue({
             zev: { id: 'z-new', name: 'New ZEV' },
             owner: { id: 8, username: 'oscar', temporary_password: 'pw', existing_account: false },
@@ -547,9 +651,19 @@ describe('ZevListPage creation wizard — existing account as owner', () => {
             await act(async () => { clickButton(container, 'pages.zevs.newZev').click() })
             await fillRequiredStepOneInputs(container)
             await walkToReview(container)
-            await act(async () => { clickButton(container, 'pages.zevs.wizard.createZev').click() })
-            await flush()
+            await act(async () => clickButton(container, 'pages.zevs.wizard.createZev').click())
+            await waitForCondition(() => clickButton(container, 'pages.zevs.wizard.back').disabled, 'pending creation')
+            expect(clickButton(container, 'common.cancel').disabled).toBe(true)
+            expect(clickButton(container, 'pages.zevs.wizard.creating').disabled).toBe(true)
+            await act(async () => reject(new Error('offline')))
+            await waitForCondition(() => !!container.textContent?.includes('pages.zevs.wizard.createZev'), 'retry')
+            fetchZevsMock.mockRejectedValueOnce(new Error('refresh failed'))
+            await act(async () => clickButton(container, 'pages.zevs.wizard.createZev').click())
+            await waitForCondition(() => !!container.querySelector('[data-testid="zev-owner-password"]'), 'temporary password')
 
+            await waitForCondition(() => !!container.textContent?.includes('common.refreshError'), 'failed list refresh')
+            expect(createZevWithOwnerMock).toHaveBeenCalledTimes(2)
+            expect(createZevWithOwnerMock.mock.calls[0][0]).toEqual(createZevWithOwnerMock.mock.calls[1][0])
             expect(createZevWithOwnerMock.mock.calls[0][0].owner.account).toBeUndefined()
             expect(container.querySelector('[data-testid="zev-owner-password"]')!.textContent).toBe('pw')
             expect(container.textContent).toContain('oscar')
