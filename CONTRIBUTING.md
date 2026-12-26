@@ -201,12 +201,29 @@ mkdocs serve -f mkdocs.it.yml   # Italian
 The README collage is composed by `scripts/readme-collage.py`. Its docstring
 lists the captures it needs.
 
-The public landing page in `docs/site/` is generated: edit
-`scripts/site/template.html` and `scripts/site/lang/*.json`, run
-`python scripts/site/build.py`, and commit the output.
+The public landing pages in `docs/site/` use `scripts/site/template.html`
+and plain text in `scripts/site/lang/*.json`. Run `python scripts/site/build.py`
+and commit the four pages, robots file and sitemap. Publishing adds the handbook
+and its own sitemap under `/docs/`. Check chapter links against the published
+handbook when previewing the landing pages alone.
 
-The page self-hosts the Latin subsets of [Archivo v25, Inter v21 and IBM Plex Mono v23](https://fonts.googleapis.com/css2?family=Archivo:wght@500;600;700;800&family=Inter:wght@400;500;600&family=IBM+Plex+Mono:wght@400;500&display=swap)
-with their OFL licences. Check glyph coverage when adding a language.
+The pages self-host the Latin subsets of [Inter v21](https://fonts.google.com/specimen/Inter)
+and [Newsreader v26](https://fonts.google.com/specimen/Newsreader) with their OFL
+licences. After changing the headline, fonts or wordmark, rebuild the pages,
+then run `python scripts/site/social.py` to capture the four 1200 × 630 link
+previews. Only this capture needs `pip install playwright` and
+`python -m playwright install chromium`.
+
+The root favicon serves browsers opening a screenshot directly. After changing
+the SVG, regenerate it with
+`rsvg-convert docs/site/assets/favicon.svg | magick png:- -define icon:auto-resize=64,48,32,16 docs/site/favicon.ico`.
+
+The product screenshots in `docs/site/assets/screens/` show the seeded
+Sonnenhof community. Capture each language at double pixel density, pairing
+the energy flow diagram with the phone balance, the tariff history with
+its narrow layout and the partial payment with its phone summary. Review
+the example dates and figures in the translations when refreshing them.
+
 ### User-guide screenshots
 
 Regenerate only images that would otherwise show outdated UI. Skip captures

@@ -1,334 +1,200 @@
 <!doctype html>
-<html lang="{{lang}}">
+<html lang="{{lang}}-CH">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>openZEV</title>
-<meta name="description" content="{{meta_description}}">
+<title>{{title}}</title>
+<meta name="description" content="{{description}}">
+<meta name="robots" content="max-image-preview:large">
 <link rel="canonical" href="{{canonical}}">
 {{hreflang_links}}
-<link rel="icon" href="{{root}}assets/favicon.svg" type="image/svg+xml">
-<meta property="og:title" content="openZEV">
-<meta property="og:description" content="{{meta_description}}">
 <meta property="og:type" content="website">
+<meta property="og:site_name" content="openZEV">
+<meta property="og:title" content="{{title}}">
+<meta property="og:description" content="{{description}}">
 <meta property="og:url" content="{{canonical}}">
-<meta property="og:locale" content="{{og_locale}}">
-<meta property="og:image" content="{{base}}assets/site-energy.png">
+<meta property="og:locale" content="{{lang}}_CH">
+{{og_alternates}}
+<meta property="og:image" content="{{image}}">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="{{image_width}}">
+<meta property="og:image:height" content="{{image_height}}">
+<meta property="og:image:alt" content="openZEV — {{headline}} {{audience}}">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="{{title}}">
+<meta name="twitter:description" content="{{description}}">
+<meta name="twitter:image" content="{{image}}">
+<meta name="twitter:image:alt" content="openZEV — {{headline}} {{audience}}">
+<script type="application/ld+json">
+{{structured_data}}
+</script>
+<link rel="icon" href="{{root}}assets/favicon.svg" type="image/svg+xml">
+<link rel="preload" href="{{root}}assets/fonts/newsreader-latin.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{{root}}assets/site.css">
+<script defer src="{{root}}assets/viewer.js"></script>
 </head>
 <body>
+<a class="skip" href="#main">{{skip}}</a>
+<svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+  <symbol id="expand" viewBox="0 0 24 24">
+    <path d="M14 4h6v6m0-6-7 7m-3 9H4v-6m0 6 7-7"/>
+  </symbol>
+</svg>
 
-<header class="hero">
-  <div class="wrap hero-inner">
-    <nav class="topbar">
-      <img src="{{root}}assets/logo.svg" alt="openZEV" width="132" height="132">
-      <div class="toplinks">
-        <a href="#features">{{nav_features}}</a>
-        <a href="#screens">{{nav_screens}}</a>
-        <a href="#quickstart">{{nav_quickstart}}</a>
-        <a href="{{guide}}" hreflang="{{guide_lang}}">{{nav_docs}}</a>
-        <a href="https://github.com/splattner/openzev">GitHub</a>
-        <span class="lang" role="group" aria-label="{{lang_label}}">
-{{lang_switcher}}
-        </span>
-      </div>
-    </nav>
-
-    <div class="hero-grid">
-      <div>
-        <p class="eyebrow">{{hero_eyebrow}}</p>
-        <h1>{{hero_title}}</h1>
-        <p class="hero-lede">{{hero_lede}}</p>
-        <div class="cta-row">
-          <a class="btn btn-primary" href="#quickstart">{{cta_start}}</a>
-          <a class="btn btn-ghost" href="https://github.com/splattner/openzev">{{cta_source}}</a>
-        </div>
-        <p class="selfhost"><b>{{selfhost_b}}</b> {{selfhost_t}}</p>
-      </div>
-
-      <div class="flow-card">
-        <p class="eyebrow">{{flow_eyebrow}}</p>
-        <!-- Sources (left) split into sinks (right); band heights are to scale,
-             and both sides reconcile: 625.8 + 1263.05 = 1888.85 produced,
-             625.8 + 738.9 = 1364.7 consumed. -->
-        <svg viewBox="0 0 470 220" role="img" aria-label="{{flow_aria}}">
-          <defs>
-            <linearGradient id="pvLocal" x1="0" x2="1">
-              <stop offset="0" stop-color="#2f7a4d" stop-opacity=".95"/>
-              <stop offset="1" stop-color="#a7d63a" stop-opacity=".85"/>
-            </linearGradient>
-            <linearGradient id="pvExport" x1="0" x2="1">
-              <stop offset="0" stop-color="#2f7a4d" stop-opacity=".6"/>
-              <stop offset="1" stop-color="#62c8ff" stop-opacity=".45"/>
-            </linearGradient>
-            <linearGradient id="gridLocal" x1="0" x2="1">
-              <stop offset="0" stop-color="#62c8ff" stop-opacity=".42"/>
-              <stop offset="1" stop-color="#f6c213" stop-opacity=".5"/>
-            </linearGradient>
-          </defs>
-
-          <!-- flows, drawn under the bars -->
-          <path d="M17 30 L300 30 L300 65.7 L17 65.7 Z" fill="url(#pvLocal)"/>
-          <path d="M17 65.7 C 160 65.7, 160 118, 300 118 L300 190 C 160 190, 160 138, 17 138 Z" fill="url(#pvExport)"/>
-          <path d="M17 166 C 160 166, 160 65.7, 300 65.7 L300 108 C 160 108, 160 208, 17 208 Z" fill="url(#gridLocal)"/>
-
-          <!-- sources -->
-          <rect x="8" y="30" width="9" height="108" rx="3" fill="#2f7a4d"/>
-          <text x="8" y="22" fill="#cfe3d6" font-family="IBM Plex Mono, monospace" font-size="9.5">{{flow_pv}}  {{flow_pv_kwh}} kWh</text>
-          <rect x="8" y="166" width="9" height="42" rx="3" fill="#62c8ff" opacity=".85"/>
-          <text x="8" y="158" fill="#cfe3d6" font-family="IBM Plex Mono, monospace" font-size="9.5">{{flow_grid}}  {{flow_grid_kwh}} kWh</text>
-
-          <!-- sinks -->
-          <rect x="300" y="30" width="9" height="78" rx="3" fill="#a7d63a"/>
-          <text x="316" y="54" fill="#eaf3ed" font-family="Archivo, sans-serif" font-size="14" font-weight="700">{{flow_local_kwh}} kWh</text>
-          <text x="316" y="69" fill="#a7d63a" font-family="IBM Plex Mono, monospace" font-size="9.5">{{flow_local}}</text>
-          <text x="316" y="83" fill="#8fa89a" font-family="IBM Plex Mono, monospace" font-size="9">{{flow_selfcons}}</text>
-
-          <rect x="300" y="118" width="9" height="72" rx="3" fill="#62c8ff" opacity=".7"/>
-          <text x="316" y="150" fill="#eaf3ed" font-family="Archivo, sans-serif" font-size="14" font-weight="700">{{flow_export_kwh}} kWh</text>
-          <text x="316" y="165" fill="#8fa89a" font-family="IBM Plex Mono, monospace" font-size="9.5">{{flow_export}}</text>
-        </svg>
-        <div class="flow-legend">
-          <span><i class="swatch" style="background:#a7d63a"></i>{{legend_local}}</span>
-          <span><i class="swatch" style="background:#62c8ff"></i>{{legend_grid}}</span>
-          <span><i class="swatch" style="background:#2f7a4d"></i>{{legend_production}}</span>
-        </div>
-        <p class="flow-note">{{flow_note}}</p>
-      </div>
-    </div>
-
-    <dl class="stat-strip">
-      <div class="stat"><dt>{{stat1_dt}}</dt><dd>{{stat1_dd}}</dd></div>
-      <div class="stat"><dt>{{stat2_dt}}</dt><dd>{{stat2_dd}}</dd></div>
-      <div class="stat"><dt>{{stat3_dt}}</dt><dd>{{stat3_dd}}</dd></div>
-      <div class="stat"><dt>{{stat4_dt}}</dt><dd>{{stat4_dd}}</dd></div>
-    </dl>
-  </div>
+<header class="wrap bar">
+  <div class="brand"><img src="{{root}}assets/favicon.svg" width="40" height="40" alt="">openZEV</div>
+  <nav class="languages" aria-label="{{languages}}">
+      {{lang_switcher}}
+  </nav>
+  <nav class="menu" aria-label="{{navigation}}">
+    <a href="#features">{{workflow}}</a>
+    <a href="#quickstart">{{installation}}</a>
+    <a href="{{repo}}" aria-label="{{source}}">GitHub<span aria-hidden="true"> ↗</span></a>
+  </nav>
 </header>
 
-<main>
-
-<section id="features">
-  <div class="wrap">
-    <div class="sec-head">
-      <p class="eyebrow">{{features_eyebrow}}</p>
-      <h2>{{features_title}}</h2>
-      <p>{{features_lede}}</p>
+<main id="main" class="wrap">
+  <div class="intro">
+    <div>
+      <h1>{{headline}} <span>{{audience}}</span></h1>
+      <p>{{intro}}</p>
     </div>
-
-    <div class="features">
-      <article class="feature wide">
-        <span class="eyebrow">{{f1_eyebrow}}</span>
-        <h3>{{f1_title}}</h3>
-        <p>{{f1_text}}</p>
-        <ul>
-          <li>{{f1_li1}}</li>
-          <li>{{f1_li2}}</li>
-          <li>{{f1_li3}}</li>
-          <li>{{f1_li4}}</li>
-        </ul>
-      </article>
-
-      <article class="feature wide">
-        <span class="eyebrow">{{f2_eyebrow}}</span>
-        <h3>{{f2_title}}</h3>
-        <p>{{f2_text}}</p>
-        <ul>
-          <li>{{f2_li1}}</li>
-          <li>{{f2_li2}}</li>
-          <li>{{f2_li3}}</li>
-          <li>{{f2_li4}}</li>
-        </ul>
-      </article>
-
-      <article class="feature">
-        <span class="eyebrow">{{f3_eyebrow}}</span>
-        <h3>{{f3_title}}</h3>
-        <p>{{f3_text}}</p>
-      </article>
-
-      <article class="feature">
-        <span class="eyebrow">{{f4_eyebrow}}</span>
-        <h3>{{f4_title}}</h3>
-        <p>{{f4_text}}</p>
-      </article>
-
-      <article class="feature">
-        <span class="eyebrow">{{f5_eyebrow}}</span>
-        <h3>{{f5_title}}</h3>
-        <p>{{f5_text}}</p>
-      </article>
-
-      <article class="feature wide">
-        <span class="eyebrow">{{f6_eyebrow}}</span>
-        <h3>{{f6_title}}</h3>
-        <ul>
-          <li>{{f6_li1}}</li>
-          <li>{{f6_li2}}</li>
-          <li>{{f6_li3}}</li>
-          <li>{{f6_li4}}</li>
-        </ul>
-      </article>
-    </div>
+    <nav class="guide" aria-labelledby="guide-title">
+      <h2 id="guide-title">
+        <a href="{{guide}}" hreflang="{{guide_lang}}">{{handbook}}<span aria-hidden="true"> ↗</span></a>
+        <small>{{guide_language}}</small>
+      </h2>
+      <ul>
+        <li><a href="{{guide}}02-zev-setup/" hreflang="{{guide_lang}}">{{setup}}</a></li>
+        <li><a href="{{guide}}05-metering-import/" hreflang="{{guide_lang}}">{{imports}}</a></li>
+        <li><a href="{{guide}}07-tariff-configuration/" hreflang="{{guide_lang}}">{{tariffs}}</a></li>
+        <li><a href="{{guide}}09-invoice-management/" hreflang="{{guide_lang}}">{{invoices}}</a></li>
+      </ul>
+    </nav>
   </div>
-</section>
 
-<section id="screens">
-  <div class="wrap">
-    <div class="sec-head">
-      <p class="eyebrow">{{screens_eyebrow}}</p>
-      <h2>{{screens_title}}</h2>
-      <p>{{screens_lede}}</p>
-    </div>
+  <figure class="balance" id="screens">
+    <a class="shot" href="{{flow_src}}" aria-label="{{flow_open}}" aria-describedby="flow-caption">
+      <picture>
+        <source media="(max-width: 70rem)" srcset="{{balance_src}}" {{balance_size}}>
+        <img src="{{flow_src}}" {{flow_size}} alt="{{flow_alt}}" fetchpriority="high">
+      </picture>
+      <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+    </a>
+    <figcaption id="flow-caption">{{flow_caption}}</figcaption>
+  </figure>
 
-    <div class="shots">
-      <article class="shot">
-        <div class="shot-text">
-          <span class="eyebrow">{{s1_eyebrow}}</span>
-          <h3>{{s1_title}}</h3>
-          <p>{{s1_text}}</p>
-        </div>
-        <figure>
-          <img src="{{root}}assets/site-overview.png" alt="{{s1_alt}}" width="1440" height="900" loading="lazy">
-        </figure>
-      </article>
-
-      <article class="shot">
-        <div class="shot-text">
-          <span class="eyebrow">{{s2_eyebrow}}</span>
-          <h3>{{s2_title}}</h3>
-          <p>{{s2_text}}</p>
-        </div>
-        <figure>
-          <img src="{{root}}assets/site-energy.png" alt="{{s2_alt}}" width="1440" height="900" loading="lazy">
-        </figure>
-      </article>
-
-      <article class="shot">
-        <div class="shot-text">
-          <span class="eyebrow">{{s3_eyebrow}}</span>
-          <h3>{{s3_title}}</h3>
-          <p>{{s3_text}}</p>
-        </div>
-        <figure>
-          <img src="{{root}}assets/site-invoices.png" alt="{{s3_alt}}" width="1440" height="900" loading="lazy">
-        </figure>
-      </article>
-
-      <article class="shot">
-        <div class="shot-text">
-          <span class="eyebrow">{{s4_eyebrow}}</span>
-          <h3>{{s4_title}}</h3>
-          <p>{{s4_text}}</p>
-        </div>
-        <figure>
-          <img src="{{root}}assets/site-tariffs.png" alt="{{s4_alt}}" width="1440" height="900" loading="lazy">
-        </figure>
-      </article>
-    </div>
-  </div>
-</section>
-
-<section id="quickstart" class="quickstart">
-  <div class="wrap">
-    <div class="sec-head">
-      <p class="eyebrow">{{qs_eyebrow}}</p>
-      <h2>{{qs_title}}</h2>
-      <p>{{qs_lede}}</p>
-    </div>
-
-    <div class="paths">
-      <article class="path">
-        <span class="eyebrow">{{p1_eyebrow}}</span>
-        <h3>{{p1_title}}</h3>
-        <p>{{p1_text}}</p>
-<pre><span class="c"># {{p1_clone}}</span>
-<span class="p">scripts/start-demo-environment.sh</span>
-
-<span class="c"># → http://localhost:8080</span>
-<span class="c"># admin@openzev.local / admin1234</span></pre>
-      </article>
-
-      <article class="path">
-        <span class="eyebrow">{{p2_eyebrow}}</span>
-        <h3>{{p2_title}}</h3>
-        <p>{{p2_text}} <a href="{{guide}}01-getting-started/#{{guide_compose}}" hreflang="{{guide_lang}}">{{p2_setup}}</a></p>
-<pre><span class="p">cp env.production.example .env</span>
-<span class="c"># {{p2_edit}}</span>
-<span class="p">docker compose up -d</span>
-
-<span class="c"># UI  127.0.0.1:8080/</span>
-<span class="c"># API 127.0.0.1:8080/api/v1/</span></pre>
-      </article>
-
-      <article class="path">
-        <span class="eyebrow">{{p3_eyebrow}}</span>
-        <h3>{{p3_title}}</h3>
-        <p>{{p3_text}} <a href="{{guide}}01-getting-started/#{{guide_helm}}" hreflang="{{guide_lang}}">{{p3_setup}}</a></p>
-<pre><span class="p">helm repo add openzev \
-  https://splattner.github.io/openzev</span>
-<span class="p">helm repo update</span>
-<span class="p">helm install openzev \
-  openzev/openzev \
-  -n openzev --create-namespace \
-  -f values-prod.yaml</span></pre>
-      </article>
-    </div>
-
-    <div class="after">
-      <span><b>{{after1_b}}</b> ghcr.io/splattner/openzev-{backend,frontend,fullstack}</span>
-      <span><b>{{after2_b}}</b> {{after2_t}}</span>
-    </div>
-  </div>
-</section>
-
-<section>
-  <div class="wrap">
-    <div class="sec-head">
-      <p class="eyebrow">{{stack_eyebrow}}</p>
-      <h2>{{stack_title}}</h2>
-    </div>
-
-    <dl class="stack-row">
-      <div class="stack-item"><dt>{{st1_dt}}</dt><dd>{{st1_dd}}</dd></div>
-      <div class="stack-item"><dt>{{st2_dt}}</dt><dd>{{st2_dd}}</dd></div>
-      <div class="stack-item"><dt>{{st3_dt}}</dt><dd>{{st3_dd}}</dd></div>
-      <div class="stack-item"><dt>{{st4_dt}}</dt><dd>{{st4_dd}}</dd></div>
-      <div class="stack-item"><dt>{{st5_dt}}</dt><dd>{{st5_dd}}</dd></div>
-      <div class="stack-item"><dt>{{st6_dt}}</dt><dd>{{st6_dd}}</dd></div>
-      <div class="stack-item">
-        <dt>{{st7_dt}}</dt>
-        <dd>
-          <a href="https://github.com/splattner/openzev/blob/main/LICENCE.md">AGPL-3.0</a> —
-          {{st7_dd}}
-        </dd>
+  <section id="features">
+    <div class="section-intro">
+      <h2>{{workflow_title}}</h2>
+      <div>
+        <p>{{requirements}}</p>
+        <p class="note">{{chapters}}</p>
       </div>
-    </dl>
-
-    <div class="note">
-      <h3>{{note_title}}</h3>
-      <p>{{note_p1}}</p>
-      <p>{{note_p2}}</p>
     </div>
-  </div>
-</section>
 
+    <ol class="steps" role="list">
+      <li>
+        <div>
+          <h3>{{assign_title}}</h3>
+          <p>{{assign}}</p>
+          <p>{{qr}}</p>
+          <div class="links">
+            <a href="{{guide}}03-participant-management/#{{guide_people}}" hreflang="{{guide_lang}}">{{people_link}}</a>
+            <a href="{{guide}}04-metering-points/#{{guide_assignment}}" hreflang="{{guide_lang}}">{{assignment_link}}</a>
+            <a href="{{guide}}02-zev-setup/#{{guide_account}}" hreflang="{{guide_lang}}">{{account_link}}</a>
+          </div>
+        </div>
+      </li>
+      <li>
+        <div>
+          <h3>{{readings_title}}</h3>
+          <p>{{readings}}</p>
+          <p>{{quality}}</p>
+          <div class="links">
+            <a href="{{guide}}05-metering-import/#{{guide_format}}" hreflang="{{guide_lang}}">{{format_link}}</a>
+            <a href="{{guide}}06-metering-analysis/#{{guide_quality}}" hreflang="{{guide_lang}}">{{quality_link}}</a>
+          </div>
+        </div>
+      </li>
+      <li class="illustrated">
+        <div>
+          <h3>{{prices_title}}</h3>
+          <p>{{prices}}</p>
+          <p>{{example}}</p>
+          <div class="links">
+            <a href="{{guide}}08-billing-allocation-explained/" hreflang="{{guide_lang}}">{{allocation_link}}</a>
+            <a href="{{guide}}07-tariff-configuration/#{{guide_versions}}" hreflang="{{guide_lang}}">{{versions_link}}</a>
+          </div>
+        </div>
+        <a class="shot history" href="{{tariff_src}}" aria-label="{{tariff_open}}">
+          <picture>
+            <source media="(width <= 32rem), (52rem < width <= 68rem)" srcset="{{history_src}}" {{history_size}}>
+            <img src="{{tariff_src}}" {{tariff_size}} alt="{{tariff_alt}}" loading="lazy">
+          </picture>
+          <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+        </a>
+      </li>
+      <li class="illustrated">
+        <div>
+          <h3>{{billing_title}}</h3>
+          <p>{{billing}}</p>
+          <p>{{payment}}</p>
+          <div class="links">
+            <a href="{{guide}}09-invoice-management/#{{guide_review}}" hreflang="{{guide_lang}}">{{review_link}}</a>
+            <a href="{{guide}}09-invoice-management/#{{guide_payment}}" hreflang="{{guide_lang}}">{{payment_link}}</a>
+          </div>
+        </div>
+        <a class="shot payment" href="{{payments_src}}" aria-label="{{payment_open}}">
+          <picture>
+            <source media="(width <= 36rem), (52rem < width <= 74rem)" srcset="{{receipt_src}}" {{receipt_size}}>
+            <img src="{{payments_src}}" {{payments_size}} alt="{{payment_alt}}" loading="lazy">
+          </picture>
+          <span class="expand"><svg aria-hidden="true"><use href="#expand"/></svg></span>
+        </a>
+      </li>
+    </ol>
+  </section>
+
+  <section id="quickstart" class="install">
+    <div>
+      <h2>{{install_title}}</h2>
+      <p>{{install}}</p>
+    </div>
+    <div>
+      <dl>
+        <dt><a href="{{guide}}01-getting-started/#{{guide_demo}}" hreflang="{{guide_lang}}">{{demo}}</a></dt>
+        <dd>{{demo_text}}</dd>
+        <dt><a href="{{guide}}01-getting-started/#{{guide_compose}}" hreflang="{{guide_lang}}">Docker Compose</a></dt>
+        <dd>{{compose_text}}</dd>
+        <dt><a href="{{guide}}01-getting-started/#{{guide_helm}}" hreflang="{{guide_lang}}">Kubernetes (Helm)</a></dt>
+        <dd>{{helm_text}}</dd>
+      </dl>
+      <a href="{{guide}}01-getting-started/#{{guide_admin}}" hreflang="{{guide_lang}}">{{admin}}</a>
+    </div>
+  </section>
 </main>
 
-<footer>
-  <div class="wrap foot">
-    <div class="foot-links">
-      <a href="https://github.com/splattner/openzev">{{foot_source}}</a>
-      <a href="{{guide}}" hreflang="{{guide_lang}}">{{foot_guide}}</a>
-      <a href="https://github.com/splattner/openzev/tree/main/charts/openzev">{{foot_chart}}</a>
-      <a href="https://github.com/splattner/openzev/releases">{{foot_releases}}</a>
-      <a href="https://github.com/splattner/openzev/blob/main/docs/ROADMAP.md">{{foot_roadmap}}</a>
-      <a href="https://github.com/splattner/openzev/issues">{{foot_issues}}</a>
-      <a href="https://github.com/splattner/openzev/blob/main/LICENCE.md">{{foot_licence}}</a>
-    </div>
-    <p class="foot-meta">{{foot_meta}}</p>
+<footer class="wrap">
+  <p>{{warranty}}</p>
+  <div class="links">
+    <a href="{{repo}}/releases">{{releases}}</a>
+    <a href="{{repo}}/issues">{{issues}}</a>
+    <a href="{{repo}}/blob/main/LICENCE.md">{{licence}} AGPL-3.0</a>
   </div>
 </footer>
 
+<dialog aria-labelledby="viewer-caption">
+  <div class="toolbar">
+    <span id="viewer-caption"></span>
+    <button type="button" class="zoom" aria-label="{{zoom}}" data-zoom="{{zoom}}" data-fit="{{fit}}">
+      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6"/><path class="plus" d="M10 7v6"/></svg>
+    </button>
+    <button type="button" class="close" aria-label="{{close}}" autofocus>
+      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></svg>
+    </button>
+  </div>
+  <div class="viewport" role="region" aria-labelledby="viewer-caption"></div>
+</dialog>
 </body>
 </html>

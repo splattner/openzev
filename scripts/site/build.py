@@ -1,119 +1,244 @@
 #!/usr/bin/env python3
-"""Render the landing page in every language into docs/site/.
+"""Render the landing pages and crawler files into docs/site/.
 
-    python scripts/site/build.py          # write the pages
-    python scripts/site/build.py --check  # fail if the committed pages are stale
+    python scripts/site/build.py          # write generated files
+    python scripts/site/build.py --check  # fail if the committed copies are stale
 
-German is the default and lives at the site root; the other languages get their
-own directory (fr/, it/, en/). The page text is in scripts/site/lang/<code>.json,
-the markup in scripts/site/template.html. Values may contain HTML; anything that
-ends up inside an attribute must not contain a double quote (checked below).
+German lives at the root, the other languages in their own directories.
+Translations are plain text. HTML comes only from the template and this module.
 """
 
 import json
 import re
+import struct
 import sys
+from html import escape
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 OUT = HERE.parent.parent / "docs" / "site"
 BASE = "https://www.openzev.ch/"
-
+REPO = "https://github.com/splattner/openzev"
 DEFAULT = "de"
-LANGS = {  # code -> (switcher label, og:locale)
-    "de": ("DE", "de_CH"),
-    "fr": ("FR", "fr_CH"),
-    "it": ("IT", "it_CH"),
-    "en": ("EN", "en_GB"),
+LANGS = {"de": "Deutsch", "fr": "Français", "it": "Italiano", "en": "English"}
+# Handbook editions. Other page languages link to the English one.
+GUIDES = {"en": "docs/", "de": "docs/de/", "it": "docs/it/"}
+# Heading IDs per edition, available in the template as {{guide_<name>}}.
+GUIDE_ANCHORS = {
+    "people": {
+        "en": "adding-a-participant",
+        "de": "teilnehmer-hinzufügen",
+        "it": "aggiunta-di-un-partecipante",
+    },
+    "assignment": {
+        "en": "assignment-validity-periods",
+        "de": "gültigkeitszeiträume-von-zuweisungen",
+        "it": "periodi-di-validità-delle-assegnazioni",
+    },
+    "account": {
+        "en": "payment-recipient",
+        "de": "zahlungsempfänger",
+        "it": "beneficiario",
+    },
+    "format": {
+        "en": "file-format",
+        "de": "dateiformat",
+        "it": "formato-del-file",
+    },
+    "quality": {
+        "en": "data-quality-view",
+        "de": "ansicht-datenqualität",
+        "it": "vista-qualità-dei-dati",
+    },
+    "versions": {
+        "en": "tariff-versions",
+        "de": "tarifversionen",
+        "it": "versioni-di-una-tariffa",
+    },
+    "review": {
+        "en": "reviewing-invoices",
+        "de": "rechnungen-prüfen",
+        "it": "verifica-delle-fatture",
+    },
+    "payment": {
+        "en": "recording-payments",
+        "de": "zahlungen-erfassen",
+        "it": "registrazione-dei-pagamenti",
+    },
+    "demo": {
+        "en": "demo-and-local-development",
+        "de": "demo-und-lokale-entwicklung",
+        "it": "demo-e-sviluppo-locale",
+    },
+    "compose": {
+        "en": "production-with-docker-compose",
+        "de": "produktivbetrieb-mit-docker-compose",
+        "it": "produzione-con-docker-compose",
+    },
+    "helm": {
+        "en": "production-on-kubernetes-helm",
+        "de": "produktivbetrieb-auf-kubernetes-helm",
+        "it": "produzione-su-kubernetes-helm",
+    },
+    "admin": {
+        "en": "creating-the-first-admin-account",
+        "de": "erstes-admin-konto-anlegen",
+        "it": "creazione-del-primo-account-amministratore",
+    },
 }
-# Guide edition per page language: path, language, anchors of the two setup sections.
-GUIDE_EN = ("docs/", "en", "production-with-docker-compose", "production-on-kubernetes-helm")
-GUIDES = {
-    "it": ("docs/it/", "it", "produzione-con-docker-compose", "produzione-su-kubernetes-helm"),
-    "de": ("docs/de/", "de", "produktivbetrieb-mit-docker-compose", "produktivbetrieb-auf-kubernetes-helm"),
-}
-ATTR_KEYS = ("meta_description", "lang_label", "flow_aria")
+PREVIEW_SIZE = (1200, 630)
 PLACEHOLDER = re.compile(r"\{\{(\w+)\}\}")
 
 
-def out_path(code: str) -> Path:
-    return OUT / "index.html" if code == DEFAULT else OUT / code / "index.html"
+def directory(code: str) -> str:
+    return "" if code == DEFAULT else f"{code}/"
 
 
-def url_for(code: str) -> str:
-    return BASE if code == DEFAULT else f"{BASE}{code}/"
+def guide_edition(code: str) -> str:
+    return code if code in GUIDES else "en"
 
 
-def load(code: str) -> dict:
-    return json.loads((HERE / "lang" / f"{code}.json").read_text(encoding="utf-8"))
+def switcher(code: str, root: str) -> str:
+    items = []
+    for lang, name in LANGS.items():
+        if code == lang:
+            items.append(f'<span lang="{lang}" aria-current="page">{lang.upper()}</span>')
+        else:
+            href = root + directory(lang)
+            items.append(
+                f'<a lang="{lang}" hreflang="{lang}" href="{href}" '
+                f'aria-label="{name} ({lang.upper()})">{lang.upper()}</a>'
+            )
+    return "\n      ".join(items)
+
+
+def png_size(path: str) -> tuple[int, int]:
+    # Use the real dimensions of each translated capture, including phone layouts.
+    with (OUT / path).open("rb") as image:
+        header = image.read(24)
+    if not header.startswith(b"\x89PNG\r\n\x1a\n"):
+        raise SystemExit(f"Expected a PNG: {path}")
+    return struct.unpack(">II", header[16:24])
+
+
+def structured_data(code: str, text: dict, image: str) -> str:
+    page = {
+        "@context": "https://schema.org",
+        "@type": "WebPage",
+        "url": BASE + directory(code),
+        "name": text["title"],
+        "inLanguage": f"{code}-CH",
+        "description": text["description"],
+        "image": image,
+        "isPartOf": {
+            "@type": "WebSite",
+            "@id": BASE + "#website",
+            "name": "openZEV",
+            "url": BASE,
+        },
+        "about": {
+            "@type": "SoftwareSourceCode",
+            "@id": BASE + "#openzev",
+            "name": "openZEV",
+            "description": text["intro"],
+            "codeRepository": REPO,
+            "license": REPO + "/blob/main/LICENCE.md",
+        },
+        "relatedLink": BASE + GUIDES[guide_edition(code)],
+    }
+    return json.dumps(page, ensure_ascii=False, indent=2).replace("<", "\\u003c")
 
 
 def render(code: str, template: str, text: dict) -> str:
     root = "" if code == DEFAULT else "../"
     hreflang = [
-        f'<link rel="alternate" hreflang="{c}" href="{url_for(c)}">' for c in LANGS
+        f'<link rel="alternate" hreflang="{lang}" href="{BASE}{directory(lang)}">'
+        for lang in LANGS
     ]
-    hreflang.append(f'<link rel="alternate" hreflang="x-default" href="{url_for(DEFAULT)}">')
-    switcher = []
-    for c, (label, _) in LANGS.items():
-        href = (root + ("" if c == DEFAULT else f"{c}/")) or "./"
-        current = ' aria-current="page"' if c == code else ""
-        switcher.append(
-            f'          <a href="{href}" hreflang="{c}" lang="{c}"{current}>{label}</a>'
-        )
-    guide, guide_lang, guide_compose, guide_helm = GUIDES.get(code, GUIDE_EN)
-    values = {
-        **text,
-        "guide": root + guide,
-        "guide_lang": guide_lang,
-        "guide_compose": guide_compose,
-        "guide_helm": guide_helm,
-        "lang": code,
-        "root": root,
-        "base": BASE,
-        "canonical": url_for(code),
-        "og_locale": LANGS[code][1],
-        "hreflang_links": "\n".join(hreflang),
-        "lang_switcher": "\n".join(switcher),
-    }
+    hreflang.append(f'<link rel="alternate" hreflang="x-default" href="{BASE}">')
+    alternates = [
+        f'<meta property="og:locale:alternate" content="{lang}_CH">'
+        for lang in LANGS if lang != code
+    ]
+    values = {key: escape(value) for key, value in text.items()}
+    for name in ("flow", "balance", "tariff", "history", "payments", "receipt"):
+        path = f"assets/screens/{code}-{name}.png"
+        width, height = png_size(path)
+        values[f"{name}_src"] = root + path
+        values[f"{name}_size"] = f'width="{width}" height="{height}"'
+    edition = guide_edition(code)
+    values.update({f"guide_{name}": ids[edition] for name, ids in GUIDE_ANCHORS.items()})
+    values.update(
+        guide=root + GUIDES[edition],
+        guide_lang=edition,
+        lang=code,
+        root=root,
+        repo=REPO,
+        image=BASE + f"assets/preview-{code}.png",
+        image_width=str(PREVIEW_SIZE[0]),
+        image_height=str(PREVIEW_SIZE[1]),
+        canonical=BASE + directory(code),
+        hreflang_links="\n".join(hreflang),
+        og_alternates="\n".join(alternates),
+        lang_switcher=switcher(code, root),
+        structured_data=structured_data(code, text, BASE + f"assets/screens/{code}-flow.png"),
+    )
     missing = set(PLACEHOLDER.findall(template)) - values.keys()
     if missing:
         raise SystemExit(f"{code}: template keys without a value: {sorted(missing)}")
     return PLACEHOLDER.sub(lambda m: values[m.group(1)], template)
 
 
+def crawler_files() -> dict[Path, str]:
+    # The publish workflow stages the independent MkDocs build under /docs/.
+    # Let MkDocs own its chapter URLs rather than duplicating its navigation here.
+    urls = "\n".join(f"  <url><loc>{BASE}{directory(c)}</loc></url>" for c in LANGS)
+    sitemaps = "".join(f"Sitemap: {BASE}{path}sitemap.xml\n" for path in ("", *GUIDES.values()))
+    return {
+        OUT / "sitemap.xml": (
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n'
+            f"{urls}\n</urlset>\n"
+        ),
+        OUT / "robots.txt": (
+            f"User-agent: *\nAllow: /\n\n{sitemaps}"
+        ),
+    }
+
+
 def main() -> int:
     check = "--check" in sys.argv[1:]
     template = (HERE / "template.html").read_text(encoding="utf-8")
     used = set(PLACEHOLDER.findall(template))
-    texts = {code: load(code) for code in LANGS}
-
+    texts = {
+        code: json.loads((HERE / "lang" / f"{code}.json").read_text(encoding="utf-8"))
+        for code in LANGS
+    }
     reference = set(texts[DEFAULT])
+    unused = reference - used
+    if unused:
+        raise SystemExit(f"keys never used by the template: {sorted(unused)}")
+
+    outputs = crawler_files()
     for code, text in texts.items():
         if set(text) != reference:
             diff = sorted(set(text) ^ reference)
             raise SystemExit(f"{code}.json and {DEFAULT}.json differ in keys: {diff}")
-        for key in ATTR_KEYS:
-            if '"' in text[key]:
-                raise SystemExit(f'{code}.json: "{key}" is used in an attribute, no double quotes')
-    generated = {"guide", "guide_lang", "guide_compose", "guide_helm", "lang", "root", "base", "canonical", "og_locale", "hreflang_links", "lang_switcher"}
-    unused = reference - (used - generated)
-    if unused:
-        raise SystemExit(f"keys never used by the template: {sorted(unused)}")
+        if check and png_size(f"assets/preview-{code}.png") != PREVIEW_SIZE:
+            raise SystemExit(f"Unexpected {code} preview size, run python scripts/site/social.py")
+        outputs[OUT / directory(code) / "index.html"] = render(code, template, text)
 
     stale = []
-    for code, text in texts.items():
-        html = render(code, template, text)
-        path = out_path(code)
+    for path, content in outputs.items():
         if check:
-            if not path.exists() or path.read_text(encoding="utf-8") != html:
+            if not path.exists() or path.read_text(encoding="utf-8") != content:
                 stale.append(path.relative_to(OUT.parent.parent))
         else:
             path.parent.mkdir(parents=True, exist_ok=True)
-            path.write_text(html, encoding="utf-8")
+            path.write_text(content, encoding="utf-8")
             print(f"wrote {path.relative_to(OUT.parent.parent)}")
     if stale:
-        print("Stale pages, run `python scripts/site/build.py`:", *stale, sep="\n  ", file=sys.stderr)
+        print("Stale files, run `python scripts/site/build.py`:", *stale, sep="\n  ", file=sys.stderr)
         return 1
     return 0
 
