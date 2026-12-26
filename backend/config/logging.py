@@ -64,6 +64,8 @@ class Event(StrEnum):
     PDF_QUEUE_FAILED = "Could not queue PDF generation"
     PDF_STATUS_FAILED = "Could not record PDF status"
     PDF_SKIPPED = "Skipped unavailable PDF in invoice archive"
+    PUBLIC_SNAPSHOT_OPEN_FAILED = "Could not open delivered PDF for public access"
+    PUBLIC_INVOICE_PDF_OPEN_FAILED = "Could not open invoice file for public access"
     PDF_FAILED = "Invoice PDF generation failed"
     PDF_SAVED = "Saved invoice PDF"
     QR_FALLBACK = "Moved inline QR to a dedicated payment page"

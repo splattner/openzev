@@ -8,7 +8,11 @@ indistinguishable from every other.
 """
 from datetime import date, datetime, timezone as dt_timezone
 from decimal import Decimal
+from io import BytesIO
+from unittest.mock import patch
 
+from django.core.files.base import ContentFile
+from django.core.files.storage import default_storage
 from django.db import connection
 from django.test import TestCase
 from django.test.utils import CaptureQueriesContext
@@ -17,6 +21,8 @@ from rest_framework.test import APIClient
 
 from accounts.models import UserRole
 from audit.models import AuditEvent, AuditEventSource
+from config.logging import Event, SafeFormatter
+from inbox.producers import deliver_invoice_document
 from metering.models import MeterReading, ReadingDirection
 from testing.helpers import authenticate, make_user
 from zev.models import MeteringPoint, MeteringPointAssignment
@@ -123,10 +129,13 @@ class PublicInvoicePayloadTests(PublicInvoiceTestCase):
         other = make_invoice(self.zev, self.participant, InvoiceStatus.SENT)
         other.invoice_number = "OTHER-999"
         other.save()
+        deliver_invoice_document(other, b"%PDF-1.7 other invoice\n")
 
-        body = self._get().content.decode()
+        response = self._get()
 
-        self.assertNotIn("OTHER-999", body)
+        self.assertNotIn("OTHER-999", response.content.decode())
+        self.assertIs(response.json()["has_pdf"], False)
+        self.assertEqual(self._get(url=PUBLIC_PDF_URL).status_code, 404)
 
     def test_carries_no_other_participant(self):
         neighbour = make_participant(self.zev, first="Beat", last="Nachbar")
@@ -206,63 +215,95 @@ class PublicInvoicePayloadTests(PublicInvoiceTestCase):
 
 
 class PublicInvoicePdfTests(PublicInvoiceTestCase):
+    def _assert_public_pdf(self, expected: bytes | None):
+        detail = self._get()
+        self.assertEqual(detail.status_code, 200)
+        self.assertIs(detail.json()["has_pdf"], expected is not None)
+
+        response = self._get(url=PUBLIC_PDF_URL)
+        if expected is None:
+            self.assertEqual(response.status_code, 404)
+            self.assertEqual(response.json(), {"detail": "This link is not valid."})
+            return
+
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response["Content-Type"], "application/pdf")
+        self.assertEqual(b"".join(response.streaming_content), expected)
+
     def test_404_when_no_stored_pdf(self):
         """An unauthenticated caller must not be able to trigger a render."""
-        resp = self._get(url=PUBLIC_PDF_URL)
-        self.assertEqual(resp.status_code, 404)
+        with (
+            patch("invoices.pdf.render_pdf") as render,
+            patch("invoices.tasks.generate_invoice_pdf_task.delay") as enqueue,
+            self.assertNoLogs("invoices.views_public", level="WARNING"),
+        ):
+            self._assert_public_pdf(None)
+        render.assert_not_called()
+        enqueue.assert_not_called()
 
     def test_streams_the_stored_pdf(self):
-        from django.core.files.base import ContentFile
-
         self.invoice.pdf_file.save("x.pdf", ContentFile(b"%PDF-1.7\n"), save=True)
-
-        resp = self._get(url=PUBLIC_PDF_URL)
-
-        self.assertEqual(resp.status_code, 200)
-        self.assertEqual(resp["Content-Type"], "application/pdf")
+        self._assert_public_pdf(b"%PDF-1.7\n")
 
     def test_serves_the_delivered_snapshot_rather_than_the_current_file(self):
         """The invoice's own file is replaced when it is generated again; the inbox copy is what was sent."""
-        from django.core.files.base import ContentFile
-
-        from inbox.producers import deliver_invoice_document
-
         deliver_invoice_document(self.invoice, b"%PDF-1.7 sent\n")
         self.invoice.pdf_file.save("later.pdf", ContentFile(b"%PDF-1.7 rendered again\n"), save=True)
-
-        response = self._get(url=PUBLIC_PDF_URL)
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(b"".join(response.streaming_content), b"%PDF-1.7 sent\n")
+        self._assert_public_pdf(b"%PDF-1.7 sent\n")
 
     def test_serves_the_delivered_snapshot_when_the_invoice_file_is_gone(self):
-        """An approved invoice has its file cleared; the participant's link must keep working."""
-        from inbox.producers import deliver_invoice_document
-
+        """Marking an invoice as sent without a stored PDF creates an inbox copy only."""
         deliver_invoice_document(self.invoice, b"%PDF-1.7 sent\n")
+        self._assert_public_pdf(b"%PDF-1.7 sent\n")
 
-        response = self._get(url=PUBLIC_PDF_URL)
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(b"".join(response.streaming_content), b"%PDF-1.7 sent\n")
+    def test_detail_closes_the_snapshot_without_reading_it(self):
+        deliver_invoice_document(self.invoice, b"%PDF-1.7 sent\n")
+        stream = BytesIO(b"%PDF-1.7 sent\n")
+        with (
+            patch.object(default_storage, "open", return_value=stream),
+            patch.object(stream, "read") as read,
+        ):
+            self.assertIs(self._get().json()["has_pdf"], True)
+        read.assert_not_called()
+        self.assertTrue(stream.closed)
 
     def test_a_missing_snapshot_file_falls_back_to_the_invoice_file(self):
-        from django.core.files.base import ContentFile
-        from django.core.files.storage import default_storage
-
-        from inbox.producers import deliver_invoice_document
-
         document, _ = deliver_invoice_document(self.invoice, b"%PDF-1.7 sent\n")
         default_storage.delete(document.file.name)
         self.invoice.pdf_file.save("x.pdf", ContentFile(b"%PDF-1.7 current\n"), save=True)
+        self._assert_public_pdf(b"%PDF-1.7 current\n")
 
-        response = self._get(url=PUBLIC_PDF_URL)
+    def test_missing_snapshot_without_a_fallback(self):
+        document, _ = deliver_invoice_document(self.invoice, b"%PDF-1.7 sent\n")
+        default_storage.delete(document.file.name)
+        self._assert_public_pdf(None)
 
-        self.assertEqual(b"".join(response.streaming_content), b"%PDF-1.7 current\n")
+    def test_missing_invoice_file_with_a_stale_filename(self):
+        self.invoice.pdf_file.save("x.pdf", ContentFile(b"%PDF-1.7\n"), save=True)
+        default_storage.delete(self.invoice.pdf_file.name)
+        self._assert_public_pdf(None)
+
+    def test_unavailable_snapshot_and_invoice_file(self):
+        deliver_invoice_document(self.invoice, b"%PDF-1.7 sent\n")
+        self.invoice.pdf_file.save("x.pdf", ContentFile(b"%PDF-1.7 current\n"), save=True)
+        with patch("inbox.models.DeliveredDocument.open_file", side_effect=ValueError):
+            self._assert_public_pdf(b"%PDF-1.7 current\n")
+        with (
+            patch.object(default_storage, "open", side_effect=PermissionError(self.secret)),
+            self.assertLogs("invoices.views_public", level="WARNING") as logs,
+        ):
+            self._assert_public_pdf(None)
+
+        self.assertEqual({record.msg for record in logs.records}, {
+            Event.PUBLIC_SNAPSHOT_OPEN_FAILED, Event.PUBLIC_INVOICE_PDF_OPEN_FAILED,
+        })
+        for record in logs.records:
+            self.assertEqual(record.invoice_id, self.invoice.pk)
+            self.assertEqual(record.zev_id, self.zev.pk)
+            self.assertIs(record.exception_class, PermissionError)
+            self.assertNotIn(self.secret, SafeFormatter("json").format(record))
 
     def test_pdf_downloads_sanitize_legacy_invoice_numbers(self):
-        from django.core.files.base import ContentFile
-
         self.invoice.invoice_number = 'INV"\\old\r\n'
         self.invoice.pdf_file.save("legacy.pdf", ContentFile(b"%PDF-1.7\n"), save=True)
         owner_client = APIClient()
@@ -279,7 +320,11 @@ class PublicInvoicePdfTests(PublicInvoiceTestCase):
                 self.assertEqual(b"".join(response.streaming_content), b"%PDF-1.7\n")
 
     def test_wrong_secret_is_404(self):
-        self.assertEqual(self._get(secret="wrong", url=PUBLIC_PDF_URL).status_code, 404)
+        deliver_invoice_document(self.invoice, b"%PDF-1.7 sent\n")
+        with patch.object(default_storage, "open") as open_file:
+            for url in (PUBLIC_URL, PUBLIC_PDF_URL):
+                self.assertEqual(self._get(secret="wrong", url=url).status_code, 404)
+        open_file.assert_not_called()
 
 
 class InvoiceAccessTokenTests(PublicInvoiceTestCase):
@@ -394,8 +439,6 @@ class InvoiceAccessQrTests(PublicInvoiceTestCase):
 
     def test_a_qr_failure_does_not_lose_the_invoice(self):
         """A missing QR costs a convenience; raising would cost the document."""
-        from unittest.mock import patch
-
         with patch("invoices.access_tokens.qr_svg", side_effect=RuntimeError("boom")):
             ctx = self._context()
 
@@ -841,8 +884,6 @@ class PublicInvoiceChartsTests(PublicInvoiceTestCase):
     def test_the_second_request_is_served_from_cache(self):
         """An unauthenticated caller must not be able to make the server redo
         a full period's allocation work per request."""
-        from unittest.mock import patch
-
         self._charts()
         with patch(
             "invoices.views_public.build_invoice_pdf_period_context"
@@ -863,8 +904,6 @@ class PublicInvoiceChartsTests(PublicInvoiceTestCase):
         self.assertNotEqual(before, _chart_cache_key(self.invoice))
 
     def test_a_chart_failure_does_not_fail_the_page(self):
-        from unittest.mock import patch
-
         with patch(
             "invoices.views_public.build_invoice_pdf_period_context",
             side_effect=RuntimeError("boom"),
@@ -903,8 +942,6 @@ class PublicInvoiceChartsTests(PublicInvoiceTestCase):
 
     def test_every_response_carries_the_charts_key(self):
         """Including the failure path, which the page renders without checking."""
-        from unittest.mock import patch
-
         ok = self._charts().json()
         with patch(
             "invoices.views_public.build_invoice_pdf_period_context",
