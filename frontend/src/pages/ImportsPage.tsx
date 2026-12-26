@@ -38,6 +38,7 @@ import type { ImportLog, ImportTimestampTimezone } from '../types/api'
 import { PageSkeleton } from '../components/PageSkeleton'
 import { BulkDeleteModal } from '../features/imports/BulkDeleteModal'
 import { ImportHistoryTable } from '../features/imports/ImportHistoryTable'
+import { SdatInboxPanel } from '../features/imports/SdatInboxPanel'
 import { ImportProtocolModal } from '../features/imports/ImportProtocolModal'
 import { ImportWizardModal } from '../features/imports/ImportWizardModal'
 import {
@@ -155,6 +156,7 @@ export function ImportsContent() {
     const [bulkDeleteTo, setBulkDeleteTo] = useState('')
     const [bulkDeleteArmed, setBulkDeleteArmed] = useState(false)
 
+    const canSubmitSdat = canWriteSelectedCommunity && !selectedZev?.disabled_at
     const scopedZevId = selectedZevId
     const importLogs = useMemo(
         () => (data ?? []).filter((log) => !selectedZevId || log.zev === selectedZevId),
@@ -999,6 +1001,14 @@ export function ImportsContent() {
 
             {requestedImportMissing && (
                 <p className="warning-banner">{t('pages.imports.requestedImportMissing')}</p>
+            )}
+
+            {selectedZevId && selectedZev?.id === selectedZevId && user && !scopeLoading && (
+                <SdatInboxPanel
+                    key={`${user.id}:${selectedZevId}:${canSubmitSdat}`}
+                    zevId={selectedZevId} accountId={user.id} canWrite={canSubmitSdat}
+                    importLogs={importLogs} onOpenProtocol={openProtocol}
+                />
             )}
 
             <ImportHistoryTable

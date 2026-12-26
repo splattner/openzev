@@ -2197,10 +2197,10 @@ export interface SdatDelivery {
     creation: string
     status: string
     reason: string
-    sender_id: string
-    sender_role: string
-    receiver_id: string
-    receiver_role: string
+    sender_id?: string
+    sender_role?: string
+    receiver_id?: string
+    receiver_role?: string
 }
 
 export interface ImportDeletionResult {
@@ -3187,3 +3187,35 @@ export type DocumentKind = DeliveredDocument['kind']
 export type InvoiceFigures = OpenApi.InvoiceFigures
 export type CreditFigures = OpenApi.CreditFigures
 export type DeliveryResult = OpenApi.DeliveryResult
+
+export interface SdatIntake {
+    id: string
+    state: 'receiving' | 'queued' | 'inspecting' | 'needs_mapping' | 'stored' | 'failed' | 'duplicate' | 'rejected' | 'cancelled' | 'expired'
+    error: string
+    offset: number
+    length: number
+    processing: boolean
+    chunk_limit: number
+    received_at: string | null
+    consumer_error: string
+    consumed_at: string | null
+    result_id: string | null
+    upload_sha256: string | null
+    proposals: { id: string; source: string; direction: 'consumption' | 'production' }[]
+    actions: ('chunks' | 'complete' | 'resume' | 'cancel' | 'map')[]
+}
+
+export interface SdatInbox {
+    routes: { id: string; process: string; document_type: string; profile: string; sender: string }[]
+    items: SdatIntake[]
+}
+
+export interface SdatReservation {
+    zev_id: string
+    route_id: string
+    period_start: string
+    period_end: string
+    receipt_ref?: string
+    length: number
+    sha256: string
+}

@@ -495,6 +495,10 @@ def restore_zev(
                     raise _refusal(plan)
 
                 progress("Replacing the community's data…")
+                # Invalidate pending work and mappings against the pre-restore identities.
+                from metering.reception.routing import invalidate_for_restore
+
+                invalidate_for_restore(zev_id)
                 _clear_zev(zev_id, facts.contract_issue_ids)
                 _apply(zf, manifest, facts, report, referenced, write=True)
                 # Raw deserialization bypasses save(); enforce the global identity rule here.

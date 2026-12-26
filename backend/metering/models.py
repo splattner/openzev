@@ -7,6 +7,9 @@ from django.db import models
 from django.utils import timezone
 
 from zev.models import MeteringPoint, Participant, Zev
+from .reception.models import (  # noqa: F401
+    SdatChunk, SdatDelivery, SdatIntake, SdatMandate, SdatReceiptProof, SdatRoute,
+)
 
 
 class ReadingDirection(models.TextChoices):

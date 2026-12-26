@@ -349,6 +349,18 @@ worker:
 `NO_PROXY` only controls proxy selection. Network policy must also allow DNS
 and direct access to the approved endpoints on their configured ports.
 
+## SDAT pickup
+
+Configure `worker.extraEnv.SDAT_TRANSPORTS` with the
+[operator settings](../../docs/specs/2026-12-sdat-transport.md#operator-provisioning).
+Keep passwords, SSH keys and known hosts in an existing Secret named by
+`worker.sdat.credentialsSecret`. Reference the mounted files under
+`/run/sdat/credentials`. For gateway pickup, `worker.sdat.gatewayClaim`
+mounts an existing private PVC at `/run/sdat/gateway`. Both mounts are
+optional, read-only and restricted to the worker. Use an owner-only
+subdirectory per gateway endpoint and verify its owner and mode after
+mounting. Keep the gateway separate from public media.
+
 ## Celery Beat
 
 The chart runs one Beat scheduler using `django_celery_beat` by default.

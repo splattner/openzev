@@ -1,6 +1,7 @@
 amqp==5.4.2
 asgiref==3.14.0
 attrs==26.1.0
+bcrypt==5.1.0
 billiard==4.3.2
 boto3==1.45.8  # direct: S3-compatible backup destinations (SPEC-2026-09-backup-and-restore)
 botocore==1.45.8
@@ -28,6 +29,7 @@ et_xmlfile==2.0.0
 fonttools==4.69.1
 gunicorn==27.0.1
 inflection==0.6.1
+invoke==3.0.3
 iso3166==3.0.0
 jmespath==1.1.0
 jsonschema==4.26.0
@@ -36,6 +38,7 @@ kombu==5.7.0
 lxml==6.2.1
 openpyxl==3.1.5
 packaging==26.4
+paramiko==5.1.0  # direct: SDAT reception over SFTP
 pillow==13.0.0
 prometheus-client==0.27.0  # direct: private metrics exporter
 prompt_toolkit==3.0.53
@@ -44,6 +47,7 @@ pyasn1==0.6.5
 pyasn1_modules==0.4.2
 pycparser==3.12
 pydyf==0.13.0
+PyNaCl==1.6.2
 pyOpenSSL==26.5.1
 pyotp==2.12.5  # direct: TOTP secret generation and code verification
 pypdf==7.4.2
