@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type FormEvent } from 'react'
+import { useRef, useState, type FormEvent } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { Notice } from '../../components/Notice'
@@ -13,13 +13,12 @@ import { useToast } from '../../lib/toast'
 import type { PrivacySettings } from '../../types/api'
 
 export function PrivacySettingsSection({ confirm }: { confirm: (options: ConfirmOptions) => void }) {
-    const { t, i18n } = useTranslation()
+    const { t } = useTranslation()
     const { pushToast } = useToast()
     const queryClient = useQueryClient()
     const { settings, isLoading, applySettings } = useAppSettings()
     const [draft, setDraft] = useState<PrivacySettings>({})
     const values = { ...settings, ...draft }
-    const languages = useMemo(() => new Intl.DisplayNames(i18n.language, { type: 'language' }), [i18n.language])
     const save = useMutation({
         mutationFn: updateAppSettings,
         onSuccess: (data) => {
@@ -69,7 +68,7 @@ export function PrivacySettingsSection({ confirm }: { confirm: (options: Confirm
                             const field = `privacy_notice_${lang}` as const
                             return (
                                 <label key={lang}>
-                                    <span>{languages.of(lang)}</span>
+                                    <span>{t(`adminSystemSettings.privacy.languages.${lang}`)}</span>
                                     <textarea
                                         name={field}
                                         lang={lang}

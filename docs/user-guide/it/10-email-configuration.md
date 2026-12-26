@@ -122,7 +122,7 @@ Usi i segnaposto per personalizzare le e-mail:
 ### Modello predefinito
 
 Il testo predefinito segue la **lingua della fattura** scelta nella scheda **Fatturazione e
-pagamento** della comunità (tedesco, francese, italiano o inglese). **Usa lo standard della
+pagamento** della comunità (tedesco, francese, italiano, romancio o inglese). **Usa lo standard della
 piattaforma** mostra il testo in quella lingua. Un testo personalizzato salvato da lei o da un
 amministratore vale invece per tutte le lingue, senza traduzione automatica. Ecco il modello
 italiano.

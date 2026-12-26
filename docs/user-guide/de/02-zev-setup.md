@@ -269,7 +269,7 @@ Der Tab besitzt drei Abschnitte.
 | Einstellung | Zweck | Erforderlich |
 | --- | --- | --- |
 | **Abrechnungsintervall** | Häufigkeit der Rechnungsstellung (siehe unten) | Ja |
-| **Rechnungssprache** | Sprache für generierte PDFs (de/fr/it/en) | Ja |
+| **Rechnungssprache** | Sprache für generierte PDFs (de/fr/it/rm/en). Bei Rumantsch Grischun bleibt der QR-Zahlteil auf Deutsch. | Ja |
 | **Zahlungsziel (Tage)** | Tage ab Rechnungsdatum bis zur Fälligkeit (Standard 30, 1–365). Das Rechnungsdatum ist der Tag, an dem Sie die Rechnung freigeben. | Ja |
 | **Rechnungsnummern-Präfix** | Präfix für Rechnungsnummern (Standard: `INV`); 1–10 Grossbuchstaben, Ziffern oder Bindestriche | Nein |
 | **Gutschriftsnummern-Präfix** | Präfix für Gutschriftsnummern | Nein |

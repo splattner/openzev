@@ -18,6 +18,7 @@ site_dir: build/site-docs
 exclude_docs: |
   /de/
   /it/
+  /rm/
 
 theme:
   name: material
@@ -71,6 +72,9 @@ extra:
     - name: Italiano
       link: /docs/it/
       lang: it
+    - name: Rumantsch Grischun
+      link: /docs/rm/
+      lang: rm
   social:
     - icon: fontawesome/brands/github
       link: https://github.com/splattner/openzev

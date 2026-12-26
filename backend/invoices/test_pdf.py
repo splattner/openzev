@@ -171,8 +171,8 @@ class InvoicePdfQrTests(TestCase):
 
         self.assertIsNone(qr_svg)
 
-    def test_build_qr_svg_builds_in_all_four_languages(self):
-        for i, lang in enumerate(("de", "fr", "it", "en"), start=1):
+    def test_build_qr_svg_builds_in_all_languages(self):
+        for i, lang in enumerate(("de", "fr", "it", "rm", "en"), start=1):
             with self.subTest(lang=lang):
                 self.zev.invoice_language = lang
                 self.zev.save(update_fields=["invoice_language"])
@@ -197,7 +197,7 @@ class InvoicePdfQrTests(TestCase):
 
                 self.assertIsNotNone(qr_svg, f"QR SVG should not be None for lang={lang}")
                 kwargs = qrbill_cls.call_args.kwargs
-                self.assertEqual(kwargs["language"], lang)
+                self.assertEqual(kwargs["language"], "de" if lang == "rm" else lang)
 
     def test_template_context_uses_app_date_settings(self):
         invoice = self._invoice()
@@ -1227,8 +1227,8 @@ class InvoicePdfRenderingTests(TestCase):
         )
 
     @pytest.mark.slow
-    def test_all_four_languages_render_without_error(self):
-        for lang in ("de", "fr", "it", "en"):
+    def test_all_languages_render_without_error(self):
+        for lang in ("de", "fr", "it", "rm", "en"):
             self.zev.invoice_language = lang
             self.zev.save(update_fields=["invoice_language"])
             invoice = self._invoice(invoice_number=f"Q-{lang.upper()}")
@@ -1251,6 +1251,7 @@ class InvoicePdfRenderingTests(TestCase):
             "de": "Gemeinschaftsanteil",
             "fr": "Part communautaire",
             "it": "Quota comunitaria",
+            "rm": "Part da la cuminanza",
             "en": "Community share",
         }
         for lang, marker in markers.items():

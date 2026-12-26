@@ -763,7 +763,7 @@ scheda, questo sostituisce il tentativo in sospeso nello stesso browser. In tal 
 dalla pagina di accesso. Se il sistema ha già accettato la risposta del fornitore OAuth, il primo
 tentativo può ancora concludersi.
 
-L’interfaccia adotta la lingua del browser (tedesco, francese, italiano o inglese). Selezioni il
+L’interfaccia adotta la lingua del browser (tedesco, francese, italiano, romancio o inglese). Selezioni il
 suo nome o le sue iniziali in fondo alla barra laterale per cambiare la **Lingua**, aprire
 **Account** o scegliere **Esci**. Il menu mostra anche la versione di openZEV e i link al codice
 sorgente. Il browser memorizza la scelta della lingua. Per i PDF di fatture e contratti fa stato

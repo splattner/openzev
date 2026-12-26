@@ -659,7 +659,7 @@ class AmountDueDocumentTests(TestCase):
         self.assertNotIn(INVOICE_TRANSLATIONS["de"]["amount_due"], markup)
 
     def test_the_credit_lines_are_translated(self):
-        for lang in ("de", "fr", "it", "en"):
+        for lang in ("de", "fr", "it", "rm", "en"):
             self.assertIn("{number}", INVOICE_TRANSLATIONS[lang]["credit_applied"])
             self.assertTrue(INVOICE_TRANSLATIONS[lang]["amount_due"])
 

@@ -1,3 +1,5 @@
+import { calendarRm } from '../i18n/calendarRm'
+
 /**
  * Shared date helpers.
  *
@@ -65,9 +67,28 @@ interface MonthNameOptions {
     month?: 'long' | 'short'
 }
 
+function calendarParts(date: Date, timeZone?: string) {
+    if (!timeZone) return { year: date.getFullYear(), month: date.getMonth() + 1, day: date.getDate() }
+    if (timeZone === BUSINESS_TIME_ZONE) return zonedParts(date)
+    if (timeZone === 'UTC') return { year: date.getUTCFullYear(), month: date.getUTCMonth() + 1, day: date.getUTCDate() }
+    const parts = new Intl.DateTimeFormat('en', { timeZone }).formatToParts(date)
+    const value = (type: string) => Number(parts.find(part => part.type === type)?.value)
+    return { year: value('year'), month: value('month'), day: value('day') }
+}
+
 const dateNameFormatters = new Map<string, Intl.DateTimeFormat>()
 
 function formatDateName(date: Date, { locale = appLocale(), ...options }: Intl.DateTimeFormatOptions & { locale?: string }): string {
+    // Some Chromium builds substitute English or literal M01–M12 for rm-CH.
+    if (locale === 'rm-CH' || locale === 'rm') {
+        const { year, month, day } = calendarParts(date, options.timeZone)
+        if (options.weekday) {
+            const weekday = new Date(Date.UTC(year, month - 1, day)).getUTCDay()
+            return `${calendarRm.weekdaysShort[weekday]} ${day}.${month}.`
+        }
+        const names = options.month === 'short' ? calendarRm.monthsShort : calendarRm.months
+        return options.year ? `${names[month - 1]} ${year}` : names[month - 1]
+    }
     const key = `${locale}|${JSON.stringify(options)}`
     let formatter = dateNameFormatters.get(key)
     if (!formatter) {

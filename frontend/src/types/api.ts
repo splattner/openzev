@@ -185,7 +185,7 @@ export type ShortDateFormat = 'dd.MM.yyyy' | 'dd/MM/yyyy' | 'MM/dd/yyyy' | 'yyyy
 export type LongDateFormat = 'd MMMM yyyy' | 'd. MMMM yyyy' | 'MMMM d, yyyy' | 'yyyy-MM-dd'
 export type DateTimeFormat = 'dd.MM.yyyy HH:mm' | 'dd/MM/yyyy HH:mm' | 'MM/dd/yyyy HH:mm' | 'yyyy-MM-dd HH:mm'
 
-export type PrivacyNotices = Record<'en' | 'de' | 'fr' | 'it', string>
+export type PrivacyNotices = Record<'en' | 'de' | 'fr' | 'it' | 'rm', string>
 export type PrivacySettings = Partial<Record<`privacy_notice_${keyof PrivacyNotices}` | 'map_tile_url' | 'map_tile_attribution', string>>
 
 export interface MapTiles {
@@ -326,7 +326,7 @@ export interface Zev {
     billing_interval: ZevInput['billing_interval']
     invoice_prefix?: string
     credit_note_prefix?: string
-    invoice_language?: 'de' | 'fr' | 'it' | 'en'
+    invoice_language?: 'de' | 'fr' | 'it' | 'rm' | 'en'
     payment_term_days?: number
     bank_iban?: string
     scor_enabled?: boolean
@@ -361,7 +361,7 @@ export interface ZevInput {
     billing_interval: 'monthly' | 'quarterly' | 'semi_annual' | 'annual'
     invoice_prefix?: string
     credit_note_prefix?: string
-    invoice_language?: 'de' | 'fr' | 'it' | 'en'
+    invoice_language?: 'de' | 'fr' | 'it' | 'rm' | 'en'
     payment_term_days?: number
     bank_iban?: string
     scor_enabled?: boolean

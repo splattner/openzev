@@ -55,7 +55,7 @@ describe('CivilDateInput under DateLocaleProvider', () => {
         container.querySelector<HTMLInputElement>('input[type="hidden"], input')?.value
 
     it('keeps the plain civil date stable across UI languages', async () => {
-        for (const lang of ['de', 'fr', 'it', 'en']) {
+        for (const lang of ['de', 'fr', 'it', 'rm', 'en']) {
             await act(async () => {
                 await i18n.changeLanguage(lang)
             })

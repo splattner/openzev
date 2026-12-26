@@ -8,7 +8,8 @@ from django.core.mail import EmailMessage
 from django.db import IntegrityError, transaction
 from django.db.models import F, Prefetch, Q, prefetch_related_objects
 from django.shortcuts import get_object_or_404
-from django.utils import timezone
+from django.utils import timezone, translation
+from django.utils.translation.trans_real import parse_accept_lang_header
 from rest_framework import serializers
 from rest_framework.exceptions import PermissionDenied
 from rest_framework.permissions import IsAuthenticated
@@ -196,9 +197,32 @@ def _invitation(team, member, token, language):
     )
 
 
+def _team_language(request):
+    # Django has no Romansh catalog. Respect the same cookie and header priorities
+    # for team mail without changing language negotiation elsewhere in the API.
+    cookie = request.COOKIES.get(settings.LANGUAGE_COOKIE_NAME)
+    if cookie:
+        if cookie.lower() in ("rm", "rm-ch"):
+            return "rm"
+        try:
+            return translation.get_supported_language_variant(cookie).split("-")[0]
+        except LookupError:
+            pass
+    for code, quality in parse_accept_lang_header(request.headers.get("Accept-Language", "")):
+        if code == "*":
+            break
+        if code in ("rm", "rm-ch") and quality:
+            return "rm"
+        try:
+            return translation.get_supported_language_variant(code).split("-")[0]
+        except LookupError:
+            continue
+    return request_language(request)
+
+
 def _deliver(request, team, member, token=None, *, first_access=False):
     try:
-        language = request_language(request)
+        language = _team_language(request)
         if token:
             message = _invitation(team, member, token, language)
         else:

@@ -20,3 +20,15 @@ it('loads a language chunk before switching to it, and only then', async () => {
     expect(i18n.getFixedT('fr')('common.loading')).toBe(fr.common.loading)
     expect(i18n.language).toBe('de')
 })
+
+it('loads Rumantsch Grischun for a document without persisting it until selected', async () => {
+    await i18nReady
+    await i18n.changeLanguage('en')
+    await i18n.loadLanguages('rm')
+    expect(i18n.getFixedT('rm')('common.language')).toBe('Lingua')
+    expect(localStorage.getItem('openzev.language')).toBe('en')
+    await i18n.changeLanguage('rm')
+    expect(i18n.t('nav.meteringPoints')).toBe('Puncts da mesiraziun')
+    expect(document.documentElement.lang).toBe('rm-CH')
+    expect(localStorage.getItem('openzev.language')).toBe('rm')
+})

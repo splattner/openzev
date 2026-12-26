@@ -42,7 +42,7 @@ curl -i https://your-openzev.example.com/api/v1/auth/privacy-notice/
 ```
 
 Wenn Backend und Datenbank funktionieren, liefert er `200` und einen Eintrag pro Sprache, etwa
-`{"en":"","de":"","fr":"","it":""}`. Im Produktivbetrieb nutzen Sie die öffentliche Adresse:
+`{"en":"","de":"","fr":"","it":"","rm":""}`. Im Produktivbetrieb nutzen Sie die öffentliche Adresse:
 `localhost` liefert `400`, sofern es nicht in `ALLOWED_HOSTS` steht. Der Demo-Stack antwortet unter
 `http://localhost:8080`, der Dev-Stack (`docker-compose.dev.yml`) unter `http://localhost:8001`.
 

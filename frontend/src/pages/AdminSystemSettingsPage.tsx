@@ -166,6 +166,12 @@ export function AdminSystemSettingsPage() {
     const previewDateTime = '2026-03-18T14:35:00Z'
     const flags = featureFlagsQuery.data ?? []
     const flagDescriptions: Record<string, string> = {
+        zev_self_registration_enabled: t('features.selfRegistration'),
+        feasibility_calculator_enabled: t('features.feasibilityCalculator'),
+        mcp_server_enabled: t('features.mcpServer'),
+        analytics_tokens_enabled: t('features.analyticsTokens'),
+        supplementary_energy_data_enabled: t('features.energyData'),
+        live_energy_data_enabled: t('features.liveEnergy'),
         participant_geocoding_enabled: t('features.geocoding'),
         price_feed_enabled: t('features.priceFeed'),
     }

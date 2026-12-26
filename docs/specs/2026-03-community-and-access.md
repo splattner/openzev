@@ -825,7 +825,7 @@ Both routes are absent from `ACCOUNTS_API_KEY_ALLOWLIST` (default-deny) and exem
 
 Frontend: "Forgot your password?" on `LoginPage` → public `/forgot-password` (`ForgotPasswordPage`, same
 success text for every address) and `/reset-password?token=` (`ResetPasswordPage`; new password twice,
-success points at sign-in). i18n keys `auth.forgot.*` and `auth.reset.*` in all four locales.
+success points at sign-in). i18n keys `auth.forgot.*` and `auth.reset.*` in all five locales.
 
 Tests: `accounts/test_password_reset.py`; `test_api_keys.py::…::test_a_key_cannot_request_or_complete_a_password_reset`.
 
@@ -1812,7 +1812,7 @@ reaches every ZEV-scope route and sees its pages read-only
 | `/i/:prefix` | public | `PublicInvoicePage` (invoice bearer link) |
 
 `LoginPage` and `OAuthCallbackPage` translate `oauth_error=invalid_state` into a
-retry message in all four locales; unknown errors retain the generic message
+retry message in all five locales; unknown errors retain the generic message
 (`oauth-callback-page.test.ts`, 11 cases including missing exchange-code handling).
 An exchange rate limit shows the retry delay when available and a link back to sign-in.
 
@@ -1938,6 +1938,19 @@ Account. Escape closes it and returns focus to the trigger. Tabbing out or
 clicking outside closes it. Selecting a language keeps the panel open
 and focus on the chosen language. It ignores repeat activation and has
 `aria-current`, `aria-disabled` and `tabIndex={-1}`.
+
+The application offers EN, DE, FR, IT and RM (Rumantsch Grischun). Use the
+base language of `openzev.language` in local storage, then the browser
+language when no preference exists. Unsupported languages fall back to
+English. Load non-English dictionaries on demand. Selecting RM persists
+`rm`, sets the document language to `rm-CH` and uses Romansh names in
+Monday-first calendars. Long dates include the preposition before the
+month (`3 da zercladur`, `3 d'avrigl`), while month headings omit it.
+Loading a public invoice's dictionary leaves the
+reader's preference unchanged. The interface and guide use *cuminanza*,
+*punct da mesiraziun*, *tariffa*, *facturaziun* and *quint* for community,
+metering point, tariff, billing and invoice respectively.
+
 On `/account` the trigger carries `is-current`.
 
 In the collapsed sidebar the button shows first and last initials, falling
@@ -2544,7 +2557,7 @@ prior readings for that community, including rows outside the new seed window.
   the mobile breakpoint with browser CSS applied.
 - `frontend/tests/nav-labels.test.ts` — distinct labels within community,
   platform and participant navigation plus the charts-tab-vs-hub guard, in
-  all four locales.
+  all five locales.
 - `frontend/tests/route-guard-matrix.test.ts` — the §9.2 matrix for all six
   shell roles, denial before rendering for accounts without community access,
   public routes without a session, and

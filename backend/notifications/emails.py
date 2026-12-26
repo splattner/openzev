@@ -37,6 +37,12 @@ _COPY = {
         "Giorni senza letture, sommati per punto di misura: {missing_days}.\n\n"
         "Apra Qualità dei dati per controllare le letture aggiornate o disattivare questi avvisi per e-mail.",
     ),
+    "rm": (
+        "Dis senza valurs mesiradas",
+        "Da {period_start} fin {period_end} mancan valurs mesiradas per entirs dis. "
+        "Puncts da mesiraziun pertutgads: {affected_points}. Dis senza valurs mesiradas en tut: {missing_days}.\n\n"
+        "Avri «Qualitad da las datas» per controllar las valurs mesiradas actualas u deactivar quests e-mails.",
+    ),
     "en": (
         "Missing metering days",
         "Readings are missing for whole days between {period_start} and {period_end}. "

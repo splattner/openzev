@@ -149,7 +149,7 @@ def test_half_up_daily_mean_matches_a_constant_invoice_rate(zev):
     assert _internal_energy_price(zev, JAN) == priced_item(invoice).unit_price_chf == Decimal(".17801")
 
 
-@pytest.mark.parametrize("language", ["en", "fr", "it", "de"])
+@pytest.mark.parametrize("language", ["en", "fr", "it", "de", "rm"])
 def test_inclusive_contract_and_overview_state_the_vat_basis(zev, language):
     zev.invoice_language = language
     zev.vat_mode = VatMode.INCLUSIVE
@@ -170,6 +170,7 @@ def test_inclusive_contract_and_overview_state_the_vat_basis(zev, language):
 @pytest.mark.parametrize("language,promise,precedence", [
     ("en", "must not exceed", "takes precedence"), ("de", "nicht übersteigen", "geht vor"),
     ("fr", "ne doit pas dépasser", "prioritaire"), ("it", "non deve superare", "prevale"),
+    ("rm", "na dastga betg surpassar", "ha la precedenza"),
 ])
 def test_only_an_uncapped_contract_drops_the_grid_limit(zev, language, promise, precedence):
     zev.invoice_language = language

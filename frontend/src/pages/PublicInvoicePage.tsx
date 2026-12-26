@@ -3,7 +3,7 @@ import { useParams, useSearchParams } from 'react-router-dom'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { useTranslation } from 'react-i18next'
 import { useDocumentTitle } from '../lib/useDocumentTitle'
-import { appLocale } from '../lib/dates'
+import { appLocale, formatMonthYear } from '../lib/dates'
 import { PrivacyNotice } from '../components/PrivacyNotice'
 
 import { groupItemsByCategory } from '../features/publicInvoice/grouping'
@@ -75,11 +75,16 @@ export function PublicInvoicePage() {
     const locale = language ? `${language}-CH` : appLocale()
 
     const formatMoney = (value: string) =>
-        new Intl.NumberFormat(locale, { minimumFractionDigits: 2 }).format(Number(value))
+        new Intl.NumberFormat(locale === 'rm-CH' ? 'de-CH' : locale, { minimumFractionDigits: 2 }).format(Number(value))
 
     // Format period dates in UTC so the viewer's time zone cannot shift the day.
-    const formatPeriodDate = (value: string) =>
-        new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(new Date(value))
+    const formatPeriodDate = (value: string) => {
+        const date = new Date(value)
+        if (locale === 'rm-CH') {
+            return `${date.getUTCDate()} ${formatMonthYear(date, { locale, month: 'short', timeZone: 'UTC' })}`
+        }
+        return new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone: 'UTC' }).format(date)
+    }
 
     // The invoice's own language, like the page itself.
     const invalid = !prefix || !secret || isError

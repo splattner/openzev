@@ -949,7 +949,7 @@ class ContractPdfTranslationParityTests(TestCase):
     def test_all_locales_use_identical_placeholder_sets(self):
         """A placeholder typo in one language only blows up at render time for
         that language (e.g. {pct} vs {pctt}). Assert the {placeholder} set of
-        every key matches across all four locales."""
+        every key matches across all locales."""
 
         def _strings(value):
             if isinstance(value, str):
@@ -1019,11 +1019,12 @@ class ContractPdfRenderingTests(TestCase):
         return render_to_string(CONTRACT_TEMPLATE_NAME, _build_contract_context(self.participant))
 
     @pytest.mark.slow
-    def test_renders_pdf_in_all_four_languages_with_running_page_machinery(self):
+    def test_renders_pdf_in_all_languages_with_running_page_machinery(self):
         expected_titles = {
             "de": "Teilnahmevertrag vZEV",
             "fr": "Contrat de participation vZEV",
             "it": "Contratto di partecipazione al RCPv",
+            "rm": "Contract da participaziun al vZEV",
             "en": "vZEV Participation Agreement",
         }
         for lang, title in expected_titles.items():

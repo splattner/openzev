@@ -1103,7 +1103,7 @@ configuration invariants, including the Helm schema constraint on
   community selection, technical filters, drafts, missing pages, refresh,
   disabled states, empty or malformed responses, duplicate clicks, account
   and scope switches, late results and inline limit errors.
-  `api-errors.test.ts` checks the narrowing guidance in all four languages.
+  `api-errors.test.ts` checks the narrowing guidance in all five languages.
 - `frontend/tests/audit-event-text.test.ts` fails on missing de/en/fr/it labels
   for matched literals and actions inferred from mixins. Check names built at
   runtime separately. The scan covers backend modules and directories marked

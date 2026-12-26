@@ -11,12 +11,13 @@ import { en } from '../src/i18n/locales/en'
 import { de } from '../src/i18n/locales/de'
 import { fr } from '../src/i18n/locales/fr'
 import { it as italian } from '../src/i18n/locales/it'
+import { rm } from '../src/i18n/locales/rm'
 import type { ImportLog, SdatIssue } from '../src/types/api'
 
 vi.mock('../src/lib/api/metering', () => ({ fetchImportLog: vi.fn(), fetchHeldMeteringReadings: vi.fn() }))
 vi.mock('../src/lib/appSettings', () => ({ useAppSettings: () => ({ settings: {} }), formatDateTime: (value: string) => value }))
 
-const locales = { en, de, fr, it: italian }
+const locales = { en, de, fr, it: italian, rm }
 const backend = readFileSync('../backend/metering/importers/sdatch_importer.py', 'utf8')
 const issueCodes = Array.from(backend.matchAll(/^ISSUE_[A-Z_]+ = "([a-z_]+)"/gm), match => match[1])
 const detailCodes = new Set(Array.from(backend.matchAll(/detail_code="([a-z_]+)"/g), match => match[1]))

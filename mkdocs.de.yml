@@ -16,6 +16,7 @@ site_dir: build/site-docs-de
 exclude_docs: |
   /*.md
   /it/
+  /rm/
 
 theme:
   language: de

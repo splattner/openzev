@@ -249,7 +249,7 @@ Verifichi separatamente dove i servizi esterni trattano i dati.
 
 Inserisca fino a 4’000 caratteri di testo semplice per lingua e scelga **Salva**. Negli inviti
 l’informativa segue la lingua del lettore, nelle fatture quella della fattura. Se manca una
-traduzione, openZEV cerca nell’ordine inglese, tedesco, francese e italiano. Se tutti i campi sono
+traduzione, openZEV cerca nell’ordine inglese, tedesco, francese, italiano e romancio. Se tutti i campi sono
 vuoti, un messaggio indica che il gestore dell’istanza deve ancora pubblicare l’informativa.
 Verifichi ogni traduzione tramite **Informativa sulla privacy** in fondo alla pagina di accesso o
 nel menu dell’account.

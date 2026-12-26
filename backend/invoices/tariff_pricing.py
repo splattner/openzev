@@ -84,6 +84,16 @@ _FIXED_SHARE = {
         "daily_mean": "Daily mean on {date}",
         "unavailable": "Daily mean unavailable",
     },
+    "rm": {
+        "formula": "Part dal producent · alimentaziun + {share} % × (rait − alimentaziun)",
+        "add_ons": "alimentaziun incl. supplements",
+        "floor": "almain 0",
+        "cap": "maximalmain {cap} % dal pretsch da la rait",
+        "cap_first": "(ha la precedenza)",
+        "invoice_average": "media ponderada tenor ils kWh",
+        "daily_mean": "Media dal di {date}",
+        "unavailable": "Media dal di betg disponibla",
+    },
 }
 
 

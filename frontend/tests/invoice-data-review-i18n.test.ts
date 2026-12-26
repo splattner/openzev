@@ -8,6 +8,7 @@ import { en } from '../src/i18n/locales/en'
 import { de } from '../src/i18n/locales/de'
 import { fr } from '../src/i18n/locales/fr'
 import { it as italian } from '../src/i18n/locales/it'
+import { rm } from '../src/i18n/locales/rm'
 import type { Invoice } from '../src/types/api'
 
 // No react-i18next mock here: this file renders through a real instance so
@@ -123,7 +124,7 @@ describe('InvoiceDataReviewNotice evidence plural resolution', () => {
 
 
 describe('metering deletion confirmation translations', () => {
-    it.each([['en', en], ['de', de], ['fr', fr], ['it', italian]] as const)(
+    it.each([['en', en], ['de', de], ['fr', fr], ['it', italian], ['rm', rm]] as const)(
         'keeps building and point parameters separate in %s', async (language, translations) => {
             const localized = i18n.createInstance()
             await localized.init({ lng: language, resources: { [language]: { translation: translations } } })

@@ -14,6 +14,7 @@ import { en } from '../src/i18n/locales/en'
 import { de } from '../src/i18n/locales/de'
 import { fr } from '../src/i18n/locales/fr'
 import { it as italian } from '../src/i18n/locales/it'
+import { rm } from '../src/i18n/locales/rm'
 
 vi.mock('../src/lib/auth', () => ({
     useAuth: () => ({ refreshUser: vi.fn() }),
@@ -32,7 +33,7 @@ describe('Public sign-in pages', () => {
     let root: ReturnType<typeof createRoot>
     let client: QueryClient
     const instance = createInstance()
-    const locales = { en, de, fr, it: italian }
+    const locales = { en, de, fr, it: italian, rm }
 
     beforeEach(async () => {
         vi.clearAllMocks()

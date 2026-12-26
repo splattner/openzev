@@ -114,7 +114,7 @@ def test_real_qr_payload_and_reference_only_on_slip(account, monkeypatch):
     monkeypatch.setattr(qrcode, "make", capture_payload)
     display = esr.format(reference) if invoice.reference_type == "QRR" else iso11649.format(reference)
     assert display.replace(" ", "") == reference
-    for lang in ("de", "en", "fr", "it"):
+    for lang in ("de", "en", "fr", "it", "rm"):
         invoice.zev.invoice_language = lang
         context = _build_template_context(invoice)
         slip = context["qr_svg"]
@@ -318,7 +318,7 @@ def test_batch_approval_reports_only_blocked_invoices():
 def test_missing_address_allows_a_warned_draft_but_blocks_approval(account):
     issuer = participant_for(account)
     draft = payable_draft(ParticipantFactory(zev=issuer.zev, address_line1="Postweg 5", postal_code="3000", city=""))
-    for lang in ("de", "fr", "it", "en"):
+    for lang in ("de", "fr", "it", "rm", "en"):
         draft.zev.invoice_language = lang
         context = _build_template_context(draft)
         assert context["qr_svg"] is None

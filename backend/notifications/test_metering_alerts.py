@@ -328,6 +328,18 @@ class MeteringAlertTests(TestCase):
         self.assertIn("Apra Qualità dei dati", message.body)
         self.assertIn("disattivare", message.body)
 
+    def test_mail_uses_romansh_invoice_language(self):
+        self.zev.invoice_language = "rm"
+        self.zev.save(update_fields=["invoice_language"])
+        self.opt_in()
+        self.scan()
+        self.assertEqual(len(mail.outbox), 1)
+        message = mail.outbox[0]
+        self.assertEqual(message.subject, "[openZEV] Dis senza valurs mesiradas")
+        self.assertIn("Da 01.01.2026 fin 27.01.2026", message.body)
+        self.assertIn("Puncts da mesiraziun pertutgads: 1. Dis senza valurs mesiradas en tut: 27.", message.body)
+        self.assertIn("«Qualitad da las datas»", message.body)
+
     def test_revocation_between_commit_and_delivery_skips_mail(self):
         self.opt_in()
         with self.captureOnCommitCallbacks(execute=True):
