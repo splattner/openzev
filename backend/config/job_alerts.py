@@ -30,6 +30,7 @@ _SOURCE_ACTIONS = {
     "tariffs.tasks.refresh_dynamic_tariff_sources": _TARIFF,
     "metering.tasks.sync_supplementary_source": _METERING,
     "metering.tasks.refresh_supplementary_sources": _METERING,
+    "metering.tasks.poll_sdat_route": "Check the SDAT pickup error in the audit log, the account and the network path.",
 }
 _ACTIONS = {
     **_SOURCE_ACTIONS,
@@ -47,6 +48,8 @@ _ACTIONS = {
     "accounts.tasks.send_security_notification": "Check security notice delivery and mail transport.",
     "exports.tasks.run_export_job": "Check export history and storage availability.",
     "exports.tasks.sweep_export_jobs": "Check stalled exports and storage access for expired files.",
+    "metering.tasks.process_sdat_intake": "Find the SDAT receipt in the audit log and resolve its cause before retrying it.",
+    "metering.tasks.consume_sdat_readings": "Check the community's SDAT inbox and the worker logs, then restart processing.",
     "privacy.tasks.sweep_personal_data": "Check the retention schedule and the last completed privacy sweep.",
 }
 

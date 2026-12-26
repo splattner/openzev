@@ -21,7 +21,9 @@ from backups.fixtures import PDF_BYTES, build_world
 from backups.models import BackupJobStatus, RestoreJob
 from backups.registry import ZEV_SECTIONS
 from backups.test_archive import build
-from backups.test_restore_instance import lines, plain_value, put_lines, snapshot, tamper
+from backups.test_restore_instance import (
+    before_sdat_reception, create_sdat_mandate, lines, plain_value, put_lines, snapshot, tamper,
+)
 from exports.models import ExportJob
 from invoices.models import ContractIssue, Credit, Invoice, InvoiceStatus
 from metering.models import MeterReading
@@ -90,6 +92,19 @@ class ZevRestoreTestCase(TestCase):
 
 
 class ReplaceInPlaceTests(ZevRestoreTestCase):
+    def test_backup_from_before_sdat_restores_and_invalidates_live_authority(self):
+        raw = tamper(self.raw, before_sdat_reception)
+        mandate = create_sdat_mandate(self.world.alpha)
+        self.damage_alpha()
+        restore_from(raw, self.alpha_id, dry_run=True)
+        mandate.refresh_from_db()
+        self.assertIsNone(mandate.revoked_at)
+        restore_from(raw, self.alpha_id)
+        self.assertEqual(zev_rows(self.alpha_id), self.original_alpha)
+        mandate.refresh_from_db()
+        self.assertIsNotNone(mandate.revoked_at)
+        self.assertIsNone(mandate.route.revoked_at)
+
     def test_a_damaged_community_comes_back_exactly(self):
         self.damage_alpha()
         result = restore_from(self.raw, self.alpha_id)

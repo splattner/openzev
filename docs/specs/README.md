@@ -114,6 +114,7 @@ when the capability changes; do not treat them as baselines.
 
 | Capability | Spec |
 |---|---|
+| Automatic SDAT reception | [Reception](2026-12-sdat-reception.md), [transport](2026-12-sdat-transport.md), [source and decision note](2026-12-sdat-reception-sources.md) |
 | Shared metering points with allocation weights | `2026-08-shared-metering-points.md` |
 | Grid-operator tariff import (VSE/AES) | `2026-09-vse-tariff-import.md` |
 | Tariff overview PDF | `2026-09-tariff-overview-pdf.md` |

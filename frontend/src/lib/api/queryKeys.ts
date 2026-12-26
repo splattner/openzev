@@ -124,6 +124,7 @@ export const queryKeys = {
     pointAssignmentsRoot: ['metering', 'point-assignments'] as const,
     pointAssignments: (filter: AssignmentFilter) => [...queryKeys.metering.pointAssignmentsRoot, filter] as const,
     importLogs: () => ['metering', 'import-logs'] as const,
+    sdatInbox: (accountId: number, zevId: string, canWrite: boolean) => ['metering', 'sdat-inbox', accountId, zevId, canWrite] as const,
     importLog: (id: string) => ['metering', 'import-log', id] as const,
     chartData: (meteringPointId: string, dateFrom: string, dateTo: string, bucket: 'day' | 'hour' | 'month') =>
       ['metering', 'chart-data', meteringPointId, dateFrom, dateTo, bucket] as const,

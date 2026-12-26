@@ -4,6 +4,7 @@ All sensitive values are read from environment variables (or a .env file).
 """
 from pathlib import Path
 import environ
+from corsheaders.defaults import default_headers
 from django.core.exceptions import ImproperlyConfigured
 from config.logging import logging_config
 
@@ -384,6 +385,7 @@ CORS_ALLOWED_ORIGINS = env.list(
     default=["http://localhost:5173", "http://localhost:3000"],
 )
 CORS_ALLOW_CREDENTIALS = True
+CORS_ALLOW_HEADERS = (*default_headers, "content-range", "x-chunk-sha256")
 CSRF_TRUSTED_ORIGINS = env.list("CSRF_TRUSTED_ORIGINS", default=CORS_ALLOWED_ORIGINS)
 
 # ── DRF Spectacular (OpenAPI) ─────────────────────────────────────────────────
@@ -429,7 +431,10 @@ CELERY_BROKER_URL = env("CELERY_BROKER_URL", default="redis://localhost:6379/0")
 CELERY_RESULT_BACKEND = CELERY_BROKER_URL
 CELERY_TIMEZONE = TIME_ZONE
 CELERY_BEAT_SCHEDULER = "config.scheduler:MonitoredDatabaseScheduler"
+# Operator-owned endpoint references. Secret material stays in worker-mounted files.
+SDAT_TRANSPORTS = env.json("SDAT_TRANSPORTS", default={})
 CELERY_BEAT_SCHEDULE = {
+    "sweep-sdat-intakes": {"task": "metering.tasks.sweep_sdat_intakes", "schedule": 60.0},
     "cleanup-expired-oauth-tokens": {
         "task": "accounts.tasks.cleanup_expired_oauth_tokens",
         "schedule": 300.0,

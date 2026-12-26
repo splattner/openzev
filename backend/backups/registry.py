@@ -166,6 +166,8 @@ MEDIA_FIELDS: tuple[tuple[str, str, str], ...] = (
 # ── deliberately not backed up ───────────────────────────────────────────────
 
 EXCLUDED_MODELS: dict[str, str] = {
+    **{f"metering.Sdat{name}": "private transport custody and authority must not replay after restore"
+       for name in ("Route", "Mandate", "ReceiptProof", "Intake", "Chunk", "Delivery")},
     "tariffs.PriceFeedToken": "reissue after restore to avoid reactivating a revoked external credential",
     # Short-lived credentials and flow state: restoring a stale one is worse
     # than not having it.

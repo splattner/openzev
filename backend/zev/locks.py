@@ -9,6 +9,7 @@ from django.db import connection
 BILLING_INPUT_LOCK_NAMESPACE = 1641412
 METER_IDENTITY_LOCK_NAMESPACE = 1641413
 PARTICIPANT_LINK_LOCK_NAMESPACE = 1641414
+SDAT_CAPACITY_LOCK_NAMESPACE = 1641415
 
 
 def lock_zev_key_share(zev_id: UUID) -> None:
@@ -31,6 +32,11 @@ def lock_participant_links(zev_id: UUID, *, shared: bool = False) -> None:
 def lock_meter_identities() -> None:
     """Call inside the transaction before validating or locking a point."""
     _lock_advisory(METER_IDENTITY_LOCK_NAMESPACE, 0)
+
+
+def lock_sdat_capacity() -> None:
+    """Admit one SDAT receipt or inspection at a time. Take it before any row lock."""
+    _lock_advisory(SDAT_CAPACITY_LOCK_NAMESPACE, 0)
 
 
 def _zev_key(zev_id: UUID) -> int:

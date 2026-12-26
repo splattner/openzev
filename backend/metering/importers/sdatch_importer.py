@@ -33,7 +33,7 @@ from metering.importers.limits import MAX_UPLOAD_BYTES, add_error, mb
 from metering.importers.reading_changes import READING_CHANGE_CAP, ReadingChangeRecorder
 from metering.importers.sdat_schema import E66_SCHEMAS
 from zev.locks import lock_billing_inputs, lock_zev_key_share
-from zev.models import AmbiguousMeterIdentity, MeteringPointType, resolve_metering_point
+from zev.models import AmbiguousMeterIdentity, MeteringPoint, MeteringPointType, resolve_metering_point
 
 logger = logging.getLogger(__name__)
 
@@ -1001,15 +1001,11 @@ def _apply_plan(*, batch_id, blocks, reason, creation, delivery_id, is_replace, 
     return change_log.changes, change_log.truncated
 
 
-def _fail_early(log, code, message, **params):
-    run = _ImportRun()
-    run.add_issue(code, message, **params)
-    return _fail_log(log, run)
-
-
-def _resolve_plan(blocks, zev, run):
+def _resolve_plan(blocks, zev, run, *, points=None):
     """Resolve and lock current points, then reject incompatible or overlapping slots."""
     failed = False
+    if points is not None:
+        targets = MeteringPoint.objects.select_for_update().filter(zev=zev).in_bulk(points.values())
 
     def reject(code, message, **params):
         nonlocal failed
@@ -1019,7 +1015,11 @@ def _resolve_plan(blocks, zev, run):
     for block in sorted(blocks, key=lambda block: block.observations[0].meter_id):
         observed = block.observations[0].meter_id if block.observations else ""
         try:
-            point = resolve_metering_point(zev, observed, for_update=True)
+            if points is None:
+                point = resolve_metering_point(zev, observed, for_update=True)
+            else:
+                # The reception guard revalidated these intake-only assignments.
+                point = targets[points[observed, block.observations[0].direction]]
         except AmbiguousMeterIdentity as exc:
             reject(
                 ISSUE_AMBIGUOUS_METER,
@@ -1094,6 +1094,23 @@ def _resolve_plan(blocks, zev, run):
 
 def import_sdatch(file, zev, user):
     """Commit a validated delivery or persist a rejected log without changing readings."""
+    return prepare_sdatch(file, zev, user).commit()
+
+
+@dataclass(repr=False)
+class _PreparedImport:
+    log: ImportLog
+    run: _ImportRun
+    plan: tuple | None
+
+    def commit(self, *, points=None):
+        if self.plan is None:
+            return _fail_log(self.log, self.run)
+        return _commit_plan(self.log, self.run, *self.plan, points=points)
+
+
+def prepare_sdatch(file, zev, user, *, local_id=None):
+    """Parse without database writes. Reception commits under its live authority guard."""
     from allocation.validity import business_tz
 
     batch_id = uuid.uuid4()
@@ -1109,29 +1126,36 @@ def import_sdatch(file, zev, user):
     )
     run = _ImportRun()
 
+    return _PreparedImport(log, run, _parse_upload(file, log, run, local_id))
+
+
+def _parse_upload(file, log, run, local_id):
+    filename = log.filename
+    # Reception hands over an expanded projection of an original it has already bounded.
+    limit = MAX_SDAT_BYTES if local_id is None else MAX_SDAT_DECOMPRESSED_BYTES
     # Size hints may be missing or wrong; actual byte counts are enforced below.
     size_hint = getattr(file, "size", None)
-    if size_hint is not None and size_hint > MAX_SDAT_BYTES:
-        return _fail_early(
-            log,
+    if size_hint is not None and size_hint > limit:
+        return run.add_issue(
             ISSUE_FILE_TOO_LARGE,
-            f"File too large ({mb(size_hint)}). Maximum is {mb(MAX_SDAT_BYTES)}.",
+            f"File too large ({mb(size_hint)}). Maximum is {mb(limit)}.",
             size_bytes=size_hint,
-            limit_bytes=MAX_SDAT_BYTES,
+            limit_bytes=limit,
         )
 
     try:
-        raw = file.read(MAX_SDAT_BYTES + 1)
+        raw = file.read(limit + 1)
     except Exception:
         logger.exception("SDAT upload stream failed for import %s", log.pk)
-        return _fail_early(log, ISSUE_INTERNAL_ERROR, "Could not read the upload. Contact support with the import log ID.",
-                           import_log_id=str(log.pk))
-    if len(raw) > MAX_SDAT_BYTES:
-        return _fail_early(
-            log,
+        return run.add_issue(
+            ISSUE_INTERNAL_ERROR, "Could not read the upload. Contact support with the import log ID.",
+            import_log_id=str(log.pk),
+        )
+    if len(raw) > limit:
+        return run.add_issue(
             ISSUE_FILE_TOO_LARGE,
-            f"File too large ({mb(len(raw))}). Maximum is {mb(MAX_SDAT_BYTES)}.",
-            limit_bytes=MAX_SDAT_BYTES,
+            f"File too large ({mb(len(raw))}). Maximum is {mb(limit)}.",
+            limit_bytes=limit,
         )
 
     if filename.lower().endswith(".gz"):
@@ -1139,10 +1163,9 @@ def import_sdatch(file, zev, user):
             with gzip.GzipFile(fileobj=io.BytesIO(raw)) as gz:
                 raw = gz.read(MAX_SDAT_DECOMPRESSED_BYTES + 1)
         except Exception as exc:
-            return _fail_early(log, ISSUE_GZIP_ERROR, f"Could not decompress gzip file: {exc}")
+            return run.add_issue(ISSUE_GZIP_ERROR, f"Could not decompress gzip file: {exc}")
         if len(raw) > MAX_SDAT_DECOMPRESSED_BYTES:
-            return _fail_early(
-                log,
+            return run.add_issue(
                 ISSUE_DECOMPRESSED_TOO_LARGE,
                 f"Decompressed file too large. Maximum is {mb(MAX_SDAT_DECOMPRESSED_BYTES)}.",
                 limit_bytes=MAX_SDAT_DECOMPRESSED_BYTES,
@@ -1159,9 +1182,9 @@ def import_sdatch(file, zev, user):
         )
         root = etree.fromstring(raw, parser)
     except Exception as exc:
-        return _fail_early(log, ISSUE_MALFORMED_XML, f"Malformed SDAT-CH XML: {exc}", **_xml_error_params(exc))
+        return run.add_issue(ISSUE_MALFORMED_XML, f"Malformed SDAT-CH XML: {exc}", **_xml_error_params(exc))
     if root.getroottree().docinfo.doctype:
-        return _fail_early(log, ISSUE_MALFORMED_XML, "SDAT-CH XML must not contain a DTD.")
+        return run.add_issue(ISSUE_MALFORMED_XML, "SDAT-CH XML must not contain a DTD.")
 
     # Select one schema by root QName. Ignore xsi:schemaLocation.
     name = etree.QName(root)
@@ -1169,39 +1192,34 @@ def import_sdatch(file, zev, user):
     schema = E66_SCHEMAS.get(root_name)
     if schema is not None:
         if name.namespace != SDAT_NS:
-            return _fail_early(
-                log,
+            return run.add_issue(
                 ISSUE_UNSUPPORTED_ROOT,
                 f"Wrong XML namespace '{name.namespace or '?'}'; expected '{SDAT_NS}'.",
                 detail_code="wrong_namespace", root_element=root_name, namespace=name.namespace or "",
             )
     elif root_name.startswith("ValidatedMeteredData_"):
-        return _fail_early(
-            log,
+        return run.add_issue(
             ISSUE_UNSUPPORTED_SCHEMA_VERSION,
             f"Unsupported E66 root {root_name}. Expected 1p6 or 2p0.",
             root_element=root_name,
         )
     elif root_name == "AggregatedMeteredData" or root_name.startswith("AggregatedMeteredData_"):
         detail = "AggregatedMeteredData holds grid-area/balance-group sums, not per-meter data."
-        return _fail_early(
-            log,
+        return run.add_issue(
             ISSUE_UNSUPPORTED_ROOT,
             f"Not a ValidatedMeteredData (E66) file. {detail}",
             detail_code="aggregated_data", root_element=root_name,
         )
     elif root_name == "ImbalanceData" or root_name.startswith("ImbalanceData_"):
         detail = "ImbalanceData holds balance-settlement series, not per-meter data."
-        return _fail_early(
-            log,
+        return run.add_issue(
             ISSUE_UNSUPPORTED_ROOT,
             f"Not a ValidatedMeteredData (E66) file. {detail}",
             detail_code="imbalance_data", root_element=root_name,
         )
     else:
         detail = f"Unsupported root element '{root_name}'."
-        return _fail_early(
-            log,
+        return run.add_issue(
             ISSUE_UNSUPPORTED_ROOT,
             f"Not a ValidatedMeteredData (E66) file. {detail}",
             root_element=root_name,
@@ -1211,33 +1229,42 @@ def import_sdatch(file, zev, user):
     pre_header = root.find(_qname("ValidatedMeteredData_HeaderInformation"))
     pre_instance = pre_header.find(_qname("InstanceDocument")) if pre_header is not None else None
     if pre_instance is not None and _text(pre_instance, "Status") == STATUS_CANCELLATION:
-        return _fail_early(
-            log, ISSUE_CANCELLATION_REJECTED, "Document Status is 1 (cancellation). Cancellations are not imported."
+        return run.add_issue(
+            ISSUE_CANCELLATION_REJECTED, "Document Status is 1 (cancellation). Cancellations are not imported."
         )
     try:
         schema.assert_valid(root)
     except etree.DocumentInvalid as exc:
-        return _fail_early(log, ISSUE_SCHEMA_INVALID, f"Schema validation failed: {exc}", **_xml_error_params(exc))
+        if local_id is not None:
+            return run.add_issue(ISSUE_SCHEMA_INVALID, "Schema validation failed.")
+        return run.add_issue(ISSUE_SCHEMA_INVALID, f"Schema validation failed: {exc}", **_xml_error_params(exc))
     except Exception:
         logger.exception("SDAT schema unavailable for import %s", log.pk)
-        return _fail_early(log, ISSUE_VALIDATION_UNAVAILABLE,
-                           "Schema validation is unavailable. Contact support with the import log ID.",
-                           import_log_id=str(log.pk))
+        return run.add_issue(
+            ISSUE_VALIDATION_UNAVAILABLE, "Schema validation is unavailable. Contact support with the import log ID.",
+            import_log_id=str(log.pk),
+        )
 
     try:
         delivery, reason, creation, is_replace, report_period = _validate_header(run, root)
     except _FileRejected as rejected:
         run.add_issues(rejected.issues)
-        return _fail_log(log, run)
+        return None
 
-    delivery_id = delivery["delivery_id"]
+    if local_id is not None:
+        # Scope identifiers only after the unmodified fragments passed the XSD.
+        run.delivery = {key: delivery[key] for key in ("creation", "reason", "status")}
+        run.delivery["delivery_id"] = str(local_id)
+    delivery_id = run.delivery["delivery_id"]
 
     # Phase 1: parse every block (no writes, no DB reads yet).
     run.rows_total = sum(1 for _ in root.iter(_qname("Observation")))
     blocks = []
     excluded_notes = []
     try:
-        for md in root.iter(_qname("MeteringData")):
+        for index, md in enumerate(root.iter(_qname("MeteringData"))):
+            if local_id is not None:
+                md.find(_qname("DocumentID")).text = uuid.uuid5(local_id, str(index)).hex
             outcome = _parse_block(md, reason=reason, report_period=report_period)
             if outcome[0] == "excluded":
                 _, count, note = outcome
@@ -1249,21 +1276,26 @@ def import_sdatch(file, zev, user):
     except _FileRejected as rejected:
         run.add_issues(rejected.issues)
 
-        return _fail_log(log, run)
+        return None
     for note in excluded_notes:
         run.add_issue(note["code"], note["message"], severity="info",
                       **{k: v for k, v in note.items() if k not in ("code", "severity", "message")})
 
     if not blocks and not excluded_notes:
         run.add_issue(ISSUE_EMPTY_DELIVERY, "Delivery carries no MeteringData blocks.")
-        return _fail_log(log, run)
+        return None
 
+    return blocks, reason, creation, delivery_id, is_replace
+
+
+def _commit_plan(log, run, blocks, reason, creation, delivery_id, is_replace, *, points):
+    zev, batch_id = log.zev, log.batch_id
     # Resolve current identities and commit under the billing-input lock.
     try:
         with transaction.atomic():
             lock_zev_key_share(zev.pk)
             lock_billing_inputs(zev.pk)
-            _resolve_plan(blocks, zev, run)
+            _resolve_plan(blocks, zev, run, points=points)
             changes, changes_truncated = _apply_plan(
                 batch_id=batch_id,
                 blocks=blocks,
@@ -1317,6 +1349,8 @@ def import_sdatch(file, zev, user):
         run.add_issues(rejected.issues)
         return _fail_log(log, run)
     except Exception:  # noqa: BLE001 — persist the failed-attempt log after rollback.
+        if points is not None:
+            raise  # The reception worker owns retries and safe diagnostics.
         logger.exception("SDAT import %s failed", log.pk)
         run.add_issue(ISSUE_INTERNAL_ERROR, "Import failed. Contact support with the import log ID.",
                       import_log_id=str(log.pk))

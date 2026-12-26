@@ -20,6 +20,7 @@ import zipfile
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
+from itertools import takewhile
 from typing import IO, BinaryIO
 
 from django.apps import apps
@@ -55,6 +56,8 @@ ACTION_RESTORED = "backup.instance_restored"
 _BATCH = 1000
 _COPY_BLOCK = 1024 * 1024
 _AUTO_PK_TYPES = {"AutoField", "BigAutoField", "SmallAutoField"}
+# Creates only excluded tables, so older backups still fit. A restore needs them to clear the inbox.
+_SDAT_MIGRATION = "0014_sdat_reception"
 
 
 class RestoreError(Exception):
@@ -93,35 +96,50 @@ def check_migrations(manifest: dict) -> None:
     the schema lacks (or the reverse) would be silently dropped or defaulted.
     Backups are logical dumps of one schema state; only that state restores
     them. Only the apps that own backed-up tables are compared, so an unrelated
-    library upgrading its own migrations does not block a restore.
+    library upgrading its own migrations does not block a restore. The SDAT
+    inbox tables are never archived but always required.
     """
-    archived = {app: set(names) for app, names in manifest["migrations"].items() if app in _relevant_apps()}
+    apps = _relevant_apps()
+    archived = {app: set(names) for app, names in manifest["migrations"].items() if app in apps}
     current: dict[str, set[str]] = {}
     for app, name in MigrationRecorder(connection).applied_migrations():
-        if app in _relevant_apps():
+        if app in apps:
             current.setdefault(app, set()).add(name)
 
-    known = set(MigrationLoader(connection, ignore_no_migrations=True).graph.nodes)
-    unknown = sorted(f"{app}.{name}" for app, names in archived.items() for name in names if (app, name) not in known)
+    graph = MigrationLoader(connection, ignore_no_migrations=True).graph
+    unknown = sorted(f"{app}.{name}" for app, names in archived.items() for name in names if (app, name) not in graph.nodes)
     if unknown:
         raise RestoreError(
             "This backup was taken by a newer version of openZEV than this one: it contains "
             f"migrations this code does not have ({_sample(unknown)}). Upgrade openZEV first."
         )
 
-    behind = sorted(f"{app}.{n}" for app, names in archived.items() for n in names - current.get(app, set()))
+    required = {**archived, "metering": archived.get("metering", set()) | {_SDAT_MIGRATION}}
+    # Rolling back any prerequisite (including one in another app) would also
+    # drop the inbox. Migrating it back in would recreate the original mismatch.
+    prerequisites = graph.forwards_plan(("metering", _SDAT_MIGRATION))
+    if any(app in apps and name not in required.get(app, set()) for app, name in prerequisites):
+        raise RestoreError(
+            "This backup predates migrations required by SDAT reception. Rolling back would drop the SDAT inbox "
+            "and its routes. Restore the backup in a separate installation running the openZEV version that "
+            "created it, then upgrade that installation."
+        )
+    behind = sorted(f"{app}.{n}" for app, names in required.items() for n in names - current.get(app, set()))
     if behind:
         raise RestoreError(
-            f"The database has not applied migrations that the backup was taken with ({_sample(behind)}). "
+            f"The database has not applied migrations required for restore ({_sample(behind)}). "
             "Run `python manage.py migrate` first."
         )
 
-    ahead = {app: sorted(names - archived.get(app, set())) for app, names in current.items()}
+    ahead = {app: sorted(names - required.get(app, set())) for app, names in current.items()}
     ahead = {app: names for app, names in ahead.items() if names}
     if ahead:
-        steps = "; ".join(
-            f"python manage.py migrate {app} {sorted(archived[app])[-1]}" for app in sorted(ahead) if archived.get(app)
-        )
+        # The newest state with nothing the backup lacks before it.
+        targets = {
+            app: list(takewhile(required[app].__contains__, sorted(current[app])))[-1]
+            for app in sorted(ahead) if archived.get(app)
+        }
+        steps = "; ".join(f"python manage.py migrate {app} {name}" for app, name in targets.items())
         listed = _sample([f"{app}.{name}" for app, names in sorted(ahead.items()) for name in names])
         raise RestoreError(
             f"The database schema is newer than the backup ({listed}). A backup restores only into the schema it "
@@ -243,6 +261,8 @@ def _clear() -> None:
     """Remove what the restore replaces, dependants first."""
     # Not backed up, but they hold a PROTECT foreign key to a community.
     apps.get_model("exports.ExportJob")._base_manager.all().delete()
+    apps.get_model("metering.SdatIntake")._base_manager.all().delete()
+    apps.get_model("metering.SdatRoute")._base_manager.all().delete()
     for label in _clear_order():
         apps.get_model(label)._base_manager.all().delete()
 

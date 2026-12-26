@@ -41,6 +41,10 @@ Backups exclude sessions, short-lived login and verification tokens,
 temporary export downloads, notifications, backup destinations, schedules
 and encryption keys. Keep the keys separately so you can restore the archive.
 
+Backups include imported readings and their history. They exclude [SDAT inbox](05-metering-import.md#sdat-inbox)
+files, receipts, routes, mandates and proofs. Before restoring, ask the operator to
+check pending deliveries and keep any originals needed for recovery.
+
 ## Encrypt your backups
 
 **A backup is the most sensitive file openZEV can produce.** Unencrypted, it holds
@@ -385,6 +389,8 @@ log recording that the instance was restored.
   counters past the restored records so the next new user or rate does not clash
   with an old one.
 - **[Price feed tokens](23-price-feed.md) are excluded.** Issue new tokens after restoring an installation.
+- **A whole-instance restore clears the SDAT inbox and its routes.** Reconcile
+  deliveries with the operator before setting up routes again.
 - **Destinations and schedules are not restored.** Backup destinations are
   instance configuration (they may hold credentials that belong to the old
   environment); add them again under **Backup**.
@@ -406,7 +412,8 @@ Take a backup of the current state first if there is any chance you want it.
 | *single community* | It is a backup of one community | Whole-instance restore needs an instance backup; restore that community from **Backup → Restore a community** instead |
 | *newer version of openZEV* | The backup was taken by a newer release than this one | Upgrade openZEV, then restore |
 | *has not applied migrations* | The database structure is older than the backup's | Run `python manage.py migrate` |
-| *schema is newer than the backup* | The database structure is newer than the backup's | It names the `migrate <app> <migration>` steps that bring the structure back; restore; then run `python manage.py migrate` |
+| *predates migrations required by SDAT reception* | Matching this backup would drop the SDAT inbox and routes | Restore in a separate installation of the openZEV version that made the backup, then upgrade that installation. |
+| *schema is newer than the backup* | The database structure is newer than the backup's | Follow the steps in the message. |
 | *already has data* | The installation is not empty | Restore into a fresh one, or add `--force` deliberately |
 | *encrypted under a key this instance does not have* | `BACKUP_ENCRYPTION_KEYS` lacks the key | Add the key (its fingerprint is in the message) |
 | *failed verification* | The file is damaged or incomplete | Use another copy; the problems are listed |
@@ -423,6 +430,10 @@ Restore one community after an import error, bulk edit or deletion.
 The restore preserves audit history and leaves other communities’ records
 in place. Check [how accounts are handled](#how-accounts-are-handled) before
 restoring a community with an issuer or representative.
+
+A community restore empties the community’s SDAT inbox and revokes its SDAT
+mandates. Other communities keep theirs. Ask the operator to renew the mandates and
+to request again any delivery that is missing from the restored readings.
 
 It works from **Platform → Settings → Backup → Restore a
 community**, and from the command line (below). You need a finished backup that

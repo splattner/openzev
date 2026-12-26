@@ -118,7 +118,7 @@ This document tracks shipped features, active work, planned ideas, and deferred 
 | Metering screens rebuilt around problem-finding (whole-ZEV total, raw-data warnings for missing energy, negative values, and duplicate timestamps, severity filters) | `shipped` | — | [release notes 1.12.0](release-notes/1.12.0.md) |
 | Data completeness alerts — notify ZEV owner when metering gap detected | `idea` | `high` | Proactive; prevents invoice blocking surprises |
 | Flag holder-less readings in data-quality status | `shipped` | — | PR #396; unassigned readings surfaced per metering point |
-| Automated SDAT-CH polling / scheduled import from VNB | `idea` | `medium` | Removes manual upload step for SDAT customers |
+| Automatic SDAT-CH reception over FTPES, SFTP or resumable upload | `shipped` | — | LEG settlement (C40) has no consumer yet. [spec](specs/2026-12-sdat-reception.md) |
 | Per-meter daily totals CSV for the selected period | `shipped` | — | Raw Data by Day exports all loaded daily totals for the selected meter and period. The export follows the table's access scope. [PR #1357](https://github.com/splattner/openzev/pull/1357) |
 | Per-meter CSV of individual readings | `shipped` | — | Raw Data by Day exports accepted readings at their original resolution with source and condition. [Spec](specs/2026-03-metering-import-and-quality.md#53-raw-data), [#649](https://github.com/splattner/openzev/issues/649) |
 | Bulk raw meter-reading export (CSV/Excel) for a period and ZEV | `deferred` | — | A single download across meters remains deferred. [Analytics](user-guide/21-analytics-and-grafana.md) offers scoped, bucketed CSV. |

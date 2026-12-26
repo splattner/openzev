@@ -12,7 +12,7 @@ import json
 import tempfile
 import uuid
 import zipfile
-from datetime import date
+from datetime import date, timedelta
 from decimal import Decimal
 from io import StringIO
 from pathlib import Path
@@ -27,6 +27,7 @@ from django.core.management import call_command
 from django.core.management.base import CommandError
 from django.db import IntegrityError, connection
 from django.test import SimpleTestCase, TestCase, override_settings
+from django.utils import timezone
 
 from accounts.models import TotpDevice, User, VatRate
 from audit.models import AuditEvent, AuditEventSource
@@ -37,7 +38,7 @@ from backups.test_archive import KEY, build
 from config.logging import Event
 from exports.models import ExportJob
 from invoices.models import Invoice
-from metering.models import MeterReading
+from metering.models import MeterReading, SdatRoute
 from zev.models import Zev
 from zev.transfer import build_archive as build_transfer_archive
 from testing.helpers import create_managed_zev, make_user
@@ -115,6 +116,24 @@ def put_lines(members, name, records):
     members[name] = ("\n".join(json.dumps(r) for r in records) + "\n").encode()
 
 
+def before_sdat_reception(members, manifest):
+    # No archived model changed in this migration.
+    manifest["migrations"]["metering"].remove(restore._SDAT_MIGRATION)
+
+
+def create_sdat_mandate(zev):
+    now = timezone.now()
+    route = SdatRoute.objects.create(
+        endpoint="inbox", sender="12X-PARTY-A-000K", receiver="12X-PARTY-C-0008",
+        sender_role="MDR", receiver_role="DEC", document_type="E66", process="E88", profile="1p6",
+        valid_from=now, valid_to=now + timedelta(days=1),
+    )
+    return route.mandates.create(
+        zev=zev, reference="test", source="CH9999901234500000000000000000001", direction="consumption",
+        valid_from=route.valid_from, valid_to=route.valid_to, supply_from=now.date(), supply_to=now.date(),
+    )
+
+
 class RestoreTestCase(TestCase):
     @classmethod
     def setUpTestData(cls):
@@ -152,6 +171,15 @@ class RoundTripTests(RestoreTestCase):
         restore_from(raw)
         self.assertTrue(access.can_manage(User.objects.get(pk=user.pk), self.world.alpha))
         self.assertTrue(TeamAccessOffer.objects.filter(pk=offer.pk, requested_by=user).exists())
+
+    def test_backup_from_before_sdat_restores_and_clears_live_routes(self):
+        raw = tamper(self.raw, before_sdat_reception)
+        mandate = create_sdat_mandate(self.world.alpha)
+        restore_from(raw, dry_run=True, force=True)
+        self.assertTrue(SdatRoute.objects.filter(pk=mandate.route_id).exists())
+        restore_from(raw, force=True)
+        self.assertFalse(SdatRoute.objects.exists())
+        self.assertEqual(snapshot(), self.original)
 
     def test_a_fresh_instance_gets_every_row_back_exactly(self):
         wipe()
@@ -317,6 +345,34 @@ class DryRunTests(RestoreTestCase):
 
 
 class RefusalTests(RestoreTestCase):
+    def test_dry_run_requires_sdat_tables_even_for_an_old_backup(self):
+        applied = restore.MigrationRecorder(connection).applied_migrations()
+        without = {key: value for key, value in applied.items() if key[1] != restore._SDAT_MIGRATION}
+        with (
+            mock.patch.object(restore.MigrationRecorder, "applied_migrations", return_value=without),
+            self.assertRaisesMessage(restore.RestoreError, "python manage.py migrate"),
+        ):
+            restore_from(tamper(self.raw, before_sdat_reception), dry_run=True, force=True)
+
+    def test_old_backup_cannot_require_rolling_back_inbox_dependencies(self):
+        def drop(app, *names):
+            def edit(members, manifest):
+                before_sdat_reception(members, manifest)
+                for name in names:
+                    manifest["migrations"][app].remove(name)
+            return tamper(self.raw, edit)
+
+        for app, name in (("metering", "0013_production_forecast"), ("zev", "0048_production_forecast")):
+            with self.subTest(app=app), self.assertRaisesMessage(restore.RestoreError, "separate installation") as error:
+                restore_from(drop(app, name), force=True)
+            self.assertNotIn("manage.py migrate", str(error.exception))
+        self.assertEqual(snapshot(), self.original)
+        # Later, unrelated migrations can still be rolled back.
+        with self.assertRaises(restore.RestoreError) as error:
+            restore_from(drop("zev", "0052_access_teams"), force=True)
+        self.assertIn("migrate zev", str(error.exception))
+        self.assertNotIn("SDAT", str(error.exception))
+
     def test_a_populated_instance_is_refused_without_force_and_left_alone(self):
         with self.assertRaisesMessage(restore.RestoreError, "--force"):
             restore_from(self.raw)
