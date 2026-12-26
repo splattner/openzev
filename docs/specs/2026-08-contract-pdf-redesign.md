@@ -156,14 +156,17 @@ invoice PDF uses, so both documents print identical date formats.
 ### 4.2 Local tariff display rows
 
 [Fixed share](2026-12-fixed-share-local.md) produces one row with
-`fixed_share=True`, `pct=None`, the localized formula, add-on inclusion when selected and optional floor
-in `rate_description`, and a dated daily mean in Rp/kWh (three decimals).
+`fixed_share=True`, `pct=None`, the percentage or null in `cap`, the localized formula, add-on inclusion
+when selected and optional floor and cap in `rate_description`, and a dated daily mean in Rp/kWh (three decimals).
 An incomplete day gets a dash and an unavailable note. Rows are ordered by
 category, so the fixed share comes before other local charges and supplies
 clause 5 and the card hint through `rate_description` and `rate_note`.
-Clause 5 adds `fixed_share_vat` for the ZEV’s VAT mode. The appendix uses
+Clause 5 adds `fixed_share_vat` for the ZEV’s VAT mode. With a cap, the
+appendix uses `fixed_share_info_capped`, which states it. Without one it uses
 `fixed_share_info`: the local price can exceed the grid price and no cap is
-applied. The separate cap clause stays in the document.
+applied. Every other contract promises to stay within the grid price:
+`promise_grid_limit` puts `grid_limit_clause` before `clause_tariff_cap` and
+`grid_limit_right` first in `info_rights_items`.
 
 `_build_local_tariff_display(zev, tr, date_pattern, as_of)` returns display rows for
 active local tariff (`billing_mode` `ENERGY`, `FIXED_SHARE` or `PERCENTAGE_OF_ENERGY`,
@@ -356,7 +359,7 @@ Content flows naturally (`break-inside: avoid` on cards/blocks); only
 | Clause 2 — purpose/scope | `subject_title`, `subject_text` | Art. 16–18 EnG, Art. 14–18 EnV, Art. 17a–17c EnG; internal/external split; bilateral Manager↔participant agreements together form the vZEV framework |
 | Clause 3 — definitions | `definitions_title`, `definitions_items` (7) | `.clause-list` |
 | Clause 4 — manager mandate | `manager_title`, `manager_text`, `manager_duties` (5) | Operational discretion vs. material decisions (consent of all participants); annual information duty |
-| Clause 5 — tariffs/billing | `agreements_title`, `local_tariff_label`/`local_tariff_unit`/`local_tariff_note`, `tariff_col_name`/`tariff_col_calc`/`tariff_col_price`, `tariff_valid_label`, `clause_tariff_rule_lead`, `clause_tariff_cap_lead`/`clause_tariff_cap`, `clause_tariff_adjustment_lead`/`clause_tariff_adjustment`, `clause_billing_lead`/`clause_billing`, `reference_product_label` | `.tariff-table` (brand-deep header, right-aligned `th.num`, zebra `td.rate`, `tariff-empty` fallback, validity column); `.freetext-box` notes (`white-space: pre-line`, `overflow-wrap: anywhere`); conditional `tariff_rule` paragraph (percentage or flat, see §7), optional reference-product line, cap, notification/termination and billing paragraphs |
+| Clause 5 — tariffs/billing | `agreements_title`, `local_tariff_label`/`local_tariff_unit`/`local_tariff_note`, `tariff_col_name`/`tariff_col_calc`/`tariff_col_price`, `tariff_valid_label`, `clause_tariff_rule_lead`, `clause_tariff_cap_lead`/`grid_limit_clause`/`clause_tariff_cap`, `clause_tariff_adjustment_lead`/`clause_tariff_adjustment`, `clause_billing_lead`/`clause_billing`, `reference_product_label` | `.tariff-table` (brand-deep header, right-aligned `th.num`, zebra `td.rate`, `tariff-empty` fallback, validity column); `.freetext-box` notes (`white-space: pre-line`, `overflow-wrap: anywhere`); conditional `tariff_rule` paragraph (percentage or flat, see §7), optional reference-product line, cap, notification/termination and billing paragraphs |
 | Clause 6 — metering/allocation | `metering_title`, `metering_text` | Per-interval pro-rata allocation (mirrors `allocation/split.py`); exported surplus pro rata to the production plants |
 | Clause 7 — liability | `liability_title`, `liability_text` | Solidary liability (Art. 17 EnG), internal recourse, no minimum-energy entitlement, force majeure, universal-service guarantee |
 | Clause 8 — entry/exit | `membership_title`, `membership_text` | Statutory common-self-consumption conditions at the place of production; grid operator's assessment/registration process decisive; own grid connection retained |
@@ -365,7 +368,7 @@ Content flows naturally (`break-inside: avoid` on cards/blocks); only
 | Clause 11 — final provisions | `jurisdiction_title`, `jurisdiction_text`, `communication_text` | Email deemed received after 3 days, amicable settlement first, Swiss law, jurisdiction, written form, severability, dissolution right on regulatory change |
 | Additional agreements | `additional_label` | Freetext box |
 | Signatures | `signatures_title`, `sig_intro`, `sig_owner`, `sig_participant`, `sig_place_date`, `sig_signature` | One `.sig-section` (`break-inside: avoid`): heading + intro + `.sig-grid`; each `.sig-block` pre-fills `.sig-name`; only `Ort, Datum` and `Unterschrift` stay blank — `.sig-line` blanks (7 mm tall, 0.5 pt `--ink-soft` underline, label below) |
-| Appendix A | `appendix_title`, `precedence_note`, `info_subtitle`, `info_zev_title`/`info_zev_text`, `info_vzev_title`/`info_vzev_text`, `info_legal_title`/`info_legal_items`, `info_rights_title`/`info_rights_items`, `info_liability_title`/`info_liability_text`, `info_privacy_title`/`info_privacy_text`, `info_tariff_title`/`info_tariff_text` | New page; `h1.appendix-heading`; seven `.info-block`s (`break-inside: avoid`) — ZEV explainer, vZEV explainer, legal basis, rights/obligations, joint liability, privacy, tariff provisions. The non-binding character is stated exactly once: the heading parenthetical and `precedence_note` (which also says the appendix is no legal advice and that Appendix B is binding) |
+| Appendix A | `appendix_title`, `precedence_note`, `info_subtitle`, `info_zev_title`/`info_zev_text`, `info_vzev_title`/`info_vzev_text`, `info_legal_title`/`info_legal_items`, `info_rights_title`/`grid_limit_right`/`info_rights_items`, `info_liability_title`/`info_liability_text`, `info_privacy_title`/`info_privacy_text`, `info_tariff_title`/`info_tariff_text` | New page; `h1.appendix-heading`; seven `.info-block`s (`break-inside: avoid`) — ZEV explainer, vZEV explainer, legal basis, rights/obligations, joint liability, privacy, tariff provisions. The non-binding character is stated exactly once: the heading parenthetical and `precedence_note` (which also says the appendix is no legal advice and that Appendix B is binding) |
 | Appendix B | `appendix_b_title`, `appendix_b_subtitle`, `privacy_short`, `privacy_controller_title`/`privacy_controller_text`, `privacy_purposes_title`/`privacy_purposes_items`, `privacy_recipients_title`/`privacy_recipients_text`, `privacy_retention_title`/`privacy_retention_col_data`/`privacy_retention_col_period`, `privacy_rights_title`/`privacy_rights_items` | New page; **binding** privacy notice (`Datenschutzerklärung – Bestandteil des Vertrags`): controller identity, purposes, recipient categories, a retention table zipped from `privacy_retention_categories` × `privacy_retention_periods` (4 rows, §7) and the data-subject rights incl. the EDÖB complaint route. Unlike Appendix A (explicitly non-binding), it has binding contractual effect. The controller address paragraph is written on **one source line**: `.clause-text` uses `white-space: pre-line`, so any source newline between the `{% if %}`/`{% endif %}` tag pairs would render as a line break (this once put the city's leading comma on its own line) |
 
 ### 6.1 Page machinery (footer only)

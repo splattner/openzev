@@ -82,7 +82,8 @@ Once energy is allocated, tariffs are applied per energy type:
 
 With a [fixed producer share](07-tariff-configuration.md#fixed-producer-share),
 the local price is the feed-in price, including add-ons if the tariff counts them,
-plus the producer’s share of the gap to the grid price. Buyers pay and producers
+plus the producer’s share of the gap to the grid price, limited by the tariff’s
+price cap if it has one. Buyers pay and producers
 receive the same price in each interval. Invoice lines show the average weighted by
 their own kWh, so two participants can see different averages.
 

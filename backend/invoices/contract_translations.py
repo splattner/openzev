@@ -11,6 +11,7 @@ a size where the logic stays readable.
 CONTRACT_TRANSLATIONS: dict[str, dict] = {
     "de": {
         "fixed_share_info": "Der lokale Preis wird für jedes Intervall mit dem vereinbarten Produzentenanteil berechnet. Bei umgekehrter Preisdifferenz oder einer Untergrenze von null kann er über dem Netzpreis liegen. Die Berechnung begrenzt ihn nicht. Massgebende Obergrenzen sind separat zu prüfen.",
+        "fixed_share_info_capped": "Der lokale Preis wird für jedes Intervall mit dem vereinbarten Produzentenanteil berechnet. Er beträgt höchstens {cap} % des Netzpreises im selben Intervall. Massgebende Obergrenzen sind separat zu prüfen.",
         "fixed_share_vat": {
             "inclusive": "Der Netzpreis enthält die anfallende Vorsteuer.",
             "registered": "Der Preis ist netto. Die MWST kommt auf der Rechnung hinzu.",
@@ -155,8 +156,8 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
             "Erweiterung um vZEV (Art. 17a–17c EnG)",
         ],
         "info_rights_title": "Rechte und Pflichten der Teilnehmer",
+        "grid_limit_right": "Der lokale Stromtarif darf den regulären Netztarif des Netzbetreibers nicht übersteigen.",
         "info_rights_items": [
-            "Der lokale Stromtarif darf den regulären Netztarif des Netzbetreibers nicht übersteigen.",
             "Austritt und Kündigung richten sich nach Ziffer 10 dieses Vertrags und nach zwingendem Recht, insbesondere "
             "Mietrecht, soweit anwendbar.",
             "Der vZEV-Verantwortliche erstellt die internen Stromabrechnungen und verwaltet den Zusammenschluss.",
@@ -262,9 +263,9 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
             "überprüft und bei Änderungen der Netzbetreiber-Preise angepasst; neue Tarife werden den "
             "Teilnehmern mindestens einen Monat im Voraus mitgeteilt."
         ),
+        "grid_limit_clause": "Der Tarif für lokale Energie darf den externen Standardtarif des Netzbetreibers für die gleiche Energiemenge nicht übersteigen.",
         "clause_tariff_cap": (
-            "Der Tarif für lokale Energie darf den externen Standardtarif des "
-            "Netzbetreibers für die gleiche Energiemenge nicht übersteigen. Für Mieter gelten die anwendbaren "
+            "Für Mieter gelten die anwendbaren "
             "miet- und energierechtlichen Preis- und Kostenregeln. Wird die gesetzliche vereinfachte Methode mit "
             "80 % angewendet, gilt dieser Prozentsatz für die gesetzlich definierte Kostenbasis; andernfalls "
             "sind die effektive Kostenrechnung und die anwendbare Obergrenze zu dokumentieren. Der ausgewiesene "
@@ -397,6 +398,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
     },
     "fr": {
         "fixed_share_info": "Le prix local est calculé pour chaque intervalle avec la part du producteur convenue. Un écart inversé ou un plancher à zéro peut le porter au-dessus du prix du réseau. Le calcul n’applique aucun plafond. Les limites applicables doivent être vérifiées séparément.",
+        "fixed_share_info_capped": "Le prix local est calculé pour chaque intervalle avec la part du producteur convenue. Il s’élève au plus à {cap} % du prix du réseau dans le même intervalle. Les limites applicables doivent être vérifiées séparément.",
         "fixed_share_vat": {
             "inclusive": "Le prix du réseau inclut la TVA en amont applicable.",
             "registered": "Le prix est hors TVA. La TVA est ajoutée sur la facture.",
@@ -533,8 +535,8 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
             "(acte modificateur unique) — Extension au vRCP (art. 17a–17c LEne)",
         ],
         "info_rights_title": "Droits et obligations des participants",
+        "grid_limit_right": "Le tarif local d'électricité ne doit pas dépasser le tarif réseau ordinaire du gestionnaire de réseau.",
         "info_rights_items": [
-            "Le tarif local d'électricité ne doit pas dépasser le tarif réseau ordinaire du gestionnaire de réseau.",
             "La sortie et la résiliation sont régies par le ch. 10 du présent contrat et par le droit impératif, "
             "notamment le droit du bail lorsqu'il est applicable.",
             "Le responsable du vRCP établit les factures d'électricité internes et administre le regroupement.",
@@ -635,9 +637,9 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
             "section. Le tarif indiqué s'applique exclusivement à l'énergie produite localement et attribuée au participant ; l'électricité du réseau, l'utilisation du réseau, les taxes, les coûts de mesure et les frais d'administration convenus sont facturés séparément selon les règles d'attribution. Il est examiné chaque année et adapté en cas de modification des prix du gestionnaire "
             "de réseau ; les nouveaux tarifs sont communiqués aux participants au moins un mois à l'avance."
         ),
+        "grid_limit_clause": "Le tarif de l'énergie locale ne doit pas dépasser le tarif externe standard du gestionnaire de réseau pour la même quantité d'énergie.",
         "clause_tariff_cap": (
-            "Le tarif de l'énergie locale ne doit pas dépasser le tarif externe standard "
-            "du gestionnaire de réseau pour la même quantité d'énergie. Pour les locataires, les règles "
+            "Pour les locataires, les règles "
             "applicables du droit du bail et du droit de l'énergie en matière de prix et de coûts doivent être "
             "respectées. Lorsque la méthode simplifiée légale avec 80 % est appliquée, ce pourcentage porte sur "
             "la base de coûts définie par la loi ; dans les autres cas, le calcul effectif des coûts et le "
@@ -772,6 +774,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
     },
     "it": {
         "fixed_share_info": "Il prezzo locale è calcolato per ogni intervallo con la quota del produttore concordata. Una differenza invertita o un limite minimo di zero può portarlo sopra il prezzo di rete. Il calcolo non applica alcun tetto. I limiti applicabili vanno verificati separatamente.",
+        "fixed_share_info_capped": "Il prezzo locale è calcolato per ogni intervallo con la quota del produttore concordata. È al massimo il {cap} % del prezzo di rete nello stesso intervallo. I limiti applicabili vanno verificati separatamente.",
         "fixed_share_vat": {
             "inclusive": "Il prezzo di rete include l’IVA a monte applicabile.",
             "registered": "Il prezzo è al netto dell’IVA, che viene aggiunta in fattura.",
@@ -907,8 +910,8 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
             "(atto modificatore unico) — Estensione al vRCP (art. 17a–17c LEne)",
         ],
         "info_rights_title": "Diritti e obblighi dei partecipanti",
+        "grid_limit_right": "La tariffa locale dell'elettricità non deve superare la tariffa di rete ordinaria del gestore di rete.",
         "info_rights_items": [
-            "La tariffa locale dell'elettricità non deve superare la tariffa di rete ordinaria del gestore di rete.",
             "L'uscita e la disdetta sono disciplinate dalla cifra 10 del presente contratto e dal diritto cogente, "
             "in particolare dal diritto locatizio ove applicabile.",
             "Il responsabile del vRCP emette le fatture elettriche interne e amministra il raggruppamento.",
@@ -1008,9 +1011,9 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
             "presente cifra. La tariffa indicata si applica esclusivamente all'energia prodotta localmente e attribuita al partecipante; elettricità di rete, utilizzo della rete, tasse, costi di misurazione e costi amministrativi convenuti sono fatturati separatamente secondo le regole di attribuzione. Viene verificata annualmente e adeguata in caso di modifiche dei prezzi del "
             "gestore di rete; le nuove tariffe sono comunicate ai partecipanti almeno un mese prima."
         ),
+        "grid_limit_clause": "La tariffa per l'energia locale non deve superare la tariffa esterna standard del gestore di rete per la stessa quantità di energia.",
         "clause_tariff_cap": (
-            "La tariffa per l'energia locale non deve superare la tariffa esterna standard del gestore "
-            "di rete per la stessa quantità di energia. Per gli inquilini devono essere rispettate le regole "
+            "Per gli inquilini devono essere rispettate le regole "
             "applicabili del diritto locatizio e del diritto dell'energia in materia di prezzi e costi. Se si "
             "applica il metodo semplificato previsto dalla legge con l'80 %, tale percentuale si riferisce alla "
             "base dei costi definita dalla legge; negli altri casi devono essere documentati il calcolo effettivo "
@@ -1146,6 +1149,7 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
     },
     "en": {
         "fixed_share_info": "The local price is calculated for each interval from the agreed producer share. A reversed price gap or a zero floor can put it above the grid price. The calculation applies no cap. Applicable limits must be checked separately.",
+        "fixed_share_info_capped": "The local price is calculated for each interval from the agreed producer share. It is at most {cap} % of the grid price in the same interval. Applicable limits must be checked separately.",
         "fixed_share_vat": {
             "inclusive": "The grid price includes applicable input VAT.",
             "registered": "The rate excludes VAT. VAT is added on the invoice.",
@@ -1280,8 +1284,8 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
             "Extension to vZEV (Art. 17a–17c EnG)",
         ],
         "info_rights_title": "Participant rights and obligations",
+        "grid_limit_right": "The local electricity tariff must not exceed the regular grid tariff of the grid operator.",
         "info_rights_items": [
-            "The local electricity tariff must not exceed the regular grid tariff of the grid operator.",
             "Termination and withdrawal are governed by section 10 of this agreement and by mandatory law, in "
             "particular tenancy law where applicable.",
             "The vZEV manager issues internal electricity invoices and administers the community.",
@@ -1362,9 +1366,9 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         "clause_tariff_adjustment_lead": "Notification and termination.",
         "clause_billing_lead": "Billing and default.",
 
+        "grid_limit_clause": "The local energy tariff must not exceed the grid operator's external standard tariff for the same amount of energy.",
         "clause_tariff_cap": (
-            "The local energy tariff must not exceed the grid operator's external standard tariff for the "
-            "same amount of energy. For tenants, applicable tenancy-law and energy-law pricing and cost rules "
+            "For tenants, applicable tenancy-law and energy-law pricing and cost rules "
             "must be observed. Where the statutory simplified method using 80% is applied, that percentage "
             "applies to the legally defined cost base; otherwise, the effective cost calculation and applicable "
             "cap must be documented. The stated tariff applies solely to locally produced electricity allocated "
@@ -1510,3 +1514,9 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         ),
     },
 }
+
+
+def promise_grid_limit(tr: dict) -> None:
+    """Open the cap clause and the participant rights with the promise to stay within the grid price."""
+    tr["clause_tariff_cap"] = f'{tr["grid_limit_clause"]} {tr["clause_tariff_cap"]}'
+    tr["info_rights_items"] = [tr["grid_limit_right"], *tr["info_rights_items"]]

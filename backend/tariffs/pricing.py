@@ -130,9 +130,14 @@ def fixed_share_inputs(
 
 
 def fixed_share_price(tariff: Tariff, grid: Decimal, feed_in: Decimal) -> Decimal:
-    """Keep the signed spread and apply the optional floor only after interpolation."""
+    """Keep the signed spread, then apply the optional floor and finally the optional cap."""
     price = feed_in + tariff.producer_share_percent / 100 * (grid - feed_in)
-    return max(Decimal(0), price) if tariff.local_zero_floor else price
+    if tariff.local_zero_floor:
+        price = max(Decimal(0), price)
+    if tariff.grid_price_cap_percent is not None:
+        # A percentage of a negative grid price is higher than the grid price itself.
+        price = min(price, grid, tariff.grid_price_cap_percent / 100 * grid)
+    return price
 
 
 class QuarterlyRmpMissing(ValueError):

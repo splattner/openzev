@@ -378,6 +378,10 @@ export type PatchedTariffUpdateRequest = {
     producer_share_percent?: string | null;
     include_feed_in_add_ons?: boolean;
     local_zero_floor?: boolean;
+    /**
+     * Highest local price in percent of the grid price. Null means no cap.
+     */
+    grid_price_cap_percent?: string | null;
     split_key?: SplitKeyEnum;
     valid_from?: string;
     valid_to?: string | null;
@@ -450,6 +454,10 @@ export type Tariff = {
     producer_share_percent: string | null;
     include_feed_in_add_ons: boolean;
     local_zero_floor: boolean;
+    /**
+     * Highest local price in percent of the grid price. Null means no cap.
+     */
+    grid_price_cap_percent: string | null;
     split_key: SplitKeyEnum;
     valid_from: string;
     valid_to: string | null;
@@ -603,6 +611,10 @@ export type TariffRequest = {
     producer_share_percent?: string | null;
     include_feed_in_add_ons?: boolean;
     local_zero_floor?: boolean;
+    /**
+     * Highest local price in percent of the grid price. Null means no cap.
+     */
+    grid_price_cap_percent?: string | null;
     split_key?: SplitKeyEnum;
     valid_from: string;
     valid_to?: string | null;
@@ -658,6 +670,10 @@ export type TariffUpdateRequest = {
     producer_share_percent?: string | null;
     include_feed_in_add_ons?: boolean;
     local_zero_floor?: boolean;
+    /**
+     * Highest local price in percent of the grid price. Null means no cap.
+     */
+    grid_price_cap_percent?: string | null;
     split_key?: SplitKeyEnum;
     valid_from: string;
     valid_to?: string | null;

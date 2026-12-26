@@ -6,13 +6,14 @@ from unittest.mock import patch
 import pytest
 from django.db import connection
 from django.test.utils import CaptureQueriesContext
+from django.utils.html import escape
 
 from accounts.models import VatRate
 from allocation.validity import period_window
 from feasibility.prefill import _internal_energy_price
 from inbox.issuing import summary_participant_ids
 from invoices.annual_statement import compute_savings
-from invoices.contract_pdf import _build_contract_context, _build_local_tariff_display
+from invoices.contract_pdf import _build_contract_context, _build_local_tariff_display, _render_contract_html
 from invoices.contract_translations import CONTRACT_TRANSLATIONS
 from invoices.engine import generate_invoice
 from invoices.financial_summary import generate_financial_summary_pdf
@@ -54,6 +55,20 @@ def test_display_requires_a_complete_day_and_floors_each_slot(zev):
     row = _build_local_tariff_display(zev, CONTRACT_TRANSLATIONS["en"], "dd.MM.yyyy", JAN)[0]
     assert "minimum 0" in row["rate_description"] and row["rate_rp"] == "10.000"
     assert "Producer share" in str(_build_template_context(zev, JAN, "valid"))
+
+
+def test_displays_cap_each_slot_before_averaging(zev):
+    source = make_source(tariff_type=EnergyType.FEED_IN)
+    dynamic_tariff(zev, source, energy_type=EnergyType.FEED_IN)
+    factories.flat_tariff(zev, energy_type=EnergyType.GRID, price=".1")
+    fixed(zev, grid_price_cap_percent=Decimal("100"))
+    start, _ = period_window(JAN, JAN)
+    store(source, start, "-.3", minutes=720)
+    store(source, start + timedelta(hours=12), ".3", minutes=720)
+    # -0.1 and 0.2 capped to 0.1. Capping the mean of 0.05 would change nothing.
+    assert _internal_energy_price(zev, JAN) == 0
+    chart = build_progression(zev, zev.tariffs.prefetch_related("periods"), "local", date_from=JAN, date_to=JAN)
+    assert Decimal(chart["intervals"][0]["slots"][0]["net"]) == 0
 
 
 @pytest.mark.parametrize("floor", [False, True])
@@ -150,6 +165,34 @@ def test_inclusive_contract_and_overview_state_the_vat_basis(zev, language):
     assert context["tr"]["info_tariff_text"] == terms["fixed_share_info"]
     overview = _build_template_context(zev, JAN, "valid")
     assert overview["vat_note"] == overview["tr"]["fixed_share_vat"]
+
+
+@pytest.mark.parametrize("language,promise,precedence", [
+    ("en", "must not exceed", "takes precedence"), ("de", "nicht übersteigen", "geht vor"),
+    ("fr", "ne doit pas dépasser", "prioritaire"), ("it", "non deve superare", "prevale"),
+])
+def test_only_an_uncapped_contract_drops_the_grid_limit(zev, language, promise, precedence):
+    zev.invoice_language = language
+    zev.save()
+    inputs(zev)
+    local = fixed(zev)
+    person = factories.ParticipantFactory(zev=zev)
+    terms = CONTRACT_TRANSLATIONS[language]
+    promises = [escape(terms["grid_limit_clause"]), escape(terms["grid_limit_right"])]
+    others = [escape(text) for text in (terms["clause_tariff_cap"], *terms["info_rights_items"])]
+    uncapped = _render_contract_html(person, as_of=JAN)
+    assert promise not in uncapped
+    assert all(text in uncapped for text in others)
+    local.grid_price_cap_percent = Decimal("80")
+    local.local_zero_floor = True
+    local.save()
+    capped = _render_contract_html(person, as_of=JAN)
+    assert all(text in capped for text in [*promises, *others])
+    assert escape(terms["fixed_share_info_capped"].format(cap="80.00")) in capped
+    assert f"({precedence})" in capped
+    local.delete()
+    factories.flat_tariff(zev)
+    assert all(text in _render_contract_html(person, as_of=JAN) for text in promises)
 
 
 def test_one_source_read_for_multiple_versions_and_inclusive_month_change(zev):

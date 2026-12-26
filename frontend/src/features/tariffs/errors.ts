@@ -119,6 +119,7 @@ const fieldKeys: Record<string, string> = {
   feed_in_pricing_mode: 'pages.tariffs.form.feedInPricingMode', rmp_source: 'pages.tariffs.form.rmpSource',
   include_feed_in_add_ons: 'pages.tariffs.form.includeAddOns',
   producer_share_percent: 'pages.tariffs.form.producerShare', local_zero_floor: 'pages.tariffs.form.localFloor',
+  grid_price_cap_percent: 'pages.tariffs.form.priceCap',
   feed_in_role: 'pages.tariffs.form.feedInRole',
   feed_in_settlement_confirmed: 'pages.tariffs.form.settlementConfirmation',
   price_chf_per_kwh: 'pages.tariffs.form.pricePerKwh', percentage: 'pages.tariffs.form.percentage',

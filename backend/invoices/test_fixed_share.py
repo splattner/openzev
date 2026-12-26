@@ -82,6 +82,36 @@ def test_signed_interpolation(grid, feed, share, floor, expected):
     assert fixed_share_price(tariff, Decimal(grid), Decimal(feed)) == Decimal(expected)
 
 
+@pytest.mark.parametrize("grid,feed,floor,cap,expected", [
+    (".20", ".30", False, "100", ".20"), (".20", ".30", False, "80", ".16"),
+    (".276", ".080", False, "80", ".178"),
+    # 80% of a negative grid price would be above the grid price, and the cap overrides the floor.
+    ("-.10", ".05", False, "80", "-.10"), ("-.10", ".05", True, "80", "-.10"), ("-.10", "-.30", False, "80", "-.20"),
+])
+def test_cap_comes_last_and_never_exceeds_the_grid_price(grid, feed, floor, cap, expected):
+    tariff = Tariff(
+        producer_share_percent=Decimal("50"), local_zero_floor=floor, grid_price_cap_percent=Decimal(cap),
+    )
+    assert fixed_share_price(tariff, Decimal(grid), Decimal(feed)) == Decimal(expected)
+
+
+def test_buyers_and_producers_share_the_capped_price(zev):
+    clear_vat_rates()
+    VatRate.objects.create(valid_from=JAN, rate=Decimal(".081"))
+    zev.vat_mode = VatMode.INCLUSIVE
+    zev.save()
+    factories.flat_tariff(zev, energy_type=EnergyType.GRID, price=".20")
+    factories.flat_tariff(zev, energy_type=EnergyType.FEED_IN, price=".30")
+    fixed(zev, grid_price_cap_percent=Decimal("80"))
+    charged, credited = [generate_invoice(p, JAN, END) for p in trade(zev)]
+    # The cap uses the same grid price as the formula, including input VAT.
+    assert [i.items.get(item_type="local_energy").unit_price_chf for i in (charged, credited)] == [
+        Decimal(".17296"), Decimal("-.17296"),
+    ]
+    assert "80.00%" in charged.items.get(item_type="local_energy").description
+    assert slot(zev) == Decimal(".17296")
+
+
 @pytest.mark.parametrize("mode", [AllocationMode.PERSONAL, AllocationMode.COMMUNITY])
 def test_shared_kwh_use_same_price_and_preserve_opportunity_cost(zev, mode):
     inputs(zev)

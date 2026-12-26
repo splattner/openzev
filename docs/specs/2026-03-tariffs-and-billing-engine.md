@@ -64,6 +64,7 @@ re-implement the engine from scratch.
 | `producer_share_percent` | nullable decimal(5,2) | Required for `fixed_share` only, 0–100 |
 | `include_feed_in_add_ons` | Boolean | Defaults to false. Include all active feed-in add-ons in the local reference only for `fixed_share` |
 | `local_zero_floor` | Boolean | Defaults to false, true allowed for `fixed_share` only |
+| `grid_price_cap_percent` | nullable decimal(5,2) | Highest local price in percent of the grid price, 0.01–100. Null for no cap, and always null outside `fixed_share` |
 | `fixed_price_chf` | `Decimal(10,2)` (nullable) | Unit price for fixed-fee modes; may be negative for credits |
 | `valid_from` | `DateField` | First day this tariff is active (inclusive) |
 | `valid_to` | `DateField` (nullable) | Last day this tariff is active (inclusive); `NULL` = open-ended |
@@ -622,7 +623,7 @@ exists only for these lines: `Tariff.clean` rejects it for a tariff.
 | Mode | Quantity source | Unit price source | Unit |
 |---|---|---|---|
 | `energy` | kWh from timestamp allocation | `TariffPeriod.price_chf_per_kwh` (HT/NT aware) | `kWh` |
-| `fixed_share` | Local kWh from timestamp allocation | Feed-in + producer share × (grid − feed-in), optional zero floor last | `kWh` |
+| `fixed_share` | Local kWh from timestamp allocation | Feed-in + producer share × (grid − feed-in), then the optional zero floor and price cap | `kWh` |
 | `percentage_of_energy` | kWh from timestamp allocation | `sum(grid ENERGY tariff prices at ts) × (TariffPeriod.percentage / 100)` (band resolved per timestamp, HT/NT aware like `energy`) | `kWh` |
 | `monthly_fee` | Months with a billed day of membership (§4.6.1) | `fixed_price_chf` | `month` |
 | `yearly_fee` | Months with a billed day of membership (§4.6.1) | `fixed_price_chf / 12` | `month` |
@@ -1990,10 +1991,10 @@ The description renders as: `"Surcharge 50% (50% von CHF 0.32/kWh)"` (German).
 
 ## 13. Test plan
 
-### Fixed share (25 billing and display tests with 44 cases, 6 tariff API tests with 22 cases)
+### Fixed share (29 billing and display tests with 56 cases, 6 tariff API tests with 25 cases)
 
 `invoices/test_fixed_share.py` covers the formula, VAT, add-ons, missing and
-ambiguous inputs, version and clock changes, replay, corrections and the price feed.
+ambiguous inputs, the price cap, version and clock changes, replay, corrections and the price feed.
 `invoices/test_fixed_share_displays.py` covers daily means, documents, charts,
 savings and the tax overview. `tariffs/test_fixed_share_api.py` covers field rules,
 scope, versioning and the overlap checks.

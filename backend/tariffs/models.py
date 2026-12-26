@@ -206,6 +206,11 @@ class Tariff(models.Model):
     )
     include_feed_in_add_ons = models.BooleanField(default=False)
     local_zero_floor = models.BooleanField(default=False)
+    grid_price_cap_percent = models.DecimalField(
+        max_digits=5, decimal_places=2, null=True, blank=True,
+        validators=[MinValueValidator(Decimal("0.01")), MaxValueValidator(100)],
+        help_text="Highest local price in percent of the grid price. Null means no cap.",
+    )
     split_key = models.CharField(max_length=10, choices=SplitKey.choices, default=SplitKey.EQUAL)
     valid_from = models.DateField()
     valid_to = models.DateField(null=True, blank=True)
@@ -280,9 +285,13 @@ class Tariff(models.Model):
                 errors["producer_share_percent"] = model_error("Enter the producer share.", "producer_share_required")
             if self.fixed_price_chf is not None:
                 errors["fixed_price_chf"] = model_error("Remove the fixed price.", "fixed_share_price")
-        elif self.producer_share_percent is not None or self.include_feed_in_add_ons or self.local_zero_floor:
+        elif (
+            self.producer_share_percent is not None or self.include_feed_in_add_ons or self.local_zero_floor
+            or self.grid_price_cap_percent is not None
+        ):
             errors["billing_mode"] = model_error(
-                "The producer share, feed-in supplement option and zero floor require fixed share pricing.", "fixed_share_only",
+                "The producer share, feed-in supplement option, zero floor and price cap require fixed share pricing.",
+                "fixed_share_only",
             )
 
         if self.category == TariffCategory.OTHER:

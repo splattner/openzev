@@ -160,8 +160,9 @@ export function TariffForm({
 
   // Native required/min checks run before the resolver. Show the same inline
   // translations for both paths, including when the browser language differs.
-  function inlineValidation(name: 'producer_share_percent' | 'dynamic_source' | 'rmp_source' | 'minimum_price_chf_per_kwh') {
-    if (name !== 'producer_share_percent' && !isPremium) return {}
+  function inlineValidation(name: 'producer_share_percent' | 'grid_price_cap_percent' | 'dynamic_source' | 'rmp_source' | 'minimum_price_chf_per_kwh') {
+    const isShareField = name === 'producer_share_percent' || name === 'grid_price_cap_percent'
+    if (!isShareField && !isPremium) return {}
     return {
       onInvalid(event: FormEvent) {
         event.preventDefault()
@@ -245,6 +246,7 @@ export function TariffForm({
       if (!dirtyFields.producer_share_percent) delete payload.producer_share_percent
       if (!dirtyFields.include_feed_in_add_ons) delete payload.include_feed_in_add_ons
       if (!dirtyFields.local_zero_floor) delete payload.local_zero_floor
+      if (!dirtyFields.grid_price_cap_percent) delete payload.grid_price_cap_percent
     }
     onSubmit(payload)
   }
@@ -393,7 +395,9 @@ export function TariffForm({
             share={{ ...form.register('producer_share_percent'), ...inlineValidation('producer_share_percent') }}
             addOns={form.register('include_feed_in_add_ons')}
             floor={form.register('local_zero_floor')}
-            invalid={Boolean(errors.producer_share_percent)} />
+            cap={{ ...form.register('grid_price_cap_percent'), ...inlineValidation('grid_price_cap_percent') }}
+            invalid={Boolean(errors.producer_share_percent)}
+            capInvalid={Boolean(errors.grid_price_cap_percent)} />
         ) : billingMode === 'percentage_of_energy' ? (
           // Editing a version already has bands to manage in the drawer, so
           // the field is create-only (§5.7) — it just seeds the first one.

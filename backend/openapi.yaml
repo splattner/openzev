@@ -2110,6 +2110,14 @@ components:
           type: boolean
         local_zero_floor:
           type: boolean
+        grid_price_cap_percent:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          description: Highest local price in percent of the grid price. Null means
+            no cap.
         split_key:
           $ref: '#/components/schemas/SplitKeyEnum'
         valid_from:
@@ -2270,6 +2278,14 @@ components:
           type: boolean
         local_zero_floor:
           type: boolean
+        grid_price_cap_percent:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          description: Highest local price in percent of the grid price. Null means
+            no cap.
         split_key:
           $ref: '#/components/schemas/SplitKeyEnum'
         valid_from:
@@ -2347,6 +2363,7 @@ components:
       - producer_share_percent
       - include_feed_in_add_ons
       - local_zero_floor
+      - grid_price_cap_percent
       - split_key
       - valid_from
       - valid_to
@@ -2586,6 +2603,14 @@ components:
           type: boolean
         local_zero_floor:
           type: boolean
+        grid_price_cap_percent:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          description: Highest local price in percent of the grid price. Null means
+            no cap.
         split_key:
           $ref: '#/components/schemas/SplitKeyEnum'
         valid_from:
@@ -2712,6 +2737,14 @@ components:
           type: boolean
         local_zero_floor:
           type: boolean
+        grid_price_cap_percent:
+          type:
+          - string
+          - 'null'
+          format: decimal
+          pattern: ^-?\d{0,3}(?:\.\d{0,2})?$
+          description: Highest local price in percent of the grid price. Null means
+            no cap.
         split_key:
           $ref: '#/components/schemas/SplitKeyEnum'
         valid_from:
