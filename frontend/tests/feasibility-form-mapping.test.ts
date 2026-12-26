@@ -4,8 +4,8 @@ import {
   convertedInternalPriceForMode,
   defaultFeasibilityFormValues,
   feasibilityFormSchema,
-  hasNegativePrice,
   mapFormValuesToPayload,
+  priceRangeError,
   resolveAnnualProductionKwh,
   resolveInternalEnergyPriceChf,
   resolveParticipantTotals,
@@ -209,10 +209,10 @@ describe('feasibility form mapping', () => {
       const values = applyPrefillToFormValues(
         { ...prefill, internal_energy_price_chf_per_kwh: '-0.10000' }, defaultFeasibilityFormValues,
       )
-      expect(hasNegativePrice(values)).toBe(true)
+      expect(priceRangeError(values)).toBe('negativePrice')
       expect(feasibilityFormSchema.safeParse(values).success).toBe(false)
       const zero = { ...values, internal_energy_price_chf_per_kwh: '0.00000' }
-      expect(hasNegativePrice(zero)).toBe(false)
+      expect(priceRangeError(zero)).toBeNull()
       expect(feasibilityFormSchema.safeParse(zero).success).toBe(true)
       expect(mapFormValuesToPayload(zero).internal_energy_price_chf_per_kwh).toBe('0.00000')
     })
@@ -234,12 +234,44 @@ describe('feasibility form mapping', () => {
       expect(result.feed_in_price_chf_per_kwh).toBe(defaultFeasibilityFormValues.feed_in_price_chf_per_kwh)
     })
 
-    it('resets internal energy price mode to absolute so the prefilled CHF value is used as-is', () => {
-      const result = applyPrefillToFormValues(prefill, {
+    it.each([
+      [null, '0.16000'],
+      ['0.40000', '0.20000'],
+    ])('keeps the active percentage with retail %s', (retail, expected) => {
+      const result = applyPrefillToFormValues(
+        { ...prefill, retail_price_chf_per_kwh: retail, internal_energy_price_chf_per_kwh: null },
+        {
+          ...defaultFeasibilityFormValues,
+          internal_energy_price_mode: 'percentage_of_retail',
+          internal_energy_price_pct_of_retail: '50',
+        },
+      )
+      expect(result.internal_energy_price_mode).toBe('percentage_of_retail')
+      expect(mapFormValuesToPayload(result).internal_energy_price_chf_per_kwh).toBe(expected)
+    })
+
+    it('blocks a retained percentage that puts the internal price over the API limit', () => {
+      const result = applyPrefillToFormValues(
+        { ...prefill, retail_price_chf_per_kwh: '900.00000', internal_energy_price_chf_per_kwh: null },
+        {
+          ...defaultFeasibilityFormValues,
+          internal_energy_price_mode: 'percentage_of_retail',
+          internal_energy_price_pct_of_retail: '125',
+        },
+      )
+      expect(priceRangeError(result)).toBe('priceTooHigh')
+      expect(feasibilityFormSchema.safeParse(result).success).toBe(false)
+      const corrected = { ...result, internal_energy_price_pct_of_retail: '100' }
+      expect(feasibilityFormSchema.safeParse(corrected).success).toBe(true)
+    })
+
+    it.each(['0.18000', '0.00000'])('uses a supplied internal price of %s as an absolute amount', (price) => {
+      const result = applyPrefillToFormValues({ ...prefill, internal_energy_price_chf_per_kwh: price }, {
         ...defaultFeasibilityFormValues,
         internal_energy_price_mode: 'percentage_of_retail',
       })
       expect(result.internal_energy_price_mode).toBe('absolute')
+      expect(mapFormValuesToPayload(result).internal_energy_price_chf_per_kwh).toBe(price)
     })
 
     it('applies the measured self-consumption rate as a percentage', () => {

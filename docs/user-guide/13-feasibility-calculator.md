@@ -58,19 +58,22 @@ The internal energy price can be entered as **CHF/kWh** or as a **% of retail** 
 
 ## Prefill from a real ZEV
 
-Select a ZEV you can view under **Prefill from a real ZEV** and click **Load**. Check these estimates before relying on the results.
+Select a ZEV you can view under **Prefill from a real ZEV** and click **Load**.
 
 - **Participants** — one row per active member, with production and consumption extrapolated from whatever metering history exists. Members with no readings yet are flagged and get a rough default.
 - **Self-consumption rate** — the calculator confirms the rate when it can derive it from readings.
-- **Tariffs** — from the ZEV's currently active tariffs: retail as the full all-in price (energy + grid fees + levies, including percentage-based levies), the feed-in tariff, and the internal price (including local prices configured as a percentage of the grid price).
+- **Tariffs** — retail includes grid fees and levies. Local and feed-in estimates include energy prices based on a percentage of the grid price.
 
-For fixed-share pricing, the internal price is today’s time average when
-the full day is available. Check the date and price before using it as an
-annual estimate. If a price is negative, the calculator hides the previous
-results. Enter a non-negative planning value to continue. This does not
-change your tariff or invoices.
+Dynamic tariffs use the tariff overview’s time-weighted average of priced
+intervals. Fixed-share pricing uses today’s average only if the full day
+is priced. Check whether these prices suit your annual estimate.
 
-Anything it cannot determine keeps the calculator's own default, so you can fill it in yourself.
+If a price is unavailable, the calculator keeps your current setting.
+An internal price set as a percentage follows the updated retail price.
+A price of zero counts as an available price.
+
+For negative prices or prices of 1,000 CHF/kWh or more, the calculator
+hides results until you adjust the planning value or percentage.
 
 ## Reading the results
 

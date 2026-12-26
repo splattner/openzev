@@ -2193,6 +2193,7 @@ export const it = {
                 internalEnergyPriceModePercentage: '% del prezzo di rete',
                 internalEnergyPriceComputed: '= {{value}}/kWh',
                 negativePrice: 'Il calcolatore non supporta prezzi negativi. Per vedere i risultati inserire stime pari o superiori a zero.',
+                priceTooHigh: 'Ridurre il prezzo o la percentuale in modo che ogni prezzo sia inferiore a 1000 CHF/kWh.',
                 internalEnergyPriceHint: 'Quanto i consumatori pagano al produttore per l’energia locale all’interno del CEL.',
                 costsTitle: 'Costi & ipotesi',
                 annualOpex: 'Costi operativi annui (CHF)',

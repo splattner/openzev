@@ -1398,9 +1398,9 @@ the net sum. Consequences (`TariffResolver.rates` chooses the base with
   `inclusive` ZEVs with a percentage tariff bill about `rate` higher local prices
   for periods generated after this change; already issued invoices store their
   values and stay as they are. The feasibility prefill follows the same base
-  (`retail_price_chf_per_kwh` and the percentage-resolved
-  `internal_energy_price_chf_per_kwh` are grossed for an `inclusive` ZEV, at the
-  rate active today). The tariff overview and contract PDF still print the net
+  for retail and percentage-based local and feed-in estimates. For an
+  `inclusive` ZEV, it includes input VAT on eligible grid components at
+  today's rate. The tariff overview and contract PDF still print the net
   grid price as the representative base.
 
 **Installed defaults:** migration `accounts/0015_seed_vat_rates` installs the

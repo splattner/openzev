@@ -2193,6 +2193,7 @@ export const fr = {
                 internalEnergyPriceModePercentage: '% du prix du réseau',
                 internalEnergyPriceComputed: '= {{value}}/kWh',
                 negativePrice: 'Ce calculateur ne prend pas en charge les prix négatifs. Saisissez des estimations positives ou nulles pour afficher les résultats.',
+                priceTooHigh: 'Réduisez le prix ou le pourcentage pour que chaque prix reste inférieur à 1 000 CHF/kWh.',
                 internalEnergyPriceHint: 'Ce que les consommateurs paient au producteur pour l’énergie locale au sein du RCP.',
                 costsTitle: 'Coûts & hypothèses',
                 annualOpex: 'Coûts d’exploitation annuels (CHF)',

@@ -6,13 +6,13 @@
 - Type: Refactor
 - Created: 2026-10-28
 - Related ADR: [0013](../adr/0013-shared-allocation-service.md)
-- Impacted areas: backend, docs
+- Impacted areas: backend, frontend, docs
 
 ## Outcome and scope
 
-`feasibility/prefill.py` batches participant energy reads and aggregates the
-physical local pool in SQL. Calculator math, tariff estimates, models and API
-contracts are unchanged. No response cache or background job is added.
+`feasibility/prefill.py` batches participant energy reads, aggregates the
+physical local pool in SQL and estimates prices from active tariffs.
+The calculator math, models and response shape are unchanged.
 
 ## API and access
 
@@ -26,11 +26,30 @@ The response contains `participants[]` (`name`, `annual_production_kwh`,
 `internal_energy_price_chf_per_kwh`. Energy is serialized to four decimal
 places, rate to four, and prices to five; rate and prices can be null.
 
-For a ZEV on `vat_mode = inclusive`, `retail_price_chf_per_kwh` and the grid base a
-percentage-of-energy `internal_energy_price_chf_per_kwh` is taken of are grossed:
-each flat grid tariff that bears input VAT (`tariffs.pricing.bears_input_vat`) is
-multiplied by `1 + rate`, the `VatRate` active today, as the invoice engine does
-(#1173). Other VAT modes use the net prices.
+## Tariff estimates
+
+Use active tariffs. For energy billed per kWh, take the first static band in
+model order or the [dynamic display average](2026-09-dynamic-tariffs.md#94-printed-documents-tariff-overview-pdf-participation-contract)
+as of today. Partial coverage uses the duration-weighted mean of priced
+intervals. An unavailable dynamic component makes its whole sum null.
+Skip empty static tariffs unless a feed-in add-on would mask an unpriced base.
+Return null for an empty sum.
+
+- **Grid base** includes energy, fees and levies across all grid categories.
+  For `vat_mode = inclusive`, apply `with_input_vat` per eligible tariff at
+  today's rate (#1173). Other modes use net prices.
+- **Retail** adds grid percentages to that base.
+- **Local and feed-in** each sum only the energy category, including
+  percentages of the same grid base. Feed-in includes applicable add-ons.
+  A positive band requires a known base even if its annual mean rounds to
+  zero. An all-zero schedule needs no grid price.
+
+Use `average_percentage` per tariff and round each final price to five
+places. Keep the grid base unrounded until all percentages are applied.
+Prices outside ±999.99999 CHF/kWh serialize as null. For null, keep the
+current input. A retained percentage follows the updated retail price.
+A supplied internal price, including zero, selects CHF/kWh. If a price
+rounds to 1000 CHF/kWh or more, hide results and prompt for a lower value.
 
 For an active [fixed share](2026-12-fixed-share-local.md), use today’s
 duration-weighted local energy mean including both inputs, rounded to
@@ -79,3 +98,7 @@ Run the feasibility suite on SQLite and PostgreSQL. Correctness coverage in
 - `test_rejects_negative_timestamp_totals_even_when_period_total_is_positive` (both directions)
 - `test_preserves_decimal_half_even_rounding` (fractional readings, multiple meters/timestamps)
 - `test_ignores_other_zevs_and_includes_unassigned_pool_readings`
+
+Verify mixed tariffs, per-tariff VAT, partial and missing prices, feed-in
+floors and add-ons, zero rates and complete-day fixed shares. Check price
+limits at the endpoint and retained percentages in the form.

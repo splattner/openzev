@@ -49,9 +49,15 @@ function activePriceField(mode: InternalEnergyPriceMode) {
   return mode === 'absolute' ? 'internal_energy_price_chf_per_kwh' : 'internal_energy_price_pct_of_retail'
 }
 
-export function hasNegativePrice(values: FeasibilityFormValues): boolean {
-  return [values.retail_price_chf_per_kwh, values.feed_in_price_chf_per_kwh, values[activePriceField(values.internal_energy_price_mode)]]
-    .some(value => Number(value) < 0)
+export function priceRangeError(values: FeasibilityFormValues): 'negativePrice' | 'priceTooHigh' | null {
+  const retail = Number(values.retail_price_chf_per_kwh)
+  const feedIn = Number(values.feed_in_price_chf_per_kwh)
+  if (retail < 0 || feedIn < 0 || Number(values[activePriceField(values.internal_energy_price_mode)]) < 0) {
+    return 'negativePrice'
+  }
+  // A retained percentage can put the derived price over the API limit after rounding.
+  const internal = Number(toFixedString(resolveInternalEnergyPriceChf(values), 5))
+  return Math.max(retail, feedIn, internal) > 999.99999 ? 'priceTooHigh' : null
 }
 
 function isPercentage(value: string): boolean {
@@ -88,6 +94,7 @@ export const feasibilityFormSchema = z.object({
   }),
   discount_rate_pct: z.string().refine(isPercentage),
 }).refine(values => isNonNegativeNumber(values[activePriceField(values.internal_energy_price_mode)]))
+  .refine(values => !priceRangeError(values))
 
 // Illustrative starting values plus Swiss planning-stage defaults mirroring
 // backend/feasibility/defaults.py. Kept in sync manually — these only seed
@@ -233,7 +240,8 @@ export function applyPrefillToFormValues(
     self_consumption_rate_pct: selfConsumptionPct,
     retail_price_chf_per_kwh: prefill.retail_price_chf_per_kwh ?? current.retail_price_chf_per_kwh,
     feed_in_price_chf_per_kwh: prefill.feed_in_price_chf_per_kwh ?? current.feed_in_price_chf_per_kwh,
-    internal_energy_price_mode: 'absolute',
+    internal_energy_price_mode:
+      prefill.internal_energy_price_chf_per_kwh === null ? current.internal_energy_price_mode : 'absolute',
     internal_energy_price_chf_per_kwh:
       prefill.internal_energy_price_chf_per_kwh ?? current.internal_energy_price_chf_per_kwh,
   }
