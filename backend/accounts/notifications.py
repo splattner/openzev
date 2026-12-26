@@ -174,6 +174,83 @@ _ADVICE_IT = {
     ADMIN: "Se non si aspettava questa modifica, contatti il suo amministratore.",
 }
 
+_EVENTS_FR = {
+    "api_key_created": (
+        "Création d’une clé API pour votre compte openZEV",
+        "La clé API « {detail} » permet d’accéder à votre compte. Sous Compte → Jetons et clés, "
+        "révoquez les clés que vous ne reconnaissez pas. Un changement de mot de passe ne les révoque pas.",
+    ),
+    "login_linked": (
+        "Ajout d’un moyen de connexion à votre compte openZEV",
+        "Vous pouvez désormais vous connecter avec « {detail} ». Sous Compte → Sécurité, "
+        "dissociez les fournisseurs que vous ne reconnaissez pas.",
+    ),
+    "login_unlinked": (
+        "Suppression d’un moyen de connexion à votre compte openZEV",
+        "Le fournisseur de connexion « {detail} » a été dissocié de votre compte.",
+    ),
+    "recovery_code_used": (
+        "Connexion à votre compte openZEV avec un code de récupération",
+        "Nombre de codes de récupération restants : {detail}.",
+    ),
+    "passkey_added": (
+        "Ajout d’une clé d’accès à votre compte openZEV",
+        "La clé d’accès «\u00a0{detail}\u00a0» a été ajoutée à votre compte.",
+    ),
+    "passkey_removed": (
+        "Suppression d’une clé d’accès de votre compte openZEV",
+        "La clé d’accès «\u00a0{detail}\u00a0» a été supprimée de votre compte.",
+    ),
+    "totp_enabled": (
+        "Application d’authentification associée à votre compte openZEV",
+        "Une application d’authentification a été configurée pour la deuxième étape de la connexion.",
+    ),
+    "totp_removed": (
+        "Application d’authentification dissociée de votre compte openZEV",
+        "L’application d’authentification a été dissociée de votre compte.",
+    ),
+    "recovery_codes_regenerated": (
+        "Nouveaux codes de récupération pour votre compte openZEV",
+        "De nouveaux codes de récupération ont été générés. Les anciens codes ne sont plus valables.",
+    ),
+    "password_changed": (
+        "Votre mot de passe openZEV a été modifié",
+        "Le mot de passe de votre compte a été modifié. Vos sessions ont été fermées sur vos autres appareils.",
+    ),
+    "password_reset": (
+        "Votre mot de passe openZEV a été réinitialisé",
+        "Le mot de passe de votre compte a été réinitialisé à l’aide d’un lien envoyé par e-mail. "
+        "Vos sessions ont été fermées sur tous vos appareils. L’authentification à deux facteurs reste inchangée.",
+    ),
+    "mfa_reset_by_admin": (
+        "Réinitialisation de l’authentification à deux facteurs de votre compte openZEV",
+        "Un administrateur a réinitialisé l’authentification à deux facteurs de votre compte. "
+        "Toutes les clés d’accès et tous les codes de récupération ont été supprimés, "
+        "l’application d’authentification a été dissociée et toutes vos sessions ont été fermées. "
+        "Vous pouvez vous connecter avec votre mot de passe et reconfigurer l’authentification à deux facteurs.",
+    ),
+    "sessions_revoked_by_admin": (
+        "Fermeture de toutes vos sessions openZEV",
+        "Un administrateur a fermé toutes vos sessions, quel que soit le navigateur ou l’appareil utilisé. "
+        "Reconnectez-vous pour continuer.",
+    ),
+}
+
+_ADVICE_FR = {
+    RECOVERY: (
+        "Si vous n’êtes pas à l’origine de cette connexion, déconnectez les autres appareils, "
+        "modifiez votre mot de passe si vous en avez un et contactez votre administrateur. "
+        "Dans ce cas ou s’il vous reste peu de codes, générez de nouveaux codes sous Compte → Sécurité "
+        "et conservez la nouvelle liste en lieu sûr."
+    ),
+    SELF: (
+        "Si vous êtes à l’origine de cette modification, vous n’avez rien à faire. Sinon, connectez-vous, "
+        "changez votre mot de passe, vérifiez vos clés d’accès et votre application d’authentification "
+        "sous Compte → Sécurité et contactez votre administrateur."
+    ),
+    ADMIN: "Si vous ne vous attendiez pas à cette intervention, contactez votre administrateur.",
+}
+
 _ADVICE = {
     SELF: (
         "If this was you, no action is needed. If it was not, sign in and change your "
@@ -199,6 +276,15 @@ def compose(user, event: str, *, detail: str = "", when: str | None = None, ip: 
         advice = _ADVICE_IT[audience]
         explanation = "Riceve questo avviso per proteggere il suo account. Non può disattivarlo."
         closing = "Cordiali saluti"
+    elif language == "fr":
+        subject, what = _EVENTS_FR[event]
+        greeting, time_label, origin_label = "Bonjour", "Date et heure\u00a0", "Adresse IP\u00a0"
+        advice = _ADVICE_FR[audience]
+        explanation = (
+            "Vous recevez cet avis à chaque modification de la sécurité de votre compte. "
+            "Vous ne pouvez pas désactiver ces avis."
+        )
+        closing = "Cordialement,"
     else:
         greeting, time_label, origin_label = "Hello", "When", "From"
         advice = _ADVICE[audience]

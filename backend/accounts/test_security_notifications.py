@@ -60,6 +60,26 @@ class ComposeTests(TestCase):
             if event.startswith(("passkey_", "login_")) or event == "api_key_created":
                 self.assertIn("«Laptop»", body)
 
+    def test_french_notices_preserve_details_and_distinguish_admin_actions(self):
+        for event, (_, _, audience) in notifications.EVENTS.items():
+            subject, body = notifications.compose(
+                self.user, event, detail="3" if audience == notifications.RECOVERY else "Portable",
+                language="fr", ip="203.0.113.7",
+            )
+            self.assertIn("openZEV", subject)
+            self.assertTrue(body.startswith("Bonjour Ada,"))
+            if audience == notifications.ADMIN:
+                self.assertNotIn("203.0.113.7", body)
+            else:
+                self.assertIn("Adresse IP : 203.0.113.7", body)
+            self.assertIn("désactiver ces avis", body)
+            self.assertEqual("changez votre mot de passe" in body, audience == notifications.SELF)
+            if event.startswith(("passkey_", "login_")) or event == "api_key_created":
+                self.assertIn("« Portable »", body.replace("\u00a0", " "))
+            if audience == notifications.RECOVERY:
+                self.assertIn("générez de nouveaux codes", body)
+                self.assertIn("restants\u00a0: 3", body)
+
     def test_names_the_passkey_and_the_person(self):
         subject, body = notifications.compose(self.user, "passkey_added", detail="MacBook Touch ID")
         self.assertIn("passkey", subject.lower())
@@ -250,6 +270,16 @@ class NotificationHookTests(TestCase):
             )
         self.assertEqual(response.status_code, 200)
         self.assertEqual(_subjects(), ["Your openZEV password was changed"])
+
+    def test_password_change_delivers_a_notice_in_the_request_language(self):
+        with self.captureOnCommitCallbacks(execute=True):
+            response = self.client.post(
+                CHANGE_PASSWORD, {"old_password": "pass1234", "new_password": "Uniquely-Long-9164!"},
+                format="json", HTTP_ACCEPT_LANGUAGE="fr-CH",
+            )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(_subjects(), ["Votre mot de passe openZEV a été modifié"])
+        self.assertIn("vos autres appareils", mail.outbox[0].body)
 
     def test_a_failed_password_change_sends_nothing(self):
         self.client.post(CHANGE_PASSWORD, {"old_password": "wrong", "new_password": "Uniquely-Long-9164!"}, format="json")

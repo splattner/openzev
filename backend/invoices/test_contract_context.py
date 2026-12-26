@@ -1022,7 +1022,7 @@ class ContractPdfRenderingTests(TestCase):
     def test_renders_pdf_in_all_four_languages_with_running_page_machinery(self):
         expected_titles = {
             "de": "Teilnahmevertrag vZEV",
-            "fr": "Contrat de participation vZEV",
+            "fr": "Contrat de participation au RCPv",
             "it": "Contratto di partecipazione al RCPv",
             "en": "vZEV Participation Agreement",
         }
@@ -1114,6 +1114,16 @@ class ContractPdfRenderingTests(TestCase):
             markup,
         )
         self.assertIn("Anhang B ist für die Bearbeitung personenbezogener Daten verbindlich", markup)
+
+    def test_french_contract_names_the_rcpv_and_distinguishes_the_metering_point(self):
+        self.zev.invoice_language = "fr"
+        self.zev.save(update_fields=["invoice_language"])
+        markup = _render_contract_markup(self.participant)
+        self.assertIn("Contrat de participation au RCPv", markup)
+        self.assertIn("désignation suisse du point de mesure", markup)
+        self.assertIn("Désignation du point de mesure", markup)
+        self.assertIn("art. 16, al. 1, LEne et art. 14 OEne", markup)
+        self.assertNotIn("17a–17c", markup)
 
     def test_corrected_contract_clauses_render_without_unsafe_shortcuts(self):
         """The signed document must describe the legal/operational guardrails

@@ -228,6 +228,14 @@ class TariffOverviewContentTests(TariffOverviewTestCase):
 
         self.assertEqual(overview_labels, contract_labels)
 
+        self.zev.invoice_language = "fr"
+        ctx = _build_template_context(self.zev, date(2026, 6, 1), "valid")
+        prices = ctx["groups"][0]["tariffs"][0]["price_rows"]
+        self.assertEqual(
+            {(row["label"], row["amount"], row["unit"]) for row in prices},
+            {("Heures pleines (HP)", "25.00", "ct./kWh"), ("Heures creuses (HC)", "15.00", "ct./kWh")},
+        )
+
     def test_seasonal_band_carries_its_season(self):
         tariff = self._energy_tariff(name="Seasonal", energy_type=EnergyType.GRID)
         period = TariffPeriod.objects.create(

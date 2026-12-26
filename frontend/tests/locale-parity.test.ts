@@ -1,4 +1,6 @@
+import i18next from 'i18next'
 import { describe, expect, it } from 'vitest'
+import { formatPaybackYears } from '../src/features/feasibility/formatPaybackYears'
 import { de } from '../src/i18n/locales/de'
 import { en } from '../src/i18n/locales/en'
 import { fr } from '../src/i18n/locales/fr'
@@ -136,5 +138,38 @@ describe('locale parity and integrity', () => {
       expect(refund.startsWith(refundTitle)).toBe(true)
       expect(refund).toContain('{{number}}')
     }
+  })
+
+  it('distinguishes a French RCP from unsupported local electricity communities', () => {
+    expect(fr.pages.dashboard.cockpit.firstRunTitle).toContain('RCP')
+    expect(fr.pages.dashboard.hourlyProfile.description).toContain('RCP')
+    expect(fr.live.localShareHint).toContain('RCP')
+    expect(fr.pages.imports.issues.leg_excluded).toContain('communauté électrique locale (CEL')
+    expect(fr.pages.imports.issues.leg_excluded).not.toContain('RCP')
+  })
+
+  it('explains the write access of a French API key when read-only is unchecked', () => {
+    expect(fr.account.apiKeys.readOnlyHint).toMatch(/décochée.*modifications/)
+  })
+
+  it('uses the French plural form for the displayed payback period', async () => {
+    const i18n = i18next.createInstance()
+    await i18n.init({ lng: 'fr-CH', resources: { fr: { translation: fr } } })
+    const t = i18n.getFixedT('fr-CH')
+    expect(formatPaybackYears(t, 1)).toBe('1.0 an')
+    expect(formatPaybackYears(t, 1.5)).toBe('1.5 an')
+    expect(formatPaybackYears(t, 1.99)).toBe('2.0 ans')
+    expect(t('pages.feasibility.chart.paybackLabel', { years: formatPaybackYears(t, 3) }))
+      .toContain('3.0 ans')
+  })
+
+  it('uses the same French tariff band labels in tariff forms and price history', () => {
+    const { periodTypes, priceHistory } = fr.pages.tariffs
+    expect(periodTypes.flat).toBe('Tarif unique')
+    expect(priceHistory.bands.flat).toBe(periodTypes.flat)
+    expect(periodTypes.high).toBe('Heures pleines (HP)')
+    expect(periodTypes.low).toBe('Heures creuses (HC)')
+    expect(priceHistory.bands.high).toBe(periodTypes.high)
+    expect(priceHistory.bands.low).toBe(periodTypes.low)
   })
 })

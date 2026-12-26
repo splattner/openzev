@@ -108,6 +108,13 @@ class PasswordResetRequestTests(PasswordResetBase):
         self.assertIn("una sola volta", message.body)
         self.assertEqual(password_reset.resolve_token(_token_from_mail(message)), self.user)
 
+    def test_french_request_sends_a_single_use_link_with_the_expiry(self):
+        self.client.post(REQUEST_URL, {"email": self.user.email}, HTTP_ACCEPT_LANGUAGE="fr-CH")
+        message = mail.outbox[-1]
+        self.assertIn("Réinitialisez votre mot de passe", message.subject)
+        self.assertIn(f"usage unique est valable {password_reset.LIFETIME_SECONDS // 60} minutes", message.body)
+        self.assertEqual(self.confirm(_token_from_mail(message)).status_code, 200)
+
     def test_sends_a_link_to_an_account_with_a_password(self):
         response = self.request_reset()
 

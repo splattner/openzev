@@ -1495,10 +1495,11 @@ PATCH stores both fields, even when both match the built-in English text.
 For `invoice_email` this replaces the language-specific defaults in §7.1 wherever
 a community inherits those fields. DELETE restores language selection.
 
-For `participant_onboarding` and `email_verification`, the Italian defaults in
-`REQUEST_EMAIL_DEFAULTS_IT` apply at delivery for Italian requests, including
-`it-CH`. Other languages keep the English defaults. The platform editor still
-shows the English default. An override replaces both languages. An invalid
+For `participant_onboarding` and `email_verification`, the French and Italian
+defaults in `REQUEST_EMAIL_DEFAULTS` apply at delivery for requests in those
+languages, including `fr-CH` and `it-CH`. Other languages keep the English
+defaults. The platform editor still shows the English default. An override
+replaces all languages. An invalid
 field falls back to the corresponding localized field when rendered.
 
 The `team_invitation` default uses the sender’s request language and accepts

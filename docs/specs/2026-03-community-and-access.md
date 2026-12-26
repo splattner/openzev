@@ -1213,9 +1213,9 @@ the 7-day refresh token would otherwise survive it.
 ### 5.6c Security notification emails
 
 The app sends its selected language in `Accept-Language`, unless the caller
-supplies one. For an Italian request, including `it-CH`, the fixed email-change
-confirmation, notice to the previous address, setup code, password reset link and security
-notices use Italian. Otherwise these messages retain their English defaults.
+supplies one. For a French or Italian request, including `fr-CH` and `it-CH`, the
+fixed email-change confirmation, notice to the previous address, setup code, password reset link and security
+notices use that language. Otherwise these messages retain their English defaults.
 Each action uses its own request language, including a confirmation opened on
 another device. The security task carries the language in its context and
 defaults to English for older or requestless jobs. Editable registration and

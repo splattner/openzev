@@ -171,7 +171,7 @@ def test_inclusive_contract_and_overview_state_the_vat_basis(zev, language):
 
 @pytest.mark.parametrize("language,promise,precedence", [
     ("en", "must not exceed", "takes precedence"), ("de", "nicht übersteigen", "geht vor"),
-    ("fr", "ne doit pas dépasser", "prioritaire"), ("it", "non deve superare", "prevale"),
+    ("fr", "ne doit pas dépasser", "le plafond prime sur le plancher"), ("it", "non deve superare", "prevale"),
 ])
 def test_only_an_uncapped_contract_drops_the_grid_limit(zev, language, promise, precedence):
     zev.invoice_language = language

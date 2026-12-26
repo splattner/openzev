@@ -141,6 +141,24 @@ class SendOnboardingLinkServiceTests(TestCase):
         self.assertIn("il link non è più valido", message.body)
         self.assertIn(format_expiry_date(token.expires_at), message.body)
 
+    def test_french_onboarding_uses_request_language_until_overridden(self):
+        participant = Participant.objects.create(
+            zev=self.zev, first_name="Anne", last_name="Martin",
+            email="anne@example.com", valid_from=date(2026, 1, 1),
+        )
+        url, token = send_participant_onboarding_link(participant, self.owner, language="fr")
+        message = mail.outbox[-1]
+        self.assertIn("Invitation à rejoindre Send ZEV", message.subject)
+        self.assertIn(participant.full_name, message.body)
+        self.assertIn(url, message.body)
+        self.assertIn(format_expiry_date(token.expires_at), message.body)
+
+        EmailTemplate.objects.create(
+            template_key="participant_onboarding", subject="Invitation", body="Bienvenue ! {link_url}",
+        )
+        send_participant_onboarding_link(participant, self.owner, language="fr")
+        self.assertEqual(mail.outbox[-1].body, f"Bienvenue ! {url}")
+
     def test_custom_template_uses_every_send_time_field(self):
         participant = Participant.objects.create(
             zev=self.zev, first_name="All", last_name="Fields",

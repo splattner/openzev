@@ -11,7 +11,8 @@ import {
 } from 'recharts'
 import { ANNOTATION_COLOR, AXIS_COLOR, CHART_GRIDLINE, DIVERGING_POSITIVE, NEGATIVE_COLOR } from '../../lib/chartTokens'
 import { CHART_AXIS_TICK, CHART_TOOLTIP_STYLE, CHF_Y_AXIS_LABEL, ChartLegendSwatch, chartAxisLabel } from '../../lib/chartTheme'
-import { formatChf, formatChfAmount, formatNumber, parseChf } from '../../lib/numbers'
+import { formatChf, formatChfAmount, parseChf } from '../../lib/numbers'
+import { formatPaybackYears } from './formatPaybackYears'
 
 type BarShapeProps = {
     x?: number
@@ -100,7 +101,7 @@ export function FeasibilityCashflowChart({ cashflowByYear, paybackYears }: Props
                             x={paybackYears}
                             stroke={ANNOTATION_COLOR}
                             strokeDasharray="4 3"
-                            label={{ value: t('pages.feasibility.chart.paybackLabel', { years: formatNumber(paybackYears, { minDecimals: 1, maxDecimals: 1 }) }), position: 'top', fontSize: 11, fill: ANNOTATION_COLOR }}
+                            label={{ value: t('pages.feasibility.chart.paybackLabel', { years: formatPaybackYears(t, paybackYears) }), position: 'top', fontSize: 11, fill: ANNOTATION_COLOR }}
                         />
                     )}
                     <Bar dataKey="value" shape={DivergingBarShape} isAnimationActive={false} />

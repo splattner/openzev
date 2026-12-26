@@ -53,7 +53,7 @@ describe('date labels on a language switch', () => {
         expect(container.querySelector('h3')).toBe(heading)
         expect(heading?.textContent).toBe('Juin 2026')
         expect(details.open).toBe(true)
-        expect(meter()).toEqual(['CH-1', '2 jours manquants', 'Premier jour avec des lacunes 02/06/2026', 'Dernier jour avec des lacunes 28/06/2026'])
+        expect(meter()).toEqual(['CH-1', '2 jours manquants', 'Premier jour avec des lacunes : 02/06/2026', 'Dernier jour avec des lacunes : 28/06/2026'])
 
         act(() => root.unmount())
         container.remove()

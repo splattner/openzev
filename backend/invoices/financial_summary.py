@@ -52,10 +52,10 @@ FINANCIAL_SUMMARY_TRANSLATIONS: dict[str, dict[str, str]] = {
         "producer": "Producteur",
         "generated_on": "Généré le",
         "energy_proceeds": "Recettes nettes de l’électricité",
-        "local_sold": "Vente d'énergie solaire au RCP",
-        "local_consumed": "Achat d'énergie solaire du RCP",
-        "net_local": "Revenu net autoconsommation",
-        "feed_in": "Rémunération injection (réseau)",
+        "local_sold": "Vente d’énergie locale au RCP",
+        "local_consumed": "Achat d’énergie locale auprès du RCP",
+        "net_local": "Solde des ventes et des achats d’énergie locale",
+        "feed_in": "Rétribution de l’injection sur le réseau",
         "net_proceeds": "Total net",
         "zero_export_note": (
             "Au moins une facture indique 0 kWh injecté malgré les quantités figurant dans les lignes tarifaires. "

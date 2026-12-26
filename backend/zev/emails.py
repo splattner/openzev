@@ -30,9 +30,9 @@ def send_onboarding_email(participant, inviter_name: str, link_url: str, expires
     Onboarding precedes invoices and uses a global template, independent of
     the ZEV's ``invoice_language``.
     """
-    from invoices.models import EMAIL_TEMPLATE_DEFAULTS, REQUEST_EMAIL_DEFAULTS_IT, EmailTemplate
+    from invoices.models import EMAIL_TEMPLATE_DEFAULTS, REQUEST_EMAIL_DEFAULTS, EmailTemplate
 
-    templates = REQUEST_EMAIL_DEFAULTS_IT if language == "it" else EMAIL_TEMPLATE_DEFAULTS
+    templates = REQUEST_EMAIL_DEFAULTS.get(language, EMAIL_TEMPLATE_DEFAULTS)
     defaults = templates["participant_onboarding"]
     override = EmailTemplate.objects.filter(template_key="participant_onboarding").first()
     subject_tpl = override.subject if override else defaults["subject"]

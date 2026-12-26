@@ -26,9 +26,9 @@ _COPY = {
     ),
     "fr": (
         "Journées sans relevé",
-        "Des journées entières sont sans relevé entre le {period_start} et le {period_end}. "
-        "Points de mesure concernés : {affected_points}. Total des journées manquantes : {missing_days}.\n\n"
-        "Consultez la qualité des données pour vérifier la situation et gérer ces e-mails.",
+        "Du {period_start} au {period_end}, il manque des relevés pour des journées entières. "
+        "Points de mesure concernés\u00a0: {affected_points}. Journées sans relevé, tous points confondus\u00a0: {missing_days}.\n\n"
+        "Ouvrez «\u00a0Qualité des données\u00a0» pour vérifier les relevés ou désactiver ces e-mails.",
     ),
     "it": (
         "Giorni senza letture",

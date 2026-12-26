@@ -10,6 +10,7 @@ import { FeasibilityCashflowChart } from '../features/feasibility/FeasibilityCas
 import { FeasibilityPriceSensitivityChart } from '../features/feasibility/FeasibilityPriceSensitivityChart'
 import { FeasibilitySensitivityChart } from '../features/feasibility/FeasibilitySensitivityChart'
 import { FeasibilityNumberInput } from '../features/feasibility/FeasibilityNumberInput'
+import { formatPaybackYears } from '../features/feasibility/formatPaybackYears'
 import { ParticipantResultsTable } from '../features/feasibility/ParticipantResultsTable'
 import { ParticipantRowsEditor } from '../features/feasibility/ParticipantRowsEditor'
 import { PrefillFromZevCard } from '../features/feasibility/PrefillFromZevCard'
@@ -30,7 +31,7 @@ import {
 } from '../features/feasibility/useFeasibilityForm'
 import { calculateFeasibility, fetchFeasibilityCalculatorEnabled } from '../lib/api/feasibility'
 import { formatApiError } from '../lib/api/errors'
-import { formatChf, formatChfAmount, formatKwh, formatNumber, formatPercentFigure, parseChf } from '../lib/numbers'
+import { formatChf, formatChfAmount, formatKwh, formatPercentFigure, parseChf } from '../lib/numbers'
 import { retryTransient } from '../lib/api/retryTransient'
 import { queryKeys } from '../lib/api/queryKeys'
 import { PageHeader } from '../components/PageHeader'
@@ -298,7 +299,7 @@ function FeasibilityCalculator() {
                                 <StatCard label={t('pages.feasibility.results.annualNetBenefit')} value={formatChfAmount(result.annual_net_benefit_chf)} currency="CHF" />
                                 <StatCard
                                     label={t('pages.feasibility.results.payback')}
-                                    value={result.payback_years !== null ? t('pages.feasibility.results.years', { count: formatNumber(Number(result.payback_years), { minDecimals: 1, maxDecimals: 1 }) }) : t('pages.feasibility.results.never')}
+                                    value={result.payback_years !== null ? formatPaybackYears(t, Number(result.payback_years)) : t('pages.feasibility.results.never')}
                                 />
                                 <StatCard
                                     label={t('pages.feasibility.results.roi')}

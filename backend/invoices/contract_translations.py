@@ -403,37 +403,37 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         "fixed_share_info": "Le prix local est calculé pour chaque intervalle avec la part du producteur convenue. Un écart inversé ou un plancher à zéro peut le porter au-dessus du prix du réseau. Le calcul n’applique aucun plafond. Les limites applicables doivent être vérifiées séparément.",
         "fixed_share_info_capped": "Le prix local est calculé pour chaque intervalle avec la part du producteur convenue. Il s’élève au plus à {cap}\u00a0% du prix du réseau dans le même intervalle. Les limites applicables doivent être vérifiées séparément.",
         "fixed_share_vat": {
-            "inclusive": "Le prix du réseau inclut la TVA en amont applicable.",
+            "inclusive": "Le prix du réseau inclut la TVA applicable payée au fournisseur.",
             "registered": "Le prix est hors TVA. La TVA est ajoutée sur la facture.",
             "not_registered": "Aucune TVA n’est ajoutée.",
         },
-        "contract_title": "Contrat de participation vZEV",
+        "contract_title": "Contrat de participation au RCPv",
         "parties_title": "Parties contractantes",
-        "participant_label": "Participant au vZEV (ci-après «participant vZEV»)",
-        "owner_label": "Responsable du vZEV (ci-après «responsable vZEV»)",
+        "participant_label": "Participant au RCPv (ci-après « participant au RCPv »)",
+        "owner_label": "Responsable du RCPv (ci-après « responsable du RCPv »)",
 
-        "field_address": "Adresse, Lieu",
+        "field_address": "Adresse, localité",
         "field_phone": "Téléphone",
         "field_email": "E-mail",
-        "field_meter": "Numéro de point de mesure",
+        "field_meter": "Désignation du point de mesure",
 
-        "meter_none": "Aucun point de mesure attribué",
+        "meter_none": "Aucun point de mesure affecté",
 
-        "field_meter_pv": "Numéro de point de mesure (PV / injection)",
-        "subject_title": "Objet et champ d'application",
+        "field_meter_pv": "Désignation du point de mesure (PV / injection)",
+        "subject_title": "Objet et champ d’application",
         "subject_text": (
-            "Le présent contrat régit la participation au vZEV ainsi que les relations internes entre les "
-            "participants et le responsable vZEV, sur la base de la législation suisse applicable en "
-            "matière de communautés de consommation propre (EnG, EnV, acte de portée générale).\n\n"
-            "Envers le gestionnaire de réseau, le vZEV se présente comme un client unique ; le présent contrat "
-            "règle exclusivement les droits et obligations internes, la répartition de l'énergie locale et la "
+            "Le présent contrat régit la participation au RCPv ainsi que les relations internes entre les "
+            "participants et le responsable du RCPv, sur la base de la législation suisse applicable en "
+            "matière de regroupement dans le cadre de la consommation propre (LEne et OEne).\n\n"
+            "Envers le gestionnaire de réseau, le RCPv se présente comme un client unique ; le présent contrat "
+            "règle exclusivement les droits et obligations internes, la répartition de l’énergie locale et la "
             "facturation de celle-ci.\n\n"
-            "Le présent contrat est conclu bilatéralement entre le responsable vZEV et chaque "
+            "Le présent contrat est conclu bilatéralement entre le responsable du RCPv et chaque "
             "participant ; les contrats identiques de tous les participants forment ensemble le "
-            "règlement interne du vZEV."
+            "règlement interne du RCPv."
         ),
         "agreements_title": "Conventions",
-        "local_tariff_label": "Votre tarif d'énergie solaire locale",
+        "local_tariff_label": "Votre tarif d’énergie solaire locale",
         "local_tariff_unit": "Centimes / kWh",
         "local_tariff_note": "Autres règles tarifaires",
         "local_tariff_note_placeholder": "",
@@ -453,23 +453,23 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         "signatures_title": "Signatures",
         "sig_intro": (
             "Par leur signature, les parties contractantes confirment avoir lu et compris le contenu du présent "
-            "contrat et l'acceptent."
+            "contrat et l’acceptent."
         ),
-        "sig_participant": "Participant vZEV",
-        "sig_owner": "Responsable vZEV",
-        "sig_place_date": "Lieu, Date",
+        "sig_participant": "Participant au RCPv",
+        "sig_owner": "Responsable du RCPv",
+        "sig_place_date": "Lieu, date",
 
         "sig_signature": "Signature",
         "page_label": "Page",
-        "page_of": "de",
+        "page_of": "sur",
         "billing_intervals": {
             "monthly": "Mensuel",
             "quarterly": "Trimestriel",
             "semi_annual": "Semestriel",
             "annual": "Annuel",
         },
-        "tariff_ht": "HT (tarif plein)",
-        "tariff_nt": "NT (tarif creux)",
+        "tariff_ht": "Heures pleines (HP)",
+        "tariff_nt": "Heures creuses (HC)",
         "tariff_flat": "Tarif unique",
         "tariff_band": "Plage horaire",
         "tariff_other_hours": "toutes les autres heures",
@@ -480,144 +480,139 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         "tariff_pct_prefix": "% du tarif réseau",
         "tariff_dynamic_average_note": (
             "La base du prix réseau comprend une moyenne dynamique pondérée par "
-            "la durée des intervalles sur 30 jours au plus avant la date d'émission."
+            "la durée des intervalles sur 30 jours au plus avant la date d’émission."
         ),
         "tariff_dynamic_partial_note": (
             "La série dynamique est incomplète pour cette période de référence; "
             "la moyenne ne tient compte que des intervalles disponibles."
         ),
         "tariff_dynamic_unavailable_note": (
-            "Aucun prix réseau dynamique n'est disponible pour la période de "
-            "référence; aucun prix de remplacement n'est indiqué."
+            "Aucun prix réseau dynamique n’est disponible pour la période de "
+            "référence; aucun prix de remplacement n’est indiqué."
         ),
-        "tariff_rp_unit": "cts/kWh",
+        "tariff_rp_unit": "ct./kWh",
         "tariff_weekdays_short": ["Lu", "Ma", "Me", "Je", "Ve", "Sa", "Di"],
         "tariff_weekday_range": "{first}–{last}",
         "tariff_recurrence_join": "{days}, {hours}",
         "tariff_none": "—",
         "tariff_col_name": "Tarif",
         "demand_col_price": "Prix",
-        "tariff_col_price": "Prix (cts/kWh)",
+        "tariff_col_price": "Prix (ct./kWh)",
         "tariff_col_calc": "Calcul",
 
-        "contract_date_label": "Date d'émission",
+        "contract_date_label": "Date d’émission",
         "participation_start_label": "Début de participation",
         "appendix_title": "Annexe A – Informations générales (sans caractère contraignant ; le contrat prévaut)",
-        "meter_hint": "Le numéro de point de mesure figure sur la facture d'électricité. Il comporte 33 caractères et commence par CH.",
+        "meter_hint": "La désignation du point de mesure figure sur la facture d’électricité. Elle comporte 33 caractères et commence par CH.",
 
         "info_subtitle": "Informations générales pour les regroupements pour la consommation propre",
         "precedence_note": (
             "La présente annexe contient des informations générales sans caractère contraignant et ne remplace "
             "pas un conseil juridique. En cas de divergence, les clauses numérotées du contrat priment sur les "
-            "informations de la présente annexe. L'annexe B est contraignante pour le traitement des données "
+            "informations de la présente annexe. L’annexe B est contraignante pour le traitement des données "
             "personnelles."
         ),
-        "info_zev_title": "Qu'est-ce qu'un RCP ?",
+        "info_zev_title": "Qu’est-ce qu’un RCP ?",
         "info_zev_text": (
-            "Un regroupement pour la consommation propre (RCP) permet aux propriétaires fonciers d'utiliser "
-            "conjointement l'électricité produite localement (p.\u202fex. à partir d'installations solaires). "
+            "Un regroupement dans le cadre de la consommation propre (RCP) permet aux propriétaires fonciers d’utiliser "
+            "conjointement l’électricité produite localement (p.\u202fex. à partir d’installations solaires). "
             "Les participants se trouvent au même point de raccordement au réseau. Le RCP se présente auprès du "
             "gestionnaire de réseau comme un client unique et organise la facturation interne de manière autonome."
         ),
-        "info_vzev_title": "Qu'est-ce qu'un RCP virtuel (vRCP) ?",
+        "info_vzev_title": "Qu’est-ce qu’un RCP virtuel (RCPv) ?",
         "info_vzev_text": (
-            "Un RCP virtuel (vRCP) étend le modèle RCP : les participants ne doivent plus se trouver au même "
-            "point de raccordement. La participation n'est toutefois admissible que si les conditions légales "
-            "du regroupement pour la consommation propre au lieu de production sont remplies. En particulier, "
-            "l'utilisation des lignes de raccordement et de l'infrastructure électrique locale au point de "
-            "raccordement concerné doit être permise par le droit applicable. L'évaluation technique et la "
-            "procédure d'annonce et de mutation du gestionnaire de réseau sont déterminantes. Chaque participant "
-            "conserve son propre raccordement. L'attribution de la consommation propre s'effectue virtuellement "
+            "Dans un RCP virtuel (RCPv), les participants peuvent conserver des raccordements distincts. "
+            "Le regroupement doit remplir les conditions légales relatives au lieu de production. "
+            "Le gestionnaire de réseau vérifie si les lignes de raccordement et l’infrastructure électrique "
+            "locale au point de raccordement au réseau peuvent être utilisées en commun. Son évaluation "
+            "technique et sa procédure d’annonce et de mutation sont déterminantes. "
+            "L’attribution de la consommation propre s’effectue virtuellement "
             "sur la base des données de compteurs intelligents."
         ),
         "info_legal_title": "Bases légales",
         "info_legal_items": [
-            "Loi sur l'énergie (LEne, RS 730.0), art. 16–18 — Réglementation de la consommation propre et du RCP",
-            "Ordonnance sur l'énergie (OEne, RS 730.01), art. 14–18 — Dispositions d'exécution",
-            "Loi sur l'approvisionnement en électricité (LApEl, RS 734.7) — Accès au réseau et approvisionnement de base",
-            "Loi fédérale relative à un approvisionnement en électricité sûr reposant sur des énergies renouvelables "
-            "(acte modificateur unique) — Extension au vRCP (art. 17a–17c LEne)",
+            "Loi sur l’énergie (LEne, RS 730.0), art. 16–18 — Réglementation de la consommation propre et du RCP",
+            "Ordonnance sur l’énergie (OEne, RS 730.01), art. 14–18 — Dispositions d’exécution",
+            "Loi sur l’approvisionnement en électricité (LApEl, RS 734.7) — Accès au réseau et approvisionnement de base",
+            "Utilisation des lignes de raccordement pour la consommation propre — art. 16, al. 1, LEne et art. 14 OEne",
         ],
         "info_rights_title": "Droits et obligations des participants",
-        "grid_limit_right": "Le tarif local d'électricité ne doit pas dépasser le tarif réseau ordinaire du gestionnaire de réseau.",
+        "grid_limit_right": "Le ch. 5 fixe le plafond applicable au tarif local.",
         "info_rights_items": [
             "La sortie et la résiliation sont régies par le ch. 10 du présent contrat et par le droit impératif, "
-            "notamment le droit du bail lorsqu'il est applicable.",
-            "Le responsable du vRCP établit les factures d'électricité internes et administre le regroupement.",
+            "notamment le droit du bail lorsqu’il est applicable.",
+            "Le responsable du RCPv établit les factures d’électricité internes et administre le regroupement.",
             "Les changements (déménagement, changement de propriétaire) doivent être signalés sans délai au responsable.",
-            "L'approvisionnement de base par le gestionnaire de réseau reste garanti en tout temps pour tous les participants.",
+            "Le ch. 7 traite de l’approvisionnement en cas de production locale insuffisante.",
         ],
         "info_liability_title": "Responsabilité solidaire",
         "info_liability_text": (
-            "Tous les participants d'un RCP ou vRCP sont solidairement responsables envers le gestionnaire de "
-            "réseau pour les coûts de réseau et l'électricité achetée (art. 17 al. 2 LEne). Cela signifie que "
-            "si un participant ne peut pas payer sa facture d'électricité, les autres participants peuvent être "
-            "tenus de régler le montant dû. La répartition interne des coûts est gérée par le responsable du "
-            "vRCP par le biais de la facturation d'électricité."
+            "Le ch. 7 du présent contrat prévoit une responsabilité solidaire des participants pour les frais "
+            "de réseau et l’électricité achetée. Il précise aussi les recours entre les parties si un "
+            "participant ne paie pas sa part. Le responsable du RCPv répartit les coûts entre les participants."
         ),
         "info_tariff_title": "Dispositions tarifaires",
         "info_tariff_text": (
-            "Le tarif de l'électricité produite localement suit la règle tarifaire du ch. 5 (pourcentage du "
-            "produit standard externe du gestionnaire de réseau ou tarif fixe). Conformément à la loi, il ne "
-            "doit pas dépasser le tarif d'électricité ordinaire du gestionnaire de réseau (y compris "
-            "utilisation du réseau, taxes et suppléments). La part d'électricité qui ne peut pas être "
-            "couverte localement continue d'être achetée au tarif ordinaire auprès du gestionnaire de réseau."
+            "Le tarif de l’électricité produite localement suit la règle tarifaire du ch. 5 (pourcentage du "
+            "produit standard externe du gestionnaire de réseau ou tarif fixe). Ce chapitre précise également "
+            "le plafond convenu et les règles applicables aux locataires. La part d’électricité qui ne peut pas être "
+            "couverte localement continue d’être achetée au tarif ordinaire auprès du gestionnaire de réseau."
         ),
         "duration_title": "Durée du contrat et résiliation",
         "duration_text": (
             "Le présent contrat est conclu pour une durée indéterminée et entre en vigueur dès la signature "
             "des deux parties. Un propriétaire peut, lorsque le droit applicable le permet, résilier le présent contrat "
-            "par écrit avec un préavis de deux mois pour la fin d'une période de facturation, sous réserve de la "
+            "par écrit avec un préavis de deux mois pour la fin d’une période de facturation, sous réserve de la "
             "procédure de mutation "
             "requise par le gestionnaire de réseau. Pour les locataires et fermiers, la participation, la sortie "
-            "et la poursuite de l'approvisionnement sont régies par le droit suisse impératif du bail, le bail "
-            "et les exigences applicables du droit de l'énergie. Lorsqu'un locataire est autorisé à sortir, le "
-            "délai et la procédure prévus par la loi s'appliquent. Toute sortie ne prend effet qu'une fois mise "
-            "en œuvre dans la solution de mesure et d'approvisionnement requise par le gestionnaire de réseau."
+            "et la poursuite de l’approvisionnement sont régies par le droit suisse impératif du bail, le bail "
+            "et les exigences applicables du droit de l’énergie. Lorsqu’un locataire est autorisé à sortir, le "
+            "délai et la procédure prévus par la loi s’appliquent. Toute sortie ne prend effet qu’une fois mise "
+            "en œuvre dans la solution de mesure et d’approvisionnement requise par le gestionnaire de réseau."
         ),
         "jurisdiction_title": "Communication, litiges et dispositions finales",
         "jurisdiction_text": (
-            "Le présent contrat est soumis au droit suisse. Le for juridique est le siège du vZEV "
-            "ou le domicile du responsable vZEV. Toute modification requiert la forme écrite. Si une "
+            "Le présent contrat est soumis au droit suisse. Le for juridique est le siège du RCPv "
+            "ou le domicile du responsable du RCPv. Toute modification requiert la forme écrite. Si une "
             "disposition est nulle, le contrat demeure valable pour le surplus ; les parties remplacent la "
             "disposition nulle par une disposition valable aussi proche que possible de son objet.\n\n"
             "Si les exigences légales ou celles du gestionnaire de réseau évoluent de telle sorte que "
-            "le vZEV ne peut plus être maintenu, le responsable vZEV peut le dissoudre avec un délai "
+            "le RCPv ne peut plus être maintenu, le responsable du RCPv peut le dissoudre avec un délai "
             "approprié ; les parties sont alors alimentées exclusivement au tarif externe standard."
         ),
         "definitions_title": "Définitions",
         "definitions_items": [
-            "« vZEV » : regroupement virtuel pour la consommation propre au sens des art. 16–18 EnG, "
-            "14–18 EnV et 17a–17c EnG.",
-            "« Responsable vZEV » : la partie qui annonce le vZEV au gestionnaire de réseau, l'administre et "
+            "« RCPv » : regroupement virtuel dans le cadre de la consommation propre "
+            "(art. 16 à 18 LEne et art. 14 à 18 OEne).",
+            "« Responsable du RCPv » : la partie qui annonce le RCPv au gestionnaire de réseau, l’administre et "
             "organise la facturation interne.",
-            "« Participant » : toute partie qui participe au vZEV et consomme de l'énergie locale "
+            "« Participant » : toute partie qui participe au RCPv et consomme de l’énergie locale "
             "(propriétaire ou locataire).",
-            "« Gestionnaire de réseau » : l'entreprise d'approvisionnement en électricité au réseau de "
-            "laquelle le vZEV est raccordé.",
-            "« Installation de production » : l'installation (notamment photovoltaïque) dont la production "
+            "« Gestionnaire de réseau » : l’entreprise d’approvisionnement en électricité au réseau de "
+            "laquelle le RCPv est raccordé.",
+            "« Installation de production » : l’installation (notamment photovoltaïque) dont la production "
             "locale est attribuée aux participants.",
-            "« Point de mesure » : compteur intelligent dont le numéro de 33 caractères commence par « CH » "
-            "et qui saisit la consommation ou la production.",
-            "« Tarif externe standard » : tarif ordinaire du gestionnaire de réseau pour l'énergie, "
-            "l'utilisation du réseau et les taxes, sans vZEV.",
+            "« Point de mesure » : lieu où la consommation ou la production est mesurée. "
+            "La désignation suisse du point de mesure comporte 33 caractères et commence par « CH ».",
+            "« Tarif externe standard » : tarif ordinaire du gestionnaire de réseau pour l’énergie, "
+            "l’utilisation du réseau et les taxes, sans RCPv.",
         ],
-        "manager_title": "Organisation et tâches du responsable vZEV",
+        "manager_title": "Organisation et tâches du responsable du RCPv",
         "manager_text": (
-            "Le responsable vZEV représente le vZEV envers le gestionnaire de réseau et les autorités, "
-            "procède à l'annonce et à toutes les mutations courantes et garantit les conditions techniques et "
+            "Le responsable du RCPv représente le RCPv envers le gestionnaire de réseau et les autorités, "
+            "procède à l’annonce et à toutes les mutations courantes et garantit les conditions techniques et "
             "juridiques (notamment compteurs intelligents et puissance de production requise). Il accomplit "
-            "les tâches opérationnelles de sa propre compétence ; l'admission de nouveaux participants et "
-            "toute modification du présent contrat requièrent l'accord de tous les participants. Le "
-            "responsable vZEV informe les participants au moins une fois par an sur les tarifs, la "
-            "production et l'attribution."
+            "les tâches opérationnelles sous sa propre responsabilité ; l’admission de nouveaux participants et "
+            "toute modification du présent contrat requièrent l’accord de tous les participants. Le "
+            "responsable du RCPv informe les participants au moins une fois par an sur les tarifs, la "
+            "production et l’attribution."
         ),
         "manager_duties": [
-            "établissement et envoi ponctuels des factures d'électricité internes ;",
+            "établissement et envoi dans les délais des factures d’électricité internes ;",
             "tenue du registre des participants et gestion des tarifs ;",
-            "organisation de l'accès aux données des compteurs intelligents ;",
+            "organisation de l’accès aux données des compteurs intelligents ;",
             "transmission de la facture du gestionnaire de réseau et répartition interne des coûts ;",
-            "information des participants sur les modifications réglementaires affectant le vZEV.",
+            "information des participants sur les modifications réglementaires affectant le RCPv.",
         ],
         "clause_tariff_rule_lead": "Règle tarifaire.",
         "clause_tariff_cap_lead": "Plafond tarifaire.",
@@ -625,120 +620,120 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         "clause_billing_lead": "Facturation et demeure.",
 
         "clause_tariff_rule_pct": (
-            "Le prix de l'électricité produite localement et consommée "
-            "au sein du vZEV correspond à {pct}\u00a0% du produit standard externe applicable du gestionnaire "
-            "de réseau (énergie, utilisation du réseau, taxes et suppléments ; hors frais uniques et hors "
-            "TVA, sauf convention contraire expresse). Le tarif indiqué s'applique exclusivement à l'énergie produite "
-            "localement et attribuée au participant ; l'électricité du réseau, l'utilisation du réseau, les taxes, "
-            "les coûts de mesure et les frais d'administration convenus sont facturés séparément selon les règles "
-            "d'attribution. Le tarif s'adapte automatiquement lorsque le "
-            "gestionnaire de réseau modifie ses prix ; le responsable vZEV communique aux participants la "
+            "Le prix de l’électricité produite localement et consommée "
+            "au sein du RCPv correspond à {pct}\u00a0% du prix du produit standard du gestionnaire "
+            "de réseau applicable au participant (énergie, utilisation du réseau, taxes et suppléments ; hors frais uniques et hors "
+            "TVA, sauf convention contraire expresse). Le tarif indiqué s’applique exclusivement à l’énergie produite "
+            "localement et attribuée au participant ; l’électricité du réseau, l’utilisation du réseau, les taxes, "
+            "les coûts de mesure et les frais d’administration convenus sont facturés séparément selon les règles "
+            "d’attribution. Le tarif s’adapte automatiquement lorsque le "
+            "gestionnaire de réseau modifie ses prix ; le responsable du RCPv communique aux participants la "
             "valeur tarifaire en vigueur avec chaque facture ou au moins une fois par année."
         ),
         "clause_tariff_rule_flat": (
-            "Le tarif de l'électricité produite localement et consommée "
-            "au sein du vZEV est un tarif fixe, tel qu'il figure dans le tableau tarifaire de la présente "
-            "section. Le tarif indiqué s'applique exclusivement à l'énergie produite localement et attribuée au participant ; l'électricité du réseau, l'utilisation du réseau, les taxes, les coûts de mesure et les frais d'administration convenus sont facturés séparément selon les règles d'attribution. Il est examiné chaque année et adapté en cas de modification des prix du gestionnaire "
-            "de réseau ; les nouveaux tarifs sont communiqués aux participants au moins un mois à l'avance."
+            "Le tarif de l’électricité produite localement et consommée "
+            "au sein du RCPv est un tarif fixe, tel qu’il figure dans le tableau tarifaire de la présente "
+            "section. Le tarif indiqué s’applique exclusivement à l’énergie produite localement et attribuée au participant ; l’électricité du réseau, l’utilisation du réseau, les taxes, les coûts de mesure et les frais d’administration convenus sont facturés séparément selon les règles d’attribution. Il est examiné chaque année et adapté en cas de modification des prix du gestionnaire "
+            "de réseau ; les nouveaux tarifs sont communiqués aux participants au moins un mois à l’avance."
         ),
-        "grid_limit_clause": "Le tarif de l'énergie locale ne doit pas dépasser le tarif externe standard du gestionnaire de réseau pour la même quantité d'énergie.",
+        "grid_limit_clause": "Le tarif de l’énergie locale ne doit pas dépasser le tarif externe standard du gestionnaire de réseau pour la même quantité d’énergie.",
         "clause_tariff_cap": (
             "Pour les locataires, les règles "
-            "applicables du droit du bail et du droit de l'énergie en matière de prix et de coûts doivent être "
+            "applicables du droit du bail et du droit de l’énergie en matière de prix et de coûts doivent être "
             "respectées. Lorsque la méthode simplifiée légale avec 80\u00a0% est appliquée, ce pourcentage porte sur "
             "la base de coûts définie par la loi ; dans les autres cas, le calcul effectif des coûts et le "
-            "plafond applicable doivent être documentés. Le tarif indiqué s'applique exclusivement à l'énergie "
-            "produite localement et attribuée au participant ; l'électricité du réseau, l'utilisation du réseau, "
-            "les taxes, les coûts de mesure et les frais d'administration convenus sont facturés séparément selon "
-            "les règles d'attribution. La règle tarifaire de la présente section précise si la TVA est comprise ; "
+            "plafond applicable doivent être documentés. Le tarif indiqué s’applique exclusivement à l’énergie "
+            "produite localement et attribuée au participant ; l’électricité du réseau, l’utilisation du réseau, "
+            "les taxes, les coûts de mesure et les frais d’administration convenus sont facturés séparément selon "
+            "les règles d’attribution. La règle tarifaire de la présente section précise si la TVA est comprise ; "
             "le droit impératif prévaut."
         ),
         "clause_tariff_adjustment": (
             "Les modifications tarifaires sont communiquées aux participants au moins un mois "
-            "avant leur entrée en vigueur. Les droits de résiliation ou de sortie à la suite d'une modification "
+            "avant leur entrée en vigueur. Les droits de résiliation ou de sortie à la suite d’une modification "
             "tarifaire sont régis par le ch. 10, le droit impératif et, si nécessaire, la procédure requise par "
             "le gestionnaire de réseau."
         ),
         "clause_billing": (
-            "Le responsable vZEV règle la facture du gestionnaire de réseau et répartit les coûts en interne "
-            "selon les règles d'attribution convenues. Les factures sont payables dans le délai convenu ; "
-            "après mise en demeure, un intérêt moratoire de 5\u00a0% l'an et des frais de rappel raisonnables sont "
-            "exigibles. En cas de factures répétitivement impayées, le responsable vZEV peut, après rappel et "
+            "Le responsable du RCPv règle la facture du gestionnaire de réseau et répartit les coûts en interne "
+            "selon les règles d’attribution convenues. Les factures sont payables dans le délai convenu ; "
+            "après mise en demeure, un intérêt moratoire de 5\u00a0% l’an et des frais de rappel raisonnables sont "
+            "exigibles. En cas de défauts de paiement répétés, le responsable du RCPv peut, après rappel et "
             "sous réserve du droit impératif, résilier la participation conformément au ch. 10. Toute "
-            "modification qui en découle de la solution de mesure ou d'approvisionnement est régie par le droit "
+            "modification de la solution de mesure ou d’approvisionnement qui en découle est régie par le droit "
             "applicable et les exigences du gestionnaire de réseau."
         ),
         "metering_title": "Mesure et attribution",
         "metering_text": (
             "Toutes les parties utilisent des compteurs intelligents conformément aux prescriptions du "
-            "gestionnaire de réseau. L'attribution a lieu par intervalle de mesure : l'énergie locale "
-            "est la part de la production consommée pendant l'intervalle, répartie proportionnellement aux "
+            "gestionnaire de réseau. L’attribution a lieu par intervalle de mesure : l’énergie locale "
+            "est la part de la production consommée pendant l’intervalle, répartie proportionnellement aux "
             "consommations simultanées ; la production non utilisée injectée dans le réseau est attribuée au "
-            "prorata aux installations de production, et la rétribution de l'injection revient aux propriétaires "
-            "de l'installation. La facturation interne se fonde sur les valeurs kWh mesurées par période ; les "
-            "données manquantes ou invraisemblables sont provisoirement estimées par le responsable vZEV sur la "
+            "prorata aux installations de production, et la rétribution de l’injection revient aux propriétaires "
+            "des installations concernées. La facturation interne se fonde sur les valeurs mesurées en kWh par période ; les "
+            "données manquantes ou invraisemblables sont provisoirement estimées par le responsable du RCPv sur la "
             "base des périodes précédentes. Dès que des données validées sont disponibles, elles remplacent "
-            "l'estimation ; les différences sont créditées ou débitées sur la facture suivante."
+            "l’estimation ; les différences sont créditées ou débitées sur la facture suivante."
         ),
         "liability_title": "Responsabilité et recours",
         "liability_text": (
-            "Envers le gestionnaire de réseau, tous les participants répondent solidairement des coûts de "
-            "réseau et d'approvisionnement (art. 17 EnG) ; dans les relations internes, chaque partie "
+            "Les parties conviennent de répondre solidairement des frais de réseau et d’approvisionnement "
+            "envers le gestionnaire de réseau. Dans les relations internes, chaque partie "
             "supporte sa part. Si une partie ne couvre pas sa part, elle en doit réparation aux autres "
-            "parties et au responsable vZEV. Il n'existe aucun droit à une quantité minimale d'énergie "
+            "parties et au responsable du RCPv. Il n’existe aucun droit à une quantité minimale d’énergie "
             "locale ; en cas de panne ou de production réduite, la différence est couverte au tarif externe "
-            "standard. Aucune responsabilité n'est retenue pour des événements échappant au contrôle du "
-            "responsable vZEV (perturbations du réseau, mesures officielles, pannes de système). "
-            "L'approvisionnement de base par le gestionnaire de réseau reste garanti en tout temps."
+            "standard. Aucune responsabilité n’est retenue pour des événements échappant au contrôle du "
+            "responsable du RCPv (perturbations du réseau, mesures officielles, pannes de système). "
+            "L’approvisionnement de base par le gestionnaire de réseau est régi par les dispositions légales applicables."
         ),
         "membership_title": "Adhésion, sortie et mutations",
         "membership_text": (
-            "De nouvelles parties ne peuvent adhérer que si les conditions légales du regroupement pour la "
-            "consommation propre au lieu de production sont remplies. En particulier, l'utilisation des lignes "
-            "de raccordement et de l'infrastructure électrique locale au point de raccordement concerné doit être "
-            "permise ; l'évaluation technique et la procédure d'annonce et de mutation du gestionnaire de réseau "
-            "sont déterminantes. Chaque partie conserve son propre raccordement au réseau. L'adhésion requiert "
-            "la signature du présent contrat par écrit. Les mutations (déménagement, vente de la maison, etc.) "
-            "sont annoncées au responsable vZEV au plus tard 14 jours après en avoir eu connaissance. En cas de "
+            "De nouvelles parties ne peuvent adhérer que si les conditions légales du regroupement dans le cadre de la "
+            "consommation propre au lieu de production sont remplies. En particulier, l’utilisation des lignes "
+            "de raccordement et de l’infrastructure électrique locale au point de raccordement concerné doit être "
+            "permise ; l’évaluation technique et la procédure d’annonce et de mutation du gestionnaire de réseau "
+            "sont déterminantes. Chaque partie conserve son propre raccordement au réseau. L’adhésion requiert "
+            "la signature du présent contrat par écrit. Les mutations (déménagement, vente du bien immobilier, etc.) "
+            "sont annoncées au responsable du RCPv au plus tard 14 jours après en avoir eu connaissance. En cas de "
             "changement de propriétaire, le nouveau propriétaire adhère au contrat avec son accord écrit ; à "
-            "défaut, il est alimenté exclusivement au tarif externe standard. En cas de sortie d'une partie, sa "
+            "défaut, il est alimenté exclusivement au tarif externe standard. En cas de sortie d’une partie, sa "
             "part de production et de coûts est répartie au prorata entre les participants restants."
         ),
         "privacy_title": "Protection des données",
         "privacy_text": (
-            "Le responsable vZEV est responsable du traitement au sens de la loi sur la protection des données "
-            "(LPD, RS 235.1). Il traite les données de contact et les numéros de point de mesure ainsi que "
-            "les profils de consommation et de production exclusivement pour l'attribution, la facturation et "
-            "l'administration du vZEV. Les données ne sont transmises au gestionnaire de réseau et aux "
+            "Le responsable du RCPv est responsable du traitement au sens de la loi sur la protection des données "
+            "(LPD, RS 235.1). Il traite les données de contact et les désignations des points de mesure ainsi que "
+            "les profils de consommation et de production exclusivement pour l’attribution, la facturation et "
+            "l’administration du RCPv. Les données ne sont transmises au gestionnaire de réseau et aux "
             "prestataires de facturation que dans la mesure nécessaire. Elles sont conservées pendant la "
             "durée de la participation et, au-delà, uniquement aussi longtemps que les obligations légales "
-            "de conservation l'exigent ; les données qui ne sont plus nécessaires sont supprimées. "
-            "Les parties ont droit à l'accès, à la rectification et, lorsque la loi le permet, à la "
+            "de conservation l’exigent ; les données qui ne sont plus nécessaires sont supprimées. "
+            "Les parties ont droit à l’accès, à la rectification et, lorsque la loi le permet, à la "
             "suppression de leurs données."
         ),
         "privacy_short": (
-            "Le responsable vZEV traite les données de contact et de mesure exclusivement aux fins "
-            "d'attribution, de facturation et d'administration du vZEV ; elles ne sont transmises au "
+            "Le responsable du RCPv traite les données de contact et de mesure exclusivement aux fins "
+            "d’attribution, de facturation et d’administration du RCPv ; elles ne sont transmises au "
             "gestionnaire de réseau et aux prestataires de facturation que dans la mesure nécessaire. La "
-            "notice complète sur la protection des données figure à l'annexe B."
+            "notice complète sur la protection des données figure à l’annexe B."
         ),
         "privacy_controller_title": "Responsable du traitement",
         "privacy_controller_text": (
             "Le responsable du traitement au sens de la loi sur la protection des données "
-            "(LPD, RS 235.1) est le responsable vZEV désigné au ch. 1 :"
+            "(LPD, RS 235.1) est le responsable du RCPv désigné au ch. 1 :"
         ),
         "privacy_purposes_title": "Données traitées et finalités",
         "privacy_purposes_items": [
-            "Données de contact et d'identification (nom, adresse, e-mail, téléphone) pour l'exécution du contrat et la communication ;",
-            "Numéros de point de mesure et données des compteurs pour l'attribution de la consommation et de la production ;",
-            "Profils de consommation et de production pour la facturation et l'administration du vZEV.",
+            "Données de contact et d’identification (nom, adresse, e-mail, téléphone) pour l’exécution du contrat et la communication ;",
+            "Désignations des points de mesure et données des compteurs pour l’attribution de la consommation et de la production ;",
+            "Profils de consommation et de production pour la facturation et l’administration du RCPv.",
         ],
         "privacy_recipients_title": "Destinataires",
         "privacy_recipients_text": (
             "Les données ne sont transmises au gestionnaire de réseau et aux prestataires de "
-            "facturation que dans la mesure nécessaire au fonctionnement du vZEV. Aucune "
-            "transmission à d'autres fins n'est effectuée ; une transmission à l'étranger "
-            "n'intervient que si elle est légalement admissible et nécessaire."
+            "facturation que dans la mesure nécessaire au fonctionnement du RCPv. Aucune "
+            "transmission à d’autres fins n’est effectuée ; une transmission à l’étranger "
+            "n’intervient que si elle est légalement admissible et nécessaire."
         ),
         "privacy_retention_title": "Durée de conservation",
         "privacy_retention_col_data": "Catégorie de données",
@@ -752,28 +747,28 @@ CONTRACT_TRANSLATIONS: dict[str, dict] = {
         "privacy_retention_periods": [
             "10 ans (obligation légale de conservation)",
             "10 ans (base de facturation)",
-            "Supprimées dès qu'elles ne sont plus nécessaires à la facturation ; les délais légaux restent réservés",
+            "Supprimées dès qu’elles ne sont plus nécessaires à la facturation ; les délais légaux restent réservés",
             "Durée de la participation, puis selon les délais légaux",
         ],
         "privacy_rights_title": "Droits des participants",
         "privacy_rights_items": [
             "Accès aux données personnelles traitées ;",
             "Rectification des données inexactes ;",
-            "Effacement dans la mesure où il est légalement possible et qu'aucune obligation de conservation ne s'y oppose ;",
+            "Effacement dans la mesure où il est légalement possible et qu’aucune obligation de conservation ne s’y oppose ;",
             "Restriction du traitement et portabilité des données selon la LPD ;",
-            "Plainte auprès du Préposé fédéral à la protection des données et à la transparence (PFPDT).",
+            "Dénonciation auprès du Préposé fédéral à la protection des données et à la transparence (PFPDT).",
         ],
         "appendix_b_title": "Annexe B",
         "appendix_b_subtitle": "Notice sur la protection des données – partie intégrante du contrat",
         "communication_text": (
             "Les communications par e-mail à la dernière adresse connue sont réputées reçues trois jours "
-            "après l'envoi. En cas de litige, les parties recherchent d'abord une solution à l'amiable ; à "
+            "après l’envoi. En cas de litige, les parties recherchent d’abord une solution à l’amiable ; à "
             "défaut, le tribunal compétent statue."
         ),
         "info_privacy_title": "Protection des données",
         "info_privacy_text": (
-            "Le traitement des données personnelles et de mesure par le responsable vZEV est régi par la "
-            "notice contraignante sur la protection des données figurant à l'annexe B du présent contrat."
+            "Le traitement des données personnelles et de mesure par le responsable du RCPv est régi par la "
+            "notice contraignante sur la protection des données figurant à l’annexe B du présent contrat."
         ),
     },
     "it": {
